@@ -475,7 +475,8 @@ internal sealed class SampleDataSeeder
             // Deterministic legacy id, so writing a step again skips the readings it already wrote.
             entry.Id = $"{entry.Mills:x16}{EntryKindCode(entry.Type):x8}";
         }
-        foreach (var treatment in step.Treatments)
+        List<Treatment> treatments = [.. step.Treatments, .. DemoCoverageSeeds.FingerstickTreatments(readings)];
+        foreach (var treatment in treatments)
             treatment.DataSource = dataSource;
 
         var status = DemoDeviceStatusGenerator.ForStep(
@@ -483,7 +484,7 @@ internal sealed class SampleDataSeeder
         // Deterministic legacy id, so a re-seed skips the statuses it already wrote.
         status?.Id = status.Mills.ToString("x24");
 
-        return new StepRecords(entries, step.Treatments, status);
+        return new StepRecords(entries, treatments, status);
     }
 
     private static int EntryKindCode(string? type) => type switch
