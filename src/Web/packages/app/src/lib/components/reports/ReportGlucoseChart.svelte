@@ -6,13 +6,15 @@
   import type { Snippet } from "svelte";
   import { createChartDataEngine } from "#lib/components/dashboard/glucose-chart/engine/chart-data-engine.svelte.js";
   import GlucoseChartShell from "#lib/components/dashboard/glucose-chart/GlucoseChartShell.svelte";
-  import ThresholdRules from "#lib/components/dashboard/glucose-chart/tracks/ThresholdRules.svelte";
-  import GlucoseTrack from "#lib/components/dashboard/glucose-chart/tracks/GlucoseTrack.svelte";
-  import BasalTrack from "#lib/components/dashboard/glucose-chart/tracks/BasalTrack.svelte";
-  import IobCobTrack from "#lib/components/dashboard/glucose-chart/tracks/IobCobTrack.svelte";
-  import ChartTooltip from "#lib/components/dashboard/glucose-chart/ChartTooltip.svelte";
+  import {
+    BasalTrack,
+    ChartTooltip,
+    GlucoseTrack,
+    IobCobTrack,
+    ThresholdRules,
+    type LegendState,
+  } from "@nocturne/charts";
   import { openDayInReview } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
-  import type { LegendState } from "#lib/components/dashboard/glucose-chart/chart-context.svelte.js";
   import { cn } from "#lib/utils/index.js";
 
   interface Props {
@@ -29,11 +31,9 @@
     over?: Snippet;
     /** Called once the chart's data has arrived. */
     onDataReady?: () => void;
-    /** Draw the readings the sensor marked invalid, outlined on the line. */
-    invalidReadings?: boolean;
   }
 
-  let { class: className, from, to, insulin = true, selectionDomain, onSelectionChange, under, over, onDataReady, invalidReadings = false }: Props = $props();
+  let { class: className, from, to, insulin = true, selectionDomain, onSelectionChange, under, over, onDataReady }: Props = $props();
 
   // The tracks and the tooltip read their visibility from the legend; with none they show
   // everything. This chart has no legend to toggle, so glucose-only is a fixed one.
@@ -61,7 +61,6 @@
     dateRange: { from, to },
     enablePredictions: false,
     onDataReady,
-    includeInvalidReadings: invalidReadings,
   })}
   <div class={cn("h-64 w-full", className)}>
     <GlucoseChartShell
