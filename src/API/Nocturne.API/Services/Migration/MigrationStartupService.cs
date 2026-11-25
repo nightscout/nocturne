@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.BackgroundServices;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
@@ -41,6 +42,8 @@ public class MigrationStartupService : IHostedService
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        await RewriteLegacySourceHashesAsync(cancellationToken);
+
         if (ConfiguredMigrationSource.Read(_configuration) is not { } configured)
         {
             _logger.LogDebug("No MIGRATION_MODE env var set, skipping migration startup check");
@@ -49,7 +52,8 @@ public class MigrationStartupService : IHostedService
 
         _logger.LogInformation("MIGRATION_MODE is set to {Mode}, checking for pending migration", configured.Mode);
 
-        if (GetSource(configured) is not { } source)
+        var instanceKey = MigrationJob.ResolveInstanceKey(_configuration);
+        if (string.IsNullOrEmpty(instanceKey) || GetSource(configured, instanceKey) is not { } source)
         {
             _logger.LogWarning("Could not determine source identifier for migration mode {Mode}", configured.Mode);
             return;
@@ -129,22 +133,79 @@ public class MigrationStartupService : IHostedService
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     /// <summary>
+    /// App-side rewrite for legacy unsalted SHA-256 digests in <c>migration_sources</c>: wraps
+    /// each unwrapped <c>source_identifier</c> and <c>nightscout_api_secret_hash</c> with
+    /// HMAC-SHA256 keyed by the instance key, without requiring raw URLs or secrets.
+    /// </summary>
+    internal async Task RewriteLegacySourceHashesAsync(CancellationToken cancellationToken)
+    {
+        var instanceKey = MigrationJob.ResolveInstanceKey(_configuration);
+        if (string.IsNullOrEmpty(instanceKey))
+        {
+            _logger.LogDebug("Instance key not configured, skipping legacy migration source hash rewrite");
+            return;
+        }
+
+        try
+        {
+            await using var scope = _serviceProvider.CreateAsyncScope();
+            await using var dbContext = await scope.ServiceProvider
+                .GetRequiredService<INocturneDbContextFactory>()
+                .CreateAsync(cancellationToken);
+
+            var legacySources = await dbContext.MigrationSources
+                .Where(s => !s.SourceIdentifier.StartsWith(HashUtils.HmacSha256Prefix)
+                         || (s.NightscoutApiSecretHash != null
+                             && !s.NightscoutApiSecretHash.StartsWith(HashUtils.HmacSha256Prefix)))
+                .ToListAsync(cancellationToken);
+
+            if (legacySources.Count == 0)
+                return;
+
+            foreach (var source in legacySources)
+            {
+                if (!HashUtils.IsHmacSha256(source.SourceIdentifier))
+                {
+                    source.SourceIdentifier = HashUtils.HmacSha256OverDigest(
+                        instanceKey, source.SourceIdentifier);
+                }
+
+                if (!string.IsNullOrEmpty(source.NightscoutApiSecretHash)
+                    && !HashUtils.IsHmacSha256(source.NightscoutApiSecretHash))
+                {
+                    source.NightscoutApiSecretHash = HashUtils.HmacSha256OverDigest(
+                        instanceKey, source.NightscoutApiSecretHash);
+                }
+            }
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+            _logger.LogInformation("Rewrote {Count} legacy migration source hash(es) to HMAC-SHA256", legacySources.Count);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error rewriting legacy migration source hashes");
+        }
+    }
+
+    /// <summary>
     /// The configured source's identifier, byte-identical to the one
     /// <c>MigrationJob.UpsertSourceAsync</c> stores, and a label that may be logged.
     /// </summary>
-    private static (string Identifier, string Label)? GetSource(ConfiguredMigrationSource configured)
+    private static (string Identifier, string Label)? GetSource(
+        ConfiguredMigrationSource configured,
+        string instanceKey)
     {
         if (configured.Mode == MigrationMode.MongoDb)
         {
             if (configured.MongoConnectionString is not { } connectionString)
                 return null;
 
-            var digest = MigrationJob.MongoSourceIdentifier(connectionString);
-            return (digest, digest);
+            var digest = MigrationJob.MongoSourceIdentifier(connectionString, instanceKey);
+            return (digest, configured.MongoDatabaseName is { Length: > 0 } dbName ? $"MongoDB ({dbName})" : "MongoDB");
         }
 
         return configured.NightscoutUrl is { } url
-            ? (MigrationJob.ApiSourceIdentifier(url), NightscoutAddress.Shown(url))
+            ? (MigrationJob.ApiSourceIdentifier(url, instanceKey), NightscoutAddress.Shown(url))
             : null;
     }
 }
