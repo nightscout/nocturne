@@ -25,10 +25,17 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// A run loads the tenant's configuration afresh through
 /// <see cref="IConnectorConfigurationLoader{TConfig}"/>, syncs it when it is enabled, and comes due
 /// again after <c>SyncIntervalMinutes</c>, or sooner when <see cref="GetAlignedSyncTimeAsync"/> says
-/// the source has new data then. A tenant with no usable configuration is parked for
-/// <see cref="UnconfiguredRecheckInterval"/>, and a configuration write reopens it a minute later
-/// (<see cref="RequestConfigurationRead"/>). A sync that throws or times out fails the run, and the
-/// ledger retries it after its backoff, capped at <see cref="ConnectorMaxBackoff"/>.
+/// the source has new data then. A sync that throws or times out fails the run, and the ledger
+/// retries it after its backoff, capped at <see cref="ConnectorMaxBackoff"/>.
+/// </para>
+/// <para>
+/// Every tenant gets a row, and most tenants never configure most connectors, so a run that finds no
+/// usable configuration finishes the row rather than parking it. Whatever makes a configuration usable
+/// brings the row back: a configuration write requests it a minute later
+/// (<see cref="RequestConfigurationRead"/>), and a resolved instance key change revives every finished
+/// connector row (<c>InstanceKeyChangeService</c>), since secrets that decrypt again were not written.
+/// A connector default read from the environment is fixed at startup, and a restart that completes a
+/// tenant's configuration with one does not revive its row; the tenant's next configuration write does.
 /// </para>
 /// <para>
 /// A tenant's row is first due at its <see cref="JobPhase"/> within <see cref="Spread"/>, and every
@@ -139,9 +146,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     /// </summary>
     public int MaxConcurrency => 8;
 
-    public string ConcurrencyGroup => ConnectorsGroup;
-
-    internal const string ConnectorsGroup = "connectors";
+    public string ConcurrencyGroup => ConnectorJobs.ConcurrencyGroup;
 
     /// <summary>
     /// How long after a configuration write the tenant is synced: a connect flow writes its
@@ -205,13 +210,6 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     /// <c>ConnectorSyncService</c> uses for a manual sync too.
     /// </summary>
     protected static string AuditEndpoint => $"connector:{Registration.ConnectorId}";
-
-    /// <summary>
-    /// How long a tenant with no usable configuration is parked: enablement can change without a
-    /// configuration write (platform options from the environment, a secret that decrypts again after
-    /// a key restore), and a write's request still reopens the row within a minute.
-    /// </summary>
-    internal static readonly TimeSpan UnconfiguredRecheckInterval = TimeSpan.FromDays(1);
 
     /// <summary>
     /// The earliest an aligned sync may be scheduled after the sync that produced it. Guards the
@@ -441,7 +439,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             .LoadForTenantAsync(stoppingToken);
 
         if (!config.Enabled || config.SyncIntervalMinutes <= 0)
-            return JobOutcome.Resume(null, run.StartedAt + UnconfiguredRecheckInterval);
+            return JobOutcome.Done;
 
         var intervalDue = OnPhase(run.StartedAt, TimeSpan.FromMinutes(config.SyncIntervalMinutes), tenantId);
 

@@ -1,6 +1,7 @@
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.Notifications;
 using Nocturne.Core.Contracts.Identity;
+using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Repositories;
@@ -20,8 +21,11 @@ namespace Nocturne.API.Services.Platform.InstanceKey;
 /// <see cref="IOwnerNoticeLedger"/> under the change's generation. A notice for a newer generation
 /// supersedes the owner's older ones. The scan repeats every <see cref="RescanInterval"/>, and a
 /// failed scan is tried again then: a tenant with nothing left has its notices archived, and when
-/// nothing is left anywhere the change is cleared and the scans stop. Nothing is re-encrypted here;
-/// the old key is gone, so only a person re-entering a secret can repair it.
+/// nothing is left anywhere every finished connector row is revived, the change is cleared and the
+/// scans stop. A connector whose secrets stopped decrypting finished its row as unconfigured, and
+/// secrets that decrypt again (the earlier key restored) are not a configuration write, so nothing
+/// else would bring the row back. Nothing is re-encrypted here; the old key is gone, so only a person
+/// re-entering a secret can repair it.
 /// </remarks>
 public class InstanceKeyChangeService(
     IServiceProvider serviceProvider,
@@ -29,6 +33,8 @@ public class InstanceKeyChangeService(
     IOwnerNoticeLedger ledger,
     ActiveTenantSnapshot activeTenants,
     ITenantMembershipRepository members,
+    IJobLedger jobLedger,
+    IEnumerable<IScheduledJob> jobs,
     TimeProvider timeProvider,
     ILogger<InstanceKeyChangeService> logger) : BackgroundService
 {
@@ -47,6 +53,12 @@ public class InstanceKeyChangeService(
     public const string OpenPlatformSettingsActionId = "open_platform_settings";
 
     internal static readonly TimeSpan RescanInterval = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// The window the revived connector rows come due across, each at its <see cref="JobPhase"/>: most
+    /// are tenants that never configured the connector, and finish again on their run.
+    /// </summary>
+    internal static readonly TimeSpan ConnectorRevivalSpread = TimeSpan.FromHours(1);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -82,6 +94,8 @@ public class InstanceKeyChangeService(
             if (!await ReconcileAsync(generation, cancellationToken))
                 return false;
 
+            await jobLedger.ReviveFinishedAsync(
+                ConnectorJobs.NamesIn(jobs), timeProvider.GetUtcNow(), ConnectorRevivalSpread, cancellationToken);
             await keyCheck.ClearAsync(generation, cancellationToken);
             logger.LogInformation("Every stored secret decrypts under the instance key");
             return true;

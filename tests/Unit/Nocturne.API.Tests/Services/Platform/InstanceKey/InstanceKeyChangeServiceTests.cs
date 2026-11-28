@@ -14,6 +14,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
+using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Repositories;
@@ -46,6 +47,8 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
     private readonly List<(string UserId, string Type, string SourceId, NotificationArchiveReason Reason)> _archived = [];
     private readonly Dictionary<Guid, string[]> _owners = [];
     private readonly ListLogger<InstanceKeyChangeService> _log = new();
+    private readonly Mock<IJobLedger> _jobLedger = new();
+    private readonly IScheduledJob[] _jobs = [Job("connector:dexcom", ConnectorJobs.ConcurrencyGroup), Job("alert-sweep", "alert-sweep")];
     private ISecretEncryptionService _key;
     private string? _failFor;
     private readonly ServiceProvider _provider;
@@ -230,6 +233,45 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
         _sent.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// A connector whose secrets stopped decrypting finished its row, and nothing writes its
+    /// configuration when they decrypt again, so resolving the change revives the connector rows, and
+    /// only those, before it is cleared.
+    /// </summary>
+    [Fact]
+    public async Task ResolvingTheChangeRevivesTheFinishedConnectorRowsOnce()
+    {
+        await StoreConnectorAsync(Affected, "dexcom", _oldKey);
+        var generation = await DetectAsync();
+        bool? outstandingAtRevival = null;
+        _jobLedger
+            .Setup(l => l.ReviveFinishedAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTimeOffset>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .Returns(async (IReadOnlyCollection<string> _, DateTimeOffset _, TimeSpan _, CancellationToken _) =>
+            {
+                outstandingAtRevival = (await CheckAsync())!.Outstanding;
+            });
+        var service = CreateService();
+
+        (await service.PassAsync(CancellationToken.None)).Should().BeFalse();
+        _jobLedger.Verify(
+            l => l.ReviveFinishedAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTimeOffset>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()),
+            Times.Never,
+            "a tenant still has a secret that does not decrypt");
+
+        await StoreConnectorAsync(Affected, "dexcom", _newKey);
+        (await service.PassAsync(CancellationToken.None)).Should().BeTrue();
+
+        _jobLedger.Verify(
+            l => l.ReviveFinishedAsync(
+                It.Is<IReadOnlyCollection<string>>(jobs => jobs.SequenceEqual(new[] { "connector:dexcom" })),
+                _clock.GetUtcNow(),
+                InstanceKeyChangeService.ConnectorRevivalSpread,
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+        outstandingAtRevival.Should().BeTrue("the rows are revived before the change is cleared, so a failed revival is tried again");
+        (await CheckAsync())!.Should().Match<InstanceKeyCheckEntity>(c => c.Generation == generation && !c.Outstanding);
+    }
+
     [Fact]
     public async Task ATenantStillAffectedKeepsItsNoticeAndTheChange()
     {
@@ -365,6 +407,14 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
         _sent.Select(s => s.UserId).Should().Equal(OwnersOf(Affected));
     }
 
+    private static IScheduledJob Job(string name, string group)
+    {
+        var job = new Mock<IScheduledJob>();
+        job.SetupGet(j => j.Name).Returns(name);
+        job.SetupGet(j => j.ConcurrencyGroup).Returns(group);
+        return job.Object;
+    }
+
     private InstanceKeyChangeService CreateService(INocturneDbContextFactory? snapshotContexts = null)
     {
         var root = _database.ContextFactory.AsNocturneFactory();
@@ -374,6 +424,8 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
             new OwnerNoticeLedger(root),
             new ActiveTenantSnapshot(new TenantRepository(snapshotContexts ?? root), _clock, NullLogger<ActiveTenantSnapshot>.Instance),
             new TenantMembershipRepository(root, AccountLinkRoutes.Off),
+            _jobLedger.Object,
+            _jobs,
             _clock,
             _log);
     }

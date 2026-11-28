@@ -11,7 +11,7 @@ namespace Nocturne.Core.Contracts.Jobs;
 /// </summary>
 /// <remarks>
 /// The first 32 bits of <c>sha256("&lt;job&gt;:&lt;tenant id&gt;")</c>, scaled into the window in whole
-/// milliseconds. <c>JobLedgerRepository</c> works out the same offset in SQL when it enrols the rows.
+/// milliseconds. <c>JobLedgerRepository</c> works out the same offset in SQL when it enrols or revives the rows.
 /// </remarks>
 public static class JobPhase
 {

@@ -72,6 +72,13 @@ public interface IJobLedger
     Task EnrolPlatformAsync(string job, DateTimeOffset dueAt, CancellationToken ct);
 
     /// <summary>
+    /// Makes every finished row of <paramref name="jobs"/> due again at <paramref name="dueAt"/> plus
+    /// the row's <see cref="JobPhase"/> within <paramref name="spread"/>. Rows that are not finished
+    /// keep their time.
+    /// </summary>
+    Task ReviveFinishedAsync(IReadOnlyCollection<string> jobs, DateTimeOffset dueAt, TimeSpan spread, CancellationToken ct);
+
+    /// <summary>
     /// Makes the row of <paramref name="job"/> for <paramref name="tenantId"/> (null for the platform
     /// row) due now, adding it if absent, a finished row included; a row due sooner keeps its time.
     /// A request made during a run is honoured when the run completes or fails.

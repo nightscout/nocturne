@@ -774,12 +774,13 @@ public class ConnectorBackgroundServiceTests
 
     /// <summary>
     /// Almost every tenant has no configuration for almost every connector. A tenant found with no
-    /// usable configuration (none, disabled, or no interval) is parked for a day.
+    /// usable configuration (none, disabled, or no interval) finishes its row until a configuration
+    /// write or a resolved key change brings it back.
     /// </summary>
     [Theory]
     [InlineData(false, 5)]
     [InlineData(true, 0)]
-    public async Task AnUnconfiguredTenant_IsNotSynced_AndParksForADay(bool enabled, int intervalMinutes)
+    public async Task AnUnconfiguredTenant_IsNotSynced_AndFinishesItsRow(bool enabled, int intervalMinutes)
     {
         var (tenant, db) = Tenant();
         using var _ = db;
@@ -795,7 +796,7 @@ public class ConnectorBackgroundServiceTests
 
         sut.CallCount.Should().Be(0);
         configLoads.Should().Be(1);
-        DueAt(outcome).Should().Be(Start + PhaseOf(tenant) + TimeSpan.FromDays(1));
+        outcome.Should().Be(JobOutcome.Done);
     }
 
     /// <summary>An inactive tenant's row is parked for an hour, so a reactivated tenant needs no reopen.</summary>
