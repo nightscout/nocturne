@@ -101,6 +101,20 @@ pub(crate) fn tracker_close_elapsed_hysteresis(request_json: &str) -> String {
     envelope_string(|| tracker_envelope::close_elapsed_hysteresis(request_json))
 }
 
+/// `nocturne_alerts_tracker_act`.
+#[uniffi::export]
+#[must_use]
+pub(crate) fn tracker_act(request_json: &str) -> String {
+    envelope_string(|| tracker_envelope::act(request_json))
+}
+
+/// `nocturne_alerts_snooze_policy`.
+#[uniffi::export]
+#[must_use]
+pub(crate) fn snooze_policy(request_json: &str) -> String {
+    envelope_string(|| tracker_envelope::snooze_policy(request_json))
+}
+
 /// `nocturne_alerts_replay`.
 #[uniffi::export]
 #[must_use]
@@ -134,4 +148,11 @@ pub(crate) fn clock_tolerance_ms() -> i64 {
 #[must_use]
 pub(crate) fn hold_bound_ms() -> i64 {
     nocturne_alerts_core::excursion::HOLD_BOUND.num_milliseconds()
+}
+
+/// `nocturne_alerts_snooze_trend_history_ms`.
+#[uniffi::export]
+#[must_use]
+pub(crate) fn snooze_trend_history_ms() -> i64 {
+    nocturne_alerts_core::lifecycle::TREND_HISTORY.num_milliseconds()
 }

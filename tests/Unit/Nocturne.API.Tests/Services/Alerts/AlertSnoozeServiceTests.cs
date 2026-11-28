@@ -77,6 +77,7 @@ public class AlertSnoozeServiceTests
         _broadcast.Object,
         _alarmRelay.Object,
         Mock.Of<IExcursionResolutionHandler>(),
+        Lifecycles.Engine(_time),
         _time,
         logger ?? NullLogger<AlertSnoozeService>.Instance);
 
@@ -260,7 +261,7 @@ public class AlertSnoozeServiceTests
     [Fact]
     public async Task Snooze_stops_at_the_shared_default_max_count()
     {
-        var seeded = await SeedAsync(snoozeCount: SmartSnoozeConfig.DefaultMaxCount);
+        var seeded = await SeedAsync(snoozeCount: Lifecycles.DefaultPolicy.MaxCount);
 
         var outcome = await CreateService().SnoozeAsync(seeded.InstanceId, 15, CancellationToken.None);
 
@@ -461,6 +462,35 @@ public class AlertSnoozeServiceTests
         _delivery.VerifyNoOtherCalls();
         _repository.Verify(r => r.EndLapsedSnoozeAsync(
             It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Resume_leaves_a_snooze_still_in_force_on_a_closed_excursion()
+    {
+        var seeded = await SeedAsync(snoozedUntil: Now.AddMinutes(1), snoozeCount: 1, ended: true);
+
+        (await CreateService().ResumeAsync(seeded.InstanceId, CancellationToken.None)).Should().BeFalse();
+        _delivery.VerifyNoOtherCalls();
+        _repository.Verify(r => r.EndLapsedSnoozeAsync(
+            It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Resume_sends_nothing_for_a_lapsed_snooze_whose_rule_is_gone()
+    {
+        var seeded = await SeedAsync(lapsed: true);
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            db.AlertRules.Remove(await db.AlertRules.SingleAsync(r => r.Id == seeded.RuleId));
+            await db.SaveChangesAsync();
+        }
+
+        (await CreateService().ResumeAsync(seeded.InstanceId, CancellationToken.None)).Should().BeFalse();
+        _delivery.VerifyNoOtherCalls();
+        _broadcast.VerifyNoOtherCalls();
+        _repository.Verify(r => r.EndLapsedSnoozeAsync(
+            It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never,
+            "the rule is a required navigation, so an instance without one is not loaded at all");
     }
 
     [Fact]

@@ -23,6 +23,7 @@ pub mod eval;
 pub mod excursion;
 pub mod facts;
 pub mod leaf_identity;
+pub mod lifecycle;
 pub mod migrate;
 pub mod model;
 pub mod next_change;

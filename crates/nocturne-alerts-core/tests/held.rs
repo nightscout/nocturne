@@ -473,6 +473,7 @@ fn an_alert_opened_after_a_stale_hold_waits_its_own_24_hours() {
         hysteresis_started_at: None,
         awaiting_rearm: false,
         held_since: Some(t0),
+        lifecycle: Default::default(),
     });
     let stops = t0 + TimeDelta::days(3);
     let held = |state: &mut EngineState, at| {
@@ -507,6 +508,7 @@ fn a_hold_written_over_before_its_bound_restarts() {
         hysteresis_started_at: None,
         awaiting_rearm: false,
         held_since: Some(t0),
+        lifecycle: Default::default(),
     });
     let at = t0 + TimeDelta::hours(30);
     let e = evaluate_rule(
@@ -537,6 +539,7 @@ fn a_decision_ahead_of_the_clock_starts_the_hold_once_and_is_reported() {
         hysteresis_started_at: None,
         awaiting_rearm: false,
         held_since: None,
+        lifecycle: Default::default(),
     });
     let held = |state: &mut EngineState, at| {
         evaluate_rule(&rule, &SensorContext::default(), at, state, false)
@@ -586,6 +589,7 @@ fn a_decision_ahead_within_the_tolerance_starts_the_hold_once_unreported() {
         hysteresis_started_at: None,
         awaiting_rearm: false,
         held_since: None,
+        lifecycle: Default::default(),
     });
     for at in [t0, t0 + TimeDelta::minutes(1)] {
         let e = evaluate_rule(&rule, &SensorContext::default(), at, &mut state, false)
@@ -619,6 +623,7 @@ fn older_engine_state() -> impl Strategy<Value = TrackerState> {
             hysteresis_started_at: (kind == TrackerStateKind::Hysteresis).then_some(updated_at),
             awaiting_rearm: false,
             held_since: Some(held_since),
+            lifecycle: Default::default(),
         }
     })
 }

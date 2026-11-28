@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "scenario": "acknowledge-keeps-the-first-instant",
+  "steps": [
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "acknowledged"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:01:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "none"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:01:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "hysteresis_started",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "hysteresis",
+        "acknowledged_at": "2026-01-05T12:01:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "none"
+      },
+      "tracker": {
+        "state": "hysteresis",
+        "acknowledged_at": "2026-01-05T12:01:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "hysteresis_resumed",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:01:00Z"
+      }
+    }
+  ]
+}

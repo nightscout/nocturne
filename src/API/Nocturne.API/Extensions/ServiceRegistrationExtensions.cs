@@ -1346,6 +1346,7 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<Nocturne.API.Services.Alerts.Engines.AlertEngineErrors>();
         services.AddSingleton<Nocturne.API.Services.Alerts.Engines.ConditionVersionLog>();
         services.AddSingleton<Nocturne.API.Services.Alerts.Engines.NotTrueRecordingFloor>();
+        services.AddSingleton<ExcursionLifecycle>();
         services.ConfigureOpenTelemetryMeterProvider(metrics =>
             metrics.AddMeter(Nocturne.API.Services.Alerts.Engines.AlertEngineErrors.MeterName));
         services.AddHealthChecks()

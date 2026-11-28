@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Services.Realtime;
+using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -17,7 +19,9 @@ namespace Nocturne.API.Services.Alerts;
 /// <remarks>
 /// Suppression itself is not enforced here: <see cref="AlertDeliveryService.DispatchAsync"/> is
 /// the gate every delivery passes, and the continuous surfaces (the device active-intents
-/// snapshot, the Home Assistant reconnect replay) read <see cref="AlertSnooze"/> directly.
+/// snapshot, the Home Assistant reconnect replay) read <see cref="AlertSnooze"/> directly. The
+/// engine decides every snooze and every lapse (<see cref="ExcursionLifecycle"/>); Do Not Disturb,
+/// the rule being disabled or unreadable, and the payload stay with the host and gate the send.
 /// </remarks>
 internal sealed class AlertSnoozeService(
     INocturneDbContextFactory contextFactory,
@@ -30,6 +34,7 @@ internal sealed class AlertSnoozeService(
     ISignalRBroadcastService broadcastService,
     IEngineAlarmRelay alarmRelay,
     IExcursionResolutionHandler resolutionHandler,
+    ExcursionLifecycle lifecycle,
     TimeProvider timeProvider,
     ILogger<AlertSnoozeService> logger)
     : IAlertSnoozeService
@@ -50,16 +55,25 @@ internal sealed class AlertSnoozeService(
         if (instance is null)
             return new SnoozeOutcome(SnoozeResult.NotFound);
 
-        if (instance.ResolvedAt is not null || instance.AlertExcursion?.EndedAt is not null)
-            return new SnoozeOutcome(SnoozeResult.NotActive);
+        var response = lifecycle.Act(
+            TrackerOf(instance, now),
+            new RustLifecycleAction
+            {
+                Type = RustLifecycleActionType.Snooze,
+                Minutes = minutes,
+                ClientConfiguration = instance.AlertExcursion?.AlertRule?.ClientConfiguration,
+            },
+            now);
+        switch (response.Transition!.Refusal)
+        {
+            case RustLifecycleRefusal.NoOpenExcursion:
+                return new SnoozeOutcome(SnoozeResult.NotActive);
+            case RustLifecycleRefusal.SnoozeLimit:
+                return new SnoozeOutcome(SnoozeResult.LimitReached);
+        }
 
-        // Manual snoozes and smart-snooze extensions spend the same count; see SmartSnoozeConfig.
-        if (instance.SnoozeCount >= SmartSnoozeConfig.Parse(instance.AlertExcursion?.AlertRule?.ClientConfiguration).MaxCount)
-            return new SnoozeOutcome(SnoozeResult.LimitReached);
-
-        var until = now.AddMinutes(minutes);
-        instance.SnoozedUntil = until;
-        instance.SnoozeCount++;
+        ExcursionLifecycle.Store(response, instance);
+        var until = instance.SnoozedUntil!.Value;
         await db.SaveChangesAsync(ct);
 
         // A chat-bot delivery still pending would otherwise be picked up by the bot's poll
@@ -104,12 +118,26 @@ internal sealed class AlertSnoozeService(
 
         var excursion = instance.AlertExcursion;
         var ruleEntity = excursion?.AlertRule;
-        if (excursion is null
-            || ruleEntity is null
-            || instance.ResolvedAt is not null
-            || excursion.EndedAt is not null
-            || excursion.HysteresisStartedAt is not null
-            || excursion.AcknowledgedAt is not null
+        if (excursion is null || ruleEntity is null)
+        {
+            await repository.EndLapsedSnoozeAsync(instance.Id, lapsed, renotifyAt: null, ct);
+            return false;
+        }
+
+        // The caller has decided against extending the snooze, so the lapse is decided under the
+        // default policy, which never extends: what is left is whether the alert still stands.
+        var lapse = lifecycle.Act(
+            TrackerOf(instance, now),
+            new RustLifecycleAction
+            {
+                Type = RustLifecycleActionType.SnoozeLapsed,
+                ConditionType = AlertConditionTypeNames.ToWireString(AlertRuleMapper.Readable(ruleEntity.ConditionType)),
+            },
+            now);
+        if (lapse.Transition!.Type == RustLifecycleOutcome.None)
+            return false;
+
+        if (lapse.Transition.Type != RustLifecycleOutcome.Renotify
             || !ruleEntity.IsEnabled
             || !AlertRuleMapper.IsReadable(ruleEntity))
         {
@@ -120,7 +148,7 @@ internal sealed class AlertSnoozeService(
         // Same freshness bar as the sweep's snooze context: a stale value would describe a patient
         // who may have moved on, so the re-notification carries no reading instead.
         var latest = (await AlertReadings.SelectAsync(canonicalGlucose, now, ct)).Selected;
-        var fresh = latest is not null && now - latest.Timestamp <= SmartSnoozeTrendGate.MaxLatestAge
+        var fresh = latest is not null && now - latest.Timestamp <= AlertRuleGlucoseFreshness.Default
             ? latest
             : null;
         var trend = fresh is null ? default : await ReadingTrend.ForAsync(fresh, canonicalGlucose, ct);
@@ -182,4 +210,17 @@ internal sealed class AlertSnoozeService(
             instanceId, rule.Name);
         return true;
     }
+
+    /// <summary>
+    /// The wire tracker of <paramref name="instance"/>'s excursion: open while neither the instance
+    /// is resolved nor its excursion ended.
+    /// </summary>
+    private static RustTrackerState? TrackerOf(AlertInstanceEntity instance, DateTime now) =>
+        ExcursionLifecycle.Tracker(
+            open: instance.ResolvedAt is null && instance.AlertExcursion is { EndedAt: null },
+            instance.AlertExcursion?.HysteresisStartedAt,
+            instance.AlertExcursion?.AcknowledgedAt,
+            instance.SnoozedUntil,
+            instance.SnoozeCount,
+            now);
 }

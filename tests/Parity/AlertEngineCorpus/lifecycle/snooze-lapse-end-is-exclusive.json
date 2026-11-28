@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "name": "snooze-lapse-end-is-exclusive",
+  "description": "a lapse before the snooze's end changes nothing; at its end the snooze has lapsed and, with smart snooze off, the alert is sent again",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "condition_met": true
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:00:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 30
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:29:59Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:30:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:31:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        }
+      }
+    }
+  ]
+}

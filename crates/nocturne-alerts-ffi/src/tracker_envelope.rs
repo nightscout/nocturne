@@ -1,6 +1,7 @@
 //! The tracker entry points, documented in the crate `README.md`: the
 //! excursion state machine (engine-semantics.md §6) driven without a
-//! condition tree, over the same `tracker` state object `evaluate` threads.
+//! condition tree, and the open excursion's lifecycle (§6.5), over the same
+//! `tracker` state object `evaluate` threads.
 
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -9,6 +10,7 @@ use uuid::Uuid;
 
 use nocturne_alerts_core::context::check_timestamp;
 use nocturne_alerts_core::excursion::{CloseReason, ExcursionTracker, Transition};
+use nocturne_alerts_core::lifecycle::{Action, SnoozePolicy};
 
 use crate::envelope::{WireTracker, ok, read_request, tracker_json};
 
@@ -40,6 +42,15 @@ struct ForceCloseRequest {
 }
 
 #[derive(Deserialize)]
+struct ActRequest {
+    schema_version: i64,
+    #[serde(default)]
+    tracker: Option<WireTracker>,
+    action: Action,
+    now: DateTime<Utc>,
+}
+
+#[derive(Deserialize)]
 struct CloseElapsedRequest {
     schema_version: i64,
     #[serde(default)]
@@ -58,24 +69,9 @@ fn restore(wire: Option<&WireTracker>, now: DateTime<Utc>) -> Result<ExcursionTr
 
 fn respond(transition: Transition, tracker: &ExcursionTracker) -> Value {
     ok(json!({
-        "transition": transition_json(transition),
+        "transition": transition.to_json(),
         "tracker": tracker_json(tracker, RULE),
     }))
-}
-
-/// `{type, excursion_ordinal?, close_reason?}`; the ordinal names the
-/// excursion the transition involved, which a close has already cleared from
-/// `tracker`.
-fn transition_json(t: Transition) -> Value {
-    let mut o = Map::new();
-    o.insert("type".into(), t.kind.wire().into());
-    if let Some(excursion) = t.excursion {
-        o.insert("excursion_ordinal".into(), excursion.into());
-    }
-    if let Some(reason) = t.close_reason {
-        o.insert("close_reason".into(), reason.wire().into());
-    }
-    Value::Object(o)
 }
 
 /// One evaluation's `condition_met` (and, awaiting re-arm, its
@@ -106,4 +102,40 @@ pub(crate) fn close_elapsed_hysteresis(request_json: &str) -> Result<Value, Stri
     let mut tracker = restore(req.tracker.as_ref(), req.now)?;
     let transition = tracker.close_elapsed_hysteresis(RULE, req.now);
     Ok(respond(transition, &tracker))
+}
+
+/// One action on the open excursion's lifecycle (§6.5). A refusal is a
+/// transition, not an error. A snooze whose end falls outside the supported
+/// instant range is an error.
+pub(crate) fn act(request_json: &str) -> Result<Value, String> {
+    let req: ActRequest = read_request(request_json, |r: &ActRequest| r.schema_version)?;
+    let mut tracker = restore(req.tracker.as_ref(), req.now)?;
+    let outcome = tracker.act(RULE, &req.action, req.now);
+    if let Some(until) = tracker.state(RULE).and_then(|s| s.lifecycle.snoozed_until) {
+        check_timestamp(until, "snoozed_until")?;
+    }
+    let mut response = Map::new();
+    response.insert("transition".into(), outcome.to_json());
+    if req.action.policy().is_some_and(|p| p.malformed) {
+        response.insert("malformed_policy".into(), true.into());
+    }
+    response.insert("tracker".into(), tracker_json(&tracker, RULE));
+    Ok(ok(Value::Object(response)))
+}
+
+#[derive(Deserialize)]
+struct PolicyRequest {
+    schema_version: i64,
+    /// The rule's `client_configuration`, as stored text or an object;
+    /// absent or null is the default policy.
+    #[serde(default)]
+    client_configuration: Option<Value>,
+}
+
+/// A rule's snooze policy as the lifecycle reads it (§6.5), so a host that
+/// shows or validates it reads the same fields and defaults.
+pub(crate) fn snooze_policy(request_json: &str) -> Result<Value, String> {
+    let req: PolicyRequest = read_request(request_json, |r: &PolicyRequest| r.schema_version)?;
+    let policy = SnoozePolicy::parse(req.client_configuration.as_ref());
+    Ok(ok(json!({ "policy": policy.to_json() })))
 }

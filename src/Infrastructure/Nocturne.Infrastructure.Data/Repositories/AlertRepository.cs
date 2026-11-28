@@ -816,7 +816,8 @@ public class AlertRepository : IAlertRepository
                 (x, r) => new SnoozedInstanceSnapshot(
                     x.Instance.Id, x.Instance.TenantId, x.Instance.AlertExcursionId,
                     x.Instance.Status, x.Instance.SnoozedUntil!.Value, x.Instance.SnoozeCount,
-                    r.Id, AlertRuleMapper.Readable(r.ConditionType), r.ConditionParams, r.ClientConfiguration))
+                    r.Id, AlertRuleMapper.Readable(r.ConditionType), r.ConditionParams, r.ClientConfiguration,
+                    x.Excursion.EndedAt, x.Excursion.HysteresisStartedAt, x.Excursion.AcknowledgedAt))
             .ToListAsync(ct);
     }
 

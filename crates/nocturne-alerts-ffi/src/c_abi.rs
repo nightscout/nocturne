@@ -70,6 +70,13 @@ pub extern "C" fn nocturne_alerts_hold_bound_ms() -> i64 {
     nocturne_alerts_core::excursion::HOLD_BOUND.num_milliseconds()
 }
 
+/// How far before `now` a host fetches readings for a lapsed snooze's trend
+/// gate, in whole milliseconds (engine-semantics.md §6.5).
+#[unsafe(no_mangle)]
+pub extern "C" fn nocturne_alerts_snooze_trend_history_ms() -> i64 {
+    nocturne_alerts_core::lifecycle::TREND_HISTORY.num_milliseconds()
+}
+
 /// Evaluates one rule for one tick. Free the result with
 /// [`nocturne_alerts_free_string`].
 ///
@@ -245,6 +252,30 @@ pub unsafe extern "C" fn nocturne_alerts_tracker_close_elapsed_hysteresis(
             tracker_envelope::close_elapsed_hysteresis,
         )
     }
+}
+
+/// Applies one action (acknowledge, snooze, a lapsed snooze) to one rule's
+/// open excursion. Free the result with [`nocturne_alerts_free_string`].
+///
+/// # Safety
+/// `request_json` must be null or a NUL-terminated string valid for reads for
+/// the duration of the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nocturne_alerts_tracker_act(request_json: *const c_char) -> *mut c_char {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { entry(request_json, "request", tracker_envelope::act) }
+}
+
+/// Reads a rule's snooze policy. Free the result with
+/// [`nocturne_alerts_free_string`].
+///
+/// # Safety
+/// `request_json` must be null or a NUL-terminated string valid for reads for
+/// the duration of the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nocturne_alerts_snooze_policy(request_json: *const c_char) -> *mut c_char {
+    // SAFETY: forwarded from this function's contract.
+    unsafe { entry(request_json, "request", tracker_envelope::snooze_policy) }
 }
 
 /// Replays a rule set over a series of ticks. Free the result with

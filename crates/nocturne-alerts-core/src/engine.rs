@@ -286,6 +286,7 @@ impl RuleOutcome {
             if let Some(at) = tracker.held_since {
                 t.insert("held_since".into(), format_instant(at).into());
             }
+            tracker.lifecycle.write(&mut t);
             o.insert("tracker".into(), Value::Object(t));
         }
         if e.auto_resolved {

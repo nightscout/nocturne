@@ -35,6 +35,7 @@ public class AlarmAckHandlerTests
             _tenant.Broadcast.Object,
             relay,
             Mock.Of<IExcursionResolutionHandler>(),
+            Lifecycles.Engine(_tenant.Time),
             _tenant.Time,
             NullLogger<AlertSnoozeService>.Instance);
 

@@ -29,6 +29,7 @@ internal static class SweepServices
         services.TryAddSingleton(Mock.Of<IAlertChannelNotice>());
         services.TryAddScoped<ITenantAccessor>(_ => new SettableTenantAccessor());
         services.TryAddScoped<IAuditContext, AuditContext>();
+        services.TryAddSingleton(_ => Lifecycles.Engine());
         return services;
     }
 }

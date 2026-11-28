@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "scenario": "snooze-in-hysteresis-and-when-acknowledged",
+  "steps": [
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "hysteresis_started",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "hysteresis"
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "hysteresis",
+        "snoozed_until": "2026-01-05T12:12:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "hysteresis_resumed",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:12:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "acknowledged"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:04:00Z",
+        "snoozed_until": "2026-01-05T12:12:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:04:00Z",
+        "snoozed_until": "2026-01-05T12:15:00Z",
+        "snooze_count": 2
+      }
+    }
+  ]
+}

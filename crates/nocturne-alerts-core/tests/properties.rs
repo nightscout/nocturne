@@ -1076,6 +1076,7 @@ proptest! {
                     hysteresis_started_at: None,
                     awaiting_rearm: false,
                     held_since: Some(tick.now),
+                    lifecycle: Default::default(),
                 },
             });
             let window_elapsed = before.is_some_and(|s| {
@@ -2041,6 +2042,7 @@ fn seeded_tracker(now: DateTime<Utc>) -> BoxedStrategy<Option<TrackerState>> {
                 hysteresis_started_at: (state == TrackerStateKind::Hysteresis).then_some(since),
                 awaiting_rearm,
                 held_since: None,
+                lifecycle: Default::default(),
             }
         }),
     )

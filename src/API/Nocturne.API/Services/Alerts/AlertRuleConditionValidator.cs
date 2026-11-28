@@ -13,7 +13,7 @@ namespace Nocturne.API.Services.Alerts;
 /// §1.4). Those trees are the body, the auto-resolve tree when auto-resolve is on, and the
 /// smart-snooze conditions when smart snooze is on. A smart-snooze <c>conditions</c> value that
 /// is neither a list nor null is reported as <c>invalid_field</c> on <c>conditions</c>, since the
-/// sweep cannot read it (<see cref="SmartSnoozeConfig.ConditionsUnreadable"/>).
+/// engine cannot read it (<see cref="RustSnoozeConditions.Unreadable"/>).
 /// </summary>
 public interface IAlertRuleConditionValidator
 {
@@ -52,12 +52,14 @@ public sealed class AlertRuleConditionValidator : IAlertRuleConditionValidator
         string? clientConfigurationJson)
     {
         var autoResolve = autoResolveEnabled ? autoResolveParamsJson : null;
-        var snooze = SmartSnoozeConfig.Parse(clientConfigurationJson);
+        var snooze = RustAlertEngine.SnoozePolicy(clientConfigurationJson);
         if (JsonIssues(conditionType, conditionParamsJson, autoResolve) is { Count: > 0 } unreadable)
             return unreadable;
-        var issues = NativeValidate(
-            conditionType, conditionParamsJson, autoResolve, snooze.SmartSnooze ? snooze.Conditions : null).Issues!;
-        return snooze.SmartSnooze && snooze.ConditionsUnreadable
+        var conditions = snooze is { SmartSnooze: true, Conditions: RustSnoozeConditions.Configured }
+            ? SmartSnoozeConditions.StoredConditions(clientConfigurationJson)
+            : null;
+        var issues = NativeValidate(conditionType, conditionParamsJson, autoResolve, conditions).Issues!;
+        return snooze is { SmartSnooze: true, Conditions: RustSnoozeConditions.Unreadable }
             ? [.. issues, new(SnoozeScope, AlertConditionTypeNames.SnoozePathRoot, "invalid_field", "conditions")]
             : issues;
     }

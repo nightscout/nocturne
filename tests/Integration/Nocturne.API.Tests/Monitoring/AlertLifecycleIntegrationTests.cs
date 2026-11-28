@@ -5,6 +5,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -188,7 +189,7 @@ public class AlertLifecycleIntegrationTests : ApiIntegrationTestBase
 
         using var client = AuthTestHelpers.CreateAuthenticatedSubjectClient(Fixture, _accessToken);
 
-        for (var i = 0; i < SmartSnoozeConfig.DefaultMaxCount; i++)
+        for (var i = 0; i < RustAlertEngine.SnoozePolicy(null).MaxCount; i++)
         {
             var snoozeResponse = await client.PostAsJsonAsync(
                 $"/api/v4/alerts/instances/{instanceId}/snooze",

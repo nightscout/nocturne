@@ -61,7 +61,7 @@ describe("defaultClientConfig", () => {
 
 		expect(config.snooze.defaultMinutes).toBe(15);
 		expect(config.snooze.options).toEqual([5, 15, 30, 60]);
-		// Mirrors SmartSnoozeConfig.DefaultMaxCount / DefaultExtendMinutes on the backend.
+		// Mirrors the snooze policy defaults in the alert engine (lifecycle.rs).
 		expect(config.snooze.maxCount).toBe(3);
 		expect(config.snooze.smartSnooze).toBe(false);
 		expect(config.snooze.smartSnoozeExtendMinutes).toBe(10);

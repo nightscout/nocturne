@@ -211,11 +211,13 @@ public record TenantAlertContext(Guid TenantId, string? SubjectName, string? Slu
 }
 
 /// <summary>
-/// Snapshot of a snoozed alert instance, combining instance and rule data for post-snooze re-evaluation.
+/// Snapshot of a snoozed alert instance, combining instance, excursion and rule data for deciding
+/// its lapse (docs/alerts/engine-semantics.md §6.5).
 /// </summary>
 public record SnoozedInstanceSnapshot(Guid InstanceId, Guid TenantId, Guid AlertExcursionId,
     string Status, DateTime SnoozedUntil, int SnoozeCount,
-    Guid AlertRuleId, AlertConditionType ConditionType, string ConditionParams, string ClientConfiguration);
+    Guid AlertRuleId, AlertConditionType ConditionType, string ConditionParams, string ClientConfiguration,
+    DateTime? ExcursionEndedAt, DateTime? HysteresisStartedAt, DateTime? AcknowledgedAt);
 
 /// <summary>
 /// Snapshot of the tenant's <c>tenant_alert_settings</c> row used by the enricher to resolve

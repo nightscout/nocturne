@@ -102,6 +102,7 @@ fn tracker(kind: TrackerStateKind, hysteresis_started_at: Option<DateTime<Utc>>)
         hysteresis_started_at,
         awaiting_rearm: false,
         held_since: None,
+        lifecycle: Default::default(),
     }
 }
 

@@ -149,6 +149,21 @@ public sealed record RustTrackerState
     /// </summary>
     [JsonPropertyName("held_since")]
     public DateTime? HeldSince { get; init; }
+
+    /// <summary>
+    /// The open excursion's first acknowledgement (docs/alerts/engine-semantics.md §6.5); present
+    /// only while one is open and acknowledged.
+    /// </summary>
+    [JsonPropertyName("acknowledged_at")]
+    public DateTime? AcknowledgedAt { get; init; }
+
+    /// <summary>The open excursion's snooze end, exclusive; present only while one is snoozed.</summary>
+    [JsonPropertyName("snoozed_until")]
+    public DateTime? SnoozedUntil { get; init; }
+
+    /// <summary>The open excursion's snoozes and extensions; the wire carries it only when above zero.</summary>
+    [JsonPropertyName("snooze_count")]
+    public int SnoozeCount { get; init; }
 }
 
 /// <summary>Request envelope for <c>nocturne_alerts_evaluate</c>.</summary>

@@ -127,8 +127,12 @@ internal sealed class UnevaluableRuleNotice(
 
     private static string SnoozeConditionsOf(string clientConfiguration)
     {
-        var snooze = SmartSnoozeConfig.Parse(clientConfiguration);
-        return snooze.ConditionsUnreadable ? clientConfiguration : snooze.Conditions?.GetRawText() ?? "";
+        return RustAlertEngine.SnoozePolicy(clientConfiguration).Conditions switch
+        {
+            RustSnoozeConditions.Unreadable => clientConfiguration,
+            RustSnoozeConditions.Configured => SmartSnoozeConditions.StoredConditions(clientConfiguration)?.GetRawText() ?? "",
+            _ => "",
+        };
     }
 
     /// <summary>

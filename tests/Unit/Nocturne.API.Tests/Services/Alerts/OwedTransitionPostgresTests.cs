@@ -87,7 +87,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
 
         public IAlertAcknowledgementService RealAcknowledgements() => new AlertAcknowledgementService(
             new SuppliedContextFactory(Context), Mock.Of<ISignalRBroadcastService>(), Mock.Of<ITenantMemberService>(),
-            Mock.Of<IEngineAlarmRelay>(), NullLogger<AlertAcknowledgementService>.Instance, Time);
+            Mock.Of<IEngineAlarmRelay>(), Lifecycles.Engine(Time), NullLogger<AlertAcknowledgementService>.Instance, Time);
 
         /// <summary>Gives <paramref name="instance"/> a snooze that lapsed at <paramref name="until"/>, or now.</summary>
         public async Task LapseSnoozeAsync(Guid instance, DateTime? until = null)
@@ -798,7 +798,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
 
         var row = (await tenant.InstancesAsync(excursion)).Single();
         (row.SnoozedUntil, row.SnoozeCount).Should().Be(
-            ((DateTime?)now.UtcDateTime.AddMinutes(SmartSnoozeConfig.DefaultExtendMinutes), 1));
+            ((DateTime?)now.UtcDateTime.AddMinutes(Lifecycles.DefaultPolicy.ExtendMinutes), 1));
         tenant.Sends.Should().Be(1, "an extended snooze keeps the alert silent");
     }
 
