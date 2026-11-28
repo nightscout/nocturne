@@ -153,7 +153,11 @@ public class MutationAuditInterceptor : SaveChangesInterceptor
             if (Equals(oldValue, newValue))
                 continue;
 
-            if (behavior == AuditPropertyBehavior.Redacted)
+            if (behavior == AuditPropertyBehavior.JsonDiff)
+            {
+                AuditJsonDiff.AddChangedLeaves(changes, prop.Metadata.Name, oldValue as string, newValue as string);
+            }
+            else if (behavior == AuditPropertyBehavior.Redacted)
             {
                 changes[prop.Metadata.Name] = new Dictionary<string, object?>
                 {
@@ -180,7 +184,8 @@ public class MutationAuditInterceptor : SaveChangesInterceptor
     /// <summary>
     /// The audit snapshot of an entity as it was before a delete: every property that is not its key or
     /// <see cref="AuditIgnoredAttribute"/>, a <see cref="AuditRedactedAttribute"/> one as
-    /// <c>[redacted]</c> and an unreadable one as <c>[unreadable]</c>.
+    /// <c>[redacted]</c>, an <see cref="AuditJsonDiffAttribute"/> one with its long strings shortened
+    /// and an unreadable one as <c>[unreadable]</c>.
     /// </summary>
     internal static string BuildDeleteSnapshot(EntityEntry entry) => BuildSnapshot(entry, prop => prop.OriginalValue);
 
@@ -200,9 +205,12 @@ public class MutationAuditInterceptor : SaveChangesInterceptor
             if (behavior == AuditPropertyBehavior.Ignored)
                 continue;
 
-            snapshot[prop.Metadata.Name] = behavior == AuditPropertyBehavior.Redacted
-                ? "[redacted]"
-                : Recorded(prop, read(prop));
+            snapshot[prop.Metadata.Name] = behavior switch
+            {
+                AuditPropertyBehavior.Redacted => "[redacted]",
+                AuditPropertyBehavior.JsonDiff => AuditJsonDiff.Snapshot(read(prop) as string),
+                _ => Recorded(prop, read(prop))
+            };
         }
 
         return JsonSerializer.Serialize(snapshot, JsonOptions);
@@ -243,6 +251,9 @@ public class MutationAuditInterceptor : SaveChangesInterceptor
             if (property.GetCustomAttribute<AuditRedactedAttribute>() is not null)
                 return AuditPropertyBehavior.Redacted;
 
+            if (property.GetCustomAttribute<AuditJsonDiffAttribute>() is not null)
+                return AuditPropertyBehavior.JsonDiff;
+
             return AuditPropertyBehavior.Normal;
         });
     }
@@ -251,6 +262,7 @@ public class MutationAuditInterceptor : SaveChangesInterceptor
     {
         Normal,
         Ignored,
-        Redacted
+        Redacted,
+        JsonDiff
     }
 }
