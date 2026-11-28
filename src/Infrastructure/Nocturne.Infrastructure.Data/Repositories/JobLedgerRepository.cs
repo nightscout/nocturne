@@ -37,11 +37,12 @@ public class JobLedgerRepository : IJobLedger
                 FROM (
                     SELECT due.id, due.next_due_at, j.cap,
                            row_number() OVER (PARTITION BY j.grp ORDER BY due.next_due_at) AS in_group
-                    FROM unnest(@jobs, @caps, @groups) AS j(job, cap, grp)
+                    FROM unnest(@jobs, @caps, @groups, @active_only) AS j(job, cap, grp, active_only)
                     CROSS JOIN LATERAL (
-                        SELECT id, next_due_at FROM job_ledger
-                        WHERE job = j.job AND next_due_at <= @now AND (lease_until IS NULL OR lease_until < @now)
-                        ORDER BY next_due_at
+                        SELECT l.id, l.next_due_at FROM job_ledger l
+                        WHERE l.job = j.job AND l.next_due_at <= @now AND (l.lease_until IS NULL OR l.lease_until < @now)
+                          AND NOT (j.active_only AND EXISTS (SELECT 1 FROM tenants t WHERE t.id = l.tenant_id AND NOT t.is_active))
+                        ORDER BY l.next_due_at
                         LIMIT j.cap
                         FOR UPDATE SKIP LOCKED) due) ranked
                 WHERE ranked.in_group <= ranked.cap
@@ -148,6 +149,7 @@ public class JobLedgerRepository : IJobLedger
         string holder,
         IReadOnlyDictionary<string, int> jobs,
         IReadOnlyDictionary<string, string> groups,
+        IReadOnlySet<string> activeTenantsOnly,
         int limit,
         DateTimeOffset now,
         DateTimeOffset leaseUntil,
@@ -171,6 +173,10 @@ public class JobLedgerRepository : IJobLedger
         command.Parameters.Add(new NpgsqlParameter("groups", NpgsqlDbType.Array | NpgsqlDbType.Text)
         {
             Value = claimable.Select(j => groups.GetValueOrDefault(j.Key, j.Key)).ToArray(),
+        });
+        command.Parameters.Add(new NpgsqlParameter("active_only", NpgsqlDbType.Array | NpgsqlDbType.Boolean)
+        {
+            Value = claimable.Select(j => activeTenantsOnly.Contains(j.Key)).ToArray(),
         });
 
         var leases = new List<JobLease>();

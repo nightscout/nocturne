@@ -105,6 +105,35 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         (await Task.WhenAll(a.PollAsync(default), b.PollAsync(default))).Sum().Should().Be(0);
     }
 
+    /// <summary>
+    /// A claim leaves an inactive tenant's row of a job that skips inactive tenants, and claims the
+    /// same tenant's row of a job that does not, and an active tenant's row either way.
+    /// </summary>
+    [Fact]
+    public async Task A_claim_skips_inactive_tenants_only_for_the_jobs_that_ask_it_to()
+    {
+        var inactive = await SeedTenantAsync(active: false);
+        var active = await SeedTenantAsync();
+        var ledger = Ledger();
+        const string skips = "test-skips-inactive", claimsAll = "test-claims-all";
+        await ledger.EnrolPerTenantAsync(skips, Start, TimeSpan.Zero, default);
+        await ledger.EnrolPerTenantAsync(claimsAll, Start, TimeSpan.Zero, default);
+
+        var leases = await ledger.ClaimDueAsync(
+            "p",
+            new Dictionary<string, int> { [skips] = 10, [claimsAll] = 10 },
+            NoGroups,
+            new HashSet<string> { skips },
+            10,
+            Start,
+            Start + JobScheduler.LeaseLength,
+            default);
+
+        leases.Select(l => (l.Job, l.Tenant!.TenantId)).Should().BeEquivalentTo(
+            [(skips, active), (claimsAll, inactive), (claimsAll, active)]);
+        (await RowAsync(skips, inactive)).NextDueAt.Should().Be(Start, "the skipped row stays due");
+    }
+
     [Fact]
     public async Task A_row_whose_holder_died_is_claimed_once_its_lease_runs_out()
     {
@@ -113,7 +142,7 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         var survivor = Scheduler(job);
         await survivor.EnrolAsync(default);
         var ledger = Ledger();
-        var dead = (await ledger.ClaimDueAsync("dead", Only(PagingJob.JobName), NoGroups, 1, _clock.GetUtcNow(), _clock.GetUtcNow() + JobScheduler.LeaseLength, default)).Single();
+        var dead = (await ledger.ClaimDueAsync("dead", Only(PagingJob.JobName), NoGroups, NoActiveOnly, 1, _clock.GetUtcNow(), _clock.GetUtcNow() + JobScheduler.LeaseLength, default)).Single();
 
         _clock.Advance(JobScheduler.LeaseLength - TimeSpan.FromSeconds(1));
         (await RunDueAsync(survivor)).Should().Be(0, "the dead holder's lease has not run out");
@@ -239,11 +268,11 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         var tenant = await SeedTenantAsync();
         var ledger = Ledger();
         await ledger.RequestAsync(PagingJob.JobName, tenant, default);
-        var first = (await ledger.ClaimDueAsync("process", Only(PagingJob.JobName), NoGroups, 1, Start, Start + JobScheduler.LeaseLength, default)).Single();
+        var first = (await ledger.ClaimDueAsync("process", Only(PagingJob.JobName), NoGroups, NoActiveOnly, 1, Start, Start + JobScheduler.LeaseLength, default)).Single();
 
         _clock.Advance(JobScheduler.LeaseLength + TimeSpan.FromSeconds(1));
         var now = _clock.GetUtcNow();
-        var second = (await ledger.ClaimDueAsync("process", Only(PagingJob.JobName), NoGroups, 1, now, now + JobScheduler.LeaseLength, default)).Single();
+        var second = (await ledger.ClaimDueAsync("process", Only(PagingJob.JobName), NoGroups, NoActiveOnly, 1, now, now + JobScheduler.LeaseLength, default)).Single();
 
         second.Holder.Should().NotBe(first.Holder);
         await ledger.CompleteAsync(first, now, null, null, default);
@@ -361,7 +390,7 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         var tenant = await SeedTenantAsync();
         var ledger = Ledger();
         await ledger.RequestAsync(PagingJob.JobName, tenant, default);
-        await ledger.ClaimDueAsync("dead", Only(PagingJob.JobName), NoGroups, 1, Start, Start + JobScheduler.LeaseLength, default);
+        await ledger.ClaimDueAsync("dead", Only(PagingJob.JobName), NoGroups, NoActiveOnly, 1, Start, Start + JobScheduler.LeaseLength, default);
 
         _clock.Advance(JobScheduler.LeaseLength + TimeSpan.FromMinutes(1));
         var requested = _clock.GetUtcNow();
@@ -378,7 +407,7 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         var tenant = await SeedTenantAsync();
         var ledger = Ledger();
         await ledger.RequestAsync(PagingJob.JobName, tenant, default);
-        var slow = (await ledger.ClaimDueAsync("slow", Only(PagingJob.JobName), NoGroups, 1, Start, Start + JobScheduler.LeaseLength, default)).Single();
+        var slow = (await ledger.ClaimDueAsync("slow", Only(PagingJob.JobName), NoGroups, NoActiveOnly, 1, Start, Start + JobScheduler.LeaseLength, default)).Single();
 
         _clock.Advance(JobScheduler.LeaseLength + TimeSpan.FromMinutes(1));
         var requested = _clock.GetUtcNow();
@@ -395,7 +424,7 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         var tenant = await SeedTenantAsync();
         var ledger = Ledger();
         await ledger.RequestAsync(PagingJob.JobName, tenant, default);
-        var lease = (await ledger.ClaimDueAsync("p", Only(PagingJob.JobName), NoGroups, 1, Start, Start + JobScheduler.LeaseLength, default)).Single();
+        var lease = (await ledger.ClaimDueAsync("p", Only(PagingJob.JobName), NoGroups, NoActiveOnly, 1, Start, Start + JobScheduler.LeaseLength, default)).Single();
         await ledger.CompleteAsync(lease, Start, null, null, default);
 
         await ledger.RequestAsync(PagingJob.JobName, tenant, TimeSpan.FromMinutes(1), default);
@@ -416,7 +445,7 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         var tenant = await SeedTenantAsync();
         var ledger = Ledger();
         await ledger.RequestAsync(PagingJob.JobName, tenant, default);
-        var lease = (await ledger.ClaimDueAsync("p", Only(PagingJob.JobName), NoGroups, 1, Start, Start + JobScheduler.LeaseLength, default)).Single();
+        var lease = (await ledger.ClaimDueAsync("p", Only(PagingJob.JobName), NoGroups, NoActiveOnly, 1, Start, Start + JobScheduler.LeaseLength, default)).Single();
 
         _clock.Advance(TimeSpan.FromSeconds(2));
         await ledger.RequestAsync(PagingJob.JobName, tenant, default);
@@ -435,7 +464,7 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         var tenant = await SeedTenantAsync();
         var ledger = Ledger();
         await ledger.RequestAsync(PagingJob.JobName, tenant, default);
-        var lease = (await ledger.ClaimDueAsync("p", Only(PagingJob.JobName), NoGroups, 1, Start, Start + JobScheduler.LeaseLength, default)).Single();
+        var lease = (await ledger.ClaimDueAsync("p", Only(PagingJob.JobName), NoGroups, NoActiveOnly, 1, Start, Start + JobScheduler.LeaseLength, default)).Single();
 
         _clock.Advance(TimeSpan.FromSeconds(5));
         await ledger.RequestAsync(PagingJob.JobName, tenant, TimeSpan.FromMinutes(1), default);
@@ -458,7 +487,7 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         var tenant = await SeedTenantAsync();
         var ledger = Ledger();
         await ledger.RequestAsync(PagingJob.JobName, tenant, default);
-        var lease = (await ledger.ClaimDueAsync("p", Only(PagingJob.JobName), NoGroups, 1, Start, Start + JobScheduler.LeaseLength, default)).Single();
+        var lease = (await ledger.ClaimDueAsync("p", Only(PagingJob.JobName), NoGroups, NoActiveOnly, 1, Start, Start + JobScheduler.LeaseLength, default)).Single();
 
         await ledger.RequestAsync(PagingJob.JobName, tenant, TimeSpan.FromMinutes(1), default);
         _clock.Advance(TimeSpan.FromSeconds(70));
@@ -479,7 +508,7 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         var tenant = await SeedTenantAsync();
         var ledger = Ledger();
         await ledger.RequestAsync(PagingJob.JobName, tenant, default);
-        var lease = (await ledger.ClaimDueAsync("p", Only(PagingJob.JobName), NoGroups, 1, Start, Start + JobScheduler.LeaseLength, default)).Single();
+        var lease = (await ledger.ClaimDueAsync("p", Only(PagingJob.JobName), NoGroups, NoActiveOnly, 1, Start, Start + JobScheduler.LeaseLength, default)).Single();
 
         _clock.Advance(TimeSpan.FromSeconds(5));
         await ledger.RequestAsync(PagingJob.JobName, tenant, TimeSpan.FromMinutes(1), default);
@@ -495,7 +524,7 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         var tenant = await SeedTenantAsync();
         var ledger = Ledger();
         await ledger.RequestAsync(PagingJob.JobName, tenant, default);
-        var lease = (await ledger.ClaimDueAsync("p", Only(PagingJob.JobName), NoGroups, 1, Start, Start + JobScheduler.LeaseLength, default)).Single();
+        var lease = (await ledger.ClaimDueAsync("p", Only(PagingJob.JobName), NoGroups, NoActiveOnly, 1, Start, Start + JobScheduler.LeaseLength, default)).Single();
 
         _clock.Advance(TimeSpan.FromSeconds(5));
         await ledger.RequestAsync(PagingJob.JobName, tenant, default);
@@ -515,7 +544,7 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         var tenant = await SeedTenantAsync();
         var ledger = Ledger();
         await ledger.RequestAsync(PagingJob.JobName, tenant, default);
-        var lease = (await ledger.ClaimDueAsync("p", Only(PagingJob.JobName), NoGroups, 1, Start, Start + JobScheduler.LeaseLength, default)).Single();
+        var lease = (await ledger.ClaimDueAsync("p", Only(PagingJob.JobName), NoGroups, NoActiveOnly, 1, Start, Start + JobScheduler.LeaseLength, default)).Single();
 
         _clock.Advance(TimeSpan.FromSeconds(5));
         await ledger.RequestAsync(PagingJob.JobName, tenant, TimeSpan.FromMinutes(3), default);
@@ -533,7 +562,7 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         var tenant = await SeedTenantAsync();
         var ledger = Ledger();
         await ledger.RequestAsync(PagingJob.JobName, tenant, default);
-        var lease = (await ledger.ClaimDueAsync("p", Only(PagingJob.JobName), NoGroups, 1, Start, Start + JobScheduler.LeaseLength, default)).Single();
+        var lease = (await ledger.ClaimDueAsync("p", Only(PagingJob.JobName), NoGroups, NoActiveOnly, 1, Start, Start + JobScheduler.LeaseLength, default)).Single();
 
         _clock.Advance(TimeSpan.FromSeconds(5));
         await ledger.RequestAsync(PagingJob.JobName, tenant, default);
@@ -593,6 +622,8 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
 
     private static readonly IReadOnlyDictionary<string, string> NoGroups = new Dictionary<string, string>();
 
+    private static readonly IReadOnlySet<string> NoActiveOnly = new HashSet<string>();
+
     private async Task<int> RunDueAsync(JobScheduler scheduler)
     {
         var started = await scheduler.PollAsync(default);
@@ -633,12 +664,19 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
     private async Task<JobLedgerEntry> RowAsync(string job, Guid tenant) =>
         (await Ledger().ListAsync(100_000, default)).Rows.Single(r => r.Job == job && r.TenantId == tenant);
 
-    private async Task<Guid> SeedTenantAsync()
+    private async Task<Guid> SeedTenantAsync(bool active = true)
     {
         var tenant = Guid.CreateVersion7();
         await using var conn = new NpgsqlConnection(_migrator);
         await conn.OpenAsync();
         await conn.SeedTenantAsync(tenant, tenant.ToString("N"), "T");
+        if (!active)
+        {
+            await using var deactivate = new NpgsqlCommand("UPDATE tenants SET is_active = false WHERE id = @id", conn);
+            deactivate.Parameters.AddWithValue("id", tenant);
+            await deactivate.ExecuteNonQueryAsync();
+        }
+
         return tenant;
     }
 
