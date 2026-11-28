@@ -291,6 +291,41 @@ describe("ConnectorConfigForm", () => {
 		await vi.waitFor(() => expect(onSave).toHaveBeenCalled());
 	});
 
+	describe("with nothing saved and no defaults", () => {
+		const noDefaults = {
+			type: "object",
+			properties: { serverUrl: { type: "string" } },
+			secrets: [],
+		};
+
+		it("counts the first edit as unsaved and saves it", async () => {
+			const onSave = vi.fn().mockResolvedValue(undefined);
+			render(ConnectorConfigForm, {
+				props: { storedConfiguration: {}, schema: noDefaults, configuration: {}, onSave },
+			});
+
+			await page.getByRole("textbox").fill("https://mine.example");
+
+			await expect.element(page.getByText("You have unsaved changes")).toBeVisible();
+			await page.getByRole("button", { name: "Save" }).click();
+			await vi.waitFor(() => expect(onSave).toHaveBeenCalled());
+			expect(onSave.mock.calls[0][0]).toEqual({ serverUrl: "https://mine.example" });
+			await expect.element(page.getByText("You have unsaved changes")).not.toBeInTheDocument();
+		});
+
+		it("clears the first edit on cancel", async () => {
+			render(ConnectorConfigForm, {
+				props: { storedConfiguration: {}, schema: noDefaults, configuration: {}, onSave: vi.fn() },
+			});
+
+			await page.getByRole("textbox").fill("https://mine.example");
+			await page.getByRole("button", { name: "Cancel" }).click();
+
+			await expect.element(page.getByRole("textbox")).toHaveValue("");
+			await expect.element(page.getByText("You have unsaved changes")).not.toBeInTheDocument();
+		});
+	});
+
 	describe("in setup", () => {
 		const setupSchema = {
 			type: "object",
