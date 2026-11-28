@@ -1,4 +1,5 @@
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
@@ -48,6 +49,17 @@ internal interface IDeviceStatusDecomposer
     Task<DeviceStatusDecomposition> DecomposeBatchAsync(
         IReadOnlyList<DeviceStatus> statuses, string? source, WriteOrigin origin, CancellationToken ct = default,
         DeviceStatusDecomposition? into = null);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.DeviceStatuses.IDeviceStatusService.PumpSuspensionWindowStartAsync"/>
+    Task<DateTime> PumpSuspensionWindowStartAsync(DateTime from, DateTime through, CancellationToken ct = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.DeviceStatuses.IDeviceStatusService.GetPumpSuspensionInputsAsync"/>
+    Task<IReadOnlyList<StoredArrival>> GetPumpSuspensionInputsAsync(
+        DateTime from, DateTime? storedAfter, int count, CancellationToken ct = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.DeviceStatuses.IDeviceStatusService.ReplayPumpModesAsync"/>
+    Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
+        IReadOnlyCollection<Guid> snapshotIds, CancellationToken ct = default);
 
     /// <summary>
     /// Deletes every v4 record of the stored device status <paramref name="storedId"/> resolves to:

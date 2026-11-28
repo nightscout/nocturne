@@ -110,6 +110,20 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<StoredArrival>> GetDecomposedArrivalsAsync(
+        DateTime from, DateTime? storedAfter, IReadOnlyCollection<DeviceEventType> eventTypes, int count,
+        CancellationToken ct = default)
+    {
+        var typeNames = eventTypes.Select(t => t.ToString()).ToList();
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await StoredArrivals.ReadAsync(
+            ctx.DeviceEvents.AsNoTracking().Where(e => e.Timestamp >= from && typeNames.Contains(e.EventType)
+                && e.CorrelationId != null && e.LegacyId != null && e.LegacyId != ""),
+            e => new StoredArrival(e.Id, e.SysCreatedAt, e.Timestamp, e.LegacyId),
+            storedAfter, count, ct);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<DeviceEvent>> GetOfTypesAsync(
         DateTime from, DateTime to, IReadOnlyCollection<DeviceEventType> eventTypes, int limit, CancellationToken ct = default)
     {

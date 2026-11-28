@@ -261,6 +261,27 @@ public interface ITreatmentService
     Task<bool> DeleteTreatmentAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The stored Pump Suspend and Pump Resume events dated from <paramref name="from"/> on, those dated
+    /// ahead of now included, that the suspension fold of their treatments' decomposition read,
+    /// deduplication's copies included, as
+    /// <see cref="IPumpSnapshotRepository.GetArrivalsAsync"/> pages them.
+    /// </summary>
+    Task<IReadOnlyList<StoredArrival>> GetPumpSuspensionInputsAsync(
+        DateTime from, DateTime? storedAfter, int count, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Folds the stored events <paramref name="deviceEventIds"/> names, of those
+    /// <see cref="GetPumpSuspensionInputsAsync"/> lists, into the <see cref="StateSpanCategory.PumpMode"/>
+    /// suspension spans again as one upload, as their decomposition folded them, and writes what changed.
+    /// </summary>
+    /// <returns>
+    /// The keys of the spans the fold opened, each with when the record that opened it arrived
+    /// (<see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.CarryPumpSuspensionsAsync"/>).
+    /// </returns>
+    Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
+        IReadOnlyCollection<Guid> deviceEventIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Delete multiple treatments with optional filtering
     /// </summary>
     /// <param name="find">Optional MongoDB query filter</param>

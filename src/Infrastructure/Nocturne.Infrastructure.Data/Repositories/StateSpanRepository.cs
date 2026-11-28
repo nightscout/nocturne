@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
@@ -736,6 +737,212 @@ public class StateSpanRepository : IStateSpanRepository
         if (deleted.Count > 0)
             await ReportWrittenAsync();
         return deleted;
+    }
+
+    /// <inheritdoc />
+    public async Task<CutShortPumpModeSpan?> GetFirstCutShortPumpSuspensionAsync(
+        TimeSpan aheadBy,
+        CancellationToken cancellationToken = default)
+    {
+        const string category = nameof(StateSpanCategory.PumpMode);
+        const string suspended = nameof(PumpModeState.Suspended);
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var spans = db.StateSpans.AsNoTracking().Where(s => s.Category == category && s.State == suspended);
+        return await spans
+            .Join(spans, s => s.SupersededById, by => (Guid?)by.Id, (s, by) => new { Span = s, By = by })
+            .Where(p => (p.Span.LegacyId!.StartsWith(PumpSuspensionSpanKeys.StatusPrefix)
+                    || p.Span.LegacyId!.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix))
+                && p.Span.EndTimestamp == p.By.StartTimestamp
+                && (p.By.EndTimestamp == p.By.StartTimestamp || p.By.StartTimestamp > p.By.CreatedAt + aheadBy))
+            .OrderBy(p => p.Span.StartTimestamp)
+            .ThenBy(p => p.Span.Id)
+            .Select(p => new CutShortPumpModeSpan(p.Span.Id, p.Span.StartTimestamp, p.By.Id))
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<DateTime> GetPumpSuspensionWindowStartAsync(DateTime from, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var start = from;
+        while (await PumpSuspensions(db.StateSpans.AsNoTracking())
+                   .Where(s => s.StartTimestamp < start && (s.EndTimestamp == null || s.EndTimestamp >= start))
+                   .MinAsync(s => (DateTime?)s.StartTimestamp, cancellationToken) is { } earlier)
+            start = earlier;
+        return start;
+    }
+
+    /// <inheritdoc />
+    public async Task<int> ResetPumpSuspensionsAsync(DateTime from, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var deleted = await db.ExecuteInTransactionAsync(async token =>
+        {
+            Guid[] rebuilt = [.. await KeyedToRecordsFrom(db, from).Select(s => s.Id).ToListAsync(token)];
+            if (rebuilt.Length == 0)
+                return 0;
+
+            await db.PlanForEachArrayAsync(rebuilt.Length, token);
+            var count = await db.AuditedSoftDeleteAsync(
+                db.StateSpans.Where(s => rebuilt.Contains(s.Id)), auditContext: null, "pump-suspension-rebuild", token);
+            await db.ReopenSupersededAsync(rebuilt, purged: false, token);
+            return count;
+        }, ct: cancellationToken);
+        if (deleted > 0)
+            await ReportWrittenAsync();
+        return deleted;
+    }
+
+    /// <inheritdoc />
+    public async Task<int> CarryPumpSuspensionsAsync(
+        IReadOnlyDictionary<string, DateTime> opened,
+        CancellationToken cancellationToken = default)
+    {
+        string[] keys = [.. opened.Keys.Where(k =>
+            k.StartsWith(PumpSuspensionSpanKeys.StatusPrefix, StringComparison.Ordinal)
+            || k.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix, StringComparison.Ordinal))];
+        if (keys.Length == 0)
+            return 0;
+
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var carried = await db.ExecuteInTransactionAsync(async token =>
+        {
+            await db.PlanForEachArrayAsync(keys.Length, token);
+            var spans = await PumpSuspensions(db.StateSpans).Where(s => keys.Contains(s.LegacyId!)).ToListAsync(token);
+            var deleted = await DeletedRowsAsync(db, keys, token);
+            var count = 0;
+            foreach (var span in spans)
+            {
+                var arrived = opened[span.LegacyId!];
+                var metadata = deleted.TryGetValue(span.LegacyId!, out var row)
+                    ? WithMetadataOf(span.MetadataJson, row.MetadataJson)
+                    : span.MetadataJson;
+                if (arrived >= span.CreatedAt && metadata == span.MetadataJson)
+                    continue;
+
+                if (arrived < span.CreatedAt)
+                    span.CreatedAt = arrived;
+                span.MetadataJson = metadata;
+                count++;
+            }
+
+            if (count > 0)
+                await db.SaveChangesAsync(token);
+            return count;
+        }, ct: cancellationToken);
+        if (carried > 0)
+            await ReportWrittenAsync();
+        return carried;
+    }
+
+    /// <inheritdoc />
+    public async Task<int> KeepPumpSuspensionEndsAsync(DateTime from, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var ended = await db.ExecuteInTransactionAsync(async token =>
+        {
+            var count = 0;
+            var open = await KeyedToRecordsFrom(db, from).Where(s => s.EndTimestamp == null).ToListAsync(token);
+            while (open.Count > 0)
+            {
+                string[] keys = [.. open.Select(s => s.LegacyId!)];
+                await db.PlanForEachArrayAsync(keys.Length, token);
+                var deleted = await DeletedRowsAsync(db, keys, token);
+                var closed = new List<StateSpanEntity>();
+                foreach (var span in open)
+                {
+                    if (deleted.GetValueOrDefault(span.LegacyId!).End is { } end && end >= span.StartTimestamp)
+                    {
+                        (span.EndTimestamp, span.SupersededById) = (end, null);
+                        closed.Add(span);
+                    }
+                }
+
+                if (closed.Count == 0)
+                    break;
+
+                await db.SaveChangesAsync(token);
+                count += closed.Count;
+                Guid[] endingNothing = [.. closed.Where(s => StateSpanSuccession.EndsNothing(s)).Select(s => s.Id)];
+                var released = await db.ReopenSupersededAsync(endingNothing, purged: false, token);
+                Guid[] reopened = [.. released.Where(r => r.Value.End is null).Select(r => r.Key)];
+                db.ChangeTracker.Clear();
+                if (reopened.Length == 0)
+                    break;
+
+                await db.PlanForEachArrayAsync(reopened.Length, token);
+                open = await PumpSuspensions(db.StateSpans)
+                    .Where(s => reopened.Contains(s.Id) && s.EndTimestamp == null)
+                    .ToListAsync(token);
+            }
+
+            return count;
+        }, ct: cancellationToken);
+        if (ended > 0)
+            await ReportWrittenAsync();
+        return ended;
+    }
+
+    /// <summary>
+    /// The live <see cref="StateSpanCategory.PumpMode"/> / <see cref="PumpModeState.Suspended"/> spans the
+    /// suspension folds opened (<see cref="PumpSuspensionSpanKeys"/>).
+    /// </summary>
+    private static IQueryable<StateSpanEntity> PumpSuspensions(IQueryable<StateSpanEntity> spans)
+    {
+        const string category = nameof(StateSpanCategory.PumpMode);
+        const string suspended = nameof(PumpModeState.Suspended);
+        return spans.Where(s => s.Category == category && s.State == suspended
+            && (s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.StatusPrefix)
+                || s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix)));
+    }
+
+    /// <summary>
+    /// The <see cref="PumpSuspensions"/> opened for a record dated from <paramref name="from"/> on: a pump
+    /// snapshot, or the device event of a Pump Suspend a treatment was decomposed into.
+    /// </summary>
+    private static IQueryable<StateSpanEntity> KeyedToRecordsFrom(NocturneDbContext db, DateTime from)
+    {
+        const string suspend = nameof(DeviceEventType.PumpSuspend);
+        var statuses = db.PumpSnapshots
+            .Where(p => p.Timestamp >= from)
+            .Select(p => PumpSuspensionSpanKeys.StatusPrefix + p.Id.ToString());
+        var treatments = db.DeviceEvents
+            .Where(e => e.Timestamp >= from && e.EventType == suspend && e.CorrelationId != null && e.LegacyId != null)
+            .Select(e => PumpSuspensionSpanKeys.TreatmentPrefix + e.LegacyId);
+        return PumpSuspensions(db.StateSpans)
+            .Where(s => statuses.Contains(s.LegacyId!) || treatments.Contains(s.LegacyId!));
+    }
+
+    /// <summary>The end and metadata of the latest row the system deleted under each of <paramref name="keys"/>.</summary>
+    private static async Task<Dictionary<string, (DateTime? End, string? MetadataJson)>> DeletedRowsAsync(
+        NocturneDbContext db, string[] keys, CancellationToken ct) =>
+        (await db.StateSpans.IncludingDeleted().AsNoTracking()
+            .Where(s => s.DeletedAt != null
+                && !EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty)
+                && keys.Contains(s.LegacyId!))
+            .Select(s => new { s.LegacyId, s.DeletedAt, s.EndTimestamp, s.MetadataJson })
+            .ToListAsync(ct))
+        .GroupBy(s => s.LegacyId!, StringComparer.Ordinal)
+        .Select(g => g.MaxBy(s => s.DeletedAt)!)
+        .ToDictionary(s => s.LegacyId!, s => (s.EndTimestamp, s.MetadataJson), StringComparer.Ordinal);
+
+    /// <summary><paramref name="metadata"/> with each key of <paramref name="carried"/> it lacks.</summary>
+    private static string? WithMetadataOf(string? metadata, string? carried)
+    {
+        if (carried is null || JsonNode.Parse(carried) is not JsonObject from)
+            return metadata;
+
+        var merged = metadata is null ? new JsonObject() : JsonNode.Parse(metadata) as JsonObject ?? new JsonObject();
+        var added = false;
+        foreach (var (key, value) in from)
+        {
+            if (merged.ContainsKey(key))
+                continue;
+            merged[key] = value?.DeepClone();
+            added = true;
+        }
+
+        return added ? merged.ToJsonString() : metadata;
     }
 
     /// <inheritdoc />

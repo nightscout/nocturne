@@ -26,6 +26,12 @@ internal sealed class SpanState
 
     public List<StateSpan> Opened { get; } = [];
 
+    /// <summary>The original ids of the spans the folds opened, each with the arrival the fold gave it.</summary>
+    public IReadOnlyDictionary<string, DateTime> OpenedArrivals() =>
+        Opened.Where(s => !string.IsNullOrEmpty(s.OriginalId) && s.CreatedAt is not null)
+            .GroupBy(s => s.OriginalId!, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Min(s => s.CreatedAt!.Value), StringComparer.Ordinal);
+
     public List<StateSpan> Changed { get; } = [];
 
     public void Change(StateSpan span)

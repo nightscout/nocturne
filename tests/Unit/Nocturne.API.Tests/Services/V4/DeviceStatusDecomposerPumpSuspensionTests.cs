@@ -202,6 +202,73 @@ public class DeviceStatusDecomposerPumpSuspensionTests
     }
 
     /// <summary>
+    /// A stored snapshot dated as the new one is not its prior: the prior is dated strictly before, so the
+    /// suspended snapshot dated alike does not make this one a repeat.
+    /// </summary>
+    [Fact]
+    public async Task PriorIsDatedStrictlyBefore_NotAlike()
+    {
+        Stored(Noon.AddHours(-1), suspended: false);
+        Stored(Noon, suspended: true);
+
+        await _decomposer.DecomposeBatchAsync([MakeDeviceStatus("legacy-alike", Noon, suspended: true)], null, WriteOrigin.Live);
+
+        Suspensions.Should().ContainSingle(span => span.StartTimestamp == Noon && span.EndTimestamp == null);
+    }
+
+    /// <summary>
+    /// Of stored snapshots dated alike before the new one, the prior is the first the timeline read.
+    /// </summary>
+    [Fact]
+    public async Task OfPriorsDatedAlike_TheFirstReadIsThePrior()
+    {
+        Stored(Noon.AddHours(-1), suspended: true);
+        Stored(Noon.AddHours(-1), suspended: false);
+
+        await _decomposer.DecomposeBatchAsync([MakeDeviceStatus("legacy-tie", Noon, suspended: true)], null, WriteOrigin.Live);
+
+        Suspensions.Should().BeEmpty("the first prior read was suspended too, so there is no transition");
+    }
+
+    /// <summary>
+    /// A snapshot stored after the batch was not there when the batch was first folded, so it is not the
+    /// prior of a snapshot folded again: the snapshot dated before it is.
+    /// </summary>
+    [Fact]
+    public async Task ASnapshotStoredAfterTheBatch_IsNotItsPrior()
+    {
+        var arrived = Noon.AddMinutes(5);
+        _stored.Add(new V4Models.PumpSnapshot { Id = Guid.NewGuid(), Timestamp = Noon.AddHours(-2), Suspended = false, CreatedAt = arrived.AddHours(-2) });
+        _stored.Add(new V4Models.PumpSnapshot { Id = Guid.NewGuid(), Timestamp = Noon.AddHours(-1), Suspended = true, CreatedAt = arrived.AddHours(1) });
+        var snapshot = new V4Models.PumpSnapshot { Id = Guid.NewGuid(), Timestamp = Noon, Suspended = true, CreatedAt = arrived };
+        _stored.Add(snapshot);
+        _pumpRepoMock.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => [.. _stored.Where(p => ids.Contains(p.Id))]);
+
+        await _decomposer.ReplayPumpModesAsync([snapshot.Id]);
+
+        Suspensions.Should().ContainSingle(span => span.StartTimestamp == Noon);
+    }
+
+    /// <summary>
+    /// A live batch reads every stored snapshot as a prior: a resume sent again after a suspension dated
+    /// before it was stored late ends that suspension at the resume.
+    /// </summary>
+    [Fact]
+    public async Task AResumeSentAgainLive_EndsASuspensionStoredAfterItFirstArrived()
+    {
+        var arrived = Noon.AddMinutes(5);
+        _stored.Add(new V4Models.PumpSnapshot { Id = Guid.NewGuid(), Timestamp = Noon.AddHours(-2), Suspended = false, CreatedAt = arrived.AddHours(-2) });
+        _stored.Add(new V4Models.PumpSnapshot { Id = Guid.NewGuid(), LegacyId = "legacy-x", Timestamp = Noon, Suspended = false, CreatedAt = arrived });
+        _stored.Add(new V4Models.PumpSnapshot { Id = Guid.NewGuid(), Timestamp = Noon.AddHours(-1), Suspended = true, CreatedAt = arrived.AddHours(1) });
+        var late = OpenSuspension("late", Noon.AddHours(-1));
+
+        await _decomposer.DecomposeBatchAsync([MakeDeviceStatus("legacy-x", Noon, suspended: false)], null, WriteOrigin.Live);
+
+        Suspensions.Should().ContainSingle(span => span.Id == late.Id && span.EndTimestamp == Noon);
+    }
+
+    /// <summary>
     /// A re-sent resume ends at the transition its first decomposition ended the span at, so it neither
     /// backfills a second suspension nor ends a later one.
     /// </summary>

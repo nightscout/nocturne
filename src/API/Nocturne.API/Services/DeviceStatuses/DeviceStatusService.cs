@@ -75,6 +75,18 @@ internal sealed class DeviceStatusService(
         IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default) =>
         await decomposer.DecomposeBatchAsync(statuses, source, WriteOrigin.Backfill, cancellationToken);
 
+    public Task<DateTime> PumpSuspensionWindowStartAsync(
+        DateTime from, DateTime through, CancellationToken cancellationToken = default) =>
+        decomposer.PumpSuspensionWindowStartAsync(from, through, cancellationToken);
+
+    public Task<IReadOnlyList<StoredArrival>> GetPumpSuspensionInputsAsync(
+        DateTime from, DateTime? storedAfter, int count, CancellationToken cancellationToken = default) =>
+        decomposer.GetPumpSuspensionInputsAsync(from, storedAfter, count, cancellationToken);
+
+    public Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
+        IReadOnlyCollection<Guid> snapshotIds, CancellationToken cancellationToken = default) =>
+        decomposer.ReplayPumpModesAsync(snapshotIds, cancellationToken);
+
     /// <remarks>
     /// The id may be only the wire form of the stored one, and the stored snapshots are found by the
     /// stored id.

@@ -495,6 +495,16 @@ internal class TreatmentService : ITreatmentService
     }
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<StoredArrival>> GetPumpSuspensionInputsAsync(
+        DateTime from, DateTime? storedAfter, int count, CancellationToken cancellationToken = default) =>
+        _decomposer.GetPumpSuspensionInputsAsync(from, storedAfter, count, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
+        IReadOnlyCollection<Guid> deviceEventIds, CancellationToken cancellationToken = default) =>
+        _decomposer.ReplayPumpSuspensionsAsync(deviceEventIds, cancellationToken);
+
+    /// <inheritdoc />
     /// <returns>The number of treatments deleted.</returns>
     public async Task<long> DeleteTreatmentsAsync(
         string? find = null, CancellationToken cancellationToken = default)

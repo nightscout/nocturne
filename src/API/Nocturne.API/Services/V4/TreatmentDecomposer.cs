@@ -1871,6 +1871,56 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 StateSpanCategory.PumpMode, at.Min(), at.Max(), [null], SuspensionSuccessorReach, ct));
     }
 
+    /// <inheritdoc />
+    public Task<IReadOnlyList<StoredArrival>> GetPumpSuspensionInputsAsync(
+        DateTime from, DateTime? storedAfter, int count, CancellationToken ct = default) =>
+        _deviceEventRepository.GetDecomposedArrivalsAsync(from, storedAfter, FoldedEventTypes, count, ct);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Each stored event is projected back to the treatment it was decomposed from, under the legacy id
+    /// its span is keyed to, and arrives when its device event was stored.
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
+        IReadOnlyCollection<Guid> deviceEventIds, CancellationToken ct = default)
+    {
+        var stored = (await _deviceEventRepository.GetByIdsAsync(deviceEventIds, ct)).Where(IsFolded).ToList();
+        if (stored.Count == 0)
+            return new Dictionary<string, DateTime>();
+
+        var events = new List<(BatchTreatment Treatment, DeviceEventType Type)>(stored.Count);
+        var arrivals = new Dictionary<int, DateTime>(stored.Count);
+        foreach (var (deviceEvent, index) in stored.Select((e, i) => (e, i)))
+        {
+            var treatment = LegacyTreatmentTables.ProjectDeviceEvent(deviceEvent);
+            treatment.Id = deviceEvent.LegacyId;
+            events.Add((new BatchTreatment(index, treatment, ClassifyTreatment(treatment), deviceEvent.CorrelationId!.Value),
+                deviceEvent.EventType));
+            arrivals[index] = deviceEvent.CreatedAt;
+        }
+
+        var result = new TreatmentDecomposition();
+        var sources = new Dictionary<StateSpan, BatchTreatment>(ReferenceEqualityComparer.Instance);
+        var spans = await PreloadSpansAsync(events, arrivals, ct);
+        FoldPumpSuspensions(events, arrivals, spans, sources);
+        foreach (var (span, source) in sources)
+            result.SpanOwners[span] = source.CorrelationId;
+        await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, ct);
+        return spans.OpenedArrivals();
+    }
+
+    private static readonly DeviceEventType[] FoldedEventTypes = [DeviceEventType.PumpSuspend, DeviceEventType.PumpResume];
+
+    /// <summary>
+    /// Whether the suspension fold read <paramref name="deviceEvent"/>: a suspend or resume a treatment was
+    /// decomposed into, which carries the treatment's correlation id and legacy id. A connector writes its
+    /// device events with neither, and no fold reads them.
+    /// </summary>
+    private static bool IsFolded(V4Models.DeviceEvent deviceEvent) =>
+        FoldedEventTypes.Contains(deviceEvent.EventType)
+        && deviceEvent.CorrelationId is not null
+        && !string.IsNullOrEmpty(deviceEvent.LegacyId);
+
     /// <summary>How many pump-mode spans after the batch's window the suspension fold reads.</summary>
     private const int SuspensionSuccessorReach = 10;
 
@@ -2268,7 +2318,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var at = transition.At;
             if (type == DeviceEventType.PumpSuspend)
             {
-                var key = $"pump-suspended-tx:{treatment.Id}";
+                var key = PumpSuspensionSpanKeys.OfTreatment(treatment.Id!);
                 var keyed = pumpModes.FirstOrDefault(s => s.OriginalId == key);
                 if (keyed is not null && EndOf(keyed) is not null)
                     continue;
