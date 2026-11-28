@@ -659,6 +659,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         IEnumerable<Bolus> boluses,
         IEnumerable<CarbIntake> carbIntakes,
         int windowDays,
+        DateTime? startDate,
+        DateTime? endDate,
         DiabetesPopulation population = DiabetesPopulation.Type1Adult,
         ExtendedAnalysisConfig? config = null,
         TimeZoneInfo? timeZone = null
@@ -675,6 +677,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             carbIntakesList,
             windowDays,
             config ?? ConfigForPopulation(population),
+            startDate,
+            endDate,
             timeZone: timeZone
         );
 
@@ -3399,7 +3403,12 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             return null;
 
         var periodStart = reportStart ?? entries.Min(reading => reading.Timestamp);
-        var periodEnd = reportEnd ?? entries.Max(reading => reading.Timestamp);
+        // A window ending in the future has no readings owed past now, as in UntilMills.
+        var periodEnd = TimeBounds.Earlier(
+            reportEnd ?? entries.Max(reading => reading.Timestamp),
+            timeProvider.GetUtcNow().UtcDateTime);
+        if (periodEnd <= periodStart)
+            return null;
 
         var cadences = new Dictionary<Guid, double>();
         var windows = new List<(DateTime Start, DateTime End)>();
@@ -3408,9 +3417,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         {
             foreach (var device in cgmDevices)
             {
-                var windowStart =
-                    device.Start is { } start && start > periodStart ? start : periodStart;
-                var windowEnd = device.End is { } end && end < periodEnd ? end : periodEnd;
+                var windowStart = TimeBounds.Later(periodStart, device.Start);
+                var windowEnd = TimeBounds.Earlier(periodEnd, device.End);
                 if (windowEnd <= windowStart)
                     continue;
 
@@ -3447,8 +3455,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 foreach (var window in period)
                 {
                     credited.Add((
-                        start > window.Start ? start : window.Start,
-                        end < window.End ? end : window.End));
+                        TimeBounds.Later(start, window.Start),
+                        TimeBounds.Earlier(end, window.End)));
                 }
             }
         }

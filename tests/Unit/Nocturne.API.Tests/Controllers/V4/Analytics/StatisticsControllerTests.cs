@@ -259,11 +259,13 @@ public partial class StatisticsControllerTests
                 It.IsAny<IEnumerable<Bolus>>(),
                 It.IsAny<IEnumerable<CarbIntake>>(),
                 It.IsAny<int>(),
+                It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(),
                 It.IsAny<DiabetesPopulation>(),
                 It.IsAny<ExtendedAnalysisConfig?>(),
                 It.IsAny<TimeZoneInfo?>()))
-            .Callback<IEnumerable<SensorGlucose>, IEnumerable<Bolus>, IEnumerable<CarbIntake>, int, DiabetesPopulation, ExtendedAnalysisConfig?, TimeZoneInfo?>(
-                (entries, _, _, _, _, _, _) => analysedEntries = entries.ToList())
+            .Callback<IEnumerable<SensorGlucose>, IEnumerable<Bolus>, IEnumerable<CarbIntake>, int, DateTime?, DateTime?, DiabetesPopulation, ExtendedAnalysisConfig?, TimeZoneInfo?>(
+                (entries, _, _, _, _, _, _, _, _) => analysedEntries = entries.ToList())
             .Returns(analysis);
         _statsServiceMock
             .Setup(s => s.CalculateAveragedStats(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<TimeZoneInfo>()))
@@ -303,6 +305,8 @@ public partial class StatisticsControllerTests
                 It.IsAny<IEnumerable<Bolus>>(),
                 It.IsAny<IEnumerable<CarbIntake>>(),
                 It.IsAny<int>(),
+                It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(),
                 It.IsAny<DiabetesPopulation>(),
                 It.IsAny<ExtendedAnalysisConfig?>(),
                 It.IsAny<TimeZoneInfo?>()))
@@ -322,6 +326,8 @@ public partial class StatisticsControllerTests
             It.IsAny<IEnumerable<Bolus>>(),
             It.IsAny<IEnumerable<CarbIntake>>(),
             It.IsAny<int>(),
+            It.IsAny<DateTime?>(),
+            It.IsAny<DateTime?>(),
             DiabetesPopulation.Type1Adult,
             It.IsAny<ExtendedAnalysisConfig?>(),
             It.IsAny<TimeZoneInfo?>()), Times.Once);
@@ -338,6 +344,8 @@ public partial class StatisticsControllerTests
                 It.IsAny<IEnumerable<Bolus>>(),
                 It.IsAny<IEnumerable<CarbIntake>>(),
                 It.IsAny<int>(),
+                It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(),
                 It.IsAny<DiabetesPopulation>(),
                 It.IsAny<ExtendedAnalysisConfig?>(),
                 It.IsAny<TimeZoneInfo?>()))
@@ -2007,6 +2015,8 @@ public partial class StatisticsControllerTests
                 It.IsAny<IEnumerable<Bolus>>(),
                 It.IsAny<IEnumerable<CarbIntake>>(),
                 It.IsAny<int>(),
+                It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(),
                 It.IsAny<DiabetesPopulation>(),
                 It.IsAny<ExtendedAnalysisConfig?>(),
                 It.IsAny<TimeZoneInfo?>()))
@@ -2023,9 +2033,47 @@ public partial class StatisticsControllerTests
             It.IsAny<IEnumerable<Bolus>>(),
             It.IsAny<IEnumerable<CarbIntake>>(),
             1,
+            new DateTime(2026, 3, 9, 13, 0, 0, DateTimeKind.Utc),
+            new DateTime(2026, 3, 10, 13, 0, 0, DateTimeKind.Utc),
             It.IsAny<DiabetesPopulation>(),
             It.IsAny<ExtendedAnalysisConfig?>(),
             It.Is<TimeZoneInfo?>(z => z != null && z.Id == "Australia/Sydney")), Times.Once);
+    }
+
+    [Fact]
+    public async Task AnalyzeGlucoseDataExtended_ReadsALocalKindWindowAsTheSameUtcInstants()
+    {
+        var start = new DateTime(2026, 3, 9, 13, 0, 0, DateTimeKind.Utc);
+        var end = start.AddDays(1);
+        _statsServiceMock
+            .Setup(s => s.AnalyzeGlucoseDataExtended(
+                It.IsAny<IEnumerable<SensorGlucose>>(),
+                It.IsAny<IEnumerable<Bolus>>(),
+                It.IsAny<IEnumerable<CarbIntake>>(),
+                It.IsAny<int>(),
+                It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(),
+                It.IsAny<DiabetesPopulation>(),
+                It.IsAny<ExtendedAnalysisConfig?>(),
+                It.IsAny<TimeZoneInfo?>()))
+            .Returns(new ExtendedGlucoseAnalytics());
+
+        await CreateController().AnalyzeGlucoseDataExtended(new ExtendedGlucoseAnalyticsRequest
+        {
+            StartDate = start.ToLocalTime(),
+            EndDate = end.ToLocalTime(),
+        });
+
+        _statsServiceMock.Verify(s => s.AnalyzeGlucoseDataExtended(
+            It.IsAny<IEnumerable<SensorGlucose>>(),
+            It.IsAny<IEnumerable<Bolus>>(),
+            It.IsAny<IEnumerable<CarbIntake>>(),
+            It.IsAny<int>(),
+            It.Is<DateTime?>(d => d == start && d.Value.Kind == DateTimeKind.Utc),
+            It.Is<DateTime?>(d => d == end && d.Value.Kind == DateTimeKind.Utc),
+            It.IsAny<DiabetesPopulation>(),
+            It.IsAny<ExtendedAnalysisConfig?>(),
+            It.IsAny<TimeZoneInfo?>()), Times.Once);
     }
 
     [Fact]
@@ -2047,6 +2095,8 @@ public partial class StatisticsControllerTests
             It.IsAny<IEnumerable<Bolus>>(),
             It.IsAny<IEnumerable<CarbIntake>>(),
             7,
+            new DateTime(2026, 2, 28, 13, 0, 0, DateTimeKind.Utc),
+            new DateTime(2026, 3, 7, 12, 59, 59, 999, DateTimeKind.Utc),
             It.IsAny<DiabetesPopulation>(),
             It.IsAny<ExtendedAnalysisConfig?>(),
             It.Is<TimeZoneInfo?>(z => z != null && z.Id == "Australia/Sydney")), Times.Once);
@@ -2061,6 +2111,8 @@ public partial class StatisticsControllerTests
                 It.IsAny<IEnumerable<Bolus>>(),
                 It.IsAny<IEnumerable<CarbIntake>>(),
                 It.IsAny<int>(),
+                It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(),
                 It.IsAny<DiabetesPopulation>(),
                 It.IsAny<ExtendedAnalysisConfig?>(),
                 It.IsAny<TimeZoneInfo?>()))
@@ -2073,6 +2125,8 @@ public partial class StatisticsControllerTests
             It.IsAny<IEnumerable<Bolus>>(),
             It.IsAny<IEnumerable<CarbIntake>>(),
             StatisticsService.ClinicalMinimumDays,
+            null,
+            null,
             It.IsAny<DiabetesPopulation>(),
             It.IsAny<ExtendedAnalysisConfig?>(),
             It.IsAny<TimeZoneInfo?>()), Times.Once);

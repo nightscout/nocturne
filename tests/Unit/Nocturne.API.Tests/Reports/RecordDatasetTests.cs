@@ -845,6 +845,25 @@ public class RecordDatasetTests
     }
 
     [Fact]
+    public async Task Sensor_worn_is_measured_over_the_range_and_equals_the_figure_the_review_lens_reads()
+    {
+        var harness = new Harness();
+        var wornFrom = Now.AddDays(-14).AddDays(14 * 2 / 3.0);
+        harness.WithGlucose(at => at >= wornFrom ? 120 : 0);
+        var (runner, context, _) = harness.Arrange(Scope.GlucoseRead);
+
+        var row = (await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "hours": 336 }, "panels": [ { "dataset": { "name": "glucose_statistics" }, "kind": "stat_tiles" } ] }
+            """), context, CancellationToken.None)).Panels.Single().Rows.Single();
+        var lens = (await harness.RangeAnalytics().ReadAsync(
+            Now.AddDays(-14).UtcDateTime, Now.UtcDateTime, DiabetesPopulation.Type1Adult, null, CancellationToken.None))
+            .Analysis.DataQuality.CgmActivePercent;
+
+        ((double)row[GlucoseStatisticsDataset.CoverageField]!).Should().BeApproximately(100.0 / 3, 0.5);
+        row[GlucoseStatisticsDataset.CoverageField].Should().Be(ScaledRounding.Round(lens, 1));
+    }
+
+    [Fact]
     public async Task Own_range_figures_equal_range_analytics_personal_range_for_a_schedule_that_varies()
     {
         var harness = new Harness();

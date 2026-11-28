@@ -96,7 +96,8 @@ internal sealed class ReportRunCache
         var entries = await GlucoseAsync(request, cancellationToken);
         var clock = await ClockAsync(request, cancellationToken);
         var analysis = request.Services.GetRequiredService<IStatisticsService>().AnalyzeGlucoseDataExtended(
-            entries, [], [], StatisticsService.WindowDays(request.From.UtcDateTime, request.To.UtcDateTime), Population, timeZone: clock.Zone);
+            entries, [], [], StatisticsService.WindowDays(request.From.UtcDateTime, request.To.UtcDateTime),
+            request.From.UtcDateTime, request.To.UtcDateTime, Population, timeZone: clock.Zone);
         _analysis[key] = analysis;
         return analysis;
     }

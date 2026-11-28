@@ -46,8 +46,8 @@ public sealed class RangeAnalyticsReader(
         var treatments = TreatmentRangeReads.Start(
             bolusRepository,
             carbIntakeRepository,
-            DateTime.SpecifyKind(startDate, DateTimeKind.Utc),
-            DateTime.SpecifyKind(endDate, DateTimeKind.Utc),
+            startDate.AsUtc(),
+            endDate.AsUtc(),
             ct);
 
         var analytics = ReadCoreAsync(startDate, endDate, population, patientDeviceId: null, treatments, ct);
@@ -66,8 +66,8 @@ public sealed class RangeAnalyticsReader(
         TreatmentRangeReads? treatments,
         CancellationToken ct)
     {
-        var startDt = DateTime.SpecifyKind(startDate, DateTimeKind.Utc);
-        var endDt = DateTime.SpecifyKind(endDate, DateTimeKind.Utc);
+        var startDt = startDate.AsUtc();
+        var endDt = endDate.AsUtc();
 
         treatments ??= TreatmentRangeReads.Start(bolusRepository, carbIntakeRepository, startDt, endDt, ct);
 
@@ -99,6 +99,8 @@ public sealed class RangeAnalyticsReader(
                     boluses,
                     carbs,
                     StatisticsService.WindowDays(startDt, endDt),
+                    startDt,
+                    endDt,
                     population,
                     timeZone: clock.Zone
                 ),

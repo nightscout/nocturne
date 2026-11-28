@@ -165,9 +165,7 @@ internal sealed class GlucoseStatisticsDataset : IReportDataset
             ["targetHigh"] = ReportGlucose.Scale(thresholds.TargetTop, useMmol),
         };
 
-        double? worn = count == 0 ? null : request.Services.GetRequiredService<IStatisticsService>()
-            .CalculateCgmActivePercent(entries, request.From.UtcDateTime, request.To.UtcDateTime);
-        row[CoverageField] = worn is { } w ? ScaledRounding.Round(w, 1) : null;
+        row[CoverageField] = IfAny(ScaledRounding.Round(analysis.DataQuality.CgmActivePercent, 1));
 
         if (schedule is not null)
         {
