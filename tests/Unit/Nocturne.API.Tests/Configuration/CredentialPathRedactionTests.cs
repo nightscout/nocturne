@@ -62,6 +62,8 @@ public partial class CredentialPathRedactionTests : IClassFixture<CredentialPath
     [InlineData("GET", "/api/v4/alert-invites/{0}", "/api/v4/alert-invites/{token}")]
     [InlineData("POST", "/api/v4/alert-invites/{0}/redeem", "/api/v4/alert-invites/{token}/redeem")]
     [InlineData("GET", "/api/v4/chat-identity/links/pending/{0}", "/api/v4/chat-identity/links/pending/{token}")]
+    [InlineData("GET", "/api/v4/clockfaces/{0}/data", "/api/v4/clockfaces/{id}/data")]
+    [InlineData("PUT", "/api/v4/clockfaces/{0}", "/api/v4/clockfaces/{id}")]
     public async Task CredentialRoute_LeavesNoTokenInLogsScopesOrSpans(
         string method,
         string pathFormat,
@@ -146,6 +148,24 @@ public partial class CredentialPathRedactionTests : IClassFixture<CredentialPath
 
         redacted.Should().Be(expected is not null);
         result.Should().Be(expected);
+    }
+
+    /// <summary>A clock face id is the face's public link, so no read or mutation audit row records it.</summary>
+    [Theory]
+    [InlineData("/api/v4/clockfaces/{0}", "/api/v4/clockfaces/{{id}}")]
+    [InlineData("/api/v4/clockfaces/{0}/glucose", "/api/v4/clockfaces/{{id}}/glucose")]
+    [InlineData("/api/v4/clockfaces/{0}/data", "/api/v4/clockfaces/{{id}}/data")]
+    [InlineData("/api/v4/clockfaces/{0}/chart", "/api/v4/clockfaces/{{id}}/chart")]
+    [InlineData("/api/v4/clockfaces/{0}/alerts", "/api/v4/clockfaces/{{id}}/alerts")]
+    [InlineData("/api/v4/clockfaces/{0}/alerts/{1}/seen", "/api/v4/clockfaces/{{id}}/alerts/{1}/seen")]
+    public void A_clock_face_path_is_recorded_without_the_face_id(string pathFormat, string redactedFormat)
+    {
+        var faceId = Guid.NewGuid();
+        var excursionId = Guid.NewGuid();
+        var redactor = _factory.Services.GetRequiredService<CredentialPathRedactor>();
+
+        redactor.Redact(string.Format(pathFormat, faceId, excursionId))
+            .Should().Be(string.Format(redactedFormat, faceId, excursionId));
     }
 
     [Fact]

@@ -2,6 +2,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Authorization;
 using Nocturne.API.Services.Platform;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models;
@@ -22,12 +23,14 @@ public class ClockFaceServiceAuditTests : IDisposable
 {
     private static readonly Guid MemberId = Guid.CreateVersion7();
 
+    private readonly AuditEntityIdKey _key = new("test-instance-key-of-at-least-32-characters"u8);
+
     private readonly NocturneDbContext _db;
     private readonly ClockFaceService _service;
 
     public ClockFaceServiceAuditTests()
     {
-        _db = TestDbContextFactory.CreateInMemoryContext(null, new MutationAuditInterceptor());
+        _db = TestDbContextFactory.CreateInMemoryContext(null, new MutationAuditInterceptor(_key));
         _db.AttributedTo(new MemberAuditContext());
         _db.TenantId = Guid.CreateVersion7();
         _service = new ClockFaceService(
@@ -63,14 +66,14 @@ public class ClockFaceServiceAuditTests : IDisposable
         rows.Should().AllSatisfy(r =>
         {
             r.EntityType.Should().Be("ClockFace");
-            r.EntityId.Should().Be(face.Id);
+            r.EntityId.Should().Be(_key.Of("ClockFace", face.Id), "the face id is its public link");
             r.ActorSubjectId.Should().Be(MemberId);
             r.ActorName.Should().Be("Member");
         });
 
         var update = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(rows.Single(r => r.Action == "update").ChangesJson!)!;
-        update.Keys.Should().BeEquivalentTo("ConfigJson.settings.showAlerts", "ConfigJson.settings.allowMarkSeen");
-        update["ConfigJson.settings.showAlerts"].GetProperty("new").GetBoolean().Should().BeTrue();
+        update.Keys.Should().BeEquivalentTo("ConfigJson/settings/showAlerts", "ConfigJson/settings/allowMarkSeen");
+        update["ConfigJson/settings/showAlerts"].GetProperty("new").GetString().Should().Be("true");
 
         var deleted = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(rows.Single(r => r.Action == "delete").ChangesJson!)!;
         deleted["Name"].GetString().Should().Be("Bedside");

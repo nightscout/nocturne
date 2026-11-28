@@ -475,6 +475,10 @@ public static class AuditedBulkDeleteExtensions
         List<T> affectedRecords,
         IAuditContext? auditContext) where T : class, IAuditable
     {
+        if (AuditedEntityIds.IsHashed(typeof(T)))
+            throw new InvalidOperationException(
+                $"{typeof(T).Name} audit rows record a keyed hash of the id, which the bulk delete helpers do not write.");
+
         if (auditContext.IsSystemMutation())
             return [];
 

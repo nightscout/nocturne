@@ -7,9 +7,10 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// <summary>
 /// PostgreSQL entity for ClockFace (saved clock face configuration)
 /// Stores user-created clock face layouts with drag-and-drop configured elements.
-/// Audited as a share link is: its id is a public link to what its layout shows.
+/// The id is the face's public link: anyone holding it reads what the layout shows, without signing in.
 /// </summary>
 [Table("clock_faces")]
+[AuditHashedEntityId]
 public class ClockFaceEntity : ITenantScoped, ISystemTimestamped, IEntityCreated, IAuditable
 {
     /// <summary>
@@ -42,7 +43,7 @@ public class ClockFaceEntity : ITenantScoped, ISystemTimestamped, IEntityCreated
     /// Clock face configuration as JSONB (rows, elements, settings)
     /// </summary>
     [Column("config", TypeName = "jsonb")]
-    [AuditJsonDiff]
+    [AuditJsonDiff(RedactedKeys = ["backgroundImage"])]
     public string ConfigJson { get; set; } = "{}";
 
     /// <summary>

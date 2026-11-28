@@ -2,6 +2,7 @@ using FluentAssertions;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Tests.Interceptors;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -152,6 +153,22 @@ public class AuditLogReaderTests : IDisposable
             .Pagination.Total.Should().Be(2);
         (await Reader(_tenant).GetMutationsAsync(Window(), new MutationAuditFilter("delete", id)))
             .Data.Should().ContainSingle().Which.Action.Should().Be("delete");
+    }
+
+    [Fact]
+    public async Task AFaceIdFindsTheRowsThatRecordItsKeyedHash()
+    {
+        var key = new TestAuditEntityIdKey();
+        var faceId = Guid.CreateVersion7();
+        await StoreAsync(
+            Mutation(_tenant, 1, "ClockFace", entityId: key.Of("ClockFace", faceId)),
+            Mutation(_tenant, 2, "ClockFace", entityId: key.Of("ClockFace", Guid.CreateVersion7())),
+            Mutation(_tenant, 3, entityId: faceId));
+        var reader = new AuditLogReader(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), key);
+
+        var page = await reader.GetMutationsAsync(Window(), new MutationAuditFilter(null, faceId));
+
+        page.Data.Select(e => e.EntityType).Should().BeEquivalentTo("ClockFace", "Entry");
     }
 
     [Fact]
