@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -10,8 +11,9 @@ using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
-using Xunit;
+using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
+using Xunit;
 
 namespace Nocturne.Connectors.Nightscout.Tests.Services;
 
@@ -19,12 +21,17 @@ namespace Nocturne.Connectors.Nightscout.Tests.Services;
 /// Glucose, device status and activity resume from the newest stored time, so a record the source
 /// receives after a newer one (CGM readings backfilled once the signal returns, activity a health app
 /// syncs hours late) sits below the cursor. The catch-up hands what its read returned below the
-/// cursor to the publisher's recent path, which writes only what is not already stored.
+/// cursor to the publisher's recent path, which writes only what is not already stored. Once an hour
+/// the entries read reaches 72 hours back, and stored entries it lacks are deleted once the source
+/// confirms them gone.
 /// </summary>
 public class NightscoutBackfillReconcileTests
 {
     private static readonly DateTime Now = new(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime From = Now.AddMinutes(-30);
+
+    private const string NewId = "65f1a2b3c4d5e6f7a8b9c0d1";
+    private const string GoneId = "65f1a2b3c4d5e6f7a8b9c0d2";
 
     [Fact]
     public async Task A_cgm_reading_backfilled_below_the_cursor_goes_to_the_recent_path()
@@ -76,6 +83,170 @@ public class NightscoutBackfillReconcileTests
 
         result.Success.Should().BeFalse();
     }
+
+    [Fact]
+    public async Task An_hourly_full_reconcile_reads_entries_72_hours_back_and_records_it()
+    {
+        var harness = new Harness
+        {
+            LastFullReconcile = Now.AddHours(-2),
+            Entries = [Sgv("sgv-new", Now.AddMinutes(-2)), Sgv("sgv-edited", Now.AddDays(-2))],
+        };
+
+        var result = await harness.SyncAsync(SyncDataType.Glucose);
+
+        result.Success.Should().BeTrue();
+        harness.LowerBounds("entries").Should().Contain(
+            new DateTimeOffset(Now.AddHours(-73)).ToUnixTimeMilliseconds().ToString(),
+            "the full reconcile reaches 72 h plus the margin below now");
+        harness.RecentEntries.Select(e => e.Id).Should().Equal("sgv-edited");
+        harness.FullReconcileRecorded.Should().Equal(Now);
+    }
+
+    [Fact]
+    public async Task Within_the_hour_the_entries_read_stays_12_hours_below_the_cursor()
+    {
+        var harness = new Harness { Entries = [Sgv("sgv-new", Now.AddMinutes(-2)), Sgv("sgv-edited", Now.AddDays(-2))] };
+
+        await harness.SyncAsync(SyncDataType.Glucose);
+
+        harness.RecentEntries.Should().BeEmpty();
+        harness.FullReconcileRecorded.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_failed_recent_write_records_no_full_reconcile()
+    {
+        var harness = new Harness
+        {
+            LastFullReconcile = null,
+            Entries = [Sgv("sgv-new", Now.AddMinutes(-2)), Sgv("sgv-edited", Now.AddDays(-2))],
+            RecentWriteFails = true,
+        };
+
+        var result = await harness.SyncAsync(SyncDataType.Glucose);
+
+        result.Success.Should().BeFalse();
+        harness.FullReconcileRecorded.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_entry_the_source_no_longer_has_is_deleted_once_a_lookup_confirms_it()
+    {
+        var harness = FullReconcileWithAGoneEntry();
+
+        var result = await harness.SyncAsync(SyncDataType.Glucose);
+
+        result.Success.Should().BeTrue();
+        harness.Lookups.Should().Equal(NewId, GoneId);
+        harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([GoneId]);
+        harness.DeletedFrom.Should().Equal("nightscout-connector");
+    }
+
+    [Fact]
+    public async Task An_entry_the_lookup_finds_is_not_deleted()
+    {
+        var harness = FullReconcileWithAGoneEntry(alsoUpstream: [GoneId]);
+
+        await harness.SyncAsync(SyncDataType.Glucose);
+
+        harness.Lookups.Should().Contain(GoneId);
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_source_that_cannot_find_what_it_just_returned_deletes_nothing()
+    {
+        var harness = FullReconcileWithAGoneEntry(lookupFindsNothing: true);
+
+        await harness.SyncAsync(SyncDataType.Glucose);
+
+        harness.Lookups.Should().Equal(NewId);
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_failed_lookup_deletes_nothing_and_leaves_the_sync_succeeding()
+    {
+        var harness = FullReconcileWithAGoneEntry(lookupFails: true);
+
+        var result = await harness.SyncAsync(SyncDataType.Glucose);
+
+        result.Success.Should().BeTrue();
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_stored_id_that_is_not_an_object_id_is_never_looked_up()
+    {
+        var harness = new Harness
+        {
+            LastFullReconcile = null,
+            Entries = [Sgv(NewId, Now.AddMinutes(-2))],
+            Stored = new() { [NewId] = Now.AddMinutes(-2), ["sgv-legacy"] = Now.AddDays(-2) },
+        };
+
+        await harness.SyncAsync(SyncDataType.Glucose);
+
+        harness.Lookups.Should().BeEmpty();
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task More_missing_entries_than_a_sync_may_look_up_deletes_nothing()
+    {
+        var stored = Enumerable.Range(0, 11)
+            .ToDictionary(i => $"65f1a2b3c4d5e6f7a8b9c1{i:x2}", i => Now.AddHours(-10 - i));
+        stored[NewId] = Now.AddMinutes(-2);
+        var harness = new Harness { LastFullReconcile = null, Entries = [Sgv(NewId, Now.AddMinutes(-2))], Stored = stored };
+
+        await harness.SyncAsync(SyncDataType.Glucose);
+
+        harness.Lookups.Should().BeEmpty();
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_entry_no_find_by_id_reaches_is_kept_when_the_read_around_it_finds_it()
+    {
+        var harness = FullReconcileWithAGoneEntry();
+        harness.RangeOnly[GoneId] = Now.AddDays(-2);
+
+        await harness.SyncAsync(SyncDataType.Glucose);
+
+        harness.Lookups.Should().Equal(NewId, GoneId);
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_failed_entries_read_deletes_nothing()
+    {
+        var harness = new Harness
+        {
+            LastFullReconcile = null,
+            Entries = [Sgv(NewId, Now.AddMinutes(-2))],
+            Stored = new() { [NewId] = Now.AddMinutes(-2), [GoneId] = Now.AddDays(-2) },
+            ReadFails = true,
+        };
+
+        var result = await harness.SyncAsync(SyncDataType.Glucose);
+
+        result.Success.Should().BeFalse();
+        harness.Lookups.Should().BeEmpty();
+        harness.Deleted.Should().BeEmpty();
+        harness.FullReconcileRecorded.Should().BeEmpty();
+    }
+
+    private static Harness FullReconcileWithAGoneEntry(
+        string[]? alsoUpstream = null, bool lookupFindsNothing = false, bool lookupFails = false) => new()
+    {
+        LastFullReconcile = null,
+        Entries = [Sgv(NewId, Now.AddMinutes(-2))],
+        Stored = new() { [NewId] = Now.AddMinutes(-2), [GoneId] = Now.AddDays(-2) },
+        AlsoUpstream = alsoUpstream ?? [],
+        LookupFindsNothing = lookupFindsNothing,
+        LookupFails = lookupFails,
+    };
 
     [Fact]
     public async Task A_ranged_sync_reads_only_its_range_and_reconciles_nothing()
@@ -217,6 +388,29 @@ public class NightscoutBackfillReconcileTests
         public bool RecentWriteFails { get; init; }
         public bool CrawlWriteFails { get; init; }
 
+        /// <summary>When the last full entries reconcile ran; by default within the hour, so the read stays 12 h below the cursor.</summary>
+        public DateTime? LastFullReconcile { get; init; } = Now.AddMinutes(-10);
+
+        /// <summary>The entry ids this connector holds, each with its stored time.</summary>
+        public Dictionary<string, DateTime> Stored { get; init; } = [];
+
+        /// <summary>Ids a lookup finds although the read did not return them.</summary>
+        public string[] AlsoUpstream { get; init; } = [];
+        public bool LookupFindsNothing { get; init; }
+        public bool LookupFails { get; init; }
+        public bool ReadFails { get; init; }
+
+        /// <summary>
+        /// Entries no find by id reaches and the paged read stepped past, each with its time: only a read
+        /// of the two hours around one returns it.
+        /// </summary>
+        public Dictionary<string, DateTime> RangeOnly { get; } = [];
+
+        public List<string> Lookups { get; } = [];
+        public List<IReadOnlySet<string>> Deleted { get; } = [];
+        public List<string> DeletedFrom { get; } = [];
+        public List<DateTime?> FullReconcileRecorded { get; } = [];
+
         public List<Entry> Crawled { get; } = [];
         public List<Entry> RecentEntries { get; } = [];
         public List<DeviceStatus> CrawledStatuses { get; } = [];
@@ -243,7 +437,25 @@ public class NightscoutBackfillReconcileTests
         {
             var url = Uri.UnescapeDataString(request.RequestUri!.ToString());
             Urls.Add(url);
-            var docs = url.Contains("/api/v1/entries.json?count=1000", StringComparison.Ordinal) ? Entries
+            var lookup = Regex.Match(url, @"/api/v1/entries\.json\?.*find\[_id\]=(.+)$");
+            if (lookup.Success)
+            {
+                var id = lookup.Groups[1].Value;
+                Lookups.Add(id);
+                if (LookupFails)
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+                var found = !LookupFindsNothing
+                            && (AlsoUpstream.Contains(id) || Entries.Any(doc => doc.Contains($"\"_id\":\"{id}\"", StringComparison.Ordinal)));
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(found ? $"[{Sgv(id, Now)}]" : "[]", Encoding.UTF8, "application/json"),
+                });
+            }
+
+            if (ReadFails && url.Contains("/api/v1/entries.json?count=1000", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+
+            var docs = url.Contains("/api/v1/entries.json?count=1000", StringComparison.Ordinal) ? [.. Entries, .. AroundOnly(url)]
                 : url.Contains("/api/v1/devicestatus.json", StringComparison.Ordinal) ? DeviceStatuses
                 : url.Contains("/api/v1/activity.json", StringComparison.Ordinal) ? Activities
                 : [];
@@ -251,6 +463,22 @@ public class NightscoutBackfillReconcileTests
             {
                 Content = new StringContent($"[{string.Join(",", docs)}]", Encoding.UTF8, "application/json"),
             });
+        }
+
+        private IEnumerable<string> AroundOnly(string url)
+        {
+            var gte = Regex.Match(url, @"find\[date\]\[\$gte\]=(\d+)");
+            var lte = Regex.Match(url, @"find\[date\]\[\$lte\]=(\d+)");
+            if (!gte.Success || !lte.Success)
+                return [];
+
+            var (from, to) = (long.Parse(gte.Groups[1].Value), long.Parse(lte.Groups[1].Value));
+            if (to - from > (long)TimeSpan.FromHours(2).TotalMilliseconds)
+                return [];
+
+            return RangeOnly
+                .Where(r => new DateTimeOffset(r.Value).ToUnixTimeMilliseconds() is var at && at >= from && at <= to)
+                .Select(r => Sgv(r.Key, r.Value));
         }
 
         private NightscoutConnectorService NewService()
@@ -270,6 +498,19 @@ public class NightscoutBackfillReconcileTests
                 .Callback<IEnumerable<Entry>, string, WriteOrigin, CancellationToken>((batch, _, _, _) => RecentEntries.AddRange(batch))
                 .ReturnsAsync((IEnumerable<Entry> batch, string _, WriteOrigin _, CancellationToken _) =>
                     RecentWriteFails ? (int?)null : batch.Count());
+            glucose
+                .Setup(p => p.GetStoredEntryIdsAsync(
+                    It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((string _, DateTime from, DateTime to, CancellationToken _) =>
+                    Stored.Where(s => s.Value >= from && s.Value <= to).ToDictionary(s => s.Key, s => s.Value));
+            glucose
+                .Setup(p => p.DeleteEntriesAsync(It.IsAny<string>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
+                .Callback<string, IReadOnlySet<string>, CancellationToken>((source, ids, _) =>
+                {
+                    DeletedFrom.Add(source);
+                    Deleted.Add(ids);
+                })
+                .ReturnsAsync((string _, IReadOnlySet<string> ids, CancellationToken _) => ids.Count);
 
             var device = new Mock<IDevicePublisher>();
             device
@@ -313,6 +554,7 @@ public class NightscoutBackfillReconcileTests
             publisher.Setup(p => p.Device).Returns(device.Object);
             publisher.Setup(p => p.Treatments).Returns(Mock.Of<ITreatmentPublisher>());
             publisher.Setup(p => p.Metadata).Returns(metadata.Object);
+            publisher.Setup(p => p.State).Returns(NewState());
 
             var registration = new Mock<IConnectorRegistration<NightscoutConnectorConfiguration>>();
             registration.Setup(r => r.Defaults).Returns(new NightscoutConnectorConfiguration());
@@ -325,7 +567,24 @@ public class NightscoutBackfillReconcileTests
                 registration.Object,
                 _lookups,
                 SettableTenantAccessor.Resolved(),
-                publisher.Object);
+                publisher.Object,
+                new FakeTimeProvider(Now));
+        }
+
+        private InMemoryConnectorStateStore NewState()
+        {
+            InMemoryConnectorStateStore state = null!;
+            state = new InMemoryConnectorStateStore
+            {
+                OnWrite = key =>
+                {
+                    if (key == "EntriesFullReconcile")
+                        FullReconcileRecorded.Add(state.Resume.TryGetValue(key, out var at) ? at : null);
+                },
+            };
+            if (LastFullReconcile is { } last)
+                state.Resume["EntriesFullReconcile"] = last;
+            return state;
         }
     }
 }

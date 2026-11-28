@@ -1233,6 +1233,22 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             DuplicateDelete.PromoteSurvivor, origin, ct);
     }
 
+    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.DeleteFromSourceAsync" />
+    public async Task<int> DeleteFromSourceAsync(
+        string source, IReadOnlyCollection<string> legacyIds, WriteOrigin origin, CancellationToken ct = default)
+    {
+        if (legacyIds.Count == 0)
+            return 0;
+
+        string[] keys = [.. legacyIds.Distinct(StringComparer.Ordinal)];
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await AuditedSoftDeleteAndBroadcastAsync(
+            ctx,
+            ctx.Set<TEntity>().FromSource(source, keys),
+            $"data_source={source};legacy_id={string.Join(",", keys)}",
+            DuplicateDelete.PromoteSurvivor, origin, ct);
+    }
+
     /// <summary>
     /// Audited soft-delete of <paramref name="rows"/>, with <paramref name="scope"/> naming the key
     /// the delete was issued against on the audit row.

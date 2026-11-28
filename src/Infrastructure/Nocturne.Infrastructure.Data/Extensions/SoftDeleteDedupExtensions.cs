@@ -343,4 +343,7 @@ public sealed record RecreationBlocks<TKey>(IReadOnlySet<TKey> Held, IReadOnlySe
 
         return new RecreationBlocks<TKey>(held, held.Except(live).ToHashSet());
     }
+
+    /// <summary>Each held key with whether a live row holds it, as <see cref="From"/> takes them.</summary>
+    public IEnumerable<(TKey Key, bool Live)> Rows() => Held.Select(key => (key, !DeletedByUser.Contains(key)));
 }

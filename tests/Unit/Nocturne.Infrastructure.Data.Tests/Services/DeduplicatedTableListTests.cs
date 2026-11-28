@@ -89,15 +89,14 @@ public class DeduplicatedTableListTests : IDisposable
 
     [Theory]
     [MemberData(nameof(DeduplicatedRecordTypes))]
-    public async Task TheRecordInfoOfEveryTypeReadsTheUpstreamFingerprintWhereTheTypeCarriesOne(RecordType recordType)
+    public async Task TheRecordInfoOfEveryTypeReadsItsUpstreamFingerprint(RecordType recordType)
     {
         var id = await AddAsync(recordType, deleted: false, fingerprint: "stamped");
 
         await using var context = _db.CreateContext();
         var info = await LinkedRecordTypes.LoadRecordInfoAsync(context, recordType, [id], default);
 
-        info[id].UpstreamFingerprint.Should().Be(
-            recordType is RecordType.SensorGlucose ? null : "stamped");
+        info[id].UpstreamFingerprint.Should().Be("stamped");
     }
 
     [Theory]

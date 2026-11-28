@@ -121,6 +121,8 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
 
     public Task<bool> PublishEntriesAsync(IEnumerable<Entry> entries, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(entries);
     public Task<int?> PublishRecentEntriesAsync(IEnumerable<Entry> entries, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => KeepCounting(entries);
+    public Task<IReadOnlyDictionary<string, DateTime>> GetStoredEntryIdsAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
+    public Task<int> DeleteEntriesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Task.FromResult(0);
     public Task<bool> PublishSensorGlucoseAsync(IEnumerable<SensorGlucose> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<DateTime?> GetLatestEntryTimestampAsync(string source, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
     public Task<DateTime?> GetLatestSensorGlucoseTimestampAsync(string source, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);

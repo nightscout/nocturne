@@ -297,19 +297,9 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Not a treatment type."),
         };
 
-    /// <summary>The fingerprint each of <paramref name="treatments"/> is written under, keyed as <see cref="UpstreamFingerprintScope"/> reads it.</summary>
     private static Dictionary<(string? Source, string LegacyId), string?> FingerprintsOf(
         IEnumerable<Treatment> treatments, string source)
-    {
-        var fingerprints = new Dictionary<(string? Source, string LegacyId), string?>();
-        foreach (var treatment in treatments)
-        {
-            if (treatment.Id is { Length: > 0 } id)
-                fingerprints[(treatment.DataSource ?? source, id)] = TreatmentDecomposer.UpstreamFingerprint(treatment);
-        }
-
-        return fingerprints;
-    }
+        => FingerprintsOf(treatments, source, t => t.DataSource, TreatmentDecomposer.UpstreamFingerprint);
 
     /// <inheritdoc />
     /// <remarks>The conflict rule is <see cref="TreatmentDecomposer.SelectForRepublishAsync"/>'s.</remarks>

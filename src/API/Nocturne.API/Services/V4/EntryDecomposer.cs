@@ -1,17 +1,16 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Helpers;
+using Nocturne.API.Services.Entries;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
-using System.Linq;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
-using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities.V4;
-using Nocturne.API.Services.Entries;
 
 namespace Nocturne.API.Services.V4;
 
@@ -92,6 +91,8 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         var result = new InvalidatingDecomposition<Entry>();
         if (entries.Count == 0)
             return result;
+
+        using var restated = OpenRestatedScope(entries.Select(e => (e.DataSource, e.Id)));
 
         var sensor = new EntryTable<SensorGlucose>(_sensorGlucoseRepository, (entry, id) => BuildSensorGlucoseAsync(entry, id, ct));
         var meter = new EntryTable<MeterGlucose>(_meterGlucoseRepository, (entry, id) => Task.FromResult(MapToMeterGlucose(entry, id)));

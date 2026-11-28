@@ -7,8 +7,13 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.Calibration
 /// </summary>
 [Table("calibrations")]
-public class CalibrationEntity : V4TimeSeriesEntityBase, IWriteBackTracked
+public class CalibrationEntity : V4TimeSeriesEntityBase, IWriteBackTracked, IUpstreamFingerprinted
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("upstream_fingerprint")]
+    public string? UpstreamFingerprint { get; set; }
+
     /// <inheritdoc />
     [AuditIgnored]
     [Column("written_live")]
