@@ -1913,12 +1913,10 @@ msgstr "<0/> Zkopírovat obnovovací kódy"
 #~ msgid "You must copy your recovery codes before continuing."
 #~ msgstr ""
 
-#: src/lib/components/charts/BasalRateTrack.svelte
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 msgid "Last pump sync"
 msgstr "Poslední synchronizace pumpy"
 
-#: src/lib/components/charts/BasalRateTrack.svelte
 #: src/lib/components/reports/BasalRateChart.svelte
 msgid "BASAL"
 msgstr "BAZÁL"
