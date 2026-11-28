@@ -2741,6 +2741,7 @@ msgid "Connector \"{0}\" not found"
 msgstr "No se encontró el conector \\\"{0}\\\""
 
 #: src/lib/components/connectors/ConnectorSetup.svelte
+#: src/lib/components/connectors/ConnectorSetup.svelte
 msgid "Failed to load connector configuration"
 msgstr "No se pudo cargar la configuración del conector"
 
