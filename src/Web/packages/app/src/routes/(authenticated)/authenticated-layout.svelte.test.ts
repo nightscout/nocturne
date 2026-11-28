@@ -327,12 +327,24 @@ describe("authenticated layout", () => {
 
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+      // Idle callbacks run as microtasks, so the test pins the layout's own deferral and reads no real clock.
+      const cancelledIdle = new Set<number>();
+      let idleHandles = 0;
+      vi.stubGlobal("requestIdleCallback", (callback: () => void) => {
+        const handle = ++idleHandles;
+        queueMicrotask(() => {
+          if (!cancelledIdle.has(handle)) callback();
+        });
+        return handle;
+      });
+      vi.stubGlobal("cancelIdleCallback", (handle: number) => cancelledIdle.add(handle));
       vi.setSystemTime(BASE);
       vi.spyOn(performance, "now").mockImplementation(() => Date.now() - BASE);
     });
 
     afterEach(() => {
       illustrations.current = "animated";
+      vi.unstubAllGlobals();
     });
 
     it("holds the warm-up off for five seconds from navigation", async () => {
@@ -342,7 +354,7 @@ describe("authenticated layout", () => {
       expect(warm()).not.toHaveBeenCalled();
 
       await vi.advanceTimersByTimeAsync(100);
-      await vi.waitFor(() => expect(warm()).toHaveBeenCalledOnce());
+      expect(warm()).toHaveBeenCalledOnce();
     });
 
     it("waits for the current reading when the page has one", async () => {
@@ -357,7 +369,7 @@ describe("authenticated layout", () => {
 
       (initialize.mock.contexts[0] as RealtimeStore).currentReadingLoaded = true;
       await vi.advanceTimersByTimeAsync(0);
-      await vi.waitFor(() => expect(warm()).toHaveBeenCalledOnce());
+      expect(warm()).toHaveBeenCalledOnce();
     });
 
     it("does not warm with illustrations off", async () => {
