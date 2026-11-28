@@ -172,7 +172,7 @@ public class PublishSkippedDeletedTests : IDisposable
         var entryService = WritingEntryService.Over(sensorGlucose, meterGlucose, calibration, audit);
 
         return new GlucosePublisher(
-            entryService, sensorGlucose, meterGlucose, calibration, Mock.Of<IPatientDeviceStamper>(),
+            entryService, new DecomposedEntryKeys(ctxFactory), sensorGlucose, meterGlucose, calibration, Mock.Of<IPatientDeviceStamper>(),
             audit, _tally, new SettableTenantAccessor(), NullLogger<GlucosePublisher>.Instance);
     }
 }

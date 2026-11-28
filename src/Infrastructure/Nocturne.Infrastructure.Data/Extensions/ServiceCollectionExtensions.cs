@@ -17,6 +17,7 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Jobs;
@@ -267,6 +268,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IDeviceEventRepository, DeviceEventRepository>();
         services.AddScoped<IBolusCalculationRepository, BolusCalculationRepository>();
         services.AddScoped<IDecomposedTreatmentKeys, DecomposedTreatmentKeys>();
+        services.AddScoped<IDecomposedEntryKeys, DecomposedEntryKeys>();
         services.AddScoped<IWriteBackSentRecords>(sp => sp.GetRequiredService<IDecomposedTreatmentKeys>());
         services.AddScoped<IDeviceRepository, DeviceRepository>();
 

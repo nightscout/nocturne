@@ -159,6 +159,25 @@ internal abstract class ConnectorPublisherBase
         return await publish(unheld);
     }
 
+    /// <summary>
+    /// The fingerprint each of <paramref name="records"/> is written under, keyed as
+    /// <see cref="Infrastructure.Data.Services.UpstreamFingerprintScope"/> reads it: by the record's
+    /// own data source, else <paramref name="source"/>, and its id.
+    /// </summary>
+    protected static Dictionary<(string? Source, string LegacyId), string?> FingerprintsOf<TRecord>(
+        IEnumerable<TRecord> records, string source, Func<TRecord, string?> sourceOf, Func<TRecord, string> fingerprint)
+        where TRecord : ProcessableDocumentBase
+    {
+        var fingerprints = new Dictionary<(string? Source, string LegacyId), string?>();
+        foreach (var record in records)
+        {
+            if (record.Id is { Length: > 0 } id)
+                fingerprints[(sourceOf(record) ?? source, id)] = fingerprint(record);
+        }
+
+        return fingerprints;
+    }
+
     private static IEnumerable<string> KeysOf(ProcessableDocumentBase record)
     {
         yield return record.Id!;

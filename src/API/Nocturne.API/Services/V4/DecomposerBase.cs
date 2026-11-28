@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Nocturne.API.Services.Audit;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
@@ -7,6 +8,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.V4;
 
@@ -19,6 +21,35 @@ public abstract class DecomposerBase
     protected ILogger Logger { get; }
 
     protected DecomposerBase(ILogger logger) => Logger = logger;
+
+    /// <summary>
+    /// A stable hash of the fields that define what an upstream record says, for
+    /// <see cref="UpstreamFingerprintScope"/>. A decomposer's field list is fixed: adding a field
+    /// re-applies every stored record it covers once, overwriting edits made in Nocturne.
+    /// </summary>
+    internal static string Fingerprint(object?[] fields) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(fields))));
+
+    /// <summary>
+    /// Clears the upstream fingerprint of the rows <paramref name="records"/> name when they are
+    /// decomposed with no connector publish under way, per <see cref="UpstreamFingerprintScope"/>.
+    /// </summary>
+    /// <param name="records">Each record's data source and legacy id.</param>
+    protected static IDisposable? OpenRestatedScope(IEnumerable<(string? Source, string? LegacyId)> records)
+    {
+        if (UpstreamFingerprintScope.IsOpen)
+            return null;
+
+        var cleared = new Dictionary<(string? Source, string LegacyId), string?>();
+        foreach (var (source, legacyId) in records)
+        {
+            if (legacyId is { Length: > 0 } id)
+                cleared[(source, id)] = null;
+        }
+
+        return UpstreamFingerprintScope.Open(cleared);
+    }
 
     /// <summary>
     /// Writes <paramref name="model"/> onto <paramref name="stored"/>, a row its caller resolved by its

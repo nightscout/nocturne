@@ -341,4 +341,14 @@ public interface ILegacyKeyedRepository<TRecord>
     Task<int> InvalidateAsync(
         IReadOnlyCollection<string> legacyIds, IReadOnlyCollection<Guid> ids, WriteOrigin origin,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Deletes <paramref name="source"/>'s live records stored under <paramref name="legacyIds"/>, which
+    /// that source no longer holds, and broadcasts their delete. Other sources' records are left alone,
+    /// and a copy deduplication linked to a deleted record is promoted in its place, as
+    /// <see cref="InvalidateAsync"/> promotes one.
+    /// </summary>
+    /// <returns>Number of records deleted.</returns>
+    Task<int> DeleteFromSourceAsync(
+        string source, IReadOnlyCollection<string> legacyIds, WriteOrigin origin, CancellationToken ct = default);
 }

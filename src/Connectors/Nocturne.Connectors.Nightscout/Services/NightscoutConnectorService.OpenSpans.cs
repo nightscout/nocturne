@@ -174,7 +174,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
 
     /// <summary>
     ///     The spans of <paramref name="missing"/> to delete as gone from the source, which no find by id
-    ///     found. As <see cref="DeleteTreatmentsGoneUpstreamAsync"/> does, a miss is trusted only once
+    ///     found. As <see cref="DeleteGoneUpstreamAsync"/> does, a miss is trusted only once
     ///     the lookup finds a treatment known to be there with an id of the same shape. Each is then
     ///     looked for in the <c>created_at</c> range around its start (<see cref="ReadAroundAsync"/>):
     ///     15.0.7 and 15.0.8 cast a 24-hex value in every find by <c>_id</c>, so they cannot find a

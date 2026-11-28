@@ -45,11 +45,16 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         RecordTimesInSchema = await RecordTimesInSchemaAsync();
         UniqueIndexesOverRecordTimes = await UniqueIndexesOverRecordTimesAsync();
 
+        await NpgsqlTestCommands.ExecuteAsync(
+            _migrator, string.Concat(LaterColumns.Select(c => $"ALTER TABLE {c.Table} ADD COLUMN {c.Column} {c.Type};")));
         foreach (var tenant in new[] { TenantA, TenantB })
         {
             await NpgsqlTestCommands.SeedTenantAsync(_migrator, tenant);
             await SeedAsync(tenant);
         }
+
+        await NpgsqlTestCommands.ExecuteAsync(
+            _migrator, string.Concat(LaterColumns.Select(c => $"ALTER TABLE {c.Table} DROP COLUMN {c.Column};")));
 
         StaleBefore = await StaleAsync();
         VersionsBefore = await VersionsAsync();
@@ -65,6 +70,17 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
+
+    /// <summary>
+    /// The columns of the seeded tables that later migrations add and the model writes. Each is there
+    /// only while the model seeds them.
+    /// </summary>
+    private static readonly (string Table, string Column, string Type)[] LaterColumns =
+    [
+        ("sensor_glucose", "upstream_fingerprint", "text"),
+        ("meter_glucose", "upstream_fingerprint", "text"),
+        ("calibrations", "upstream_fingerprint", "text"),
+    ];
 
     /// <summary>
     /// A stale and a whole row of each listed table, written through the model, which stores both at

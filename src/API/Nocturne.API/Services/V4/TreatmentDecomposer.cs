@@ -374,25 +374,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// Clears the upstream fingerprint of rows decomposed with no connector publish under way, per
-    /// <see cref="UpstreamFingerprintScope"/>.
-    /// </summary>
-    private static IDisposable? OpenRestatedScope(IEnumerable<Treatment> treatments)
-    {
-        if (UpstreamFingerprintScope.IsOpen)
-            return null;
-
-        var cleared = new Dictionary<(string? Source, string LegacyId), string?>();
-        foreach (var treatment in treatments)
-        {
-            if (treatment.Id is { Length: > 0 } id)
-                cleared[(treatment.DataSource, id)] = null;
-        }
-
-        return UpstreamFingerprintScope.Open(cleared);
-    }
-
-    /// <summary>
     /// The treatment tables, for <see cref="DecomposerBase.PlanStoredIdentitiesAsync"/>. Write-back
     /// sends a treatment under <see cref="MongoObjectId.Coerce"/> of its key, so a uuid-shaped
     /// legacy id comes back as its prefix and any other non-ObjectId one as its hash; earlier
@@ -1358,7 +1339,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         foreach (var treatment in treatments)
             NormalizeIdentity(treatment);
         var echoes = await PointAtStoredTreatmentsAsync(treatments, ct);
-        using var restated = OpenRestatedScope(treatments);
+        using var restated = OpenRestatedScope(treatments.Select(t => (t.DataSource, t.Id)));
 
         var stored = await LoadStoredAsync(treatments.Select(t => t.Id), ct);
         var storedCorrelations = stored.CorrelationIds();
@@ -2714,10 +2695,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// A stable hash of the fields that define what an upstream treatment says. The field list is
-    /// fixed: adding a field re-applies every stored record it covers once, overwriting edits made in
-    /// Nocturne. A treatment that classifies as a profile switch also hashes its percentage, timeshift
-    /// and embedded profile.
+    /// The <see cref="DecomposerBase.Fingerprint"/> of an upstream treatment. A treatment that
+    /// classifies as a profile switch also hashes its percentage, timeshift and embedded profile.
     /// </summary>
     internal static string UpstreamFingerprint(Treatment t)
     {
@@ -2731,10 +2710,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (IsProfileSwitch(t))
             fields = [.. fields, t.Percentage, t.Timeshift, t.ProfileJson];
 
-        var canonical = JsonSerializer.Serialize(fields);
-
-        return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes(canonical)));
+        return Fingerprint(fields);
     }
 
     /// <inheritdoc />
