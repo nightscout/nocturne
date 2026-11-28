@@ -3,6 +3,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 
 namespace Nocturne.API.Services.Treatments;
 
@@ -33,6 +34,14 @@ internal interface ITreatmentDecomposer
     Task<TreatmentDecomposition> DecomposeBatchAsync(
         IReadOnlyList<Treatment> treatments, WriteOrigin origin, CancellationToken ct = default,
         TreatmentDecomposition? into = null);
+
+    /// <inheritdoc cref="ITreatmentService.GetPumpSuspensionInputsAsync"/>
+    Task<IReadOnlyList<StoredArrival>> GetPumpSuspensionInputsAsync(
+        DateTime from, DateTime? storedAfter, int count, CancellationToken ct = default);
+
+    /// <inheritdoc cref="ITreatmentService.ReplayPumpSuspensionsAsync"/>
+    Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
+        IReadOnlyCollection<Guid> deviceEventIds, CancellationToken ct = default);
 
     /// <summary>
     /// Deletes all v4 records that were decomposed from a legacy Treatment with the given ID, and

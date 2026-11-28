@@ -69,6 +69,16 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<StoredArrival>> GetArrivalsAsync(
+        DateTime from, DateTime? storedAfter, int count, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await StoredArrivals.ReadAsync(
+            ctx.PumpSnapshots.AsNoTracking().Where(e => e.Timestamp >= from),
+            e => new StoredArrival(e.Id, e.SysCreatedAt, e.Timestamp, e.LegacyId), storedAfter, count, ct);
+    }
+
+    /// <inheritdoc />
     public async Task<PumpSnapshot?> GetLatestAsync(DateTime? asOf, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);

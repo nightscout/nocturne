@@ -82,6 +82,33 @@ public interface IDeviceStatusService
     Task<DeviceStatus?> ReplaceDeviceStatusAsync(
         string id, DeviceStatus status, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The earliest of <paramref name="from"/> and the dates of the stored pump snapshots that opened a
+    /// <see cref="StateSpanCategory.PumpMode"/> span starting from <paramref name="from"/> through
+    /// <paramref name="through"/>: where the snapshots the pump-mode fold read for those spans start.
+    /// </summary>
+    Task<DateTime> PumpSuspensionWindowStartAsync(
+        DateTime from, DateTime through, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The stored pump snapshots dated from <paramref name="from"/> on, those dated ahead of now included,
+    /// as <see cref="IPumpSnapshotRepository.GetArrivalsAsync"/> pages them.
+    /// </summary>
+    Task<IReadOnlyList<StoredArrival>> GetPumpSuspensionInputsAsync(
+        DateTime from, DateTime? storedAfter, int count, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Folds the stored pump snapshots <paramref name="snapshotIds"/> names into the
+    /// <see cref="StateSpanCategory.PumpMode"/> spans again as one upload, as their decomposition folded
+    /// them, each against a prior stored by the time the upload was, and writes what changed.
+    /// </summary>
+    /// <returns>
+    /// The keys of the spans the fold opened, each with when the record that opened it arrived
+    /// (<see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.CarryPumpSuspensionsAsync"/>).
+    /// </returns>
+    Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
+        IReadOnlyCollection<Guid> snapshotIds, CancellationToken cancellationToken = default);
+
     /// <summary>Deletes the stored status <paramref name="id"/> names.</summary>
     /// <returns>Whether a status was deleted.</returns>
     Task<bool> DeleteDeviceStatusAsync(string id, CancellationToken cancellationToken = default);

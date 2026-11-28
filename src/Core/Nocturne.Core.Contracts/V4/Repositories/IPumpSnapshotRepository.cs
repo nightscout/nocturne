@@ -46,6 +46,14 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
     Task<IReadOnlyList<PumpSnapshot>> GetTimelineAsync(DateTime from, DateTime through, CancellationToken ct = default);
 
     /// <summary>
+    /// The snapshots dated from <paramref name="from"/> on that were stored after <paramref name="storedAfter"/>,
+    /// in the order the server stored them, then by date and id: the first <paramref name="count"/>, and every
+    /// other stored at the instant the last of them was, which one save stored with it.
+    /// </summary>
+    Task<IReadOnlyList<StoredArrival>> GetArrivalsAsync(
+        DateTime from, DateTime? storedAfter, int count, CancellationToken ct = default);
+
+    /// <summary>
     /// Returns the latest <see cref="PumpSnapshot"/> for the current tenant, or <c>null</c>
     /// if none exists.
     /// </summary>

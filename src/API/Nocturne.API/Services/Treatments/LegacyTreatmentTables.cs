@@ -1437,7 +1437,7 @@ internal static class LegacyTreatmentTables
         return treatment;
     }
 
-    private static Treatment ProjectDeviceEvent(DeviceEvent deviceEvent)
+    internal static Treatment ProjectDeviceEvent(DeviceEvent deviceEvent)
     {
         TreatmentTypeMaps.DeviceEventTypeNames.TryGetValue(deviceEvent.EventType, out var eventTypeString);
         var treatment = new Treatment
