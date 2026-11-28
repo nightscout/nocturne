@@ -17,6 +17,7 @@
   import TrackAxis from "./TrackAxis.svelte";
   import TrackLabel from "./TrackLabel.svelte";
   import { markerKey } from "../keys.js";
+  import { spansInDomain } from "../view/visible-spans.js";
 
   interface Props {
     onPointClick?: (time: Date) => void;
@@ -47,7 +48,8 @@
 
   const basalData = $derived(ctx.view.basalData);
   const scheduledBasalData = $derived(ctx.view.scheduledBasalData);
-  const tempBasalSpans = $derived(ctx.view.displayTempBasalSpans);
+  const xDomain = $derived(chartCtx.xScale.domain());
+  const tempBasalSpans = $derived(spansInDomain(ctx.view.displayTempBasalSpans, xDomain));
   const staleBasalData = $derived(ctx.view.staleBasalData);
   const maxBasalRate = $derived(ctx.view.maxBasalRate);
   const basalLayout = $derived(ctx.layout.basal);

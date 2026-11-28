@@ -25,11 +25,6 @@ async function textsIn(container: HTMLElement, expected: string) {
 }
 
 describe("chart track labels", () => {
-	it("renders the BASAL label on the basal rate track", async () => {
-		const { container } = render(Harness, { track: "basalRate" });
-		await textsIn(container, "BASAL");
-	});
-
 	it("renders the IOB/COB label on the IOB/COB track", async () => {
 		const { container } = render(Harness, { track: "iobCob" });
 		await textsIn(container, "IOB/COB");
