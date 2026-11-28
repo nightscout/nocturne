@@ -385,7 +385,7 @@ public sealed class ProfileActivationWriter
         var nextOfPhase = after
             .Where(a => a.Phase == written.Phase)
             .FirstOrDefault(a => written.IsBounded || !a.IsBounded);
-        var end = Earliest(NaturalEnd(written), nextOfPhase?.StartTimestamp);
+        var end = TimeBounds.Earlier(NaturalEnd(written), nextOfPhase?.StartTimestamp);
 
         if (written.Phase == ProfileActivationPhase.Effective)
         {
@@ -411,7 +411,7 @@ public sealed class ProfileActivationWriter
                     confirms[effective.Id] = null;
             }
             if (firstConfirmation is not null)
-                end = Earliest(end, firstConfirmation);
+                end = TimeBounds.Earlier(end, firstConfirmation);
         }
 
         ends[written.Id] = end;
@@ -447,7 +447,7 @@ public sealed class ProfileActivationWriter
     private static DateTime? NaturalEnd(ProfileActivation activation) =>
         activation.Phase == ProfileActivationPhase.Effective
             ? activation.EndTimestamp
-            : Earliest(
+            : TimeBounds.Earlier(
                 activation.RequestedDurationMs is > 0 and var duration ? activation.StartTimestamp.AddMilliseconds(duration) : null,
                 activation.EndedAt);
 
@@ -482,7 +482,4 @@ public sealed class ProfileActivationWriter
 
     private static bool Runs(ProfileActivation a, ProfileActivation b) =>
         a.BaseProfileName == b.BaseProfileName && a.Percentage == b.Percentage && a.TimeshiftMs == b.TimeshiftMs;
-
-    private static DateTime? Earliest(DateTime? a, DateTime? b) =>
-        a is null ? b : b is null ? a : a < b ? a : b;
 }
