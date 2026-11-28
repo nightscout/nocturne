@@ -1,6 +1,7 @@
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -67,7 +68,7 @@ public sealed class TeamAccessService(
                 offered,
                 offered.FirstOrDefault(r => r.Slug == link.Suggestion.RoleSlug)?.Id,
                 link.Suggestion.LimitTo24Hours || site.Limited,
-                Earliest(link.Suggestion.AccessEndsAt, site.Membership.AccessEndsAt)));
+                TimeBounds.Earlier(link.Suggestion.AccessEndsAt, site.Membership.AccessEndsAt)));
         }
 
         return (new TeamAccessLinkDetails(
@@ -206,9 +207,6 @@ public sealed class TeamAccessService(
         await announcer.AnnounceAsync(written.Notices);
         return written.Outcome;
     }
-
-    private static DateTime? Earliest(DateTime? a, DateTime? b) =>
-        a is { } x && b is { } y ? (x < y ? x : y) : a ?? b;
 
     /// <summary>
     /// The active sites where the caller's membership is in force and holds the owner role, with the

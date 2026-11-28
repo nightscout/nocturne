@@ -1,4 +1,5 @@
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Extensions;
@@ -48,7 +49,7 @@ public sealed record GrantCeiling(IReadOnlySet<string> Scopes, DateTime? AccessE
             _ when ReferenceEquals(direct, sum) => new GrantCeiling(sumScopes, sum.AccessEndsAt, sumClamped),
             _ => new GrantCeiling(
                 Scope.Common(MemberScopeResolver.Resolve(direct.EffectivePermissions, authType, credentialScopes), sumScopes),
-                HttpContextExtensions.Earlier(direct.AccessEndsAt, sum.AccessEndsAt),
+                TimeBounds.Earlier(direct.AccessEndsAt, sum.AccessEndsAt),
                 sumClamped || MemberScopeResolver.IsHistoryClamped(
                     credentialLimitTo24Hours, direct.LimitTo24Hours, direct.EffectivePermissions)),
         };
