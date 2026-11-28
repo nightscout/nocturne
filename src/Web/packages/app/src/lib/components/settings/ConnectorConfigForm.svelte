@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ConnectorConfigCategory } from "#lib/constants/connector-config-categories.js";
+  import { untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { Label } from "#lib/components/ui/label/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -42,6 +43,7 @@
 
   interface Props {
     schema: JsonSchema;
+    /** The form takes the configuration it mounts with as the saved one, so mount it once that has loaded. */
     configuration: Record<string, unknown>;
     secrets?: Record<string, string>;
     /** Effective configuration from the running connector (env var values) */
@@ -130,20 +132,9 @@
     );
   }
 
-  // Track initial configuration for unsaved change detection
-  let initialConfiguration = $state<Record<string, unknown>>({});
-  let hasInitialized = $state(false);
+  let initialConfiguration = $state<Record<string, unknown>>(untrack(() => ({ ...configuration })));
 
-  // Local saving state
   let isSaving = $state(false);
-
-  // Initialize initial config when configuration changes (on load/save)
-  $effect(() => {
-    if (!hasInitialized && Object.keys(configuration).length > 0) {
-      initialConfiguration = { ...configuration };
-      hasInitialized = true;
-    }
-  });
 
   const hasAnyUnsavedChanges = $derived.by(() => {
     const allKeys = new Set([
@@ -354,8 +345,6 @@
         if (value && value.trim()) nonEmptySecrets[key] = value;
       }
       await onSave(sentConfiguration(), nonEmptySecrets);
-      // onSave resolves after loadConnectorData runs in the parent,
-      // so configuration now has the latest backend values
       initialConfiguration = { ...configuration };
       secrets = {};
       changingAddresses.clear();

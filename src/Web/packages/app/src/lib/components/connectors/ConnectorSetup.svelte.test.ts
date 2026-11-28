@@ -2,6 +2,9 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
+/** When each query answers: the mocks read this, so a test can make one arrive after the others. */
+const loads = $state({ permissions: true, configuration: "loaded" as "loaded" | "loading" | 404 | 500 });
+
 const calls = vi.hoisted(() => ({
   saved: 0,
   activated: 0,
@@ -17,6 +20,7 @@ const stored = vi.hoisted(() => ({
   lockedKeys: [] as string[],
   configuration: { url: "https://old.example" } as Record<string, unknown>,
   address: false,
+  noDefaults: false,
 }));
 const secretsSave = vi.hoisted(() => ({
   withSecretField: false,
@@ -28,7 +32,14 @@ const grant = vi.hoisted(() => ({
 }));
 
 vi.mock("#lib/api/generated/myPermissions.generated.remote.js", () => ({
-  getMyPermissions: () => ({ current: { ...grant }, loading: false }),
+  getMyPermissions: () => ({
+    get current() {
+      return loads.permissions ? { ...grant } : undefined;
+    },
+    get loading() {
+      return !loads.permissions;
+    },
+  }),
 }));
 
 vi.mock("#lib/api/generated/configurations.generated.remote.js", () => ({
@@ -40,7 +51,9 @@ vi.mock("#lib/api/generated/configurations.generated.remote.js", () => ({
       properties: {
         url: stored.address
           ? { type: "string", title: "URL", format: "uri", "x-address": true }
-          : { type: "string", title: "URL", default: "https://old.example" },
+          : stored.noDefaults
+            ? { type: "string", title: "URL" }
+            : { type: "string", title: "URL", default: "https://old.example" },
         ...(stored.address ? { pollingInterval: { type: "integer", default: 300 } } : {}),
         ...(secretsSave.withSecretField
           ? { apiSecret: { type: "string", title: "API secret", "x-secret": true } }
@@ -50,8 +63,19 @@ vi.mock("#lib/api/generated/configurations.generated.remote.js", () => ({
     },
   }),
   getConfiguration: () => ({
-    current: { configuration: stored.configuration, lockedKeys: stored.lockedKeys },
-    loading: false,
+    get current() {
+      return loads.configuration === "loaded"
+        ? { configuration: stored.configuration, lockedKeys: stored.lockedKeys }
+        : undefined;
+    },
+    get loading() {
+      return loads.configuration === "loading";
+    },
+    get error() {
+      return typeof loads.configuration === "number"
+        ? { status: loads.configuration, message: loads.configuration === 404 ? "Not found" : "Internal Error" }
+        : undefined;
+    },
   }),
   getEffectiveConfiguration: () => ({ current: {}, loading: false }),
   saveConfiguration: ({ request }: { request: Record<string, unknown> }) => {
@@ -135,6 +159,9 @@ describe("ConnectorSetup", () => {
     stored.lockedKeys = [];
     stored.configuration = { url: "https://old.example" };
     stored.address = false;
+    stored.noDefaults = false;
+    loads.permissions = true;
+    loads.configuration = "loaded";
     secretsSave.result = {};
     secretsSave.withSecretField = false;
   });
@@ -185,6 +212,66 @@ describe("ConnectorSetup", () => {
 
     await expect.element(page.getByRole("textbox").first()).toBeVisible();
     expect(page.getByTestId("connector-secret-stops").elements()).toHaveLength(0);
+  });
+
+  it("shows a stored configuration it has just loaded as saved", async () => {
+    stored.configuration = { url: "https://mine.example" };
+    render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+    await expect.element(page.getByRole("textbox").first()).toHaveValue("https://mine.example");
+    expect(page.getByText("You have unsaved changes").elements()).toHaveLength(0);
+  });
+
+  it("offers the save for the first edit when nothing is stored and the schema has no defaults", async () => {
+    stored.configuration = {};
+    stored.noDefaults = true;
+    render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+    await page.getByRole("textbox").first().fill("https://new.example");
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await expect.poll(() => calls.saved).toBe(1);
+    expect(calls.request).toEqual({ url: "https://new.example" });
+  });
+
+  it("waits for the stored configuration when the permissions arrive after the schema", async () => {
+    stored.configuration = { url: "https://mine.example" };
+    loads.permissions = false;
+    render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+    loads.permissions = true;
+
+    await expect.element(page.getByRole("textbox").first()).toHaveValue("https://mine.example");
+    expect(page.getByText("You have unsaved changes").elements()).toHaveLength(0);
+  });
+
+  it("shows the form only once the stored configuration has loaded", async () => {
+    stored.configuration = { url: "https://mine.example" };
+    loads.configuration = "loading";
+    render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+    await expect.element(page.getByRole("heading", { name: "Nightscout" })).toBeVisible();
+    expect(page.getByRole("textbox").elements()).toHaveLength(0);
+
+    loads.configuration = "loaded";
+
+    await expect.element(page.getByRole("textbox").first()).toHaveValue("https://mine.example");
+    expect(page.getByText("You have unsaved changes").elements()).toHaveLength(0);
+  });
+
+  it("starts from the schema defaults when nothing is stored", async () => {
+    loads.configuration = 404;
+    render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+    await expect.element(page.getByRole("textbox").first()).toHaveValue("https://old.example");
+  });
+
+  it("offers no form when the stored configuration fails to load", async () => {
+    loads.configuration = 500;
+    render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+    await expect.element(page.getByText("Failed to load connector configuration")).toBeVisible();
+    expect(page.getByRole("textbox").elements()).toHaveLength(0);
   });
 
   it("hands the setup wizard back its flow once the save succeeds", async () => {

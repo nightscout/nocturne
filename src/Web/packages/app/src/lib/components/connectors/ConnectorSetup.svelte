@@ -157,6 +157,12 @@
   );
 
   const existingConfig = $derived(configQuery?.current ?? null);
+  /** The API answers 404 when nothing is stored for the connector. A query's error is the error body. */
+  const configNotStored = $derived(configQuery?.error?.status === 404);
+  const configSettled = $derived(
+    !!configQuery && !configQuery.loading && (!configQuery.error || configNotStored)
+  );
+  const configFailed = $derived(!!configQuery?.error && !configNotStored);
   const storedConfiguration = $derived.by((): Record<string, unknown> => {
     const data = existingConfig?.configuration?.rootElement ?? existingConfig?.configuration;
     return data && typeof data === "object" ? { ...data } : {};
@@ -224,6 +230,7 @@
     if (servicesOverviewQuery.error) return "Failed to load available connectors";
     if (activeId && !servicesOverviewQuery.loading && connectorInfo === null) return `Connector "${activeId}" not found`;
     if (schemaQuery?.error) return "Failed to load connector configuration";
+    if (configFailed && seededConnectorId !== activeId) return "Failed to load connector configuration";
     return null;
   });
 
@@ -250,7 +257,7 @@
   $effect(() => {
     const s = schema;
     const id = activeId;
-    if (!s || !id || configQuery?.loading || seededConnectorId === id) return;
+    if (!s || !id || !configSettled || seededConnectorId === id) return;
 
     if (Object.keys(storedConfiguration).length > 0) {
       configuration = { ...storedConfiguration };
@@ -497,19 +504,23 @@
             </span>
           </p>
         {/if}
-        <ConnectorConfigForm
-          {schema}
-          bind:configuration
-          bind:secrets
-          {effectiveConfig}
-          {hasSecrets}
-          {showEnvVarHints}
-          {saveLabel}
-          lockedKeys={existingConfig?.lockedKeys ?? []}
-          {storedConfiguration}
-          {variant}
-          onSave={handleSave}
-        />
+        {#if seededConnectorId === activeId}
+          <ConnectorConfigForm
+            {schema}
+            bind:configuration
+            bind:secrets
+            {effectiveConfig}
+            {hasSecrets}
+            {showEnvVarHints}
+            {saveLabel}
+            lockedKeys={existingConfig?.lockedKeys ?? []}
+            {storedConfiguration}
+            {variant}
+            onSave={handleSave}
+          />
+        {:else}
+          <SettingsPageSkeleton cardCount={1} />
+        {/if}
       {:else if showConfiguration}
         <EmptyState
           art="plug"
