@@ -12,19 +12,21 @@ import {
  * Every layerchart component registers itself with the chart on mount, and
  * unregistering splices itself out of its parent's children array by index — so
  * N sibling components cost O(N) registrations and O(N^2) teardown on each data
- * change. The glucose chart's per-treatment markers and BasalTrack's per-span
- * geometry therefore render as native SVG, which registers nothing.
+ * change. The glucose chart's per-treatment markers and the per-span geometry
+ * of BasalTrack and SwimLaneTrack therefore render as native SVG, which
+ * registers nothing.
  *
  * The tallies are compared across two dataset sizes: anything that registers per
  * datum makes the counts diverge, whatever the absolute numbers.
  */
 
-async function renderAt(n: number) {
+async function renderAt(n: number, offDomain = 0) {
 	const counter = { marks: 0, components: 0 };
 	const clicked: string[] = [];
 	const { container } = render(Harness, {
 		counter,
 		n,
+		offDomain,
 		onMarkerClick: (treatmentId: string) => clicked.push(treatmentId),
 	});
 
@@ -172,5 +174,59 @@ describe("glucose-chart mark registration", () => {
 				.length,
 		).toBe(n - 1);
 		expect(container.querySelectorAll("pattern").length).toBeLessThanOrEqual(2);
+	});
+
+	it("draws every swim lane's spans and icons without marks", async () => {
+		const n = 12;
+		const { container } = await renderAt(n);
+
+		const laneOpacity: Record<string, string> = {
+			"pump-mode": "opacity-60",
+			override: "opacity-50",
+			profile: "opacity-30",
+			activity: "opacity-50",
+		};
+		for (const [lane, opacity] of Object.entries(laneOpacity)) {
+			const rects = Array.from(
+				container.querySelectorAll<SVGRectElement>(
+					`rect[fill='var(--lane-${lane})']`,
+				),
+			);
+			expect(rects.length, lane).toBe(n);
+			expect(rects[0].getAttribute("rx"), lane).toBe("2");
+			expect(rects[0].getAttribute("class"), lane).toBe(opacity);
+			expect(Number(rects[0].getAttribute("width")), lane).toBeGreaterThan(0);
+			expect(Number(rects[0].getAttribute("height")), lane).toBeGreaterThan(0);
+		}
+
+		// Pump mode and activity spans carry an icon; override and profile a label.
+		expect(container.querySelectorAll("foreignObject[x='2'][y='-6']").length).toBe(2 * n);
+		const labels = Array.from(container.querySelectorAll("text")).map((t) =>
+			t.textContent?.trim(),
+		);
+		expect(labels).toContain("override 0");
+		expect(labels).toContain("profile 0");
+	});
+
+	it("skips spans outside the chart's x domain", async () => {
+		const n = 12;
+		const { container } = await renderAt(n, n);
+
+		for (const lane of ["pump-mode", "override", "profile", "activity"]) {
+			expect(
+				container.querySelectorAll(`rect[fill='var(--lane-${lane})']`).length,
+				lane,
+			).toBe(n);
+		}
+		expect(
+			container.querySelectorAll("rect[fill='var(--color-insulin-basal)']").length,
+		).toBe(n);
+		expect(container.querySelectorAll("foreignObject[x='2'][y='-6']").length).toBe(2 * n);
+
+		const labels = Array.from(container.querySelectorAll("text")).map((t) =>
+			t.textContent?.trim(),
+		);
+		expect(labels).toContain(`override ${n - 1}`);
+		expect(labels).not.toContain(`override ${n}`);
 	});
 });
