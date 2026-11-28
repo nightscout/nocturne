@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -18,7 +19,8 @@ namespace Nocturne.API.Services.Alerts;
 /// (<see cref="AcknowledgeAllAsync"/>) or one excursion at a time
 /// (<see cref="AcknowledgeExcursionAsync"/>), which decides between acknowledging for everyone
 /// and muting for the caller. Acknowledgement halts escalation but does not close the
-/// excursion; hysteresis still runs.
+/// excursion; hysteresis still runs. The engine decides each acknowledgement
+/// (<see cref="ExcursionLifecycle"/>); a mute and the instances' status stay with the host.
 /// </summary>
 /// <seealso cref="IAlertAcknowledgementService"/>
 /// <seealso cref="ISignalRBroadcastService"/>
@@ -27,6 +29,7 @@ internal sealed class AlertAcknowledgementService(
     ISignalRBroadcastService broadcastService,
     ITenantMemberService memberService,
     IEngineAlarmRelay alarmRelay,
+    ExcursionLifecycle lifecycle,
     ILogger<AlertAcknowledgementService> logger,
     TimeProvider timeProvider)
     : IAlertAcknowledgementService
@@ -45,9 +48,11 @@ internal sealed class AlertAcknowledgementService(
     /// test fires carry a short future <c>EndedAt</c> so they surface in the active-intents
     /// snapshot; see <see cref="AlertDeliveryService.TestFireAsync"/>), applies the
     /// per-excursion mutation via <see cref="ApplyAcknowledgement"/>, saves once,
-    /// and broadcasts one <c>alert_acknowledged</c> event, naming every excursion it acknowledged,
-    /// through <see cref="ISignalRBroadcastService.BroadcastAlertAcknowledgedAsync"/>. Broadcast
-    /// failures are swallowed and logged so the acknowledgement is not rolled back.
+    /// leaves an excursion already acknowledged with its first acknowledgement,
+    /// and broadcasts one <c>alert_acknowledged</c> event naming only the excursions it newly
+    /// acknowledged, whose stored acknowledgement is then this caller's at this instant, through
+    /// <see cref="ISignalRBroadcastService.BroadcastAlertAcknowledgedAsync"/>; none when every one
+    /// already was. Broadcast failures are swallowed and logged so the acknowledgement is not rolled back.
     /// </remarks>
     public async Task AcknowledgeAllAsync(Guid tenantId, string acknowledgedBy, CancellationToken ct)
     {
@@ -78,21 +83,26 @@ internal sealed class AlertAcknowledgementService(
             .GroupBy(i => i.AlertExcursionId)
             .ToDictionary(g => g.Key, g => g.ToList());
 
+        var newlyAcknowledged = new List<Guid>();
         foreach (var excursion in excursions)
         {
             instancesByExcursion.TryGetValue(excursion.Id, out var excursionInstances);
-            ApplyAcknowledgement(excursion, excursionInstances, acknowledgedBy, now);
+            if (ApplyAcknowledgement(excursion, excursionInstances, acknowledgedBy, now))
+                newlyAcknowledged.Add(excursion.Id);
         }
 
         await db.SaveChangesAsync(ct);
 
-        await broadcastService.BroadcastAlertAcknowledgedAsync(new AlertAcknowledgedEvent
+        if (newlyAcknowledged.Count > 0)
         {
-            TenantId = tenantId,
-            ExcursionIds = excursions.Select(e => e.Id).ToList(),
-            AcknowledgedBy = acknowledgedBy,
-            AcknowledgedAt = now,
-        });
+            await broadcastService.BroadcastAlertAcknowledgedAsync(new AlertAcknowledgedEvent
+            {
+                TenantId = tenantId,
+                ExcursionIds = newlyAcknowledged,
+                AcknowledgedBy = acknowledgedBy,
+                AcknowledgedAt = now,
+            });
+        }
 
         await alarmRelay.ClearIfQuietAsync(excursionIds, ct);
 
@@ -235,20 +245,26 @@ internal sealed class AlertAcknowledgementService(
             "Subject {SubjectId} muted excursion {ExcursionId} for themselves", subjectId, excursion.Id);
     }
 
-    private static void ApplyAcknowledgement(
+    /// <summary>
+    /// Acknowledges <paramref name="excursion"/>, which the caller loaded as not ended, through the
+    /// engine, and marks its unresolved instances acknowledged.
+    /// </summary>
+    private bool ApplyAcknowledgement(
         AlertExcursionEntity excursion,
         List<AlertInstanceEntity>? instances,
         string acknowledgedBy,
         DateTime now)
     {
-        excursion.AcknowledgedAt = now;
-        excursion.AcknowledgedBy = acknowledgedBy;
+        var tracker = ExcursionLifecycle.Tracker(
+            open: true, excursion.HysteresisStartedAt, excursion.AcknowledgedAt,
+            snoozedUntil: null, snoozeCount: 0, now);
+        var response = lifecycle.Act(
+            tracker, new RustLifecycleAction { Type = RustLifecycleActionType.Acknowledge }, now);
+        ExcursionLifecycle.Store(response, excursion, acknowledgedBy);
 
-        if (instances is null) return;
-
-        foreach (var instance in instances)
-        {
+        foreach (var instance in instances ?? [])
             instance.Status = "acknowledged";
-        }
+
+        return response.Transition!.Type == RustLifecycleOutcome.Acknowledged;
     }
 }

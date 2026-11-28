@@ -86,6 +86,14 @@ public static partial class RustAlertEngine
     /// </summary>
     public static TimeSpan HoldBound() => Bound.Value;
 
+    private static readonly Lazy<TimeSpan> TrendHistory = new(AlertsInterop.GetSnoozeTrendHistory);
+
+    /// <summary>
+    /// How far before now a host fetches readings for a lapsed snooze's trend gate
+    /// (docs/alerts/engine-semantics.md §6.5).
+    /// </summary>
+    public static TimeSpan SnoozeTrendHistory() => TrendHistory.Value;
+
     private static readonly Lazy<bool> NextChangeReported = new(() => ReportsNextChange(AlertsInterop.Evaluate));
 
     /// <summary>

@@ -14,14 +14,15 @@ using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.API.Tests.Services.Alerts;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4;
 
 /// <summary>
-/// The snooze endpoint over a real <see cref="AlertSnoozeService"/>. Its cap is read from the same
-/// <see cref="SmartSnoozeConfig"/> the sweep extends against, so the two cannot disagree about a
-/// rule's <c>maxCount</c>; the active-alerts read exposes the snooze the endpoint wrote.
+/// The snooze endpoint over a real <see cref="AlertSnoozeService"/>. The engine decides its cap from
+/// the same policy the sweep extends against, so the two cannot disagree about a rule's
+/// <c>maxCount</c>; the active-alerts read exposes the snooze the endpoint wrote.
 /// </summary>
 [Trait("Category", "Unit")]
 public class AlertSnoozeEndpointTests
@@ -60,6 +61,7 @@ public class AlertSnoozeEndpointTests
             Mock.Of<ISignalRBroadcastService>(),
             Mock.Of<IEngineAlarmRelay>(),
             Mock.Of<IExcursionResolutionHandler>(),
+            Lifecycles.Engine(),
             TimeProvider.System,
             NullLogger<AlertSnoozeService>.Instance);
 
@@ -169,8 +171,8 @@ public class AlertSnoozeEndpointTests
     [Fact]
     public async Task MaxCountOmitted_AllowsSnoozesUpToTheSharedDefault()
     {
-        var (_, belowCap) = await SeedInstanceAsync(snoozeCount: SmartSnoozeConfig.DefaultMaxCount - 1);
-        var (_, atCap) = await SeedInstanceAsync(snoozeCount: SmartSnoozeConfig.DefaultMaxCount);
+        var (_, belowCap) = await SeedInstanceAsync(snoozeCount: Lifecycles.DefaultPolicy.MaxCount - 1);
+        var (_, atCap) = await SeedInstanceAsync(snoozeCount: Lifecycles.DefaultPolicy.MaxCount);
 
         (await SnoozeAsync(belowCap)).Should().BeOfType<NoContentResult>();
         ShouldBeConflict(await SnoozeAsync(atCap), "Maximum snooze count reached");
@@ -187,7 +189,7 @@ public class AlertSnoozeEndpointTests
     [Fact]
     public async Task MaxCountOfTheWrongKind_FallsBackToTheDefault()
     {
-        var (_, instanceId) = await SeedInstanceAsync("""{"snooze":{"maxCount":"5"}}""", SmartSnoozeConfig.DefaultMaxCount);
+        var (_, instanceId) = await SeedInstanceAsync("""{"snooze":{"maxCount":"5"}}""", Lifecycles.DefaultPolicy.MaxCount);
 
         ShouldBeConflict(await SnoozeAsync(instanceId), "Maximum snooze count reached");
     }

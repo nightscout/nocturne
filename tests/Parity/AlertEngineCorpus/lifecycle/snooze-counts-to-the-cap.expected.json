@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "scenario": "snooze-counts-to-the-cap",
+  "steps": [
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:31:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:17:00Z",
+        "snooze_count": 2
+      }
+    },
+    {
+      "transition": {
+        "type": "refused",
+        "refusal": "snooze_limit"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:17:00Z",
+        "snooze_count": 2
+      }
+    },
+    {
+      "transition": {
+        "type": "closed",
+        "excursion_ordinal": 1,
+        "close_reason": "manual"
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    },
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 2
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "refused",
+        "refusal": "snooze_limit"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:12:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:13:00Z",
+        "snooze_count": 2
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:14:00Z",
+        "snooze_count": 3
+      }
+    },
+    {
+      "transition": {
+        "type": "refused",
+        "refusal": "snooze_limit"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:14:00Z",
+        "snooze_count": 3
+      }
+    }
+  ]
+}

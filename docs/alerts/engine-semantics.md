@@ -1496,7 +1496,7 @@ further ahead raises the notification. Replay sends only the spans open at its t
 
 Per-rule persisted state: `{State, ActiveExcursionId, UpdatedAt,
 HysteresisStartedAt, AwaitingRearm, LastExcursion, HeldSince}` with states `idle | active |
-hysteresis`.
+hysteresis`, and the open excursion's acknowledgement and snooze (§6.5).
 A rule numbers its own excursions 1, 2, ... in the order it opens them: opening one takes
 `LastExcursion + 1` and records it as `LastExcursion`, so an excursion is identified by its rule
 and that ordinal, and no counter is shared between rules. A state restored without
@@ -1710,6 +1710,153 @@ its open excursion, and the host keeps it alarming. Its hold is counted from its
 force-closes the excursion (§6.2) with close reason `hold-bound`. A row fixed before then keeps its
 excursion; a row that changes to another unreadable value starts a new notice and a new count.
 
+### 6.5 After an excursion opens: acknowledgement and snooze
+
+The engine owns what happens to an open excursion once it has opened: whether it is acknowledged,
+whether it is snoozed, and what a snooze that lapses does. Hosts only deliver. Every host's
+acknowledgement and snooze go through one entry point (`tracker_act`; `nocturne_alerts_tracker_act`
+in the C ABI), and a host stores only the lifecycle an action returned.
+
+#### 6.5.1 Lifecycle fields
+
+The tracker state carries three more fields, on the crate's `TrackerState` and on the wire tracker:
+
+| Field | Wire | Meaning |
+|---|---|---|
+| acknowledged at | `acknowledged_at` | The excursion's first acknowledgement; absent while unacknowledged |
+| snoozed until | `snoozed_until` | The snooze's end, exclusive: snoozed while `now < snoozed_until` |
+| snooze count | `snooze_count` | Snoozes and extensions so far, one count for both; the wire omits it at 0 |
+
+They describe the open excursion only. Opening an excursion starts them empty, and every close
+(hysteresis expiry, force-close, the closes of §6.4) clears them, so nothing carries from one
+excursion to the next. A restored state keeps them only while it holds an open excursion
+(`active` or `hysteresis`); restored onto an idle rule they are dropped. The evaluation and tracker
+entry points carry them through unchanged, and only `tracker_act` changes them. An action never
+moves `updated_at`.
+
+#### 6.5.2 Actions
+
+`tracker_act` takes one rule's tracker, `now` and one action. A refusal is a transition, not an
+error: the response is `ok` with `transition.type = "refused"` and a `refusal`, and the tracker comes
+back unchanged.
+
+| Action | Fields | Outcome |
+|---|---|---|
+| `acknowledge` | none | `acknowledged`, recording `now`. Already acknowledged: `none`, keeping the first instant |
+| `snooze` | `minutes` (a whole number from 1), `client_configuration` | `snoozed`: `snoozed_until = now + minutes`, count + 1, replacing any snooze in force. `refused` with `snooze_limit` when `snooze_count >= maxCount` |
+| `snooze_lapsed` | `client_configuration`, `condition_type`, `condition_params`, `readings`, `conditions` | The lapse decision of §6.5.4 |
+
+With no open excursion every action is `refused` with `no_open_excursion`. An open excursion in
+hysteresis can be acknowledged and snoozed. A host that keeps who acknowledged keeps it with the
+first instant, so acknowledging an acknowledged excursion changes neither, and acknowledge-all does
+the same per excursion. A snooze without `minutes`, with `0` or with a negative number, and a
+snooze whose end falls outside the supported instant range, are errors: a zero-minute snooze would
+count against `maxCount` and lapse at once.
+`malformed_policy: true` on the response says some field of the action's snooze policy could not be
+read and took its default.
+
+#### 6.5.3 Snooze policy
+
+The policy is the `snooze` section of the rule's `client_configuration`, sent as the stored JSON
+text or as an object. It is read per field: a field of the wrong kind takes its default alone and
+marks the policy malformed, so one bad field never discards the others. Absent, `null` or blank is
+the default policy; text that is not JSON, or a `snooze` that is not an object, is the default
+marked malformed; a root that is not an object, or has no `snooze`, is the default.
+
+| Field | Reads | Default |
+|---|---|---|
+| `smartSnooze` | a boolean | `false` |
+| `smartSnoozeExtendMinutes` | a whole number from 1 | 10 |
+| `maxCount` | a whole number from 0 | 3 |
+| `conditions` | a list, or `null` | none |
+
+`conditions` is none when absent, `null` or an empty list, configured when a list holds at least
+one condition, and unreadable (and the policy malformed) when it is anything else. `maxCount` caps
+the one count manual snoozes and automatic extensions share, so the total time an excursion can be
+silenced is bounded however it was silenced. The web app's `defaultClientConfig()` mirrors these
+defaults. `snooze_policy` (`nocturne_alerts_snooze_policy`) returns the policy as the engine reads
+it, for a host that validates or shows it.
+
+#### 6.5.4 The lapse decision
+
+`snooze_lapsed` with no snooze, or before `snoozed_until`, is `none`. A lapsed snooze is extended or
+ended, by the first of these that applies:
+
+1. `smartSnooze` off: ends (`smart-snooze-off`).
+2. `snooze_count >= maxCount`: ends (`max-count`).
+3. `conditions` unreadable: ends (`conditions-unreadable`), rather than fall back to the trend gate,
+   which would extend on a basis nobody configured.
+4. `conditions` configured: the host evaluates them, and the engine extends when they are met
+   (`conditions-met`) and ends when they are not or are unknown (`conditions-not-met`,
+   `conditions-unknown`). A lapse sent without `conditions` is `conditions_needed` and changes
+   nothing; the host evaluates them and sends the lapse again with `met`, `not_met` or `unknown`.
+   The engine asks first because the evaluation records sustained state, so a lapse that ends for
+   another reason never evaluates them.
+5. Otherwise the trend gate below: extends when recovering (`trend-recovering`), ends otherwise
+   (`trend-not-recovering`, `trend-insufficient-data`, `trend-not-applicable`).
+
+An extension is `snooze_extended` with its reason: `snoozed_until = now + smartSnoozeExtendMinutes`,
+count + 1. An end clears `snoozed_until` and keeps the count. It is `renotify` with its reason when
+the excursion is active and unacknowledged, and `snooze_ended` with its reason and a `quiet` of
+`hysteresis` or `acknowledged` otherwise, which sends nothing.
+
+The snooze conditions are evaluated as one `composite{and, conditions}` node through the normal
+node dispatch with `CurrentPath = "snooze"`, against a context whose glucose facts (`LatestValue`,
+`LatestTimestamp`, `TrendRate`) come from the newest canonical reading only when it is at most the
+default glucose freshness (§3, 11 minutes) old. Otherwise they are null, so `threshold`, `trend` and
+`glucose_bucket` leaves read unknown and the snooze ends. Assembling that context is the host's
+(§9).
+
+**Trend gate.** It applies to `threshold` rules only, and reads the side of the limit the rule
+alerts on from its operator: `<` and `<=` below, `>` and `>=` above, `=` neither. A
+`condition_params` that does not read as a current-schema `threshold` payload (§1.4), with any issue
+at all, is not applicable, as is every other rule. Its points are the `readings` with a glucose
+value (`mgdl` above zero): a sensor-error or warm-up reading is not a point. It compares the newest
+point, which must be at most the default glucose freshness old, with the points closest to 5 and 10
+minutes before it, each within ±2.5 minutes inclusive (a point exactly 2.5 minutes from a slot's
+centre is in it), the later one winning when two are equally close; both must exist, or the data is
+insufficient. Points at one instant are settled against extending, so the order they are sent in
+never matters and a duplicate never shows more recovery than either point alone: the newest is the
+one further out of range (the lower below, the higher above), and a slot's the one nearer range (the
+higher below, the lower above). In mg/dL, exactly and
+strictly greater, it is recovering when below: a rise over 5 minutes > 4 or over 10 minutes > 10;
+above: a fall over 5 minutes > 1 or over 10 minutes > 2 (xDrip's `trendingToAlertEnd`, on
+wall-clock spans rather than reading counts). A host fetches the readings since
+`now - snooze_trend_history` (`nocturne_alerts_snooze_trend_history_ms`, 23.5 minutes: the
+freshness bound, the long slot and its tolerance) and sends them in any order.
+
+#### 6.5.5 A lapse's re-notification
+
+A `renotify` is work the host owes, as an opening is (§7). The backend ends the lapsed snooze in the
+write that records the start of the re-notification (`renotified_at`) and holds the excursion's
+opening owed, and only while the snooze still holds the lapse the decision read, so of two runs
+deciding one lapse one sends; it sends after that write, and the sweep finishes a run that dies
+after it as an owed opening. An extension is written under the same condition. Do Not Disturb, a
+rule disabled or unreadable, and building the payload stay with the host and gate the send, not
+the decision: a re-notification they stop ends the snooze without sending. A run that dies before
+the write leaves the snooze lapsed for the next sweep, which decides it again; so does a decision or
+an extension write that fails, and one that keeps failing keeps the snooze lapsed and is counted as
+an engine error.
+
+#### 6.5.6 `supersedes` (not yet implemented)
+
+`supersedes` is declared on the higher rule. A rule is silent while any open rule supersedes it,
+directly or transitively. A lower alert that opens while a higher is open opens silently (its
+opening is settled without sending). When the higher closes and the lower is still open, the lower
+sends a re-notification at once, unless the lower is acknowledged or snoozed. Silence covers the
+whole lower rule even when it has channels the higher lacks. Acknowledgement and snooze do not
+carry from the higher excursion to the lower one; acknowledge-all covers both.
+
+#### 6.5.7 `renotify` and escalation (not yet implemented)
+
+A rule declares `renotify.intervalMinutes` and optional escalation steps (after N re-notifications,
+level L). While an excursion is open, active, unacknowledged, unsnoozed and not superseded, the
+engine emits `renotify {count, level}` each interval since the last notification; its due time
+contributes to `next_change_at` (§5.3). A snooze lapse is the same transition at the current level.
+Acknowledgement stops repeats and escalation for the excursion. Hosts map a level to delivery
+(backend: channels gain `from_level`; phone hosts: volume or critical override). `alert_state`
+chains keep working but are not the escalation mechanism.
+
 ---
 
 ## 7. Per-evaluation driver sequence (orchestrator contract)
@@ -1795,7 +1942,7 @@ done, unless the opening is already owed, so the sweep finishes a run that dies 
 Its lapsed snooze ends in the same write that owes the opening and records the start of the
 re-notification, and only while the snooze is still the one that lapsed, so of two resumes of one
 lapse one sends. A run that dies before that write leaves the snooze lapsed for the next sweep, which
-decides it again (a smart snooze may then extend it, only while the lapse it read still stands). Owed delivery is judged per send: a rerun sends
+decides it again (§6.5.5; a smart snooze may then extend it, only while the lapse it read still stands). Owed delivery is judged per send: a rerun sends
 what the instance's latest send, the opening or the latest re-notification, left without an answer,
 counting only the delivery rows written since that send started. So a re-notification the run lost
 is sent again, and a channel that answered it is not. A
@@ -2060,27 +2207,16 @@ these, each by at most its 30 s sweep:
 
 - Context enrichment (`SensorContextEnricher` / Prelude's local assembler)
 - Persistence of sustained state (`alert_condition_timers`, `alert_condition_not_true`), tracker state, excursions, instances
-- Delivery channels, DND dispatch suppression, info auto-ack
+- Delivery channels, DND dispatch suppression, info auto-ack, per-person mutes and who
+  acknowledged
 - Sweep scheduling (30 s cadence) — including the wall-clock evaluation of §5.1 and the hysteresis expiry of §6.1
-- Smart snooze policy (extend/clear, max counts, trend-favorable heuristic) — but note
-  snooze *conditions* are evaluated through the normal node dispatch with
-  `CurrentPath = "snooze"`, wrapped as `composite{and, [conditions]}`; that evaluation
-  goes through the crate
-  - The snooze context's glucose facts (`LatestValue`, `LatestTimestamp`, `TrendRate`) come
-    from the newest canonical reading only when it is at most 11 minutes old; otherwise they
-    are null, so `threshold`, `trend` and `glucose_bucket` leaves read unknown and the snooze
-    clears. The engine's own default freshness bound (§3) is the same 11 minutes. `evaluate_node` flags an unknown value; the host's snooze treats it as false, so
-    an unknown snooze condition clears the snooze.
-  - The trend fallback (smart snooze on, no conditions) applies to `threshold` rules only
-    and compares the newest reading (at most 11 minutes old) with the readings closest to
-    5 and 10 minutes before it (each within ±2.5 minutes; both must exist), all of them
-    readings with a glucose value: a sensor-error or warm-up reading is not a point. Extend when,
-    in mg/dL and strictly greater: `below` — rise over 5 min > 4 or over 10 min > 10;
-    `above` — fall over 5 min > 1 or over 10 min > 2 (xDrip's `trendingToAlertEnd`, on
-    wall-clock spans rather than reading counts). Every other case clears. A second host
-    (Prelude) must implement the same predicate; `SmartSnoozeTrendGate` is the reference.
-  - `client_configuration.snooze.maxCount` (default 3) caps one count shared by manual
-    snoozes and automatic extensions.
+- Around the lapse decision of §6.5.4, which is the crate's: finding the lapsed snoozes, fetching
+  the readings for the trend gate, and assembling the snooze conditions' context, whose glucose
+  facts come from the newest canonical reading only when it is at most the default glucose
+  freshness old. `evaluate_node` flags an unknown value, and the host sends the result as
+  `unknown`, which ends the snooze.
+- Gating a lapse's re-notification (§6.5.5): Do Not Disturb, the rule disabled or unreadable, and
+  the payload.
 - Rule CRUD, host-specific validation (channels, tracker and alert references), `RuleReferenceResolver.FilterEvaluable`, topo-sort inputs; the condition-tree check itself is the crate's `validate` (§1.4)
 
 ## 10. Known anomalies index

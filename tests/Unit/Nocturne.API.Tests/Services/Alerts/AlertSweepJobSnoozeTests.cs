@@ -46,6 +46,7 @@ public class AlertSweepJobSnoozeTests
     private readonly Mock<IAlertOrchestrator> _orchestrator = new();
     private readonly List<Extension> _updates = [];
     private Func<Guid, bool> _extendLostFor = _ => false;
+    private Func<Guid, bool> _extendThrowsFor = _ => false;
     private readonly List<SensorContext> _enricherInputs = [];
     private readonly List<(Guid InstanceId, Guid TenantId, string? AuditEndpoint)> _resumed = [];
     private Func<Guid, bool> _resumeThrowsFor = _ => false;
@@ -58,6 +59,7 @@ public class AlertSweepJobSnoozeTests
                 It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, DateTime lapsed, DateTime until, int count, CancellationToken _) =>
             {
+                if (_extendThrowsFor(id)) throw new DbUpdateException("store down");
                 if (_extendLostFor(id)) return false;
                 _updates.Add(new Extension(id, lapsed, until, count));
                 return true;
@@ -90,9 +92,11 @@ public class AlertSweepJobSnoozeTests
         string clientConfiguration,
         int snoozeCount = 1,
         AlertConditionType type = AlertConditionType.Threshold,
-        string conditionParams = LowRule)
+        string conditionParams = LowRule,
+        DateTime? excursionEndedAt = null)
         => new(Guid.NewGuid(), Tenant, Guid.NewGuid(), "triggered", Lapsed, snoozeCount,
-            Guid.NewGuid(), type, conditionParams, clientConfiguration);
+            Guid.NewGuid(), type, conditionParams, clientConfiguration,
+            excursionEndedAt, HysteresisStartedAt: null, AcknowledgedAt: null);
 
     private static SensorGlucose Reading(double minutesAgo, double mgdl, double? trendRate = null) => new()
     {
@@ -177,11 +181,11 @@ public class AlertSweepJobSnoozeTests
     private Extension UpdateFor(SnoozedInstanceSnapshot instance)
         => _updates.Should().ContainSingle(u => u.Id == instance.InstanceId).Subject;
 
-    private void ShouldBeExtended(SnoozedInstanceSnapshot instance, int minutes = SmartSnoozeConfig.DefaultExtendMinutes)
+    private void ShouldBeExtended(SnoozedInstanceSnapshot instance, int? minutes = null)
     {
         var update = UpdateFor(instance);
         update.LapsedUntil.Should().Be(instance.SnoozedUntil, "the extension is conditioned on the lapse the sweep read");
-        update.SnoozedUntil.Should().Be(Now.AddMinutes(minutes));
+        update.SnoozedUntil.Should().Be(Now.AddMinutes(minutes ?? Lifecycles.DefaultPolicy.ExtendMinutes));
         update.SnoozeCount.Should().Be(instance.SnoozeCount + 1);
         _resumed.Should().NotContain(r => r.InstanceId == instance.InstanceId, "an extension keeps the alert silent");
     }
@@ -220,6 +224,17 @@ public class AlertSweepJobSnoozeTests
     }
 
     [NativeFact]
+    public async Task ASnoozeWhoseExcursionHasEnded_IsResumedRatherThanExtended()
+    {
+        FiveMinuteReadings(58, 60, 65);
+        var instance = Instance(SmartOn, excursionEndedAt: Now.AddMinutes(-2));
+
+        await SweepAsync(instance);
+
+        ShouldBeCleared(instance);
+    }
+
+    [NativeFact]
     public async Task AnExtensionThatLostItsLapse_DoesNotResumeTheInstance()
     {
         FiveMinuteReadings(58, 60, 65);
@@ -231,6 +246,21 @@ public class AlertSweepJobSnoozeTests
         _repository.Verify(r => r.ExtendLapsedSnoozeAsync(
             instance.InstanceId, Lapsed, It.IsAny<DateTime>(), instance.SnoozeCount + 1, It.IsAny<CancellationToken>()), Times.Once);
         _resumed.Should().NotContain(r => r.InstanceId == instance.InstanceId, "the writer that replaced the lapse owns the instance");
+    }
+
+    [NativeFact]
+    public async Task AnExtensionWhoseWriteFails_LeavesTheSnoozeLapsedAndSendsNothing()
+    {
+        FiveMinuteReadings(58, 60, 65);
+        var failing = Instance(SmartOn);
+        var next = Instance(SmartOn);
+        _extendThrowsFor = id => id == failing.InstanceId;
+
+        await SweepAsync(failing, next);
+
+        _updates.Should().NotContain(u => u.Id == failing.InstanceId);
+        _resumed.Should().NotContain(r => r.InstanceId == failing.InstanceId, "a lapse whose decision was not stored is decided again next run");
+        ShouldBeExtended(next);
     }
 
     [NativeFact]

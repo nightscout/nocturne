@@ -19,17 +19,27 @@ Each scenario is a pair of files:
 rules Do Not Disturb suppresses a fire for; `<name>.expected.json` is the evaluation order, the
 fire/clear/auto-resolve events, the leaf log, and every rule's state on every tick.
 
+`lifecycle/` holds the open excursion's acknowledgement and snooze (engine-semantics.md §6.5).
+`<name>.json` is one rule's tracker driven by the tracker entry points in order: each step names
+its `call` (`tracker_process`, `tracker_force_close`, `tracker_close_elapsed_hysteresis` or
+`tracker_act`) and carries that call's request without `schema_version` and `tracker`, which the
+consumer threads from the previous response. `<name>.expected.json` is, per step, the transition,
+`malformed_policy` when the response carries it, and the tracker's `state` and lifecycle fields
+(`acknowledged_at`, `snoozed_until`, `snooze_count`) after it. A host sends `client_configuration`
+as stored text where a step has an object; the engine reads both the same.
+
 **The corpus is frozen.** The snapshots were generated from the C# engine the crate
 replaced, and a committed `.expected.json` is never regenerated: a change in behaviour fails
 the parity suites until this corpus and `docs/alerts/engine-semantics.md` change with it,
 deliberately.
 
-To add a scenario, write `<name>.json` by hand (in `replay/` for a replay scenario), then
-have the engine write its snapshot and review that file like code:
+To add a scenario, write `<name>.json` by hand (in `replay/` for a replay scenario, in
+`lifecycle/` for a lifecycle one), then have the engine write its snapshot and review that file
+like code:
 
 ```bash
 cd crates
-NOCTURNE_CORPUS_BLESS=1 cargo test -p nocturne-alerts-core --test parity --test replay_parity
+NOCTURNE_CORPUS_BLESS=1 cargo test -p nocturne-alerts-core --test parity --test replay_parity --test lifecycle_parity
 ```
 
 Only a scenario with no `.expected.json` is written; without `NOCTURNE_CORPUS_BLESS=1` a
@@ -41,11 +51,16 @@ compares it only where the snapshot has it; the `next-change-*` scenarios pin it
 
 Consumers:
 
-1. `crates/nocturne-alerts-core` Rust tests (`tests/parity.rs`, `tests/replay_parity.rs`),
-2. the .NET FFI parity suite (`tests/Unit/Nocturne.Alerts.Native.Tests`),
-3. the backend's engine-seam corpus tests (`tests/Unit/Nocturne.API.Tests`, `Services/Alerts/Engines`),
-4. Prelude's Kotlin instrumented corpus test (via UniFFI bindings),
-5. the Swift package test (`crates/nocturne-alerts-ffi/swift`), which replays `sustained-basic-window` through the UniFFI Swift bindings.
+1. `crates/nocturne-alerts-core` Rust tests (`tests/parity.rs`, `tests/replay_parity.rs`,
+   `tests/lifecycle_parity.rs`),
+2. the C ABI's lifecycle round trip (`crates/nocturne-alerts-ffi`, `src/tracker_tests.rs`),
+3. the .NET FFI parity suite (`tests/Unit/Nocturne.Alerts.Native.Tests`), whose
+   `LifecycleCorpusParityTests` drive `lifecycle/` through the typed tracker bindings,
+4. the backend's engine-seam corpus tests (`tests/Unit/Nocturne.API.Tests`, `Services/Alerts/Engines`),
+5. Prelude's Kotlin instrumented corpus test (via UniFFI bindings), which does not yet read
+   `lifecycle/`: Prelude adds that consumer in its own repository,
+6. the Swift package test (`crates/nocturne-alerts-ffi/swift`), which replays `sustained-basic-window`
+   and every `lifecycle/` scenario through the UniFFI Swift bindings.
 
 After the backend cuts over to the Rust engine, the snapshots become the single
 normative spec, regenerated only by the Rust engine.

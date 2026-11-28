@@ -5,10 +5,12 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, TimeDelta, Utc};
+use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::clock_anomaly::ClockAnchor;
 use crate::eval::elapsed::{Elapsed, Measure};
+use crate::lifecycle::{self, ActOutcome, Action, Lifecycle, Open};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -122,6 +124,22 @@ impl Transition {
             close_reason: None,
         }
     }
+
+    /// `{type, excursion_ordinal?, close_reason?}`; the ordinal names the
+    /// excursion the transition involved, which a close has already cleared
+    /// from the state.
+    #[must_use]
+    pub fn to_json(self) -> Value {
+        let mut o = Map::new();
+        o.insert("type".into(), self.kind.wire().into());
+        if let Some(excursion) = self.excursion {
+            o.insert("excursion_ordinal".into(), excursion.into());
+        }
+        if let Some(reason) = self.close_reason {
+            o.insert("close_reason".into(), reason.wire().into());
+        }
+        Value::Object(o)
+    }
 }
 
 /// Per-rule persisted tracker state.
@@ -147,6 +165,9 @@ pub struct TrackerState {
     /// an unbroken run of held evaluations. Cleared by any evaluation whose
     /// root is known or read as known.
     pub held_since: Option<DateTime<Utc>>,
+    /// The open excursion's acknowledgement and snooze (engine-semantics.md
+    /// §6.5); empty while no excursion is open.
+    pub lifecycle: Lifecycle,
 }
 
 impl TrackerState {
@@ -168,6 +189,7 @@ impl TrackerState {
             hysteresis_started_at: None,
             awaiting_rearm: false,
             held_since: None,
+            lifecycle: Lifecycle::default(),
         }
     }
 
@@ -266,6 +288,17 @@ impl TrackerState {
             hysteresis_started_at: None,
             awaiting_rearm: false,
             held_since: None,
+            lifecycle: Lifecycle::default(),
+        }
+    }
+
+    /// Where the open excursion stands; `None` with no excursion open.
+    fn open(&self) -> Option<Open> {
+        self.active_excursion?;
+        match self.state {
+            TrackerStateKind::Active => Some(Open::Active),
+            TrackerStateKind::Hysteresis => Some(Open::Hysteresis),
+            TrackerStateKind::Idle => None,
         }
     }
 
@@ -308,10 +341,14 @@ impl ExcursionTracker {
     /// Restores persisted per-rule state. State in hysteresis with no
     /// `hysteresis_started_at` adopts its `updated_at` as the start. A last
     /// ordinal below the active one is raised to it, so the next excursion
-    /// never reuses the active one's ordinal.
+    /// never reuses the active one's ordinal. A lifecycle is kept only while
+    /// an excursion is open.
     pub fn restore_state(&mut self, rule_id: Uuid, mut state: TrackerState) {
         if state.state == TrackerStateKind::Hysteresis && state.hysteresis_started_at.is_none() {
             state.hysteresis_started_at = Some(state.updated_at);
+        }
+        if state.open().is_none() {
+            state.lifecycle = Lifecycle::default();
         }
         state.last_excursion = state
             .last_excursion
@@ -445,12 +482,25 @@ impl ExcursionTracker {
         state.state = TrackerStateKind::Idle;
         state.active_excursion = None;
         state.hysteresis_started_at = None;
+        state.lifecycle = Lifecycle::default();
         state.touch(now);
         Transition {
             kind: TransitionType::ExcursionClosed,
             excursion: Some(excursion),
             close_reason: Some(reason),
         }
+    }
+
+    /// Applies a lifecycle action to the rule's open excursion
+    /// (engine-semantics.md §6.5). Only the lifecycle changes: the state
+    /// machine's fields, `updated_at` among them, are left as they are. A
+    /// rule with no excursion open refuses it.
+    pub fn act(&mut self, rule_id: Uuid, action: &Action, now: DateTime<Utc>) -> ActOutcome {
+        let Some(state) = self.states.get_mut(&rule_id) else {
+            return lifecycle::act(&mut Lifecycle::default(), None, action, now);
+        };
+        let open = state.open();
+        lifecycle::act(&mut state.lifecycle, open, action, now)
     }
 }
 
@@ -493,6 +543,7 @@ fn open_excursion(state: &mut TrackerState) -> Transition {
     let ordinal = state.last_excursion;
     state.state = TrackerStateKind::Active;
     state.active_excursion = Some(ordinal);
+    state.lifecycle = Lifecycle::default();
     Transition {
         kind: TransitionType::ExcursionOpened,
         excursion: Some(ordinal),
@@ -557,6 +608,7 @@ fn close_from_hysteresis(state: &mut TrackerState) -> Transition {
     state.active_excursion = None;
     state.hysteresis_started_at = None;
     state.awaiting_rearm = false;
+    state.lifecycle = Lifecycle::default();
     Transition {
         kind: TransitionType::ExcursionClosed,
         excursion,

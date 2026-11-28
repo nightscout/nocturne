@@ -315,9 +315,9 @@ public class AlertRulesController : ControllerBase
             || !string.Equals(rule.Rule.OnUnknown, onUnknown, StringComparison.Ordinal)
             || rule.Rule.AutoResolveEnabled != request.AutoResolveEnabled
             || !sameAutoResolve;
-        var snoozeChanged = !SmartSnoozeConfig.SameConditions(
-            SmartSnoozeConfig.StoredConditions(rule.Rule.ClientConfiguration),
-            SmartSnoozeConfig.StoredConditions(trees.ClientConfiguration));
+        var snoozeChanged = !SmartSnoozeConditions.SameConditions(
+            SmartSnoozeConditions.StoredConditions(rule.Rule.ClientConfiguration),
+            SmartSnoozeConditions.StoredConditions(trees.ClientConfiguration));
         var wasEnabled = rule.IsEnabled;
 
         var rules = new AlertRuleRepository(unit, _time);

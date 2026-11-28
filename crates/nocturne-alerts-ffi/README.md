@@ -24,6 +24,7 @@ char* nocturne_alerts_version(void);
 char* nocturne_alerts_tzdb_version(void);
 int64_t nocturne_alerts_clock_tolerance_ms(void);
 int64_t nocturne_alerts_hold_bound_ms(void);
+int64_t nocturne_alerts_snooze_trend_history_ms(void);
 char* nocturne_alerts_evaluate(const char* request_json);
 char* nocturne_alerts_evaluate_node(const char* request_json);
 char* nocturne_alerts_leaf_paths(const char* condition_node_json);
@@ -37,6 +38,8 @@ char* nocturne_alerts_migrate(const char* request_json);
 char* nocturne_alerts_tracker_process(const char* request_json);
 char* nocturne_alerts_tracker_force_close(const char* request_json);
 char* nocturne_alerts_tracker_close_elapsed_hysteresis(const char* request_json);
+char* nocturne_alerts_tracker_act(const char* request_json);
+char* nocturne_alerts_snooze_policy(const char* request_json);
 char* nocturne_alerts_replay(const char* request_json);
 void  nocturne_alerts_free_string(char* ptr);
 ```
@@ -53,7 +56,9 @@ void  nocturne_alerts_free_string(char* ptr);
   alert context by it. `nocturne_alerts_hold_bound_ms` returns how long a rule
   may hold before its hold is reported (§6.4), likewise a plain integer: a host
   that evaluates on a timer evaluates a held rule once its hold has lasted that
-  long. Everything else returns a JSON envelope.
+  long. `nocturne_alerts_snooze_trend_history_ms` returns how far before `now`
+  a host fetches readings for a lapsed snooze's trend gate (§6.5.4), likewise a
+  plain integer. Everything else returns a JSON envelope.
 - The library never panics across the boundary and never crashes on bad
   input: panics, null pointers, invalid UTF-8 and malformed JSON all come
   back as the error envelope:
@@ -366,7 +371,8 @@ so `schema_version` stays 1.
   a false evaluation inside that lease records nothing.
 - **`tracker`** fields (`state`,
   `active_excursion_ordinal`, `updated_at`, `hysteresis_started_at`,
-  `awaiting_rearm`, `last_excursion_ordinal`, `held_since`) are the rule's
+  `awaiting_rearm`, `last_excursion_ordinal`, `held_since`, and the open
+  excursion's `acknowledged_at`, `snoozed_until` and `snooze_count`) are the rule's
   alone: persist the response object and send it back on the rule's next
   evaluation. They are absent until the rule's first non-skipped evaluation.
   Dropping `held_since` starts the hold over, so its bound comes later. The
@@ -376,7 +382,11 @@ so `schema_version` stays 1.
   from; dropping it makes every restore adopt `updated_at`, which slides the
   window forward on each evaluation. `awaiting_rearm` holds an auto-resolved
   rule off while both its condition and its auto-resolve tree hold; dropping
-  it lets the next evaluation re-open and re-dispatch.
+  it lets the next evaluation re-open and re-dispatch. `acknowledged_at`,
+  `snoozed_until` and `snooze_count` are present only while an excursion is
+  open; an open or a close clears them, and only `nocturne_alerts_tracker_act`
+  sets them (see "Lifecycle"). Dropping them unacknowledges and unsnoozes the
+  excursion and resets its snooze count.
 - **Excursion identity is per rule.** A rule numbers its excursions 1, 2, ...
   in the order it opens them; `last_excursion_ordinal` is the last it opened
   and `active_excursion_ordinal` the one open now. An excursion is identified
@@ -866,6 +876,100 @@ has already cleared from `tracker`. A hysteresis state without
 the window has not elapsed, so persist the returned `tracker` either way. An
 unknown `reason` is the error envelope.
 
+## Lifecycle (`nocturne_alerts_tracker_act`)
+
+An open excursion's acknowledgement and snooze, and what a snooze that lapses
+does (`docs/alerts/engine-semantics.md` §6.5). Every host acknowledges and
+snoozes through this call and stores only the lifecycle it returns; nothing
+else changes those fields.
+
+```jsonc
+// acknowledge: keeps the first instant
+{ "schema_version": 1, "tracker": { /* … */ }, "now": "…",
+  "action": { "type": "acknowledge" } }
+
+// snooze: refused at the policy's maxCount
+{ "schema_version": 1, "tracker": { /* … */ }, "now": "…",
+  "action": { "type": "snooze", "minutes": 15,
+              "client_configuration": "{\"snooze\":{\"maxCount\":3}}" } }  // stored text or an object; absent is the default policy
+
+// snooze_lapsed: extend or end a lapsed snooze
+{ "schema_version": 1, "tracker": { /* … */ }, "now": "…",
+  "action": { "type": "snooze_lapsed",
+              "client_configuration": { "snooze": { "smartSnooze": true } },
+              "condition_type": "threshold",
+              "condition_params": { "schema_version": 2, "operator": "<", "value": 70 },
+              "readings": [ { "at": "…", "mgdl": 62 } ],   // since now - snooze_trend_history; any order, duplicates allowed
+              "conditions": "met" } }                      // met | not_met | unknown; only once asked
+```
+
+Response:
+
+```jsonc
+{
+  "schema_version": 1,
+  "ok": true,
+  "transition": { "type": "renotify", "lapse": "trend-not-recovering" },
+  "malformed_policy": true,   // only when some policy field took its default
+  "tracker": { /* full post-state; persist its lifecycle fields */ }
+}
+```
+
+| `transition.type` | Also carries | Host does |
+|---|---|---|
+| `none` | | nothing: already acknowledged, or the snooze has not lapsed |
+| `acknowledged` | | stores `acknowledged_at` |
+| `snoozed` | | stores `snoozed_until` and `snooze_count` |
+| `snooze_extended` | `lapse` | stores them, only while its stored snooze is still the one that lapsed |
+| `snooze_ended` | `lapse`, `quiet` (`hysteresis` or `acknowledged`) | clears its stored snooze; sends nothing |
+| `renotify` | `lapse` | clears its stored snooze and re-notifies (below) |
+| `conditions_needed` | | evaluates the rule's snooze conditions, then sends the same lapse with `conditions` |
+| `refused` | `refusal` (`no_open_excursion` or `snooze_limit`) | changes nothing; a lapsed snooze it stored with no open excursion ends silently |
+
+A refusal is `ok: true`. `lapse` names why a lapse extended or ended:
+`smart-snooze-off`, `max-count`, `conditions-unreadable`, `conditions-met`,
+`conditions-not-met`, `conditions-unknown`, `trend-recovering`,
+`trend-not-recovering`, `trend-insufficient-data` or `trend-not-applicable`.
+An action the engine cannot read (an unknown `type`, a `snooze` without
+`minutes` or with `minutes` below 1, a `snooze_lapsed` without
+`condition_type`, an unknown `conditions`), and a snooze ending outside the
+supported instant range, are the error envelope. Readings at one instant are
+settled against extending (§6.5.4), so their order never changes a lapse.
+
+Host contract:
+
+- **Send the stored lifecycle.** Build the tracker from what is stored for the
+  open excursion, with its state (`active`, or `hysteresis` with its start), or
+  send no tracker when none is open. The engine reads only the state and the
+  lifecycle fields.
+- **Ask for conditions only when told.** A lapse with smart snooze on, under
+  the cap and with conditions configured returns `conditions_needed` without
+  changing anything. Evaluate the conditions as one `composite{and}` node with
+  `nocturne_alerts_evaluate_node` at the `snooze` root, then send the lapse
+  again with `met`, `not_met`, or `unknown` for an unknown result or a failed
+  evaluation, which ends the snooze.
+- **A lapse is decided once.** Write an extension, or end a snooze, only while
+  the stored snooze still holds the `snoozed_until` the lapse was decided
+  from, so of two workers deciding one lapse one wins.
+- **A re-notification is owed before it is sent.** End the snooze and record
+  the re-notification as owed in one write, send after it, and finish an owed
+  one on start and periodically, as for an opening (see "Acting on
+  transitions"). Do Not Disturb, a disabled or unreadable rule and the payload
+  stay with the host: they gate the send, and a send they stop ends the snooze
+  without notifying.
+
+`nocturne_alerts_snooze_policy` reads a rule's snooze policy as the lapse
+does, for a host that validates or shows it:
+
+```jsonc
+// request
+{ "schema_version": 1, "client_configuration": "{\"snooze\":{\"maxCount\":\"5\"}}" }
+// response
+{ "schema_version": 1, "ok": true,
+  "policy": { "smart_snooze": false, "extend_minutes": 10, "max_count": 3,
+              "conditions": "none", "malformed": true } }   // conditions: none | configured | unreadable
+```
+
 ## Replay (`nocturne_alerts_replay`)
 
 Steps a whole rule set over a series of ticks in one call
@@ -986,9 +1090,12 @@ fun migrate(requestJson: String): String              // nocturne_alerts_migrate
 fun trackerProcess(requestJson: String): String       // nocturne_alerts_tracker_process
 fun trackerForceClose(requestJson: String): String    // nocturne_alerts_tracker_force_close
 fun trackerCloseElapsedHysteresis(requestJson: String): String // nocturne_alerts_tracker_close_elapsed_hysteresis
+fun trackerAct(requestJson: String): String           // nocturne_alerts_tracker_act
+fun snoozePolicy(requestJson: String): String         // nocturne_alerts_snooze_policy
 fun replay(requestJson: String): String               // nocturne_alerts_replay
 fun version(): String                                 // plain string, not JSON
 fun tzdbVersion(): String                             // plain string, not JSON
+fun snoozeTrendHistoryMs(): Long                      // nocturne_alerts_snooze_trend_history_ms
 ```
 
 Memory is managed by the generated bindings (no `free` counterpart needed).
@@ -1113,7 +1220,8 @@ xcframework must come from the same crate revision and the same uniffi version
 The optional `wasm` cargo feature adds a [wasm-bindgen](https://rustwasm.github.io/docs/wasm-bindgen/)
 surface (`src/wasm_api.rs`) for the docs portal's alert simulator, which runs
 this engine against fixture traces instead of a copy of its semantics. It
-exports `replay`, `validate` and `version`, with the same envelopes and
+exports `replay`, `validate` and `version`, and `tracker_act`, the contract
+every host's acknowledgement and snooze go through, with the same envelopes and
 handlers as their C counterparts:
 
 ```js

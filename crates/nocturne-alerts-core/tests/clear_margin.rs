@@ -110,6 +110,7 @@ fn tracker(kind: TrackerStateKind, excursion: Option<u32>) -> TrackerState {
             .then(|| base() - TimeDelta::minutes(1)),
         awaiting_rearm: false,
         held_since: None,
+        lifecycle: Default::default(),
     }
 }
 

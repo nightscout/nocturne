@@ -55,6 +55,7 @@ public class AlertAcknowledgementServiceTests
             _broadcast.Object,
             _members.Object,
             _alarmRelay.Object,
+            Lifecycles.Engine(),
             NullLogger<AlertAcknowledgementService>.Instance,
             TimeProvider.System);
     }
@@ -288,6 +289,7 @@ public class AlertAcknowledgementServiceTests
             _broadcast.Object,
             _members.Object,
             _alarmRelay.Object,
+            Lifecycles.Engine(),
             NullLogger<AlertAcknowledgementService>.Instance,
             TimeProvider.System);
 
@@ -439,6 +441,55 @@ public class AlertAcknowledgementServiceTests
         _broadcast.Verify(
             x => x.BroadcastAlertAcknowledgedAsync(It.IsAny<AlertAcknowledgedEvent>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task AcknowledgeAll_KeepsTheFirstAcknowledgementOfAnExcursionAlreadyAcknowledged()
+    {
+        var first = new DateTime(2026, 1, 5, 12, 0, 0, DateTimeKind.Utc);
+        var (acked, _) = await SeedActiveExcursionAsync(acknowledgedAt: first);
+        var (open, _) = await SeedActiveExcursionAsync();
+        await using (var seed = NewUnfilteredContext())
+        {
+            var row = await seed.AlertExcursions.IgnoreQueryFilters().FirstAsync(e => e.Id == acked);
+            row.AcknowledgedBy = "user:alice";
+            await seed.SaveChangesAsync();
+        }
+
+        await _service.AcknowledgeAllAsync(_tenantId, "user:bob", CancellationToken.None);
+
+        await using var db = NewUnfilteredContext();
+        var rows = await db.AlertExcursions.IgnoreQueryFilters().ToListAsync();
+        rows.First(e => e.Id == acked).AcknowledgedAt.Should().Be(first);
+        rows.First(e => e.Id == acked).AcknowledgedBy.Should().Be("user:alice");
+        rows.First(e => e.Id == open).AcknowledgedBy.Should().Be("user:bob");
+        rows.First(e => e.Id == open).AcknowledgedAt.Should().BeAfter(first);
+    }
+
+    [Fact]
+    public async Task AcknowledgeAll_BroadcastNamesOnlyTheExcursionsItNewlyAcknowledged()
+    {
+        var (acked, _) = await SeedActiveExcursionAsync(acknowledgedAt: DateTime.UtcNow.AddMinutes(-5));
+        var (open, _) = await SeedActiveExcursionAsync();
+        AlertAcknowledgedEvent? sent = null;
+        _broadcast.Setup(x => x.BroadcastAlertAcknowledgedAsync(It.IsAny<AlertAcknowledgedEvent>()))
+            .Callback<AlertAcknowledgedEvent>(e => sent = e)
+            .Returns(Task.CompletedTask);
+
+        await _service.AcknowledgeAllAsync(_tenantId, "user:bob", CancellationToken.None);
+
+        sent!.ExcursionIds.Should().Equal(open);
+        sent.ExcursionIds.Should().NotContain(acked, "its stored acknowledgement is the first one, not this caller's");
+    }
+
+    [Fact]
+    public async Task AcknowledgeAll_BroadcastsNothingWhenEveryExcursionWasAlreadyAcknowledged()
+    {
+        await SeedActiveExcursionAsync(acknowledgedAt: DateTime.UtcNow.AddMinutes(-5));
+
+        await _service.AcknowledgeAllAsync(_tenantId, "user:bob", CancellationToken.None);
+
+        _broadcast.Verify(x => x.BroadcastAlertAcknowledgedAsync(It.IsAny<AlertAcknowledgedEvent>()), Times.Never);
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
+using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
@@ -10,6 +11,7 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Alerts;
 
@@ -292,7 +294,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
 
     /// <summary>
     /// The context a late dispatch is built from: the last usable reading when it is at most
-    /// <see cref="SmartSnoozeTrendGate.MaxLatestAge"/> old, the bar a snooze's re-notification
+    /// <see cref="AlertRuleGlucoseFreshness.Default"/> old, the bar a snooze's re-notification
     /// sets, and otherwise no glucose value with the last reading's time, so the payload never
     /// presents an old value or the dispatch time as a current reading. Enriched for the owed
     /// rules, which gives the Do Not Disturb scopes active now.
@@ -304,7 +306,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         CancellationToken ct)
     {
         var last = await LastUsableReadingAsync(sweep, ct);
-        var context = last.Reading is { } usable && sweep.Now - usable.Timestamp <= SmartSnoozeTrendGate.MaxLatestAge
+        var context = last.Reading is { } usable && sweep.Now - usable.Timestamp <= AlertRuleGlucoseFreshness.Default
             ? CanonicalAlertEvaluator.ContextFor(usable, await sweep.TrendOfAsync(usable, ct))
             : new SensorContext
             {
@@ -364,13 +366,14 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     }
 
     /// <summary>
-    /// Extends or clears each snoozed instance whose snooze has expired. Extension needs the rule's
-    /// <see cref="SmartSnoozeConfig"/> to enable it with count to spare, and then either its
-    /// <see cref="SmartSnoozeConfig.Conditions"/> to hold against a context built from the tenant's
-    /// fresh canonical reading, or, when it configures none, <see cref="SmartSnoozeTrendGate"/> to
-    /// pass. Anything else hands the instance to <see cref="IAlertSnoozeService.ResumeAsync"/>, which
-    /// ends the snooze and re-notifies if the alert still stands. A resume that fails before it ends
-    /// the snooze leaves it lapsed for the next run, which decides it again.
+    /// Decides each snoozed instance whose snooze has lapsed through the engine
+    /// (docs/alerts/engine-semantics.md §6.5): from the rule's snooze policy, the stored count, the
+    /// excursion's state and the tenant's recent readings, and, when the engine asks for them, the
+    /// rule's snooze conditions evaluated against a context built from the tenant's fresh canonical
+    /// reading. An extension is written only while the snooze still holds the lapse the sweep read.
+    /// Anything else hands the instance to <see cref="IAlertSnoozeService.ResumeAsync"/>, which ends
+    /// the snooze and re-notifies if the alert still stands. A resume that fails before it ends the
+    /// snooze leaves it lapsed for the next run, which decides it again.
     /// </summary>
     private async Task CheckSnoozedInstancesAsync(Sweep sweep, CancellationToken ct)
     {
@@ -380,84 +383,114 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
 
         logger.LogDebug("Processing {Count} expired snoozed instances", instances.Count);
 
-        var configsByInstance = instances.ToDictionary(i => i.InstanceId, ParseSnoozeConfig);
-        var tenantId = sweep.TenantId;
-
-        var readings = await LoadRecentReadingsAsync(sweep.Services, tenantId, now, ct);
-        var points = readings.Select(r => new GlucosePoint(r.Timestamp, r.Mgdl)).ToList();
-
-        SensorContext? enrichedContext = null;
-        if (instances.Any(i => configsByInstance[i.InstanceId].Conditions is not null))
-        {
-            enrichedContext = await BuildSnoozeContextAsync(sweep, instances, configsByInstance, ct);
-        }
+        var lifecycle = sweep.Services.GetRequiredService<ExcursionLifecycle>();
+        var readings = (await LoadRecentReadingsAsync(sweep.Services, sweep.TenantId, now, ct))
+            .Select(r => new RustTrendReading(
+                r.Timestamp, double.IsFinite(r.Mgdl) && r.Mgdl > 0 ? r.Mgdl.ToDecimal() : null))
+            .ToList();
+        Lazy<Task<SensorContext?>> conditionsContext = new(() => BuildSnoozeContextAsync(sweep, instances, ct));
 
         foreach (var instance in instances)
         {
-            var cfg = configsByInstance[instance.InstanceId];
-
-            bool extend;
-            string reason;
-            if (!cfg.SmartSnooze)
+            bool extended;
+            try
             {
-                extend = false;
-                reason = "smart-snooze-off";
+                extended = await ExtendLapseAsync(sweep, lifecycle, instance, readings, conditionsContext, ct);
             }
-            else if (instance.SnoozeCount >= cfg.MaxCount)
+            catch (Exception ex) when (ex is RustAlertEngineException || StoreFailure.Is(ex))
             {
-                extend = false;
-                reason = "max-count";
-            }
-            else if (cfg.ConditionsUnreadable)
-            {
-                extend = false;
-                reason = "conditions-unreadable";
-            }
-            else if (cfg.Conditions is { } conditions)
-            {
-                extend = enrichedContext is not null
-                         && await EvaluateSnoozeConditionsAsync(
-                             sweep.Services, instance, conditions, enrichedContext, ct);
-                reason = extend ? "conditions" : "conditions-failed";
-            }
-            else
-            {
-                var outcome = SmartSnoozeTrendGate.Evaluate(
-                    instance.ConditionType, instance.ConditionParams, points, now);
-                extend = outcome == TrendGateOutcome.Favorable;
-                reason = outcome switch
-                {
-                    TrendGateOutcome.Favorable => "trend-favorable",
-                    TrendGateOutcome.NotFavorable => "trend-unfavorable",
-                    TrendGateOutcome.InsufficientData => "trend-insufficient-data",
-                    _ => "trend-not-applicable",
-                };
+                logger.LogError(
+                    ex, "Failed to decide the lapsed snooze on alert instance {InstanceId}; the next run decides it",
+                    instance.InstanceId);
+                continue;
             }
 
-            if (extend)
-            {
-                if (await sweep.Repository.ExtendLapsedSnoozeAsync(
-                        instance.InstanceId, instance.SnoozedUntil, now.AddMinutes(cfg.ExtendMinutes),
-                        instance.SnoozeCount + 1, ct))
-                    logger.LogInformation(
-                        "Smart snooze extended instance {InstanceId} by {Minutes}m (count: {Count}/{Max}, reason: {Reason})",
-                        instance.InstanceId, cfg.ExtendMinutes, instance.SnoozeCount + 1, cfg.MaxCount, reason);
-                else
-                    logger.LogInformation(
-                        "The lapsed snooze on alert instance {InstanceId} was ended or replaced by another run or a new snooze; not extended",
-                        instance.InstanceId);
-            }
-            else
-            {
-                logger.LogInformation(
-                    "Snooze lapsed for instance {InstanceId} (count: {Count}/{Max}, reason: {Reason})",
-                    instance.InstanceId, instance.SnoozeCount, cfg.MaxCount, reason);
-
+            if (!extended)
                 await ResumeAsync(sweep.Services, instance.InstanceId, ct);
-            }
         }
 
         logger.LogInformation("Processed {Count} expired snoozed instances", instances.Count);
+    }
+
+    /// <summary>
+    /// Whether the engine extends <paramref name="instance"/>'s lapsed snooze, writing the extension
+    /// when the snooze still holds the lapse the sweep read. One another run or a new snooze ended or
+    /// replaced first counts as decided, and is left as it is. An engine or store failure throws, and
+    /// the caller leaves the lapse for the next run rather than resume on a decision nobody made
+    /// (docs/alerts/engine-semantics.md §6.5.5).
+    /// </summary>
+    private async Task<bool> ExtendLapseAsync(
+        Sweep sweep,
+        ExcursionLifecycle lifecycle,
+        SnoozedInstanceSnapshot instance,
+        List<RustTrendReading> readings,
+        Lazy<Task<SensorContext?>> conditionsContext,
+        CancellationToken ct)
+    {
+        var now = sweep.Now;
+        var tracker = ExcursionLifecycle.Tracker(
+            open: instance.ExcursionEndedAt is null,
+            instance.HysteresisStartedAt,
+            instance.AcknowledgedAt,
+            instance.SnoozedUntil,
+            instance.SnoozeCount,
+            now);
+        var lapse = new RustLifecycleAction
+        {
+            Type = RustLifecycleActionType.SnoozeLapsed,
+            ClientConfiguration = instance.ClientConfiguration,
+            ConditionType = AlertConditionTypeNames.ToWireString(instance.ConditionType),
+            ConditionParams = PayloadOf(instance.ConditionParams),
+            Readings = readings,
+        };
+
+        var response = lifecycle.Act(tracker, lapse, now);
+        if (response.MalformedPolicy)
+        {
+            logger.LogWarning(
+                "Snooze configuration for rule {RuleId} is partly unreadable; unreadable fields use their defaults",
+                instance.AlertRuleId);
+        }
+        if (response.Transition!.Type == RustLifecycleOutcome.ConditionsNeeded)
+        {
+            var conditions = await EvaluateSnoozeConditionsAsync(
+                sweep.Services, instance, await conditionsContext.Value, ct);
+            response = lifecycle.Act(tracker, lapse with { Conditions = conditions }, now);
+        }
+
+        if (response.Transition!.Type == RustLifecycleOutcome.SnoozeExtended)
+        {
+            var post = response.Tracker!;
+            if (await sweep.Repository.ExtendLapsedSnoozeAsync(
+                    instance.InstanceId, instance.SnoozedUntil, post.SnoozedUntil!.Value, post.SnoozeCount, ct))
+                logger.LogInformation(
+                    "Smart snooze extended instance {InstanceId} until {SnoozedUntil} (count: {Count}, reason: {Reason})",
+                    instance.InstanceId, post.SnoozedUntil, post.SnoozeCount, response.Transition.Lapse);
+            else
+                logger.LogInformation(
+                    "The lapsed snooze on alert instance {InstanceId} was ended or replaced by another run or a new snooze; not extended",
+                    instance.InstanceId);
+            return true;
+        }
+
+        logger.LogInformation(
+            "Snooze lapsed for instance {InstanceId} (count: {Count}, outcome: {Outcome}, reason: {Reason})",
+            instance.InstanceId, instance.SnoozeCount, response.Transition.Type,
+            response.Transition.Lapse ?? response.Transition.Refusal?.ToString());
+        return false;
+    }
+
+    /// <summary>A stored body the engine reads; one that is not JSON goes as none, which no gate applies to.</summary>
+    private static JsonElement? PayloadOf(string conditionParams)
+    {
+        try
+        {
+            return RustEnvelopeMapper.ParseJson(conditionParams);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -484,7 +517,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         {
             var canonical = services.GetRequiredService<ICanonicalGlucoseService>();
             var bound = AlertReadings.Bound(now);
-            return (await canonical.GetRecentAsync(now - SmartSnoozeTrendGate.RequiredHistory, ct))
+            return (await canonical.GetRecentAsync(now - RustAlertEngine.SnoozeTrendHistory(), ct))
                 .Where(r => r.Timestamp <= bound)
                 .ToList();
         }
@@ -496,16 +529,16 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     }
 
     /// <summary>
-    /// Context for snooze conditions, measured from <see cref="LastUsableReadingAsync"/>. Its
-    /// glucose facts are taken only when that reading is within
-    /// <see cref="SmartSnoozeTrendGate.MaxLatestAge"/>: a stale value would let a
-    /// <c>threshold</c> or <c>trend</c> condition hold a snooze on data that no longer describes
-    /// the patient, so it is left null and those conditions read unknown, which clears the snooze.
+    /// Context for snooze conditions, measured from <see cref="LastUsableReadingAsync"/> and
+    /// enriched for every lapsed instance's stored conditions. Its glucose facts are taken only when
+    /// that reading is within <see cref="AlertRuleGlucoseFreshness.Default"/>: a stale value would
+    /// let a <c>threshold</c> or <c>trend</c> condition hold a snooze on data that no longer
+    /// describes the patient, so it is left null and those conditions read unknown, which ends the
+    /// snooze.
     /// </summary>
     private async Task<SensorContext?> BuildSnoozeContextAsync(
         Sweep sweep,
         IEnumerable<SnoozedInstanceSnapshot> instances,
-        Dictionary<Guid, SmartSnoozeConfig> configsByInstance,
         CancellationToken ct)
     {
         var enricher = sweep.Services.GetRequiredService<ISensorContextEnricher>();
@@ -513,18 +546,17 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         // Each instance's conditions become a synthetic composite{and, conditions} rule so
         // RuleDataNeeds.Walk sees what to enrich; rule identity is not used during enrichment.
         var syntheticRules = new List<AlertRuleSnapshot>();
-        var withConditions = instances
-            .Select(i => (Instance: i, configsByInstance[i.InstanceId].Conditions))
-            .Where(x => x.Conditions is not null);
-        foreach (var (instance, conditions) in withConditions)
+        foreach (var instance in instances)
         {
-            var json = SmartSnoozeConfig.AndBody(conditions!.Value);
+            if (SmartSnoozeConditions.StoredConditions(instance.ClientConfiguration) is not { } conditions
+                || conditions.GetArrayLength() == 0)
+                continue;
             syntheticRules.Add(new AlertRuleSnapshot(
                 instance.AlertRuleId,
                 sweep.TenantId,
                 "<snooze>",
                 AlertConditionType.Composite,
-                json,
+                SmartSnoozeConditions.AndBody(conditions),
                 AlertRuleSeverity.Info,
                 "{}",
                 0,
@@ -535,7 +567,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         try
         {
             var last = await LastUsableReadingAsync(sweep, ct);
-            var fresh = last.Reading is { } usable && sweep.Now - usable.Timestamp <= SmartSnoozeTrendGate.MaxLatestAge
+            var fresh = last.Reading is { } usable && sweep.Now - usable.Timestamp <= AlertRuleGlucoseFreshness.Default
                 ? usable
                 : null;
             var trend = fresh is null ? default : await sweep.TrendOfAsync(fresh, ct);
@@ -557,36 +589,32 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         }
     }
 
-    private async Task<bool> EvaluateSnoozeConditionsAsync(
+    /// <summary>
+    /// The rule's stored snooze conditions evaluated as one <c>composite{and}</c>: unknown when there
+    /// is no context or the evaluation fails, which the engine reads as not extending.
+    /// </summary>
+    private async Task<RustSnoozeConditionsResult> EvaluateSnoozeConditionsAsync(
         IServiceProvider services,
         SnoozedInstanceSnapshot instance,
-        JsonElement conditions,
-        SensorContext enrichedContext,
+        SensorContext? enrichedContext,
         CancellationToken ct)
     {
-        var engine = services.GetRequiredService<IAlertEvaluationEngine>();
+        if (enrichedContext is null
+            || SmartSnoozeConditions.StoredConditions(instance.ClientConfiguration) is not { } conditions)
+            return RustSnoozeConditionsResult.Unknown;
 
+        var engine = services.GetRequiredService<IAlertEvaluationEngine>();
         try
         {
-            return await engine.EvaluateSnoozeAsync(instance.AlertRuleId, conditions, enrichedContext, ct);
+            return await engine.EvaluateSnoozeAsync(instance.AlertRuleId, conditions, enrichedContext, ct)
+                ? RustSnoozeConditionsResult.Met
+                : RustSnoozeConditionsResult.NotMet;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogError(ex, "Snooze conditions evaluation failed for instance {InstanceId}", instance.InstanceId);
-            return false;
+            return RustSnoozeConditionsResult.Unknown;
         }
-    }
-
-    private SmartSnoozeConfig ParseSnoozeConfig(SnoozedInstanceSnapshot instance)
-    {
-        var config = SmartSnoozeConfig.Parse(instance.ClientConfiguration);
-        if (config.Malformed)
-        {
-            logger.LogWarning(
-                "Snooze configuration for rule {RuleId} is partly unreadable; unreadable fields use their defaults",
-                instance.AlertRuleId);
-        }
-        return config;
     }
 
     /// <summary>

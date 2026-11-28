@@ -1,0 +1,171 @@
+using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace Nocturne.API.Tests.Infrastructure;
+
+/// <summary>
+/// The engine decides an open excursion's acknowledgement and snooze (docs/alerts/engine-semantics.md
+/// §6.5), and the host stores only what an engine action returned: <c>ExcursionLifecycle.Store</c>
+/// for a tracked row, and the lapse writes of <c>AlertRepository</c>, which persist a lapse under a
+/// compare-and-set on the snooze the decision read. Each member that writes
+/// <c>acknowledged_at</c>, <c>acknowledged_by</c>, <c>snoozed_until</c>, <c>snooze_count</c> or
+/// <c>renotified_at</c> is listed here, by the kind of write it makes, with the reason it may.
+/// </summary>
+/// <remarks>
+/// Syntax only, so a write is recognised by its shape: an assignment or increment of a member with
+/// one of those names, on any receiver, null-conditional or as a deconstruction target; an
+/// initializer of one in a <c>new AlertExcursionEntity</c>, a <c>new AlertInstanceEntity</c> or a
+/// target-typed <c>new()</c>; an <c>ExecuteUpdate</c> setter selecting one; and SQL that sets one of
+/// the columns, quoted or not, or names one in an <c>INSERT</c> column list. A member of another type
+/// with the same name is caught too, and is listed with that as its reason. Migrations are exempt.
+/// It does not see a write that names the member by string or through EF's change tracker
+/// (<c>Entry(row).Property(...).CurrentValue</c>, <c>CurrentValues.SetValues</c>, a
+/// <c>SetProperty</c> selector that is not a lambda), reflection, SQL whose column name is built
+/// apart from its literal, or an <c>INSERT</c> without a column list.
+/// </remarks>
+[Trait("Category", "Unit")]
+public partial class ExcursionLifecycleWriterGuardTests
+{
+    private const string Api = "src/API/Nocturne.API";
+    private const string Data = "src/Infrastructure/Nocturne.Infrastructure.Data";
+    private const string Assign = "assign";
+    private const string Create = "create";
+    private const string Set = "set";
+
+    private static readonly Dictionary<string, string> Writers = new()
+    {
+        [$"{Api}/Services/Alerts/ExcursionLifecycle.cs: ExcursionLifecycle.Store ({Assign})"] =
+            "writes the post-state an engine action returned onto the tracked excursion or instance",
+        [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.EndLapsedSnoozeAsync ({Set})"] =
+            "ends a lapse the engine did not extend, while the snooze still holds the lapse that was decided, with the re-notification it owes in the same write",
+        [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.ExtendLapsedSnoozeAsync ({Set})"] =
+            "writes the extension the engine decided, while the snooze still holds the lapse that was decided",
+        [$"{Data}/Repositories/AlertTrackerRepository.cs: AlertTrackerRepository.MapAlertExcursion ({Create})"] =
+            "maps a row to the domain AlertExcursion through a target-typed new(), which syntax cannot tell from a row; it writes no row",
+        [$"{Api}/Services/Seeding/SampleDataSeeder.cs: SampleDataSeeder.SeedAlertsAsync ({Create})"] =
+            "creates sample alert history: closed excursions, some acknowledged, which no engine action reaches",
+    };
+
+    private static readonly string[] Names = ["AcknowledgedAt", "AcknowledgedBy", "SnoozedUntil", "SnoozeCount", "RenotifiedAt"];
+
+    private static readonly string[] Rows = ["AlertExcursionEntity", "AlertInstanceEntity"];
+
+    private static readonly IReadOnlyList<string> Found = RepoSources.Src
+        .Where(s => !s.Path.StartsWith("src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/", StringComparison.Ordinal))
+        .SelectMany(s => Writes(s.Tree).Select(w => $"{s.Path}: {EnclosingMember.Of(w.Node)} ({w.Kind})"))
+        .Distinct()
+        .ToList();
+
+    [Fact]
+    public void OnlyTheListedMembersWriteTheLifecycle()
+    {
+        Found.Except(Writers.Keys).Should().BeEmpty(
+            "an acknowledgement or snooze is written only from what an engine action returned (ExcursionLifecycle)");
+    }
+
+    [Fact]
+    public void EveryListedMemberStillWrites()
+    {
+        Writers.Keys.Except(Found).Should().BeEmpty("a stale entry would cover a future writer in that member");
+    }
+
+    [Theory]
+    [InlineData("class C { void M(AlertExcursionEntity e) => e.AcknowledgedAt = now; }", Assign)]
+    [InlineData("class C { void M(AlertExcursionEntity e) => e.AcknowledgedBy = who; }", Assign)]
+    [InlineData("class C { void M(AlertInstanceEntity i) => i.SnoozedUntil = null; }", Assign)]
+    [InlineData("class C { void M(AlertInstanceEntity i) => i.SnoozeCount++; }", Assign)]
+    [InlineData("class C { void M(AlertInstanceEntity i) => ++i.SnoozeCount; }", Assign)]
+    [InlineData("class C { void M(AlertInstanceEntity i) => i.SnoozeCount += 1; }", Assign)]
+    [InlineData("class C { void M(AlertInstanceEntity i) => i.RenotifiedAt = now; }", Assign)]
+    [InlineData("class C { object M() => new AlertExcursionEntity { AcknowledgedAt = now }; }", Create)]
+    [InlineData("class C { object M() => new Nocturne.Infrastructure.Data.Entities.AlertInstanceEntity { SnoozeCount = 2 }; }", Create)]
+    [InlineData("class C { object M() => new AlertDto { AcknowledgedAt = e.AcknowledgedAt }; }", null)]
+    [InlineData("class C { Task M(Db db) => db.AlertInstances.ExecuteUpdateAsync(s => s.SetProperty(i => i.SnoozedUntil, (DateTime?)null)); }", Set)]
+    [InlineData("class C { Task M(Db db) => db.AlertExcursions.ExecuteUpdateAsync(s => s.SetProperty(e => e.OpenedOwedAt, now)); }", null)]
+    [InlineData("class C { string Sql => \"UPDATE alert_instances SET snoozed_until = NULL WHERE id = @id\"; }", Set)]
+    [InlineData("class C { string Sql => \"UPDATE alert_excursions SET ended_at = now(), acknowledged_by = @who\"; }", Set)]
+    [InlineData("class C { string Sql => \"SELECT 1 FROM alert_instances WHERE snoozed_until = @t\"; }", null)]
+    [InlineData("class C { bool M(AlertInstanceEntity i) => i.SnoozeCount == 0; }", null)]
+    [InlineData("class C { DateTime M(AlertInstanceEntity i) => i.SnoozedUntil!.Value; }", null)]
+    [InlineData("class C { AlertInstanceEntity M() => new() { SnoozeCount = 2 }; }", Create)]
+    [InlineData("class C { void M(AlertExcursionEntity? e) => e?.AcknowledgedAt = now; }", Assign)]
+    [InlineData("class C { void M(AlertInstanceEntity i) => (i.SnoozedUntil, i.SnoozeCount) = (until, 1); }", Assign)]
+    [InlineData("class C { void M(AlertInstanceEntity i) => (x, (y, i.RenotifiedAt)) = (1, (2, now)); }", Assign)]
+    [InlineData("class C { void M(AlertInstanceEntity i) { var (until, count) = (i.SnoozedUntil, i.SnoozeCount); } }", null)]
+    [InlineData("class C { void M(AlertInstanceEntity i) => (until, count) = (i.SnoozedUntil, i.SnoozeCount); }", null)]
+    [InlineData("class C { string Sql => \"UPDATE alert_instances SET \\\"snoozed_until\\\" = NULL\"; }", Set)]
+    [InlineData("class C { string Sql => \"INSERT INTO alert_instances (id, \\\"snooze_count\\\") VALUES (@id, 0)\"; }", Set)]
+    [InlineData("class C { string Sql => \"INSERT INTO alert_excursions (id, acknowledged_at) SELECT id, now() FROM x\"; }", Set)]
+    [InlineData("class C { string Sql => \"INSERT INTO alert_excursions (id) SELECT id FROM x WHERE acknowledged_at IS NULL\"; }", null)]
+    public void RecognisesAWrite(string source, string? kind) =>
+        Writes(CSharpSyntaxTree.ParseText(source)).Select(w => w.Kind).Distinct().Should()
+            .Equal(kind is null ? [] : [kind]);
+
+    private static IEnumerable<(SyntaxNode Node, string Kind)> Writes(SyntaxTree tree)
+    {
+        foreach (var node in tree.GetRoot().DescendantNodes())
+        {
+            switch (node)
+            {
+                case AssignmentExpressionSyntax { Left: IdentifierNameSyntax { Identifier.ValueText: var name } }
+                    when Names.Contains(name)
+                        && node.Parent is InitializerExpressionSyntax { Parent: var creation }
+                        && creation switch
+                        {
+                            ObjectCreationExpressionSyntax { Type: var type } => Rows.Contains(Named(type)),
+                            ImplicitObjectCreationExpressionSyntax => true,
+                            _ => false,
+                        }:
+                    yield return (node, Create);
+                    break;
+                case AssignmentExpressionSyntax { Left: var left } when Targets(left).Any(Names.Contains):
+                    yield return (node, Assign);
+                    break;
+                case PostfixUnaryExpressionSyntax { Operand: MemberAccessExpressionSyntax { Name.Identifier.ValueText: var name } }
+                    when Names.Contains(name) && node.Kind() is SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression:
+                    yield return (node, Assign);
+                    break;
+                case PrefixUnaryExpressionSyntax { Operand: MemberAccessExpressionSyntax { Name.Identifier.ValueText: var name } }
+                    when Names.Contains(name) && node.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression:
+                    yield return (node, Assign);
+                    break;
+                case InvocationExpressionSyntax
+                {
+                    Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "SetProperty" },
+                    ArgumentList.Arguments: [{ Expression: LambdaExpressionSyntax { Body: MemberAccessExpressionSyntax body } }, ..],
+                } when Names.Contains(body.Name.Identifier.ValueText):
+                    yield return (node, Set);
+                    break;
+            }
+        }
+
+        foreach (var (node, sql) in SqlLiterals.In(tree))
+        {
+            if (ColumnWrite().IsMatch(sql) || ColumnInsert().IsMatch(sql))
+                yield return (node, Set);
+        }
+    }
+
+    private static IEnumerable<string> Targets(ExpressionSyntax left) => left switch
+    {
+        MemberAccessExpressionSyntax access => [access.Name.Identifier.ValueText],
+        MemberBindingExpressionSyntax binding => [binding.Name.Identifier.ValueText],
+        TupleExpressionSyntax tuple => tuple.Arguments.SelectMany(a => Targets(a.Expression)),
+        _ => [],
+    };
+
+    private static string Named(TypeSyntax type) => type switch
+    {
+        QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+        SimpleNameSyntax simple => simple.Identifier.ValueText,
+        _ => string.Empty,
+    };
+
+    [GeneratedRegex(@"\bset\b[^;]*\b(acknowledged_at|acknowledged_by|snoozed_until|snooze_count|renotified_at)""?\s*=", RegexOptions.IgnoreCase)]
+    private static partial Regex ColumnWrite();
+
+    [GeneratedRegex(@"\binsert\s+into\s+[^(;]*\([^);]*\b(acknowledged_at|acknowledged_by|snoozed_until|snooze_count|renotified_at)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ColumnInsert();
+}

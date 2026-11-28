@@ -170,11 +170,11 @@ internal sealed class RustBackedAlertEngine(
         using var lease = await gate.AcquireAsync(ruleId, ct);
 
         var response = RustAuxiliaryEvaluation.EvaluateNode(
-            errors, ruleId, SmartSnoozeConfig.ConditionTree(conditions), Conditions.AlertConditionTypeNames.SnoozePathRoot,
+            errors, ruleId, SmartSnoozeConditions.ConditionTree(conditions), Conditions.AlertConditionTypeNames.SnoozePathRoot,
             context, timeProvider.GetUtcNow().UtcDateTime, await ReadTimersAsync(ruleId, ct));
         var held = await ExcursionTransitionWriter.ApplyTimerOpsAsync(
             trackerRepository, logger, ruleId,
-            rule => SmartSnoozeConfig.SameConditions(SmartSnoozeConfig.StoredConditions(rule.ClientConfiguration), conditions),
+            rule => SmartSnoozeConditions.SameConditions(SmartSnoozeConditions.StoredConditions(rule.ClientConfiguration), conditions),
             response.TimerOps, ct);
         return held && response.Value!.Value;
     }
