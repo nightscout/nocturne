@@ -350,12 +350,19 @@ public class DemoDataHostedService : BackgroundService
     /// <summary>
     /// Wipes data, regenerates historical data, and resumes generation.
     /// </summary>
-    public async Task ReconfigureAsync(CancellationToken ct)
+    /// <returns>How far the regeneration got. Generation resumes whatever it was.</returns>
+    public async Task<DemoRegeneration> ReconfigureAsync(CancellationToken ct)
     {
         _logger.LogInformation("Reconfiguring demo service (wipe + regenerate + resume)");
         Pause();
-        await RegenerateDataAsync(ct);
-        Resume();
+        try
+        {
+            return await RegenerateDataAsync(ct);
+        }
+        finally
+        {
+            Resume();
+        }
     }
 
     /// <summary>
