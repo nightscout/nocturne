@@ -169,4 +169,29 @@ public class ClockFaceConfigTests
         new ClockFaceConfig { Rows = [new ClockRow { Elements = null! }] }.Validate().Should().StartWith("rows:");
         new ClockFaceConfig { Rows = [new ClockRow { Elements = [null!] }] }.Validate().Should().StartWith("rows:");
     }
+
+    [Fact]
+    public void A_face_at_the_element_limit_is_valid_and_one_more_is_refused()
+    {
+        ConfigWith(rows: 10, elementsPerRow: ClockFaceConfig.MaxElements / 10).Validate().Should().BeNull();
+
+        var over = ConfigWith(rows: 10, elementsPerRow: ClockFaceConfig.MaxElements / 10);
+        over.Rows[0].Elements.Add(new ClockElement { Type = "sg" });
+
+        over.Validate().Should().Be($"rows: a face holds at most {ClockFaceConfig.MaxElements} elements");
+    }
+
+    [Fact]
+    public void A_face_past_the_row_limit_is_refused()
+    {
+        ConfigWith(rows: ClockFaceConfig.MaxRows + 1, elementsPerRow: 0).Validate()
+            .Should().Be($"rows: a face holds at most {ClockFaceConfig.MaxRows} rows");
+    }
+
+    private static ClockFaceConfig ConfigWith(int rows, int elementsPerRow) => new()
+    {
+        Rows = Enumerable.Range(0, rows)
+            .Select(_ => new ClockRow { Elements = Enumerable.Range(0, elementsPerRow).Select(_ => new ClockElement { Type = "sg" }).ToList() })
+            .ToList(),
+    };
 }

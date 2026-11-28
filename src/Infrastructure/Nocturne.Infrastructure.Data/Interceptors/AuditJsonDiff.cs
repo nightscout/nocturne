@@ -22,8 +22,10 @@ namespace Nocturne.Infrastructure.Data.Interceptors;
 /// A document of the column contributes at most <see cref="MaxEntries"/> entries and
 /// <see cref="MaxBytes"/> bytes to a row. Past either, the row records how many values changed
 /// (<c>[n values changed]</c>), or in a snapshot how many it holds (<c>[n values]</c>), under the
-/// property name alone. A value that is not JSON is recorded under the property name as the JSON string
-/// it is.
+/// property name alone. A document of more than <see cref="MaxValues"/> values is not read past that
+/// many: the row records its length (<c>[a document of n characters changed]</c>,
+/// <c>[a document of n characters]</c>). A value that is not JSON is recorded under the property name as
+/// the JSON string it is.
 /// </para>
 /// </remarks>
 internal static class AuditJsonDiff
@@ -33,6 +35,8 @@ internal static class AuditJsonDiff
     internal const int MaxBytes = 16 * 1024;
 
     internal const int MaxValueLength = 256;
+
+    internal const int MaxValues = 5_000;
 
     private const string RedactedValue = "[redacted]";
 
@@ -45,46 +49,59 @@ internal static class AuditJsonDiff
         string? oldJson,
         string? newJson)
     {
-        var before = Values(property, oldJson, options);
-        var after = Values(property, newJson, options);
-        var changed = before.Keys.Concat(after.Keys).Distinct()
-            .Where(path => before.GetValueOrDefault(path) != after.GetValueOrDefault(path))
-            .ToList();
-        if (changed.Count == 0)
+        if (Values(property, oldJson, options) is not { } before || Values(property, newJson, options) is not { } after)
+        {
+            changes[property] = $"[a document of {Math.Max(oldJson?.Length ?? 0, newJson?.Length ?? 0)} characters changed]";
+            return;
+        }
+
+        var changed = 0;
+        foreach (var path in Paths(before, after))
+        {
+            if (before.GetValueOrDefault(path) != after.GetValueOrDefault(path))
+                changed++;
+        }
+
+        if (changed == 0)
             return;
 
-        var entries = changed.ToDictionary(
-            path => path,
-            path => (object?)new Dictionary<string, string?>
-            {
-                ["old"] = before.GetValueOrDefault(path)?.Recorded,
-                ["new"] = after.GetValueOrDefault(path)?.Recorded
-            });
+        var entries = changed > MaxEntries
+            ? null
+            : Paths(before, after)
+                .Where(path => before.GetValueOrDefault(path) != after.GetValueOrDefault(path))
+                .ToDictionary(
+                    path => path,
+                    path => (object?)new Dictionary<string, string?>
+                    {
+                        ["old"] = before.GetValueOrDefault(path)?.Recorded(),
+                        ["new"] = after.GetValueOrDefault(path)?.Recorded()
+                    });
 
-        if (Fits(entries))
+        if (entries is not null && Fits(entries))
         {
             foreach (var (path, entry) in entries)
                 changes[path] = entry!;
         }
         else
         {
-            changes[property] = $"[{changed.Count} values changed]";
+            changes[property] = $"[{changed} values changed]";
         }
     }
 
     internal static void AddSnapshot(
         IDictionary<string, object?> snapshot, string property, AuditJsonDiffAttribute options, string? json)
     {
-        if (json is null)
+        if (Values(property, json, options) is not { } values)
         {
-            snapshot[property] = null;
+            snapshot[property] = $"[a document of {json!.Length} characters]";
             return;
         }
 
-        var values = Values(property, json, options);
-        var entries = values.ToDictionary(v => v.Key, v => (object?)v.Value.Recorded);
+        var entries = values.Count > MaxEntries
+            ? null
+            : values.ToDictionary(v => v.Key, v => (object?)v.Value.Recorded());
 
-        if (Fits(entries))
+        if (entries is not null && Fits(entries))
         {
             foreach (var (path, value) in entries)
                 snapshot[path] = value;
@@ -95,15 +112,25 @@ internal static class AuditJsonDiff
         }
     }
 
+    private static IEnumerable<string> Paths(Dictionary<string, Value> before, Dictionary<string, Value> after) =>
+        before.Keys.Concat(after.Keys.Where(path => !before.ContainsKey(path)));
+
     private static bool Fits(Dictionary<string, object?> entries) =>
-        entries.Count <= MaxEntries
-        && JsonSerializer.SerializeToUtf8Bytes(entries, MutationAuditInterceptor.JsonOptions).Length <= MaxBytes;
+        JsonSerializer.SerializeToUtf8Bytes(entries, MutationAuditInterceptor.JsonOptions).Length <= MaxBytes;
 
     /// <param name="Text">The value's JSON text, or a string's own text, compared to tell a change.</param>
-    /// <param name="Recorded">What the audit row records for it.</param>
-    private sealed record Value(JsonValueKind Kind, string Text, string Recorded);
+    private sealed record Value(JsonValueKind Kind, string Text, bool Redacted)
+    {
+        public string Recorded() =>
+            Redacted ? RedactedValue
+            : Text.Length > MaxValueLength
+                ? $"[{Text.Length} characters, sha256 {Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Text)))[..8]}]"
+            : Kind == JsonValueKind.String ? JsonSerializer.Serialize(Text, ValueText)
+            : Text;
+    }
 
-    private static Dictionary<string, Value> Values(string property, string? json, AuditJsonDiffAttribute options)
+    /// <summary>The document's values by path, or null when it holds more than <see cref="MaxValues"/>.</summary>
+    private static Dictionary<string, Value>? Values(string property, string? json, AuditJsonDiffAttribute options)
     {
         var values = new Dictionary<string, Value>(StringComparer.Ordinal);
         if (json is null)
@@ -116,17 +143,17 @@ internal static class AuditJsonDiff
         }
         catch (JsonException)
         {
-            values[property] = StringValue(json);
+            values[property] = new Value(JsonValueKind.String, json, Redacted: false);
             return values;
         }
 
         using (document)
-            Collect(document.RootElement, property, options, values);
-        return values;
+            return Collect(document.RootElement, property, options, values) ? values : null;
     }
 
+    /// <summary>False once more than <see cref="MaxValues"/> values are collected.</summary>
     /// <remarks>A key that appears twice in one object keeps its last value, as deserialising the document does.</remarks>
-    private static void Collect(JsonElement element, string path, AuditJsonDiffAttribute options, Dictionary<string, Value> values)
+    private static bool Collect(JsonElement element, string path, AuditJsonDiffAttribute options, Dictionary<string, Value> values)
     {
         switch (element.ValueKind)
         {
@@ -135,34 +162,38 @@ internal static class AuditJsonDiff
                 {
                     var memberPath = $"{path}/{EscapeKey(member.Name)}";
                     if (options.RedactedKeys.Contains(member.Name, StringComparer.Ordinal))
-                        values[memberPath] = new Value(member.Value.ValueKind, member.Value.GetRawText(), RedactedValue);
-                    else
-                        Collect(member.Value, memberPath, options, values);
+                    {
+                        if (!Add(values, memberPath, new Value(member.Value.ValueKind, member.Value.GetRawText(), Redacted: true)))
+                            return false;
+                    }
+                    else if (!Collect(member.Value, memberPath, options, values))
+                    {
+                        return false;
+                    }
                 }
 
-                break;
+                return true;
             case JsonValueKind.Array when element.GetArrayLength() > 0:
                 var index = 0;
                 foreach (var item in element.EnumerateArray())
-                    Collect(item, $"{path}[{index++}]", options, values);
-                break;
+                {
+                    if (!Collect(item, $"{path}[{index++}]", options, values))
+                        return false;
+                }
+
+                return true;
             case JsonValueKind.String:
-                values[path] = StringValue(element.GetString()!);
-                break;
+                return Add(values, path, new Value(JsonValueKind.String, element.GetString()!, Redacted: false));
             default:
-                var text = element.GetRawText();
-                values[path] = new Value(element.ValueKind, text, Bounded(text, text));
-                break;
+                return Add(values, path, new Value(element.ValueKind, element.GetRawText(), Redacted: false));
         }
     }
 
-    private static Value StringValue(string text) =>
-        new(JsonValueKind.String, text, Bounded(text, JsonSerializer.Serialize(text, ValueText)));
-
-    private static string Bounded(string text, string jsonText) =>
-        text.Length <= MaxValueLength
-            ? jsonText
-            : $"[{text.Length} characters, sha256 {Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..8]}]";
+    private static bool Add(Dictionary<string, Value> values, string path, Value value)
+    {
+        values[path] = value;
+        return values.Count <= MaxValues;
+    }
 
     private static string EscapeKey(string key) => key.Replace("~", "~0").Replace("/", "~1").Replace("[", "~2");
 }

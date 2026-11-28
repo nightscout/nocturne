@@ -30,6 +30,12 @@ namespace Nocturne.API.Controllers.V4.Profiles;
 [Route("api/v4/clockfaces")]
 public class ClockFacesController : ControllerBase
 {
+    /// <summary>
+    /// The largest body a face is written or previewed from. A starter face serializes to about 1.5 KB and
+    /// one at <see cref="ClockFaceConfig.MaxElements"/> elements with every field set to about 71 KB.
+    /// </summary>
+    internal const long MaxBodyBytes = 512 * 1024;
+
     private readonly IClockFaceService _clockFaceService;
     private readonly ISensorGlucoseRepository _sensorGlucoseRepository;
     private readonly ITenantMemberService _members;
@@ -181,6 +187,7 @@ public class ClockFacesController : ControllerBase
     /// <returns>Created clock face</returns>
     [HttpPost]
     [RemoteCommand(Invalidates = ["List"])]
+    [RequestSizeLimit(MaxBodyBytes)]
     [Authorize]
     [RequireScope(Scope.SharingManage)]
     [ProducesResponseType(typeof(ClockFace), 201)]
@@ -223,6 +230,7 @@ public class ClockFacesController : ControllerBase
     /// <returns>Updated clock face</returns>
     [HttpPut("{id:guid}")]
     [RemoteCommand(Invalidates = ["List", "GetById"])]
+    [RequestSizeLimit(MaxBodyBytes)]
     [Authorize]
     [RequireScope(Scope.SharingManage)]
     [ScopeDecidedBy(typeof(ClockFacesController), nameof(ReadsWithoutScope))]

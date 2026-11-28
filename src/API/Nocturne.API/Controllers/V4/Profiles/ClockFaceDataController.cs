@@ -76,6 +76,7 @@ public class ClockFaceDataController(
     /// shows what the face will.
     /// </summary>
     [HttpPost("preview/data")]
+    [RequestSizeLimit(ClockFacesController.MaxBodyBytes)]
     [Authorize]
     [RequireScope(Scope.SharingManage)]
     [RemoteQuery]

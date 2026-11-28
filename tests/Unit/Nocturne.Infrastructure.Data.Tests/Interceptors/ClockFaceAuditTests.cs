@@ -233,16 +233,17 @@ public class ClockFaceAuditTests : IDisposable
     }
 
     [Fact]
-    public async Task A_large_document_and_its_delete_snapshot_stay_within_the_bound()
+    public async Task A_document_past_the_value_limit_is_recorded_by_its_length_and_its_snapshot_too()
     {
         var elements = Enumerable.Range(0, 20_000).Select(i => $$$"""{"type":"t{{{i}}}","size":{{{i}}}}""").ToList();
         var faceId = await CreateAsync(Rows(elements));
 
-        await UpdateAsync(faceId, Rows(elements.Select(e => e.Replace("\"t", "\"u")).ToList()));
+        var changes = await UpdateAsync(faceId, Rows(elements.Select(e => e.Replace("\"t", "\"u")).ToList()));
         await DeleteAsync(faceId);
 
+        changes!["ConfigJson"].GetString().Should().MatchRegex(@"^\[a document of \d+ characters changed\]$");
         var snapshot = Parse((await RowsAsync()).Single(r => r.Action == "delete").ChangesJson!);
-        snapshot["ConfigJson"].GetString().Should().Be("[40000 values]");
+        snapshot["ConfigJson"].GetString().Should().MatchRegex(@"^\[a document of \d+ characters\]$");
         await AssertRowsWithinTheBoundAsync();
     }
 
