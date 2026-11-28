@@ -1,6 +1,7 @@
 using Nocturne.Connectors.Core.Constants;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Core.Services;
 
@@ -16,7 +17,7 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     {
         /// <summary>This outcome followed by <paramref name="next"/>, which ran only because this one succeeded.</summary>
         public PagedCrawlOutcome Plus(PagedCrawlOutcome next) =>
-            new(Count + next.Count, next.Success, Earlier(Oldest, next.Oldest));
+            new(Count + next.Count, next.Success, TimeBounds.Earlier(Oldest, next.Oldest));
     }
 
     /// <inheritdoc />
@@ -62,7 +63,7 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     protected async Task<DateTime?> ResumePointAsync(
         string collection, DateTime? stored, CancellationToken cancellationToken)
     {
-        var point = Later(stored, TryCalculateCatchUpSince(
+        var point = TimeBounds.Later(stored, TryCalculateCatchUpSince(
             (await ResumeStateAsync(cancellationToken)).TryGetValue(ThroughKey(collection), out var through)
                 ? through
                 : null,
@@ -210,7 +211,7 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
         var progress = new CrawlProgress();
         var wroteAhead = false;
         var reaches = to is null
-            && from <= Later(through, _resumedFrom?.TryGetValue(collection, out var point) == true ? point : null);
+            && from <= TimeBounds.Later(through, _resumedFrom?.TryGetValue(collection, out var point) == true ? point : null);
 
         async Task WriteAsync(Dictionary<string, DateTime?> changes)
         {
@@ -318,8 +319,8 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
             progress.LastPageLength = page.Length;
             foreach (var at in page.Select(crawl.TimeOf).OfType<DateTime>())
             {
-                progress.Lowest = Earlier(progress.Lowest, at);
-                progress.Newest = Later(progress.Newest, at);
+                progress.Lowest = TimeBounds.Earlier(progress.Lowest, at);
+                progress.Newest = TimeBounds.Later(progress.Newest, at);
             }
 
             if (afterPage is not null)
@@ -332,18 +333,6 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
             }
         }
     }
-
-    /// <summary>The earlier of two bounds, where <c>null</c> is no bound: one alone stands.</summary>
-    protected static DateTime? Earlier(DateTime? a, DateTime? b) => a is { } x && b is { } y ? (x < y ? x : y) : a ?? b;
-
-    /// <summary><see cref="Earlier(DateTime?, DateTime?)"/> of a concrete value and an optional ceiling.</summary>
-    protected static DateTime Earlier(DateTime value, DateTime? ceiling) => Earlier((DateTime?)value, ceiling) ?? value;
-
-    /// <summary>The later of two bounds, where <c>null</c> is no bound: one alone stands.</summary>
-    protected static DateTime? Later(DateTime? a, DateTime? b) => a is { } x && b is { } y ? (x > y ? x : y) : a ?? b;
-
-    /// <summary><see cref="Later(DateTime?, DateTime?)"/> of a concrete value and an optional floor.</summary>
-    protected static DateTime Later(DateTime value, DateTime? floor) => Later((DateTime?)value, floor) ?? value;
 
     private sealed record PageCrawl<T>(
         Func<DateTime?, DateTime?, IAsyncEnumerable<T[]>> Pages,

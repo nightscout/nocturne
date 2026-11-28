@@ -180,10 +180,6 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         return end > timestamp ? end : null;
     }
 
-    /// <summary>The end of a span, held back to the first later contrary observation or span start.</summary>
-    private static DateTime? BoundedEnd(DateTime? end, DateTime? firstLater) =>
-        firstLater < (end ?? DateTime.MaxValue) ? firstLater : end;
-
     private static StateSpan BuildOverrideSpan(DeviceStatus ds, DateTime timestamp, string? legacyId)
     {
         return new StateSpan
@@ -929,7 +925,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         {
             // A conflict decomposed at this instant ends the restated span here. An extension outlives the
             // status that made it, as a span it ended stays ended.
-            var end = BoundedEnd(DeclaredOverrideEnd(ds, at), firstLater);
+            var end = TimeBounds.Earlier(DeclaredOverrideEnd(ds, at), firstLater);
             foreach (var span in restated.Where(s => !conflicted && s.EndTimestamp is not null && (end is null || end > s.EndTimestamp)))
             {
                 span.EndTimestamp = end;
@@ -953,7 +949,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             return touched;
         }
 
-        opened.EndTimestamp = BoundedEnd(opened.EndTimestamp, firstLater);
+        opened.EndTimestamp = TimeBounds.Earlier(opened.EndTimestamp, firstLater);
 
         spans.Open(opened);
         touched.Add(opened);

@@ -10,6 +10,7 @@ using Nocturne.Connectors.Tandem.Mappers;
 using Nocturne.Connectors.Tandem.Models;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Timezones;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
@@ -246,8 +247,8 @@ public class TandemConnectorService
         var window = request.To is null
             ? (PublishWindow?)null
             : new PublishWindow(start.Date, end.Date.AddDays(1).AddTicks(-1));
-        var fetchFrom = window is null ? start : Later(start.Date.AddDays(-1), FirstEvent(device, time));
-        var fetchTo = window is null ? end : Earlier(end.AddDays(1), ceiling);
+        var fetchFrom = window is null ? start : TimeBounds.Later(start.Date.AddDays(-1), FirstEvent(device, time));
+        var fetchTo = window is null ? end : TimeBounds.Earlier(end.AddDays(1), ceiling);
 
         // LID_DAILY_BASAL (device status) is not in the backend's default event filter, so the full
         // history log must be requested when device status is enabled — matching tconnectsync.
@@ -421,7 +422,7 @@ public class TandemConnectorService
         var first = FirstEvent(device, time);
         var start = ResumeFrom(request, ResumePoint) ?? first ?? DefaultInitialSyncFloor();
 
-        return Later(start, first);
+        return TimeBounds.Later(start, first);
     }
 
     /// <summary>

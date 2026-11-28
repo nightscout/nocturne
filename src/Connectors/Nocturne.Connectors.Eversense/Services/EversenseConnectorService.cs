@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Eversense.Configurations;
 using Nocturne.Connectors.Eversense.Mappers;
 using Nocturne.Connectors.Eversense.Models;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.Eversense.Services;
@@ -178,7 +179,7 @@ public class EversenseConnectorService
         DateTime from, DateTime? to, DateTime now, DateTime? historyStart)
     {
         var end = to ?? now.AddMinutes(5);
-        var start = Later(from, historyStart);
+        var start = TimeBounds.Later(from, historyStart);
 
         var windows = new List<(DateTime, DateTime)>();
         for (var windowStart = start; windowStart < end; windowStart += HistoryChunk)

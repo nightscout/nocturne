@@ -1247,8 +1247,8 @@ internal static class LegacyTreatmentTables
                     key.Deleted,
                     notes,
                     deletedNotes),
-                Oldest(bolus.Record.CreatedAt, carb.Record.CreatedAt),
-                Newest(bolus.Modified, carb.Modified),
+                TimeBounds.Earlier(bolus.Record.CreatedAt, carb.Record.CreatedAt),
+                TimeBounds.Later(bolus.Modified, carb.Modified),
                 key.Deleted));
         }
 
@@ -1278,10 +1278,6 @@ internal static class LegacyTreatmentTables
             .Select(r => (Record: r.Record as T, r.Modified, r.Deleted))
             .Where(r => r.Record?.CorrelationId is not null)
             .ToLookup(r => (r.Record!.CorrelationId!.Value, r.Deleted), r => (r.Record!, r.Modified));
-
-    private static DateTime Newest(DateTime left, DateTime right) => left > right ? left : right;
-
-    private static DateTime Oldest(DateTime left, DateTime right) => left < right ? left : right;
 
     private static Treatment Stamp(Treatment treatment, DateTime createdAt, DateTime modifiedAt, bool deleted)
     {
