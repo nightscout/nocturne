@@ -987,7 +987,7 @@ public class TreatmentReadServiceTests
     }
 
     [Fact]
-    public async Task GetForUpdateAsync_IdAnOlderCreateEchoed_KeysTheTreatmentToTheStoredClientId()
+    public async Task EditAsync_IdAnOlderCreateEchoed_KeysTheTreatmentToTheStoredClientId()
     {
         const string syncIdentifier = "a1b2c3d4e5f60718293a4b5c6d7e8f90aa";
         var echoed = MongoObjectId.Coerce(syncIdentifier)!;
@@ -997,7 +997,7 @@ public class TreatmentReadServiceTests
             .ReturnsAsync(bolus);
         ProjectAs(bolus.Id);
 
-        var existing = await _service.GetForUpdateAsync(echoed);
+        var existing = await KeyedAsync(echoed);
 
         existing!.Id.Should().Be(syncIdentifier);
     }
@@ -1053,7 +1053,7 @@ public class TreatmentReadServiceTests
     }
 
     [Fact]
-    public async Task GetForUpdateAsync_BackfillsNullLegacyId_SoUpdateUpsertsInPlace()
+    public async Task EditAsync_BackfillsNullLegacyId_SoUpdateUpsertsInPlace()
     {
         // A native V4 row (LegacyId == null) resolved by a derived ObjectId must be backfilled with
         // that ObjectId so the decomposer upserts it in place instead of inserting a duplicate.
@@ -1066,7 +1066,7 @@ public class TreatmentReadServiceTests
             .ReturnsAsync(note);
         ProjectAs(uuid);
 
-        var existing = await _service.GetForUpdateAsync(wireId);
+        var existing = await KeyedAsync(wireId);
 
         existing!.Id.Should().Be(wireId);
         // The backfill goes through IV4Repository<Note>.UpdateAsync (the base slot the generic
@@ -1075,6 +1075,9 @@ public class TreatmentReadServiceTests
             r => r.UpdateAsync(uuid, It.Is<Note>(n => n.LegacyId == wireId), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
+
+    private Task<Treatment?> KeyedAsync(string id) =>
+        _service.EditAsync(id, (stored, _) => Task.FromResult(new TreatmentEdit(stored)));
 
     private void ProjectAs(Guid recordId) =>
         _projection
@@ -1111,9 +1114,9 @@ public class TreatmentReadServiceTests
     }
 
     [Fact]
-    public async Task GetForUpdateAsync_UnknownObjectId_ScansEachTableOnce()
+    public async Task EditAsync_UnknownObjectId_ScansEachTableOnce()
     {
-        (await _service.GetForUpdateAsync("0123456789abcdef01234567")).Should().BeNull();
+        (await KeyedAsync("0123456789abcdef01234567")).Should().BeNull();
 
         VerifyOneHashScanPerTable();
     }

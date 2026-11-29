@@ -409,15 +409,15 @@ internal class TreatmentService : ITreatmentService
         if (treatment.IsValid == false || !PreBolusSplit.Applies(treatment))
             return await UpdateTreatmentAsync(id, treatment, cancellationToken);
 
-        if (await _store.GetForUpdateAsync(id, cancellationToken) is not { Id: { } upsertKey } stored)
-            return null;
-
-        var meal = treatment.ShallowCopy();
-        meal.AdditionalProperties = treatment.AdditionalProperties is { } extra ? new(extra) : null;
-        TreatmentClientId.KeepStored(meal, stored);
-        meal.Id = upsertKey;
-        var written = await CreateV1TreatmentsAsync([meal], WriteOrigin.Live, cancellationToken);
-        return TreatmentEcho.InSubmittedOrder(written).FirstOrDefault();
+        return await _store.EditAsync(id, async (stored, ct) =>
+        {
+            var meal = treatment.ShallowCopy();
+            meal.AdditionalProperties = treatment.AdditionalProperties is { } extra ? new(extra) : null;
+            TreatmentClientId.KeepStored(meal, stored);
+            meal.Id = stored.Id;
+            var written = await CreateV1TreatmentsAsync([meal], WriteOrigin.Live, ct);
+            return new TreatmentEdit(TreatmentEcho.InSubmittedOrder(written).FirstOrDefault(), written.Rejected.Count == 0);
+        }, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -425,13 +425,13 @@ internal class TreatmentService : ITreatmentService
     public async Task<Treatment?> PatchTreatmentAsync(
         string id, JsonElement patchData, CancellationToken cancellationToken = default)
     {
-        var existing = await _store.GetForUpdateAsync(id, cancellationToken);
+        var existing = await _store.EditAsync(id, async (stored, ct) =>
+        {
+            ApplyJsonPatch(stored, patchData);
+            (await _decomposer.DecomposeBatchAsync([stored], WriteOrigin.Live, ct)).ThrowIfRejected(0);
+            return new TreatmentEdit(stored);
+        }, cancellationToken);
         if (existing is null) return null;
-
-        // Apply patch fields to existing treatment
-        ApplyJsonPatch(existing, patchData);
-
-        (await _decomposer.DecomposeBatchAsync([existing], WriteOrigin.Live, cancellationToken)).ThrowIfRejected(0);
 
         // The merged record carries the upsert key, which the wire would coerce to a different
         // identifier than the create returned; AAPS stores the identifier from every response and
