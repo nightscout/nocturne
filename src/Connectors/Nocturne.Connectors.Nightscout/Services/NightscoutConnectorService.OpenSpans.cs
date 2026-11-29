@@ -208,7 +208,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
 
             foreach (var span in kind)
             {
-                var copies = await ReadAroundAsync(span, cancellationToken);
+                var copies = await ReadAroundAsync(span.LegacyId, span.At, cancellationToken);
                 if (copies.Count > 0)
                     found.AddRange(copies);
                 else
@@ -221,18 +221,18 @@ public partial class NightscoutConnectorServiceBase<TConfig>
 
     /// <summary>
     ///     The documents with a <c>created_at</c> within <see cref="ReconcileReadMargin"/> of
-    ///     <paramref name="span"/>'s start that name it, by <c>_id</c> in either case, <c>id</c> or
-    ///     <c>identifier</c>.
+    ///     <paramref name="at"/> that name <paramref name="legacyId"/>, by <c>_id</c> in either case,
+    ///     <c>id</c> or <c>identifier</c>.
     /// </summary>
-    private async Task<List<Treatment>> ReadAroundAsync(StoredTreatmentKey span, CancellationToken cancellationToken)
+    private async Task<List<Treatment>> ReadAroundAsync(string legacyId, DateTime at, CancellationToken cancellationToken)
     {
         var copies = new List<Treatment>();
         await foreach (var page in FetchCreatedAtPagesAsync<Treatment>(
-            span.At - ReconcileReadMargin, span.At + ReconcileReadMargin, "treatments", t => t.CreatedAt,
+            at - ReconcileReadMargin, at + ReconcileReadMargin, "treatments", t => t.CreatedAt,
             "ConfirmTreatmentGone", cancellationToken))
         {
             copies.AddRange(page.Where(t =>
-                Names(t, span.LegacyId) || string.Equals(t.Id, span.LegacyId, StringComparison.OrdinalIgnoreCase)));
+                Names(t, legacyId) || string.Equals(t.Id, legacyId, StringComparison.OrdinalIgnoreCase)));
         }
 
         return copies;
