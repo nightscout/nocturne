@@ -436,6 +436,7 @@ internal static class ReportAxes
 [JsonDerivedType(typeof(MeterGlucoseParameters), MeterGlucoseParameters.Name)]
 [JsonDerivedType(typeof(CompressionLowsParameters), CompressionLowsParameters.Name)]
 [JsonDerivedType(typeof(GlucoseEpisodesParameters), GlucoseEpisodesParameters.Name)]
+[JsonDerivedType(typeof(RollingFiguresParameters), RollingFiguresParameters.Name)]
 internal abstract record ReportDatasetParameters
 {
     [JsonIgnore]

@@ -19,8 +19,9 @@ namespace Nocturne.API.Reports.Datasets;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The readings of a range inside one already read are taken from that read (<see cref="GlucoseAsync"/>); the
-/// other reads are shared only by an exact key or range.
+/// The readings, and the insulin and carb records, of a range inside one already read are taken from that read
+/// (<see cref="GlucoseAsync"/>, <see cref="InsulinAsync"/>); the target range schedule in force is read once
+/// (<see cref="ScheduleAsync"/>); the other reads are shared only by an exact key or range.
 /// </para>
 /// <para>
 /// No key names the reader, so a cache serves one: the first request binds it to its
@@ -46,6 +47,8 @@ internal sealed class ReportRunCache
     internal static readonly TimeSpan MaxGlucoseReadSpan = TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
 
     private readonly List<GlucoseRead> _glucose = [];
+    private readonly List<InsulinRead> _insulin = [];
+    private Task<TargetRangeSchedule?>? _schedule;
     private readonly Dictionary<(long From, long To), ExtendedGlucoseAnalytics> _analysis = [];
     private readonly Dictionary<(long From, long To), DashboardChartData> _chart = [];
     private TenantClock? _clock;
@@ -184,6 +187,57 @@ internal sealed class ReportRunCache
             }
             return low;
         }
+    }
+
+    /// <summary>
+    /// The insulin and carb records over the request's range as <see cref="InsulinRecords.ReadAsync"/> reads them. A range
+    /// inside one already read is taken from that read; any other is read, and recorded for the audit, once.
+    /// </summary>
+    /// <remarks>
+    /// Each repository bounds its read by the record's own time, both ends inclusive, and temp basals from
+    /// <see cref="StatisticsService.TempBasalReadStart"/>, which is earlier for an earlier start, so a read holds the
+    /// records of every range inside it.
+    /// </remarks>
+    public async Task<InsulinRecords> InsulinAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    {
+        var from = AtDatabasePrecision(request.From.UtcDateTime);
+        var to = AtDatabasePrecision(request.To.UtcDateTime);
+        var services = ReaderOf(request);
+        if (_insulin.Find(r => r.From <= from && to <= r.To) is { } held)
+            return held.Slice(from, to);
+
+        var records = await InsulinRecords.ReadAsync(services, from, to, cancellationToken);
+        if (records.Count > 0)
+            request.ReadLog.Record("treatments", records.Count);
+        _insulin.RemoveAll(r => from <= r.From && r.To <= to);
+        _insulin.Add(new InsulinRead(from, to, records));
+        return records;
+    }
+
+    /// <summary>One read of the insulin and carb records: its inclusive bounds and its records.</summary>
+    private sealed record InsulinRead(DateTime From, DateTime To, InsulinRecords Records)
+    {
+        public InsulinRecords Slice(DateTime from, DateTime to)
+        {
+            List<T> Within<T>(IReadOnlyList<T> records, Func<T, DateTime> at, DateTime start) =>
+                [.. records.Where(r => at(r) >= start && at(r) <= to)];
+            return new InsulinRecords(
+                Within(Records.ManualBoluses, b => b.Timestamp, from),
+                Within(Records.AlgorithmBoluses, b => b.Timestamp, from),
+                Within(Records.TempBasals, t => t.StartTimestamp, StatisticsService.TempBasalReadStart(from)),
+                Within(Records.BasalInjections, i => i.Timestamp, from),
+                Within(Records.Carbs, c => c.Timestamp, from));
+        }
+    }
+
+    /// <summary>
+    /// The target range schedule in force, read by <paramref name="read"/> once: the schedule active now, which no range
+    /// changes.
+    /// </summary>
+    public Task<TargetRangeSchedule?> ScheduleAsync(ReportDatasetRequest request, Func<Task<TargetRangeSchedule?>> read)
+    {
+        ReaderOf(request);
+        return _schedule ??= read();
     }
 
     /// <summary>

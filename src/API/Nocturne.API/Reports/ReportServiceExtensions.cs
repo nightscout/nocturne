@@ -43,6 +43,7 @@ internal static class ReportServiceExtensions
         services.AddSingleton<IReportDataset, MeterGlucoseDataset>();
         services.AddSingleton<IReportDataset, CompressionLowsDataset>();
         services.AddSingleton<IReportDataset, GlucoseEpisodesDataset>();
+        services.AddSingleton<IReportDataset, RollingFiguresDataset>();
         services.AddSingleton<IReportDatasetRegistry, ReportDatasetRegistry>();
         services.AddSingleton<ReportSpecValidator>();
         services.AddSingleton<ReportSpecRunner>();

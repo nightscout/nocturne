@@ -473,6 +473,48 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
         }
     }
 
+    [Fact]
+    public async Task A_run_draws_time_in_range_each_week_and_its_last_point_is_the_figure_over_the_last_two_weeks()
+    {
+        foreach (var (sgv, age) in new[] { (140, 5), (250, 60 * 24 * 3), (65, 60 * 24 * 9), (120, 60 * 24 * 16), (180, 60 * 24 * 25) })
+            await PostGlucoseAsync(_slugA, _sessionA, sgv, TimeSpan.FromMinutes(age));
+        using var a = Session(_slugA, _sessionA);
+
+        var run = await ReadAsync(await a.PostAsJsonAsync($"{Route}/run", new
+        {
+            spec = new
+            {
+                version = 1,
+                range = new { hours = 720 },
+                panels = new object[]
+                {
+                    new
+                    {
+                        kind = "chart",
+                        tracks = new[] { new { layers = new[] { new
+                        {
+                            dataset = new { name = "rolling_figures", source = "glucose_statistics", windowDays = 14, every = "week" },
+                            mark = "line",
+                            bindings = new { x = "time", y = new[] { "timeInRangePercent" } },
+                        } } } },
+                    },
+                    new { kind = "stat_tiles", dataset = new { name = "glucose_statistics" }, range = new { hours = 336 } },
+                },
+            },
+        }), HttpStatusCode.OK);
+
+        run.GetProperty("errors").GetArrayLength().Should().Be(0);
+        var panels = run.GetProperty("result").GetProperty("panels");
+        var layer = panels[0].GetProperty("tracks")[0].GetProperty("layers")[0];
+        layer.GetProperty("status").GetString().Should().Be("ok");
+        var rows = layer.GetProperty("rows").EnumerateArray().ToList();
+        rows.Should().HaveCountGreaterThanOrEqualTo(4, "a step each week over 30 days");
+        rows.Select(r => r.GetProperty("time").GetInt64()).Should().BeInAscendingOrder();
+        rows[^1].GetProperty("timeInRangePercent").GetDouble().Should().Be(
+            panels[1].GetProperty("rows")[0].GetProperty("timeInRangePercent").GetDouble(),
+            "the last step's window is the last 14 days to the run's now, the range of the figures panel");
+    }
+
     private async Task<List<(string Endpoint, int Status, string? Entities)>> ReadRunAuditRowsAsync(DateTime since)
     {
         await using var conn = await OpenPostgresAsync();

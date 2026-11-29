@@ -242,9 +242,13 @@ internal sealed class GlucoseStatisticsDataset : IReportDataset
 
     /// <summary>
     /// The target range schedule in force (<see cref="ActiveTargetRange"/>), or null when none is set or the store could
-    /// not be read. A failed read empties only the own-range fields, as range analytics treats it.
+    /// not be read, read once per run (<see cref="ReportRunCache.ScheduleAsync"/>). A failed read empties only the
+    /// own-range fields, as range analytics treats it.
     /// </summary>
-    private static async Task<TargetRangeSchedule?> ScheduleAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    private static Task<TargetRangeSchedule?> ScheduleAsync(ReportDatasetRequest request, CancellationToken cancellationToken) =>
+        request.Cache.ScheduleAsync(request, () => ReadScheduleAsync(request, cancellationToken));
+
+    private static async Task<TargetRangeSchedule?> ReadScheduleAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         var services = request.Services;
         try
@@ -279,16 +283,18 @@ internal sealed class GlucoseStatisticsDataset : IReportDataset
             time);
     }
 
-    /// <summary>The insulin delivery figures over the range, or null when no insulin or carb record is in it.</summary>
+    /// <summary>
+    /// The insulin delivery figures over the range, or null when no insulin or carb record is in it. The records are read
+    /// through the run's cache (<see cref="ReportRunCache.InsulinAsync"/>), which records them for the audit.
+    /// </summary>
     internal static async Task<InsulinDeliveryStatistics?> InsulinAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         var from = request.From.UtcDateTime;
         var to = request.To.UtcDateTime;
-        var records = await InsulinRecords.ReadAsync(request.Services, from, to, cancellationToken);
+        var records = await request.Cache.InsulinAsync(request, cancellationToken);
         if (records.Count == 0)
             return null;
 
-        request.ReadLog.Record("treatments", records.Count);
         var now = request.Services.GetRequiredService<TimeProvider>().GetUtcNow();
         return request.Services.GetRequiredService<IStatisticsService>().CalculateInsulinDeliveryStatistics(
             records.ManualBoluses, records.AlgorithmBoluses, records.TempBasals, records.Carbs,
