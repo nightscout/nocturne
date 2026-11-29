@@ -54360,3 +54360,13 @@ msgstr ""
 #: src/lib/components/clock/ClockScreenBadge.svelte
 msgid "<0/> Not opened yet"
 msgstr ""
+
+#. 0: names[0]
+#: src/lib/components/people/attention-phrases.svelte.ts
+msgid "Alert: {0}"
+msgstr ""
+
+#. 0: names.join(", ")
+#: src/lib/components/people/attention-phrases.svelte.ts
+msgid "Alerts: {0}"
+msgstr ""
