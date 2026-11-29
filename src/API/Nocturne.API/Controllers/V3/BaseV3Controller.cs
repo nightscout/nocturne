@@ -438,23 +438,30 @@ public abstract class BaseV3Controller<T> : ControllerBase
     }
 
     /// <summary>
-    /// Create a standardized V3 error response (Nightscout compatible)
-    /// Nightscout V3 API returns simple {"status": STATUS_CODE} for errors
+    /// Create a Nightscout V3-compatible error response: <c>{"status", "message"}</c>, plus
+    /// <c>description</c> when one is given, as Nightscout's <c>sendJSONStatus</c> answers.
     /// </summary>
     /// <param name="statusCode">HTTP status code</param>
-    /// <param name="message">Error message (unused in Nightscout format, kept for logging)</param>
-    /// <param name="details">Additional error details (unused in Nightscout format)</param>
+    /// <param name="message">Short title of the error</param>
+    /// <param name="description">Why the request failed, in the caller's terms; omitted from the body when null or empty. Never an exception message.</param>
     /// <returns>Nightscout-compatible error response</returns>
     protected ActionResult CreateV3ErrorResponse(
         int statusCode,
         string message,
-        object? details = null
+        string? description = null
     )
     {
         _logger.LogDebug("V3 error response: {StatusCode} - {Message}", statusCode, message);
 
-        // Nightscout V3 API returns {"status": STATUS_CODE, "message": "..."} for errors
-        return StatusCode(statusCode, new { status = statusCode, message });
+        return StatusCode(
+            statusCode,
+            new V3ErrorResponse
+            {
+                Status = statusCode,
+                Message = message,
+                Description = string.IsNullOrEmpty(description) ? null : description,
+            }
+        );
     }
 
     /// <summary>

@@ -119,7 +119,7 @@ public class EntriesController : BaseV3Controller<Entry>
         catch (ArgumentException ex)
         {
             _logger.LogWarning(ex, "Invalid V3 entries request parameters");
-            return CreateV3ErrorResponse(400, "Invalid request parameters", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid request parameters");
         }
     }
 
@@ -197,11 +197,7 @@ public class EntriesController : BaseV3Controller<Entry>
         {
             if (entry == null)
             {
-                return CreateV3ErrorResponse(
-                    400,
-                    "Entry data is required",
-                    "Request body cannot be null"
-                );
+                return CreateV3ErrorResponse(400, "Entry data is required");
             }
 
             // A create with isValid: false is not a duplicate of the entry its id names: it deletes
@@ -236,11 +232,7 @@ public class EntriesController : BaseV3Controller<Entry>
 
             if (createdEntry == null)
             {
-                return CreateV3ErrorResponse(
-                    500,
-                    "Failed to create entry",
-                    "Entry creation failed"
-                );
+                return CreateV3ErrorResponse(500, "Failed to create entry");
             }
 
             if (existingEntry != null && createdEntries.Invalidated.Count > 0)
@@ -253,7 +245,7 @@ public class EntriesController : BaseV3Controller<Entry>
         catch (ArgumentException ex)
         {
             _logger.LogWarning(ex, "Invalid V3 entry data");
-            return CreateV3ErrorResponse(400, "Invalid entry data", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid entry data");
         }
     }
 
@@ -323,7 +315,7 @@ public class EntriesController : BaseV3Controller<Entry>
         catch (ArgumentException ex)
         {
             _logger.LogWarning(ex, "Invalid V3 bulk entry data");
-            return CreateV3ErrorResponse(400, "Invalid entries data", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid entries data");
         }
     }
 
@@ -355,11 +347,7 @@ public class EntriesController : BaseV3Controller<Entry>
         {
             if (entry == null)
             {
-                return CreateV3ErrorResponse(
-                    400,
-                    "Entry data is required",
-                    "Request body cannot be null"
-                );
+                return CreateV3ErrorResponse(400, "Entry data is required");
             }
 
             if (entry.IsValid == false)
@@ -394,7 +382,7 @@ public class EntriesController : BaseV3Controller<Entry>
         catch (ArgumentException ex)
         {
             _logger.LogWarning(ex, "Invalid V3 entry update data for {Id}", id);
-            return CreateV3ErrorResponse(400, "Invalid entry data", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid entry data");
         }
     }
 

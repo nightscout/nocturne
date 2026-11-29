@@ -106,7 +106,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         catch (ArgumentException ex)
         {
             _logger.LogWarning(ex, "Invalid V3 devicestatus request parameters");
-            return CreateV3ErrorResponse(400, "Invalid request parameters", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid request parameters");
         }
     }
 
@@ -199,11 +199,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
                 // Nightscout V3 Strict Validation: device field is required
                 if (string.IsNullOrWhiteSpace(deviceStatus.Device))
                 {
-                    return CreateV3ErrorResponse(
-                        400,
-                        "Bad or missing app field", // Exact Nightscout error message
-                        "Device name is required"
-                    );
+                    return CreateV3ErrorResponse(400, "Bad or missing app field"); // Exact Nightscout error message
                 }
                 ProcessDeviceStatusForCreation(deviceStatus);
             }
@@ -250,7 +246,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         catch (ArgumentException ex)
         {
             _logger.LogWarning(ex, "Invalid V3 devicestatus create request");
-            return CreateV3ErrorResponse(400, "Invalid request data", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid request data");
         }
     }
 

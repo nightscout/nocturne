@@ -109,7 +109,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         catch (ArgumentException ex)
         {
             _logger.LogWarning(ex, "Invalid V3 treatments request parameters");
-            return CreateV3ErrorResponse(400, "Invalid request parameters", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid request parameters");
         }
     }
 
@@ -190,11 +190,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         {
             if (treatment == null)
             {
-                return CreateV3ErrorResponse(
-                    400,
-                    "Treatment data is required",
-                    "Request body cannot be null"
-                );
+                return CreateV3ErrorResponse(400, "Treatment data is required");
             }
 
             // Check for duplicate treatment (AAPS expects isDeduplication response)
@@ -238,7 +234,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         catch (ArgumentException ex)
         {
             _logger.LogWarning(ex, "Invalid V3 treatment data");
-            return CreateV3ErrorResponse(400, "Invalid treatment data", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid treatment data");
         }
     }
 
@@ -309,7 +305,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         catch (ArgumentException ex)
         {
             _logger.LogWarning(ex, "Invalid V3 bulk treatment data");
-            return CreateV3ErrorResponse(400, "Invalid treatments data", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid treatments data");
         }
     }
 
@@ -345,11 +341,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         {
             if (treatment == null)
             {
-                return CreateV3ErrorResponse(
-                    400,
-                    "Treatment data is required",
-                    "Request body cannot be null"
-                );
+                return CreateV3ErrorResponse(400, "Treatment data is required");
             }
 
             if (treatment.IsValid == false)
@@ -388,7 +380,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         catch (ArgumentException ex)
         {
             _logger.LogWarning(ex, "Invalid V3 treatment update data for {Id}", id);
-            return CreateV3ErrorResponse(400, "Invalid treatment data", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid treatment data");
         }
     }
 
