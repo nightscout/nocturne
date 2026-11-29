@@ -7,7 +7,6 @@ using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
@@ -28,7 +27,6 @@ public sealed class AccessRequestServiceTests : IDisposable
 
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _dbContext;
-    private readonly Mock<IInAppNotificationService> _notifications = new();
     private readonly Mock<ITenantRoleService> _roles = new();
     private readonly Mock<ITeamRepository> _teams = new();
     private readonly AccessRequestService _service;
@@ -48,10 +46,8 @@ public sealed class AccessRequestServiceTests : IDisposable
 
         _service = new AccessRequestService(
             new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
-            new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
             _dbContext.AsFactory(),
             _roles.Object,
-            _notifications.Object,
             TimeProvider.System,
             NullLogger<AccessRequestService>.Instance, AccountLinkRoutes.Off,
             new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()))), InertTeamStaff.Announcer(_teams));
@@ -95,22 +91,8 @@ public sealed class AccessRequestServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Approve_archivesForTheStandingOwnerOnly()
-    {
-        var owner = await SeedOwnerAsync();
-        var deactivated = await SeedOwnerAsync(isActive: false);
-        var requestorId = await SeedPendingRequestAsync();
-
-        await Approve(requestorId, directPermissions: ["api:*:read"]);
-
-        ArchivedFor(owner, Times.Once());
-        ArchivedFor(deactivated, Times.Never());
-    }
-
-    [Fact]
     public async Task Approve_whenTheMembershipCannotBeWritten_leavesTheSubjectPending()
     {
-        var owner = await SeedOwnerAsync();
         var requestorId = await SeedPendingRequestAsync();
 
         var act = () => Approve(requestorId, roleIds: [Guid.CreateVersion7()]);
@@ -120,7 +102,6 @@ public sealed class AccessRequestServiceTests : IDisposable
         subject.IsActive.Should().BeFalse();
         subject.ApprovalStatus.Should().Be("Pending");
         (await _dbContext.TenantMembers.AnyAsync(m => m.SubjectId == requestorId)).Should().BeFalse();
-        ArchivedFor(owner, Times.Never());
     }
 
     [Fact]
@@ -275,16 +256,6 @@ public sealed class AccessRequestServiceTests : IDisposable
         List<string>? directPermissions = null,
         bool limitTo24Hours = false) =>
         _service.ApproveAsync(subjectId, _tenantId, roleIds ?? [], directPermissions, limitTo24Hours, Granter, Approver);
-
-    private void ArchivedFor(Guid subjectId, Times times) =>
-        _notifications.Verify(
-            s => s.ArchiveBySourceAsync(
-                subjectId.ToString(), "passkey.anonymous_login_request", It.IsAny<string>(),
-                NotificationArchiveReason.Completed, It.IsAny<CancellationToken>()),
-            times);
-
-    private Task<Guid> SeedOwnerAsync(bool isActive = true) =>
-        TestDatabaseSeeder.SeedMemberAsync(_dbContext, _tenantId, isActive: isActive);
 
     private async Task<Guid> SeedPendingRequestAsync(string approvalStatus = "Pending")
     {

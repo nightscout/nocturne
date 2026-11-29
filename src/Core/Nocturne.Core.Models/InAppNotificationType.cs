@@ -82,10 +82,6 @@ public enum InAppNotificationType
     [EnumMember(Value = "system.help_response"), JsonStringEnumMemberName("system.help_response")]
     SystemHelpResponse,
 
-    /// <summary>Tells an owner that a person asked to sign in. The notice is about the person.</summary>
-    [EnumMember(Value = "passkey.anonymous_login_request"), JsonStringEnumMemberName("passkey.anonymous_login_request")]
-    PasskeyAnonymousLoginRequest,
-
     [EnumMember(Value = "glucose.predicted_low"), JsonStringEnumMemberName("glucose.predicted_low")]
     GlucosePredictedLow,
 

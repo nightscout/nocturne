@@ -209,10 +209,8 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
         var contexts = Contexts(s.Tenant, s.Manager);
         var service = new AccessRequestService(
             new SubjectRepository(contexts, AccountLinkRoutes.Off),
-            new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
             contexts,
             GrantsEverything(),
-            Mock.Of<IInAppNotificationService>(),
             new FakeTimeProvider(Now),
             NullLogger<AccessRequestService>.Instance,
             AccountLinkRoutes.Off,

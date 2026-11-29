@@ -6,9 +6,6 @@ public enum NoticeSubjectPointer
     /// <summary>The source id is the id of one of the person's membership requests.</summary>
     MembershipRequestId,
 
-    /// <summary>The source id is the person's subject id.</summary>
-    SubjectId,
-
     /// <summary>
     /// The notice's metadata holds the person's subject id under
     /// <see cref="NotificationSubjectNaming.MemberSubjectIdKey"/> or
@@ -38,15 +35,11 @@ public static class NotificationSubjectNaming
         new Dictionary<string, NoticeSubjectPointer>(StringComparer.Ordinal)
         {
             [InAppNotificationType.MembershipRequested.ToWireString()] = NoticeSubjectPointer.MembershipRequestId,
-            [InAppNotificationType.PasskeyAnonymousLoginRequest.ToWireString()] = NoticeSubjectPointer.SubjectId,
             [InAppNotificationType.AlertChannelNotSending.ToWireString()] = NoticeSubjectPointer.MetadataSubject,
         };
 
     /// <summary>The types whose source id is one of the person's membership request ids.</summary>
     public static IReadOnlyList<string> PointingAtRequests { get; } = TypesPointing(NoticeSubjectPointer.MembershipRequestId);
-
-    /// <summary>The types whose source id is the person's subject id.</summary>
-    public static IReadOnlyList<string> PointingAtSubject { get; } = TypesPointing(NoticeSubjectPointer.SubjectId);
 
     /// <summary>The types whose metadata names the person.</summary>
     public static IReadOnlyList<string> PointingAtMetadata { get; } = TypesPointing(NoticeSubjectPointer.MetadataSubject);
