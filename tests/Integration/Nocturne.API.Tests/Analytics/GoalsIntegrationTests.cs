@@ -288,6 +288,53 @@ public class GoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
         clampedRow.GetProperty("reached").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
+    [Fact]
+    public async Task Goals_without_progress_state_their_terms_and_write_no_read_audit_row()
+    {
+        using var owner = await OwnerClientAsync("Goal Terms Owner");
+        await IdOfAsync(await owner.PostAsJsonAsync(Goals, TimeInRange(60)));
+        var at = DateTimeOffset.UtcNow.AddMinutes(-5);
+        (await owner.PostAsJsonAsync("/api/v1/entries", new[]
+        {
+            new { type = "sgv", sgv = 120, direction = "Flat", date = at.ToUnixTimeMilliseconds(), dateString = at.UtcDateTime.ToString("o") },
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await owner.PutAsJsonAsync("/api/v4/audit/config", new { readAuditEnabled = true })).StatusCode.Should().Be(HttpStatusCode.OK);
+        try
+        {
+            var since = DateTime.UtcNow;
+            var terms = (await owner.GetFromJsonAsync<JsonElement>($"{Goals}?progress=false")).GetProperty("goals")[0];
+            await Task.Delay(1500);
+            var judged = (await owner.GetFromJsonAsync<JsonElement>(Goals)).GetProperty("goals")[0];
+
+            terms.GetProperty("state").GetString().Should().Be("Active");
+            terms.GetProperty("value").GetDouble().Should().Be(60);
+            terms.GetProperty("unit").GetString().Should().Be("%");
+            terms.GetProperty("uncheckable").ValueKind.Should().Be(JsonValueKind.Null);
+            terms.GetProperty("progress").ValueKind.Should().Be(JsonValueKind.Null);
+            judged.GetProperty("progress").ValueKind.Should().Be(JsonValueKind.Object);
+
+            async Task<IReadOnlyList<string>> RowsAsync()
+            {
+                await using var conn = await OpenPostgresAsync();
+                await conn.PinTenantAsync(Fixture.TenantId);
+                return await conn.QueryAsync(
+                    "SELECT endpoint FROM read_access_log WHERE endpoint = @endpoint AND created_at >= @since;",
+                    reader => reader.GetString(0), ("endpoint", "service:goals"), ("since", since));
+            }
+
+            await Eventually.ValueAsync(
+                "the judged read's audit row",
+                async () => (await RowsAsync()) is { Count: > 0 } found ? found : null,
+                step: TimeSpan.FromMilliseconds(250));
+            await Task.Delay(1500);
+            (await RowsAsync()).Should().ContainSingle("the judged read writes its row; the terms alone write none");
+        }
+        finally
+        {
+            (await owner.PutAsJsonAsync("/api/v4/audit/config", new { readAuditEnabled = false })).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+    }
+
     private static IEnumerable<string?> Kinds(JsonElement goal) =>
         goal.GetProperty("record").EnumerateArray().Select(e => e.GetProperty("kind").GetString());
 

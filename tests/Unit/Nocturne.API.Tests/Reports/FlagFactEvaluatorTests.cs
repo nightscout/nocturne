@@ -279,6 +279,8 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
                         ? Counted(during, () => Readings(tenant, from!.Value, to!.Value))
                         : Task.FromResult<IEnumerable<SensorGlucose>>(Readings(tenant, from!.Value, to!.Value));
                 });
+            glucose.Setup(g => g.CountByPatientDeviceAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
             return glucose.Object;
         }
 
@@ -488,6 +490,25 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
             Owners.TryGetValue(evaluator, out var harness) ? harness.Reads : throw new InvalidOperationException("Not a harness evaluator.");
 
         /// <summary>The figures a custom report's figures panel gives for <paramref name="person"/> over the last <paramref name="hours"/>.</summary>
+        /// <summary>Range analytics of <paramref name="person"/> over <paramref name="from"/> to <paramref name="to"/>, as the report pages read it.</summary>
+        public async Task<ReportAnalysisResult> RangeAnalyticsAsync(GlucoseReadTenant person, DateTimeOffset from, DateTimeOffset to)
+        {
+            await using var scope = TenantOverviewService.OpenTenantScope(Request, person.Tenant, historyClamped: false, "test");
+            var services = scope.ServiceProvider;
+            var reader = new RangeAnalyticsReader(
+                services.GetRequiredService<ISensorGlucoseRepository>(),
+                services.GetRequiredService<IBolusRepository>(),
+                Mock.Of<ICarbIntakeRepository>(),
+                Mock.Of<IPatientDeviceRepository>(),
+                services.GetRequiredService<IStatisticsService>(),
+                services.GetRequiredService<TenantClockResolver>(),
+                Mock.Of<IActiveProfileResolver>(),
+                services.GetRequiredService<ITargetRangeScheduleRepository>(),
+                insulinDelivery: null!,
+                Time);
+            return await reader.ReadAsync(from.UtcDateTime, to.UtcDateTime, DiabetesPopulation.Type1Adult, null, CancellationToken.None);
+        }
+
         public async Task<IReadOnlyDictionary<string, object?>> ReportAsync(GlucoseReadTenant person, string dataset, int hours)
         {
             var spec = Validator.Validate(JsonDocument.Parse($$"""

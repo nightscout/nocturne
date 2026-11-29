@@ -49,6 +49,14 @@ public interface IGoalJudge
         DateTimeOffset now,
         int status,
         CancellationToken ct);
+
+    /// <summary>
+    /// <paramref name="goals"/> as a reader holding <paramref name="granted"/> sees their terms, with no progress: nothing
+    /// is read and nothing is audited. Whether the reader can check each goal's fact is still stated, since it needs no
+    /// read.
+    /// </summary>
+    IReadOnlyList<GoalView> ViewTerms(
+        IReadOnlyList<Goal> goals, IReadOnlyList<Goal> all, IReadOnlySet<string> granted, bool historyLimited);
 }
 
 /// <summary>
@@ -78,6 +86,14 @@ internal sealed class GoalJudge(GoalCatalogue catalogue) : IGoalJudge
         await AuditAsync(services, goals, judgings, ReportReadLog.Of(reads), now, status, ct);
         var byId = all.ToDictionary(g => g.Id);
         return [.. goals.Select((goal, i) => GoalViews.Of(goal, judgings[i], byId))];
+    }
+
+    public IReadOnlyList<GoalView> ViewTerms(
+        IReadOnlyList<Goal> goals, IReadOnlyList<Goal> all, IReadOnlySet<string> granted, bool historyLimited)
+    {
+        var reader = new GoalReader(granted, historyLimited);
+        var byId = all.ToDictionary(g => g.Id);
+        return [.. goals.Select(goal => GoalViews.Of(goal, Gate(goal, reader), byId))];
     }
 
     /// <summary>

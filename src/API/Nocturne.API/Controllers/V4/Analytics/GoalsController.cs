@@ -85,14 +85,21 @@ public class GoalsController(
     internal const string WrongStateCode = "goal_wrong_state";
 
     /// <summary>The person's goals, oldest first, each with its record, its steps and its progress for the caller.</summary>
+    /// <param name="progress">
+    /// False for the goals' terms alone: no progress, so nothing is read and no read is audited. A report that states a
+    /// goal beside its own figure needs no more.
+    /// </param>
+    /// <param name="ct">Cancels the read.</param>
     [HttpGet]
     [RequireScope(Scope.ReportsRead)]
     [RemoteQuery]
     [ProducesResponseType(typeof(GoalsResponse), StatusCodes.Status200OK)]
-    public async Task<ActionResult<GoalsResponse>> GetGoals(CancellationToken ct)
+    public async Task<ActionResult<GoalsResponse>> GetGoals([FromQuery] bool progress = true, CancellationToken ct = default)
     {
         var all = await goals.GetAllAsync(ct);
-        var views = await ViewsAsync(all, all, StatusCodes.Status200OK, ct);
+        var views = progress
+            ? await ViewsAsync(all, all, StatusCodes.Status200OK, ct)
+            : judge.ViewTerms(all, all, HttpContext.GetGrantedScopes(), HttpContext.IsCallerHistoryClamped());
         var mayWrite = HttpContext.HasScope(Scope.GoalsWrite);
         var owner = mayWrite && await CallerIsOwnerAsync(ct);
         return Ok(new GoalsResponse(views, CanSet: owner, CanPropose: mayWrite && !owner));

@@ -1,19 +1,25 @@
 import { GoalComparison, GoalState, type GoalView } from "@nocturne/api-client";
-import { factValue } from "#lib/components/people/flag-rule-text.svelte.js";
+import { GLUCOSE_FACT_UNIT } from "#lib/components/people/flag-rule-text.svelte.js";
+import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
+import { bg, bgLabel, formatLocale, formatMediumDateRange } from "#lib/utils/formatting.js";
+import { startOfLocalDay } from "#lib/utils/now.js";
 import { plural } from "#lib/utils/plural.js";
 
 /** A figure's fact in the reports engine, by the dataset and field a goal names. */
-export interface GoalFact {
-  readonly dataset: string;
-  readonly field: string;
+export type GoalFact = Pick<GoalView, "dataset" | "field">;
+
+/** The range a report shows: its first and last day, and how many days it covers. */
+export interface ReportRange {
+  readonly from: Date;
+  readonly to: Date;
+  readonly dayCount: number;
 }
 
 const GLUCOSE_STATISTICS = "glucose_statistics";
 
 /**
- * The facts behind the figure strips' glucose figures. The `glucose_statistics` dataset computes each as range
- * analytics does, so a goal on one is a goal on the figure. The estimated A1c has none: its fact, GMI, is another
- * formula.
+ * The facts behind the figure strips' glucose figures. Each is the figure range analytics gives the strip, which the
+ * API's strip fact tests pin. The estimated A1c has none: its nearest fact, GMI, is another formula.
  */
 export const STRIP_FACTS = {
   timeInRange: { dataset: GLUCOSE_STATISTICS, field: "timeInRangePercent" },
@@ -38,28 +44,54 @@ export function activeGoalFor(goals: readonly GoalView[], fact: GoalFact): GoalV
 }
 
 /**
- * A goal as the note under its figure: its terms and its window, and the report's days where they differ. It states the
- * goal only; whether the goal is met is the API's judgement over the goal's own window, never the report's range.
+ * A goal's value as it is stored, never rounded: a rounded value could read as met where the API judges it not met. A
+ * glucose value converted to mmol/L takes the figure's own precision, so the two compare as the figure is shown.
  */
-export function goalNote(goal: GoalView, reportDays: number): string {
-  const value = factValue(goal.value, goal.unit);
-  const window = plural(goal.days, ["# day", "# days"]);
-  const atMost = goal.comparison === GoalComparison.AtMost;
-  if (goal.days === reportDays)
-    return atMost ? `Goal: at most ${value}, last ${window}` : `Goal: at least ${value}, last ${window}`;
-  const shown = plural(reportDays, ["# day", "# days"]);
-  return atMost
-    ? `Goal: at most ${value}, last ${window}. This report shows ${shown}.`
-    : `Goal: at least ${value}, last ${window}. This report shows ${shown}.`;
+function goalValue(value: number, unit: string | null | undefined): string {
+  const stored = (n: number) => n.toLocaleString(formatLocale(), { maximumFractionDigits: 20 });
+  if (unit === GLUCOSE_FACT_UNIT)
+    return glucoseUnits.current === "mmol" ? `${bg(value)} ${bgLabel()}` : `${stored(value)} ${bgLabel()}`;
+  if (!unit) return stored(value);
+  return unit === "%" ? `${stored(value)}%` : `${stored(value)} ${unit}`;
 }
 
-/** The note under a figure: the goal in force on its fact, else `fallback`, the consensus target. */
+/**
+ * Whether `report` shows the goal's own window: the goal's days, ending today. A report over the same number of days
+ * that ends earlier shows another window.
+ */
+function showsGoalWindow(goal: GoalView, report: ReportRange, now: number): boolean {
+  return report.dayCount === goal.days && startOfLocalDay(report.to.getTime()) === startOfLocalDay(now);
+}
+
+/**
+ * A goal as the note under its figure: its terms and its window, and the report's dates where it shows another window.
+ * It states the goal only; whether the goal is met is the API's judgement over the goal's own window, never the
+ * report's range.
+ */
+export function goalNote(goal: GoalView, report: ReportRange, now: number): string {
+  const value = goalValue(goal.value, goal.unit);
+  const window = goal.days === 1 ? "last 24 hours" : plural(goal.days, ["last # day", "last # days"]);
+  const atMost = goal.comparison === GoalComparison.AtMost;
+  if (showsGoalWindow(goal, report, now))
+    return atMost ? `Goal: at most ${value}, ${window}` : `Goal: at least ${value}, ${window}`;
+  const shown = formatMediumDateRange(report.from, report.to);
+  return atMost
+    ? `Goal: at most ${value}, ${window}. This report shows ${shown}.`
+    : `Goal: at least ${value}, ${window}. This report shows ${shown}.`;
+}
+
+/**
+ * The note under a figure: the goal in force on its fact, else `fallback`, the consensus target. While the goals are
+ * still being read, no note: the target would show and then change to the goal.
+ */
 export function figureNote(
-  goals: readonly GoalView[],
+  goals: readonly GoalView[] | undefined,
   fact: GoalFact,
-  reportDays: number,
+  report: ReportRange,
+  now: number,
   fallback: string | undefined
 ): string | undefined {
+  if (!goals) return undefined;
   const goal = activeGoalFor(goals, fact);
-  return goal ? goalNote(goal, reportDays) : fallback;
+  return goal ? goalNote(goal, report, now) : fallback;
 }
