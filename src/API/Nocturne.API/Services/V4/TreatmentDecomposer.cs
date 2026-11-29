@@ -2215,30 +2215,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (lines.Count == 0)
             return;
 
-        try
-        {
-            await _treatmentFoodService.AddManyAsync(lines, ct);
-        }
-        catch (DbUpdateException ex) when (StoreRefusal.ReasonFor(ex) is not null)
-        {
-            if (lines.Count == 1)
-            {
-                Reject(lines[0], ex);
-                return;
-            }
-
-            foreach (var line in lines)
-            {
-                try
-                {
-                    await _treatmentFoodService.AddManyAsync([line], ct);
-                }
-                catch (DbUpdateException refused) when (StoreRefusal.ReasonFor(refused) is not null)
-                {
-                    Reject(line, refused);
-                }
-            }
-        }
+        await StoreRefusal.WriteEachRefusedAloneAsync(
+            lines, batch => _treatmentFoodService.AddManyAsync(batch, ct), Reject);
 
         void Reject(TreatmentFood line, Exception refusal)
         {
@@ -2248,9 +2226,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// One table's bulk upsert. A value the store refuses fails the whole statement, so the table's
-    /// records are then written one at a time, once, and each one refused rejects its treatment; the
-    /// records of other tables already written for it stay written.
+    /// One table's bulk upsert, retried as <see cref="StoreRefusal.WriteEachRefusedAloneAsync{T, TResult}"/>
+    /// says; each record refused rejects its treatment, and the records of other tables already written for
+    /// it stay written.
     /// Nothing more of a rejected treatment is written: the records of one rejected by an earlier write
     /// are dropped (<see cref="OfRejected"/>).
     /// </summary>
@@ -2260,36 +2238,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         where TRecord : class, V4Models.IV4Record
     {
         records = [.. records.Where(r => !OfRejected(r, treatmentOf, result))];
-        try
-        {
-            return await BulkUpsertAsync(repository, records, result, origin, ct);
-        }
-        catch (DbUpdateException ex) when (StoreRefusal.ReasonFor(ex) is not null)
-        {
-            if (records.Count == 1)
+        var writes = await StoreRefusal.WriteEachRefusedAloneAsync(
+            records, batch => BulkUpsertAsync(repository, [.. batch], result, origin, ct), Reject);
+        return writes is [var only]
+            ? only
+            : new BulkWrite<TRecord>([.. writes.SelectMany(w => w)], 0)
             {
-                Reject(records[0], ex);
-                return [];
-            }
-
-            List<TRecord> written = [], updated = [], unchanged = [];
-            foreach (var record in records)
-            {
-                try
-                {
-                    var one = await BulkUpsertAsync(repository, [record], result, origin, ct);
-                    written.AddRange(one);
-                    updated.AddRange(one.Updated);
-                    unchanged.AddRange(one.Unchanged);
-                }
-                catch (DbUpdateException refused) when (StoreRefusal.ReasonFor(refused) is not null)
-                {
-                    Reject(record, refused);
-                }
-            }
-
-            return new BulkWrite<TRecord>(written, 0) { Updated = updated, Unchanged = unchanged };
-        }
+                Updated = [.. writes.SelectMany(w => w.Updated)],
+                Unchanged = [.. writes.SelectMany(w => w.Unchanged)],
+            };
 
         void Reject(TRecord record, Exception refusal)
         {
