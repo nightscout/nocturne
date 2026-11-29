@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.AspNetCore.SignalR;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Hubs;
@@ -82,7 +83,7 @@ public sealed class HubConnectionRevalidator(
             {
                 logger.LogWarning(ex, "Could not re-check hub connection {ConnectionId}", context.ConnectionId);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
                 logger.LogError(
                     ex, "Closing hub connection {ConnectionId}: its credential could not be re-checked",
@@ -125,7 +126,7 @@ public sealed class HubConnectionRevalidator(
                             _connections.Count, elapsed, Interval);
                     }
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+                catch (Exception ex) when (CallerCancellation.IsNot(ex, stoppingToken))
                 {
                     logger.LogError(ex, "Hub connection re-check sweep failed");
                 }

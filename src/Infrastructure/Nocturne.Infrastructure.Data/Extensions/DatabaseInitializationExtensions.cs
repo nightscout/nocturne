@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Configuration;
 using Nocturne.Infrastructure.Data.Interceptors;
@@ -450,7 +451,7 @@ public static class DatabaseInitializationExtensions
                     "Could not bring the team reasons of {Count} memberships into line; they are checked again on the next startup.",
                     failed);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             logger.LogError(ex, "Could not check memberships against their reasons; the check runs again on the next startup.");
         }
