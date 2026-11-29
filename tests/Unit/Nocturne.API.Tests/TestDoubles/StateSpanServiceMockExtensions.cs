@@ -45,12 +45,12 @@ internal static class StateSpanServiceMockExtensions
                 It.IsAny<IReadOnlyCollection<DateTime>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((StateSpanCategory category, IReadOnlyCollection<string> originalIds,
                 IReadOnlyCollection<DateTime> endingAt, CancellationToken _) =>
-                (IReadOnlyList<StateSpan>)[.. rows
-                    .Where(s => s.Category == category
-                        && ((s.OriginalId is { } id && originalIds.Contains(id))
-                            || (s.EndTimestamp is { } end && endingAt.Contains(end)
-                                && s.StartTimestamp >= endingAt.Min() && s.StartTimestamp <= endingAt.Max())))
-                    .Select(Copy)]);
+            {
+                var (entities, rowsById) = Mapped(rows);
+                return (IReadOnlyList<StateSpan>)[.. StateSpanRepository.KeyedOrEnding(
+                        [.. entities.Values.Where(e => e.Category == category.ToString())], entities, originalIds, endingAt)
+                    .Select(e => Copy(rowsById[e.Id]))];
+            });
         mock
             .Setup(s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<StateSpan> spans, CancellationToken _) => Upsert(rows, deleted, spans));

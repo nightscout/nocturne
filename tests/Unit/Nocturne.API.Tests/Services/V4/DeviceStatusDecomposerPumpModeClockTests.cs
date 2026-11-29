@@ -921,15 +921,17 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     }
 
     /// <summary>
-    /// Another source stores a Manual span dated a day ahead, which the store ends Automatic at, then an
-    /// Automatic span two hours after it, which the store ends that Manual at. A switch to Manual dated two
-    /// hours ahead ends both ahead spans at their own starts, which releases the chain back to the real
-    /// Automatic, and that ends when the switch arrived.
+    /// Another source stores a Manual span dated a day ahead, which the store ends Automatic at, then spans
+    /// of alternating modes two hours apart, each of which the store ends the one before at. A switch to
+    /// Manual dated two hours ahead ends every ahead span at its own start, which releases the chain back to
+    /// the real Automatic, and that ends when the switch arrived.
     /// </summary>
-    [Fact]
-    public async Task ASwitchToManualDatedAhead_ReleasesTwoStackedAheadSpans_AndEndsAutomaticWhenItArrived()
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public async Task ASwitchToManualDatedAhead_ReleasesStackedAheadSpans_AndEndsAutomaticWhenItArrived(int stacked)
     {
-        const int stacked = 2;
         await FoldAsync(T, Mode("auto", T, PumpModeState.Automatic));
         var ahead = Enumerable.Range(0, stacked)
             .Select(i => (State: i % 2 == 0 ? PumpModeState.Manual : PumpModeState.Automatic, Start: DayAhead.AddHours(2 * i)))

@@ -370,6 +370,84 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
             "a span ending as asked is read only when it starts no earlier than the first end");
     }
 
+    /// <summary>
+    /// Asked for the start of the open span dated ahead, the read follows the spans the store ended back to the
+    /// first end asked. A span ended where a chain span starts by its own end, not by the store, is not read.
+    /// </summary>
+    [Fact]
+    public async Task GetStateSpansKeyedOrEndingAsync_ReadsTheChainTheStoreEnded_InOneStatement()
+    {
+        await using var store = await OpenAsync();
+        var spans = Spans(store.Factory);
+        await SeedAheadChainAsync(spans);
+        await spans.BulkUpsertAsync([Mode("ended-by-itself", "Suspended", At(110), At(120))]);
+        store.Recorder.Clear();
+
+        var read = await spans.GetStateSpansKeyedOrEndingAsync(StateSpanCategory.PumpMode, [], [At(10), At(160)]);
+
+        store.Recorder.Count("SELECT").Should().Be(1);
+        read.Select(s => s.OriginalId).Should().BeEquivalentTo(
+            ["ahead-0", "ahead-1", "ahead-2"],
+            "the real span starts before the first end, and the suspension ended itself");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetStateSpansKeyedOrEndingAsync_StopsAtALinkNoReadSees(bool deleted)
+    {
+        await using var store = await OpenAsync();
+        var spans = Spans(store.Factory);
+        await SeedAheadChainAsync(spans);
+        if (deleted)
+            await store.Context.Database.ExecuteSqlAsync($"UPDATE state_spans SET deleted_at = now() WHERE original_id = 'ahead-1'");
+        else
+            await store.Context.Database.ExecuteSqlAsync($"UPDATE state_spans SET is_duplicate = true WHERE original_id = 'ahead-1'");
+
+        var read = await spans.GetStateSpansKeyedOrEndingAsync(StateSpanCategory.PumpMode, [], [At(10), At(160)]);
+
+        read.Select(s => s.OriginalId).Should().BeEquivalentTo(["ahead-2"], "the span before the dead link is reached only through it");
+    }
+
+    [Fact]
+    public async Task GetStateSpansKeyedOrEndingAsync_FollowsTheChainFromAKeyedSpan_InOneStatement()
+    {
+        await using var store = await OpenAsync();
+        var spans = Spans(store.Factory);
+        await SeedAheadChainAsync(spans);
+        store.Recorder.Clear();
+
+        var read = await spans.GetStateSpansKeyedOrEndingAsync(StateSpanCategory.PumpMode, ["ahead-3"], [At(10)]);
+
+        store.Recorder.Count("SELECT").Should().Be(1);
+        read.Select(s => s.OriginalId).Should().BeEquivalentTo(["ahead-0", "ahead-1", "ahead-2", "ahead-3"]);
+    }
+
+    [Fact]
+    public async Task GetStateSpansKeyedOrEndingAsync_WithNoEndsAsked_ReadsOnlyTheKeyedSpans()
+    {
+        await using var store = await OpenAsync();
+        var spans = Spans(store.Factory);
+        await SeedAheadChainAsync(spans);
+
+        var read = await spans.GetStateSpansKeyedOrEndingAsync(StateSpanCategory.PumpMode, ["ahead-3"], []);
+
+        read.Select(s => s.OriginalId).Should().BeEquivalentTo(["ahead-3"], "a chain is bounded below by the first end asked");
+    }
+
+    /// <summary>A real Automatic span, then four spans dated ahead that the store ends each at the next one's start.</summary>
+    private static async Task SeedAheadChainAsync(StateSpanRepository spans)
+    {
+        await spans.BulkUpsertAsync([Mode("real", "Automatic", At(0))]);
+        for (var i = 0; i < 4; i++)
+            await spans.BulkUpsertAsync([Mode($"ahead-{i}", i % 2 == 0 ? "Manual" : "Automatic", At(100 + 20 * i))]);
+    }
+
+    private static StateSpan Mode(string originalId, string state, DateTime start, DateTime? end = null) => new()
+    {
+        Category = StateSpanCategory.PumpMode, State = state, StartTimestamp = start, EndTimestamp = end, OriginalId = originalId,
+    };
+
     private static Device Device(DeviceCategory category, string type, string serial) => new()
     {
         Id = Guid.CreateVersion7(), Category = category, Type = type, Serial = serial,

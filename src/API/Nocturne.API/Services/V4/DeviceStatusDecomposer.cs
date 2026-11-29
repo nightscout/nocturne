@@ -1059,11 +1059,12 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// Adds to <paramref name="spans"/> the stored pump-mode spans the already-folded guards look for that it
     /// does not hold yet: those keyed to each snapshot of <paramref name="folds"/> and to its prior, and those
     /// ending where its transition can end one. Also those ending where a span it holds starts, if that span
-    /// starts no earlier than the first of those ends: a span a transition ends at its own start starts no
-    /// earlier, and the store releases the spans it ended (<see cref="PumpModeSpanClock.OpenAfterRelease"/>).
+    /// starts no earlier than the first of those ends, and in turn those the store ended where a span read
+    /// starts: a span a transition ends at its own start starts no earlier, and the store releases the chain of
+    /// spans it ended back to the real one (<see cref="PumpModeSpanClock.OpenAfterRelease"/>).
     /// </summary>
-    /// <remarks>One read, so a chain of spans dated ahead is read one level past the spans held; walking it to
-    /// the end would cost a read per stored span between the batch and the open span (#4702).</remarks>
+    /// <remarks>One read for the whole chain: a read per link would cost one per stored span between the batch
+    /// and the open span.</remarks>
     private async Task ReadGuardedSpansAsync(
         IReadOnlyList<(V4Models.PumpSnapshot Pump, V4Models.PumpSnapshot? Prior)> folds, SpanState spans, CancellationToken ct)
     {
