@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Identity;
 
 namespace Nocturne.Core.Contracts.Multitenancy;
 
@@ -20,21 +21,38 @@ public static class TenantReviewPeriods
 /// <param name="PreviousFrom">Start of the period directly before it, inclusive, UTC.</param>
 /// <param name="PreviousTo">End of the previous period, exclusive, UTC.</param>
 /// <param name="People">
-/// One entry per person the query keeps. Ordered by its sort when that is a review column, flagged people first;
-/// otherwise in the overview's order when the query filters by a fact or by flagged, or sorts, and in no meaningful
-/// order when it does none of these: join on <see cref="TenantReviewPerson.TenantId"/>.
+/// One entry per person the query keeps. Ordered by its sort when that is by name or a review column, with no
+/// flagged person first; in the overview's order when it sorts by a Now column, or filters by a fact or by flagged
+/// with no sort (<see cref="PeopleQuery.HasDefaultOrder"/>); and in no meaningful order otherwise: join on
+/// <see cref="TenantReviewPerson.TenantId"/>.
 /// </param>
 /// <param name="PeopleWithRulesPending">
 /// As <see cref="TenantOverviewResponse.PeopleWithRulesPending"/>, for a query the overview's items were judged for;
 /// zero otherwise.
 /// </param>
+/// <param name="Thresholds">The band edges every person's figures were measured against.</param>
 public record TenantReviewResponse(
     DateTime From,
     DateTime To,
     DateTime PreviousFrom,
     DateTime PreviousTo,
     List<TenantReviewPerson> People,
-    int PeopleWithRulesPending);
+    int PeopleWithRulesPending,
+    TenantReviewThresholds Thresholds);
+
+/// <summary>The glucose band edges of a review, in mg/dL, and the sensor wear its figures need.</summary>
+/// <param name="VeryLow">Below it is very low.</param>
+/// <param name="Low">Below it is below the target range.</param>
+/// <param name="High">Above it is above the target range.</param>
+/// <param name="VeryHigh">Above it is very high.</param>
+/// <param name="SufficientWear">
+/// The percent of the period a sensor must be worn for its figures to stand for it, as the 2019 international consensus
+/// on time in range sets it; a period worn less has too little data.
+/// </param>
+public record TenantReviewThresholds(double VeryLow, double Low, double High, double VeryHigh, double SufficientWear)
+{
+    public const double ConsensusSufficientWear = 70;
+}
 
 /// <summary>One person's entry in a <see cref="TenantReviewResponse"/>.</summary>
 /// <param name="Unavailable">Why the caller has no figures for the person. Null when
@@ -58,13 +76,48 @@ public record TenantReviewPerson(
 /// <param name="Reliability">Whether the period holds enough data for its figures to be reliable.</param>
 /// <param name="TimeInRangeChange">Percentage of time in range less that of the previous period, in
 /// points. Null when the previous period has no data or its figures are not reliable.</param>
+/// <param name="TimeBelowRange">Percentage of time below the target range, very low included.</param>
+/// <param name="TimeVeryLow">Percentage of time very low.</param>
+/// <param name="TimeAboveRange">Percentage of time above the target range, very high included.</param>
+/// <param name="TimeVeryHigh">Percentage of time very high.</param>
+/// <remarks>The four band figures are rounded the same way, so a band never reads lower than the band it holds.</remarks>
+/// <param name="Gri">Glycemia Risk Index, 0 to 100.</param>
+/// <param name="HourlyProfile">The glucose percentiles of each hour of the day.</param>
+/// <param name="LowWear">The sensor was worn for less of the period than <see cref="TenantReviewThresholds.SufficientWear"/>.</param>
 public record TenantReviewStatistics(
     TimeInRangePercentages? TimeInRange,
     double? Gmi,
     double? CoefficientOfVariation,
     double? CgmActivePercent,
     StatisticReliability? Reliability,
-    double? TimeInRangeChange);
+    double? TimeInRangeChange,
+    double? TimeBelowRange = null,
+    double? TimeVeryLow = null,
+    double? TimeAboveRange = null,
+    double? TimeVeryHigh = null,
+    double? Gri = null,
+    TenantReviewHourlyProfile? HourlyProfile = null,
+    bool LowWear = false);
+
+/// <summary>
+/// The glucose percentiles of each hour of the day on the person's own clock, in whole mg/dL, as five lists of 24
+/// with midnight first. An hour holds null in every list when it has too few readings for the hourly patterns
+/// report to rank it.
+/// </summary>
+/// <param name="LowestMedianHour">The hour whose median is lowest, the earliest of a tie; null when no hour has one.</param>
+/// <param name="HighestP95Hour">The hour whose 95th percentile is highest, the earliest of a tie; null when no hour has one.</param>
+/// <param name="LowP5Hours">The hours whose 5th percentile, as stated, is below <see cref="TenantReviewThresholds.Low"/>.</param>
+/// <param name="LowMedianHours">The hours whose median, as stated, is below <see cref="TenantReviewThresholds.Low"/>.</param>
+public record TenantReviewHourlyProfile(
+    IReadOnlyList<int?> P5,
+    IReadOnlyList<int?> P25,
+    IReadOnlyList<int?> P50,
+    IReadOnlyList<int?> P75,
+    IReadOnlyList<int?> P95,
+    int? LowestMedianHour,
+    int? HighestP95Hour,
+    IReadOnlyList<int> LowP5Hours,
+    IReadOnlyList<int> LowMedianHours);
 
 /// <summary>Why the caller has no figures for a person.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<TenantReviewUnavailable>))]

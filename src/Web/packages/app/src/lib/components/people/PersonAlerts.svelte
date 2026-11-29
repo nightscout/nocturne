@@ -44,12 +44,12 @@
     role="img"
     title="You do not have access to this person's alerts"
     aria-label="You do not have access to this person's alerts"
-    class="inline-flex text-muted-foreground"
+    class="relative inline-flex text-muted-foreground"
   >
     <Lock class="size-4" aria-hidden="true" />
   </span>
 {:else if count > 0}
-  <Badge {variant} class="shrink-0" data-testid="alert-badge" title={label}>
+  <Badge {variant} class="relative shrink-0" data-testid="alert-badge" title={label}>
     <Bell aria-hidden="true" />
     {#if label}
       <span class="sr-only">{label}</span>

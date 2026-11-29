@@ -196,7 +196,7 @@ public partial class TenantOverviewServiceTests
     }
 
     [Fact]
-    public async Task A_sort_orders_within_the_flagged_and_within_the_rest()
+    public async Task A_sort_orders_the_flagged_among_everyone_else()
     {
         var subjectId = Guid.NewGuid();
         var options = NewOptions();
@@ -215,7 +215,7 @@ public partial class TenantOverviewServiceTests
             new PeopleQuery(null, null, new PeopleSort(PeopleSortColumn.Glucose, PeopleSortDirection.Descending)));
 
         ascending.Tenants.Select(t => t.Slug).Should().Equal("low", "middle", "high");
-        descending.Tenants.Select(t => t.Slug).Should().Equal(new[] { "low", "high", "middle" }, "the urgent low stays first");
+        descending.Tenants.Select(t => t.Slug).Should().Equal(new[] { "high", "middle", "low" }, "an explicit sort is a true sort");
     }
 
     private static void SeedRecord(

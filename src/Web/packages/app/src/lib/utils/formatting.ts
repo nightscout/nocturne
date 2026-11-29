@@ -92,6 +92,18 @@ export function bg(mgdl: number, units: GlucoseUnits = glucoseUnits.current) {
 }
 
 /**
+ * A glucose value as text in the viewer's unit, with mmol/L always to one place ("3.0", "10.0"), as a threshold
+ * is written. {@link bg} gives a number, which drops a trailing zero.
+ */
+export function bgText(mgdl: number, units: GlucoseUnits = glucoseUnits.current): string {
+  const digits = units === "mmol" ? 1 : 0;
+  return formatGlucoseValue(mgdl, units).toLocaleString(formatLocale(), {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+}
+
+/**
  * Format a glucose delta using the global unit preference
  * @param deltaMgdl - Delta value in mg/dL
  * @param includeSign - Whether to include +/- sign (default: true)

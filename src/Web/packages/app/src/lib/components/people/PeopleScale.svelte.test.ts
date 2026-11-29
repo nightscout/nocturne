@@ -172,12 +172,9 @@ function slugsShown() {
   return [...rows()].map((row) => row.dataset.person);
 }
 
-/** In the API's order for a sort: the flagged first, each part by `key`. */
-function flaggedFirstBy(people: TenantOverviewItem[], key: (person: TenantOverviewItem) => number) {
-  const flagged = people.filter((person) => (person.attention?.length ?? 0) > 0);
-  const others = people.filter((person) => (person.attention?.length ?? 0) === 0);
-  const byKey = (a: TenantOverviewItem, b: TenantOverviewItem) => key(a) - key(b);
-  return [...flagged.sort(byKey), ...others.sort(byKey)];
+/** In the API's order for a sort: everyone by `key`, the flagged among the rest. */
+function sortedBy(people: TenantOverviewItem[], key: (person: TenantOverviewItem) => number) {
+  return [...people].sort((a, b) => key(a) - key(b));
 }
 
 /** A click dispatched in the page, so the measured frames hold no round trip to the test runner. */
@@ -288,15 +285,15 @@ async function rosterQuiet() {
 function touchedRows(mutations: MutationRecord[]) {
   const touched = new Set<string>();
   const rowOf = (node: Node) =>
-    (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>("[data-person]");
+    (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>("[data-row]");
   const note = (row: HTMLElement | null | undefined) => {
-    if (row?.dataset.person) touched.add(row.dataset.person);
+    if (row?.dataset.row) touched.add(row.dataset.row);
   };
   for (const mutation of mutations) {
     note(rowOf(mutation.target));
     for (const node of [...mutation.addedNodes, ...mutation.removedNodes]) {
       note(rowOf(node));
-      if (node instanceof Element) node.querySelectorAll<HTMLElement>("[data-person]").forEach(note);
+      if (node instanceof Element) node.querySelectorAll<HTMLElement>("[data-row]").forEach(note);
     }
   }
   return touched;
@@ -356,7 +353,7 @@ describe.each(RATES)("a 300-person roster at %ix CPU", (rate) => {
     );
     await rosterQuiet();
 
-    const sorted = flaggedFirstBy(polled, (person) => person.latest?.mgdl ?? 0);
+    const sorted = sortedBy(polled, (person) => person.latest?.mgdl ?? 0);
     const rowsBeforeSort = new Set(rows());
     const sortWatcher = watchRoster(CHANGES_IN_PLACE);
     await record(
@@ -420,7 +417,7 @@ describe.each(RATES)("a 300-person roster at %ix CPU", (rate) => {
     );
     await rosterQuiet();
 
-    const byTimeInRange = flaggedFirstBy(polled, (person) => crowdIndex(person) % 50);
+    const byGmi = sortedBy(polled, (person) => crowdIndex(person) % 50);
     const rowsBeforeSort = new Set(rows());
     const sortWatcher = watchRoster(CHANGES_IN_PLACE);
     await record(
@@ -428,12 +425,12 @@ describe.each(RATES)("a 300-person roster at %ix CPU", (rate) => {
       rate,
       "sort",
       async () => {
-        click(page.getByRole("button", { name: "Time in range" }).element());
+        click(page.getByRole("button", { name: /^GMI/ }).element());
         await frame();
         overviews = { ...overviews, [requested.overview]: answerOf(polled) };
-        reviews = { ...reviews, [requested.review]: crowdReview(byTimeInRange) };
+        reviews = { ...reviews, [requested.review]: crowdReview(byGmi) };
       },
-      () => slugsShown()[0] === byTimeInRange[0].slug
+      () => slugsShown()[0] === byGmi[0].slug
     );
     expect.soft(rowsMountedSince(rowsBeforeSort), "rows mounted again by the sort").toBe(0);
     await rosterQuiet();
