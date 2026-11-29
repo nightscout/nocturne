@@ -30,6 +30,8 @@ import { RULES_PENDING_REREAD_MS } from "./people-overview.svelte.js";
 
 const BIRCH = "0193b6a0-0000-7000-8000-000000000001";
 const TEAM = "0193b6a0-0000-7000-8000-0000000000e1";
+const OAK = "0193b6a0-0000-7000-8000-000000000002";
+const PINE = "0193b6a0-0000-7000-8000-000000000003";
 const LOWS = "0193b6a0-0000-7000-8000-0000000000a1";
 const FORTNIGHT = "0193b6a0-0000-7000-8000-0000000000a2";
 const STALE = "0193b6a0-0000-7000-8000-0000000000a3";
@@ -230,6 +232,32 @@ function openAt(search: string) {
 }
 
 const tab = (name: string | RegExp) => page.getByRole("tab", { name });
+const viewsMenu = () => page.getByTestId("people-views-menu");
+const viewItem = (name: string | RegExp) => page.getByRole("menuitemradio", { name });
+const menuItem = (name: string | RegExp) => page.getByRole("menuitem", { name });
+
+async function openViewsMenu() {
+  await viewsMenu().click();
+  await expect.element(page.getByRole("menu")).toBeVisible();
+}
+
+async function chooseView(name: string | RegExp) {
+  await openViewsMenu();
+  await viewItem(name).click();
+}
+
+async function startSaveAsNew() {
+  await openViewsMenu();
+  await menuItem(/^Save as new view/).click();
+  await expect.element(page.getByTestId("people-view-new")).toBeVisible();
+}
+
+function itemNames(role: "menuitemradio" | "tab" | "option") {
+  return page
+    .getByRole(role)
+    .elements()
+    .map((item) => item.textContent?.replace(/\s+/g, " ").trim());
+}
 const lastOverview = () => calls.overview.at(-1);
 const lastReview = () => calls.review.at(-1);
 
@@ -285,48 +313,119 @@ afterEach(() => {
   glucoseUnits.current = "mg/dl";
 });
 
-describe("the tab strip", () => {
-  it("lists Everyone, the groups, a rule that is not a tab, then the views in their order", async () => {
+describe("the tab strip and the views menu", () => {
+  it("lists Everyone and the groups as tabs that each control the list, and the views in a menu in their order", async () => {
     openAt("");
 
     await expect.element(page.getByRole("tablist", { name: "Lists of people" })).toBeVisible();
-    expect(page.getByRole("tab").elements().map((t) => t.textContent?.trim())).toEqual([
-      "Everyone",
-      "Birch cabin",
-      "Lows",
-      "Fortnight",
-    ]);
-    const divider = page.getByTestId("people-tabs-divider").element();
-    expect(divider.getAttribute("aria-hidden")).toBe("true");
-    expect(divider.getAttribute("role")).toBeNull();
-    expect(divider.hasAttribute("tabindex")).toBe(false);
-    const [, birchTab, lowsTab] = page.getByRole("tab").elements();
-    expect(divider.compareDocumentPosition(birchTab) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
-    expect(divider.compareDocumentPosition(lowsTab) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(itemNames("tab")).toEqual(["Everyone", "Birch cabin"]);
+    const panel = page.getByRole("tabpanel").element();
+    for (const each of page.getByRole("tab").elements()) {
+      expect(each.getAttribute("aria-controls")).toBe(panel.id);
+    }
+    expect(panel.getAttribute("aria-labelledby")).toBe(tab("Everyone").element().id);
+    await expect.element(viewsMenu()).toHaveTextContent("Views");
+
+    await openViewsMenu();
+    expect(itemNames("menuitemradio")).toEqual(["Lows", "Fortnight"]);
+    expect(viewItem("Lows").element().getAttribute("aria-checked")).toBe("false");
+    await expect.element(menuItem(/^Save as new view/)).toBeVisible();
+    await expect.element(menuItem(/^Manage views/)).toBeVisible();
   });
 
-  it("shows the strip for views alone, and no rule without views", async () => {
+  it("puts the tabs in one row at the width of their labels", async () => {
+    state.groups = [birch, { id: OAK, name: "Low in the last day", teamName: "Camp Wren", sharesName: false }];
+    openAt("");
+    await expect.element(tab("Low in the last day")).toBeVisible();
+
+    const boxes = page.getByRole("tab").elements().map((each) => each.getBoundingClientRect());
+    expect(new Set(boxes.map((box) => Math.round(box.top))).size).toBe(1);
+    expect(new Set(boxes.map((box) => Math.round(box.height))).size).toBe(1);
+    expect(Math.round(boxes[0].width)).toBeLessThan(Math.round(boxes[2].width));
+  });
+
+  it("puts the groups and the views in one labelled select where the tabs do not fit, with Save and Manage in reach", async () => {
+    await page.viewport(390, 900);
+    state.groups = [
+      birch,
+      { id: OAK, name: "Paediatrics", teamName: "Camp Wren", sharesName: false },
+      { id: PINE, name: "Low in the last day", teamName: "Camp Wren", sharesName: false },
+    ];
+    openAt("");
+
+    const list = page.getByRole("combobox", { name: "List:" });
+    await expect.element(list).toHaveTextContent(/List:\s*Everyone/);
+    expect(page.getByRole("tab").elements()).toHaveLength(0);
+    expect(page.getByRole("tabpanel").elements()).toHaveLength(0);
+    await list.click();
+    await expect.element(page.getByRole("group", { name: "Groups" })).toBeVisible();
+    expect(itemNames("option")).toEqual(["Everyone", "Birch cabin", "Paediatrics", "Low in the last day", "Lows", "Fortnight"]);
+    await page.getByRole("group", { name: "Your views" }).getByRole("option", { name: "Lows" }).click();
+    await expect.poll(() => nav.address.search).toBe(`?view=${LOWS}`);
+    await expect.element(list).toHaveTextContent(/List:\s*Lows/);
+
+    await page.getByRole("button", { name: "Save or manage views" }).click();
+    await expect.element(menuItem(/^Save as new view/)).toBeVisible();
+    await expect.element(menuItem(/^Manage views/)).toBeVisible();
+    expect(page.getByRole("menuitemradio").elements()).toHaveLength(0);
+    await userEvent.keyboard("{Escape}");
+
+    await page.viewport(1400, 900);
+    await expect.element(tab("Low in the last day")).toBeVisible();
+    expect(page.getByRole("combobox", { name: "List:" }).elements()).toHaveLength(0);
+  });
+
+  it("selects no tab while a view is open, names the view on the menu, and keeps the tabs in the tab order", async () => {
+    openAt(`?view=${LOWS}`);
+
+    await expect.element(viewsMenu()).toHaveAccessibleName("Views: Lows");
+    for (const each of page.getByRole("tab").elements()) {
+      expect(each.getAttribute("aria-selected")).toBe("false");
+      expect(each.getAttribute("tabindex")).toBe("0");
+    }
+    expect(page.getByRole("tabpanel").elements()).toHaveLength(0);
+    await openViewsMenu();
+    expect(viewItem("Lows").element().getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("opens a view from the menu, and Everyone again from its tab", async () => {
+    openAt("");
+    await chooseView("Lows");
+
+    await expect.poll(() => nav.address.search).toBe(`?view=${LOWS}`);
+    await expect.element(viewsMenu()).toHaveAccessibleName("Views: Lows");
+    await tab("Everyone").click();
+    await expect.poll(() => nav.address.search).toBe("");
+    await expect.element(viewsMenu()).toHaveAccessibleName("Views");
+  });
+
+  it("shows no tabs without groups, and the views in the menu", async () => {
     state.groups = [];
     openAt("");
-    await expect.element(tab("Lows")).toBeVisible();
-    expect(page.getByRole("tab").elements().map((t) => t.textContent?.trim())).toEqual(["Everyone", "Lows", "Fortnight"]);
+    await expect.element(viewsMenu()).toBeVisible();
+    expect(page.getByRole("tablist").elements()).toHaveLength(0);
+    expect(page.getByRole("tabpanel").elements()).toHaveLength(0);
+    await openViewsMenu();
+    expect(itemNames("menuitemradio")).toEqual(["Lows", "Fortnight"]);
   });
 
-  it("shows no rule when the viewer has groups and no views", async () => {
+  it("says in the menu that the viewer has no views, and offers no Manage views", async () => {
     state.views = [];
     openAt("");
-    await expect.element(tab("Birch cabin")).toBeVisible();
-    expect(page.getByTestId("people-tabs-divider").elements()).toHaveLength(0);
-    expect(page.getByRole("button", { name: "Manage views" }).elements()).toHaveLength(0);
+    await openViewsMenu();
+    await expect.element(page.getByRole("menu")).toHaveTextContent("You have no views.");
+    expect(page.getByRole("menuitemradio").elements()).toHaveLength(0);
+    expect(menuItem(/^Manage views/).elements()).toHaveLength(0);
   });
 
-  it("says on a view's tab, in words its name holds, that its group is gone, and why it matches no one", async () => {
+  it("says in a view's name that its group is gone, and why it matches no one", async () => {
     state.views = [lows, stale];
     openAt("");
 
-    await expect.element(tab("Old cabin Group gone")).toHaveTextContent(/Old cabin\s*·\s*Group gone/);
-    expect(tab("Old cabin Group gone").element().hasAttribute("aria-label")).toBe(false);
-    await tab("Old cabin Group gone").click();
+    await openViewsMenu();
+    await expect.element(viewItem("Old cabin Group gone")).toHaveTextContent(/Old cabin\s*·\s*Group gone/);
+    expect(viewItem("Old cabin Group gone").element().hasAttribute("aria-label")).toBe(false);
+    await viewItem("Old cabin Group gone").click();
     await expect.element(page.getByTestId("people-view-group-gone")).toHaveTextContent(
       'This view has an "In a group" filter for a group you are no longer in. That filter matches no one.'
     );
@@ -336,19 +435,20 @@ describe("the tab strip", () => {
     state.views = [{ ...lows, teamGone: true }];
     openAt(`?view=${LOWS}`);
 
-    await expect.element(tab("Lows No one through team")).toHaveTextContent(/Lows\s*·\s*No one through team/);
-    expect(tab("Lows No one through team").element().hasAttribute("aria-label")).toBe(false);
     await expect.element(page.getByTestId("people-view-team-gone")).toHaveTextContent(
       'This view has a "Followed through a team" filter. You follow no one through that team, so that filter matches no one.'
     );
     expect(page.getByText(/no longer in|not yours/).elements()).toHaveLength(0);
+    await openViewsMenu();
+    await expect.element(viewItem("Lows No one through team")).toHaveTextContent(/Lows\s*·\s*No one through team/);
   });
 
   it("says when a view's group is gone and its team follows no one", async () => {
     state.views = [{ ...stale, teamGone: true }];
     openAt("");
+    await openViewsMenu();
     await expect
-      .element(tab("Old cabin Group gone, no one through team"))
+      .element(viewItem("Old cabin Group gone, no one through team"))
       .toHaveTextContent(/Old cabin\s*·\s*Group gone, no one through team/);
   });
 
@@ -374,14 +474,14 @@ describe("the tab strip", () => {
 
   it("reads the views again before it refuses a view a navigation names", async () => {
     openAt("");
-    await expect.element(tab("Lows")).toBeVisible();
+    await expect.element(viewsMenu()).toBeVisible();
     const created = { ...lows, view: { ...lows.view, id: CREATED, name: "New one", position: 2 } };
     server.views = [lows, fortnight, created];
 
     pageState.url = new URL(`http://localhost/people?view=${CREATED}`);
     nav.afterNavigate();
 
-    await expect.element(tab("New one")).toHaveAttribute("aria-selected", "true");
+    await expect.element(viewsMenu()).toHaveAccessibleName("Views: New one");
     expect(calls.viewReads).toBe(1);
     expect(page.getByText(/You have no view with that link/).elements()).toHaveLength(0);
   });
@@ -396,7 +496,7 @@ describe("the reads", () => {
     await tab("Birch cabin").click();
     await expect.poll(lastOverview).toEqual({ group: BIRCH, rules: OverviewRuleSet.All });
 
-    await tab("Lows").click();
+    await chooseView("Lows");
     await expect.poll(lastOverview).toEqual({
       rules: OverviewRuleSet.All,
       query: lows.view.query,
@@ -850,14 +950,21 @@ describe("the sort", () => {
 });
 
 describe("saving", () => {
-  it("offers Save as new view only once there is something to keep", async () => {
+  it("disables Save as new view, and says why, until there is something to keep", async () => {
     openAt("");
     await expect.element(page.getByText("Amy")).toBeVisible();
-    expect(page.getByRole("button", { name: "Save as new view" }).elements()).toHaveLength(0);
+    await openViewsMenu();
+    await expect.element(menuItem(/^Save as new view/)).toHaveAttribute("aria-disabled", "true");
+    await expect.element(menuItem(/^Save as new view/)).toHaveTextContent(
+      "First add a search, a filter or a sort, or select Review."
+    );
+    await userEvent.keyboard("{Escape}");
 
     await chooseFilter("Flagged only");
     await page.getByRole("button", { name: "Add filter" }).click();
-    await expect.element(page.getByRole("button", { name: "Save as new view" })).toBeVisible();
+    await openViewsMenu();
+    expect(menuItem(/^Save as new view/).element().hasAttribute("aria-disabled")).toBe(false);
+    expect(page.getByTestId("people-views-reason").elements()).toHaveLength(0);
   });
 
   it("saves the search, filters, sort and lens as a new view and opens it, its address holding only the view", async () => {
@@ -867,11 +974,11 @@ describe("saving", () => {
       return created.view;
     });
     openAt(`?filters=flagged&q=a&sort=glucose.desc`);
-    await page.getByRole("button", { name: "Save as new view" }).click();
+    await startSaveAsNew();
     await page.getByRole("textbox", { name: "Name" }).fill(" Ward lows ");
     await page.getByRole("dialog").getByRole("button", { name: "Save as new view" }).click();
 
-    await expect.element(tab("Ward lows")).toHaveAttribute("aria-selected", "true");
+    await expect.element(viewsMenu()).toHaveAccessibleName("Views: Ward lows");
     const request = calls.create.mock.calls[0][0];
     expect(request).toEqual({
       name: "Ward lows",
@@ -888,7 +995,7 @@ describe("saving", () => {
 
   it("says, saving from a group, that a view starts from everyone", async () => {
     openAt(`?group=${BIRCH}&filters=flagged`);
-    await page.getByRole("button", { name: "Save as new view" }).click();
+    await startSaveAsNew();
     await expect.element(page.getByTestId("people-view-from-group")).toHaveTextContent(
       'A view starts from everyone you follow, not only this group. To keep to this group, add the filter "In a group".'
     );
@@ -897,7 +1004,7 @@ describe("saving", () => {
   it("shows the API's reason in place when the name is taken", async () => {
     calls.create.mockRejectedValue(rejection(409, "people_view_name_taken"));
     openAt("?filters=flagged");
-    await page.getByRole("button", { name: "Save as new view" }).click();
+    await startSaveAsNew();
     await page.getByRole("textbox", { name: "Name" }).fill("Lows");
     await page.getByRole("dialog").getByRole("button", { name: "Save as new view" }).click();
 
@@ -910,7 +1017,7 @@ describe("saving", () => {
   it("never calls a failure of the server a taken name", async () => {
     calls.create.mockRejectedValue(rejection(500));
     openAt("?filters=flagged");
-    await page.getByRole("button", { name: "Save as new view" }).click();
+    await startSaveAsNew();
     await page.getByRole("textbox", { name: "Name" }).fill("Lows");
     await page.getByRole("dialog").getByRole("button", { name: "Save as new view" }).click();
 
@@ -922,8 +1029,9 @@ describe("saving", () => {
     state.limit = 2;
     openAt("?filters=flagged");
 
-    await expect.element(page.getByRole("button", { name: "Save as new view" })).toBeDisabled();
-    await expect.element(page.getByTestId("people-views-limit")).toHaveTextContent(
+    await openViewsMenu();
+    await expect.element(menuItem(/^Save as new view/)).toHaveAttribute("aria-disabled", "true");
+    await expect.element(page.getByTestId("people-views-reason")).toHaveTextContent(
       "You have 2 views, the maximum. Delete a view to save a new view."
     );
   });
@@ -953,6 +1061,18 @@ describe("saving", () => {
     expect(PeopleViewRequestSchema.safeParse(args.request).success).toBe(true);
     await expect.poll(() => nav.address.search).toBe(`?view=${LOWS}`);
     expect(page.getByTestId("people-view-unsaved").elements()).toHaveLength(0);
+  });
+
+  it("discards the changes to a view, back to the view as saved", async () => {
+    openAt(`?view=${FORTNIGHT}&q=bo&days=90`);
+    await expect.element(page.getByTestId("people-view-unsaved")).toBeVisible();
+    await page.getByRole("button", { name: "Discard changes" }).click();
+
+    await expect.poll(() => nav.address.search).toBe(`?view=${FORTNIGHT}`);
+    await expect.element(page.getByTestId("people-search")).toHaveValue("a");
+    await expect.element(page.getByRole("radio", { name: "30 days" })).toHaveAttribute("aria-checked", "true");
+    expect(page.getByTestId("people-view-unsaved").elements()).toHaveLength(0);
+    expect(calls.update).not.toHaveBeenCalled();
   });
 
   it("keeps what the viewer types while a save runs, as a change over the saved view", async () => {
@@ -1032,20 +1152,25 @@ describe("a demo subject", () => {
     pageState.data = clinic;
     openAt("?filters=flagged");
 
-    await expect.element(page.getByRole("button", { name: "Save as new view" })).toBeEnabled();
-    await expect.element(page.getByRole("button", { name: "Manage views" })).toBeEnabled();
-    expect(page.getByTestId("people-views-demo").elements()).toHaveLength(0);
+    await openViewsMenu();
+    expect(menuItem(/^Save as new view/).element().hasAttribute("aria-disabled")).toBe(false);
+    expect(menuItem(/^Manage views/).element().hasAttribute("aria-disabled")).toBe(false);
+    expect(page.getByTestId("people-views-reason").elements()).toHaveLength(0);
   });
 
   it("disables saving and managing views, and says why, where the demo refuses the staff writes", async () => {
     pageState.data = { ...clinic, refusedStaffWritesAsDemoSubject: true };
-    openAt("?filters=flagged");
+    openAt(`?view=${LOWS}&q=bo`);
 
-    await expect.element(page.getByRole("button", { name: "Save as new view" })).toBeDisabled();
-    await expect.element(page.getByRole("button", { name: "Manage views" })).toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Save view", exact: true })).toBeDisabled();
     await expect.element(page.getByTestId("people-views-demo")).toHaveTextContent(
       "You cannot save views in the demo."
     );
+    await openViewsMenu();
+    await expect.element(menuItem(/^Save as new view/)).toHaveAttribute("aria-disabled", "true");
+    await expect.element(menuItem(/^Save as new view/)).toHaveTextContent("You cannot save views in the demo.");
+    await expect.element(menuItem(/^Manage views/)).toHaveAttribute("aria-disabled", "true");
+    await expect.element(menuItem(/^Manage views/)).toHaveTextContent("You cannot change views in the demo.");
   });
 
   it("disables saving views for the personal persona", async () => {
@@ -1057,13 +1182,15 @@ describe("a demo subject", () => {
     };
     openAt("?filters=flagged");
 
-    await expect.element(page.getByRole("button", { name: "Save as new view" })).toBeDisabled();
+    await openViewsMenu();
+    await expect.element(menuItem(/^Save as new view/)).toHaveAttribute("aria-disabled", "true");
   });
 });
 
 describe("managing views", () => {
   async function manage() {
-    await page.getByRole("button", { name: "Manage views" }).click();
+    await openViewsMenu();
+    await menuItem(/^Manage views/).click();
     await expect.element(page.getByTestId("people-views-manager")).toBeVisible();
   }
 

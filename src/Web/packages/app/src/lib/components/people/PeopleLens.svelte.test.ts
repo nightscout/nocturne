@@ -440,7 +440,7 @@ describe("PeoplePage lens", () => {
   });
 
   it.each([320, 390])(
-    "keeps the title at full width and puts both controls on their own row at %ipx",
+    "keeps the title at full width and puts both controls under it, within the screen, at %ipx",
     async (width) => {
       await page.viewport(width, 900);
       const people = crowd(5);
@@ -456,10 +456,10 @@ describe("PeoplePage lens", () => {
       const lines = subtitle.element().getBoundingClientRect().height / 20;
       expect(lines).toBeLessThanOrEqual(3);
       expect(subtitle.element().getBoundingClientRect().width).toBeGreaterThan(width - 150);
-      for (const name of ["View", "Period"]) {
+      for (const name of ["Now or review", "Period"]) {
         const group = page.getByRole("group", { name }).element().getBoundingClientRect();
         expect(group.top).toBeGreaterThanOrEqual(title.bottom);
-        expect(group.width).toBeGreaterThan(width - 60);
+        expect(group.right).toBeLessThanOrEqual(width);
       }
       expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
     }
