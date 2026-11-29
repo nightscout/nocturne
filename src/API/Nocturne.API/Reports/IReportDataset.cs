@@ -275,6 +275,9 @@ internal interface IReportDataset
     /// <summary>The bindings a layer drawn as <paramref name="mark"/> gets when it sends none, or null for the mark's own defaults.</summary>
     ReportLayerBindings? DefaultBindings(ReportMark mark) => null;
 
+    /// <summary>The bindings a layer of <paramref name="parameters"/> drawn as <paramref name="mark"/> gets when it sends none.</summary>
+    ReportLayerBindings? DefaultBindings(ReportMark mark, ReportDatasetParameters parameters) => DefaultBindings(mark);
+
     /// <summary>The range a panel gets when neither it nor the report gives one.</summary>
     TimeSpan DefaultRange { get; }
 

@@ -206,10 +206,11 @@ public sealed record CustomReportLayerBindings(
     string? Orientation,
     string? Start,
     string? End,
-    string? Category);
+    string? Category,
+    string? Reached = null);
 
 /// <summary>One binding a mark takes over a dataset.</summary>
-/// <param name="Key">The bindings key: x, y, edges, series, fit, stacked, orientation, start, end or category.</param>
+/// <param name="Key">The bindings key: x, y, edges, series, fit, stacked, orientation, start, end, category or reached.</param>
 /// <param name="Input">field (one field), fields (an ordered list), boolean or choice.</param>
 /// <param name="Fields">The fields it may name, for field and fields.</param>
 /// <param name="Counts">The numbers of fields it takes, for fields: [2, 4] for a band's edges; empty for any number from one.</param>
@@ -397,7 +398,7 @@ internal sealed class ReportCatalogue(
     internal static CustomReportLayerBindings Wire(ReportLayerBindings b) => new(
         b.X, b.Y, b.Edges, b.Series, b.Fit, b.Stacked,
         b.Orientation is { } o ? EnumWireNames<ReportBarOrientation>.Of(o) : null,
-        b.Start, b.End, b.Category);
+        b.Start, b.End, b.Category, b.Reached);
 
     /// <summary>The bindings <paramref name="mark"/> takes over <paramref name="dataset"/>, as the validator checks them.</summary>
     internal static IReadOnlyList<CustomReportBindingSlot> Slots(IReportDataset dataset, ReportMark mark)

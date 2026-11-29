@@ -158,7 +158,8 @@ export function axisOf(catalogue: CustomReportCatalogue, layer: Json): string | 
     const x = asString(ds?.marks[0]?.defaultBindings.x);
     return fieldKind(catalogue, a.dataset, x);
   }
-  if (markOf(catalogue, layer) === "spans") return "time";
+  const mark = markOf(catalogue, layer);
+  if (mark === "spans" || mark === "steps") return "time";
   return fieldKind(catalogue, layer.dataset, asString(effectiveBindings(catalogue, layer).x));
 }
 

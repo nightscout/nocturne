@@ -1,0 +1,247 @@
+using System.Globalization;
+using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Reports.Goals;
+using Nocturne.API.Services.Analytics;
+using Nocturne.Core.Clinical.LoopAnalysis;
+using Nocturne.Core.Contracts.Reports;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Goals;
+
+namespace Nocturne.API.Reports.Datasets;
+
+/// <summary>
+/// The person's goals as steps over time, read as <c>GET /api/v4/goals</c> reads them: one row per step that came into
+/// force. A step's value is held under its fact's own field (<see cref="FactFields"/>), so a step shares the axis of the
+/// measure it is a goal for. A reached date is shown only to a reader who can check the step's fact
+/// (<see cref="GoalJudge.Gate"/>), as the goals API shows it. A step has no met state: met is the goals API's judgement.
+/// </summary>
+internal sealed class GoalsDataset : IReportDataset
+{
+    public string Name => GoalsParameters.Name;
+
+    public string Label => "Goals";
+
+    public string Description => "The person's goals as steps: each value from when it came into force to when it ended, and when it was reached.";
+
+    public Type ParametersType => typeof(GoalsParameters);
+
+    public string RequiredScope => Scope.ReportsRead;
+
+    internal const string StartField = "start";
+    internal const string EndField = "end";
+    internal const string ReachedField = "reached";
+    internal const string DueField = "due";
+    internal const string ComparisonField = "comparison";
+    internal const string GoalField = "goal";
+    internal const string FactField = "fact";
+    internal const string DaysField = "days";
+    internal const string StateField = "state";
+
+    /// <summary>The datasets whose period facts a goal may name. <c>GoalsDatasetTests</c> holds it equal to the registry's.</summary>
+    internal static readonly IReadOnlyList<IReportDataset> FactSources = [new GlucoseStatisticsDataset()];
+
+    /// <summary>
+    /// Each period fact a goal may name, by dataset and field, as the goals field its steps' values are held in: the
+    /// fact's name, label, unit and colour, and no scope, since a goal's value is not the person's data.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<(string Dataset, string Field), ReportField> FactFields =
+        FactSources.SelectMany(dataset => FlagFacts.Of(dataset)
+                .Where(f => f.FlagFact!.Kind == ReportFlagFactKind.Period)
+                .Select(f => (Key: (dataset.Name, f.Name), Field: new ReportField(
+                    f.Name, f.Label, f.Kind, f.Unit, $"The goal's value of {f.Label}, for a goal of that fact.", Color: f.Color,
+                    Aggregate: ReportAggregate.Last))))
+            .ToDictionary(x => x.Key, x => x.Field);
+
+    public IReadOnlyList<ReportField> Fields { get; } =
+    [
+        new(StartField, "Start", ReportFieldKind.Time, null, "When the step came into force: when an owner set it or accepted it."),
+        new(EndField, "End", ReportFieldKind.Time, null,
+            "When the step ended: the start of the next step, or when it was retired. For a goal still in force, the later of the end of its due date and the end of the range."),
+        .. FactFields.Values,
+        new(ReachedField, "Reached", ReportFieldKind.Time, null,
+            "When the daily check first found the step met. Empty when it never was, or when your access cannot check its fact."),
+        new(DueField, "Due", ReportFieldKind.Time, null, "The start of the step's due date, local time. Empty for a step with no due date."),
+        new(ComparisonField, "Comparison", ReportFieldKind.Category, null, "at_least or at_most: how the figure is compared with the value."),
+        new(FactField, "Fact", ReportFieldKind.Category, null, "The fact the goal compares, in words."),
+        new(DaysField, "Days", ReportFieldKind.Number, null, "The last N days the goal's figure covers.", Aggregate: ReportAggregate.Last),
+        new(StateField, "State", ReportFieldKind.Category, null, "active, reached (replaced after it was reached) or retired."),
+        new(GoalField, "Goal", ReportFieldKind.Category, null, "The goal's id."),
+    ];
+
+    public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
+
+    public IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Steps, ReportMark.Points];
+
+    private static readonly string DefaultFact = FactFields.Values.First().Name;
+
+    public ReportLayerBindings? DefaultBindings(ReportMark mark) => DefaultBindings(mark, new GoalsParameters());
+
+    /// <summary>
+    /// Steps of the goals' values, reached steps marked; or the due dates as points. A layer that reads one fact draws
+    /// that fact's field, else the first fact's.
+    /// </summary>
+    public ReportLayerBindings? DefaultBindings(ReportMark mark, ReportDatasetParameters parameters)
+    {
+        var y = ((GoalsParameters)parameters).Fact is { } fact && FactFields.TryGetValue((fact.Dataset, fact.Field), out var field)
+            ? field.Name
+            : DefaultFact;
+        return mark switch
+        {
+            ReportMark.Steps => new ReportLayerBindings { Start = StartField, End = EndField, Y = [y], Reached = ReachedField },
+            ReportMark.Points => new ReportLayerBindings { X = DueField, Y = [y] },
+            _ => null,
+        };
+    }
+
+    public TimeSpan DefaultRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
+
+    public TimeSpan MaxRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
+
+    public int PointBudget => 500;
+
+    public IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters)
+    {
+        var goals = (GoalsParameters)parameters;
+        if (goals.Fact is not null && goals.Goal is not null)
+            yield return ("goal", "Send 'fact' or 'goal', not both.");
+        if (goals.Goal is { } goal && !Guid.TryParse(goal, out _))
+            yield return ("goal", $"'{Shorten(goal)}' is not a goal id. Send the id of a goal, as the goals list gives it.");
+        if (goals.Fact is not { } fact)
+            yield break;
+
+        if (FactSources.FirstOrDefault(d => d.Name == fact.Dataset) is not { } dataset)
+        {
+            yield return ("fact.dataset", $"'{Shorten(fact.Dataset)}' has no facts a goal can name. Send one of: {string.Join(", ", FactSources.Select(d => d.Name))}.");
+            yield break;
+        }
+        if (!FactFields.ContainsKey((fact.Dataset, fact.Field)))
+            yield return ("fact.field", $"'{Shorten(fact.Field)}' is not a fact of {dataset.Label} that a goal can name. "
+                + $"Send one of: {string.Join(", ", FactFields.Keys.Where(k => k.Dataset == dataset.Name).Select(k => k.Field))}.");
+    }
+
+    private static string Shorten(string text) => text.Length <= 40 ? text : text[..40] + "...";
+
+    public async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    {
+        var services = request.Services;
+        var parameters = (GoalsParameters)request.Parameters;
+        var all = await services.GetRequiredService<IGoalRepository>().GetAllAsync(cancellationToken);
+        var zone = request.Zone ?? (await services.GetRequiredService<TenantClockResolver>().ResolveAsync(cancellationToken)).Zone ?? TimeZoneInfo.Utc;
+        var clock = new ReportClock(zone, request.Hour12, request.Region);
+
+        var steps = Steps(all, parameters, request.From.ToUnixTimeMilliseconds(), request.To.ToUnixTimeMilliseconds(), zone);
+        var judge = services.GetRequiredService<GoalJudge>();
+        var reader = new GoalReader(request.GrantedScopes, request.HistoryClamped);
+
+        var rows = new List<IReadOnlyDictionary<string, object?>>(steps.Count);
+        var lines = new List<string>(steps.Count);
+        foreach (var step in steps)
+        {
+            var goal = step.Goal;
+            var fact = FactFields[(goal.Dataset, goal.Field)];
+            var field = fact.ResolveUnit(request.UseMmol);
+            var value = fact.InGlucoseUnit ? ReportGlucose.Scale(goal.Value, request.UseMmol) : goal.Value;
+            long? reached = judge.Gate(goal, reader).CanCheck && goal.ReachedAt is { } at ? Mills(at) : null;
+            long? due = goal.DueOn is { } day ? LocalSlotBinning.DayStartMills(day, zone) : null;
+            rows.Add(new Dictionary<string, object?>
+            {
+                [StartField] = step.Start,
+                [EndField] = step.End,
+                [field.Name] = value,
+                [ReachedField] = reached,
+                [DueField] = due,
+                [ComparisonField] = ComparisonWire(goal.Comparison),
+                [FactField] = field.Label,
+                [DaysField] = goal.Days,
+                [StateField] = StateWire(goal.State),
+                [GoalField] = goal.Id.ToString(),
+            });
+            lines.Add(Sentence(goal, field, value, step, reached, clock));
+        }
+
+        var goalCount = steps.Select(s => s.Goal.Id).Distinct().Count();
+        var heading = parameters.Goal is not null && goalCount == 0
+            ? "Goals: no goal with this id came into force in the range."
+            : $"Goals: {ReportFacts.Plural(rows.Count, "step")} in the range.";
+        return new ReportDatasetOutput
+        {
+            Rows = rows,
+            Summary = lines.Count == 0 ? heading : $"{heading}\n{string.Join('\n', lines)}",
+            Context = $"{clock.Date(request.From)} to {clock.Date(request.To)}. {ReportFacts.Plural(rows.Count, "step")}.",
+        };
+    }
+
+    /// <summary>One step of a goal: the goal, and where it starts and ends, Unix milliseconds.</summary>
+    internal sealed record GoalStepSpan(Goal Goal, long Start, long End);
+
+    /// <summary>
+    /// The steps the parameters name that came into force and cross <paramref name="from"/> to <paramref name="to"/>, by
+    /// start. A goal that ended ends when it ended. A goal still in force ends at the later of its due date's end and
+    /// <paramref name="to"/>, so a goal past its due date is drawn for as long as it is in force. A proposed goal has not
+    /// come into force, and a declined one never does; a goal on a fact the dataset has no field for is not drawn.
+    /// </summary>
+    internal static IReadOnlyList<GoalStepSpan> Steps(IReadOnlyList<Goal> all, GoalsParameters parameters, long from, long to, TimeZoneInfo zone)
+    {
+        var chosen = Chosen(all, parameters);
+        return
+        [
+            .. chosen
+                .Where(g => g.State is GoalState.Active or GoalState.Reached or GoalState.Retired && FactFields.ContainsKey((g.Dataset, g.Field)))
+                .Select(g => g.AgreedAt is { } agreed ? new GoalStepSpan(g, Mills(agreed), EndOf(g, to, zone)) : null)
+                .OfType<GoalStepSpan>()
+                .Where(s => s.Start < to && s.End > from)
+                .OrderBy(s => s.Start),
+        ];
+    }
+
+    private static IEnumerable<Goal> Chosen(IReadOnlyList<Goal> all, GoalsParameters parameters)
+    {
+        if (parameters.Fact is { } fact)
+            return all.Where(g => g.Dataset == fact.Dataset && g.Field == fact.Field);
+        if (parameters.Goal is null || !Guid.TryParse(parameters.Goal, out var id))
+            return all;
+
+        var byId = all.ToDictionary(g => g.Id);
+        var chain = new List<Goal>();
+        for (var step = byId.GetValueOrDefault(id); step is not null && !chain.Contains(step);
+             step = step.PreviousGoalId is { } previous ? byId.GetValueOrDefault(previous) : null)
+            chain.Add(step);
+        return chain;
+    }
+
+    private static long EndOf(Goal goal, long to, TimeZoneInfo zone)
+    {
+        if (goal.State != GoalState.Active && goal.EndedAt is { } ended)
+            return Mills(ended);
+        return goal.DueOn is { } due ? Math.Max(LocalSlotBinning.DayStartMills(due.AddDays(1), zone), to) : to;
+    }
+
+    private static long Mills(DateTime utc) => new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)).ToUnixTimeMilliseconds();
+
+    internal static string ComparisonWire(GoalComparison comparison) => comparison switch
+    {
+        GoalComparison.AtLeast => "at_least",
+        GoalComparison.AtMost => "at_most",
+        _ => throw new ArgumentOutOfRangeException(nameof(comparison), comparison, null),
+    };
+
+    internal static string StateWire(GoalState state) => state switch
+    {
+        GoalState.Active => "active",
+        GoalState.Reached => "reached",
+        GoalState.Retired => "retired",
+        _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Only a goal that came into force is a step."),
+    };
+
+    /// <summary>"Time in consensus range at least 70 %, from 1 Oct 2026 to 1 Nov 2026. Reached 20 Oct 2026."</summary>
+    private static string Sentence(Goal goal, ReportField field, double value, GoalStepSpan step, long? reached, ReportClock clock)
+    {
+        var comparison = goal.Comparison == GoalComparison.AtLeast ? "at least" : "at most";
+        var amount = value.ToString("0.##", CultureInfo.InvariantCulture);
+        var words = $"{field.Label} {comparison} {amount}{(field.Unit is { } unit ? $" {unit}" : "")}, over {ReportFacts.Plural(goal.Days, "day")}, "
+            + $"from {clock.Date(DateTimeOffset.FromUnixTimeMilliseconds(step.Start))} to {clock.Date(DateTimeOffset.FromUnixTimeMilliseconds(step.End))}.";
+        if (goal.DueOn is { } due)
+            words += $" Due {clock.Date(due)}.";
+        return reached is { } at ? $"{words} Reached {clock.Date(DateTimeOffset.FromUnixTimeMilliseconds(at))}." : words;
+    }
+}

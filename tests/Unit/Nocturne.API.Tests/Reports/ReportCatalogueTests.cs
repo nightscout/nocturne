@@ -114,12 +114,15 @@ public class ReportCatalogueTests(AuthenticationTestFactory factory) : IClassFix
     {
         var marks = Catalogue().Marks.ToDictionary(m => m.Name);
 
-        marks.Keys.Should().Equal("line", "area", "band", "bars", "points", "markers", "spans");
+        marks.Keys.Should().Equal("line", "area", "band", "bars", "points", "markers", "spans", "steps");
         marks["markers"].HasAxis.Should().BeFalse();
         marks["spans"].HasAxis.Should().BeFalse();
         marks["line"].HasAxis.Should().BeTrue();
         marks["band"].Slots.Single(s => s.Key == "edges").Counts.Should().Equal(2, 4);
         marks["spans"].Slots.Select(s => s.Key).Should().Equal("start", "end", "category");
+        marks["steps"].HasAxis.Should().BeTrue();
+        marks["steps"].Slots.Select(s => s.Key).Should().Equal("start", "end", "y", "reached");
+        marks["steps"].XKinds.Should().Equal("time");
         marks["markers"].XKinds.Should().Equal("time");
         marks["bars"].XKinds.Should().Contain("category");
         marks["points"].XKinds.Should().Contain(["value", "lag"]);

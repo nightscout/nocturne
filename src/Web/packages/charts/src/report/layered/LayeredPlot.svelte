@@ -44,6 +44,7 @@
   import MarkMarkers from "../marks/MarkMarkers.svelte";
   import MarkPoints from "../marks/MarkPoints.svelte";
   import MarkSpans from "../marks/MarkSpans.svelte";
+  import MarkSteps from "../marks/MarkSteps.svelte";
   import type { MarkText } from "../marks/mark-text.js";
 
   interface Props {
@@ -255,6 +256,8 @@
         <MarkBars {layer} {x} y={side.toPixel} {paint} plotWidth={chart.width} {texture} behind={drawnLayers(track).some((l) => l.mark === "line" || l.mark === "points" || l.mark === "band")} />
       {:else if layer.mark === "points"}
         <MarkPoints {layer} {x} y={side.toPixel} {paint} />
+      {:else if layer.mark === "steps"}
+        <MarkSteps {layer} {x} y={side.toPixel} {paint} {text} formatDate={(at) => formatTick(at, "day")} />
       {/if}
     {/if}
   {/each}

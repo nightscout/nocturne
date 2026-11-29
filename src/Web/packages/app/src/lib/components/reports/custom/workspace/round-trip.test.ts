@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { liveCatalogue } from "./catalogue.fixtures.js";
-import { allLayers, asObject, tracksOf } from "./given.svelte.js";
+import { allLayers, asObject, axisOf, tracksOf } from "./given.svelte.js";
 import { Report } from "./report.svelte.js";
 import { specToSave } from "./saved-report.js";
 import { BUILDER_VERSION, builderOf, parseSavedReport, withoutBuilder, withoutNulls } from "./saved-state.js";
@@ -172,5 +172,12 @@ describe("a chart held as given", () => {
     const reopened = Report.fromState(liveCatalogue, member?.version, member?.state)!;
     const again = reopened.blocks[0];
     expect(again.kind === "given" && reopened.givenLayers(again)[0].name).toBe("Basal rate");
+  });
+});
+
+describe("a layer's axis in the builder", () => {
+  it("lays a goal's steps, like a lane of spans, along time", () => {
+    expect(axisOf(liveCatalogue, { dataset: { name: "goals" }, mark: "steps" })).toBe("time");
+    expect(axisOf(liveCatalogue, { dataset: { name: "state_spans" }, mark: "spans" })).toBe("time");
   });
 });
