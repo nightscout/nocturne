@@ -15,6 +15,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 public class AddGoalsFixture : IAsyncLifetime
 {
     private const string PriorMigration = "20261129091337_DropUnreadCorrelationIdIndexes";
+    private const string ThisMigration = "20261129114538_AddGoals";
 
     internal static readonly Guid Admin = Guid.CreateVersion7();
     internal static readonly Guid Caretaker = Guid.CreateVersion7();
@@ -43,14 +44,14 @@ public class AddGoalsFixture : IAsyncLifetime
         _migrator = database.MigratorConnectionString;
         await SeedAsync(_migrator);
         Before = await ReadAsync(_migrator);
-        await MigrateAsync(_migrator, null);
+        await MigrateAsync(_migrator, ThisMigration);
         After = await ReadAsync(_migrator);
         RowsChangedBySecondRun = await NpgsqlTestCommands.ExecuteAsync(_migrator, AddGoals.GrantSql);
         AfterSecondRun = await ReadAsync(_migrator);
 
         var down = await SharedPostgres.CreateDatabaseAtMigrationAsync(PriorMigration, "add_goals_down");
         await SeedAsync(down.MigratorConnectionString);
-        await MigrateAsync(down.MigratorConnectionString, null);
+        await MigrateAsync(down.MigratorConnectionString, ThisMigration);
         await MigrateAsync(down.MigratorConnectionString, PriorMigration);
         AfterDown = await ReadAsync(down.MigratorConnectionString);
         await using var conn = new NpgsqlConnection(down.MigratorConnectionString);
