@@ -1,22 +1,28 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PostgresStateAdapter } from "@chat-adapter/state-pg";
+import { createBotState } from "./bot-state.js";
 import { purgeThreadHistory } from "./thread-history.js";
 
 const query = vi.fn();
 
-vi.mock("@chat-adapter/state-pg", async (original) => {
-  const pg = await original<typeof import("@chat-adapter/state-pg")>();
-  const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), child: vi.fn() };
-  return {
-    ...pg,
-    createPostgresState: () => new pg.PostgresStateAdapter({ client: { query } as never, logger }),
-  };
-});
+const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), child: vi.fn() };
+
+vi.mock("./bot-state.js", () => ({
+  createBotState: vi.fn(() => new PostgresStateAdapter({ client: { query } as never, logger })),
+}));
 
 describe("purgeThreadHistory", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     query.mockReset();
+  });
+
+  it("opens the bot's state with the factory the bot uses", async () => {
+    query.mockResolvedValue({ rows: [] });
+
+    await purgeThreadHistory("postgres://nobody@localhost/state");
+
+    expect(createBotState).toHaveBeenCalledWith("postgres://nobody@localhost/state");
   });
 
   it("deletes every thread history list from the bot's state and lets go of the connection", async () => {
