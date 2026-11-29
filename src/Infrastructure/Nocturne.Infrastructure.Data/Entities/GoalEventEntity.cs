@@ -13,6 +13,7 @@ public class GoalEventEntity : ITenantScoped, IIdentified
     public const string Declined = "declined";
     public const string Reached = "reached";
     public const string Retired = "retired";
+    public const string Replaced = "replaced";
 
     [Key]
     [Column("id")]

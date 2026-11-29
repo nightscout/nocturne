@@ -29,6 +29,12 @@ public enum GoalState
 
     /// <summary>An owner declined the proposal.</summary>
     Declined,
+
+    /// <summary>
+    /// Replaced by a next step, as a reader who cannot check the goal's fact sees a goal that is <see cref="Reached"/>, or
+    /// <see cref="Retired"/> by a replacement: which of the two it is, is a judgement of the fact. Never stored.
+    /// </summary>
+    Replaced,
 }
 
 /// <summary>One entry of a goal's record.</summary>
@@ -48,7 +54,14 @@ public enum GoalEventKind
     /// <summary>The daily judging found the goal met for the first time. Recorded by the system, with no subject.</summary>
     Reached,
 
+    /// <summary>An owner retired the goal.</summary>
     Retired,
+
+    /// <summary>
+    /// An owner set or accepted a next step, which replaced the goal. Recorded the same way whether or not the goal was
+    /// reached, so the record does not say which.
+    /// </summary>
+    Replaced,
 }
 
 /// <summary>One entry of a goal's record: what happened, who did it (null for the system) and when.</summary>
@@ -109,6 +122,9 @@ public enum GoalChange
 
     /// <summary>The goal is a next step of a goal that is no longer active.</summary>
     PredecessorReplaced,
+
+    /// <summary>The goal is a next step of a goal that is still a proposal, so was never in force.</summary>
+    PredecessorProposed,
 
     /// <summary>A next step names a fact other than the goal it follows.</summary>
     OtherFact,

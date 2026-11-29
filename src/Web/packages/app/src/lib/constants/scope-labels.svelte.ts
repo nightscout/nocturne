@@ -130,7 +130,7 @@ export function scopeCategories(): ScopeCategory[] {
     {
       label: "Propose goals",
       description: labels["goals.write"],
-      group: "therapy",
+      group: "record",
       full: "goals.write",
     },
     {

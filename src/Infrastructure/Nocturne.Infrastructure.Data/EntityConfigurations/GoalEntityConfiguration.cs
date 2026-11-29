@@ -12,7 +12,7 @@ internal sealed class GoalEntityConfiguration : IEntityTypeConfiguration<GoalEnt
         entity.HasOne<GoalEntity>()
             .WithMany()
             .HasForeignKey(e => e.PreviousGoalId)
-            .OnDelete(DeleteBehavior.Restrict);
+            .OnDelete(DeleteBehavior.SetNull);
 
         entity.HasOne<SubjectEntity>()
             .WithMany()
@@ -72,7 +72,7 @@ internal sealed class GoalEventEntityConfiguration : IEntityTypeConfiguration<Go
 
         entity.ToTable(t => t.HasCheckConstraint(
             "ck_goal_events_kind",
-            $"kind IN ('{GoalEventEntity.Set}', '{GoalEventEntity.Proposed}', '{GoalEventEntity.Agreed}', '{GoalEventEntity.Declined}', '{GoalEventEntity.Reached}', '{GoalEventEntity.Retired}')"));
+            $"kind IN ('{GoalEventEntity.Set}', '{GoalEventEntity.Proposed}', '{GoalEventEntity.Agreed}', '{GoalEventEntity.Declined}', '{GoalEventEntity.Reached}', '{GoalEventEntity.Retired}', '{GoalEventEntity.Replaced}')"));
     }
 }
 
@@ -121,6 +121,7 @@ internal static class GoalColumns
         GoalEventKind.Declined => GoalEventEntity.Declined,
         GoalEventKind.Reached => GoalEventEntity.Reached,
         GoalEventKind.Retired => GoalEventEntity.Retired,
+        GoalEventKind.Replaced => GoalEventEntity.Replaced,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
@@ -132,6 +133,7 @@ internal static class GoalColumns
         GoalEventEntity.Declined => GoalEventKind.Declined,
         GoalEventEntity.Reached => GoalEventKind.Reached,
         GoalEventEntity.Retired => GoalEventKind.Retired,
+        GoalEventEntity.Replaced => GoalEventKind.Replaced,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 }

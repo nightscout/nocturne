@@ -12,6 +12,9 @@ public interface IGoalRepository
     /// <summary>Every goal of the site, oldest first, each with its record.</summary>
     Task<IReadOnlyList<Goal>> GetAllAsync(CancellationToken ct);
 
+    /// <summary>One goal of the site with its record; null when the site holds none by that id.</summary>
+    Task<Goal?> GetAsync(Guid goalId, CancellationToken ct);
+
     /// <summary>
     /// Adds a goal by <paramref name="subjectId"/>: active at once, with a set event, when <paramref name="byOwner"/>;
     /// else proposed, with a proposed event. A goal that follows another needs that goal active and on the same fact;
@@ -22,7 +25,7 @@ public interface IGoalRepository
 
     /// <summary>
     /// Puts a proposal in force for <paramref name="subjectId"/>, an owner. A next step moves the goal it follows to
-    /// reached when that goal was ever reached, else to retired.
+    /// reached when that goal was ever reached, else to retired, with a replaced event that names the owner either way.
     /// </summary>
     Task<GoalWrite> AcceptAsync(Guid goalId, Guid subjectId, DateTime now, CancellationToken ct);
 

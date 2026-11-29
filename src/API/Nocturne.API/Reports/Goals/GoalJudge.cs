@@ -1,3 +1,6 @@
+using System.Text.Json;
+using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Goals;
 
 namespace Nocturne.API.Reports.Goals;
@@ -24,8 +27,9 @@ public interface IGoalJudge
 {
     /// <summary>
     /// <paramref name="goals"/> as a reader holding <paramref name="granted"/> on the person's site sees them, judged in
-    /// <paramref name="services"/> (a scope of that site) at <paramref name="now"/>, in order. <paramref name="all"/> is
-    /// every goal of the site, which the steps of each are found in.
+    /// <paramref name="services"/> (the request's scope of that site) at <paramref name="now"/>, in order.
+    /// <paramref name="all"/> is every goal of the site, which the steps of each are found in. What the judging read is
+    /// written to the site's read audit, when it audits reads.
     /// </summary>
     Task<IReadOnlyList<GoalView>> ViewAsync(
         IReadOnlyList<Goal> goals,
@@ -46,6 +50,9 @@ public interface IGoalJudge
 /// </summary>
 internal sealed class GoalJudge(GoalCatalogue catalogue) : IGoalJudge
 {
+    /// <summary>The endpoint a goal read's audit row names: a goal's progress goes out on its GET and on every write.</summary>
+    internal const string AuditEndpoint = "service:goals";
+
     public async Task<IReadOnlyList<GoalView>> ViewAsync(
         IReadOnlyList<Goal> goals,
         IReadOnlyList<Goal> all,
@@ -55,7 +62,9 @@ internal sealed class GoalJudge(GoalCatalogue catalogue) : IGoalJudge
         DateTimeOffset now,
         CancellationToken ct)
     {
-        var judgings = await JudgeAsync(goals, new GoalReader(granted, historyLimited), services, now, ct);
+        var reads = new List<ReportReadLog>();
+        var judgings = await JudgeAsync(goals, new GoalReader(granted, historyLimited), services, now, ct, all, reads);
+        await AuditAsync(services, goals, judgings, ReportReadLog.Of(reads), now, ct);
         var byId = all.ToDictionary(g => g.Id);
         return [.. goals.Select((goal, i) => GoalViews.Of(goal, judgings[i], byId))];
     }
@@ -63,11 +72,20 @@ internal sealed class GoalJudge(GoalCatalogue catalogue) : IGoalJudge
     /// <summary>
     /// Each of <paramref name="goals"/> judged for <paramref name="reader"/>, read in <paramref name="services"/> (a scope of
     /// the person's tenant) at <paramref name="now"/>, in order. Only an active or proposed goal is read; an ended one
-    /// says only whether the reader could check it.
+    /// says only whether the reader could check it. Given <paramref name="all"/> (every goal of the site), a proposal an
+    /// owner can no longer accept (<see cref="GoalViews.CanAccept"/>) is not read either. Each read's log is added to
+    /// <paramref name="reads"/>.
     /// </summary>
     public async Task<IReadOnlyList<GoalJudging>> JudgeAsync(
-        IReadOnlyList<Goal> goals, GoalReader reader, IServiceProvider services, DateTimeOffset now, CancellationToken ct)
+        IReadOnlyList<Goal> goals,
+        GoalReader reader,
+        IServiceProvider services,
+        DateTimeOffset now,
+        CancellationToken ct,
+        IReadOnlyList<Goal>? all = null,
+        List<ReportReadLog>? reads = null)
     {
+        var byId = all?.ToDictionary(g => g.Id);
         var judgings = new GoalJudging[goals.Count];
         var open = new List<(int Index, FlagFactCondition Condition)>();
         for (var i = 0; i < goals.Count; i++)
@@ -88,7 +106,8 @@ internal sealed class GoalJudge(GoalCatalogue catalogue) : IGoalJudge
                 continue;
             }
 
-            if (goal.State is GoalState.Active or GoalState.Proposed)
+            if (goal.State == GoalState.Active
+                || (goal.State == GoalState.Proposed && (byId is null || GoalViews.CanAccept(goal, byId))))
                 open.Add((i, condition));
             else
                 judgings[i] = new GoalJudging(condition, null, null, null, null);
@@ -102,6 +121,8 @@ internal sealed class GoalJudge(GoalCatalogue catalogue) : IGoalJudge
             var days = shared[0].Days!.Value;
             var current = await FlagFactEvaluator.ReadAsync(shared[0], shape, granted, services, now, ct);
             var previous = await FlagFactEvaluator.ReadAsync(shared[0], shape, granted, services, now.AddDays(-days), ct);
+            reads?.Add(current.ReadLog);
+            reads?.Add(previous.ReadLog);
             foreach (var (index, condition) in group)
             {
                 judgings[index] = new GoalJudging(
@@ -114,5 +135,33 @@ internal sealed class GoalJudge(GoalCatalogue catalogue) : IGoalJudge
         }
 
         return judgings;
+    }
+
+    /// <summary>
+    /// The reader's read-audit row for <paramref name="readLog"/>, naming the facts of the goals that were judged; none
+    /// when nothing was read.
+    /// </summary>
+    private static async Task AuditAsync(
+        IServiceProvider services,
+        IReadOnlyList<Goal> goals,
+        IReadOnlyList<GoalJudging> judgings,
+        ReportReadLog readLog,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        if (readLog.Datasets.Count == 0)
+            return;
+
+        var facts = goals.Where((_, i) => judgings[i].Judgement is not null)
+            .Select(g => $"{g.Dataset}.{g.Field} over {g.Days} days")
+            .Distinct().ToList();
+        var json = JsonSerializer.Serialize(new Dictionary<string, object> { ["facts"] = facts });
+        var arguments = json.Length <= ReportReadAudit.MaxArgumentsLength
+            ? json
+            : JsonSerializer.Serialize(new Dictionary<string, object> { ["facts"] = ReportReadAudit.Filtered });
+        var audit = services.GetRequiredService<IAuditContext>();
+        var http = services.GetService<IHttpContextAccessor>()?.HttpContext;
+        await ReportReadAudit.WriteAsync(services, services.GetRequiredService<ITenantAccessor>().TenantId, AuditEndpoint, id =>
+            ReportReadAudit.BuildEntry(id, AuditEndpoint, arguments, StatusCodes.Status200OK, readLog, audit, http, now.UtcDateTime), ct);
     }
 }

@@ -25,6 +25,12 @@ public sealed class GoalRepository(INocturneDbContextFactory contexts) : IGoalRe
         return [.. rows.Select(r => ToModel(r, names))];
     }
 
+    public async Task<Goal?> GetAsync(Guid goalId, CancellationToken ct)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.Goals.AnyAsync(g => g.Id == goalId, ct) ? await ReadAsync(db, goalId, ct) : null;
+    }
+
     public Task<GoalWrite> CreateAsync(GoalDraft draft, Guid subjectId, bool byOwner, DateTime now, CancellationToken ct) =>
         WriteAsync(async db =>
         {
@@ -36,6 +42,8 @@ public sealed class GoalRepository(INocturneDbContextFactory contexts) : IGoalRe
                     return GoalWrite.Refused(GoalChange.NotFound);
                 if (previous.Dataset != draft.Dataset || previous.Field != draft.Field)
                     return GoalWrite.Refused(GoalChange.OtherFact);
+                if (previous.State == GoalEntity.Proposed)
+                    return GoalWrite.Refused(GoalChange.PredecessorProposed);
                 if (previous.State != GoalEntity.Active)
                     return GoalWrite.Refused(GoalChange.PredecessorReplaced);
             }
@@ -154,16 +162,17 @@ public sealed class GoalRepository(INocturneDbContextFactory contexts) : IGoalRe
     }
 
     /// <summary>
-    /// Ends <paramref name="previous"/>, which a next step replaces: reached when it was ever reached, else retired with
-    /// a retired event. Saved at once, so the next step's activation never meets it in the one-active-goal index.
+    /// Ends <paramref name="previous"/>, which a next step <paramref name="subjectId"/> set or accepted replaces: reached
+    /// when it was ever reached, else retired. Its replaced event is the same either way, so only the state, which the
+    /// API withholds from a reader who cannot check the fact, says which. Saved at once, so the next step's activation
+    /// never meets it in the one-active-goal index.
     /// </summary>
     private static async Task ReplaceAsync(NocturneDbContext db, GoalEntity previous, Guid subjectId, DateTime now, CancellationToken ct)
     {
         var wasReached = await db.GoalEvents.AnyAsync(e => e.GoalId == previous.Id && e.Kind == GoalEventEntity.Reached, ct);
         previous.State = wasReached ? GoalEntity.Reached : GoalEntity.Retired;
         previous.EndedAt = now;
-        if (!wasReached)
-            AddEvent(db, previous, GoalEventKind.Retired, subjectId, now);
+        AddEvent(db, previous, GoalEventKind.Replaced, subjectId, now);
         await db.SaveChangesAsync(ct);
     }
 

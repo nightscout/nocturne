@@ -461,8 +461,8 @@ public class V4WriteScopeGatingTests
             // configuration written from the Patient Record settings form alongside therapy settings.
             ["BodyWeightController"] = Scope.TherapyReadWrite,
 
-            // goals: goals and goal_events have a write scope of their own. A goal is judged with the
-            // reports engine, so every action also needs reports.read, as the reads do.
+            // goals: goals and goal_events have a write scope of their own, which every write needs
+            // alone. The reads need reports.read, since a goal is judged with the reports engine.
             ["GoalsController"] = Scope.GoalsWrite,
             ["GoogleHealthController"] = Scope.TenantSettings,
 

@@ -24,15 +24,21 @@ public sealed record GoalPresetSet(
     [property: Required] IReadOnlyList<GoalPreset> Goals);
 
 /// <summary>The facts a goal may name, and the consensus sets the editor offers first.</summary>
+/// <param name="Facts">Every period fact, each field permitted or not by the caller's scopes, with the scopes it needs.</param>
+/// <param name="HistoryLimited">The caller reads only the last 24 hours of the person, so can check no goal's progress.</param>
 public sealed record GoalFactsResponse(
     [property: Required] IReadOnlyList<GoalPresetSet> Presets,
-    [property: Required] IReadOnlyList<CustomReportFlagFact> Facts);
+    [property: Required] IReadOnlyList<CustomReportFlagFact> Facts,
+    [property: Required] bool HistoryLimited);
 
 /// <summary>The facts a goal may name, the consensus presets, and the checks a goal takes before it is saved.</summary>
 public interface IGoalCatalogue
 {
     /// <summary>Every period flag fact, as the custom reports catalogue lists them. A live fact is not a goal.</summary>
     IReadOnlyList<CustomReportFlagFact> Facts { get; }
+
+    /// <summary><see cref="Facts"/>, each field permitted or not by <paramref name="granted"/>.</summary>
+    IReadOnlyList<CustomReportFlagFact> FactsFor(IReadOnlySet<string> granted);
 
     /// <summary>The consensus preset sets, each naming its source.</summary>
     IReadOnlyList<GoalPresetSet> Presets { get; }
@@ -73,8 +79,12 @@ internal sealed class GoalCatalogue(IReportDatasetRegistry registry, ReportSpecV
 
     private static readonly IReadOnlySet<string> AnyScope = new HashSet<string> { Scope.FullAccess };
 
-    public IReadOnlyList<CustomReportFlagFact> Facts { get; } =
-        [.. ReportCatalogue.FlagFactEntries(registry, AnyScope)
+    public IReadOnlyList<CustomReportFlagFact> Facts { get; } = PeriodFacts(registry, AnyScope);
+
+    public IReadOnlyList<CustomReportFlagFact> FactsFor(IReadOnlySet<string> granted) => PeriodFacts(registry, granted);
+
+    private static IReadOnlyList<CustomReportFlagFact> PeriodFacts(IReportDatasetRegistry registry, IReadOnlySet<string> granted) =>
+        [.. ReportCatalogue.FlagFactEntries(registry, granted)
             .Where(f => f.Kind == EnumWireNames<ReportFlagFactKind>.Of(ReportFlagFactKind.Period))];
 
     public IReadOnlyList<GoalPresetSet> Presets => PresetSets;

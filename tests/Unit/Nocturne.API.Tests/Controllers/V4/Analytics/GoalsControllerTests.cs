@@ -51,7 +51,7 @@ public class GoalsControllerTests
 
     private static GoalView View(Goal goal) => new(
         goal.Id, goal.Dataset, goal.Field, goal.Days, goal.Comparison, goal.Value, "%", goal.DueOn, goal.State, goal.PreviousGoalId,
-        null, null, goal.AgreedAt, goal.EndedAt, goal.CreatedAt, null, [], [], null, null, null);
+        null, null, goal.AgreedAt, goal.EndedAt, goal.CreatedAt, null, [], [], null, null, null, false);
 
     private Goal GoalOf(GoalState state, Guid? previous = null) =>
         new(Guid.CreateVersion7(), "glucose_statistics", "timeInRangePercent", 14, GoalComparison.AtLeast, 70, null, state, previous,
@@ -67,13 +67,14 @@ public class GoalsControllerTests
             false, endsAt, null, null, DateTime.UnixEpoch, []));
     }
 
-    private GoalsController Controller(IReadOnlySet<string> scopes, bool clamped = false, bool subject = true)
+    private GoalsController Controller(
+        IReadOnlySet<string> scopes, bool clamped = false, bool subject = true, AuthType authType = AuthType.SessionCookie)
     {
         var httpContext = new DefaultHttpContext { RequestServices = TestRequestServices.Build(clamped) };
         httpContext.Items["AuthContext"] = new AuthContext
         {
             IsAuthenticated = true,
-            AuthType = AuthType.SessionCookie,
+            AuthType = authType,
             SubjectId = subject ? _subjectId : null,
         };
         httpContext.Items["GrantedScopes"] = scopes;
@@ -135,6 +136,42 @@ public class GoalsControllerTests
         _goals.Verify(g => g.CreateAsync(It.IsAny<GoalDraft>(), _subjectId, false, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()));
     }
 
+    [Theory]
+    [InlineData(AuthType.OAuthAccessToken)]
+    [InlineData(AuthType.DirectGrant)]
+    public async Task An_owners_app_credential_holding_goals_write_only_proposes_and_cannot_answer(AuthType authType)
+    {
+        IsMember(owner: true);
+        Creates(byOwner: false);
+        var controller = Controller(Proposer, authType: authType);
+
+        await controller.CreateGoal(Request, CancellationToken.None);
+        var answers = new[]
+        {
+            await controller.AcceptGoal(Guid.NewGuid(), CancellationToken.None),
+            await controller.DeclineGoal(Guid.NewGuid(), CancellationToken.None),
+            await controller.RetireGoal(Guid.NewGuid(), CancellationToken.None),
+        };
+
+        _goals.Verify(g => g.CreateAsync(It.IsAny<GoalDraft>(), _subjectId, false, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()));
+        answers.Should().AllSatisfy(a => CodeOf(a).Should().Be(GoalsController.OwnerOnlyCode));
+        var list = (await controller.GetGoals(CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>().Which.Value
+            .Should().BeOfType<GoalsResponse>().Which;
+        list.CanSet.Should().BeFalse();
+        list.CanPropose.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task An_owners_credential_that_holds_full_access_acts_as_the_owner()
+    {
+        IsMember(owner: true);
+        Creates(byOwner: true);
+
+        await Controller(Owner, authType: AuthType.OAuthAccessToken).CreateGoal(Request, CancellationToken.None);
+
+        _goals.Verify(g => g.CreateAsync(It.IsAny<GoalDraft>(), _subjectId, true, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()));
+    }
+
     [Fact]
     public async Task An_owner_whose_membership_has_ended_is_not_an_owner()
     {
@@ -175,7 +212,7 @@ public class GoalsControllerTests
         IsMember(owner: false);
         Creates(byOwner: false);
         var active = GoalOf(GoalState.Active) with { Field = "timeBelow" };
-        _goals.Setup(g => g.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([active]);
+        _goals.Setup(g => g.GetAsync(active.Id, It.IsAny<CancellationToken>())).ReturnsAsync(active);
 
         var result = await Controller(Proposer).ProposeNextStep(
             active.Id, new GoalNextStepRequest(30, GoalComparison.AtMost, 3, null), CancellationToken.None);
@@ -200,6 +237,7 @@ public class GoalsControllerTests
     [Theory]
     [InlineData(GoalChange.ActiveForFact, GoalsController.ActiveForFactCode)]
     [InlineData(GoalChange.PredecessorReplaced, GoalsController.PredecessorReplacedCode)]
+    [InlineData(GoalChange.PredecessorProposed, GoalsController.PredecessorProposedCode)]
     [InlineData(GoalChange.WrongState, GoalsController.WrongStateCode)]
     public async Task Each_conflict_of_the_store_is_a_409_with_its_code(GoalChange change, string code)
     {
@@ -318,14 +356,16 @@ public class GoalsControllerTests
     }
 
     [Fact]
-    public void The_facts_are_the_catalogues()
+    public void The_facts_are_the_catalogues_for_the_callers_scopes()
     {
         IReadOnlyList<GoalPresetSet> presets = [new("set", "Source", [])];
         IReadOnlyList<CustomReportFlagFact> facts = [];
         _catalogue.Setup(c => c.Presets).Returns(presets);
-        _catalogue.Setup(c => c.Facts).Returns(facts);
+        _catalogue.Setup(c => c.FactsFor(Proposer)).Returns(facts);
 
-        var body = Controller(Proposer).GetGoalFacts().Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<GoalFactsResponse>().Which;
+        var body = Controller(Proposer, clamped: true).GetGoalFacts().Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<GoalFactsResponse>().Which;
+
+        body.HistoryLimited.Should().BeTrue();
 
         body.Presets.Should().BeSameAs(presets);
         body.Facts.Should().BeSameAs(facts);

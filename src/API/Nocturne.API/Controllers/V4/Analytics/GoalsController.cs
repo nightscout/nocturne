@@ -49,9 +49,9 @@ public interface IGoalTerms
 }
 
 /// <summary>
-/// A person's goals: each compares a period fact of the reports engine with a value. An owner of the site who holds
-/// <see cref="Scope.GoalsWrite"/> sets a goal, in force at once, and accepts, declines and retires; any other member
-/// who holds it proposes, and the proposal waits for an owner. At most one goal of a fact is in force; a new one
+/// A person's goals: each compares a period fact of the reports engine with a value. An owner of the site, signed in
+/// themselves or on a credential that holds full access, sets a goal, in force at once, and accepts, declines and
+/// retires; anyone else who holds <see cref="Scope.GoalsWrite"/> proposes, and the proposal waits for an owner. At most one goal of a fact is in force; a new one
 /// replaces it only as its next step.
 /// </summary>
 /// <remarks>
@@ -81,6 +81,7 @@ public class GoalsController(
     internal const string OwnerOnlyCode = "goal_owner_only";
     internal const string ActiveForFactCode = "goal_active_for_fact";
     internal const string PredecessorReplacedCode = "goal_predecessor_replaced";
+    internal const string PredecessorProposedCode = "goal_predecessor_proposed";
     internal const string WrongStateCode = "goal_wrong_state";
 
     /// <summary>The person's goals, oldest first, each with its record, its steps and its progress for the caller.</summary>
@@ -97,12 +98,17 @@ public class GoalsController(
         return Ok(new GoalsResponse(views, CanSet: owner, CanPropose: mayWrite && !owner));
     }
 
-    /// <summary>The consensus preset sets, each naming its source, and every period fact a goal may name. Reads no data.</summary>
+    /// <summary>
+    /// The consensus preset sets, each naming its source, and every period fact a goal may name, each field permitted or
+    /// not by the caller's scopes, with the scopes it needs. Reads no data.
+    /// </summary>
     [HttpGet("facts")]
     [RequireScope(Scope.ReportsRead)]
     [RemoteQuery]
     [ProducesResponseType(typeof(GoalFactsResponse), StatusCodes.Status200OK)]
-    public ActionResult<GoalFactsResponse> GetGoalFacts() => Ok(new GoalFactsResponse(catalogue.Presets, catalogue.Facts));
+    public ActionResult<GoalFactsResponse> GetGoalFacts() =>
+        Ok(new GoalFactsResponse(
+            catalogue.Presets, catalogue.FactsFor(HttpContext.GetGrantedScopes()), HttpContext.IsCallerHistoryClamped()));
 
     /// <summary>
     /// Sets a goal, in force at once, when the caller is an owner; else proposes it, and it waits for an owner. Refused
@@ -120,7 +126,7 @@ public class GoalsController(
     /// <summary>
     /// The next step of a goal in force, on its fact. An owner's is in force at once and moves the goal it follows to
     /// reached, or to retired when it was never reached; anyone else's waits for an owner. Refused with 409 when the
-    /// goal is no longer in force.
+    /// goal is no longer in force, or is a proposal not yet in force.
     /// </summary>
     [HttpPost("{goalId:guid}/next-step")]
     [RequireScope(Scope.GoalsWrite)]
@@ -131,7 +137,7 @@ public class GoalsController(
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> ProposeNextStep(Guid goalId, [FromBody] GoalNextStepRequest request, CancellationToken ct)
     {
-        if ((await goals.GetAllAsync(ct)).FirstOrDefault(g => g.Id == goalId) is not { } previous)
+        if (await goals.GetAsync(goalId, ct) is not { } previous)
             return NotFound();
         return await CreateAsync(previous.Dataset, previous.Field, request, goalId, ct);
     }
@@ -194,7 +200,9 @@ public class GoalsController(
         if (!await CallerIsOwnerAsync(ct))
         {
             return this.ProblemWithCode(
-                OwnerOnlyCode, "Only an owner of this site can accept, decline or retire a goal.", StatusCodes.Status403Forbidden);
+                OwnerOnlyCode,
+                "Only an owner of this site can accept, decline or retire a goal. An app's credential can only propose goals.",
+                StatusCodes.Status403Forbidden);
         }
 
         var write = await change(subjectId);
@@ -210,6 +218,10 @@ public class GoalsController(
         GoalChange.PredecessorReplaced => this.ProblemWithCode(
             PredecessorReplacedCode,
             "The goal this step follows is no longer in force.",
+            StatusCodes.Status409Conflict),
+        GoalChange.PredecessorProposed => this.ProblemWithCode(
+            PredecessorProposedCode,
+            "The goal this step follows is a proposal. An owner must accept it before it can have a next step.",
             StatusCodes.Status409Conflict),
         GoalChange.WrongState => this.ProblemWithCode(
             WrongStateCode,
@@ -232,11 +244,14 @@ public class GoalsController(
             time.GetUtcNow(), ct);
 
     /// <summary>
-    /// Whether the caller is an owner of the site: their membership whose end has not passed holds the Owner role, and
-    /// their credential holds <see cref="Scope.GoalsWrite"/>, so an owner's narrower app token is not an owner here.
+    /// Whether the caller acts as an owner of the site: their membership whose end has not passed holds the Owner role,
+    /// and the credential is their own sign-in or holds full access. A delegated credential (an app's OAuth token, a
+    /// direct grant) that holds <see cref="Scope.GoalsWrite"/> without full access only proposes, even an owner's, as
+    /// the scope's consent says.
     /// </summary>
     private async Task<bool> CallerIsOwnerAsync(CancellationToken ct) =>
         HttpContext.HasScope(Scope.GoalsWrite)
+        && (!RequireInteractiveSessionAttribute.Refuses(HttpContext) || HttpContext.GetGrantedScopes().Contains(Scope.FullAccess))
         && HttpContext.GetSubjectId() is { } subjectId
         && await members.FindMemberAsync(tenant.TenantId, subjectId, ct) is { IsOwner: true } member
         && !MembershipLiveness.HasEnded(member.AccessEndsAt, time.GetUtcNow().UtcDateTime);

@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Goals;
 
 namespace Nocturne.API.Reports.Goals;
@@ -51,8 +52,13 @@ public sealed record GoalOwnRange(
 /// <param name="Value">The figure over <see cref="Period"/>, in the fact's unit; null when there is none.</param>
 /// <param name="Distance">The figure less the goal's value, in the fact's unit; null when there is no figure.</param>
 /// <param name="PreviousValue">The figure over <see cref="PreviousPeriod"/>, the same number of days before.</param>
-/// <param name="Change">The figure less the previous one; null when either is missing.</param>
+/// <param name="Change">
+/// The figure less the previous one; null when either is missing, or when <see cref="PreviousOutcome"/> is neither met
+/// nor not met, since a previous period with too little data gives no figure to change from.
+/// </param>
 /// <param name="Coverage">For a fact with a coverage field, the percent of the period the data covers.</param>
+/// <param name="PreviousOutcome">What the judgement of <see cref="PreviousPeriod"/> found.</param>
+/// <param name="PreviousCoverage">For a fact with a coverage field, the percent of the previous period the data covers.</param>
 public sealed record GoalProgress(
     [property: Required] GoalOutcome Outcome,
     [property: Required] bool Met,
@@ -63,10 +69,15 @@ public sealed record GoalProgress(
     [property: Required] GoalPeriod Period,
     [property: Required] GoalPeriod PreviousPeriod,
     double? Coverage,
-    GoalOwnRange? OwnRange);
+    GoalOwnRange? OwnRange,
+    [property: Required] GoalOutcome PreviousOutcome,
+    double? PreviousCoverage);
 
 /// <summary>One entry of a goal's record.</summary>
-/// <param name="SubjectId">Who made the change; null for the system (a reached entry) and for someone since removed.</param>
+/// <param name="SubjectId">
+/// Who made the change; null for the system (a reached entry), and when their account was deleted. A member removed from
+/// the site stays named.
+/// </param>
 /// <param name="Name">Their name when the change was read.</param>
 public sealed record GoalRecordEntry(
     [property: Required] GoalEventKind Kind,
@@ -91,11 +102,19 @@ public sealed record GoalStep(
 /// <summary>A goal, its record, its chain of steps, and its progress for the reader.</summary>
 /// <param name="Unit">The unit of <see cref="Value"/>: the fact's own, mg/dL for glucose; null for a fact without one.</param>
 /// <param name="ReachedAt">When the daily judging first found it met; null when it never has, or the reader cannot check its fact.</param>
-/// <param name="Record">Who set, proposed, agreed to, declined, reached and retired it, newest first.</param>
+/// <param name="State">
+/// Its state. For a reader who cannot check its fact, a goal reached or retired by a next step is replaced, since which
+/// of the two it is, is a judgement of the fact.
+/// </param>
+/// <param name="Record">Who set, proposed, agreed to, declined, retired and replaced it, and when it was reached, newest first.</param>
 /// <param name="Steps">The goals this one follows and the goal itself, the first step first.</param>
 /// <param name="Progress">For an active or proposed goal the reader can check; else null.</param>
 /// <param name="Uncheckable">Why the reader cannot check the goal's fact, and so gets no progress and no reached entry.</param>
 /// <param name="MissingScope">The scope the reader lacks, when <see cref="Uncheckable"/> is a missing scope.</param>
+/// <param name="CanAccept">
+/// A proposal an owner may put in force now: false for a next step of a goal no longer active, and for a goal that follows
+/// none on a fact that now has an active goal. An owner may still decline it. False for any goal not proposed.
+/// </param>
 public sealed record GoalView(
     [property: Required] Guid Id,
     [property: Required] string Dataset,
@@ -117,7 +136,8 @@ public sealed record GoalView(
     [property: Required] IReadOnlyList<GoalStep> Steps,
     GoalProgress? Progress,
     GoalUncheckableReason? Uncheckable,
-    string? MissingScope);
+    string? MissingScope,
+    [property: Required] bool CanAccept);
 
 /// <summary>The person's goals for the reader, oldest first, and the writes the reader may make.</summary>
 /// <param name="CanSet">The reader is an owner holding <c>goals.write</c>: they set, accept, decline and retire goals.</param>
@@ -132,8 +152,10 @@ internal static class GoalViews
 {
     /// <summary>
     /// <paramref name="goal"/> as <paramref name="all"/> (every goal of the site) and <paramref name="judging"/> (its
-    /// judging for the reader) show it. A reader who cannot check the fact gets no progress, and neither the reached
-    /// entries nor any reached date, since a reached date is a judgement of the fact over history.
+    /// judging for the reader) show it. A reader who cannot check the fact gets no progress, neither the reached entries
+    /// nor any reached date, and a goal or step reached or retired by a next step as <see cref="GoalState.Replaced"/>:
+    /// each is a judgement of the fact over history. Its record is then the same either way, since a replacement records
+    /// one replaced event whether or not the goal was reached.
     /// </summary>
     public static GoalView Of(Goal goal, GoalJudging judging, IReadOnlyDictionary<Guid, Goal> all)
     {
@@ -147,7 +169,7 @@ internal static class GoalViews
             goal.Value,
             judging.Condition?.Field.Unit,
             goal.DueOn,
-            goal.State,
+            StateOf(goal, judging.CanCheck),
             goal.PreviousGoalId,
             PersonOf(goal.ProposedBy, goal.Events),
             PersonOf(goal.AgreedBy, goal.Events),
@@ -159,8 +181,27 @@ internal static class GoalViews
             StepsOf(goal, all, judging.CanCheck),
             ProgressOf(goal, judging),
             judging.Uncheckable,
-            judging.MissingScope);
+            judging.MissingScope,
+            CanAccept(goal, all));
     }
+
+    /// <summary>
+    /// Whether an owner may put <paramref name="goal"/> in force now, as <paramref name="all"/> (every goal of the site)
+    /// stands: a proposal whose predecessor is active, or that follows none on a fact with no active goal.
+    /// </summary>
+    internal static bool CanAccept(Goal goal, IReadOnlyDictionary<Guid, Goal> all) =>
+        goal.State == GoalState.Proposed
+        && (goal.PreviousGoalId is { } previous
+            ? all.GetValueOrDefault(previous) is { State: GoalState.Active }
+            : !all.Values.Any(g => g.State == GoalState.Active && g.Dataset == goal.Dataset && g.Field == goal.Field));
+
+    /// <summary>The state a reader sees: one who cannot check the fact sees a replacement, not what it judged.</summary>
+    private static GoalState StateOf(Goal goal, bool canCheck) =>
+        canCheck || !WasReplaced(goal) ? goal.State : GoalState.Replaced;
+
+    private static bool WasReplaced(Goal goal) =>
+        goal.State == GoalState.Reached
+        || (goal.State == GoalState.Retired && goal.Events.Any(e => e.Kind == GoalEventKind.Replaced));
 
     /// <summary>The goal's progress: null unless both periods were judged.</summary>
     internal static GoalProgress? ProgressOf(Goal goal, GoalJudging judging)
@@ -168,18 +209,35 @@ internal static class GoalViews
         if (judging is not { Judgement: { } now, Previous: { } before } || now.Window is not { } window || before.Window is not { } previousWindow)
             return null;
 
+        var previousJudged = before.Outcome is FlagOutcome.Matched or FlagOutcome.NotMatched;
         return new GoalProgress(
             OutcomeOf(now.Outcome),
             now.Matches,
             now.Value,
-            now.Value - goal.Value,
+            Difference(now.Value, goal.Value),
             before.Value,
-            now.Value - before.Value,
+            previousJudged && before.Value is { } previous ? Difference(now.Value, previous) : null,
             PeriodOf(window),
             PeriodOf(previousWindow),
             now.Coverage,
-            now.Bound is { } bound ? new GoalOwnRange(bound.Low, bound.High, bound.VariesOverDay) : null);
+            now.Bound is { } bound ? new GoalOwnRange(bound.Low, bound.High, bound.VariesOverDay) : null,
+            OutcomeOf(before.Outcome),
+            before.Coverage);
     }
+
+    /// <summary>
+    /// <paramref name="a"/> less <paramref name="b"/>, rounded to the places the two are given to, so the difference of two
+    /// figures to one place carries no binary remainder.
+    /// </summary>
+    internal static double? Difference(double? a, double b)
+    {
+        if (a is not { } value)
+            return null;
+        var places = Math.Min(Math.Max(PlacesOf(value), PlacesOf(b)), 15);
+        return ScaledRounding.Round(value - b, places);
+    }
+
+    private static int PlacesOf(double value) => value.ToDecimal().Scale;
 
     internal static GoalOutcome OutcomeOf(FlagOutcome outcome) => outcome switch
     {
@@ -207,7 +265,7 @@ internal static class GoalViews
              step = step.PreviousGoalId is { } previous ? all.GetValueOrDefault(previous) : null)
         {
             steps.Add(new GoalStep(
-                step.Id, step.Comparison, step.Value, step.State, step.AgreedAt, step.EndedAt, canCheck ? step.ReachedAt : null));
+                step.Id, step.Comparison, step.Value, StateOf(step, canCheck), step.AgreedAt, step.EndedAt, canCheck ? step.ReachedAt : null));
         }
         steps.Reverse();
         return steps;

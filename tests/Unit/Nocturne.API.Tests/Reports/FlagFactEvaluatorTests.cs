@@ -179,6 +179,7 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
             services.AddSingleton<TimeProvider>(Time);
             services.AddSingleton(auditConfig.Object);
             services.AddSingleton(_writer);
+            services.AddScoped(_ => Mock.Of<IAuditContext>(a => a.SubjectId == Viewer && a.SubjectName == "Viewer" && a.AuthType == "Session"));
             services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
             services.AddScoped(sp => Pumps(sp.GetRequiredService<ITenantAccessor>().TenantId));
             services.AddSingleton(Mock.Of<IUploaderSnapshotRepository>());
