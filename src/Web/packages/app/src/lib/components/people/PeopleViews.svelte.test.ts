@@ -614,6 +614,22 @@ describe("the filters", () => {
       .toHaveTextContent("Filters combine with AND: the list shows a person only if the person matches all the filters.");
   });
 
+  it("opens the filter editor from Add a filter on the search's line, and closes it from there", async () => {
+    openAt("");
+    const add = page.getByRole("button", { name: "Add a filter" });
+    await expect.element(add).toHaveAttribute("aria-expanded", "false");
+    const search = page.getByTestId("people-search").element().getBoundingClientRect();
+    const button = add.element().getBoundingClientRect();
+    expect(Math.abs(button.top + button.height / 2 - (search.top + search.height / 2))).toBeLessThan(4);
+
+    await add.click();
+    await expect.element(add).toHaveAttribute("aria-expanded", "true");
+    expect(add.element().getAttribute("aria-controls")).toBe(page.getByTestId("people-filter-editor").element().id);
+    await add.click();
+    await expect.element(add).toHaveAttribute("aria-expanded", "false");
+    expect(page.getByTestId("people-filter-editor").elements()).toHaveLength(0);
+  });
+
   it("adds an age bound as a chip, reads it and writes it in the address, and removes it", async () => {
     openAt("");
     await chooseFilter("Age at least");
