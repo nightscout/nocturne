@@ -263,9 +263,14 @@ function watchRoster(init: MutationObserverInit) {
   return watcher;
 }
 
+/** Whether a value still pulses for its change: the pulse ends on a timer, with a change to the row of its own. */
+function aValuePulses() {
+  return page.getByTestId("people-rows").element().querySelector(".pulse-once") !== null;
+}
+
 /**
- * Resolves when the roster has changed in none of three frames in a row, so no reveal step is left to run ahead of
- * the next first-frame check.
+ * Resolves when the roster has changed in none of three frames in a row and no value still pulses, so no reveal step
+ * or pulse end is left to run ahead of the next first-frame check or inside the next watcher.
  */
 async function rosterQuiet() {
   const watcher = watchRoster(ALL_CHANGES);
@@ -274,7 +279,7 @@ async function rosterQuiet() {
     for (let quiet = 0; quiet < 3; ) {
       if (performance.now() > deadline) throw new Error("The roster kept changing for 30 seconds");
       await frame();
-      quiet = watcher.drain().length === 0 ? quiet + 1 : 0;
+      quiet = watcher.drain().length === 0 && !aValuePulses() ? quiet + 1 : 0;
     }
   } finally {
     watcher.stop();
