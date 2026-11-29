@@ -4,43 +4,49 @@
   import FoodListHeader from './FoodListHeader.svelte';
   import InlineEditor from './InlineEditor.svelte';
   import type { Food } from '#lib/api/index.js';
+  import { Button } from '#lib/components/ui/button/index.js';
 
-  const state = getFoodState();
+  const foodState = getFoodState();
   const PAGE_SIZE = 60;
+  let shown = $state(PAGE_SIZE);
+  const remaining = $derived(Math.max(0, foodState.filteredFoods.length - shown));
 
   function handleToggle(foodId: string | undefined) {
     if (!foodId) return;
-    state.expandedId = state.expandedId === foodId ? null : foodId;
+    foodState.expandedId = foodState.expandedId === foodId ? null : foodId;
   }
 
-  async function handleSave(draft: Food) {
-    await state.saveFood(draft);
+  function handleSave(draft: Food) {
+    return foodState.saveFood(draft);
   }
 </script>
 
-<FoodListHeader sort={state.sort} onsort={(s) => (state.sort = s)} />
+<FoodListHeader sort={foodState.sort} onsort={(s) => (foodState.sort = s)} />
 
 <div>
-  {#each state.filteredFoods.slice(0, PAGE_SIZE) as food (food._id)}
+  {#each foodState.filteredFoods.slice(0, shown) as food (food._id)}
     <FoodRow
       {food}
-      expanded={state.expandedId === food._id}
-      favorite={state.isFavorite(food._id)}
+      expanded={foodState.expandedId === food._id}
+      favorite={foodState.isFavorite(food._id)}
       ontoggle={() => handleToggle(food._id)}
-      onfavorite={() => state.toggleFavorite(food._id)}
+      onfavorite={() => foodState.toggleFavorite(food._id)}
     />
-    {#if state.expandedId === food._id}
+    {#if foodState.expandedId === food._id}
       <InlineEditor
         {food}
         onsave={handleSave}
-        oncancel={() => (state.expandedId = null)}
+        oncancel={() => (foodState.expandedId = null)}
       />
     {/if}
   {/each}
 
-  {#if state.filteredFoods.length > PAGE_SIZE}
-    <div class="border-t border-border py-3.5 text-center text-xs text-muted-foreground/60">
-      Showing {PAGE_SIZE} of {state.filteredFoods.length}. Scroll or refine the search to see more.
+  {#if remaining > 0}
+    <div class="flex flex-col items-center gap-2 border-t border-border py-3.5 text-xs text-muted-foreground">
+      <p>Showing {shown} of {foodState.filteredFoods.length} foods.</p>
+      <Button variant="outline" size="sm" onclick={() => (shown += PAGE_SIZE)}>
+        Show {Math.min(PAGE_SIZE, remaining)} more
+      </Button>
     </div>
   {/if}
 </div>

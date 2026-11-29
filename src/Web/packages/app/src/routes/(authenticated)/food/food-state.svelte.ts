@@ -136,17 +136,14 @@ export class FoodState {
     }
   }
 
+  /** Rejects when the update fails; the caller reports it. */
   async saveFood(food: Food) {
     if (!food._id) return;
-    try {
-      const result = await updateFoodRemote({ foodId: food._id, request: food });
-      if (result) {
-        this.foods = this.foods.map((f) => (f._id === food._id ? result : f));
-        this.expandedId = null;
-        toast.success('Food updated');
-      }
-    } catch (err) {
-      toast.error(describeSubmitError(err, 'Failed to update food'));
+    const result = await updateFoodRemote({ foodId: food._id, request: food });
+    if (result) {
+      this.foods = this.foods.map((f) => (f._id === food._id ? result : f));
+      this.expandedId = null;
+      toast.success('Food updated');
     }
   }
 
@@ -160,16 +157,13 @@ export class FoodState {
     }
   }
 
+  /** Rejects when the delete fails; the caller reports it. */
   async deleteFood(foodId: string, attributionMode: 'clear' | 'remove' = 'clear') {
-    try {
-      await deleteFoodRemote({ foodId, attributionMode });
-      this.foods = this.foods.filter((f) => f._id !== foodId);
-      this.favorites.delete(foodId);
-      this.expandedId = null;
-      toast.success('Food deleted');
-    } catch (err) {
-      toast.error(describeSubmitError(err, 'Failed to delete food'));
-    }
+    await deleteFoodRemote({ foodId, attributionMode });
+    this.foods = this.foods.filter((f) => f._id !== foodId);
+    this.favorites.delete(foodId);
+    this.expandedId = null;
+    toast.success('Food deleted');
   }
 
   clearFilters() {

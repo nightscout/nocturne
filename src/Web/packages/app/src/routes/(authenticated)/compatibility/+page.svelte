@@ -18,6 +18,7 @@
   import { Input } from "#lib/components/ui/input/index.js";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
+  import * as Table from "#lib/components/ui/table/index.js";
 
   // Get filter params from URL
   const urlParams = $derived({
@@ -71,8 +72,13 @@
   ];
   let showCompatible = $state(false); // Hide compatible by default
 
-  // Initialize filter state from fetched data
+  // The inputs take the filters the server accepted once per address. A refetch of the same address
+  // must not overwrite what the person has typed since.
+  let seededFor: string | undefined;
   $effect(() => {
+    const address = page.url.search;
+    if (!compatibilityQuery.current || address === seededFor) return;
+    seededFor = address;
     filterPath = filters.requestPath || "";
     filterMethod = filters.requestMethod || "";
     filterMatch = filters.overallMatch || "";
@@ -312,114 +318,77 @@
           : " incompatible"})
       </h2>
     </div>
-    <div class="overflow-x-auto">
-      <table class="w-full">
-        <thead class="bg-muted/50">
-          <tr>
-            <th
-              class="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase"
-            >
-              Time
-            </th>
-            <th
-              class="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase"
-            >
-              Method
-            </th>
-            <th
-              class="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase"
-            >
-              Path
-            </th>
-            <th
-              class="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase"
-            >
-              Status
-            </th>
-            <th
-              class="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase"
-            >
-              Match
-            </th>
-            <th
-              class="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase"
-            >
-              Issues
-            </th>
-            <th
-              class="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase"
-            >
-              Response time
-            </th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-border">
-          {#each filteredAnalyses as analysis (analysis.id)}
-            {@const matchType = getMatchTypeDisplay(analysis.overallMatch)}
-            {@const compatible = isCompatible(analysis.overallMatch)}
-            <tr
-              class="hover:bg-muted/50 cursor-pointer transition {compatible ? 'opacity-60' : ''}"
-              onclick={() => goto(resolve(`compatibility/${analysis.id}`))}
-            >
-              <td class="px-6 py-4 whitespace-nowrap text-sm">{formatDateTimeCompact(analysis.analysisTimestamp)}</td>
+    <Table.Root>
+      <Table.Header>
+        <Table.Row>
+          <Table.Head>Time</Table.Head>
+          <Table.Head>Method</Table.Head>
+          <Table.Head>Path</Table.Head>
+          <Table.Head>Status</Table.Head>
+          <Table.Head>Match</Table.Head>
+          <Table.Head>Issues</Table.Head>
+          <Table.Head>Response time</Table.Head>
+        </Table.Row>
+      </Table.Header>
+      <Table.Body>
+        {#each filteredAnalyses as analysis (analysis.id)}
+          {@const matchType = getMatchTypeDisplay(analysis.overallMatch)}
+          {@const cellVariant = isCompatible(analysis.overallMatch) ? "muted" : "default"}
+          <Table.Row
+            class="cursor-pointer"
+            onclick={() => goto(resolve(`compatibility/${analysis.id}`))}
+          >
+            <Table.Cell variant={cellVariant}>{formatDateTimeCompact(analysis.analysisTimestamp)}</Table.Cell>
+            <Table.Cell variant={cellVariant} class="font-mono">{analysis.requestMethod}</Table.Cell>
+            <Table.Cell variant={cellVariant} class="max-w-md truncate font-mono">{analysis.requestPath}</Table.Cell>
+            <Table.Cell variant={cellVariant}>
+              <span class="font-mono">{analysis.nightscoutStatusCode || "N/A"}</span>
 
-              <td
-                class="px-6 py-4 whitespace-nowrap text-sm font-mono"
-              >{analysis.requestMethod}</td>
-
-              <td
-                class="px-6 py-4 text-sm font-mono truncate max-w-md"
-              >{analysis.requestPath}</td>
-
-              <td class="px-6 py-4 whitespace-nowrap text-sm">
-                <span class="font-mono">{analysis.nightscoutStatusCode || "N/A"}</span>
-
-                {#if analysis.nightscoutStatusCode !== analysis.nocturneStatusCode}
-                  <span class="text-destructive">≠</span>
-                  <span class="font-mono">
-                    {analysis.nocturneStatusCode || "N/A"}
-                  </span>
-                {/if}
-              </td>
-              <td class="px-6 py-4 whitespace-nowrap">
-                <span
-                  class="px-2 py-1 text-xs font-semibold rounded-full {matchType.class}"
-                >
-                  {matchType.label}
+              {#if analysis.nightscoutStatusCode !== analysis.nocturneStatusCode}
+                <span class="text-destructive">≠</span>
+                <span class="font-mono">
+                  {analysis.nocturneStatusCode || "N/A"}
                 </span>
-              </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm">
-                {#if (analysis.criticalDiscrepancyCount ?? 0) > 0}
-                  <span class="text-destructive font-semibold">
-                    {analysis.criticalDiscrepancyCount} critical
-                  </span>
-                {:else if (analysis.majorDiscrepancyCount ?? 0) > 0}
-                  <span class="text-warning font-semibold">
-                    {analysis.majorDiscrepancyCount} major
-                  </span>
-                {:else if (analysis.minorDiscrepancyCount ?? 0) > 0}
-                  <span class="text-info">
-                    {analysis.minorDiscrepancyCount} minor
-                  </span>
-                {:else}
-                  <span class="text-success">None</span>
-                {/if}
-              </td>
-              <td class="px-6 py-4 whitespace-nowrap text-sm font-mono">
-                <div class="flex gap-2">
-                  <span title="Nightscout">
-                    NS: {formatElapsedMs(analysis.nightscoutResponseTimeMs || 0)}
-                  </span>
-                  <span title="Nocturne">
-                    NC: {formatElapsedMs(analysis.nocturneResponseTimeMs || 0)}
-                  </span>
-                </div>
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
+              {/if}
+            </Table.Cell>
+            <Table.Cell variant={cellVariant}>
+              <span
+                class="px-2 py-1 text-xs font-semibold rounded-full {matchType.class}"
+              >
+                {matchType.label}
+              </span>
+            </Table.Cell>
+            <Table.Cell variant={cellVariant}>
+              {#if (analysis.criticalDiscrepancyCount ?? 0) > 0}
+                <span class="text-destructive font-semibold">
+                  {analysis.criticalDiscrepancyCount} critical
+                </span>
+              {:else if (analysis.majorDiscrepancyCount ?? 0) > 0}
+                <span class="text-warning font-semibold">
+                  {analysis.majorDiscrepancyCount} major
+                </span>
+              {:else if (analysis.minorDiscrepancyCount ?? 0) > 0}
+                <span class="text-info">
+                  {analysis.minorDiscrepancyCount} minor
+                </span>
+              {:else}
+                <span class="text-success">None</span>
+              {/if}
+            </Table.Cell>
+            <Table.Cell variant={cellVariant} class="font-mono">
+              <div class="flex gap-2">
+                <span title="Nightscout">
+                  NS: {formatElapsedMs(analysis.nightscoutResponseTimeMs || 0)}
+                </span>
+                <span title="Nocturne">
+                  NC: {formatElapsedMs(analysis.nocturneResponseTimeMs || 0)}
+                </span>
+              </div>
+            </Table.Cell>
+          </Table.Row>
+        {/each}
+      </Table.Body>
+    </Table.Root>
     {#if filteredAnalyses.length === 0}
       <!-- Outside the scrolling table, so the text wraps to the card's width. -->
       <EmptyState

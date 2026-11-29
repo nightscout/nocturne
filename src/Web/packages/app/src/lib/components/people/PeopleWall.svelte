@@ -3,7 +3,7 @@
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { untrack } from "svelte";
-  import { isHttpError } from "@sveltejs/kit";
+  import { errorStatus } from "#lib/forms/submit-error.js";
   import { getGroups } from "#lib/api/generated/myTenants.generated.remote.js";
   import { getPeopleViews } from "#lib/api/generated/peopleViews.generated.remote.js";
   import {
@@ -92,7 +92,7 @@
     OverviewRuleSet.Team
   );
   const query = $derived(overview.query);
-  const groupNotFound = $derived(isHttpError(query?.error) && query.error.status === 404);
+  const groupNotFound = $derived(errorStatus(query?.error) === 404);
   const loadError = $derived(groupNotFound ? undefined : query?.error);
   const openGroup = $derived(
     group ? groupsQuery.current?.find((listed) => listed.id === group) : undefined
