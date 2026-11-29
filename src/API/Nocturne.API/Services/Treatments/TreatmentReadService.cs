@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Platform;
 using Nocturne.Core.Contracts;
@@ -403,20 +402,7 @@ internal class TreatmentReadService : ITreatmentStore
 
     private List<BulkWriteRejection<Treatment>> Rejections(
         IReadOnlyList<Treatment> treatments, TreatmentDecomposition decomposition) =>
-        [.. decomposition.Rejected.OrderBy(r => r.Key).Select(r => Reject(r.Key, treatments[r.Key], r.Value))];
-
-    /// <summary>
-    /// A treatment whose write fails the same way on every attempt is answered as refused and the
-    /// batch goes on, so neither a client resending the batch nor a connector re-reading the page
-    /// is held on it forever. The records written for it before the refusal stay written.
-    /// </summary>
-    private BulkWriteRejection<Treatment> Reject(int index, Treatment treatment, Exception refusal)
-    {
-        var reason = refusal is DbUpdateException db && StoreRefusal.ReasonFor(db) is { } stored ? stored : refusal.Message;
-        _logger.LogRefused(nameof(Treatment), reason, treatment.DataSource ?? "api", refusal);
-        return new BulkWriteRejection<Treatment>(
-            index, treatment, $"{reason}; parts of the treatment may be stored");
-    }
+        [.. decomposition.Rejected.OrderBy(r => r.Key).Select(r => TreatmentRefusal.Reject(_logger, r.Key, treatments[r.Key], r.Value))];
 
     /// <inheritdoc />
     public async Task<Treatment?> UpdateAsync(string id, Treatment treatment, CancellationToken ct = default) =>

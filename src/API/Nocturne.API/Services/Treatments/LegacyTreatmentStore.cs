@@ -642,6 +642,22 @@ internal sealed class LegacyTreatmentStore(
         return served;
     }
 
+    /// <summary>
+    /// Writes <paramref name="treatment"/> over the treatment stored under <paramref name="key"/>, or
+    /// deletes it (<see cref="InvalidateAsync"/>) when it was sent with <c>isValid: false</c>, answering
+    /// <paramref name="served"/>, the treatment as reads served it, marked deleted.
+    /// </summary>
+    /// <returns>The deleted treatment, or <see langword="null"/> when the write stored the edit.</returns>
+    private async Task<Treatment?> WriteUnderKeyAsync(Treatment treatment, string key, Treatment served, CancellationToken ct)
+    {
+        if (treatment.IsValid == false)
+            return await InvalidateAsync(key, served, ct);
+
+        treatment.Id = key;
+        (await _decomposer.DecomposeBatchAsync([treatment], WriteOrigin.Live, ct)).ThrowIfRejected(0);
+        return null;
+    }
+
     /// <summary>A record of a keyed table, resolved from the client-sent id <paramref name="Id"/>.</summary>
     private sealed record StoredRecord(LegacyTreatmentStore Store, ILegacyKeyedTreatmentTable Table, IV4Record Record, string Id)
         : LegacyResolvedTreatment
@@ -676,14 +692,7 @@ internal sealed class LegacyTreatmentStore(
             Treatment? invalidated = null;
             var upsertKey = await Store.KeyedAsync(this, async key =>
             {
-                if (treatment.IsValid == false)
-                {
-                    invalidated = await Store.InvalidateAsync(key, existing, ct);
-                    return true;
-                }
-
-                treatment.Id = key;
-                (await Store._decomposer.DecomposeBatchAsync([treatment], WriteOrigin.Live, ct)).ThrowIfRejected(0);
+                invalidated = await Store.WriteUnderKeyAsync(treatment, key, existing, ct);
                 return true;
             }, ct);
 
@@ -747,11 +756,9 @@ internal sealed class LegacyTreatmentStore(
                 || await Store._projection.GetStateSpanTreatmentIdAsync(SpanId, ct) is not { } upsertKey)
                 return null;
 
-            if (treatment.IsValid == false)
-                return await Store.InvalidateAsync(upsertKey, Served, ct);
+            if (await Store.WriteUnderKeyAsync(treatment, upsertKey, Served, ct) is { } invalidated)
+                return invalidated;
 
-            treatment.Id = upsertKey;
-            (await Store._decomposer.DecomposeBatchAsync([treatment], WriteOrigin.Live, ct)).ThrowIfRejected(0);
             return await Store._projection.GetProjectedStateSpanTreatmentAsync(servedId, ct)
                 ?? throw ReadBackFailed(Id);
         }

@@ -11,6 +11,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -19,6 +20,7 @@ using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
 using Xunit;
 
 using V4Models = Nocturne.Core.Models.V4;
@@ -44,6 +46,7 @@ public class TreatmentEditKeyTests : IDisposable
     private readonly CarbIntakeRepository _carbIntakes;
     private readonly NoteRepository _notes;
     private readonly Mock<ITreatmentDecomposer> _decomposer = new() { DefaultValue = DefaultValue.Mock };
+    private readonly Mock<IRejectedUploadRecorder> _rejected = new();
     private readonly TreatmentService _service;
 
     public TreatmentEditKeyTests()
@@ -90,7 +93,7 @@ public class TreatmentEditKeyTests : IDisposable
 
         _service = new TreatmentService(
             store, _decomposer.Object, Mock.Of<ITreatmentCache>(), Mock.Of<IDataEventSink<Treatment>>(),
-            Mock.Of<IPatientInsulinRepository>(), NullLogger<TreatmentService>.Instance);
+            Mock.Of<IPatientInsulinRepository>(), NullLogger<TreatmentService>.Instance, _rejected.Object);
     }
 
     public void Dispose()
@@ -132,6 +135,101 @@ public class TreatmentEditKeyTests : IDisposable
                 It.IsAny<TreatmentDecomposition>()))
             .ThrowsAsync(new InvalidOperationException("the decompose failed"));
 
+    private void DecomposeRefuses(Exception refusal) =>
+        _decomposer
+            .Setup(d => d.DecomposeBatchAsync(
+                It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(),
+                It.IsAny<TreatmentDecomposition>()))
+            .Returns((IReadOnlyList<Treatment> _, WriteOrigin _, CancellationToken _, TreatmentDecomposition? decomposition) =>
+            {
+                decomposition ??= new TreatmentDecomposition();
+                decomposition.Reject(0, refusal);
+                return Task.FromResult(decomposition);
+            });
+
+    private static DbUpdateException TooLong() =>
+        new("refused", new PostgresException("value too long for type character varying(255)", "ERROR", "ERROR", "22001"));
+
+    private static Treatment ATempBasalPut() =>
+        new() { EventType = "Temp Basal", Mills = new DateTimeOffset(At).ToUnixTimeMilliseconds(), Duration = 30, Absolute = 2 };
+
+    private IReadOnlyList<BulkWriteRejection<Treatment>> Recorded() =>
+        _rejected.Invocations
+            .Where(i => i.Method.Name == nameof(IRejectedUploadRecorder.RecordTreatmentsAsync))
+            .SelectMany(i => i.Arguments[0] as IReadOnlyList<BulkWriteRejection<Treatment>> ?? [])
+            .ToList();
+
+    [Fact]
+    public async Task A_patch_the_store_refuses_is_recorded_as_the_merged_treatment_and_refused_to_the_caller()
+    {
+        var row = await SeedTempBasalAsync();
+        DecomposeRefuses(TooLong());
+
+        var act = () => _service.PatchTreatmentAsync(
+            MongoObjectId.FromGuid(row.Id), JsonSerializer.Deserialize<JsonElement>("""{"notes":"edited"}"""));
+
+        var refused = (await act.Should().ThrowAsync<TreatmentRefusedException>()).Which;
+        refused.Message.Should().StartWith("A text value is longer than Nocturne can store");
+        var recorded = Recorded().Should().ContainSingle().Subject;
+        recorded.Record.Notes.Should().Be("edited");
+        recorded.Record.Id.Should().Be(MongoObjectId.FromGuid(row.Id));
+        recorded.Reason.Should().Be(refused.Message);
+    }
+
+    [Fact]
+    public async Task A_patch_the_mapper_refuses_is_recorded_and_refused_to_the_caller()
+    {
+        var row = await SeedTempBasalAsync();
+        DecomposeRefuses(new TreatmentMappingException(new FormatException("bad value")));
+
+        var act = () => _service.PatchTreatmentAsync(
+            MongoObjectId.FromGuid(row.Id), JsonSerializer.Deserialize<JsonElement>("""{"notes":"edited"}"""));
+
+        await act.Should().ThrowAsync<TreatmentRefusedException>();
+        Recorded().Should().ContainSingle().Which.Record.Notes.Should().Be("edited");
+    }
+
+    [Fact]
+    public async Task A_patch_the_store_refuses_leaves_the_row_unkeyed()
+    {
+        var row = await SeedTempBasalAsync();
+        DecomposeRefuses(TooLong());
+
+        var act = () => _service.PatchTreatmentAsync(
+            MongoObjectId.FromGuid(row.Id), JsonSerializer.Deserialize<JsonElement>("""{"notes":"edited"}"""));
+
+        await act.Should().ThrowAsync<TreatmentRefusedException>();
+        (await StoredLegacyIdAsync(row.Id)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_put_the_store_refuses_is_recorded_as_sent_and_leaves_the_row_unkeyed()
+    {
+        var row = await SeedTempBasalAsync();
+        DecomposeRefuses(TooLong());
+        var sent = ATempBasalPut();
+        sent.Notes = "sent";
+
+        var act = () => _service.UpdateTreatmentAsync(MongoObjectId.FromGuid(row.Id), sent);
+
+        await act.Should().ThrowAsync<TreatmentRefusedException>();
+        Recorded().Should().ContainSingle().Which.Record.Notes.Should().Be("sent");
+        (await StoredLegacyIdAsync(row.Id)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_patch_that_fails_for_another_reason_is_not_recorded()
+    {
+        var row = await SeedTempBasalAsync();
+        DecomposeRefuses(new DbUpdateException("store down"));
+
+        var act = () => _service.PatchTreatmentAsync(
+            MongoObjectId.FromGuid(row.Id), JsonSerializer.Deserialize<JsonElement>("""{"notes":"edited"}"""));
+
+        await act.Should().ThrowAsync<DbUpdateException>();
+        Recorded().Should().BeEmpty();
+    }
+
     [Fact]
     public async Task A_patch_whose_decompose_fails_leaves_a_V4_clients_row_unkeyed_and_served_as_before()
     {
@@ -171,7 +269,7 @@ public class TreatmentEditKeyTests : IDisposable
 
         var act = () => _service.UpdateTreatmentAsync(
             MongoObjectId.FromGuid(row.Id),
-            new Treatment { EventType = "Temp Basal", Mills = new DateTimeOffset(At).ToUnixTimeMilliseconds(), Duration = 30, Absolute = 2 });
+            ATempBasalPut());
 
         await act.Should().ThrowAsync<InvalidOperationException>();
         (await StoredLegacyIdAsync(row.Id)).Should().BeNull();
@@ -220,7 +318,7 @@ public class TreatmentEditKeyTests : IDisposable
         Func<Task> act = edit == "patch"
             ? () => _service.PatchTreatmentAsync("loop-1", JsonSerializer.Deserialize<JsonElement>("""{"notes":"edited"}"""))
             : () => _service.UpdateTreatmentAsync(
-                "loop-1", new Treatment { EventType = "Temp Basal", Mills = new DateTimeOffset(At).ToUnixTimeMilliseconds(), Duration = 30, Absolute = 2 });
+                "loop-1", ATempBasalPut());
 
         await act.Should().ThrowAsync<InvalidOperationException>();
         (await StoredLegacyIdAsync(row.Id)).Should().Be("loop-1");
