@@ -28,8 +28,9 @@ using V4Models = Nocturne.Core.Models.V4;
 namespace Nocturne.API.Tests.Services.Treatments;
 
 /// <summary>
-/// A v1 edit that fails leaves the row it named as it was: a row a V4 client wrote keeps no legacy
-/// id, which is how reads know to serve the app it named itself by as <c>enteredBy</c>.
+/// A v1 edit that fails, or a v1 create re-sending a row that stores nothing, leaves the row it named
+/// as it was: a row a V4 client wrote keeps no legacy id, which is how reads know to serve the app it
+/// named itself by as <c>enteredBy</c>.
 /// </summary>
 [Trait("Category", "Unit")]
 public class TreatmentEditKeyTests : IDisposable
@@ -406,5 +407,152 @@ public class TreatmentEditKeyTests : IDisposable
         (await StoredLegacyIdAsync(row.Id)).Should().Be(MongoObjectId.FromGuid(row.Id));
         (await _service.GetTreatmentsAsync(count: 100)).Should().ContainSingle()
             .Which.EventType.Should().Be("Temp Basal");
+    }
+
+    private async Task<V4Models.TempBasal> SeedTempBasalAtAsync(DateTime start)
+    {
+        var row = StoredByAV4Client();
+        row.StartTimestamp = start;
+        row.EndTimestamp = start.AddMinutes(30);
+        return await _tempBasals.CreateAsync(row, WriteOrigin.Live);
+    }
+
+    private static Treatment AResend(V4Models.TempBasal row)
+    {
+        var resent = ATempBasalPut();
+        resent.Id = MongoObjectId.FromGuid(row.Id);
+        resent.Mills = new DateTimeOffset(row.StartTimestamp).ToUnixTimeMilliseconds();
+        return resent;
+    }
+
+    /// <summary>
+    /// The decomposer updates the row each treatment <paramref name="stores"/> names re-sent, finds the
+    /// row each one <paramref name="unchanged"/> names already holding it, deletes the row each one
+    /// <paramref name="invalidates"/> names, and refuses each one <paramref name="refuses"/> names, then
+    /// throws <paramref name="failure"/> when given.
+    /// </summary>
+    private void Decomposes(
+        IReadOnlyDictionary<int, V4Models.TempBasal> stores, IReadOnlyCollection<int> refuses, Exception? failure = null,
+        IReadOnlyDictionary<int, V4Models.TempBasal>? unchanged = null, IReadOnlyCollection<int>? invalidates = null) =>
+        _decomposer
+            .Setup(d => d.DecomposeBatchAsync(
+                It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(),
+                It.IsAny<TreatmentDecomposition>()))
+            .Returns((IReadOnlyList<Treatment> treatments, WriteOrigin _, CancellationToken _, TreatmentDecomposition? decomposition) =>
+            {
+                decomposition!.Begin([.. treatments.Select(_ => Guid.CreateVersion7())]);
+                foreach (var (index, row) in stores)
+                {
+                    row.CorrelationId = decomposition.Groups[index];
+                    decomposition.UpdatedRecords.Add(row);
+                }
+                foreach (var (index, row) in unchanged ?? new Dictionary<int, V4Models.TempBasal>())
+                {
+                    row.CorrelationId = decomposition.Groups[index];
+                    decomposition.UnchangedRecords.Add(row);
+                }
+                foreach (var index in invalidates ?? [])
+                {
+                    decomposition.WritesNothing(index);
+                    decomposition.Invalidate(index);
+                }
+                foreach (var index in refuses)
+                    decomposition.Reject(index, TooLong());
+                return failure is null ? Task.FromResult(decomposition) : Task.FromException<TreatmentDecomposition>(failure);
+            });
+
+    [Fact]
+    public async Task A_create_resending_a_V4_clients_row_the_store_refuses_leaves_it_unkeyed()
+    {
+        var row = await SeedTempBasalAsync();
+        DecomposeRefuses(TooLong());
+
+        var written = await _service.CreateV1TreatmentsAsync([AResend(row)]);
+
+        written.Rejected.Should().ContainSingle();
+        (await StoredLegacyIdAsync(row.Id)).Should().BeNull();
+        (await ServedEnteredByAsync()).Should().Be("Trio");
+    }
+
+    [Fact]
+    public async Task A_create_resending_a_V4_clients_row_whose_batch_fails_leaves_it_unkeyed()
+    {
+        var row = await SeedTempBasalAsync();
+        DecomposeFails();
+
+        var act = () => _service.CreateV1TreatmentsAsync([AResend(row)]);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("the decompose failed");
+        (await StoredLegacyIdAsync(row.Id)).Should().BeNull();
+        (await ServedEnteredByAsync()).Should().Be("Trio");
+    }
+
+    [Fact]
+    public async Task A_create_resending_a_V4_clients_row_that_stores_keeps_the_key_it_gave_the_row()
+    {
+        var row = await SeedTempBasalAsync();
+        Decomposes(new Dictionary<int, V4Models.TempBasal> { [0] = row }, refuses: []);
+
+        var written = await _service.CreateV1TreatmentsAsync([AResend(row)]);
+
+        written.Rejected.Should().BeEmpty();
+        (await StoredLegacyIdAsync(row.Id)).Should().Be(MongoObjectId.FromGuid(row.Id));
+    }
+
+    [Fact]
+    public async Task A_create_resending_a_V4_clients_row_it_finds_unchanged_keeps_the_key_it_gave_the_row()
+    {
+        var row = await SeedTempBasalAsync();
+        Decomposes(stores: new Dictionary<int, V4Models.TempBasal>(), refuses: [],
+            unchanged: new Dictionary<int, V4Models.TempBasal> { [0] = row });
+
+        var written = await _service.CreateV1TreatmentsAsync([AResend(row)]);
+
+        written.Rejected.Should().BeEmpty();
+        (await StoredLegacyIdAsync(row.Id)).Should().Be(MongoObjectId.FromGuid(row.Id));
+    }
+
+    [Fact]
+    public async Task A_create_deleting_a_V4_clients_row_by_an_invalid_resend_keeps_the_key_it_gave_the_row()
+    {
+        var row = await SeedTempBasalAsync();
+        Decomposes(stores: new Dictionary<int, V4Models.TempBasal>(), refuses: [], invalidates: [0]);
+        var resent = AResend(row);
+        resent.IsValid = false;
+
+        var written = await _service.CreateV1TreatmentsAsync([resent]);
+
+        written.Rejected.Should().BeEmpty();
+        (await StoredLegacyIdAsync(row.Id)).Should().Be(MongoObjectId.FromGuid(row.Id));
+    }
+
+    [Fact]
+    public async Task A_create_keeps_the_key_of_a_resent_row_that_stored_and_takes_back_the_key_of_one_refused()
+    {
+        var stored = await SeedTempBasalAsync();
+        var refused = await SeedTempBasalAtAsync(At.AddHours(1));
+        Decomposes(new Dictionary<int, V4Models.TempBasal> { [0] = stored }, refuses: [1]);
+
+        var written = await _service.CreateV1TreatmentsAsync([AResend(stored), AResend(refused)]);
+
+        written.Rejected.Should().ContainSingle().Which.Index.Should().Be(1);
+        (await StoredLegacyIdAsync(stored.Id)).Should().Be(MongoObjectId.FromGuid(stored.Id));
+        (await StoredLegacyIdAsync(refused.Id)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_create_stopped_by_a_failure_keeps_the_key_of_a_resent_row_that_stored_and_takes_back_the_rest()
+    {
+        var stored = await SeedTempBasalAsync();
+        var unwritten = await SeedTempBasalAtAsync(At.AddHours(1));
+        Decomposes(
+            new Dictionary<int, V4Models.TempBasal> { [0] = stored }, refuses: [],
+            failure: new InvalidOperationException("the second write failed"));
+
+        var act = () => _service.CreateV1TreatmentsAsync([AResend(stored), AResend(unwritten)]);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("the second write failed");
+        (await StoredLegacyIdAsync(stored.Id)).Should().Be(MongoObjectId.FromGuid(stored.Id));
+        (await StoredLegacyIdAsync(unwritten.Id)).Should().BeNull();
     }
 }

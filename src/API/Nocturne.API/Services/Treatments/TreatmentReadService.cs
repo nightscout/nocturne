@@ -192,7 +192,9 @@ internal class TreatmentReadService : ITreatmentStore
     /// <inheritdoc />
     /// <remarks>
     /// The batch is decomposed in one call (<see cref="ITreatmentDecomposer.DecomposeBatchAsync"/>); a
-    /// treatment refused for its data is answered as refused and the rest are written.
+    /// treatment refused for its data is answered as refused and the rest are written. A re-sent
+    /// treatment that stores nothing, refused or stopped by a failure, takes back the key
+    /// <see cref="LegacyTreatmentStore.KeyToServedAsync{T}"/> gave its row.
     /// </remarks>
     public async Task<BulkWrite<Treatment>> CreateAsync(
         IReadOnlyList<Treatment> treatments,
@@ -204,10 +206,18 @@ internal class TreatmentReadService : ITreatmentStore
         IReadOnlyDictionary<int, Treatment> servedBefore = new Dictionary<int, Treatment>();
         try
         {
-            decomposition.KeyedToServed(await _store.KeyToServedAsync(treatments, ct));
-            if (stored is not null)
-                servedBefore = await ServedBeforeInvalidAsync(treatments, ct);
-            await _decomposer.DecomposeBatchAsync(treatments, origin, ct, decomposition);
+            IReadOnlySet<int>? storedAt = null;
+            await _store.KeyToServedAsync(
+                treatments,
+                async keyed =>
+                {
+                    decomposition.KeyedToServed(keyed);
+                    if (stored is not null)
+                        servedBefore = await ServedBeforeInvalidAsync(treatments, ct);
+                    return await _decomposer.DecomposeBatchAsync(treatments, origin, ct, decomposition);
+                },
+                i => (storedAt ??= decomposition.Stored()).Contains(i) || decomposition.Invalidated.Contains(i),
+                ct);
         }
         catch (Exception ex) when (Stops(ex, ct))
         {
@@ -251,10 +261,11 @@ internal class TreatmentReadService : ITreatmentStore
             List<Treatment> unread = [treatments[failedAt]];
             if (Wrote(decomposition.Of(failedAt)))
                 stored?.Add(Marked(new StoredTreatment.Unnamed(treatments[failedAt]), decomposition, failedAt));
+            var storedLater = decomposition.Stored();
             for (var j = failedAt + 1; j < treatments.Count; j++)
             {
                 var later = decomposition.Of(j);
-                if (later.StoredRecords.Any())
+                if (storedLater.Contains(j))
                     unread.Add(treatments[j]);
                 if (Wrote(later))
                     stored?.Add(Marked(new StoredTreatment.Unnamed(treatments[j]), decomposition, j));
@@ -298,11 +309,12 @@ internal class TreatmentReadService : ITreatmentStore
             RecordInvalidated();
             var written = new List<Treatment>();
             int? failedIndex = null;
+            var storedAt = committed.Stored();
             for (var i = 0; i < treatments.Count; i++)
             {
-                var of = committed.Of(i);
-                if (of.StoredRecords.Any())
+                if (storedAt.Contains(i))
                 {
+                    var of = committed.Of(i);
                     written.Add(treatments[i]);
                     if (Wrote(of))
                         stored?.Add(Marked(new StoredTreatment.Unnamed(treatments[i]), committed, i));
