@@ -136,6 +136,8 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     /// <summary>A minute: the shortest interval a tenant can configure.</summary>
     public TimeSpan Spread => TimeSpan.FromMinutes(1);
 
+    public bool SkipsInactiveTenants => true;
+
     /// <summary>
     /// Leaves slots to the other jobs while every connector's tenants are stuck against unreachable
     /// upstreams, each run held to <see cref="PerTenantSyncTimeout"/>: the cap is shared by every
@@ -415,8 +417,6 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
         var tenant = run.Tenant!;
-        if (!tenant.IsActive)
-            return JobOutcome.Resume(null, run.StartedAt + IScheduledJob.InactiveTenantRecheck);
 
         // Waiting for a slot is not the tenant's time, so the timeout starts once one is held.
         using var slot = await AcquireSlotAsync(tenant.Slug, ct);

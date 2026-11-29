@@ -47,14 +47,10 @@ public sealed class NotificationResolutionJobTests
         outcome.Should().Be(JobOutcome.Resume(null, Now + NotificationResolutionJob.Interval));
     }
 
+    /// <summary>An inactive tenant's row is left to the scheduler, which does not claim it.</summary>
     [Fact]
-    public async Task An_inactive_tenant_is_parked_without_a_read()
-    {
-        var outcome = await RunAsync(active: false);
-
-        _repository.VerifyNoOtherCalls();
-        outcome.Should().Be(JobOutcome.Resume(null, Now + IScheduledJob.InactiveTenantRecheck));
-    }
+    public void An_inactive_tenants_row_is_not_claimed() =>
+        new NotificationResolutionJob(NullLogger<NotificationResolutionJob>.Instance).SkipsInactiveTenants.Should().BeTrue();
 
     private async Task<JobOutcome> RunAsync(bool active)
     {

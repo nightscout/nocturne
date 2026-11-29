@@ -7,8 +7,8 @@ namespace Nocturne.API.Services.Notifications;
 
 /// <summary>
 /// Every <see cref="Interval"/>, archives an active tenant's pending in-app notifications whose
-/// resolution conditions are met, and broadcasts each archive. An inactive tenant's row is parked
-/// for <see cref="IScheduledJob.InactiveTenantRecheck"/>.
+/// resolution conditions are met, and broadcasts each archive. An inactive tenant's row is not
+/// claimed (<see cref="SkipsInactiveTenants"/>).
 /// </summary>
 internal sealed class NotificationResolutionJob(ILogger<NotificationResolutionJob> logger) : IScheduledJob
 {
@@ -27,11 +27,10 @@ internal sealed class NotificationResolutionJob(ILogger<NotificationResolutionJo
 
     public TimeSpan Spread => Interval;
 
+    public bool SkipsInactiveTenants => true;
+
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        if (!run.Tenant!.IsActive)
-            return JobOutcome.Resume(null, run.StartedAt + IScheduledJob.InactiveTenantRecheck);
-
         await ResolveAsync(run.Services, run.StartedAt.UtcDateTime, ct);
 
         return JobOutcome.Resume(null, run.StartedAt + Interval);

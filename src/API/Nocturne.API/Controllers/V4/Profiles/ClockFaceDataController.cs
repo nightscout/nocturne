@@ -41,7 +41,7 @@ public class ClockFaceDataController(
     [EnableRateLimiting(ServiceRegistrationExtensions.ClockFaceDataRateLimitPolicy)]
     [ProducesResponseType(typeof(ClockFaceData), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<ClockFaceData>> GetClockFaceData(Guid id)
+    public async Task<ActionResult<ClockFaceData>> GetClockFaceData([CredentialRouteValue] Guid id)
     {
         var ct = HttpContext.RequestAborted;
         if (await clockFaces.GetByIdAsync(id, ct) is not { } face)
@@ -61,7 +61,7 @@ public class ClockFaceDataController(
     [EnableRateLimiting(ServiceRegistrationExtensions.ClockFaceDataRateLimitPolicy)]
     [ProducesResponseType(typeof(ClockFaceChart), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<ClockFaceChart>> GetClockFaceChart(Guid id)
+    public async Task<ActionResult<ClockFaceChart>> GetClockFaceChart([CredentialRouteValue] Guid id)
     {
         var ct = HttpContext.RequestAborted;
         if (await clockFaces.GetByIdAsync(id, ct) is not { } face)
@@ -76,6 +76,7 @@ public class ClockFaceDataController(
     /// shows what the face will.
     /// </summary>
     [HttpPost("preview/data")]
+    [RequestSizeLimit(ClockFacesController.MaxBodyBytes)]
     [Authorize]
     [RequireScope(Scope.SharingManage)]
     [RemoteQuery]

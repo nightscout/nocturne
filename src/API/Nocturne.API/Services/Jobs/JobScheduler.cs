@@ -180,6 +180,7 @@ public sealed class JobScheduler : BackgroundService
 
         var room = new Dictionary<string, int>(StringComparer.Ordinal);
         var groups = new Dictionary<string, string>(StringComparer.Ordinal);
+        var activeTenantsOnly = new HashSet<string>(StringComparer.Ordinal);
         foreach (var job in _jobs.Values)
         {
             var left = job.MaxConcurrency - _runningByGroup.GetValueOrDefault(job.ConcurrencyGroup);
@@ -187,13 +188,15 @@ public sealed class JobScheduler : BackgroundService
                 continue;
             room[job.Name] = left;
             groups[job.Name] = job.ConcurrencyGroup;
+            if (job.SkipsInactiveTenants)
+                activeTenantsOnly.Add(job.Name);
         }
 
         if (room.Count == 0)
             return 0;
 
         var now = _time.GetUtcNow();
-        var leases = await _ledger.ClaimDueAsync(Holder, room, groups, free, now, now + LeaseLength, ct);
+        var leases = await _ledger.ClaimDueAsync(Holder, room, groups, activeTenantsOnly, free, now, now + LeaseLength, ct);
         Volatile.Write(
             ref _backlog,
             leases.Count == free

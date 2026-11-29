@@ -213,7 +213,7 @@ public sealed class SweepJobsPostgresTests(SweepJobsPostgresTests.Database datab
         await ledger.EnrolPlatformAsync("a-healthy", clock.GetUtcNow(), default);
         await ledger.EnrolPlatformAsync("b-failing", clock.GetUtcNow(), default);
         var now = clock.GetUtcNow();
-        var lease = (await ledger.ClaimDueAsync("test", new Dictionary<string, int> { ["b-failing"] = 1 }, new Dictionary<string, string>(), 1, now, now.AddMinutes(1), default)).Single();
+        var lease = (await ledger.ClaimDueAsync("test", new Dictionary<string, int> { ["b-failing"] = 1 }, new Dictionary<string, string>(), new HashSet<string>(), 1, now, now.AddMinutes(1), default)).Single();
         await ledger.FailAsync(lease, "boom", now.AddMinutes(1), default);
 
         var listing = await ledger.ListAsync(10, default);

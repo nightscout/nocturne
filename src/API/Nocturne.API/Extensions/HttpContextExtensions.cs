@@ -398,15 +398,11 @@ public static class HttpContextExtensions
                 .GetStateAsync(tenantId, grantId, ct) is not { } presented)
             return new CredentialMaker(subjectId, accessEndsAt);
 
-        var endsAt = Earlier(accessEndsAt, presented.ExpiresAt);
+        var endsAt = TimeBounds.Earlier(accessEndsAt, presented.ExpiresAt);
         return presented.CreatedBySubjectId is { } maker && maker != subjectId
             ? new CredentialMaker(maker, endsAt)
             : new CredentialMaker(subjectId, endsAt);
     }
-
-    /// <summary>The earlier of two ends, where null is no end.</summary>
-    internal static DateTime? Earlier(DateTime? first, DateTime? second) =>
-        first is { } a && second is { } b ? (a < b ? a : b) : first ?? second;
 
     /// <summary>
     /// Whether the caller may remove the expiry of a device credential, so it outlasts the member who

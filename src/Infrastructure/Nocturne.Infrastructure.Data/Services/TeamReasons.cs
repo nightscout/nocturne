@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Entities;
@@ -127,7 +128,7 @@ internal static class TeamReasons
                 row.Roles.Select(r => new AccessRole(r.TenantRoleId, r.Permissions)).ToList(),
                 row.RoleCeilingSlug,
                 row.AccessLimit || row.StaffLimit,
-                Earlier(row.AccessEndsAt, row.StaffEndsAt));
+                TimeBounds.Earlier(row.AccessEndsAt, row.StaffEndsAt));
             if (grant is not null)
                 desired[row.AccessId] = grant;
         }
@@ -193,7 +194,4 @@ internal static class TeamReasons
             : second.DirectPermissions is not null && first.DirectPermissions.SequenceEqual(second.DirectPermissions, StringComparer.Ordinal))
         && first.LimitTo24Hours == second.LimitTo24Hours
         && first.AccessEndsAt == second.AccessEndsAt;
-
-    private static DateTime? Earlier(DateTime? first, DateTime? second) =>
-        first is { } a && second is { } b ? (a < b ? a : b) : first ?? second;
 }

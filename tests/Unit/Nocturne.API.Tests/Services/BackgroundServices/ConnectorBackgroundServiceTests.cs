@@ -821,25 +821,11 @@ public class ConnectorBackgroundServiceTests
         outcome.Should().Be(JobOutcome.Done);
     }
 
-    /// <summary>An inactive tenant's row is parked for an hour, so a reactivated tenant needs no reopen.</summary>
+    /// <summary>An inactive tenant's row is left to the scheduler, which does not claim it.</summary>
     [Fact]
-    public async Task AnInactiveTenant_IsNeitherReadNorSynced_AndParksForAnHour()
-    {
-        var (tenant, db) = Tenant();
-        using var _ = db;
-        var configLoads = 0;
-        var sut = new TestConnectorBackgroundService(new SyncResult { Success = true }, NullLogger.Instance);
-
-        var outcome = await RunAsync(
-            sut,
-            BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled(), onConfigLoad: () => Interlocked.Increment(ref configLoads)),
-            tenant,
-            isActive: false);
-
-        configLoads.Should().Be(0);
-        sut.CallCount.Should().Be(0);
-        DueAt(outcome).Should().Be(Start + PhaseOf(tenant) + TimeSpan.FromHours(1));
-    }
+    public void AnInactiveTenantsRow_IsNotClaimed() =>
+        new TestConnectorBackgroundService(new SyncResult { Success = true }, NullLogger.Instance)
+            .SkipsInactiveTenants.Should().BeTrue();
 
     /// <summary>
     /// A manual sync holds the same (tenant, connector) key the poller uses, so the run skips the

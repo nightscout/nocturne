@@ -30,6 +30,12 @@ namespace Nocturne.API.Controllers.V4.Profiles;
 [Route("api/v4/clockfaces")]
 public class ClockFacesController : ControllerBase
 {
+    /// <summary>
+    /// The largest body a face is written or previewed from. A starter face serializes to about 1.5 KB and
+    /// one at <see cref="ClockFaceConfig.MaxElements"/> elements with every field set to about 71 KB.
+    /// </summary>
+    internal const long MaxBodyBytes = 512 * 1024;
+
     private readonly IClockFaceService _clockFaceService;
     private readonly ISensorGlucoseRepository _sensorGlucoseRepository;
     private readonly ITenantMemberService _members;
@@ -68,7 +74,7 @@ public class ClockFacesController : ControllerBase
     [AllowAnonymous]
     [ProducesResponseType(typeof(ClockFacePublicDto), 200)]
     [ProducesResponseType(404)]
-    public async Task<ActionResult<ClockFacePublicDto>> GetById(Guid id)
+    public async Task<ActionResult<ClockFacePublicDto>> GetById([CredentialRouteValue] Guid id)
     {
         var clockFace = await _clockFaceService.GetByIdAsync(id, HttpContext.RequestAborted);
 
@@ -104,7 +110,7 @@ public class ClockFacesController : ControllerBase
     [AllowAnonymous]
     [ProducesResponseType(typeof(ClockGlucoseDto[]), 200)]
     [ProducesResponseType(404)]
-    public async Task<ActionResult<ClockGlucoseDto[]>> GetGlucose(Guid id)
+    public async Task<ActionResult<ClockGlucoseDto[]>> GetGlucose([CredentialRouteValue] Guid id)
     {
         var clockFace = await _clockFaceService.GetByIdAsync(id, HttpContext.RequestAborted);
 
@@ -181,6 +187,7 @@ public class ClockFacesController : ControllerBase
     /// <returns>Created clock face</returns>
     [HttpPost]
     [RemoteCommand(Invalidates = ["List"])]
+    [RequestSizeLimit(MaxBodyBytes)]
     [Authorize]
     [RequireScope(Scope.SharingManage)]
     [ProducesResponseType(typeof(ClockFace), 201)]
@@ -223,6 +230,7 @@ public class ClockFacesController : ControllerBase
     /// <returns>Updated clock face</returns>
     [HttpPut("{id:guid}")]
     [RemoteCommand(Invalidates = ["List", "GetById"])]
+    [RequestSizeLimit(MaxBodyBytes)]
     [Authorize]
     [RequireScope(Scope.SharingManage)]
     [ScopeDecidedBy(typeof(ClockFacesController), nameof(ReadsWithoutScope))]
@@ -231,7 +239,7 @@ public class ClockFacesController : ControllerBase
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
     [ProducesResponseType(404)]
-    public async Task<ActionResult<ClockFace>> Update(Guid id, [FromBody] UpdateClockFaceRequest request)
+    public async Task<ActionResult<ClockFace>> Update([CredentialRouteValue] Guid id, [FromBody] UpdateClockFaceRequest request)
     {
         if (HttpContext.GetSubjectIdString() is not { } userId)
         {
@@ -290,7 +298,7 @@ public class ClockFacesController : ControllerBase
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
     [ProducesResponseType(404)]
-    public async Task<ActionResult> Delete(Guid id)
+    public async Task<ActionResult> Delete([CredentialRouteValue] Guid id)
     {
         if (HttpContext.GetSubjectIdString() is not { } userId)
         {

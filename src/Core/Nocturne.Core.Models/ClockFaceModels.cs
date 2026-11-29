@@ -36,6 +36,12 @@ public class ClockFace
 
 public class ClockFaceConfig
 {
+    /// <summary>The most elements a face holds across its rows.</summary>
+    public const int MaxElements = 100;
+
+    /// <summary>The most rows a face holds.</summary>
+    public const int MaxRows = 50;
+
     /// <summary>
     /// Rows of elements (implicit row breaks based on element grouping)
     /// </summary>
@@ -57,6 +63,10 @@ public class ClockFaceConfig
             return "rows: each row must be an object with an elements list";
         if (Rows.Any(r => r.Elements.Any(e => e is null)))
             return "rows: each element must be an object";
+        if (Rows.Count > MaxRows)
+            return $"rows: a face holds at most {MaxRows} rows";
+        if (Rows.Sum(r => r.Elements.Count) > MaxElements)
+            return $"rows: a face holds at most {MaxElements} elements";
         return Settings.Validate()
             ?? Rows.SelectMany(r => r.Elements).Select(e => e.Validate()).FirstOrDefault(error => error is not null);
     }
