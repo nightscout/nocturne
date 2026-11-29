@@ -10,17 +10,19 @@ const state = vi.hoisted(() => ({
   ofTeams: {} as Record<string, unknown[]>,
   failed: false,
   pending: false,
+  failedTeams: [] as string[],
   teamReads: [] as string[],
 }));
 
 vi.mock("#lib/api/generated/flagRules.generated.remote.js", async () => {
   const fixtures = await import("./flag-rule-fixtures.js");
-  const resource = (rules: () => unknown[]) => ({
+  const resource = (rules: () => unknown[], teamId?: string) => ({
     get current() {
-      return state.failed || state.pending ? undefined : { rules: rules(), limit: 20 };
+      const failed = state.failed || (!!teamId && state.failedTeams.includes(teamId));
+      return failed || state.pending ? undefined : { rules: rules(), limit: 20 };
     },
     get error() {
-      return state.failed ? new Error("down") : undefined;
+      return state.failed || (!!teamId && state.failedTeams.includes(teamId)) ? new Error("down") : undefined;
     },
     refresh: async () => {},
   });
@@ -28,7 +30,7 @@ vi.mock("#lib/api/generated/flagRules.generated.remote.js", async () => {
     getFlagRules: () => resource(() => state.personal),
     getTeamFlagRules: (teamId: string) => {
       state.teamReads.push(teamId);
-      return resource(() => state.ofTeams[teamId] ?? []);
+      return resource(() => state.ofTeams[teamId] ?? [], teamId);
     },
     getFlagRuleFacts: () => ({
       current: { presets: fixtures.FLAG_PRESETS, facts: fixtures.FLAG_FACTS },
@@ -41,6 +43,14 @@ vi.mock("#lib/api/generated/flagRules.generated.remote.js", async () => {
 import PeopleRuleStrip from "./PeopleRuleStrip.svelte";
 
 const ward = { id: "0193b6a0-0000-7000-8000-0000000000b1", name: "Ward 4" };
+const clinic = { id: "0193b6a0-0000-7000-8000-0000000000b2", name: "Clinic" };
+
+function groupLabels(): string[] {
+  return page
+    .getByTestId("people-rule-group")
+    .elements()
+    .map((group) => group.querySelector("span")?.textContent?.trim() ?? "");
+}
 
 function summary(overrides: Parameters<typeof makeRule>[0] = {}, cannotCheckCount = 0): FlagRuleSummary {
   return { rule: makeRule(overrides), cannotCheckCount };
@@ -60,10 +70,11 @@ describe("PeopleRuleStrip", () => {
     state.ofTeams = {};
     state.failed = false;
     state.pending = false;
+    state.failedTeams = [];
     state.teamReads = [];
   });
 
-  it("states each team's rule and the viewer's own rules once, marking only the viewer's own", async () => {
+  it("states each team's rules under its name and the viewer's own under Yours, a shared rule once", async () => {
     state.ofTeams[ward.id] = [summary(), summary({ field: "mean", comparison: FlagRuleComparison.Above, value: 180 })];
     state.personal = [summary(), summary({ dataset: "current_status", field: "hoursSinceReading", days: undefined, value: 2 })];
     render(PeopleRuleStrip, { props: { teams: [ward] } });
@@ -73,8 +84,9 @@ describe("PeopleRuleStrip", () => {
     expect(chipTexts()).toEqual([
       "Below 70 > 4% · 14 days",
       "Mean > 180 mg/dL · 14 days",
-      "Since last reading > 2 h · Yours",
+      "Since last reading > 2 h",
     ]);
+    expect(groupLabels()).toEqual(["Ward 4", "Yours"]);
     const chip = page.getByTestId("people-rule-chip").first().element();
     expect(chip.getAttribute("title")).toBe("Time below consensus range in the last 14 days is above 4%\nTeam: Ward 4");
   });
@@ -108,6 +120,7 @@ describe("PeopleRuleStrip", () => {
 
     await expect.element(page.getByTestId("people-rule-strip")).toBeInTheDocument();
     const [team, own] = page.getByTestId("people-rule-chip").elements();
+    expect(team.textContent?.replace(/\s+/g, " ")).toContain("· 2 not checked");
     expect(team.querySelector(".sr-only")?.textContent).toContain(
       "Cannot be checked for 2 of the people this team follows that you can see"
     );
@@ -136,6 +149,27 @@ describe("PeopleRuleStrip", () => {
 
     await expect.poll(() => container.querySelector('div.h-8[aria-hidden="true"]')).not.toBeNull();
     expect(page.getByTestId("people-rule-strip").elements()).toHaveLength(0);
+  });
+
+  it("states the same rule of two teams under each team's name", async () => {
+    state.ofTeams[ward.id] = [summary()];
+    state.ofTeams[clinic.id] = [summary()];
+    render(PeopleRuleStrip, { props: { teams: [ward, clinic] } });
+
+    await expect.element(page.getByTestId("people-rule-strip")).toBeInTheDocument();
+    expect(groupLabels()).toEqual(["Ward 4", "Clinic"]);
+    expect(chipTexts()).toEqual(["Below 70 > 4% · 14 days", "Below 70 > 4% · 14 days"]);
+  });
+
+  it("states the other rules when one team's rules did not load, and names that team", async () => {
+    state.failedTeams = [clinic.id];
+    state.ofTeams[ward.id] = [summary()];
+    state.personal = [summary({ field: "mean", value: 200 })];
+    render(PeopleRuleStrip, { props: { teams: [ward, clinic] } });
+
+    await expect.element(page.getByTestId("people-rule-group-failed")).toHaveTextContent("The rules of Clinic did not load.");
+    expect(groupLabels()).toEqual(["Ward 4", "Yours"]);
+    expect(page.getByText("The flag rules did not load.").elements()).toHaveLength(0);
   });
 
   it("says the rules did not load and still links to them", async () => {
