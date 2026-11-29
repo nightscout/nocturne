@@ -474,6 +474,39 @@ describe("NocturneWhatsAppAdapter", () => {
       expect(sent[0]).toMatchObject({ to: `+${WA_ID}` });
     });
 
+    it("sends to the number the stored route holds when the user changed number", async () => {
+      await bits.chat.getState().set(`whatsapp:identity:route:${PHONE_NUMBER_ID}:${WA_ID}`, { phone: "61400000111" });
+
+      await bits.adapter.postMessage(THREAD, "Hello");
+
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({ to: "+61400000111" });
+    });
+
+    it("refuses the send, rather than use the thread's number, when the stored route cannot be read", async () => {
+      await bits.chat.getState().set(`whatsapp:identity:route:${PHONE_NUMBER_ID}:${WA_ID}`, { phone: "61400000111" });
+      vi.spyOn(bits.chat.getState(), "get").mockRejectedValue(new Error("state connection lost"));
+
+      await expect(bits.adapter.postMessage(THREAD, "Hello")).rejects.toThrow("state connection lost");
+
+      expect(sent).toEqual([]);
+    });
+
+    it("refuses the send when the adapter holds no bot state to read the route from", async () => {
+      const bare = new NocturneWhatsAppAdapter({
+        accessToken: "not-a-token",
+        appSecret: APP_SECRET,
+        phoneNumberId: PHONE_NUMBER_ID,
+        verifyToken: "not-a-token",
+        userName: "nocturne",
+        logger,
+      });
+
+      await expect(bare.postMessage(THREAD, "Hello")).rejects.toThrow("no bot state");
+
+      expect(sent).toEqual([]);
+    });
+
     it("sends to a user who hides their number by their business-scoped user ID", async () => {
       await bits.adapter.postMessage(await bits.adapter.openDM("US.13491208655302741918"), "Hello");
 
