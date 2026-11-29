@@ -53369,3 +53369,41 @@ msgstr ""
 #: src/routes/(authenticated)/food/FoodList.svelte
 msgid "Show {0} more"
 msgstr ""
+
+#: src/lib/components/alerts/ReplayView.svelte
+#: src/routes/(authenticated)/alerts/+page.svelte
+msgid "Silent"
+msgstr ""
+
+#: src/lib/components/alerts/AlertBanner.svelte
+msgid "<0/> Silent while a higher alert is active"
+msgstr ""
+
+#: src/lib/components/alerts/SupersedesSection.svelte
+msgid "There are no other alerts."
+msgstr ""
+
+#: src/lib/components/alerts/SupersedesSection.svelte
+msgid "This alert already replaces the alert you are editing, directly or through other alerts."
+msgstr ""
+
+#. 0: rule.name; 1: rule.channels.join(", ")
+#: src/lib/components/alerts/SupersedesSection.svelte
+msgid "While this alert is active, {0} sends nothing. This alert does not use some of its channels: {1}."
+msgstr ""
+
+#: src/lib/components/clock/ClockAlertBand.svelte
+msgid "<0/> Silent"
+msgstr ""
+
+#: src/lib/components/alerts/HistoryCheck.svelte
+msgid "<0/> A higher alert was active, so it would have stayed silent."
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/[id]/+page.svelte
+msgid "Alerts this alert replaces"
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/[id]/+page.svelte
+msgid "While this alert is active, the alerts you select stay in the list but send nothing. When this alert stops, an alert that is still active sends again."
+msgstr ""
