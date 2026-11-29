@@ -12,7 +12,7 @@
   import {
     OverviewRuleSet,
     type PeopleFilter,
-    type PeopleSortColumn,
+    type PeopleSort,
     type TenantOverviewItem,
     type TenantOverviewResponse,
     type TenantReviewResponse,
@@ -56,9 +56,9 @@
     hasFactFilter,
     hasUnsaved,
     isEmptyQuery,
+    hasDefaultOrder,
     isReviewSort,
     isWorthKeeping,
-    nextSort,
     pageUrl,
     readUnsaved,
     reviewRequest,
@@ -283,10 +283,8 @@
     if (shown) change({ ...shown, query: { ...shown.query, filters } });
   }
 
-  function sortBy(column: PeopleSortColumn) {
-    if (shown) {
-      change({ ...shown, query: { ...shown.query, sort: nextSort(shown.query.sort, column) } });
-    }
+  function sortBy(sort: PeopleSort | null) {
+    if (shown) change({ ...shown, query: { ...shown.query, sort } });
   }
 
   function open(slug: string | null) {
@@ -735,6 +733,7 @@
                 {review}
                 sort={query.sort}
                 onSort={sortBy}
+                split={tab.kind === "everyone" && hasDefaultOrder(query)}
                 selectedSlug={selected?.slug ?? null}
                 onSelect={select}
                 hrefFor={personLocation}
