@@ -60,8 +60,8 @@ vi.mock("$app/navigation", () => ({
   },
 }));
 
-vi.mock("#lib/utils/poll-while-visible.svelte.js", () => ({
-  pollWhileVisible: (tick: () => void) => {
+vi.mock("#lib/utils/refresh-on-return.svelte.js", () => ({
+  refreshOnVisible: (tick: () => void) => {
     calls.polls.push(tick);
   },
 }));

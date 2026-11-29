@@ -14,7 +14,8 @@ interface Read {
 const read = $state<{ current: Read | undefined }>({ current: undefined });
 
 const gotoMock = vi.hoisted(() => vi.fn());
-vi.mock("$app/navigation", () => ({ goto: gotoMock }));
+const refreshMock = vi.hoisted(() => vi.fn());
+vi.mock("$app/navigation", () => ({ goto: gotoMock, afterNavigate: vi.fn() }));
 
 const critical = {
   id: "a1",
@@ -36,9 +37,8 @@ vi.mock("./data.remote", () => ({
     get current() {
       return read.current;
     },
+    refresh: refreshMock,
   }),
-  getCompatibilityMetrics: async () => ({}),
-  getCompatibilityAnalyses: async () => [],
 }));
 
 import CompatibilityPage from "./+page.svelte";
@@ -116,5 +116,53 @@ describe("the analysis list", () => {
     await page.getByText("/api/v1/entries").click();
 
     expect(gotoMock).toHaveBeenCalledExactlyOnceWith("/compatibility/a1");
+  });
+});
+
+describe("the live refresh", () => {
+  const POLL_MS = 5000;
+
+  beforeEach(() => {
+    pageState.url = new URL("http://localhost/compatibility");
+    read.current = readWith("");
+    refreshMock.mockReset();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it("refreshes the one query that loads the page on every tick", async () => {
+    render(CompatibilityPage);
+    await expect.element(page.getByRole("button", { name: "Polling active" })).toBeVisible();
+
+    vi.advanceTimersByTime(POLL_MS);
+    expect(refreshMock).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(POLL_MS * 2);
+    expect(refreshMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("stops refreshing once the page is left", async () => {
+    const { unmount } = render(CompatibilityPage);
+    await expect.element(page.getByRole("button", { name: "Polling active" })).toBeVisible();
+
+    await unmount();
+    vi.advanceTimersByTime(POLL_MS * 3);
+
+    expect(refreshMock).not.toHaveBeenCalled();
+  });
+
+  it("pauses and resumes the refresh with the toggle", async () => {
+    render(CompatibilityPage);
+
+    await page.getByRole("button", { name: "Polling active" }).click();
+    await expect.element(page.getByRole("button", { name: "Polling paused" })).toBeVisible();
+    vi.advanceTimersByTime(POLL_MS * 3);
+    expect(refreshMock).not.toHaveBeenCalled();
+
+    await page.getByRole("button", { name: "Polling paused" }).click();
+    await expect.element(page.getByRole("button", { name: "Polling active" })).toBeVisible();
+    vi.advanceTimersByTime(POLL_MS);
+    expect(refreshMock).toHaveBeenCalledTimes(1);
   });
 });
