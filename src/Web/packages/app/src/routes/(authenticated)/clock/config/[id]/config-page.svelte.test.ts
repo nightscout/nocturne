@@ -8,11 +8,20 @@ import { changeTabVisibility, setTabHidden } from "#lib/test-stubs/tab-visibilit
 
 type Navigation = { type: string; to: { url: URL } | null; cancel: () => void };
 
+const BEDSIDE = {
+  name: "Bedside",
+  config: {
+    rows: [{ elements: [{ id: "iob-1", type: "iob" }, { id: "time-1", type: "time" }] }],
+    settings: { timeFormat: "24" },
+  },
+};
+
 const mocks = vi.hoisted(() => ({
+  face: null as unknown,
   refreshFaces: vi.fn(),
   refreshPreview: vi.fn(),
   update: vi.fn(),
-  copy: vi.fn(),
+  copyDeferred: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
   gotos: [] as unknown[],
@@ -31,20 +40,13 @@ vi.mock("svelte-sonner", () => ({
   toast: { success: mocks.toastSuccess, error: mocks.toastError },
 }));
 vi.mock("#lib/hooks/copy-feedback.svelte.js", () => ({
-  createCopyFeedback: () => ({ copy: mocks.copy, isCopied: () => false }),
+  createCopyFeedback: () => ({ copy: vi.fn(), copyDeferred: mocks.copyDeferred, isCopied: () => false }),
 }));
 vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
   getDefinitions: () => remoteQuery(() => []),
 }));
 vi.mock("#lib/api/clockfaces.remote.js", () => ({
-  getByIdForEdit: () =>
-    remoteQuery(() => ({
-      name: "Bedside",
-      config: {
-        rows: [{ elements: [{ id: "iob-1", type: "iob" }, { id: "time-1", type: "time" }] }],
-        settings: { timeFormat: "24" },
-      },
-    })),
+  getByIdForEdit: () => remoteQuery(() => mocks.face ?? BEDSIDE),
 }));
 vi.mock("#lib/api/generated/clockFaces.generated.remote.js", () => ({
   list: () => Object.assign(remoteQuery(() => []), { refresh: mocks.refreshFaces }),
@@ -166,10 +168,12 @@ describe("clock builder page refreshing what a face shows", () => {
 describe("clock builder page keeping the edits", () => {
   beforeEach(() => {
     page.params = { id: "face-1" };
+    mocks.face = null;
     mocks.update.mockReset();
     mocks.update.mockResolvedValue(undefined);
-    mocks.copy.mockReset();
-    mocks.copy.mockResolvedValue(true);
+    mocks.copyDeferred.mockReset();
+    // As the clipboard does: the write lands once the text comes, and nothing is copied if it fails.
+    mocks.copyDeferred.mockImplementation((text: Promise<string>) => text.then(() => true, () => false));
     mocks.toastSuccess.mockReset();
     mocks.toastError.mockReset();
     mocks.gotos.length = 0;
@@ -185,6 +189,27 @@ describe("clock builder page keeping the edits", () => {
     // The renderer names an element that shows nothing only in the editor.
     expect(canvas()!.textContent).toContain("IOB");
     expect(getComputedStyle(face).backgroundColor).not.toBe(getComputedStyle(document.body).backgroundColor);
+  });
+
+  it("scrolls the canvas to a row wider than it, rather than clipping the row", async () => {
+    const words = ["First", "Second", "Third", "Last"];
+    mocks.face = {
+      name: "Bedside",
+      config: { rows: [{ elements: words.map((text) => ({ type: "text", text, size: 160 })) }] },
+    };
+    await renderLoaded();
+
+    const face = canvas()!.parentElement!;
+    const scroller = face.parentElement!;
+    expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
+
+    const first = browserPage.getByText("First", { exact: true }).element();
+    expect(first.getBoundingClientRect().left).toBeGreaterThanOrEqual(scroller.getBoundingClientRect().left);
+
+    const last = browserPage.getByText("Last", { exact: true }).element();
+    last.scrollIntoView({ inline: "end" });
+    await expect.poll(() => scroller.scrollLeft).toBeGreaterThan(0);
+    expect(last.getBoundingClientRect().right).toBeLessThanOrEqual(scroller.getBoundingClientRect().right + 1);
   });
 
   it("marks the face Unsaved while it has edits, and clears the mark on save", async () => {
@@ -239,35 +264,48 @@ describe("clock builder page keeping the edits", () => {
     await expect.element(unsaved()).not.toBeInTheDocument();
   });
 
+  /** The text the latest copy was given, settled: the link, or the reason nothing was copied. */
+  async function copiedText() {
+    const text = mocks.copyDeferred.mock.calls.at(-1)?.[0] as Promise<string>;
+    return text.then(
+      (link) => ({ link }),
+      (error: Error) => ({ error: error.message })
+    );
+  }
+
   it("copies the link of a face with no edits without saving it", async () => {
     await renderLoaded();
 
     await browserPage.getByRole("button", { name: "Copy link" }).click();
 
-    await vi.waitFor(() => expect(mocks.copy).toHaveBeenCalledWith(`${window.location.origin}/clock/face-1`));
+    await vi.waitFor(() => expect(mocks.copyDeferred).toHaveBeenCalledOnce());
+    expect(await copiedText()).toEqual({ link: `${window.location.origin}/clock/face-1` });
     expect(mocks.update).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledOnce());
   });
 
-  it("saves the edits before it copies the link", async () => {
+  it("starts the copy in the click and gives it the link once the edits are saved", async () => {
     await renderLoaded();
     await browserPage.getByPlaceholder("Clock name").fill("Kitchen");
-    let savedWhenCopied = false;
-    mocks.copy.mockImplementation(async () => {
-      savedWhenCopied = mocks.update.mock.calls.length === 1;
-      return true;
-    });
+    let finishSave!: () => void;
+    mocks.update.mockReturnValue(new Promise<void>((resolve) => (finishSave = resolve)));
 
     await browserPage.getByRole("button", { name: "Save and copy link" }).click();
 
-    await vi.waitFor(() => expect(mocks.copy).toHaveBeenCalledOnce());
-    expect(savedWhenCopied).toBe(true);
+    // Started while the save is still running, so the click's permission to copy still holds.
+    await vi.waitFor(() => expect(mocks.copyDeferred).toHaveBeenCalledOnce());
     expect(mocks.update).toHaveBeenCalledWith(
       expect.objectContaining({ request: expect.objectContaining({ name: "Kitchen" }) })
     );
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
+    finishSave();
+
+    expect(await copiedText()).toEqual({ link: `${window.location.origin}/clock/face-1` });
+    await vi.waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledOnce());
     await expect.element(unsaved()).not.toBeInTheDocument();
   });
 
-  it("does not copy the link when the save fails, and says why", async () => {
+  it("copies nothing when the save fails, and says why", async () => {
     await renderLoaded();
     await browserPage.getByPlaceholder("Clock name").fill("Kitchen");
     mocks.update.mockRejectedValue(
@@ -280,8 +318,25 @@ describe("clock builder page keeping the edits", () => {
     expect(mocks.toastError).toHaveBeenCalledWith("Link not copied", {
       description: expect.stringMatching(/\S/),
     });
-    expect(mocks.copy).not.toHaveBeenCalled();
+    expect(await copiedText()).toEqual({ error: expect.any(String) });
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
     await expect.element(unsaved()).toBeVisible();
+  });
+
+  it("shows the link to copy by hand when the browser refuses to copy it", async () => {
+    await renderLoaded();
+    await browserPage.getByPlaceholder("Clock name").fill("Kitchen");
+    mocks.copyDeferred.mockImplementation((text: Promise<string>) => text.then(() => false));
+
+    await browserPage.getByRole("button", { name: "Save and copy link" }).click();
+
+    const field = browserPage.getByLabelText("Clock link");
+    await expect.element(field).toHaveValue(`${window.location.origin}/clock/face-1`);
+    expect(mocks.update).toHaveBeenCalledOnce();
+    expect(mocks.toastSuccess).not.toHaveBeenCalledWith(expect.stringContaining("Link copied"));
+
+    await browserPage.getByRole("button", { name: "Close" }).click();
+    await expect.element(field).not.toBeInTheDocument();
   });
 
   it("previews the edits not yet saved, full screen", async () => {

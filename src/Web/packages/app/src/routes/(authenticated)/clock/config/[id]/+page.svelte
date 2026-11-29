@@ -75,6 +75,8 @@
   const save = useToastSubmission("Failed to save clock face");
   const linkSave = useSubmission({ fallback: "The clock face is not saved." });
   let linkSaving = $state(false);
+  /** The face's link, shown for the member to copy when the browser refused to copy it. */
+  let manualLink = $state<string | null>(null);
   /** The name and layout as last loaded or saved, to tell the edits not yet saved. */
   let savedState = $state<string | null>(null);
   let previewOpen = $state(false);
@@ -426,28 +428,40 @@
     savedState = JSON.stringify(request);
   }
 
-  // The link opens the saved face, so the edits are saved first.
+  async function saveForLink(id: string): Promise<boolean> {
+    linkSaving = true;
+    try {
+      return await linkSave.run(async () => {
+        await persist(id);
+        return true;
+      });
+    } finally {
+      linkSaving = false;
+    }
+  }
+
+  // Saves first, for the reason at `copyLabel` in `ClockBuilderHeader`. The copy starts in the
+  // click with the link still to come, so the save cannot outlast the click's permission to copy.
   async function copyLink() {
     if (!clockFaceId) return;
     const id = clockFaceId;
-    if (dirty) {
-      linkSaving = true;
-      const saved = await linkSave
-        .run(async () => {
-          await persist(id);
-          return true;
-        })
-        .finally(() => (linkSaving = false));
-      if (!saved) {
-        toast.error("Link not copied", { description: linkSave.error ?? undefined });
-        return;
-      }
+    const link = `${window.location.origin}/clock/${id}`;
+    manualLink = null;
+    const saved = dirty ? saveForLink(id) : Promise.resolve(true);
+    const copied = await copy.copyDeferred(
+      saved.then((ok) => (ok ? link : Promise.reject(new Error("The clock face is not saved."))))
+    );
+    if (!(await saved)) {
+      toast.error("Link not copied", { description: linkSave.error ?? undefined });
+      return;
     }
-    if (await copy.copy(`${window.location.origin}/clock/${id}`)) {
-      toast.success(
-        "Link copied. Anyone with this link can see live glucose readings, with no sign-in."
-      );
+    if (!copied) {
+      manualLink = link;
+      return;
     }
+    toast.success(
+      "Link copied. Anyone with this link can see live glucose readings, with no sign-in."
+    );
   }
 
   async function saveConfiguration() {
@@ -610,6 +624,8 @@
       onUndo={() => history.undo()}
       onRedo={() => history.redo()}
       onCopyLink={copyLink}
+      {manualLink}
+      onDismissManualLink={() => manualLink = null}
       onSave={saveConfiguration}
       onPreview={() => previewOpen = true}
     >
@@ -630,7 +646,6 @@
         >
           <ClockFaceRenderer
             {config}
-            class="min-h-full w-full"
             editor={{
               row: editRow,
               element: editElement,

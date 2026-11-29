@@ -183,6 +183,80 @@ public class ClockFaceDataControllerTests
         reader.Verify(r => r.ClampMemberHistory(), Times.Never());
     }
 
+    public static TheoryData<string, string[]?> EditorsWhoReadPartsOnlyThroughATeam => new()
+    {
+        { "an editor who reads treatments and alerts only through a team", [Scope.GlucoseRead, Scope.SharingManage] },
+        { "an editor who reads everything only through a team", null },
+    };
+
+    [Theory]
+    [MemberData(nameof(EditorsWhoReadPartsOnlyThroughATeam))]
+    public async Task ThePreviewValues_LeaveOutWhatTheEditorReadsOnlyThroughATeam(string _, string[]? direct)
+    {
+        var controller = Controller();
+        Editor(controller, [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.AlertsRead, Scope.SharingManage], direct);
+
+        var result = await controller.PreviewClockFaceData(Layout(new ClockElement { Type = "iob" }, new ClockElement { Type = "trackers" }));
+
+        var data = result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<ClockFaceData>().Subject;
+        data.Iob.Should().BeNull();
+        data.Trackers.Should().BeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(EditorsWhoReadPartsOnlyThroughATeam))]
+    public async Task ThePreviewChart_LeavesOutWhatTheEditorReadsOnlyThroughATeam(string _, string[]? direct)
+    {
+        var controller = Controller();
+        Editor(controller, [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.SharingManage], direct);
+
+        var result = await controller.PreviewClockFaceChart(
+            Layout(new ClockElement { Type = "chart", ChartConfig = new ClockChartConfig { ShowBolus = true } }));
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ClockFaceChart>().Which.Chart.Should().BeNull();
+        _charts.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ACallerWithNoAccount_PreviewsNoTrackers()
+    {
+        string[] scopes = [Scope.GlucoseRead, Scope.AlertsRead, Scope.SharingManage];
+        var controller = Controller();
+        Editor(controller, scopes, scopes, authenticated: false);
+
+        var data = await controller.PreviewClockFaceData(Layout(new ClockElement { Type = "trackers" }));
+        var chart = await controller.PreviewClockFaceChart(
+            Layout(new ClockElement { Type = "chart", ChartConfig = new ClockChartConfig { ShowBolus = false, ShowCarbs = false, ShowTrackers = true } }));
+
+        data.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ClockFaceData>().Which.Trackers.Should().BeEmpty();
+        chart.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ClockFaceChart>().Which.Chart.Should().BeNull();
+        _trackers.VerifyNoOtherCalls();
+        _charts.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task AnEditorSignedIn_PreviewsWhatTheyHoldDirectly()
+    {
+        string[] scopes = [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.AlertsRead, Scope.SharingManage];
+        var controller = Controller();
+        Editor(controller, scopes, scopes);
+        _trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _charts.Setup(c => c.GetDashboardChartDataAsync(
+                It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DashboardChartData());
+
+        await controller.PreviewClockFaceData(Layout(new ClockElement { Type = "trackers" }));
+        var chart = await controller.PreviewClockFaceChart(
+            Layout(new ClockElement { Type = "chart", ChartConfig = new ClockChartConfig { ShowBolus = true } }));
+
+        _trackers.VerifyAll();
+        chart.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ClockFaceChart>().Which.Chart.Should().NotBeNull();
+    }
+
     [Fact]
     public async Task TheEditorsPreviewChart_IsReadAsTheEditorMayReadIt()
     {
@@ -252,6 +326,26 @@ public class ClockFaceDataControllerTests
         Missing("trackers").Should().Be(Scope.AlertsRead);
         Missing("chart", "showBolus").Should().Be(Scope.TreatmentsRead);
         Missing("chart", "showDeviceEvents").Should().Be(Scope.DevicesRead);
+    }
+
+    private static ClockFaceConfig Layout(params ClockElement[] elements) =>
+        new() { Rows = [new ClockRow { Elements = [.. elements] }] };
+
+    /// <summary>
+    /// A signed-in editor holding <paramref name="granted"/>, of which they may give anyone else
+    /// <paramref name="direct"/>; null when their access comes only through a team.
+    /// </summary>
+    private static void Editor(ClockFaceDataController controller, string[] granted, string[]? direct, bool authenticated = true)
+    {
+        var http = controller.HttpContext;
+        http.SetAuthContext(new AuthContext
+        {
+            IsAuthenticated = authenticated,
+            AuthType = AuthType.SessionCookie,
+            SubjectId = Guid.NewGuid(),
+        });
+        http.SetGrantedScopes(new HashSet<string>(granted));
+        http.SetGrantCeiling(direct is null ? null : new GrantCeiling(new HashSet<string>(direct), null, false));
     }
 
     private Guid FaceOf(string userId, params ClockElement[] elements)

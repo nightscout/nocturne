@@ -1956,6 +1956,7 @@ msgstr ""
 #: ../cms/src/editor/PreviewPane.svelte
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
+#: src/lib/components/clock-builder/ClockPreviewDialog.svelte
 #: src/lib/components/settings/CustomSoundUpload.svelte
 msgid "Preview"
 msgstr ""
@@ -2566,6 +2567,7 @@ msgstr ""
 #~ msgid "<0/> Download Food Definitions"
 #~ msgstr ""
 
+#: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 #: src/lib/components/connectors/DeduplicationDialog.svelte
@@ -6355,6 +6357,7 @@ msgstr ""
 msgid "Advanced"
 msgstr ""
 
+#: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 msgid "Unsaved"
@@ -13518,7 +13521,7 @@ msgstr ""
 #~ msgstr ""
 
 #. 0: timeSince
-#: src/routes/(unauthenticated)/clock/[id]/+page@.svelte
+#: src/lib/components/clock/ClockScreen.svelte
 msgid "Data is {0} old"
 msgstr ""
 
@@ -36478,7 +36481,6 @@ msgstr ""
 
 #: src/routes/(authenticated)/clock/config/[id]/+page.svelte
 #: src/routes/(authenticated)/clock/config/[id]/+page.svelte
-#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
 msgid "My clock face"
 msgstr ""
 
@@ -36486,6 +36488,7 @@ msgstr ""
 msgid "Clock builder - Nocturne"
 msgstr ""
 
+#: src/lib/components/clock/ClockFaceRendererHarness.test.svelte
 #: src/routes/(authenticated)/clock/config/[id]/+page.svelte
 msgid "Background chart"
 msgstr ""
@@ -43752,28 +43755,28 @@ msgstr ""
 msgid "{0} to {1}, past midnight"
 msgstr ""
 
-#: src/lib/components/reports/custom/workspace/UnsavedGuard.svelte
+#: src/lib/components/shared/UnsavedGuard.svelte
 msgid "Leave without saving?"
 msgstr ""
 
-#: src/lib/components/reports/custom/workspace/UnsavedGuard.svelte
+#: src/lib/components/shared/UnsavedGuard.svelte
 msgid "Leave"
 msgstr ""
 
-#: src/lib/components/reports/custom/workspace/UnsavedGuard.svelte
+#: src/lib/components/shared/UnsavedGuard.svelte
 #: src/routes/(authenticated)/reports/custom/[id]/edit/+page.svelte
 msgid "Stay"
 msgstr ""
 
-#: src/lib/components/reports/custom/workspace/UnsavedGuard.svelte
+#: src/lib/components/shared/UnsavedGuard.svelte
 msgid "Your changes are not saved. Nocturne keeps unsaved changes in the browser only for a signed-in member, so you lose them when you leave."
 msgstr ""
 
-#: src/lib/components/reports/custom/workspace/UnsavedGuard.svelte
+#: src/lib/components/shared/UnsavedGuard.svelte
 msgid "Your changes are not saved. This browser keeps them, and the report opens with them when you come back."
 msgstr ""
 
-#: src/lib/components/reports/custom/workspace/UnsavedGuard.svelte
+#: src/lib/components/shared/UnsavedGuard.svelte
 msgid "Your changes are not saved. This browser could not keep them, so you lose them when you leave."
 msgstr ""
 
@@ -53953,4 +53956,29 @@ msgstr ""
 #. 0: actor
 #: src/lib/components/alerts/receipts.svelte.ts
 msgid "Muted by {0}, for that person only"
+msgstr ""
+
+#: src/lib/components/clock-builder/ClockBuilderHeader.svelte
+msgid "Save and copy link"
+msgstr ""
+
+#: src/lib/components/clock-builder/ClockBuilderHeader.svelte
+msgid "Clock link"
+msgstr ""
+
+#: src/lib/components/clock-builder/ClockBuilderHeader.svelte
+msgid "The browser did not copy the link. Copy it from here:"
+msgstr ""
+
+#: src/lib/components/shared/UnsavedGuard.svelte
+msgid "Your changes are not saved. You lose them when you leave."
+msgstr ""
+
+#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
+#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
+msgid "The clock face is not saved."
+msgstr ""
+
+#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
+msgid "Link not copied"
 msgstr ""

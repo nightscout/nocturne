@@ -1956,6 +1956,7 @@ msgstr "Clock name"
 #: ../cms/src/editor/PreviewPane.svelte
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
+#: src/lib/components/clock-builder/ClockPreviewDialog.svelte
 #: src/lib/components/settings/CustomSoundUpload.svelte
 msgid "Preview"
 msgstr "Preview"
@@ -2566,6 +2567,7 @@ msgstr "<0/> Downloading..."
 #~ msgid "<0/> Download Food Definitions"
 #~ msgstr "<0/> Download Food Definitions"
 
+#: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 #: src/lib/components/connectors/DeduplicationDialog.svelte
@@ -6355,6 +6357,7 @@ msgstr "Credentials"
 msgid "Advanced"
 msgstr "Advanced"
 
+#: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 msgid "Unsaved"
@@ -13515,7 +13518,7 @@ msgstr "Clock - Nocturne"
 #~ msgstr "Demo Mode"
 
 #. 0: timeSince
-#: src/routes/(unauthenticated)/clock/[id]/+page@.svelte
+#: src/lib/components/clock/ClockScreen.svelte
 msgid "Data is {0} old"
 msgstr "Data is {0} old"
 
@@ -36475,7 +36478,6 @@ msgstr "Discord integration"
 
 #: src/routes/(authenticated)/clock/config/[id]/+page.svelte
 #: src/routes/(authenticated)/clock/config/[id]/+page.svelte
-#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
 msgid "My clock face"
 msgstr "My clock face"
 
@@ -36483,6 +36485,7 @@ msgstr "My clock face"
 msgid "Clock builder - Nocturne"
 msgstr "Clock builder - Nocturne"
 
+#: src/lib/components/clock/ClockFaceRendererHarness.test.svelte
 #: src/routes/(authenticated)/clock/config/[id]/+page.svelte
 msgid "Background chart"
 msgstr "Background chart"
@@ -43749,28 +43752,28 @@ msgstr "End"
 msgid "{0} to {1}, past midnight"
 msgstr "{0} to {1}, past midnight"
 
-#: src/lib/components/reports/custom/workspace/UnsavedGuard.svelte
+#: src/lib/components/shared/UnsavedGuard.svelte
 msgid "Leave without saving?"
 msgstr "Leave without saving?"
 
-#: src/lib/components/reports/custom/workspace/UnsavedGuard.svelte
+#: src/lib/components/shared/UnsavedGuard.svelte
 msgid "Leave"
 msgstr "Leave"
 
-#: src/lib/components/reports/custom/workspace/UnsavedGuard.svelte
+#: src/lib/components/shared/UnsavedGuard.svelte
 #: src/routes/(authenticated)/reports/custom/[id]/edit/+page.svelte
 msgid "Stay"
 msgstr "Stay"
 
-#: src/lib/components/reports/custom/workspace/UnsavedGuard.svelte
+#: src/lib/components/shared/UnsavedGuard.svelte
 msgid "Your changes are not saved. Nocturne keeps unsaved changes in the browser only for a signed-in member, so you lose them when you leave."
 msgstr "Your changes are not saved. Nocturne keeps unsaved changes in the browser only for a signed-in member, so you lose them when you leave."
 
-#: src/lib/components/reports/custom/workspace/UnsavedGuard.svelte
+#: src/lib/components/shared/UnsavedGuard.svelte
 msgid "Your changes are not saved. This browser keeps them, and the report opens with them when you come back."
 msgstr "Your changes are not saved. This browser keeps them, and the report opens with them when you come back."
 
-#: src/lib/components/reports/custom/workspace/UnsavedGuard.svelte
+#: src/lib/components/shared/UnsavedGuard.svelte
 msgid "Your changes are not saved. This browser could not keep them, so you lose them when you leave."
 msgstr "Your changes are not saved. This browser could not keep them, so you lose them when you leave."
 
@@ -53951,3 +53954,28 @@ msgstr "Acknowledged by {0}"
 #: src/lib/components/alerts/receipts.svelte.ts
 msgid "Muted by {0}, for that person only"
 msgstr "Muted by {0}, for that person only"
+
+#: src/lib/components/clock-builder/ClockBuilderHeader.svelte
+msgid "Save and copy link"
+msgstr "Save and copy link"
+
+#: src/lib/components/clock-builder/ClockBuilderHeader.svelte
+msgid "Clock link"
+msgstr "Clock link"
+
+#: src/lib/components/clock-builder/ClockBuilderHeader.svelte
+msgid "The browser did not copy the link. Copy it from here:"
+msgstr "The browser did not copy the link. Copy it from here:"
+
+#: src/lib/components/shared/UnsavedGuard.svelte
+msgid "Your changes are not saved. You lose them when you leave."
+msgstr "Your changes are not saved. You lose them when you leave."
+
+#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
+#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
+msgid "The clock face is not saved."
+msgstr "The clock face is not saved."
+
+#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
+msgid "Link not copied"
+msgstr "Link not copied"

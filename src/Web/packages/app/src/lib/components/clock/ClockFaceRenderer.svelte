@@ -395,8 +395,12 @@
     {/each}
   </div>
 {:else}
+  <!-- In the editor the face grows to its widest row and leaves the scrolling to the canvas, so a
+       row wider than the canvas is scrolled to rather than clipped at both edges. -->
   <div
-    class="{className} dark relative flex flex-col items-center justify-center overflow-hidden text-foreground"
+    class="{className} dark relative flex flex-col items-center justify-center text-foreground {editor
+      ? 'min-h-full w-max min-w-full'
+      : 'overflow-hidden'}"
     style={bgStyle}
   >
     {@render body()}

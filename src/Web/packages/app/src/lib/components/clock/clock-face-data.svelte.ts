@@ -154,6 +154,10 @@ export function canAdd(
   return parts !== undefined && missingScopeFor(parts, type, feature) === null;
 }
 
+/**
+ * The scope the caller lacks to add a part, as the API reports it; null when the caller may add it
+ * or the API has not answered yet. A chart's base is `feature` undefined.
+ */
 export function missingScopeFor(
   parts: readonly ClockPartAccessDto[],
   type: string,

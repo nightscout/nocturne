@@ -12,6 +12,7 @@
   import Copy from "@lucide/svelte/icons/copy";
   import Undo2 from "@lucide/svelte/icons/undo-2";
   import Redo2 from "@lucide/svelte/icons/redo-2";
+  import X from "@lucide/svelte/icons/x";
   import type { ClockScreenStatus } from "#lib/api/index.js";
   import ClockScreenBadge from "#lib/components/clock/ClockScreenBadge.svelte";
 
@@ -30,6 +31,9 @@
     onUndo: () => void;
     onRedo: () => void;
     onCopyLink: () => void;
+    /** The face's link, shown to copy by hand when the browser refused to copy it. */
+    manualLink?: string | null;
+    onDismissManualLink?: () => void;
     onSave: () => void;
     onPreview: () => void;
     children?: Snippet;
@@ -47,6 +51,8 @@
     onUndo,
     onRedo,
     onCopyLink,
+    manualLink = null,
+    onDismissManualLink,
     onSave,
     onPreview,
     children,
@@ -128,4 +134,20 @@
       <span class="ml-2 hidden @xl:inline">Preview</span>
     </Button>
   </div>
+  {#if manualLink}
+    <div class="flex basis-full items-center gap-2 text-sm" role="status">
+      <span class="shrink-0 text-muted-foreground">The browser did not copy the link. Copy it from here:</span>
+      <Input
+        readonly
+        value={manualLink}
+        aria-label="Clock link"
+        size="sm"
+        class="min-w-0 flex-1"
+        onfocus={(e: FocusEvent & { currentTarget: HTMLInputElement }) => e.currentTarget.select()}
+      />
+      <Button variant="ghost" size="icon-sm" aria-label="Close" onclick={onDismissManualLink}>
+        <X class="size-4" />
+      </Button>
+    </div>
+  {/if}
 </header>
