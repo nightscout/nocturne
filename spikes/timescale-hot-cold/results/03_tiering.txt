@@ -1,0 +1,6 @@
+NOTICE:  view "sensor_glucose" does not exist, skipping
+ rebuild 
+---------
+ 
+(1 row)
+

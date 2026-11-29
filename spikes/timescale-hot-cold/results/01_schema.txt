@@ -1,0 +1,19 @@
+WARNING:  column type "character varying" used for "device" does not follow best practices
+HINT:  Use datatype TEXT instead.
+WARNING:  column type "character varying" used for "app" does not follow best practices
+HINT:  Use datatype TEXT instead.
+WARNING:  column type "character varying" used for "data_source" does not follow best practices
+HINT:  Use datatype TEXT instead.
+WARNING:  column type "character varying" used for "legacy_id" does not follow best practices
+HINT:  Use datatype TEXT instead.
+WARNING:  column type "character varying" used for "direction" does not follow best practices
+HINT:  Use datatype TEXT instead.
+WARNING:  column type "character varying" used for "glucose_processing" does not follow best practices
+HINT:  Use datatype TEXT instead.
+WARNING:  column type "character varying" used for "sync_identifier" does not follow best practices
+HINT:  Use datatype TEXT instead.
+ create_hypertable 
+-------------------
+ (1,t)
+(1 row)
+
