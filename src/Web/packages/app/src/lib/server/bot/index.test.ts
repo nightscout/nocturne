@@ -280,9 +280,12 @@ describe("the bot an alert is delivered by", { timeout: 60_000 }, () => {
 		expect(held.heartbeat).toHaveBeenCalledWith({ platforms: ["whatsapp"], service: "bot" });
 	});
 
-	it("tries again from the start-up chain when the API has not answered with the platform settings yet", async () => {
-		held.apiBaseUrl = "http://api.test";
-		held.fetchCredentials.mockResolvedValueOnce(null).mockResolvedValue([WHATSAPP_SETTINGS]);
+	it.each([
+		["no API URL is configured", null, undefined],
+		["an API URL is configured", "http://api.test", { platforms: ["whatsapp"], service: "bot" }],
+	])("tries again from the start-up chain when the platform settings could not be read and %s", async (_label, apiBaseUrl, heartbeat) => {
+		held.apiBaseUrl = apiBaseUrl;
+		held.fetchCredentials.mockRejectedValueOnce(new Error("connect ECONNREFUSED")).mockResolvedValue([WHATSAPP_SETTINGS]);
 		const connect = vi.spyOn(held.state!, "connect");
 		vi.spyOn(console, "error").mockImplementation(() => {});
 		const { startBot, getBot } = await import("./index");
@@ -295,7 +298,7 @@ describe("the bot an alert is delivered by", { timeout: 60_000 }, () => {
 		await vi.advanceTimersByTimeAsync(2_000);
 
 		expect(runningPlatforms(await getBot())).toEqual(["whatsapp"]);
-		expect(held.heartbeat).toHaveBeenLastCalledWith({ platforms: ["whatsapp"], service: "bot" });
+		expect(held.heartbeat.mock.calls.at(-1)?.[0]).toEqual(heartbeat);
 	});
 
 	it("starts from the environment when no API is configured to ask", async () => {

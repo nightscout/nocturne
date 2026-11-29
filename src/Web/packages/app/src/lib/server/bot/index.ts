@@ -104,11 +104,6 @@ export function getBot(): Promise<Bot> {
 
 async function initBot(baseDomain: string): Promise<Bot> {
 	const stored = await fetchDecryptedPlatformCredentials(fetch);
-	// With an API to ask, no answer is a failure to retry: a bot built from the environment alone
-	// would run without the platforms the stored settings enable.
-	if (stored === null && getApiBaseUrl()) {
-		throw new Error("The platform settings could not be read from the API");
-	}
 	const options: BotOptions = {
 		platforms: resolvePlatforms(stored),
 		postgresUrl: botPostgresUrl(),

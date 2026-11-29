@@ -48,6 +48,9 @@ function toOutcome(outcome: AlertAcknowledgementOutcome | undefined): Acknowledg
  * {@link buildScopedBotApiClient} (a specific tenant subdomain). The bot acts
  * as a trusted service, so it must use an explicit instance-key client — never
  * `locals.apiClient`, which carries only the end user's credentials.
+ *
+ * A client a handler may use after the response is built on the global `fetch`: a request's fetch
+ * is not for use then.
  */
 export function buildBotApiClient(api: ApiClient): BotApiClient {
   return {

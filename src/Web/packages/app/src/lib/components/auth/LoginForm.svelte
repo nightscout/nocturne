@@ -14,6 +14,7 @@
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
   import * as InputOTP from "#lib/components/ui/input-otp/index.js";
   import { FormError, FormField, useSubmission } from "#lib/forms/index.js";
+  import { signInFailedError } from "#lib/forms/submit-messages.svelte.js";
   import type { PasskeyLoginCompleteResponse } from "@nocturne/api-client";
   import { WebAuthnAbortService } from "@simplewebauthn/browser";
   import {
@@ -109,12 +110,8 @@
    */
   let passkeyError = $state<string | null>(null);
 
-  const recovery = useSubmission({
-    fallback: "Could not sign you in just now. Try again.",
-  });
-  const authenticator = useSubmission({
-    fallback: "Could not sign you in just now. Try again.",
-  });
+  const recovery = useSubmission({ fallback: signInFailedError() });
+  const authenticator = useSubmission({ fallback: signInFailedError() });
 
   // Browser support
   let passkeysSupported = $state(
