@@ -189,6 +189,7 @@ public class LoginHandoffControllerTests : IDisposable
             TenantId = _otherTenantId,
             SubjectId = _memberSubjectId,
             CodeHash = HashUtils.Sha256Hex(Code),
+            Purpose = LoginCodePurpose.Login,
             ExpiresAt = DateTime.UtcNow.AddMinutes(5),
         });
         await otherContext.SaveChangesAsync();
