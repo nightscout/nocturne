@@ -21,6 +21,10 @@
     "./thread-history": {
       "types": "./dist/lib/thread-history.d.ts",
       "default": "./dist/lib/thread-history.js"
+    },
+    "./state-sweep": {
+      "types": "./dist/lib/state-sweep.d.ts",
+      "default": "./dist/lib/state-sweep.js"
     }
   },
   "type": "module",

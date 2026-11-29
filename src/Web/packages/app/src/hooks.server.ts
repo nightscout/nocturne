@@ -431,9 +431,9 @@ export const init: ServerInit = () => {
   import("#lib/server/bot/index.js")
     .then((bot) => bot.startBot())
     .catch((err: unknown) => console.warn("[bot] could not load the bot to start it:", err));
-  import("#lib/server/bot/thread-history.js")
-    .then((history) => history.purgeKeptThreadHistory())
-    .catch((err: unknown) => console.warn("[bot] could not load the bot to delete its kept thread history:", err));
+  import("#lib/server/bot/state-upkeep.js")
+    .then((upkeep) => upkeep.startBotStateUpkeep())
+    .catch((err: unknown) => console.warn("[bot] could not load the bot to keep its state tidy:", err));
 };
 
 export const handleError: HandleServerError = async ({ kind, error, event }) => {
