@@ -31,6 +31,7 @@ public static class PageRouteIds
         "/(authenticated)/compatibility/[id]",
         "/(authenticated)/compatibility/test",
         "/(authenticated)/food",
+        "/(authenticated)/goals",
         "/(authenticated)/meals",
         "/(authenticated)/notifications",
         "/(authenticated)/oauth/consent",

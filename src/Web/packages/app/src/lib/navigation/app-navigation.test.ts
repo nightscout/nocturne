@@ -69,7 +69,7 @@ describe("buildAppNavigation", () => {
   it("withholds every owner surface from a public share", () => {
     const visible = titles(REPORTING_SHARE);
 
-    for (const owned of [...OWNER_ONLY, "People"]) {
+    for (const owned of [...OWNER_ONLY, "People", "Goals"]) {
       expect(visible).not.toContain(owned);
     }
   });
@@ -143,6 +143,15 @@ describe("buildAppNavigation", () => {
     expect(withoutReports).not.toContain("Reports");
     expect(withoutReports).toContain("Dashboard");
     expect(titles({ ...MEMBER, grantedScopes: ["reports.read"] })).toContain("Reports");
+  });
+
+  it("offers Goals, after Reports, to a member holding reports.read, and to no one else", () => {
+    const visible = titles(MEMBER);
+    expect(visible.indexOf("Goals")).toBe(visible.indexOf("Reports") + 1);
+    expect(buildAppNavigation(MEMBER).find((item) => item.id === "goals")?.href).toBe("/goals");
+
+    expect(titles({ ...MEMBER, grantedScopes: ["glucose.read", "alerts.read"] })).not.toContain("Goals");
+    expect(titles(GUEST)).not.toContain("Goals");
   });
 
   it("offers the platform group only to a platform admin", () => {
