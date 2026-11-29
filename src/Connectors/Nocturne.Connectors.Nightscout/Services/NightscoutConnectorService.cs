@@ -800,28 +800,71 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             return;
         }
 
-        var goneIds = new HashSet<string>();
+        var goneIds = await ConfirmGoneByShapeAsync(
+            gone.Collection,
+            candidates.Select(c => (c.Key, c.Value)),
+            read.Where(r => gone.CanLookUp(r.Key)).Select(r => (r.Key, r.Value)),
+            gone.ExistsAsync,
+            async (id, at, ct) =>
+            {
+                if (!await gone.ExistsAsync(id, at, ct) && !await gone.FoundAroundAsync(id, at, ct))
+                    return false;
+
+                _lookups.Remember(LookupSource, id, now + LookUpAgainAfter);
+                return true;
+            },
+            cancellationToken);
+
+        if (goneIds is not { Count: > 0 })
+            return;
+
+        var deleted = await gone.DeleteAsync(goneIds, cancellationToken);
+        _logger.LogInformation(
+            "[{ConnectorSource}] Deleted {Records} records of {Missing} {Collection} the source no longer has",
+            ConnectorSource, deleted, goneIds.Count, gone.Collection);
+    }
+
+    /// <summary>
+    ///     The ids of <paramref name="missing"/> the source is confirmed to have lost, for a source whose
+    ///     lookup by id cannot be trusted alone. Misses are grouped by id shape, and a group is
+    ///     looked up only once a canary of its shape, taken from <paramref name="present"/>, is found by
+    ///     <paramref name="canaryExistsAsync"/>. A canary not found means the lookup cannot answer, so none is
+    ///     gone and the result is empty. A shape with no canary is skipped.
+    /// </summary>
+    /// <param name="collection">The collection, for logging.</param>
+    /// <param name="missing">Each id the read did not return, with its stored time.</param>
+    /// <param name="present">Ids the source is known to hold, each with its time, in the order a canary is taken.</param>
+    /// <param name="canaryExistsAsync">Whether the source finds a canary by id.</param>
+    /// <param name="foundAsync">Whether the source still holds an id; the id is not gone when true.</param>
+    /// <returns>The gone ids, or null when a lookup failed and nothing is known.</returns>
+    private async Task<HashSet<string>?> ConfirmGoneByShapeAsync(
+        string collection,
+        IEnumerable<(string Id, DateTime At)> missing,
+        IEnumerable<(string Id, DateTime At)> present,
+        Func<string, DateTime, CancellationToken, Task<bool>> canaryExistsAsync,
+        Func<string, DateTime, CancellationToken, Task<bool>> foundAsync,
+        CancellationToken cancellationToken)
+    {
+        var goneIds = new HashSet<string>(StringComparer.Ordinal);
+        var known = present.ToList();
         try
         {
-            foreach (var kind in candidates.GroupBy(c => IsObjectId(c.Key)))
+            foreach (var kind in missing.GroupBy(m => IsObjectId(m.Id)))
             {
-                if (read.FirstOrDefault(r => IsObjectId(r.Key) == kind.Key && gone.CanLookUp(r.Key)) is not { Key: not null } canary)
+                if (known.FirstOrDefault(p => IsObjectId(p.Id) == kind.Key) is not { Id: not null } canary)
                     continue;
 
-                if (!await gone.ExistsAsync(canary.Key, canary.Value, cancellationToken))
+                if (!await canaryExistsAsync(canary.Id, canary.At, cancellationToken))
                 {
                     _logger.LogWarning(
-                        "[{ConnectorSource}] The source could not find one of its {Collection} it had just returned by id; deleting none",
-                        ConnectorSource, gone.Collection);
-                    return;
+                        "[{ConnectorSource}] The source could not find one of its {Collection} it holds by id; deleting none",
+                        ConnectorSource, collection);
+                    return [];
                 }
 
                 foreach (var (id, at) in kind)
                 {
-                    if (await gone.ExistsAsync(id, at, cancellationToken)
-                        || await gone.FoundAroundAsync(id, at, cancellationToken))
-                        _lookups.Remember(LookupSource, id, now + LookUpAgainAfter);
-                    else
+                    if (!await foundAsync(id, at, cancellationToken))
                         goneIds.Add(id);
                 }
             }
@@ -829,17 +872,11 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
         {
             _logger.LogWarning(ex,
-                "[{ConnectorSource}] Looking {Collection} up by id failed; deleting none", ConnectorSource, gone.Collection);
-            return;
+                "[{ConnectorSource}] Looking {Collection} up by id failed; deleting none", ConnectorSource, collection);
+            return null;
         }
 
-        if (goneIds.Count == 0)
-            return;
-
-        var deleted = await gone.DeleteAsync(goneIds, cancellationToken);
-        _logger.LogInformation(
-            "[{ConnectorSource}] Deleted {Records} records of {Missing} {Collection} the source no longer has",
-            ConnectorSource, deleted, goneIds.Count, gone.Collection);
+        return goneIds;
     }
 
     /// <summary>
