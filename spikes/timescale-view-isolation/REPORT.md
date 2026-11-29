@@ -4,7 +4,60 @@ Spike, not for merge. Local Docker only (`timescale/timescaledb:latest-pg17`: Po
 TimescaleDB 2.32.1), synthetic data shaped like `sensor_glucose`. No production data was read or
 copied. Scripts and raw output are next to this file (`*.sql`, `results/`).
 
-> Work in progress: sections are filled in as each measurement completes.
+## Summary
+
+**Verdict: go with conditions. It works, but the case on `sensor_glucose` alone is thin.** A
+security-barrier view over a columnstore hypertable isolates tenants as well as today's RLS (every
+leak test matched, including non-leakproof functions against Timescale's own scan nodes). The
+conversion can be done online, with no data loss and a few minutes of API downtime. What it buys
+is about 13 GB of disk. A Hetzner Volume buys that for well under a euro a month, so do it only if
+growth (or `aps_snapshots`, 26 GB, unmeasured here) makes disk the real constraint.
+
+- **Expected saving on prod:** `sensor_glucose` 17 GB → about 3–4 GB (with a 30-day uncompressed
+  window), so about 13 GB of the 45 GB free comes back once the old copy is dropped. Synthetic data
+  measured 4.4x on the whole table and 6.5x after a batched conversion. Real rows compress better
+  (11–13x on the data in the earlier spike), but the recent uncompressed window and the indexes on
+  it dominate what is left.
+- **Conditions (all before the conversion):**
+  1. Use a custom image `FROM postgres:17.6` plus Timescale's Debian package, never
+     `timescale/timescaledb`. That image uses musl, and every text index on the existing data
+     directory reads as corrupt under it.
+  2. Fix the restore drill. On the stock image it passes today with **0 glucose rows**. It needs the
+     same image, `timescaledb_pre_restore()`/`post_restore()` in the restore stream, and a row-count
+     check.
+  3. Land the upstream seam (below).
+  4. Bound the latest-value queries by time.
+  5. Set up maintenance: recompression policy and periodic REINDEX of the compressed chunks.
+  6. Add the TSL notice to the third-party notices.
+- **Upstream nocturne changes** (each is a no-op or correct on plain PostgreSQL):
+  1. A configured list of view-isolated tables, which `ReconcileShareRlsPoliciesAsync` skips and
+     `VerifyRlsAsync` checks as "no app grant, barrier view present".
+  2. `IDatabaseLifecycleHook` (before and after migrations), with no implementation upstream.
+  3. `ConcurrentIndexBuilder` builds on a hypertable with `transaction_per_chunk` instead of
+     `CONCURRENTLY`.
+  4. A sync upsert that moves `timestamp` does delete + insert instead of an update.
+  5. A per-tenant advisory lock around find-then-insert upserts, so dedup no longer depends on the
+     partial unique indexes.
+  6. Every latest-value read carries a time bound (`timestamp > now() - interval '…'`). The stream
+     reads in `SensorGlucoseRepository` already take a `since`; the others need checking.
+  7. `GlucoseStreamFlags` and other by-id writes pass the tenant and the time window as values.
+  8. A guard test naming the converted tables. It fails a migration that uses `CONCURRENTLY`, a
+     type change, a non-constant default or a whole-table `timestamp` rewrite on one of them.
+- **Biggest risks:**
+  - **Backups that look fine and are not.** The stock-image drill passes with no glucose data.
+    A plain restore silently drops the hypertable's FKs and doubles its chunk indexes. Replaying a
+    dump into a non-empty database silently doubles every compressed batch, because compressed
+    chunk tables have no unique index. This happened once in this spike and was repaired.
+  - **Reads get slower.** Most reads take 2–4x longer, and planning takes 3–7 ms per statement.
+    An unbounded latest-value read goes from 0.05 ms to 96 ms because the barrier defeats ordered
+    chunk append.
+  - **Upstream migration friction.** Any nocturne migration touching a converted table can break
+    cloud startup. The guard test and a cloud CI job against a converted database are the only
+    defence.
+  - **Bloat from failed writes.** A failed or rolled-back write on compressed chunks leaves the
+    decompressed rows' index pages behind. VACUUM does not return them; REINDEX does (7.4 GB here).
+  - **Dedup moves into the app.** At-most-one per sync key moves from a database unique index to an
+    application lock.
 
 ## Main design question: how much of this has to live in nocturne?
 
@@ -115,6 +168,9 @@ The seam for (b), smallest set that is safe:
    find-then-insert, so the unique keys can carry `timestamp` in the cloud without losing the
    at-most-one guarantee. Upstream keeps its keys; the cloud re-keys after migrations under the
    same index names, so later EF migrations that name them still resolve.
+
+Measuring added two more items: time-bounded latest-value reads, and the tenant and time window as
+values on by-id writes (summary items 6 and 7).
 
 Plus a guard test upstream naming the tables the cloud converts, which fails a new migration that
 touches one with an operation the columnstore refuses (`CONCURRENTLY`, column type change,
