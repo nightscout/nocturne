@@ -223,6 +223,54 @@ public class ClockFaceDataServiceTests
     }
 
     [Fact]
+    public async Task AChartForecast_CarriesOnlyTheCurvesAndTheTimeTheyStartAt()
+    {
+        _charts.Setup(c => c.GetDashboardChartDataAsync(
+                It.IsAny<long>(), It.IsAny<long>(), 5, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DashboardChartData());
+        var startedAt = _time.GetUtcNow().AddMinutes(-7);
+        _predictions.Setup(p => p.GetPredictionsAsync(null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new GlucosePredictionResponse
+            {
+                Timestamp = startedAt,
+                IntervalMinutes = 10,
+                CurrentBg = 111,
+                Delta = -3,
+                EventualBg = 99,
+                Iob = 2.5,
+                Cob = 30,
+                SensitivityRatio = 1.2,
+                Algorithm = AidAlgorithm.Loop,
+                Predictions = new PredictionCurves
+                {
+                    Default = [100, 101],
+                    IobOnly = [102],
+                    Uam = [103],
+                    Cob = [104],
+                    ZeroTemp = [105],
+                },
+            });
+
+        var forecast = (await Service().ReadChartAsync(
+            Face(new ClockElement { Type = "chart", ChartConfig = new ClockChartConfig { ShowPredictions = true } }),
+            AllScopes, CancellationToken.None)).Predictions!;
+
+        forecast.Should().BeEquivalentTo(new GlucosePredictionResponse
+        {
+            Timestamp = startedAt,
+            IntervalMinutes = 10,
+            Predictions = new PredictionCurves
+            {
+                Default = [100, 101],
+                IobOnly = [102],
+                Uam = [103],
+                Cob = [104],
+                ZeroTemp = [105],
+            },
+        });
+    }
+
+    [Fact]
     public async Task AFaceWithNoChart_ReadsNoChart()
     {
         var chart = await Service().ReadChartAsync(
