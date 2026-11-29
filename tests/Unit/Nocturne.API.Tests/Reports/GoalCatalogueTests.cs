@@ -28,6 +28,22 @@ public class GoalCatalogueTests
     }
 
     [Fact]
+    public void Every_period_fact_says_how_it_draws_and_only_a_range_fact_names_a_side()
+    {
+        foreach (var fact in Catalogue.Facts)
+        {
+            var name = (fact.Dataset, fact.Field.Name);
+            GoalCatalogue.Drawings.Should().ContainKey(name, "a goal's pin needs the top of its bar");
+            var drawing = GoalCatalogue.Drawings[name];
+            drawing.ScaleMax.Should().BePositive();
+            if (fact.Field.Unit == "%")
+                drawing.ScaleMax.Should().BeLessThanOrEqualTo(100, fact.Field.Name);
+            (drawing.Side is not null).Should().Be(fact.Range is not null, fact.Field.Name);
+        }
+        GoalCatalogue.Drawings.Keys.Should().BeSubsetOf(Catalogue.Facts.Select(f => (f.Dataset, f.Field.Name)), "an entry names a fact");
+    }
+
+    [Fact]
     public void An_unknown_dataset_is_refused_at_the_dataset() =>
         Catalogue.Check("no_such_dataset", "timeInRangePercent", 14, GoalComparison.AtLeast, 70).Keys.Should().Equal("dataset");
 

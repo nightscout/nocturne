@@ -40,6 +40,13 @@ public enum GoalUncheckableReason
 /// <summary>A range of time a figure was read over.</summary>
 public sealed record GoalPeriod([property: Required] DateTimeOffset From, [property: Required] DateTimeOffset To);
 
+/// <summary>
+/// The glucose a goal's fact counts, in mg/dL: a null <see cref="Low"/> counts every value below <see cref="High"/>, a
+/// null <see cref="High"/> every value above <see cref="Low"/>.
+/// </summary>
+/// <param name="VariesOverDay">The person's own range changes over the day, so its bounds are its widest edges.</param>
+public sealed record GoalRange(double? Low, double? High, [property: Required] bool VariesOverDay);
+
 /// <summary>The person's own target range an own-range figure was measured against, in mg/dL.</summary>
 /// <param name="VariesOverDay">The range changes over the day, so its low and high are its widest edges.</param>
 public sealed record GoalOwnRange(
@@ -115,6 +122,16 @@ public sealed record GoalStep(
 /// A proposal an owner may put in force now: false for a next step of a goal no longer active, and for a goal that follows
 /// none on a fact that now has an active goal. An owner may still decline it. False for any goal not proposed.
 /// </param>
+/// <param name="Label">The fact's label; the stored field name for a fact the engine no longer has.</param>
+/// <param name="Color">The fact's colour; null for a fact with none.</param>
+/// <param name="ScaleMax">
+/// The top of the pin's bar, in <see cref="Unit"/>; a figure above it draws at the top. Null for a fact the engine no
+/// longer has.
+/// </param>
+/// <param name="Range">
+/// The glucose the fact counts: the consensus bounds the engine judges with, or the person's own range as the judging read
+/// it. Null for a fact that counts no range, and for an own-range fact that was not judged for the reader.
+/// </param>
 public sealed record GoalView(
     [property: Required] Guid Id,
     [property: Required] string Dataset,
@@ -137,7 +154,11 @@ public sealed record GoalView(
     GoalProgress? Progress,
     GoalUncheckableReason? Uncheckable,
     string? MissingScope,
-    [property: Required] bool CanAccept);
+    [property: Required] bool CanAccept,
+    [property: Required] string Label,
+    ChartColor? Color,
+    double? ScaleMax,
+    GoalRange? Range);
 
 /// <summary>The person's goals for the reader, oldest first, and the writes the reader may make.</summary>
 /// <param name="CanSet">
@@ -186,7 +207,37 @@ internal static class GoalViews
             ProgressOf(goal, judging),
             judging.Uncheckable,
             judging.MissingScope,
-            CanAccept(goal, all));
+            CanAccept(goal, all),
+            judging.Condition?.Field.Label ?? goal.Field,
+            judging.Condition?.Field.Color,
+            judging.Condition is { } condition ? GoalCatalogue.DrawingOf(condition)?.ScaleMax : null,
+            RangeOf(judging));
+    }
+
+    /// <summary>
+    /// The glucose the judged fact counts: for a consensus fact the engine's consensus thresholds, for an own-range fact
+    /// the bound the judgement read.
+    /// </summary>
+    internal static GoalRange? RangeOf(GoalJudging judging)
+    {
+        if (judging.Condition is not { } condition || GoalCatalogue.DrawingOf(condition)?.Side is not { } side)
+            return null;
+
+        var consensus = new GlycemicThresholds();
+        var bound = condition.Fact.Range switch
+        {
+            ReportRangeFamily.Consensus when side == GoalRangeSide.In => new FlagBound(consensus.TargetBottom, consensus.TargetTop, false),
+            ReportRangeFamily.Consensus => new FlagBound(consensus.Low, consensus.High, false),
+            ReportRangeFamily.Own => judging.Judgement?.Bound,
+            _ => null,
+        };
+
+        return bound is null ? null : side switch
+        {
+            GoalRangeSide.Below => new GoalRange(null, bound.Low, bound.VariesOverDay),
+            GoalRangeSide.Above => new GoalRange(bound.High, null, bound.VariesOverDay),
+            _ => new GoalRange(bound.Low, bound.High, bound.VariesOverDay),
+        };
     }
 
     /// <summary>

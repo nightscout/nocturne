@@ -6,6 +6,7 @@ using Nocturne.API.Reports.Goals;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Reports;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Goals;
 using Xunit;
@@ -363,6 +364,52 @@ public partial class FlagFactEvaluatorTests
         view.Record.Select(r => r.Kind).Should().Equal(GoalEventKind.Replaced, GoalEventKind.Set);
         GoalViews.Of(next, limited[1], all).Steps[0].State.Should().Be(GoalState.Replaced);
         GoalViews.Of(previous, owner[0], all).State.Should().Be(GoalState.Reached);
+    }
+
+    // ---- what a goal's pin draws ----
+
+    [Fact]
+    public async Task A_goal_names_its_facts_label_colour_scale_and_the_consensus_bounds_it_counts()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+        Goal[] goals =
+        [
+            GoalOn("timeInRangePercent", GoalComparison.AtLeast, 70),
+            GoalOn("timeBelow", GoalComparison.AtMost, 4),
+            GoalOn("timeAbove", GoalComparison.AtMost, 25),
+            GoalOn("cv", GoalComparison.AtMost, 36),
+            GoalOn("mean", GoalComparison.AtMost, 154),
+            GoalOn("noSuchFact", GoalComparison.AtMost, 4),
+        ];
+
+        var judgings = await JudgeGoalsAsync(harness, person, new GoalReader(Reports, false), goals);
+        var views = goals.Select((g, i) => GoalViews.Of(g, judgings[i], goals.ToDictionary(x => x.Id))).ToList();
+
+        views.Select(v => (v.Label, v.Color, v.ScaleMax, v.Range)).Should().Equal(
+            ("Time in consensus range", ChartColor.GlucoseInRange, 100, new GoalRange(70, 180, false)),
+            ("Time below consensus range", ChartColor.GlucoseLow, 10, new GoalRange(null, 70, false)),
+            ("Time above consensus range", ChartColor.GlucoseHigh, 100, new GoalRange(180, null, false)),
+            ("CV", (ChartColor?)null, 60, (GoalRange?)null),
+            ("Mean glucose", null, 250, null),
+            ("noSuchFact", null, (double?)null, null));
+    }
+
+    [Fact]
+    public async Task An_own_range_goal_counts_the_persons_range_as_judged_and_none_when_not_judged()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(_ => 90, TimeSpan.FromDays(15), AllDay(80, 160)), Therapy);
+        var below = GoalOn("timeBelowOwnRange", GoalComparison.AtMost, 4);
+        var inRange = GoalOn("timeInOwnRange", GoalComparison.AtLeast, 70);
+        var all = new Dictionary<Guid, Goal> { [below.Id] = below, [inRange.Id] = inRange };
+
+        var judged = await JudgeGoalsAsync(harness, person, new GoalReader(Therapy, false), below, inRange);
+        var limited = await JudgeGoalsAsync(harness, person, new GoalReader(Therapy, true), below);
+
+        GoalViews.Of(below, judged[0], all).Range.Should().Be(new GoalRange(null, 80, false));
+        GoalViews.Of(inRange, judged[1], all).Range.Should().Be(new GoalRange(80, 160, false));
+        GoalViews.Of(below, limited[0], all).Range.Should().BeNull("the person's own range is not read for a 24-hour reader");
     }
 
     [Fact]
