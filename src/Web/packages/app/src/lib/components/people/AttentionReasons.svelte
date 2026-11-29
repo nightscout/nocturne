@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import { getFlagRuleFacts } from "#lib/api/generated/flagRules.generated.remote.js";
   import {
     TenantOverviewAttentionKind,
     type TenantOverviewItem,
@@ -17,8 +18,9 @@
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { attentionPhrase } from "./attention-phrases.svelte.js";
   import { flagFacts, flagReasons, isMarkedLevel, isStrongLevel } from "./flag-reasons.js";
+  import { findFact } from "./flag-rule-form.js";
   import {
-    ruleLevelWord,
+    ruleLevelLabel,
     ruleReasonDetails,
     ruleReasonLines,
     ruleReasonPhrase,
@@ -64,6 +66,9 @@
   const facts = $derived(flagFacts(flags));
   const showFlags = $derived(flags.length > 0 && !(compact && live.length > 0));
   const description = $derived(flags.map(({ rule, level }) => ruleReasonLines(rule, level)));
+  /** The fact catalogue names a glucose band by its edge; one read serves every row and the rules strip. */
+  const factsQuery = $derived(showFlags && !detailed ? getFlagRuleFacts() : null);
+  const catalogue = $derived(factsQuery?.current?.facts ?? []);
 </script>
 
 {#if live.length > 0 || showFlags}
@@ -101,7 +106,7 @@
           <span class="min-w-0">
             <span class={isStrongLevel(level) ? "font-medium" : ""}>{ruleReasonPhrase(rule)}</span>
             {#if isMarkedLevel(level)}
-              <Badge variant="outline" size={markSize} class="ml-1 align-middle">{ruleLevelWord(level)}</Badge>
+              <Badge variant="outline" size={markSize} class="ml-1 align-middle">{ruleLevelLabel(level)}</Badge>
             {/if}
             {#each ruleReasonDetails(rule) as detail (detail)}
               <span class="block text-muted-foreground">{detail}</span>
@@ -140,11 +145,11 @@
               <span class="mx-1 text-muted-foreground">·</span><wbr />
             {/if}
             <span class="whitespace-nowrap {isStrongLevel(fact.level) ? 'font-medium' : ''}"
-              >{ruleReasonShort(fact.rule)}{#if fact.rule.coverage != null}<CircleDashed
+              >{ruleReasonShort(fact.rule, findFact(catalogue, fact.rule.dataset, fact.rule.field))}{#if fact.rule.coverage != null}<CircleDashed
                   class="ml-1 inline-block align-text-bottom text-muted-foreground {iconClass}"
                   data-testid="attention-flag-limited"
                 />{/if}{#if isMarkedLevel(fact.level)}<Badge variant="outline" size={markSize} class="ml-1 align-middle"
-                  >{ruleLevelWord(fact.level)}</Badge
+                  >{ruleLevelLabel(fact.level)}</Badge
                 >{/if}{#if fact.yours}<Badge variant="outline" size={markSize} class="ml-1 align-middle">Yours</Badge
                 >{/if}</span
             >

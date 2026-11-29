@@ -83,8 +83,8 @@ describe("PeopleRuleStrip", () => {
     expect(state.teamReads).toEqual([ward.id]);
     expect(chipTexts()).toEqual([
       "Below 70 > 4% · 14 days",
-      "Mean > 180 mg/dL · 14 days",
-      "Since last reading > 2 h",
+      "Mean glucose > 180 mg/dL · 14 days",
+      "Hours since the last reading > 2 h",
     ]);
     expect(groupLabels()).toEqual(["Ward 4", "Yours"]);
     const chip = page.getByTestId("people-rule-chip").first().element();
@@ -125,7 +125,7 @@ describe("PeopleRuleStrip", () => {
       "Cannot be checked for 2 of the people this team follows that you can see"
     );
     expect(own.getAttribute("title")).toBe(
-      "Mean glucose in the last 14 days is above 200 mg/dL\nYour rule\nCannot be checked for 3 of the people you follow"
+      "Mean glucose in the last 14 days is above 200 mg/dL\nYour rule\nCannot be checked for 3 of the people you follow."
     );
   });
 

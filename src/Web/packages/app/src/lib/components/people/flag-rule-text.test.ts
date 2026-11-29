@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { FlagRuleComparison, FlagRuleSource, NotificationUrgency } from "@nocturne/api-client";
+import { FlagFactBandKind, FlagRuleComparison, FlagRuleSource, NotificationUrgency } from "@nocturne/api-client";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-import { makeRule, makeRuleReason } from "./flag-rule-fixtures.js";
+import { BAND_FACTS, FLAG_FACTS, makeRule, makeRuleReason } from "./flag-rule-fixtures.js";
 import {
   cannotCheckSentence,
   factShortLabel,
@@ -11,7 +11,6 @@ import {
   previewSentence,
   ruleChipText,
   ruleLevelLabel,
-  ruleLevelWord,
   ruleReasonDetails,
   ruleReasonLines,
   ruleReasonPhrase,
@@ -111,68 +110,99 @@ describe("rule reason phrases", () => {
 
 describe("short rule reasons", () => {
   it.each([
-    ["timeInRangePercent", "Time in consensus range", 43, "TIR 43% (14 days)"],
-    ["timeBelow", "Time below consensus range", 6.2, "Below 70 6.2% (14 days)"],
-    ["timeVeryLow", "Time very low", 1.5, "Below 54 1.5% (14 days)"],
-    ["timeAbove", "Time above consensus range", 30, "Above 180 30% (14 days)"],
-    ["timeVeryHigh", "Time very high", 12, "Above 250 12% (14 days)"],
-    ["timeInOwnRange", "Time in own range", 50, "In own range 50% (14 days)"],
-    ["timeBelowOwnRange", "Time below own range", 5, "Below own range 5% (14 days)"],
-    ["timeAboveOwnRange", "Time above own range", 40, "Above own range 40% (14 days)"],
-    ["sensorWornPercent", "Sensor worn", 61, "Wear 61% (14 days)"],
-  ])("names %s by its short name, with the period", (field, label, value, short) => {
-    expect(ruleReasonShort(makeRuleReason({ field, label, value }))).toBe(short);
+    ["timeInRangePercent", 43, "TIR 43% (14 days)"],
+    ["timeBelow", 6.2, "Below 70 6.2% (14 days)"],
+    ["timeVeryLow", 1.5, "Below 54 1.5% (14 days)"],
+    ["timeAbove", 30, "Above 180 30% (14 days)"],
+    ["timeVeryHigh", 12, "Above 250 12% (14 days)"],
+    ["timeInOwnRange", 50, "In own range 50% (14 days)"],
+    ["timeBelowOwnRange", 5, "Below own range 5% (14 days)"],
+    ["timeAboveOwnRange", 40, "Above own range 40% (14 days)"],
+  ])("names the band of %s by its edge, with the period", (field, value, short) => {
+    const fact = BAND_FACTS[field];
+
+    expect(ruleReasonShort(makeRuleReason({ field, label: fact.field.label, value }), fact)).toBe(short);
   });
 
-  it("names a fact with no short name by its own label", () => {
-    expect(ruleReasonShort(makeRuleReason({ field: "cv", label: "CV", value: 38 }))).toBe("CV 38% (14 days)");
+  it("names a fact with no band, or not in the catalogue, by its own label", () => {
+    expect(ruleReasonShort(makeRuleReason({ field: "cv", label: "CV", value: 38 }), FLAG_FACTS[2])).toBe(
+      "CV 38% (14 days)"
+    );
+    expect(ruleReasonShort(makeRuleReason({ value: 2 }), undefined)).toBe("Time below consensus range 2% (14 days)");
   });
 
   it("states one fact over two periods as two figures, each with its period", () => {
-    expect(ruleReasonShort(makeRuleReason({ value: 2, days: 1 }))).toBe("Below 70 2% (1 day)");
-    expect(ruleReasonShort(makeRuleReason({ value: 6.2, days: 14 }))).toBe("Below 70 6.2% (14 days)");
+    expect(ruleReasonShort(makeRuleReason({ value: 2, days: 1 }), FLAG_FACTS[0])).toBe("Below 70 2% (1 day)");
+    expect(ruleReasonShort(makeRuleReason({ value: 6.2, days: 14 }), FLAG_FACTS[0])).toBe("Below 70 6.2% (14 days)");
   });
 
-  it.each([
-    ["hoursSinceReading", "h", 3, "Since last reading 3 h"],
-    ["sensorHoursLeft", "h", 12, "Sensor time left 12 h"],
-    ["siteHoursLeft", "h", 6, "Site time left 6 h"],
-    ["insulinOnBoard", "U", 2.5, "IOB 2.5 U"],
-    ["carbsOnBoard", "g", 30, "COB 30 g"],
-  ])("names the live fact %s by its short name", (field, unit, value, short) => {
-    expect(ruleReasonShort(makeRuleReason({ dataset: "current_status", field, unit, value, days: undefined }))).toBe(
-      short
-    );
+  it("names a live fact by its label, with no period", () => {
+    const reason = makeRuleReason({
+      dataset: "current_status",
+      field: "hoursSinceReading",
+      label: "Hours since the last reading",
+      unit: "h",
+      value: 3,
+      days: undefined,
+    });
+
+    expect(ruleReasonShort(reason, FLAG_FACTS[3])).toBe("Hours since the last reading 3 h");
   });
 
-  it("names a glucose edge and a glucose figure in the viewer's unit", () => {
+  it("names a glucose edge in the viewer's unit to one place, and a glucose figure in it", () => {
     glucoseUnits.current = "mmol";
 
-    expect(ruleReasonShort(makeRuleReason({ value: 6.2 }))).toBe("Below 3.9 6.2% (14 days)");
-    expect(ruleReasonShort(meanReason)).toBe("Mean 10 mmol/L (14 days)");
+    expect(ruleReasonShort(makeRuleReason({ value: 6.2 }), FLAG_FACTS[0])).toBe("Below 3.9 6.2% (14 days)");
+    expect(ruleReasonShort(makeRuleReason({ field: "timeAbove", value: 30 }), BAND_FACTS.timeAbove)).toBe(
+      "Above 10.0 30% (14 days)"
+    );
+    expect(ruleReasonShort(makeRuleReason({ field: "timeVeryLow", value: 1 }), BAND_FACTS.timeVeryLow)).toBe(
+      "Below 3.0 1% (14 days)"
+    );
+    expect(ruleReasonShort(meanReason, FLAG_FACTS[2])).toBe("Mean glucose 10 mmol/L (14 days)");
   });
 
-  it("keeps a fact of another dataset by its own label", () => {
-    expect(factShortLabel("device_status", "reservoir", "Reservoir")).toBe("Reservoir");
-    expect(factShortLabel("current_status", "timeBelow", "Odd")).toBe("Odd");
+  it("keeps the label of a band whose kind this build does not know", () => {
+    const fact = { band: { kind: "nearRange" as FlagFactBandKind, fromMgdl: 60 } };
+
+    expect(factShortLabel(fact, "Time near range")).toBe("Time near range");
+  });
+
+  it("names a consensus range with one edge missing as the own range", () => {
+    expect(factShortLabel({ band: { kind: FlagFactBandKind.InRange, fromMgdl: 70 } }, "Time in range")).toBe(
+      "In own range"
+    );
   });
 });
 
 describe("rule chips", () => {
   it("states a period rule's short name, comparison, value and period", () => {
-    expect(ruleChipText(makeRule({ field: "timeInRangePercent", comparison: FlagRuleComparison.Below, value: 50 }), "Time in consensus range", "%")).toBe(
-      "TIR < 50% · 14 days"
-    );
-    expect(ruleChipText(makeRule(), "Time below consensus range", "%")).toBe("Below 70 > 4% · 14 days");
+    expect(
+      ruleChipText(
+        makeRule({ field: "timeInRangePercent", comparison: FlagRuleComparison.Below, value: 50 }),
+        BAND_FACTS.timeInRangePercent,
+        "Time in consensus range"
+      )
+    ).toBe("TIR < 50% · 14 days");
+    expect(ruleChipText(makeRule(), FLAG_FACTS[0], "Time below consensus range")).toBe("Below 70 > 4% · 14 days");
   });
 
   it("states a live rule with no period", () => {
     const rule = makeRule({ dataset: "current_status", field: "hoursSinceReading", days: undefined, value: 2 });
 
-    expect(ruleChipText(rule, "Hours since the last reading", "h")).toBe("Since last reading > 2 h");
-    expect(ruleChipText({ ...rule, comparison: FlagRuleComparison.Below }, "Hours since the last reading", "h")).toBe(
-      "Since last reading < 2 h"
+    expect(ruleChipText(rule, FLAG_FACTS[3], "Hours since the last reading")).toBe("Hours since the last reading > 2 h");
+    expect(ruleChipText({ ...rule, comparison: FlagRuleComparison.Below }, FLAG_FACTS[3], "Hours since the last reading")).toBe(
+      "Hours since the last reading < 2 h"
     );
+  });
+
+  it("states a glucose rule's value in the viewer's unit, and a rule of an unknown fact by its label", () => {
+    glucoseUnits.current = "mmol";
+
+    expect(ruleChipText(makeRule({ field: "mean", value: 180 }), FLAG_FACTS[2], "Mean glucose")).toBe(
+      "Mean glucose > 10 mmol/L · 14 days"
+    );
+    expect(ruleChipText(makeRule({ field: "gone" }), undefined, "gone")).toBe("gone > 4 · 14 days");
   });
 });
 
@@ -192,22 +222,17 @@ describe("rule reason lines", () => {
     ]);
   });
 
+  it("states no level for a flag the row marks with none", () => {
+    expect(ruleReasonLines(makeRuleReason(), NotificationUrgency.Warn)).toEqual([
+      "Time below consensus range: 6.5% in the last 14 days. Your rule: above 4%",
+    ]);
+    expect(ruleReasonLines(makeRuleReason(), NotificationUrgency.Urgent)).toContain("Level: Urgent");
+  });
+
   it("states the viewer's own rule with no team line", () => {
     expect(ruleReasonLines(makeRuleReason())).toEqual([
       "Time below consensus range: 6.5% in the last 14 days. Your rule: above 4%",
     ]);
-  });
-});
-
-describe("rule level words", () => {
-  it.each([
-    [NotificationUrgency.Info, "Info"],
-    [NotificationUrgency.Warn, "Warning"],
-    [NotificationUrgency.Hazard, "Hazard"],
-    [NotificationUrgency.Urgent, "Urgent"],
-    [undefined, null],
-  ])("names the %s level %s", (level, word) => {
-    expect(ruleLevelWord(level)).toBe(word);
   });
 });
 
@@ -273,6 +298,7 @@ describe("rule levels and previews", () => {
     expect(ruleLevelLabel(NotificationUrgency.Hazard)).toBe("Hazard");
     expect(ruleLevelLabel(NotificationUrgency.Urgent)).toBe("Urgent");
     expect(ruleLevelLabel(undefined)).toBe("Warning");
+    expect(ruleLevelLabel(null)).toBe("Warning");
   });
 
   it("counts the people a draft flags, and says nothing until one person is checked", () => {

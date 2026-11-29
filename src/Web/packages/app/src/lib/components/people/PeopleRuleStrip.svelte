@@ -14,7 +14,7 @@
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import Settings2 from "@lucide/svelte/icons/settings-2";
   import { findFact } from "./flag-rule-form.js";
-  import { ruleChipText, ruleSentence } from "./flag-rule-text.svelte.js";
+  import { cannotCheckSentence, ruleChipText, ruleSentence } from "./flag-rule-text.svelte.js";
 
   interface Props {
     /** The teams whose rules the list was judged by, as the overview names them. */
@@ -67,7 +67,7 @@
       const label = fact?.field.label ?? rule.field ?? "";
       return {
         key: ruleKey(summary),
-        text: ruleChipText(rule, label, fact?.field.unit),
+        text: ruleChipText(rule, fact, label),
         sentence: ruleSentence(rule, label, fact?.field.unit),
         cannotCheckCount: summary.cannotCheckCount ?? 0,
       };
@@ -89,10 +89,7 @@
   let open = $state(false);
 
   function cannotCheckText(chip: Chip, team: TenantOverviewRuleTeam | null): string | null {
-    if (chip.cannotCheckCount <= 0) return null;
-    return team
-      ? `Cannot be checked for ${chip.cannotCheckCount} of the people this team follows that you can see`
-      : `Cannot be checked for ${chip.cannotCheckCount} of the people you follow`;
+    return chip.cannotCheckCount > 0 ? cannotCheckSentence(chip.cannotCheckCount, team !== null) : null;
   }
 
   function titleOf(chip: Chip, team: TenantOverviewRuleTeam | null): string {

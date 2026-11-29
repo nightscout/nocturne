@@ -13,6 +13,11 @@ import {
   type TenantReviewPerson,
 } from "@nocturne/api-client";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
+vi.mock("#lib/api/generated/flagRules.generated.remote.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getFlagRuleFacts: (await import("./flag-rule-fixtures.js")).flagRuleFactsQuery,
+}));
+
 import PeopleRoster from "./PeopleRoster.svelte";
 import {
   makePerson,
@@ -243,7 +248,7 @@ describe("Review flag marks", () => {
     expect(marks).toHaveLength(1);
     expect(marks[0].closest('[data-testid="review-below"]')).not.toBeNull();
     expect(marks[0].querySelector(".lucide-flag")).not.toBeNull();
-    expect(textOf(marks[0])).toContain("Flagged: Flag label: 6.5% in the last 14 days (your rule: above 4%).");
+    expect(textOf(marks[0])).toContain("Flagged: Flag label: 6.5% in the last 14 days. Your rule: above 4%.");
     expect(rowOf("Person1").querySelector('[data-testid="flag-mark"]')).toBeNull();
   });
 

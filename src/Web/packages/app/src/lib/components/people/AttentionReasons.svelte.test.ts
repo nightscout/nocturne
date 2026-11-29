@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   FlagRuleSource,
   GlucoseDirection,
@@ -10,6 +10,11 @@ import {
   type TenantOverviewAttention,
   type TenantOverviewItem,
 } from "@nocturne/api-client";
+vi.mock("#lib/api/generated/flagRules.generated.remote.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getFlagRuleFacts: (await import("./flag-rule-fixtures.js")).flagRuleFactsQuery,
+}));
+
 import AttentionReasons from "./AttentionReasons.svelte";
 import { makePerson } from "./people-fixtures.js";
 import { makeRuleReason, ruleAttention } from "./flag-rule-fixtures.js";
@@ -49,10 +54,10 @@ describe("AttentionReasons", () => {
 
     const item = page.getByTestId("attention-flags").element();
     expect(item.querySelector(".sr-only")?.textContent?.replace(/\s+/g, " ").trim()).toBe(
-      "Time below consensus range: 6.5% in the last 14 days. Rule: above 4%. Limited data: sensor worn 40% of the time. Team: Ward 4. Level: Warning."
+      "Time below consensus range: 6.5% in the last 14 days. Rule: above 4%. Limited data: sensor worn 40% of the time. Team: Ward 4."
     );
     expect(item.getAttribute("title")).toBe(
-      "Time below consensus range: 6.5% in the last 14 days. Rule: above 4%\nLimited data: sensor worn 40% of the time\nTeam: Ward 4\nLevel: Warning"
+      "Time below consensus range: 6.5% in the last 14 days. Rule: above 4%\nLimited data: sensor worn 40% of the time\nTeam: Ward 4"
     );
   });
 

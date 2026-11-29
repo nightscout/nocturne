@@ -1,13 +1,18 @@
 import {
+  FlagFactBandKind,
   FlagRuleComparison,
   FlagRuleSource,
   NotificationUrgency,
+  type CustomReportFlagFact,
+  type CustomReportFlagFactBand,
   type FlagRule,
   type FlagRulePreview,
   type TenantOverviewRuleReason,
 } from "@nocturne/api-client";
 import { bg, bgLabel, bgRange, formatLocale } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
+import { isMarkedLevel } from "./flag-reasons.js";
+import { aboveLabel, belowLabel } from "./review-phrases.svelte.js";
 
 /** The unit the API gives every glucose fact and rule value in. */
 export const GLUCOSE_FACT_UNIT = "mg/dL";
@@ -51,76 +56,52 @@ export function ruleReasonPhrase(rule: TenantOverviewRuleReason): string {
     : `${label}: ${value} in the last ${period}. Rule: above ${threshold}`;
 }
 
-/** The consensus range edges the glucose time facts are named by, in mg/dL. */
-const CONSENSUS_VERY_LOW = 54;
-const CONSENSUS_LOW = 70;
-const CONSENSUS_HIGH = 180;
-const CONSENSUS_VERY_HIGH = 250;
-
-/** A fact's short name, for a row's summary and a rule's chip; null where the fact's own label is short enough. */
-function shortLabelOf(dataset: string | null | undefined, field: string | null | undefined): string | null {
-  switch (`${dataset}.${field}`) {
-    case "glucose_statistics.timeInRangePercent":
-      return "TIR";
-    case "glucose_statistics.timeBelow":
-      return `Below ${bg(CONSENSUS_LOW)}`;
-    case "glucose_statistics.timeVeryLow":
-      return `Below ${bg(CONSENSUS_VERY_LOW)}`;
-    case "glucose_statistics.timeAbove":
-      return `Above ${bg(CONSENSUS_HIGH)}`;
-    case "glucose_statistics.timeVeryHigh":
-      return `Above ${bg(CONSENSUS_VERY_HIGH)}`;
-    case "glucose_statistics.timeInOwnRange":
-      return "In own range";
-    case "glucose_statistics.timeBelowOwnRange":
-      return "Below own range";
-    case "glucose_statistics.timeAboveOwnRange":
-      return "Above own range";
-    case "glucose_statistics.mean":
-      return "Mean";
-    case "glucose_statistics.sensorWornPercent":
-      return "Wear";
-    case "current_status.hoursSinceReading":
-      return "Since last reading";
-    case "current_status.sensorHoursLeft":
-      return "Sensor time left";
-    case "current_status.siteHoursLeft":
-      return "Site time left";
-    case "current_status.insulinOnBoard":
-      return "IOB";
-    case "current_status.carbsOnBoard":
-      return "COB";
+/**
+ * A glucose band's short name: its edge in the viewer's unit, or the person's own range for a band with no edge.
+ * Null for a band of a kind this build does not know.
+ */
+function bandShortLabel(band: CustomReportFlagFactBand): string | null {
+  switch (band.kind) {
+    case FlagFactBandKind.InRange:
+      return band.fromMgdl != null && band.toMgdl != null ? "TIR" : "In own range";
+    case FlagFactBandKind.VeryLow:
+    case FlagFactBandKind.Below:
+      return band.toMgdl != null ? belowLabel(band.toMgdl) : "Below own range";
+    case FlagFactBandKind.Above:
+    case FlagFactBandKind.VeryHigh:
+      return band.fromMgdl != null ? aboveLabel(band.fromMgdl) : "Above own range";
     default:
       return null;
   }
 }
 
-/** A fact's short name: `label`, the fact's full label, where it has none. */
-export function factShortLabel(
-  dataset: string | null | undefined,
-  field: string | null | undefined,
-  label: string
-): string {
-  return shortLabelOf(dataset, field) ?? label;
+/** A fact's short name, for a row's summary and a rule's chip: a glucose band by its edge, any other fact by `label`. */
+export function factShortLabel(fact: Pick<CustomReportFlagFact, "band"> | undefined, label: string): string {
+  return (fact?.band && bandShortLabel(fact.band)) || label;
 }
 
 /**
  * A rule's reason as a short phrase: the fact's short name, the person's figure and, for a period fact, the period,
- * so one fact over two periods never reads as two figures for one: `TIR 43% (14 days)`.
+ * so one fact over two periods never reads as two figures for one: `TIR 43% (14 days)`. `fact` is the rule's fact
+ * from the catalogue; without it the fact is named by its full label.
  */
-export function ruleReasonShort(rule: TenantOverviewRuleReason): string {
-  const figure = `${factShortLabel(rule.dataset, rule.field, rule.label ?? "")} ${factValue(rule.value ?? 0, rule.unit)}`;
+export function ruleReasonShort(
+  rule: TenantOverviewRuleReason,
+  fact: Pick<CustomReportFlagFact, "band"> | undefined
+): string {
+  const name = factShortLabel(fact, rule.label ?? "");
+  const figure = `${name} ${factValue(rule.value ?? 0, rule.unit)}`;
   return rule.days == null ? figure : `${figure} (${periodText(rule.days)})`;
 }
 
 /** A rule as a chip: the fact's short name, the comparison as a sign, and the period, `TIR < 50% · 14 days`. */
 export function ruleChipText(
-  rule: Pick<FlagRule, "dataset" | "field" | "days" | "comparison" | "value">,
-  label: string,
-  unit: string | null | undefined
+  rule: Pick<FlagRule, "days" | "comparison" | "value">,
+  fact: Pick<CustomReportFlagFact, "band" | "field"> | undefined,
+  label: string
 ): string {
-  const name = factShortLabel(rule.dataset, rule.field, label);
-  const value = factValue(rule.value ?? 0, unit);
+  const name = factShortLabel(fact, label);
+  const value = factValue(rule.value ?? 0, fact?.field.unit);
   const below = rule.comparison === FlagRuleComparison.Below;
   if (rule.days == null) return below ? `${name} < ${value}` : `${name} > ${value}`;
   const period = periodText(rule.days);
@@ -143,25 +124,10 @@ export function ruleReasonDetails(rule: TenantOverviewRuleReason): string[] {
   return details;
 }
 
-/** The word for a rule's level; null for a rule with none. */
-export function ruleLevelWord(level: NotificationUrgency | null | undefined): string | null {
-  switch (level) {
-    case NotificationUrgency.Info:
-      return "Info";
-    case NotificationUrgency.Warn:
-      return "Warning";
-    case NotificationUrgency.Hazard:
-      return "Hazard";
-    case NotificationUrgency.Urgent:
-      return "Urgent";
-    default:
-      return null;
-  }
-}
-
 /**
  * Everything a rule's reason states, one line each: its sentence, its details, the team that holds the rule, and
- * the level its owner gave it.
+ * the level its owner gave it where the row marks that level ({@link isMarkedLevel}), so a flag at the default level
+ * is not read out as a warning.
  */
 export function ruleReasonLines(
   rule: TenantOverviewRuleReason,
@@ -169,8 +135,7 @@ export function ruleReasonLines(
 ): string[] {
   const lines = [ruleReasonPhrase(rule), ...ruleReasonDetails(rule)];
   if (rule.team?.name) lines.push(`Team: ${rule.team.name}`);
-  const word = ruleLevelWord(level);
-  if (word) lines.push(`Level: ${word}`);
+  if (isMarkedLevel(level ?? undefined)) lines.push(`Level: ${ruleLevelLabel(level)}`);
   return lines;
 }
 
@@ -191,8 +156,8 @@ export function ruleSentence(
     : `${label} in the last ${period} is above ${value}`;
 }
 
-/** A rule's level as a word. */
-export function ruleLevelLabel(level: NotificationUrgency | undefined): string {
+/** A rule's level as a word. A rule with no level is a warning, the level a new rule takes. */
+export function ruleLevelLabel(level: NotificationUrgency | null | undefined): string {
   switch (level) {
     case NotificationUrgency.Info:
       return "Information";
