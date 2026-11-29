@@ -16,6 +16,7 @@
   import { toast } from "svelte-sonner";
   import { useToastSubmission } from "#lib/forms/index.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
+  import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
   import {
     list as listClockFaces,
     create as createClockFace,
@@ -26,10 +27,7 @@
 
   const clockFacesQuery = listClockFaces();
   // Each face's screen status changes without any action on this page.
-  $effect(() => {
-    const interval = setInterval(() => void clockFacesQuery.refresh(), 60_000);
-    return () => clearInterval(interval);
-  });
+  refreshOnVisible(() => void clockFacesQuery.refresh(), 60_000);
   const canManage = $derived(
     satisfiesScope(page.data.effectivePermissions ?? [], "sharing.manage"),
   );
