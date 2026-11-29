@@ -16566,8 +16566,10 @@ msgstr "Revoke this device? It will stop receiving alerts until it re-registers.
 msgid "<0/> Rename"
 msgstr "<0/> Rename"
 
-#~ msgid "<0/> Last seen {0}"
-#~ msgstr "<0/> Last seen {0}"
+#. 0: relativeAge(screen?.lastSeenAt, { now\\: now.current })
+#: src/lib/components/clock/ClockScreenBadge.svelte
+msgid "<0/> Last seen {0}"
+msgstr "<0/> Last seen {0}"
 
 #~ msgid "No connected applications. When you authorize apps to access your data, they will appear here."
 #~ msgstr "No connected applications. When you authorize apps to access your data, they will appear here."
@@ -53407,3 +53409,15 @@ msgstr "Alerts this alert replaces"
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 msgid "While this alert is active, the alerts you select stay in the list but send nothing. When this alert stops, an alert that is still active sends again."
 msgstr "While this alert is active, the alerts you select stay in the list but send nothing. When this alert stops, an alert that is still active sends again."
+
+#: src/lib/components/clock/ClockScreenBadge.svelte
+msgid "<0/> On now"
+msgstr "<0/> On now"
+
+#: src/lib/components/clock/ClockScreenBadge.svelte
+msgid "<0/> Screen asleep"
+msgstr "<0/> Screen asleep"
+
+#: src/lib/components/clock/ClockScreenBadge.svelte
+msgid "<0/> Not opened yet"
+msgstr "<0/> Not opened yet"

@@ -16566,8 +16566,10 @@ msgstr "Zugriff dieses Geräts widerrufen? Es empfängt keine Alarme mehr, bis e
 msgid "<0/> Rename"
 msgstr "<0/> Umbenennen"
 
-#~ msgid "<0/> Last seen {0}"
-#~ msgstr ""
+#. 0: relativeAge(screen?.lastSeenAt, { now\\: now.current })
+#: src/lib/components/clock/ClockScreenBadge.svelte
+msgid "<0/> Last seen {0}"
+msgstr ""
 
 #~ msgid "No connected applications. When you authorize apps to access your data, they will appear here."
 #~ msgstr ""
@@ -53406,4 +53408,16 @@ msgstr ""
 
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 msgid "While this alert is active, the alerts you select stay in the list but send nothing. When this alert stops, an alert that is still active sends again."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenBadge.svelte
+msgid "<0/> On now"
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenBadge.svelte
+msgid "<0/> Screen asleep"
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenBadge.svelte
+msgid "<0/> Not opened yet"
 msgstr ""
