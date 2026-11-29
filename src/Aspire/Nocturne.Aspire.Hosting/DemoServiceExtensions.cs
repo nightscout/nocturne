@@ -30,6 +30,13 @@ public class DemoServiceOptions
     public string ConfigSection { get; set; } = "Parameters:DemoMode";
 
     /// <summary>
+    /// The host the demo service sends its tenant requests to: the demo tenant's slug on the base domain the API
+    /// resolves tenants from. A host under any other domain resolves as the apex, which a stack with one other tenant
+    /// serves as that tenant.
+    /// </summary>
+    public string DemoHost { get; set; } = "demo.localhost";
+
+    /// <summary>
     /// Clears and regenerates the demo data on every start, even when the existing data is fresh.
     /// </summary>
     public bool ClearOnStartup { get; set; }
@@ -127,7 +134,7 @@ public static class DemoServiceExtensions
         // Pass API URL, demo host, and the instance key the demo admin endpoints authenticate on
         demoService
             .WithEnvironment("DemoService__ApiUrl", api.GetEndpoint("http"))
-            .WithEnvironment("DemoService__DemoHost", "demo.localhost")
+            .WithEnvironment("DemoService__DemoHost", options.DemoHost)
             .WithEnvironment("DemoService__InstanceKey", instanceKey);
 
         // Pass demo configuration via environment variables

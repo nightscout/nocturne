@@ -131,6 +131,12 @@ public record TenantOverviewAttention(
 {
     /// <summary>For <see cref="TenantOverviewAttentionKind.FlagRule"/>: the rule and the figure that met it.</summary>
     public TenantOverviewRuleReason? Rule { get; init; }
+
+    /// <summary>
+    /// For <see cref="TenantOverviewAttentionKind.ActiveAlert"/>: the names of the rules whose alerts are active, most
+    /// severe first, each once. An alert whose rule is gone has no name here, so the list can be shorter than the count.
+    /// </summary>
+    public IReadOnlyList<string>? AlertNames { get; init; }
 }
 
 /// <summary>

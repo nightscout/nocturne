@@ -7,6 +7,7 @@
   import { Badge } from "#lib/components/ui/badge/index.js";
   import Bell from "@lucide/svelte/icons/bell";
   import Lock from "@lucide/svelte/icons/lock";
+  import { activeAlertPhrase } from "./attention-phrases.svelte.js";
 
   interface Props {
     person: TenantOverviewItem;
@@ -15,11 +16,13 @@
   const { person }: Props = $props();
 
   const count = $derived(person.activeAlertCount);
-  const level = $derived(
+  const reason = $derived(
     person.attention?.find(
       (reason) => reason.kind === TenantOverviewAttentionKind.ActiveAlert
-    )?.level
+    )
   );
+  const level = $derived(reason?.level);
+  const label = $derived(reason ? activeAlertPhrase(reason, person) : undefined);
   const variant = $derived.by(() => {
     switch (level) {
       case NotificationUrgency.Urgent:
@@ -46,9 +49,14 @@
     <Lock class="size-4" aria-hidden="true" />
   </span>
 {:else if count > 0}
-  <Badge {variant} class="shrink-0" data-testid="alert-badge">
+  <Badge {variant} class="shrink-0" data-testid="alert-badge" title={label}>
     <Bell aria-hidden="true" />
-    <span class="sr-only">Active alerts:</span>
-    {count}
+    {#if label}
+      <span class="sr-only">{label}</span>
+      <span aria-hidden="true">{count}</span>
+    {:else}
+      <span class="sr-only">Active alerts:</span>
+      {count}
+    {/if}
   </Badge>
 {/if}

@@ -67,6 +67,7 @@ internal sealed class AlertFactEvaluationStack : IDisposable
         services.AddScoped<IAlertRepository, Nocturne.Infrastructure.Data.Repositories.AlertRepository>();
         services.AddScoped<IEvaluatedReadingStore, Nocturne.Infrastructure.Data.Repositories.AlertEvaluatedReadingRepository>();
         services.AddSingleton(Mock.Of<IDemoModeService>());
+        services.AddScoped<DemoReadScope>();
         services.AddScoped<ICanonicalGlucoseService, CanonicalGlucoseService>();
         services.AddSingleton<AlertEvaluationWatermark>();
         services.AddSingleton<AlertRuleDecisions>();

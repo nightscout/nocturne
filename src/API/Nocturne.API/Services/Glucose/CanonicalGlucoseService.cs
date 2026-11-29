@@ -8,7 +8,7 @@ namespace Nocturne.API.Services.Glucose;
 
 /// <summary>
 /// Default <see cref="ICanonicalGlucoseService"/>: canonical reads of the glucose store, demo data
-/// only in demo mode and none outside it.
+/// only where <see cref="DemoReadScope"/> shows it and none elsewhere.
 /// </summary>
 internal sealed class CanonicalGlucoseService : ICanonicalGlucoseService
 {
@@ -23,14 +23,14 @@ internal sealed class CanonicalGlucoseService : ICanonicalGlucoseService
     private const int WindowPageSize = 1000;
 
     private readonly ISensorGlucoseRepository _sensorGlucoseRepository;
-    private readonly IDemoModeService _demoMode;
+    private readonly DemoReadScope _demoData;
 
     public CanonicalGlucoseService(
         ISensorGlucoseRepository sensorGlucoseRepository,
-        IDemoModeService demoMode)
+        DemoReadScope demoData)
     {
         _sensorGlucoseRepository = sensorGlucoseRepository ?? throw new ArgumentNullException(nameof(sensorGlucoseRepository));
-        _demoMode = demoMode ?? throw new ArgumentNullException(nameof(demoMode));
+        _demoData = demoData ?? throw new ArgumentNullException(nameof(demoData));
     }
 
     /// <inheritdoc />
@@ -81,7 +81,7 @@ internal sealed class CanonicalGlucoseService : ICanonicalGlucoseService
     private async Task<IReadOnlyList<SensorGlucose>> ReadAsync(
         DateTime? from, DateTime? to, int limit, SensorGlucose? after, CancellationToken ct)
     {
-        var (source, streams) = _demoMode.IsEnabled
+        var (source, streams) = _demoData.ShowsDemoData
             ? (DataSources.DemoService, GlucoseStreams.Canonical)
             : ((string?)null, GlucoseStreams.CanonicalExcludingEphemeral);
         return (await _sensorGlucoseRepository.GetAsync(

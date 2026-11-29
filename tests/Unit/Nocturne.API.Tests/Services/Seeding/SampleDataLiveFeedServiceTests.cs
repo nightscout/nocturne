@@ -31,48 +31,40 @@ public class SampleDataLiveFeedServiceTests
             DemoConfig: demoKind is null ? null : new DemoTenantConfig(null, null, "open", 30, 5, 0, demoKind, null));
 
     [Theory]
-    [InlineData(true, false, 1, 0)]
-    [InlineData(false, true, 0, 1)]
-    [InlineData(true, true, 1, 1)]
-    [InlineData(false, false, 0, 0)]
-    public void A_tenant_is_admitted_only_by_the_flag_that_names_its_kind(
-        bool sampleTenants, bool demoPeople, int nonDemoAdmitted, int personAdmitted)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_seeded_tenant_is_admitted_by_the_flag_and_a_demo_person_always(bool sampleTenants)
     {
-        var scope = new SampleDataFeedScope(sampleTenants, demoPeople);
+        var scope = new SampleDataFeedScope(sampleTenants);
 
-        (scope.Admits(Tenant(Guid.NewGuid())) ? 1 : 0).Should().Be(nonDemoAdmitted);
-        (scope.Admits(Tenant(Guid.NewGuid(), isDemo: true, DemoTenantKind.Person)) ? 1 : 0).Should().Be(personAdmitted);
+        scope.Admits(Tenant(Guid.NewGuid())).Should().Be(sampleTenants);
+        scope.Admits(Tenant(Guid.NewGuid(), isDemo: true, DemoTenantKind.Person)).Should()
+            .BeTrue("a person exists only once the demo service provisioned the clinic, demo mode on or off");
         scope.Admits(Tenant(Guid.NewGuid(), isDemo: true, DemoTenantKind.Host)).Should().BeFalse("the demo service streams the host");
         scope.Admits(Tenant(Guid.NewGuid(), isDemo: true)).Should().BeFalse("a demo tenant of no kind is not a person");
-        scope.Any.Should().Be(sampleTenants || demoPeople);
     }
 
     [Theory]
-    [InlineData(null, null, null, false, false)]
-    [InlineData("true", null, null, true, false)]
-    [InlineData("false", null, null, false, false)]
-    [InlineData(null, "true", null, false, true)]
-    [InlineData(null, null, "true", false, true)]
-    [InlineData("true", "true", null, true, true)]
-    public void The_scope_is_read_from_the_sample_data_key_and_from_demo_mode(
-        string? live, string? demoService, string? demoParameters, bool sampleTenants, bool demoPeople)
+    [InlineData(null, false)]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    public void The_scope_is_read_from_the_sample_data_key(string? live, bool sampleTenants)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 [SampleDataLiveFeed.EnabledKey] = live,
-                ["DemoService:Enabled"] = demoService,
-                ["Parameters:DemoMode:Enabled"] = demoParameters,
+                ["DemoService:Enabled"] = "false",
             })
             .Build();
 
-        SampleDataFeedScope.From(configuration).Should().Be(new SampleDataFeedScope(sampleTenants, demoPeople));
+        SampleDataFeedScope.From(configuration).Should().Be(new SampleDataFeedScope(sampleTenants));
     }
 
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public async Task Only_the_kind_of_tenant_the_scope_names_is_carried_on(bool sampleTenants, bool demoPeople)
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    public async Task Only_the_tenants_the_scope_admits_are_carried_on(bool sampleTenants, int reached)
     {
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 10, 20, 3, 0, 0, TimeSpan.Zero));
         var advanced = new SemaphoreSlim(0);
@@ -94,12 +86,13 @@ public class SampleDataLiveFeedServiceTests
 
         await using var provider = Provider(tenants.Object, contexts.Object, time);
         using var service = new SampleDataLiveFeedService(
-            provider, time, new SampleDataFeedScope(sampleTenants, demoPeople), NullLogger<SampleDataLiveFeedService>.Instance);
+            provider, time, new SampleDataFeedScope(sampleTenants), NullLogger<SampleDataLiveFeedService>.Instance);
         await service.StartAsync(CancellationToken.None);
 
-        (await advanced.WaitAsync(Eventually.DefaultPatience)).Should().BeTrue();
+        for (var i = 0; i < reached; i++)
+            (await advanced.WaitAsync(Eventually.DefaultPatience)).Should().BeTrue();
         await service.StopAsync(CancellationToken.None);
-        contexts.Verify(f => f.CreateAsync(It.IsAny<CancellationToken>()), Times.Once, "one tenant of the two kinds is reached");
+        contexts.Verify(f => f.CreateAsync(It.IsAny<CancellationToken>()), Times.Exactly(reached));
     }
 
     private static ServiceProvider Provider(ITenantRepository tenants, INocturneDbContextFactory contexts, TimeProvider time)
@@ -152,7 +145,7 @@ public class SampleDataLiveFeedServiceTests
 
         await using var provider = Provider(tenants.Object, contexts.Object, time);
 
-        using var service = new SampleDataLiveFeedService(provider, time, new SampleDataFeedScope(true, true), NullLogger<SampleDataLiveFeedService>.Instance);
+        using var service = new SampleDataLiveFeedService(provider, time, new SampleDataFeedScope(true), NullLogger<SampleDataLiveFeedService>.Instance);
         await service.StartAsync(CancellationToken.None);
 
         (await listed.WaitAsync(Eventually.DefaultPatience)).Should().BeTrue();

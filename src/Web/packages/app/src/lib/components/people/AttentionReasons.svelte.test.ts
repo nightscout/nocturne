@@ -142,6 +142,22 @@ describe("AttentionReasons", () => {
     await expect.element(page.getByText(phrase)).toBeVisible();
   });
 
+  it.each([
+    [["Signal Loss"], "Alert: Signal Loss"],
+    [["Urgent Low", "Signal Loss"], "Alerts: Urgent Low, Signal Loss"],
+  ])("names the active alerts %j", async (alertNames, phrase) => {
+    await renderReason(
+      {
+        kind: TenantOverviewAttentionKind.ActiveAlert,
+        level: NotificationUrgency.Warn,
+        alertNames,
+      },
+      { activeAlertCount: alertNames.length }
+    );
+
+    await expect.element(page.getByText(phrase)).toBeVisible();
+  });
+
   it("says when a tracker is due", async () => {
     await renderReason({
       kind: TenantOverviewAttentionKind.TrackerDue,
