@@ -1026,7 +1026,7 @@ public sealed class DuplicateReconciler(
             return 0;
 
         var retained = DateTime.UtcNow - SingletonLinkRetention;
-        var createdBefore = cursor.CreatedAt < retained ? cursor.CreatedAt : retained;
+        var createdBefore = TimeBounds.Earlier(cursor.CreatedAt, retained);
 
         var pruned = 0;
         for (var batchNo = 0; batchNo < maxBatches; batchNo++)

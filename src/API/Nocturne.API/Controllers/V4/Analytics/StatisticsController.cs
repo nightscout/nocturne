@@ -1090,8 +1090,7 @@ public class StatisticsController : ControllerBase
         var clamped = HttpContext.IsCallerHistoryClamped();
         if (!clamped && this.RejectDateSpan(startDt, endDt) is { } overlong)
             return overlong;
-        if (endDt > now)
-            endDt = now;
+        endDt = TimeBounds.Earlier(now, endDt);
         if (clamped)
         {
             var windowStart = now - HistoryClamp.Window;

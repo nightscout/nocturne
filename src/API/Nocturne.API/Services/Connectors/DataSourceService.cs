@@ -190,7 +190,7 @@ public class DataSourceService : IDataSourceService
                 result[key] = new TableStats(
                     existing.Count + add.Count,
                     existing.CountLast24H + add.CountLast24H,
-                    add.Latest > existing.Latest ? add.Latest : existing.Latest,
+                    TimeBounds.Later(add.Latest, existing.Latest),
                     add.Oldest.HasValue && (!existing.Oldest.HasValue || add.Oldest.Value < existing.Oldest.Value)
                         ? add.Oldest : existing.Oldest,
                     CombineHandles(existing.Handle, add.Handle));

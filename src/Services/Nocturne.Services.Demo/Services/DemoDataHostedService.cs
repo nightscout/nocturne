@@ -289,13 +289,10 @@ public class DemoDataHostedService : BackgroundService
     {
         var nextWakeUtc = nextGenerationUtc;
         foreach (var due in new[] { nextResetUtc, nextVisitorResetUtc })
-        {
-            if (due is { } at && at < nextWakeUtc)
-                nextWakeUtc = at;
-        }
+            nextWakeUtc = TimeBounds.Earlier(nextWakeUtc, due);
 
         var delay = nextWakeUtc - now;
-        return delay < TimeSpan.Zero ? TimeSpan.Zero : delay;
+        return TimeBounds.Longer(delay, TimeSpan.Zero);
     }
 
     /// <summary>

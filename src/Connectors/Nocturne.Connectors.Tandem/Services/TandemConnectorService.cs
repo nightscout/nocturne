@@ -227,7 +227,7 @@ public class TandemConnectorService
         // The pump's newest event is a hard ceiling: there is nothing above it to ask for.
         var now = Clock.GetUtcNow().UtcDateTime;
         var ceiling = ParseWallClockUtc(device.MaxDateOfEvents, time) ?? now;
-        var end = request.To is { } until && until < ceiling ? until : ceiling;
+        var end = TimeBounds.Earlier(ceiling, request.To);
 
         var start = ResolveStart(request, device, time, config);
         if (start >= end)
@@ -500,8 +500,7 @@ public class TandemConnectorService
         while (cursor <= last)
         {
             var windowEnd = cursor.AddDays(TandemConstants.PumpLogsWindowDays - 1);
-            if (windowEnd > last)
-                windowEnd = last;
+            windowEnd = TimeBounds.Earlier(last, windowEnd);
             yield return (cursor, windowEnd);
             cursor = windowEnd.AddDays(1);
         }

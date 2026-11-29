@@ -841,8 +841,7 @@ public class StateSpanRepository : IStateSpanRepository
                 if (arrived >= span.CreatedAt && metadata == span.MetadataJson)
                     continue;
 
-                if (arrived < span.CreatedAt)
-                    span.CreatedAt = arrived;
+                span.CreatedAt = TimeBounds.Earlier(arrived, span.CreatedAt);
                 span.MetadataJson = metadata;
                 count++;
             }

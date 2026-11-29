@@ -1395,7 +1395,7 @@ internal class MigrationJob
             return new ImportWindow(start, end ?? DateTime.MaxValue);
 
         var now = UtcNow;
-        return new ImportWindow(start, end is { } requested && requested < now ? requested : now);
+        return new ImportWindow(start, TimeBounds.Earlier(now, end));
     }
 
     /// <summary>

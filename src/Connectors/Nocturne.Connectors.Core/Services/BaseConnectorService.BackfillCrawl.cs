@@ -359,7 +359,7 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
         /// <summary>The smallest range covering this and <paramref name="other"/>.</summary>
         public Gap Hull(Gap? other) => other is null
             ? this
-            : new(From < other.From ? From : other.From, To > other.To ? To : other.To);
+            : new(TimeBounds.Earlier(From, other.From), TimeBounds.Later(To, other.To));
     }
 
     /// <summary>

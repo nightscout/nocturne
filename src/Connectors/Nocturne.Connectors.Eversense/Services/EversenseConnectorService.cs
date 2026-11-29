@@ -185,7 +185,7 @@ public class EversenseConnectorService
         for (var windowStart = start; windowStart < end; windowStart += HistoryChunk)
         {
             var windowEnd = windowStart + HistoryChunk;
-            windows.Add((windowStart, windowEnd < end ? windowEnd : end));
+            windows.Add((windowStart, TimeBounds.Earlier(windowEnd, end)));
         }
 
         return windows;

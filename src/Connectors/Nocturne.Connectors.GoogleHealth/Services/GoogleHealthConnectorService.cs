@@ -12,6 +12,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Health;
 
 namespace Nocturne.Connectors.GoogleHealth.Services;
@@ -90,8 +91,8 @@ public sealed class GoogleHealthConnectorService(
         var from = state.ChunkDays is { } chunkDays
             ? cursor.AddDays(-chunkDays)
             : monthStart;
-        if (from < monthStart) from = monthStart;
-        if (from < state.FloorDate) from = state.FloorDate;
+        from = TimeBounds.Later(from, monthStart);
+        from = TimeBounds.Later(from, state.FloorDate);
         return new GoogleHealthSyncWindow(from, cursor, IsBackfillDay: true, IsManaged: true);
     }
 

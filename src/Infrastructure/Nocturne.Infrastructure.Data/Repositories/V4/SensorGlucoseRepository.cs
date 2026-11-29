@@ -381,8 +381,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         // for good — and the staleness/signal-loss evaluators compare "now - LastReadingAt",
         // so a pinned-future value silently disables the alerts that watch for silence.
         var now = DateTime.UtcNow;
-        if (newest > now)
-            newest = now;
+        newest = TimeBounds.Earlier(now, newest);
 
         try
         {

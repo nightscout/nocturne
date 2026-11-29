@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 using static Nocturne.API.Helpers.ExecutionFlow;
 
@@ -137,7 +138,7 @@ public sealed class AlertFactEvaluationScheduler : IHostedLifecycleService, IDis
 
         var due = _draining
             ? TimeSpan.Zero
-            : Min(Debounce - _time.GetElapsedTime(queue.LastAt), MaxWait - _time.GetElapsedTime(queue.FirstAt));
+            : TimeBounds.Shorter(Debounce - _time.GetElapsedTime(queue.LastAt), MaxWait - _time.GetElapsedTime(queue.FirstAt));
         if (due <= TimeSpan.Zero)
         {
             Launch(queue, glucose: false);
@@ -251,8 +252,6 @@ public sealed class AlertFactEvaluationScheduler : IHostedLifecycleService, IDis
         if (_tenants.TryGetValue(queue.Tenant.TenantId, out var current) && ReferenceEquals(current, queue))
             _tenants.Remove(queue.Tenant.TenantId);
     }
-
-    private static TimeSpan Min(TimeSpan a, TimeSpan b) => a < b ? a : b;
 
     /// <summary>
     /// Starts every pending evaluation at once and waits for every evaluation to end, including those

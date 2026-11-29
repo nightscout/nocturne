@@ -40,8 +40,7 @@ internal sealed class AlertRuleDecisions(TimeProvider timeProvider)
         lock (_reads)
         {
             var now = timeProvider.GetUtcNow().UtcDateTime;
-            if (now < _latestNow)
-                now = _latestNow;
+            now = TimeBounds.Later(_latestNow, now);
             _latestNow = now;
             return new ReadStart(++_sequence, now);
         }

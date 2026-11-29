@@ -351,7 +351,7 @@ public class DemoDataGenerator : IDemoDataGenerator
                 var stepEnd = instant.AddMinutes(5);
                 // The final (partial) step must not emit anything past "now" —
                 // a future-dated planned item would outrank the realtime stream.
-                var consumeUntil = stepEnd < endTime ? stepEnd : endTime;
+                var consumeUntil = TimeBounds.Earlier(stepEnd, endTime);
                 if (seedEnd is { } cut && instant < cut && cut < consumeUntil)
                     consumeUntil = cut;
                 var stepTreatments = new List<Treatment>();

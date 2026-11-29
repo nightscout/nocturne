@@ -661,8 +661,8 @@ public class ActivityService : IActivityService
         var findFrom = query.FromMills?.ToUtcDateTime();
         var findTo = query.ToMills?.ToUtcDateTime();
         return (
-            from is { } f && findFrom is { } ff ? (f > ff ? f : ff) : from ?? findFrom,
-            to is { } t && findTo is { } ft ? (t < ft ? t : ft) : to ?? findTo);
+            TimeBounds.Later(from, findFrom),
+            TimeBounds.Earlier(to, findTo));
     }
 
     /// <summary>Every activity is bounded by its start, though the sleep read bounds by overlap.</summary>

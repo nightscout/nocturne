@@ -10,6 +10,7 @@ using Nocturne.API.Services.Jobs;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Core.Models;
 
 namespace Nocturne.API.Services.BackgroundServices;
 
@@ -564,7 +565,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                 cancellationToken: stoppingToken);
 
             var aligned = await AlignedSyncAtAsync(run.Services, tenantSlug, config, stoppingToken);
-            return JobOutcome.Resume(null, aligned < intervalDue ? aligned.Value : intervalDue);
+            return JobOutcome.Resume(null, TimeBounds.Earlier(intervalDue, aligned));
         }
 
         // Distinct because the same message repeats per chunk; see
@@ -620,8 +621,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             return null;
 
         var earliest = UtcNow + MinimumAlignedSyncSpacing;
-        if (at < earliest)
-            at = earliest;
+        at = TimeBounds.Later(earliest, at);
 
         Logger.LogDebug(
             "{ConnectorName} next sync for tenant {TenantSlug} aligned to {AlignedAt:HH:mm:ss} UTC",

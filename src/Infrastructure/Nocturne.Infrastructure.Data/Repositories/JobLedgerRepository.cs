@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 using Npgsql;
 using NpgsqlTypes;
@@ -268,7 +269,7 @@ public class JobLedgerRepository : IJobLedger
         Text("job", job),
         new NpgsqlParameter("tenant", NpgsqlDbType.Uuid) { Value = (object?)tenantId ?? DBNull.Value },
         Timestamp("now", now),
-        Timestamp("due", now + (after > TimeSpan.Zero ? after : TimeSpan.Zero)),
+        Timestamp("due", now + TimeBounds.Longer(after, TimeSpan.Zero)),
     ];
 
     /// <inheritdoc/>
