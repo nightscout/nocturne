@@ -12,6 +12,7 @@ import {
 } from "@nocturne/api-client";
 import {
   canAdd,
+  chartShapeOf,
   dataShapeOf,
   faceDrawsChart,
   faceReadsData,
@@ -95,6 +96,35 @@ describe("dataShapeOf", () => {
     expect(faceDrawsChart(face)).toBe(true);
     expect(faceReadsData({ rows: [{ elements: [{ type: "sg" }, { type: "chart" }] }] })).toBe(false);
     expect(faceDrawsChart({ rows: [{ elements: [{ type: "iob" }] }] })).toBe(false);
+  });
+});
+
+describe("chartShapeOf", () => {
+  const face: ClockFaceConfig = {
+    rows: [
+      {
+        elements: [
+          { type: "sg", size: 40 },
+          { type: "chart", hours: 6, width: 400, height: 200, chartConfig: { showBolus: true } },
+        ],
+      },
+    ],
+    settings: { glucoseUnits: "mmol" },
+  };
+
+  it("keeps only the charts, with what decides the window they draw", () => {
+    expect(chartShapeOf(face)).toEqual({
+      rows: [{ elements: [{ type: "chart", hours: 6, chartConfig: { showBolus: true } }] }],
+    });
+  });
+
+  it("is unchanged by resizing a chart or restyling the face", () => {
+    const restyled = structuredClone(face);
+    restyled.rows![0].elements![1].width = 600;
+    restyled.rows![0].elements![0].size = 30;
+    restyled.settings!.glucoseUnits = "mg/dl";
+
+    expect(JSON.stringify(chartShapeOf(restyled))).toBe(JSON.stringify(chartShapeOf(face)));
   });
 });
 

@@ -16,14 +16,9 @@
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import RevealableOverlay from "#lib/components/shared/RevealableOverlay.svelte";
   import { createOverlayReveal } from "#lib/utils/overlay-reveal.svelte.js";
-  import ClockFaceRenderer from "#lib/components/clock/ClockFaceRenderer.svelte";
+  import ClockScreen from "#lib/components/clock/ClockScreen.svelte";
   import { setClockFaceDataSource } from "#lib/components/clock/clock-face-data.svelte.js";
   import ClockAlertBand from "#lib/components/clock/ClockAlertBand.svelte";
-  import { formatClockTime } from "#lib/components/clock/clock-time.js";
-  import {
-    isClockReadingStale,
-    readingAgeLabel,
-  } from "#lib/components/clock/staleness.js";
   import type { ClockFaceConfig } from "#lib/api/index.js";
   import { getById as getClockFaceById } from "#lib/api/generated/clockFaces.generated.remote.js";
 
@@ -50,7 +45,6 @@
     return () => clockStore.stop();
   });
 
-  const lastUpdated = $derived(clockStore.lastUpdated);
   const demoMode = $derived(clockStore.demoMode);
 
   // Clock face config (loaded from API)
@@ -83,18 +77,6 @@
 
   const clock = new Now(1000);
   const currentTime = $derived(new Date(clock.current));
-
-  // Reading age, driven by the ticker above so it advances while the CGM is silent.
-  const isStale = $derived(isClockReadingStale(clockConfig?.settings?.staleMinutes, lastUpdated, currentTime.getTime()));
-
-  const timeSince = $derived(lastUpdated === null
-    ? ""
-    : readingAgeLabel(lastUpdated, currentTime.getTime()));
-
-  const clockTime = $derived(formatClockTime(currentTime, clockConfig?.settings?.timeFormat));
-
-  // Show time based on configuration
-  const showTime = $derived(clockConfig?.settings?.alwaysShowTime || isStale);
 
   const reveal = createOverlayReveal();
 
@@ -169,41 +151,15 @@
     </RevealableOverlay>
   {/if}
 
-  <!-- Clock Display -->
-  <ClockFaceRenderer
-    config={clockConfig}
-    screensaver={clockConfig.settings?.screensaverMode ?? false}
-    class="fixed inset-0 h-screen w-screen transition-colors duration-500"
-  />
-
-  <ClockAlertBand
-    alerts={clockStore.alerts}
-    now={currentTime.getTime()}
-    onSeen={clockConfig.settings?.allowMarkSeen
-      ? (excursionId) => clockStore.markSeen(excursionId)
-      : undefined}
-  />
-
-  {#if !(clockConfig.settings?.screensaverMode ?? false)}
-    <!-- Show time if configured or stale -->
-    {#if showTime}
-      <div class="fixed bottom-20 left-1/2 z-20 -translate-x-1/2">
-        <div class="flex items-center gap-2 text-2xl text-white/80">
-          <ClockIcon class="size-6" />
-          {clockTime}
-        </div>
-      </div>
-    {/if}
-
-    <!-- Stale indicator -->
-    {#if isStale}
-      <div class="fixed bottom-8 left-1/2 z-20 -translate-x-1/2">
-        <Badge variant="overlay" size="lg">
-          Data is {timeSince} old
-        </Badge>
-      </div>
-    {/if}
-  {/if}
+  <ClockScreen config={clockConfig}>
+    <ClockAlertBand
+      alerts={clockStore.alerts}
+      now={currentTime.getTime()}
+      onSeen={clockConfig.settings?.allowMarkSeen
+        ? (excursionId) => clockStore.markSeen(excursionId)
+        : undefined}
+    />
+  </ClockScreen>
 {/if}
 
 <style>

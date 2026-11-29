@@ -184,6 +184,58 @@ public class ClockFaceDataControllerTests
     }
 
     [Fact]
+    public async Task TheEditorsPreviewChart_IsReadAsTheEditorMayReadIt()
+    {
+        var controller = Controller();
+        controller.HttpContext.SetGrantedScopes(new HashSet<string> { Scope.GlucoseRead, Scope.SharingManage });
+        var layout = new ClockFaceConfig
+        {
+            Rows = [new ClockRow { Elements = [new ClockElement { Type = "chart", ChartConfig = new ClockChartConfig { ShowBolus = true } }] }],
+        };
+
+        var result = await controller.PreviewClockFaceChart(layout);
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ClockFaceChart>().Which.Chart.Should().BeNull();
+        _charts.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task TheEditorsPreviewChart_DrawsTheLayoutsChart()
+    {
+        var controller = Controller();
+        controller.HttpContext.SetGrantedScopes(new HashSet<string> { Scope.GlucoseRead, Scope.SharingManage });
+        _charts.Setup(c => c.GetDashboardChartDataAsync(
+                It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DashboardChartData { GlucoseData = [new GlucosePointDto { Time = 1, Sgv = 120 }] });
+        var layout = new ClockFaceConfig
+        {
+            Rows = [new ClockRow { Elements = [new ClockElement { Type = "chart", ChartConfig = new ClockChartConfig { ShowBolus = false, ShowCarbs = false } }] }],
+        };
+
+        var result = await controller.PreviewClockFaceChart(layout);
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ClockFaceChart>().Which.Chart!.GlucoseData.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task AnInvalidLayout_IsRefusedByThePreviewChart()
+    {
+        var controller = Controller();
+        controller.HttpContext.SetGrantedScopes(new HashSet<string> { Scope.GlucoseRead, Scope.SharingManage });
+        var layout = new ClockFaceConfig
+        {
+            Rows = [.. Enumerable.Range(0, ClockFaceConfig.MaxRows + 1).Select(_ => new ClockRow { Elements = [new ClockElement { Type = "sg" }] })],
+        };
+
+        var result = await controller.PreviewClockFaceChart(layout);
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        _charts.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public void TheEditor_IsToldWhichPartsItCannotAdd()
     {
         var controller = Controller();
@@ -244,6 +296,7 @@ public class ClockFaceDataControllerTests
                         .AddSingleton(Mock.Of<ICategoryReadContext>()).BuildServiceProvider(),
                 },
             },
+            ProblemDetailsFactory = new EchoingProblemDetailsFactory(),
         };
     }
 }

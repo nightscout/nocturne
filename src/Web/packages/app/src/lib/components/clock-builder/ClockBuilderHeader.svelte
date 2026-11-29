@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { useModifierKey } from "@nocturne/ui/modifier-key";
+  import { Badge } from "#lib/components/ui/badge/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { SubmitButton } from "#lib/forms/index.js";
@@ -18,6 +19,8 @@
     clockName: string;
     /** What the screens showing this face last reported. */
     screen?: ClockScreenStatus;
+    /** Whether the face has changes that are not saved. */
+    dirty: boolean;
     saving: boolean;
     /** See `SubmitButton`'s `saved`. */
     saved: number;
@@ -35,6 +38,7 @@
   let {
     clockName,
     screen,
+    dirty,
     saving,
     saved,
     canUndo,
@@ -48,6 +52,8 @@
     children,
   }: Props = $props();
   const modifier = useModifierKey();
+  // The link opens the saved face, so a face with changes is saved before its link is copied.
+  const copyLabel = $derived(dirty ? "Save and copy link" : "Copy link");
 </script>
 
 <header
@@ -59,6 +65,9 @@
       Back
     </Button>
     <ClockScreenBadge {screen} />
+    {#if dirty}
+      <Badge variant="outline" data-testid="clock-unsaved">Unsaved</Badge>
+    {/if}
   </div>
   <Input
     type="text"
@@ -88,7 +97,14 @@
     >
       <Redo2 class="size-4" />
     </Button>
-    <Button variant="outline" size="icon" onclick={onCopyLink} title="Copy link">
+    <Button
+      variant="outline"
+      size="icon"
+      onclick={onCopyLink}
+      disabled={saving}
+      title={copyLabel}
+      aria-label={copyLabel}
+    >
       <Copy class="size-4" />
     </Button>
     {#if children}

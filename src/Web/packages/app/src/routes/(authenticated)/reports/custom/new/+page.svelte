@@ -21,7 +21,7 @@
   import StarterList from "#lib/components/reports/custom/workspace/StarterList.svelte";
   import DraftNotice from "#lib/components/reports/custom/workspace/DraftNotice.svelte";
   import { NEW_REPORT, ReportDraft, draftOwner } from "#lib/components/reports/custom/workspace/report-draft.svelte.js";
-  import UnsavedGuard from "#lib/components/reports/custom/workspace/UnsavedGuard.svelte";
+  import UnsavedGuard from "#lib/components/shared/UnsavedGuard.svelte";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { tick, untrack } from "svelte";
   import { toast } from "svelte-sonner";

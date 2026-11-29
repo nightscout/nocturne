@@ -89,14 +89,39 @@ public class ClockFaceDataController(
         if (config.Validate() is { } configError)
             return Problem(detail: configError, statusCode: 400, title: "Bad Request");
 
-        var held = HttpContext.GetGrantedScopes();
-        if (!TrackerReadAccess.Allows(HttpContext))
-        {
-            // A reader without an account reads no trackers even holding the scope; see TrackerReadAccess.
-            held = held.Where(s => !Scope.Satisfies(s, Scope.AlertsRead)).ToHashSet();
-        }
+        return Ok(await data.ReadAsync(config, PreviewScopes(), HttpContext.RequestAborted));
+    }
 
-        return Ok(await data.ReadAsync(config, held, HttpContext.RequestAborted));
+    /// <summary>
+    /// The chart window a layout not yet saved would draw, read as the caller may read it, so the
+    /// editor draws what the face will. Its chart is null when the layout has no chart the caller may
+    /// be served.
+    /// </summary>
+    [HttpPost("preview/chart")]
+    [RequestSizeLimit(ClockFacesController.MaxBodyBytes)]
+    [Authorize]
+    [RequireScope(Scope.SharingManage)]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(ClockFaceChart), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<ClockFaceChart>> PreviewClockFaceChart([FromBody] ClockFaceConfig config)
+    {
+        if (config.Validate() is { } configError)
+            return Problem(detail: configError, statusCode: 400, title: "Bad Request");
+
+        return Ok(await data.ReadChartAsync(config, PreviewScopes(), HttpContext.RequestAborted));
+    }
+
+    private IReadOnlySet<string> PreviewScopes()
+    {
+        var held = HttpContext.GetGrantedScopes();
+        if (TrackerReadAccess.Allows(HttpContext))
+            return held;
+
+        // A reader without an account reads no trackers even holding the scope; see TrackerReadAccess.
+        return held.Where(s => !Scope.Satisfies(s, Scope.AlertsRead)).ToHashSet();
     }
 
     /// <summary>
