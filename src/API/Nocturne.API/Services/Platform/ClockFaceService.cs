@@ -58,13 +58,19 @@ public class ClockFaceService : IClockFaceService
     /// <inheritdoc />
     /// <remarks>
     /// One conditional statement, never a tracked save: a save would stamp <c>updated_at</c> and write
-    /// a mutation audit row on every heartbeat. A column is written only once the value it holds is
-    /// older than <see cref="ClockScreenStatus.HeartbeatInterval"/>, so a poll inside the interval
-    /// matches no row.
+    /// a mutation audit row on every heartbeat. The face's times as <see cref="GetByIdAsync"/> read them
+    /// skip the statement when <see cref="ClockScreenStatus.HeartbeatDue"/> says nothing would change,
+    /// and its WHERE repeats the test against the row, so a poll that raced another matches nothing.
     /// </remarks>
-    public async Task RecordHeartbeatAsync(Guid id, bool visible, CancellationToken cancellationToken = default)
+    public async Task RecordHeartbeatAsync(ClockFace face, bool visible, CancellationToken cancellationToken = default)
     {
         var now = _time.GetUtcNow().UtcDateTime;
+        if (!ClockScreenStatus.HeartbeatDue(face.LastSeenAt, face.LastVisibleAt, visible, now))
+        {
+            return;
+        }
+
+        var id = face.Id;
         var stale = now - ClockScreenStatus.HeartbeatInterval;
         try
         {
@@ -73,33 +79,36 @@ public class ClockFaceService : IClockFaceService
             {
                 await db.ClockFaces
                     .Where(cf => cf.Id == id
-                        && (cf.LastSeenAt == null || cf.LastSeenAt < stale
-                            || cf.LastVisibleAt == null || cf.LastVisibleAt < stale))
-                    .ExecuteUpdateAsync(set => set
-                        .SetProperty(
-                            cf => cf.LastSeenAt,
-                            cf => cf.LastSeenAt == null || cf.LastSeenAt < stale ? now : cf.LastSeenAt)
-                        .SetProperty(
-                            cf => cf.LastVisibleAt,
-                            cf => cf.LastVisibleAt == null || cf.LastVisibleAt < stale ? now : cf.LastVisibleAt),
+                        && (cf.LastVisibleAt == null || cf.LastVisibleAt < stale || cf.LastVisibleAt < cf.LastSeenAt))
+                    .ExecuteUpdateAsync(
+                        set => set.SetProperty(cf => cf.LastSeenAt, now).SetProperty(cf => cf.LastVisibleAt, now),
                         cancellationToken);
             }
             else
             {
                 await db.ClockFaces
-                    .Where(cf => cf.Id == id && (cf.LastSeenAt == null || cf.LastSeenAt < stale))
+                    .Where(cf => cf.Id == id
+                        && (cf.LastSeenAt == null || cf.LastSeenAt < stale || cf.LastVisibleAt >= cf.LastSeenAt))
                     .ExecuteUpdateAsync(set => set.SetProperty(cf => cf.LastSeenAt, now), cancellationToken);
             }
         }
         catch (DbException ex)
         {
-            _logger.LogWarning(ex, "Could not record a clock face heartbeat");
+            LogHeartbeatFailed(ex);
         }
         catch (RetryLimitExceededException ex)
         {
-            _logger.LogWarning(ex, "Could not record a clock face heartbeat");
+            LogHeartbeatFailed(ex);
+        }
+        catch (InvalidOperationException ex)
+        {
+            LogHeartbeatFailed(ex);
         }
     }
+
+    /// <remarks>EF wraps a transient failure in <see cref="InvalidOperationException"/> when the context has no retrying strategy.</remarks>
+    private void LogHeartbeatFailed(Exception ex) =>
+        _logger.LogWarning(ex, "Could not record a clock face heartbeat");
 
     /// <inheritdoc />
     public async Task<IEnumerable<ClockFaceListItem>> GetByUserAsync(string userId, CancellationToken cancellationToken = default)
@@ -209,7 +218,9 @@ public class ClockFaceService : IClockFaceService
             Name = entity.Name,
             Config = config,
             CreatedAt = entity.CreatedAt,
-            UpdatedAt = entity.UpdatedAt
+            UpdatedAt = entity.UpdatedAt,
+            LastSeenAt = entity.LastSeenAt,
+            LastVisibleAt = entity.LastVisibleAt,
         };
     }
 }

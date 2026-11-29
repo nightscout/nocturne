@@ -56,7 +56,7 @@ describe("clock page", () => {
   it("shows whether a screen is showing each face", async () => {
     faces = [
       { id: "face-1", name: "Bedside", screen: { state: ClockScreenState.Asleep } },
-      { id: "face-2", name: "Kitchen" },
+      { id: "face-2", name: "Kitchen", screen: { state: ClockScreenState.Never } },
     ];
     render(ClockPage);
 

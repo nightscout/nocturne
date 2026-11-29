@@ -30,9 +30,10 @@ describe("ClockScreenBadge", () => {
     await expect.element(page.getByText("Not opened yet")).toBeVisible();
   });
 
-  it("reads a face with no status as not opened yet", async () => {
-    render(ClockScreenBadge, {});
+  it("shows nothing while the status is not known", async () => {
+    const { container } = render(ClockScreenBadge, {});
 
-    await expect.element(page.getByText("Not opened yet")).toBeVisible();
+    expect(container.textContent?.trim()).toBe("");
+    expect(page.getByText("Not opened yet").query()).toBeNull();
   });
 });

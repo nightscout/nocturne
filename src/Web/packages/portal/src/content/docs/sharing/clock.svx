@@ -82,13 +82,20 @@ the screens that have the clock open:
 
 | Status | What it means |
 | --- | --- |
-| On now | A screen shows the clock now. |
-| Screen asleep | A screen has the clock open, but does not show it. For example, the display is off or locked, or a different tab is in front. |
-| Last seen ... | No screen has had the clock open for a few minutes. The time is the last time that a screen had it open. |
+| On now | A screen shows the clock page now. |
+| Screen asleep | The clock page is open, but it is hidden. For example, a different tab is in front, or the browser app is in the background. |
+| Last seen ... | No screen has had the clock page open for a few minutes. The time is the last time that a screen had it open. |
 | Not opened yet | No screen has opened the clock. |
 
-If two screens have the clock open and one of them is asleep, the status is
-**On now**. The status can be up to a few minutes old.
+Some changes to a screen do not show as "Screen asleep":
+
+- A locked phone or tablet usually stops the clock page. After a few minutes, the status changes to "Last seen".
+- The clock cannot detect a desktop monitor that turns off. The status stays "On now".
+
+If two screens have the clock open, the status shows the screen that sent its status last.
+
+The link gives access to the clock. Thus, a person who has the link can open the
+clock and make the status show "On now".
 
 ## The link
 

@@ -101,7 +101,11 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
     this.pollTimer = setInterval(() => this.poll(), POLL_INTERVAL_MS);
   }
 
-  /** The glucose poll is also the face's heartbeat, so the owner sees a screen wake or sleep at once. */
+  /**
+   * The glucose poll is also the face's heartbeat, so the owner sees at once when the page goes to
+   * another tab or the background, or comes back. A locked phone or tablet usually stops the page,
+   * so its last poll is the hidden one sent here; a monitor that turns off sends nothing.
+   */
   private readonly onVisibilityChange = () => void this.poll();
 
   /** Poll the face's firing alarms while `enabled`, as its owner set it. No-op during SSR. */

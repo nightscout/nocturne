@@ -9,10 +9,10 @@ public enum ClockScreenState
     /// <summary>No screen has opened the face.</summary>
     Never,
 
-    /// <summary>A screen showed the face within <see cref="ClockScreenStatus.PresenceWindow"/>.</summary>
+    /// <summary>The newest heartbeat, within <see cref="ClockScreenStatus.PresenceWindow"/>, came from a page that was showing.</summary>
     On,
 
-    /// <summary>A screen had the face open within the window, but hidden: another tab, a locked or sleeping display.</summary>
+    /// <summary>The newest heartbeat, within the window, came from a page that was open but hidden: another tab, or a browser in the background.</summary>
     Asleep,
 
     /// <summary>No screen has reported within the window; <see cref="ClockScreenStatus.LastSeenAt"/> says when one last did.</summary>
@@ -22,11 +22,18 @@ public enum ClockScreenState
 /// <summary>
 /// Whether a clock face is on a screen now, from the heartbeats its public view sends on its glucose poll.
 /// </summary>
+/// <remarks>
+/// The face keeps two times: the newest heartbeat of any kind, and the newest from a showing page. A
+/// written visible heartbeat sets both, so the face reads as on exactly while the visible time is the
+/// newest. A heartbeat that changes the state is written at once (<see cref="HeartbeatDue"/>), so a page
+/// that goes hidden reads as asleep on its next poll rather than after the window. With no screen
+/// identity, two screens in different states make the status follow whichever polled last.
+/// </remarks>
 public class ClockScreenStatus
 {
     /// <summary>
-    /// The least time between two heartbeat writes to one column of one face, so a face open on
-    /// several screens writes a row about once a minute rather than on every poll.
+    /// The least time between two heartbeats written in the same state, so a face open on several
+    /// screens writes a row about once a minute rather than on every poll.
     /// </summary>
     public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromMinutes(1);
 
@@ -47,16 +54,33 @@ public class ClockScreenStatus
     /// <param name="now">The time the status is read at.</param>
     public static ClockScreenStatus At(DateTime? lastSeenAt, DateTime? lastVisibleAt, DateTime now)
     {
-        var state = lastSeenAt switch
+        var newest = Later(lastSeenAt, lastVisibleAt);
+        var state = newest switch
         {
             null => ClockScreenState.Never,
-            _ when Within(lastVisibleAt, now) => ClockScreenState.On,
-            _ when Within(lastSeenAt, now) => ClockScreenState.Asleep,
+            _ when lastVisibleAt == newest && Within(lastVisibleAt, now) => ClockScreenState.On,
+            _ when Within(newest, now) => ClockScreenState.Asleep,
             _ => ClockScreenState.Away,
         };
 
-        return new ClockScreenStatus { State = state, LastSeenAt = lastSeenAt };
+        return new ClockScreenStatus { State = state, LastSeenAt = newest };
     }
+
+    /// <summary>
+    /// Whether a heartbeat would change what the face holds: a heartbeat in a new state (visible after
+    /// hidden, or hidden after visible), or one in the same state once its time is older than
+    /// <see cref="HeartbeatInterval"/>. The write repeats this test in its own statement, so a poll
+    /// that races another writes nothing twice.
+    /// </summary>
+    public static bool HeartbeatDue(DateTime? lastSeenAt, DateTime? lastVisibleAt, bool visible, DateTime now)
+    {
+        var stale = now - HeartbeatInterval;
+        return visible
+            ? lastVisibleAt is not { } shown || shown < stale || shown < lastSeenAt
+            : lastSeenAt is not { } seen || seen < stale || lastVisibleAt >= seen;
+    }
+
+    private static DateTime? Later(DateTime? a, DateTime? b) => a > b || b is null ? a : b;
 
     private static bool Within(DateTime? at, DateTime now) => at is { } seen && now - seen <= PresenceWindow;
 }

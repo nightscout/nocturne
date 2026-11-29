@@ -32,6 +32,14 @@ public class ClockFace
     public DateTime CreatedAt { get; set; }
 
     public DateTime? UpdatedAt { get; set; }
+
+    /// <summary>The newest heartbeat, read to skip one that would change nothing; the owner reads <see cref="ClockFaceListItem.Screen"/>.</summary>
+    [JsonIgnore]
+    public DateTime? LastSeenAt { get; set; }
+
+    /// <summary>The newest heartbeat from a showing page; see <see cref="LastSeenAt"/>.</summary>
+    [JsonIgnore]
+    public DateTime? LastVisibleAt { get; set; }
 }
 
 public class ClockFaceConfig

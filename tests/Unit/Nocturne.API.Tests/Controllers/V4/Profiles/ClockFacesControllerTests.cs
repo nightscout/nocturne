@@ -4,6 +4,10 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Npgsql;
+using Nocturne.API.Services.Platform;
+using Nocturne.API.Tests.Services.Platform;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Profiles;
 using Nocturne.API.Extensions;
@@ -449,7 +453,7 @@ public class ClockFacesControllerTests
         var result = await CreateController().GetGlucose(id, visible);
 
         result.Result.Should().BeOfType<OkObjectResult>();
-        _clockFaceServiceMock.Verify(s => s.RecordHeartbeatAsync(id, visible, It.IsAny<CancellationToken>()), Times.Once);
+        _clockFaceServiceMock.Verify(s => s.RecordHeartbeatAsync(It.Is<ClockFace>(f => f.Id == id), visible, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -460,7 +464,7 @@ public class ClockFacesControllerTests
         await CreateController().GetGlucose(id);
 
         _clockFaceServiceMock.Verify(
-            s => s.RecordHeartbeatAsync(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+            s => s.RecordHeartbeatAsync(It.IsAny<ClockFace>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -475,7 +479,7 @@ public class ClockFacesControllerTests
 
         result.Result.Should().BeOfType<NotFoundResult>();
         _clockFaceServiceMock.Verify(
-            s => s.RecordHeartbeatAsync(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+            s => s.RecordHeartbeatAsync(It.IsAny<ClockFace>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -491,7 +495,31 @@ public class ClockFacesControllerTests
 
         result.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeAssignableTo<ClockGlucoseDto[]>().Which.Should().BeEmpty();
-        _clockFaceServiceMock.Verify(s => s.RecordHeartbeatAsync(id, true, It.IsAny<CancellationToken>()), Times.Once);
+        _clockFaceServiceMock.Verify(s => s.RecordHeartbeatAsync(It.Is<ClockFace>(f => f.Id == id), true, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    public static TheoryData<Exception> HeartbeatFailures => new()
+    {
+        new NpgsqlException("refused"),
+        new InvalidOperationException("transient failure"),
+    };
+
+    [Theory]
+    [MemberData(nameof(HeartbeatFailures))]
+    public async Task GetGlucose_ServesTheReadings_WhenTheHeartbeatFails(Exception failure)
+    {
+        var id = AFaceWithNoReadings();
+        var heartbeats = new ClockFaceService(
+            new ClockFaceServiceTests.FailingContexts(failure),
+            Mock.Of<ISubjectRepository>(), TimeProvider.System, Mock.Of<ILogger<ClockFaceService>>());
+        _clockFaceServiceMock
+            .Setup(s => s.RecordHeartbeatAsync(It.IsAny<ClockFace>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Returns((ClockFace face, bool visible, CancellationToken ct) => heartbeats.RecordHeartbeatAsync(face, visible, ct));
+
+        var result = await CreateController().GetGlucose(id, visible: true);
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeAssignableTo<ClockGlucoseDto[]>().Which.Should().BeEmpty();
     }
 
     [Fact]

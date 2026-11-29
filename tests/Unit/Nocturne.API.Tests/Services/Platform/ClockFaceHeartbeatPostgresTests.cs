@@ -66,13 +66,23 @@ public class ClockFaceHeartbeatPostgresTests(ClockFaceHeartbeatPostgresTests.Dat
 
     private DateTime At(TimeSpan offset) => (Start + offset).UtcDateTime;
 
+    /// <summary>A poll as the glucose endpoint makes it: the face as read, then its heartbeat.</summary>
+    private static async Task BeatAsync(Tenant tenant, Guid id, bool visible)
+    {
+        var face = await tenant.Service.GetByIdAsync(id, Ct);
+        await tenant.Service.RecordHeartbeatAsync(face!, visible, Ct);
+    }
+
+    private static async Task<ClockScreenStatus> ScreenAsync(Tenant tenant, Guid id) =>
+        (await tenant.Service.GetByUserAsync(Owner, Ct)).Single(f => f.Id == id).Screen;
+
     [Fact]
     public async Task A_visible_heartbeat_writes_both_columns()
     {
         var tenant = await NewTenantAsync();
         var id = await AddFaceAsync(tenant);
 
-        await tenant.Service.RecordHeartbeatAsync(id, visible: true, Ct);
+        await BeatAsync(tenant, id, visible: true);
 
         var face = await ReadAsync(tenant, id);
         face.LastSeenAt.Should().Be(At(TimeSpan.Zero));
@@ -85,62 +95,81 @@ public class ClockFaceHeartbeatPostgresTests(ClockFaceHeartbeatPostgresTests.Dat
         var tenant = await NewTenantAsync();
         var id = await AddFaceAsync(tenant);
 
-        await tenant.Service.RecordHeartbeatAsync(id, visible: false, Ct);
+        await BeatAsync(tenant, id, visible: false);
 
         var face = await ReadAsync(tenant, id);
         face.LastSeenAt.Should().Be(At(TimeSpan.Zero));
         face.LastVisibleAt.Should().BeNull();
     }
 
-    [Fact]
-    public async Task A_heartbeat_inside_the_interval_writes_nothing_and_one_after_it_writes()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_heartbeat_in_the_same_state_inside_the_interval_writes_nothing_and_one_after_it_writes(bool visible)
     {
         var tenant = await NewTenantAsync();
         var id = await AddFaceAsync(tenant);
-        await tenant.Service.RecordHeartbeatAsync(id, visible: true, Ct);
+        await BeatAsync(tenant, id, visible);
 
         _time.Advance(ClockScreenStatus.HeartbeatInterval);
-        await tenant.Service.RecordHeartbeatAsync(id, visible: true, Ct);
+        await BeatAsync(tenant, id, visible);
         var inside = await ReadAsync(tenant, id);
 
         _time.Advance(TimeSpan.FromSeconds(1));
-        await tenant.Service.RecordHeartbeatAsync(id, visible: true, Ct);
+        await BeatAsync(tenant, id, visible);
         var after = await ReadAsync(tenant, id);
 
         inside.LastSeenAt.Should().Be(At(TimeSpan.Zero));
-        inside.LastVisibleAt.Should().Be(At(TimeSpan.Zero));
-        var later = At(ClockScreenStatus.HeartbeatInterval + TimeSpan.FromSeconds(1));
-        after.LastSeenAt.Should().Be(later);
-        after.LastVisibleAt.Should().Be(later);
+        after.LastSeenAt.Should().Be(At(ClockScreenStatus.HeartbeatInterval + TimeSpan.FromSeconds(1)));
     }
 
     [Fact]
-    public async Task A_visible_heartbeat_soon_after_a_hidden_one_writes_only_last_visible()
+    public async Task A_hidden_heartbeat_soon_after_a_visible_one_is_written_and_reads_asleep()
     {
         var tenant = await NewTenantAsync();
         var id = await AddFaceAsync(tenant);
-        await tenant.Service.RecordHeartbeatAsync(id, visible: false, Ct);
+        await BeatAsync(tenant, id, visible: true);
 
         _time.Advance(TimeSpan.FromSeconds(10));
-        await tenant.Service.RecordHeartbeatAsync(id, visible: true, Ct);
+        await BeatAsync(tenant, id, visible: false);
+
+        var face = await ReadAsync(tenant, id);
+        face.LastSeenAt.Should().Be(At(TimeSpan.FromSeconds(10)));
+        face.LastVisibleAt.Should().Be(At(TimeSpan.Zero));
+        (await ScreenAsync(tenant, id)).State.Should().Be(ClockScreenState.Asleep);
+    }
+
+    [Fact]
+    public async Task A_visible_heartbeat_soon_after_a_hidden_one_is_written_and_reads_on()
+    {
+        var tenant = await NewTenantAsync();
+        var id = await AddFaceAsync(tenant);
+        await BeatAsync(tenant, id, visible: true);
+        _time.Advance(TimeSpan.FromSeconds(10));
+        await BeatAsync(tenant, id, visible: false);
+
+        _time.Advance(TimeSpan.FromSeconds(10));
+        await BeatAsync(tenant, id, visible: true);
+
+        var face = await ReadAsync(tenant, id);
+        face.LastSeenAt.Should().Be(At(TimeSpan.FromSeconds(20)));
+        face.LastVisibleAt.Should().Be(At(TimeSpan.FromSeconds(20)));
+        (await ScreenAsync(tenant, id)).State.Should().Be(ClockScreenState.On);
+    }
+
+    [Fact]
+    public async Task The_statement_writes_nothing_when_the_face_was_read_before_a_racing_write()
+    {
+        var tenant = await NewTenantAsync();
+        var id = await AddFaceAsync(tenant);
+        var readBeforeTheRace = (await tenant.Service.GetByIdAsync(id, Ct))!;
+        await BeatAsync(tenant, id, visible: true);
+
+        _time.Advance(TimeSpan.FromSeconds(10));
+        await tenant.Service.RecordHeartbeatAsync(readBeforeTheRace, visible: true, Ct);
 
         var face = await ReadAsync(tenant, id);
         face.LastSeenAt.Should().Be(At(TimeSpan.Zero));
-        face.LastVisibleAt.Should().Be(At(TimeSpan.FromSeconds(10)));
-    }
-
-    [Fact]
-    public async Task A_hidden_heartbeat_leaves_last_visible_as_it_was()
-    {
-        var tenant = await NewTenantAsync();
-        var id = await AddFaceAsync(tenant);
-        await tenant.Service.RecordHeartbeatAsync(id, visible: true, Ct);
-
-        _time.Advance(TimeSpan.FromMinutes(5));
-        await tenant.Service.RecordHeartbeatAsync(id, visible: false, Ct);
-
-        var face = await ReadAsync(tenant, id);
-        face.LastSeenAt.Should().Be(At(TimeSpan.FromMinutes(5)));
         face.LastVisibleAt.Should().Be(At(TimeSpan.Zero));
     }
 
@@ -154,10 +183,12 @@ public class ClockFaceHeartbeatPostgresTests(ClockFaceHeartbeatPostgresTests.Dat
         auditRowsBefore.Should().BePositive("creating the face is audited, so the count below can move");
 
         _time.Advance(TimeSpan.FromHours(1));
-        await tenant.Service.RecordHeartbeatAsync(id, visible: true, Ct);
+        await BeatAsync(tenant, id, visible: true);
+        _time.Advance(TimeSpan.FromSeconds(10));
+        await BeatAsync(tenant, id, visible: false);
 
         var after = await ReadAsync(tenant, id);
-        after.LastSeenAt.Should().NotBeNull();
+        after.LastSeenAt.Should().Be(At(TimeSpan.FromHours(1) + TimeSpan.FromSeconds(10)));
         after.UpdatedAt.Should().Be(before.UpdatedAt);
         after.SysUpdatedAt.Should().Be(before.SysUpdatedAt);
         (await AuditRowsAsync(tenant)).Should().Be(auditRowsBefore);
@@ -176,7 +207,7 @@ public class ClockFaceHeartbeatPostgresTests(ClockFaceHeartbeatPostgresTests.Dat
         var other = await NewTenantAsync();
         var id = await AddFaceAsync(owner);
 
-        await other.Service.RecordHeartbeatAsync(id, visible: true, Ct);
+        await other.Service.RecordHeartbeatAsync(new ClockFace { Id = id }, visible: true, Ct);
 
         var face = await ReadAsync(owner, id);
         face.LastSeenAt.Should().BeNull();
@@ -192,10 +223,10 @@ public class ClockFaceHeartbeatPostgresTests(ClockFaceHeartbeatPostgresTests.Dat
         var asleep = await AddFaceAsync(tenant, "Asleep");
         var on = await AddFaceAsync(tenant, "On");
 
-        await tenant.Service.RecordHeartbeatAsync(away, visible: true, Ct);
+        await BeatAsync(tenant, away, visible: true);
         _time.Advance(ClockScreenStatus.PresenceWindow + TimeSpan.FromSeconds(1));
-        await tenant.Service.RecordHeartbeatAsync(asleep, visible: false, Ct);
-        await tenant.Service.RecordHeartbeatAsync(on, visible: true, Ct);
+        await BeatAsync(tenant, asleep, visible: false);
+        await BeatAsync(tenant, on, visible: true);
 
         var listed = (await tenant.Service.GetByUserAsync(Owner, Ct)).ToDictionary(f => f.Id, f => f.Screen);
 

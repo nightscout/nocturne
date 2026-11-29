@@ -124,7 +124,7 @@ public class ClockFacesController : ControllerBase
         }
 
         var heartbeat = visible is { } shown
-            ? _clockFaceService.RecordHeartbeatAsync(id, shown, HttpContext.RequestAborted)
+            ? _clockFaceService.RecordHeartbeatAsync(clockFace, shown, HttpContext.RequestAborted)
             : Task.CompletedTask;
         try
         {
