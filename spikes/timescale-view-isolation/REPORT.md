@@ -140,3 +140,25 @@ about a minute) and add `shared_preload_libraries=timescaledb`. A restart is nee
 `CREATE EXTENSION timescaledb` then runs as superuser (the extension is not trusted, so the migrator
 cannot create it). Pin both the PostgreSQL minor and the Timescale version: a restore needs the same
 Timescale version as the dump (next section). `restore-test.sh` must use the same image.
+
+## Upstream impact (question 6)
+
+Timescale does not need to become a nocturne dependency. With shape (b):
+
+- Upstream nocturne keeps plain PostgreSQL, RLS on every table, and its current schema. The five
+  seam changes are no-ops without configuration (empty isolated-table list, no lifecycle hook, the
+  concurrent-index path unchanged when the table is not a hypertable). Two of them (timestamp moves
+  as delete + insert, an upsert lock that does not lean on the unique index) are correct on plain
+  PostgreSQL anyway.
+- Detection at startup is not enough on its own: what has to be optional is not "is Timescale
+  installed" but "which tables did the operator convert", because conversion is a deliberate,
+  one-way operational step (re-keying, RLS off, grants moved to views). A configured list is the
+  honest switch; `timescaledb_information.hypertables` can be used to cross-check it at startup.
+- Separate migrations for Timescale are not needed upstream: nocturne-cloud owns the conversion
+  SQL and the view rebuild, and re-runs the rebuild after each deploy's migrations.
+- What self-hosters would never see: the musl/glibc image question, TSL notification, columnstore
+  policies, `timescaledb_pre_restore` in backups.
+- What upstream has to accept as a standing rule: a migration that touches a cloud-converted table
+  must avoid `CONCURRENTLY` on it (or go through the hypertable-aware builder), column type changes,
+  non-constant defaults and whole-table rewrites of `timestamp`; a guard test names the converted
+  tables so this is caught in review.
