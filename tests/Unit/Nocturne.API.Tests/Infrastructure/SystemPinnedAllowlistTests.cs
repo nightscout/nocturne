@@ -1,6 +1,3 @@
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Services;
@@ -30,6 +27,8 @@ public class SystemPinnedAllowlistTests
         nameof(ITenantMembershipRepository.CountSetupCredentialsAsync),
         nameof(ITenantMembershipRepository.ListOrphanedMembersAsync),
     ];
+
+    private const string Parsed = "src/Parsed.cs";
 
     private static readonly string[] ScannedTrees = ["src"];
 
@@ -104,9 +103,10 @@ public class SystemPinnedAllowlistTests
             "src/API/Nocturne.API/Controllers/V4/Elsewhere.cs",
             "class Elsewhere { async Task<bool> M(ISubjectRepository s, Guid t) => await s.TenantHasCredentialedMemberAsync(t, default); }");
 
-        var callers = CallingMembers(unlisted.Tree, SystemPinnedReads).Select(member => $"{unlisted.Path}: {member}");
-
-        callers.Except(AllowedReadCallers).Should().Equal("src/API/Nocturne.API/Controllers/V4/Elsewhere.cs: Elsewhere.M");
+        SourceMentions.Calling(unlisted, SystemPinnedReads)
+            .Except(AllowedReadCallers)
+            .Should()
+            .Equal("src/API/Nocturne.API/Controllers/V4/Elsewhere.cs: Elsewhere.M");
     }
 
     [Theory]
@@ -122,12 +122,12 @@ public class SystemPinnedAllowlistTests
     [InlineData("class C { async Task M(INocturneDbContextFactory f) => await f.CreateForTenantAsync(id); }", null)]
     public void FindsTheCallingMember(string source, string? expected)
     {
-        var members = CallingMembers(CSharpSyntaxTree.ParseText(source), [Method]);
+        var members = SourceMentions.Calling(new SourceFile(Parsed, source), [Method]);
 
         if (expected is null)
             members.Should().BeEmpty();
         else
-            members.Should().Equal(expected);
+            members.Should().Equal($"{Parsed}: {expected}");
     }
 
     [Theory]
@@ -137,47 +137,14 @@ public class SystemPinnedAllowlistTests
     [InlineData("class C { Task<bool> M(ISubjectRepository s) => s.IsPlatformAdminAsync(id, ct); }", null)]
     public void FindsTheMemberCallingAPinnedRead(string source, string? expected)
     {
-        var members = CallingMembers(CSharpSyntaxTree.ParseText(source), SystemPinnedReads);
+        var members = SourceMentions.Calling(new SourceFile(Parsed, source), SystemPinnedReads);
 
         if (expected is null)
             members.Should().BeEmpty();
         else
-            members.Should().Equal(expected);
+            members.Should().Equal($"{Parsed}: {expected}");
     }
 
-    /// <summary>
-    /// The member around every mention of one of <paramref name="methods"/> by name: a call, a
-    /// conditional call (<c>f?.Method(...)</c>) or a method group passed on. A local function or
-    /// lambda counts as the member it is written in.
-    /// </summary>
-    private static List<string> CallingMembers(SyntaxTree syntax, IReadOnlyCollection<string> methods) =>
-        syntax.GetRoot()
-            .DescendantNodes()
-            .Where(node => node switch
-            {
-                MemberAccessExpressionSyntax member => methods.Contains(member.Name.Identifier.ValueText),
-                MemberBindingExpressionSyntax binding => methods.Contains(binding.Name.Identifier.ValueText),
-                IdentifierNameSyntax name => methods.Contains(name.Identifier.ValueText)
-                    && name.Parent is not (MemberAccessExpressionSyntax or MemberBindingExpressionSyntax),
-                _ => false,
-            })
-            .Select(EnclosingMember.Of)
-            .Distinct()
-            .ToList();
-
-    private static List<string> Scan(IEnumerable<string> trees, IReadOnlyCollection<string> methods)
-    {
-        var callers = new List<string>();
-
-        foreach (var source in trees.SelectMany(RepoSources.Under))
-        {
-            if (!methods.Any(method => source.Text.Contains(method, StringComparison.Ordinal)))
-                continue;
-
-            callers.AddRange(CallingMembers(source.Tree, methods)
-                .Select(member => $"{source.Path}: {member}"));
-        }
-
-        return callers;
-    }
+    private static List<string> Scan(IEnumerable<string> trees, IReadOnlyCollection<string> methods) =>
+        trees.SelectMany(RepoSources.Under).SelectMany(source => SourceMentions.Calling(source, methods)).ToList();
 }

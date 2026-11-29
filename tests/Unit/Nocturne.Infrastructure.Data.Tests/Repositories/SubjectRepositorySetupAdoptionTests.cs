@@ -229,7 +229,7 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
         switch (row)
         {
             case "login code":
-                db.LoginCodes.Add(new LoginCodeEntity { Id = Guid.CreateVersion7(), TenantId = tenant, SubjectId = subject, CodeHash = "h", ExpiresAt = expires });
+                db.LoginCodes.Add(new LoginCodeEntity { Id = Guid.CreateVersion7(), TenantId = tenant, SubjectId = subject, CodeHash = "h", Purpose = LoginCodePurpose.Login, ExpiresAt = expires });
                 break;
             case "member invite it created":
                 db.MemberInvites.Add(new MemberInviteEntity { Id = Guid.CreateVersion7(), TenantId = tenant, CreatedBySubjectId = subject, TokenHash = "h", ExpiresAt = expires });

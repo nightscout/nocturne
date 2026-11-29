@@ -1,3 +1,5 @@
+import type { PasskeyLoginCompleteResponse, SetupOwnerCompleteResponse } from "@nocturne/api-client";
+import { signInFailedError } from "#lib/forms/submit-messages.svelte.js";
 import { loginComplete } from "#lib/api/generated/passkeys.generated.remote.js";
 import { setAuthCookies } from "#routes/(unauthenticated)/auth/auth.remote.js";
 import type { AssertionSubmission } from "./passkey-login";
@@ -8,19 +10,6 @@ import type { AssertionSubmission } from "./passkey-login";
  */
 export function completePasskeySignIn(assertion: AssertionSubmission) {
   return loginComplete({ ...assertion, showsRecoveryCodes: true });
-}
-
-/** What a passkey sign-in or the setup owner completion answers with. */
-export interface SignInResult {
-  success?: boolean;
-  accessToken?: string;
-  refreshToken?: string;
-  expiresIn?: number;
-  refreshExpiresIn?: number;
-  totpRequired?: boolean;
-  stepUpToken?: string | null;
-  recoveryCodes?: string[] | null;
-  error?: string;
 }
 
 export type SignInOutcome =
@@ -40,15 +29,15 @@ export type SignInOutcome =
  * it moves on, which waits while recovery codes are on screen, since a refresh would carry a
  * signed-in page away.
  */
-export async function settleSignIn(result: SignInResult): Promise<SignInOutcome> {
-  if (!result.success) {
-    return { state: "refused", message: result.error ?? "Could not sign you in. Try again." };
-  }
+export async function settleSignIn(
+  result: PasskeyLoginCompleteResponse | SetupOwnerCompleteResponse
+): Promise<SignInOutcome> {
+  if (!result.success) return { state: "refused", message: signInFailedError() };
 
-  if (result.totpRequired) {
+  if ("totpRequired" in result && result.totpRequired) {
     return result.stepUpToken
       ? { state: "second-factor", stepUpToken: result.stepUpToken }
-      : { state: "refused", message: "Could not sign you in. Try again." };
+      : { state: "refused", message: signInFailedError() };
   }
 
   const recoveryCodes = result.recoveryCodes ?? [];
@@ -57,9 +46,8 @@ export async function settleSignIn(result: SignInResult): Promise<SignInOutcome>
     try {
       await setAuthCookies({
         accessToken: result.accessToken,
-        refreshToken: result.refreshToken,
+        refreshToken: "refreshToken" in result ? result.refreshToken : undefined,
         expiresIn: result.expiresIn,
-        refreshExpiresIn: result.refreshExpiresIn,
       });
     } catch (err) {
       // The codes are stored and this answer is the only copy, so they are shown all the same.
