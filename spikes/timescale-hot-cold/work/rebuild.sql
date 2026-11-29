@@ -35,7 +35,10 @@ BEGIN
 
     EXECUTE format($f$
         CREATE OR REPLACE FUNCTION tiering.%1$I() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
-        SET search_path = pg_catalog, pg_temp AS $body$
+        SET search_path = pg_catalog, pg_temp
+        -- Row-at-a-time writes cannot run past the per-transaction decompression guard on a large source
+        -- delete; the tenant is always a value here, so a write cannot decompress other tenants' batches.
+        SET timescaledb.max_tuples_decompressed_per_dml_transaction = 0 AS $body$
         DECLARE
           -- Not NEW: RETURNING ... INTO a target that matches no row sets the target to NULLs.
           r tenant_views.%2$I%%ROWTYPE;

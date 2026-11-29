@@ -1,0 +1,6 @@
+ERROR:  VACUUM cannot run inside a transaction block
+ compress 
+----------
+        0
+(1 row)
+

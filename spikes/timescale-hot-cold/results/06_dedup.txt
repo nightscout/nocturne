@@ -1,0 +1,113 @@
+ sync_batch | legacy_batch |        sync_range        
+------------+--------------+--------------------------
+      50000 |        50000 | 2025-11-24 .. 2026-05-17
+(1 row)
+
+Time: 1.632 ms
+Time: 0.265 ms
+Time: 0.284 ms
+Time: 29.101 ms
+Time: 25.727 ms
+Time: 9.167 ms
+Time: 20.648 ms
+--- sync key find, 500 keys: view (warm-up, then 3 runs), ref, view bounded
+Time: 63.845 ms
+Time: 45.737 ms
+Time: 49.308 ms
+Time: 40.260 ms
+Time: 5.260 ms
+Time: 6.272 ms
+Time: 2.779 ms
+Time: 2.192 ms
+--- sync key find, 50k keys: view x2, ref x2, view bounded x2
+Time: 1609.989 ms (00:01.610)
+Time: 1196.541 ms (00:01.197)
+Time: 146.286 ms
+Time: 131.153 ms
+Time: 494.408 ms
+Time: 465.314 ms
+Time: 0.446 ms
+ found 
+-------
+ 49758
+(1 row)
+
+Time: 837.951 ms
+Time: 0.240 ms
+Time: 0.239 ms
+Time: 0.125 ms
+Time: 16.542 ms
+Time: 18.596 ms
+--- legacy id find, 500 then 50k: view x2, ref x2 each
+Time: 43.678 ms
+Time: 33.579 ms
+Time: 6.067 ms
+Time: 2.514 ms
+Time: 892.476 ms
+Time: 886.611 ms
+Time: 94.753 ms
+Time: 90.497 ms
+Time: 0.408 ms
+ found 
+-------
+ 49767
+(1 row)
+
+Time: 661.399 ms
+Time: 0.217 ms
+--- insert 50k new readings: ref table, view without backstop, view with backstop (rolled back)
+Time: 0.227 ms
+Time: 1838.333 ms (00:01.838)
+Time: 0.233 ms
+Time: 0.088 ms
+Time: 3126.926 ms (00:03.127)
+Time: 0.334 ms
+Time: 0.323 ms
+Time: 0.266 ms
+Time: 11556.746 ms (00:11.557)
+Time: 0.245 ms
+--- 500 single-row INSERTs (EF batches a SaveChanges of 500 as single-row statements): with / without backstop
+ ms_500_single_inserts_with_backstop 
+-------------------------------------
+                                 270
+(1 row)
+
+ ms_500_single_inserts_no_backstop 
+-----------------------------------
+                               154
+(1 row)
+
+--- a re-sent reading whose key is in cold, inserted without the find step
+Time: 11.021 ms
+Time: 0.121 ms
+Time: 0.371 ms
+ live_rows_with_that_key_backstop_off 
+--------------------------------------
+                                    2
+(1 row)
+
+Time: 3.378 ms
+Time: 0.148 ms
+Time: 0.087 ms
+Time: 0.097 ms
+Time: 0.683 ms
+ERROR:  23505: duplicate key value violates unique constraint "ix_sensor_glucose_tenant_source_sync_id" (cold tier)
+CONTEXT:  PL/pgSQL function tiering.sensor_glucose_cold_dedup(uuid,text,text,text,timestamp with time zone) line 7 at RAISE
+SQL statement "SELECT tiering.sensor_glucose_cold_dedup(NEW.tenant_id, NEW.data_source, NEW.sync_identifier, NEW.legacy_id, NEW."timestamp")"
+PL/pgSQL function tiering.sensor_glucose_rw() line 8 at PERFORM
+CONSTRAINT NAME:  ix_sensor_glucose_tenant_source_sync_id
+LOCATION:  exec_stmt_raise, pl_exec.c:3913
+Time: 0.096 ms
+--- (c) cloud integrity check: live sync keys / legacy ids present in both tiers, all tenants
+ sync_keys_in_both 
+-------------------
+                 0
+(1 row)
+
+Time: 289.690 ms
+ legacy_ids_in_both 
+--------------------
+                  0
+(1 row)
+
+Time: 224.072 ms
