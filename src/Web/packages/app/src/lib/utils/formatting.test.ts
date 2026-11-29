@@ -37,6 +37,7 @@ const {
 	formatGlucoseDelta,
 	getUnitLabel,
 	formatGlucoseRange,
+	bgText,
 	formatLocale,
 	formatList,
 	listSeparators,
@@ -161,6 +162,20 @@ describe("listSeparators", () => {
 });
 
 describe("Glucose conversion", () => {
+	describe("bgText", () => {
+		it("keeps the one place of a mmol/L value that ends in zero", () => {
+			expect(bgText(54, "mmol")).toBe("3.0");
+			expect(bgText(70, "mmol")).toBe("3.9");
+			expect(bgText(180, "mmol")).toBe("10.0");
+			expect(bgText(250, "mmol")).toBe("13.9");
+		});
+
+		it("writes mg/dL as a whole number", () => {
+			expect(bgText(70, "mg/dl")).toBe("70");
+			expect(bgText(180.4, "mg/dl")).toBe("180");
+		});
+	});
+
 	describe("convertToDisplayUnits", () => {
 		it("returns rounded mg/dL for mg/dl units", () => {
 			expect(convertToDisplayUnits(120.7, "mg/dl")).toBe(121);

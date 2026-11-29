@@ -1,5 +1,5 @@
 import type { TimeInRangePercentages } from "@nocturne/api-client";
-import { bg, formatNumber } from "#lib/utils/formatting.js";
+import { bgText, formatNumber } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
 import { hourOfDay, wholePercent, type Change } from "./review-format.js";
 
@@ -61,10 +61,10 @@ export function profileLabel(lowestMedianHour: number | null | undefined, highes
 
 /** A glucose threshold as a column names it, in the viewer's unit: "Below 70" or "Below 3.9"; lower case inside a line. */
 export function belowLabel(mgdl: number, inline = false): string {
-  return inline ? `below ${bg(mgdl)}` : `Below ${bg(mgdl)}`;
+  return inline ? `below ${bgText(mgdl)}` : `Below ${bgText(mgdl)}`;
 }
 
 /** A glucose threshold as a column names it, in the viewer's unit: "Above 180" or "Above 10.0". */
 export function aboveLabel(mgdl: number): string {
-  return `Above ${bg(mgdl)}`;
+  return `Above ${bgText(mgdl)}`;
 }
