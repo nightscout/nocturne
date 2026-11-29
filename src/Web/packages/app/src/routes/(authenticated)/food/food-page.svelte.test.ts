@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import type { Food } from "#lib/api/index.js";
 
 const mocks = vi.hoisted(() => ({
@@ -126,7 +126,7 @@ describe("the inline food editor", () => {
 });
 
 describe("the favourite star", () => {
-  const star = () => page.getByTestId("food-row").first().getByRole("button");
+  const star = () => page.getByTestId("food-row").first().getByRole("button", { name: /to favorites$|from favorites$/ });
 
   beforeEach(() => {
     mocks.addFavorite.mockReset();
@@ -163,4 +163,18 @@ describe("the favourite star", () => {
     await expect.element(star()).toBeEnabled();
     await expect.element(star()).toHaveAttribute("aria-pressed", "false");
   });
+
+  for (const key of ["{Enter}", "{ }"]) {
+    it(`toggles with ${key} on the star and leaves the row closed`, async () => {
+      mocks.addFavorite.mockResolvedValue(undefined);
+      render(FoodPage);
+      await expect.element(star()).toHaveAccessibleName("Add to favorites");
+
+      star().element().focus();
+      await userEvent.keyboard(key);
+
+      await vi.waitFor(() => expect(mocks.addFavorite).toHaveBeenCalledTimes(1));
+      expect(page.getByRole("button", { name: "Save changes" }).elements()).toHaveLength(0);
+    });
+  }
 });

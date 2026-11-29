@@ -62,7 +62,7 @@ vi.mock("./person.js", async (importOriginal) => {
     },
   };
 });
-vi.mock("#lib/utils/poll-while-visible.svelte.js", () => ({ pollWhileVisible: () => {} }));
+vi.mock("#lib/utils/refresh-on-return.svelte.js", () => ({ refreshOnVisible: () => {} }));
 vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
 vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
   getGroups: () => ({
