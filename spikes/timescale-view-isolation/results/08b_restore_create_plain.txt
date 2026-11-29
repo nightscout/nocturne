@@ -1,0 +1,23 @@
+restore: 63 s, 7 errors
+      2 ERROR:  ONLY option not supported on hypertable operations
+      1 ERROR:  table "sensor_glucose" is not a hypertable
+      1 ERROR:  role "postgres" already exists
+      1 ERROR:  role "nocturne_ts_owner" already exists
+      1 ERROR:  role "nocturne_migrator" already exists
+      1 ERROR:  role "nocturne_app" already exists
+== objects on the hypertable (i index, c constraint; ci/cc = chunk index / chunk FK counts): source vs restore
+--- /tmp/o_src
++++ /tmp/o_c
+@@ -1,8 +1,6 @@
+-c FK_sg_device
+-c FK_sg_tenant
+ c PK_sensor_glucose
+ cc 29
+-ci 212
++ci 393
+ i "PK_sensor_glucose"
+ i ix_sg_correlation_id
+ i ix_sg_deleted_at
+app search_path after --create restore: tenant_views, public
+rows=9465285
+DONE

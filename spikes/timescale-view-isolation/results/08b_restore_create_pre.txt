@@ -1,0 +1,10 @@
+restore: 34 s, 4 errors
+      1 ERROR:  role "postgres" already exists
+      1 ERROR:  role "nocturne_ts_owner" already exists
+      1 ERROR:  role "nocturne_migrator" already exists
+      1 ERROR:  role "nocturne_app" already exists
+== objects on the hypertable (i index, c constraint; ci/cc = chunk index / chunk FK counts): source vs restore
+no difference
+app search_path after --create restore: tenant_views, public
+rows=9465285
+DONE

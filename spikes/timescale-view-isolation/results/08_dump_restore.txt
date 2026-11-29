@@ -1,0 +1,20 @@
+pg_dump: warning: there are circular foreign-key constraints on this table:
+pg_dump: detail: continuous_agg
+pg_dump: hint: You might not be able to restore the dump without using --disable-triggers or temporarily dropping the constraints.
+pg_dump: hint: Consider using a full dump instead of a --data-only dump to avoid this problem.
+dump: 22 s, 1312 MB, hypertable size 1329 MB
+COPY statements for compressed chunk tables: 12
+== source
+rows=9465285 chunks=13 compressed=12 policy_jobs=1 view=true checksum=86fd2fe7a0c455fcd7ca1247aae4c2bc
+== r1: 73 s, 3 errors
+      1 psql:/tmp/spike.sql:1268787: ERROR:  ONLY option not supported on hypertable operations
+      1 psql:/tmp/spike.sql:1268779: ERROR:  ONLY option not supported on hypertable operations
+      1 psql:/tmp/spike.sql:1267058: ERROR:  table "sensor_glucose" is not a hypertable
+rows=9465285 chunks=13 compressed=12 policy_jobs=1 view=true checksum=86fd2fe7a0c455fcd7ca1247aae4c2bc
+app search_path: "$user", public
+ERROR:  permission denied for table sensor_glucose
+== r2: 37 s, 0 errors
+rows=9465285 chunks=13 compressed=12 policy_jobs=1 view=true checksum=86fd2fe7a0c455fcd7ca1247aae4c2bc
+app search_path: "$user", public
+ERROR:  permission denied for table sensor_glucose
+DUMPDONE

@@ -1,0 +1,9 @@
+== hypertable after the rolled-back soft-delete runs of 16/17 (no VACUUM since)
+hypertable_size 10 GB
+chunk heap rows (uncompressed part of compressed chunks): live 1254864, dead 7804410
+VACUUM seconds: 18
+hypertable_size after VACUUM 8761 MB
+after VACUUM: chunk heaps 0 bytes (truncated); indexes on the empty heaps of the 12 compressed chunks 7.4 GB
+DO
+hypertable_size after REINDEX of the compressed chunks: 1329 MB
+REINDEX seconds: 1
