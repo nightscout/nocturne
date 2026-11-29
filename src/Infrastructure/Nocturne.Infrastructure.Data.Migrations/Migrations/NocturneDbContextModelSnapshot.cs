@@ -808,12 +808,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("awaiting_rearm");
 
-                    b.Property<int>("ConfirmationCount")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasDefaultValue(0)
-                        .HasColumnName("confirmation_count");
-
                     b.Property<string>("HeldFacts")
                         .HasColumnType("text")
                         .HasColumnName("held_facts");
