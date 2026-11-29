@@ -36,6 +36,7 @@
   import HiddenInGroup from "./HiddenInGroup.svelte";
   import PeopleFilters from "./PeopleFilters.svelte";
   import PeopleRoster from "./PeopleRoster.svelte";
+  import PeopleRuleStrip from "./PeopleRuleStrip.svelte";
   import PeopleSearch from "./PeopleSearch.svelte";
   import PeopleTabs from "./PeopleTabs.svelte";
   import PeopleViewsManager from "./PeopleViewsManager.svelte";
@@ -726,6 +727,7 @@
               </Button>
             </div>
           {/if}
+          <PeopleRuleStrip teams={data.ruleTeams ?? []} />
           <div class="flex items-start gap-6" bind:clientWidth={contentWidth}>
             <div class={["min-w-0 flex-1 transition-opacity", stale && "opacity-60"]} data-testid="people-rows">
               <PeopleRoster
