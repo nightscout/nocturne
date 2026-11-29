@@ -1,0 +1,17 @@
+              what              |  rows   |  total  | bytes_per_row 
+--------------------------------+---------+---------+---------------
+ ref (today's layout, all rows) | 2389824 | 1607 MB |           705
+ hot (last 30 days)             |  311019 | 331 MB  |          1117
+ cold (older)                   | 2078805 | 902 MB  |           455
+(3 rows)
+
+ ref_avg_leaf_density 
+----------------------
+                  NaN
+(1 row)
+
+ hot_avg_leaf_density 
+----------------------
+                  NaN
+(1 row)
+

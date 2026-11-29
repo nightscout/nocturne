@@ -1,0 +1,61 @@
+ snapshot_columns 
+------------------
+ 
+(1 row)
+
+=== migration shapes as nocturne_migrator, no hook calls
+NOTICE:  view "sensor_glucose" does not exist, skipping
+Time: 14.192 ms
+NOTICE:  view "sensor_glucose" does not exist, skipping
+Time: 11.135 ms
+NOTICE:  view "sensor_glucose" does not exist, skipping
+Time: 9.884 ms
+NOTICE:  view "sensor_glucose" does not exist, skipping
+Time: 7.070 ms
+NOTICE:  view "sensor_glucose" does not exist, skipping
+Time: 7.063 ms
+ReconcileShareRlsPoliciesAsync on hot (runs every startup)
+NOTICE:  view "sensor_glucose" does not exist, skipping
+Time: 7.671 ms
+NOTICE:  view "sensor_glucose" does not exist, skipping
+Time: 6.997 ms
+an unrelated table
+NOTICE:  view "sensor_glucose" does not exist, skipping
+Time: 8.374 ms
+type change (needs every cold chunk decompressed): expected to fail the migration loudly
+ERROR:  operation not supported on hypertables with compressed chunks
+Time: 2.121 ms
+    attname    |       format_type        
+---------------+--------------------------
+ m1_note       | text
+ m2_flag       | boolean
+ m3_stamped_at | timestamp with time zone
+ noise_level   | integer
+(4 rows)
+
+ view_columns | new_ones 
+--------------+----------
+           34 |        3
+(1 row)
+
+ cold_noise_values_after_rename 
+--------------------------------
+                         520996
+(1 row)
+
+ same_rows_noise_values_in_ref 
+-------------------------------
+                        520996
+(1 row)
+
+=== the app afterwards
+ rows_visible | with_m3 | with_noise_level_after_rename 
+--------------+---------+-------------------------------
+       110304 |  110304 |                        110304
+(1 row)
+
+ cold_rows_updated 
+-------------------
+                 2
+(1 row)
+

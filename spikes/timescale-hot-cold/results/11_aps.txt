@@ -1,0 +1,71 @@
+NOTICE:  schema "aps" does not exist, skipping
+Time: 22.786 ms
+Time: 14.247 ms
+Time: 45.275 ms
+Time: 10.599 ms
+Time: 204609.201 ms (03:24.609)
+Time: 438.186 ms
+Time: 1906.293 ms (00:01.906)
+Time: 180.411 ms
+Time: 231.497 ms
+Time: 1141.184 ms (00:01.141)
+Time: 607.632 ms
+Time: 155.855 ms
+Time: 595.701 ms
+Time: 396.034 ms
+Time: 373.300 ms
+Time: 395.075 ms
+Time: 142.297 ms
+Time: 196.697 ms
+Time: 250.394 ms
+Time: 771.075 ms
+Time: 2076.258 ms (00:02.076)
+Time: 5.011 ms
+WARNING:  column type "character varying" used for "device" does not follow best practices
+HINT:  Use datatype TEXT instead.
+WARNING:  column type "character varying" used for "legacy_id" does not follow best practices
+HINT:  Use datatype TEXT instead.
+WARNING:  column type "character varying" used for "aps_system" does not follow best practices
+HINT:  Use datatype TEXT instead.
+WARNING:  column type "character varying" used for "aid_version" does not follow best practices
+HINT:  Use datatype TEXT instead.
+WARNING:  column type "character varying" used for "data_source" does not follow best practices
+HINT:  Use datatype TEXT instead.
+WARNING:  column type "character varying" used for "app" does not follow best practices
+HINT:  Use datatype TEXT instead.
+WARNING:  column type "character varying" used for "sync_identifier" does not follow best practices
+HINT:  Use datatype TEXT instead.
+ create_hypertable 
+-------------------
+ (2,t)
+(1 row)
+
+Time: 8.222 ms
+Time: 1.687 ms
+Time: 1.304 ms
+Time: 1.288 ms
+Time: 1.127 ms
+Time: 2.231 ms
+Time: 11075.620 ms (00:11.076)
+ chunks 
+--------
+      3
+(1 row)
+
+Time: 28600.953 ms (00:28.601)
+Time: 62.512 ms
+  rows  | plain_heap | plain_toast_etc | plain_indexes | plain_total | cold_total | ratio_total | ratio_data_only | plain_bytes_per_row | cold_bytes_per_row 
+--------+------------+-----------------+---------------+-------------+------------+-------------+-----------------+---------------------+--------------------
+ 403220 | 780 MB     | 22 MB           | 165 MB        | 967 MB      | 212 MB     |         4.6 |             3.8 |                2514 |                552
+(1 row)
+
+ avg_suggested | avg_enacted | avg_pred_iob | avg_loop | avg_row_stored 
+---------------+-------------+--------------+----------+----------------
+           856 |         469 |          131 |      480 |           1861
+(1 row)
+
+ total_chunks | number_compressed_chunks | before_compression_table_bytes | before_compression_index_bytes | before_compression_toast_bytes | before_compression_total_bytes | after_compression_table_bytes | after_compression_index_bytes | after_compression_toast_bytes | after_compression_total_bytes | node_name 
+--------------+--------------------------+--------------------------------+--------------------------------+--------------------------------+--------------------------------+-------------------------------+-------------------------------+-------------------------------+-------------------------------+-----------
+            3 |                        3 |                      816201728 |                       79675392 |                       23298048 |                      919175168 |                        557056 |                         49152 |                     221724672 |                     222330880 | 
+(1 row)
+
