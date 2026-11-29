@@ -14,7 +14,7 @@ const requestSchema = z.object({
   field: z.string().min(1).max(64),
   days: z.number().int().min(1).max(90),
   since: z.number().int().nonnegative(),
-  dueOn: z.number().int().nonnegative().optional(),
+  dueOn: z.iso.date().optional(),
 });
 
 export const getGoalTrajectory = query(requestSchema, async (request) => {

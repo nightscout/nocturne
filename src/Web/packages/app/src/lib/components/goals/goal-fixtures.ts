@@ -13,6 +13,8 @@ import {
 export const DAY_MS = 86_400_000;
 /** The instant the fixtures' run ended at. */
 export const NOW = Date.UTC(2026, 10, 29, 12);
+/** The person's calendar date at that instant. */
+export const TODAY = "2026-11-29";
 export const VIEWER = "11111111-1111-4111-8111-111111111111";
 export const CLINICIAN = "22222222-2222-4222-8222-222222222222";
 
@@ -80,19 +82,20 @@ export function makeGoals(goals: GoalView[], over: Partial<GoalsResponse> = {}):
 }
 
 const time = () => ({ name: "time", label: "Time", kind: "time" });
-const tir = (): { name: string; label: string; kind: string; unit: string; color?: string } => ({
+/** The fact's field: in its own colour as the measure, and with no colour as a goal's value. */
+const tir = (color?: string): { name: string; label: string; kind: string; unit: string; color?: string } => ({
   name: "timeInRangePercent",
   label: "Time in consensus range",
   kind: "percent",
   unit: "%",
-  color: "glucose-in-range",
+  ...(color ? { color } : {}),
 });
 
 /**
  * The run of a goal's trajectory as the API answers it: time in range each week over 100 days, and the goal's two
  * steps, the first reached on 12 Nov.
  */
-export function makeTrajectoryRun(over: { measured?: number[] } = {}): CustomReportRunResponse {
+export function makeTrajectoryRun(over: { measured?: number[]; timeZone?: string } = {}): CustomReportRunResponse {
   const from = NOW - 100 * DAY_MS;
   const window = { from, to: NOW };
   const measured = over.measured ?? [41, 42, 44, 43, 45, 46, 47, 46, 48, 49, 48, 49, 51, 52, 54];
@@ -102,7 +105,7 @@ export function makeTrajectoryRun(over: { measured?: number[] } = {}): CustomRep
     result: {
       spec: { version: 1 },
       units: "mg/dl",
-      timeZone: "UTC",
+      timeZone: over.timeZone ?? "UTC",
       summary: "",
       warnings: [],
       panels: [
@@ -130,7 +133,7 @@ export function makeTrajectoryRun(over: { measured?: number[] } = {}): CustomRep
                   side: "left",
                   status: "ok",
                   window,
-                  fields: [time(), tir()],
+                  fields: [time(), tir("glucose-in-range")],
                   rows: measured.map((value, i) => ({
                     time: NOW - (measured.length - 1 - i) * 7 * DAY_MS,
                     timeInRangePercent: value,

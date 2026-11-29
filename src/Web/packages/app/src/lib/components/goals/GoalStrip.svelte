@@ -1,10 +1,10 @@
 <!--
-  Every goal in force, and every proposal, in one ruled strip. Each cell is a tab of the page's tabs: it selects the
-  goal the trajectory and the record show.
+  Every goal in force in one ruled strip. Each cell is a tab of the page's tabs: it selects the goal the trajectory
+  and the record show.
 -->
 <script lang="ts">
   import CircleDashed from "@lucide/svelte/icons/circle-dashed";
-  import { GoalState, type GoalView } from "@nocturne/api-client";
+  import type { GoalView } from "@nocturne/api-client";
   import { Card } from "#lib/components/ui/card/index.js";
   import { TabsList } from "#lib/components/ui/tabs/index.js";
   // The ui package's own trigger: the app's draws a painted underline, and a cell's selected mark is its top rule.
@@ -23,16 +23,17 @@
 
   interface Props {
     goals: GoalView[];
+    /** The person's calendar date, as `YYYY-MM-DD`: a goal due before it says so. */
+    today?: string;
   }
 
-  const { goals }: Props = $props();
+  const { goals, today }: Props = $props();
 
   /** What the cell states under the rule: why there is no progress, or where the figure stands. */
   function statement(goal: GoalView): string {
     const unchecked = uncheckableLine(goal);
     if (unchecked) return unchecked;
-    if (goal.state === GoalState.Proposed) return "Not in force. An owner of this site must accept it.";
-    return [reachedLine(goal), standing(goal), changeLine(goal)].filter(Boolean).join(" ");
+    return [reachedLine(goal), standing(goal, today), changeLine(goal)].filter(Boolean).join(" ");
   }
 </script>
 
@@ -67,7 +68,7 @@
           {:else}
             <CircleDashed class="size-2.5 shrink-0 stroke-3" aria-hidden="true" />
           {/if}
-          {goalRule(goal)}{goal.state === GoalState.Proposed ? ". Proposed" : ""}
+          {goalRule(goal)}
         </span>
         <span class="text-xs text-pretty text-muted-foreground" data-testid="goal-standing">{statement(goal)}</span>
       </TabsTrigger>

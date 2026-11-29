@@ -7,58 +7,122 @@ import {
   type GoalRecordEntry,
   type GoalView,
 } from "@nocturne/api-client";
+import { MGDL_PER_MMOL } from "@nocturne/ui/glucose";
 import { scopeLabels } from "#lib/constants/scope-labels.svelte.js";
-import { bg, bgDelta, bgLabel, bgRange, formatLocale, formatMediumDate, formatNumber } from "#lib/utils/formatting.js";
+import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
+import { bgLabel, formatLocale, formatMediumDate, formatNumber } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
-import { displayChange, onePlacePercent, wholePercent } from "#lib/components/people/review-format.js";
-import { changeSentence } from "#lib/components/people/review-phrases.svelte.js";
 
 /** The unit the API gives a glucose fact's values in; the page shows them in the reader's unit. */
 const GLUCOSE_UNIT = "mg/dL";
 
+/** The most places a converted glucose value is shown at: enough to keep two values 0.01 mg/dL apart distinct. */
+const MOST_MMOL_PLACES = 4;
+
 const isGlucose = (goal: Pick<GoalView, "unit">) => goal.unit === GLUCOSE_UNIT;
+const inMmol = (goal: Pick<GoalView, "unit">) => isGlucose(goal) && glucoseUnits.current === "mmol";
 
-/** A percent under 10 keeps one place, so 2.8% does not read as 3%. */
-const percentPlaces = (value: number) => (value < 10 && !Number.isInteger(value) ? 1 : 0);
+/** The decimal places a number is given to. */
+function placesOf(value: number): number {
+  const text = String(value);
+  if (text.includes("e")) return 0;
+  const point = text.indexOf(".");
+  return point < 0 ? 0 : text.length - point - 1;
+}
 
-/** A value of the goal's fact with its unit, in the reader's glucose unit. */
-export function measureValue(goal: Pick<GoalView, "unit">, value: number): string {
-  if (goal.unit === "%") return percentPlaces(value) ? onePlacePercent(value) : wholePercent(value);
-  if (isGlucose(goal)) return `${bg(value)} ${bgLabel()}`;
-  return goal.unit ? `${formatNumber(value)} ${goal.unit}` : formatNumber(value);
+const rounded = (value: number, places: number) => Number(value.toFixed(places));
+
+function written(value: number, places: number): string {
+  return value.toLocaleString(formatLocale(), { minimumFractionDigits: places, maximumFractionDigits: places });
+}
+
+/** The goal's terms and, where the reader has one, the figure they are judged against. */
+type FiguredGoal = Pick<GoalView, "unit" | "value"> & Partial<Pick<GoalView, "progress">>;
+
+/**
+ * The places the goal's value and its figure are shown at. The API's own, for a value in the API's unit. A glucose
+ * value for a reader in mmol/L is converted, so it takes one place, or as many more as keep a figure that differs from
+ * the goal from reading the same as it.
+ */
+function valuePlaces(goal: FiguredGoal, value: number): number {
+  if (!inMmol(goal)) return placesOf(value);
+  const figure = goal.progress?.value;
+  let places = 1;
+  if (figure == null || figure === goal.value) return places;
+  while (
+    places < MOST_MMOL_PLACES &&
+    rounded(figure / MGDL_PER_MMOL, places) === rounded(goal.value / MGDL_PER_MMOL, places)
+  )
+    places++;
+  return places;
+}
+
+/** A value of the goal's fact as a number in the reader's unit, never rounded onto a value the API tells apart from it. */
+function valueNumber(goal: FiguredGoal, value: number): string {
+  const places = valuePlaces(goal, value);
+  return written(inMmol(goal) ? value / MGDL_PER_MMOL : value, places);
+}
+
+/** The unit as the page writes it after a number. */
+function unitWords(goal: Pick<GoalView, "unit">): string {
+  return isGlucose(goal) ? bgLabel() : (goal.unit ?? "");
+}
+
+/** A value of the goal's fact with its unit, in the reader's glucose unit, at the places the API gives it. */
+export function measureValue(goal: FiguredGoal, value: number): string {
+  const number = valueNumber(goal, value);
+  if (goal.unit === "%") return `${number}%`;
+  const unit = unitWords(goal);
+  return unit ? `${number} ${unit}` : number;
 }
 
 /** The value and its unit apart, for a figure set large beside a small unit. */
-export function figureParts(goal: Pick<GoalView, "unit">, value: number): { value: string; unit: string } {
-  if (isGlucose(goal)) return { value: String(bg(value)), unit: bgLabel() };
-  const digits = goal.unit === "%" ? percentPlaces(value) : 0;
-  return {
-    value: value.toLocaleString(formatLocale(), { minimumFractionDigits: digits, maximumFractionDigits: digits }),
-    unit: goal.unit ?? "",
-  };
+export function figureParts(goal: FiguredGoal, value: number): { value: string; unit: string } {
+  return { value: valueNumber(goal, value), unit: unitWords(goal) };
 }
 
+/**
+ * A goal's due date in words. It is a calendar date with no time or zone, so it is written from its own year, month
+ * and day: a date read as an instant shows the day before to a reader west of UTC.
+ */
+export function dueDate(dueOn: string): string {
+  const [year, month, day] = dueOn.slice(0, 10).split("-").map(Number);
+  return new Intl.DateTimeFormat(formatLocale(), {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(Date.UTC(year, month - 1, day));
+}
+
+type RuledGoal = FiguredGoal & Pick<GoalView, "comparison" | "dueOn">;
+
 /** The goal as a rule: "At least 60% by 1 Mar 2027". */
-export function goalRule(goal: Pick<GoalView, "unit" | "comparison" | "value" | "dueOn">): string {
+export function goalRule(goal: RuledGoal): string {
   const value = measureValue(goal, goal.value);
   const rule = goal.comparison === GoalComparison.AtLeast ? `At least ${value}` : `At most ${value}`;
-  return goal.dueOn ? `${rule} by ${formatMediumDate(goal.dueOn)}` : rule;
+  return goal.dueOn ? `${rule} by ${dueDate(goal.dueOn)}` : rule;
 }
 
 /** The rule inside a sentence: "at least 60% by 1 Mar 2027". */
-function ruleInSentence(goal: Pick<GoalView, "unit" | "comparison" | "value" | "dueOn">): string {
+function ruleInSentence(goal: RuledGoal): string {
   const value = measureValue(goal, goal.value);
   const rule = goal.comparison === GoalComparison.AtLeast ? `at least ${value}` : `at most ${value}`;
-  return goal.dueOn ? `${rule} by ${formatMediumDate(goal.dueOn)}` : rule;
+  return goal.dueOn ? `${rule} by ${dueDate(goal.dueOn)}` : rule;
+}
+
+/** A limit of the glucose the fact counts, in the reader's unit: a whole mg/dL, or mmol/L to one place. */
+function limit(mgdl: number): string {
+  return glucoseUnits.current === "mmol" ? written(mgdl / MGDL_PER_MMOL, 1) : written(mgdl, placesOf(mgdl));
 }
 
 /** The glucose the fact counts, in the reader's unit: "70-180 mg/dL", "under 70 mg/dL" or "over 180 mg/dL". */
 function countedRange(goal: Pick<GoalView, "range">): string | null {
   const low = goal.range?.low;
   const high = goal.range?.high;
-  if (low != null && high != null) return bgRange(low, high);
-  if (high != null) return `under ${bg(high)} ${bgLabel()}`;
-  if (low != null) return `over ${bg(low)} ${bgLabel()}`;
+  if (low != null && high != null) return `${limit(low)}-${limit(high)} ${bgLabel()}`;
+  if (high != null) return `under ${limit(high)} ${bgLabel()}`;
+  if (low != null) return `over ${limit(low)} ${bgLabel()}`;
   return null;
 }
 
@@ -72,31 +136,51 @@ export function measureName(goal: Pick<GoalView, "label" | "range">): string {
   return goal.range?.variesOverDay ? `${goal.label}, ${range} at the widest limits` : `${goal.label}, ${range}`;
 }
 
-/** A distance or a change in the fact's unit: points for a percent. */
+/**
+ * A distance or a change, above zero, in the reader's unit: points for a percent. It is written at the places the API
+ * gives it, and a converted glucose amount at one place or as many more as it takes not to read as zero.
+ */
 function amount(goal: Pick<GoalView, "unit">, size: number): string {
-  if (goal.unit === "%") return plural(Math.round(size), ["# point", "# points"]);
-  if (isGlucose(goal)) return `${bgDelta(size, false)} ${bgLabel()}`;
-  return goal.unit ? `${formatNumber(size)} ${goal.unit}` : formatNumber(size);
+  if (goal.unit === "%") return plural(size, ["# point", "# points"]);
+  if (inMmol(goal)) {
+    let places = 1;
+    while (places < MOST_MMOL_PLACES && size !== 0 && rounded(size / MGDL_PER_MMOL, places) === 0) places++;
+    return `${written(size / MGDL_PER_MMOL, places)} ${bgLabel()}`;
+  }
+  const number = written(size, placesOf(size));
+  const unit = unitWords(goal);
+  return unit ? `${number} ${unit}` : number;
 }
 
-/** Where the figure stands against the goal, as the API judged it. Empty when there is nothing to state. */
-export function standing(goal: GoalView): string {
+/** Whether the goal's due date is before `today`, both calendar dates as `YYYY-MM-DD`. */
+function isOverdue(goal: Pick<GoalView, "dueOn">, today: string | undefined): boolean {
+  return !!goal.dueOn && !!today && goal.dueOn.slice(0, 10) < today;
+}
+
+/**
+ * Where the figure stands against the goal, as the API judged it. Empty when there is nothing to state. With `today`
+ * (the person's calendar date), a goal whose due date has passed says so first: "Due 1 Mar 2027. Not met."
+ */
+export function standing(goal: GoalView, today?: string): string {
   const progress = goal.progress;
   if (!progress) return "";
   const days = formatNumber(goal.days);
+  const overdue = isOverdue(goal, today) && goal.dueOn ? `Due ${dueDate(goal.dueOn)}. ` : "";
   switch (progress.outcome) {
     case GoalOutcome.Met:
-      return "Met.";
+      return `${overdue}Met.`;
     case GoalOutcome.NoData:
-      return `No data in the last ${days} days.`;
+      return `${overdue}No data in the last ${days} days.`;
     case GoalOutcome.TooLittleData:
       return progress.coverage == null
-        ? `Too little data in the last ${days} days.`
-        : `Too little data. The sensor data covers ${wholePercent(progress.coverage)} of the last ${days} days.`;
+        ? `${overdue}Too little data in the last ${days} days.`
+        : `${overdue}Too little data. The sensor data covers ${written(progress.coverage, placesOf(progress.coverage))}% of the last ${days} days.`;
     default: {
-      if (progress.distance == null) return "Not met.";
+      const notMet = overdue ? `${overdue}Not met.` : "";
+      if (progress.distance == null || progress.distance === 0) return notMet || "Not met.";
       const size = amount(goal, Math.abs(progress.distance));
-      return progress.distance < 0 ? `${size} below the goal.` : `${size} above the goal.`;
+      const distance = progress.distance < 0 ? `${size} below the goal.` : `${size} above the goal.`;
+      return notMet ? `${notMet} ${distance}` : distance;
     }
   }
 }
@@ -108,14 +192,11 @@ export function changeLine(goal: GoalView): string {
   const days = formatNumber(goal.days);
   if (progress.previousOutcome === GoalOutcome.TooLittleData || progress.previousOutcome === GoalOutcome.NoData)
     return `The previous ${days} days had too little data to compare.`;
-  const change = displayChange(progress.change);
-  if (!change) return "";
-  if (goal.unit === "%") return changeSentence(change, goal.days);
-  if (change.direction === "none") return `No change from the previous ${days} days.`;
-  const size = amount(goal, Math.abs(progress.change ?? 0));
-  return change.direction === "up"
-    ? `Up ${size} from the previous ${days} days.`
-    : `Down ${size} from the previous ${days} days.`;
+  const change = progress.change;
+  if (change == null) return "";
+  if (change === 0) return `No change from the previous ${days} days.`;
+  const size = amount(goal, Math.abs(change));
+  return change > 0 ? `Up ${size} from the previous ${days} days.` : `Down ${size} from the previous ${days} days.`;
 }
 
 /** The quiet statement of when the goal was first reached, if it was. */
@@ -148,18 +229,23 @@ export function isJudged(goal: GoalView): boolean {
   return goal.state === GoalState.Active && (outcome === GoalOutcome.Met || outcome === GoalOutcome.NotMet);
 }
 
-/** The terms of a goal that a line of its record states. */
-type RecordedGoal = Pick<GoalView, "unit" | "comparison" | "value" | "dueOn">;
+/** A member as a line names them: the reader as "You". */
+function memberName(
+  member: { subjectId?: string; name?: string } | undefined,
+  viewerId: string | undefined,
+): string {
+  if (member?.subjectId && member.subjectId === viewerId) return "You";
+  return member?.name ?? "A person whose account was deleted";
+}
 
 /**
  * One line of a goal's record, with the goal's rule, since a record can hold the steps before the goal too.
  * `viewerId` is the reader's own subject, who is written as "You".
  */
-export function recordLine(goal: RecordedGoal, entry: GoalRecordEntry, viewerId: string | undefined): string {
+export function recordLine(goal: RuledGoal, entry: GoalRecordEntry, viewerId: string | undefined): string {
   if (entry.kind === GoalEventKind.Reached) return `Reached ${ruleInSentence({ ...goal, dueOn: undefined })}.`;
   const rule = ruleInSentence(goal);
-  const isViewer = !!entry.subjectId && entry.subjectId === viewerId;
-  const who = isViewer ? "You" : (entry.name ?? "A person whose account was deleted");
+  const who = memberName(entry, viewerId);
   switch (entry.kind) {
     case GoalEventKind.Set:
       return `${who} set ${rule}.`;
@@ -172,8 +258,17 @@ export function recordLine(goal: RecordedGoal, entry: GoalRecordEntry, viewerId:
     case GoalEventKind.Retired:
       return `${who} retired ${rule}.`;
     default:
-      return `${who} replaced ${rule} with a next step.`;
+      return `${who} set a next step after ${rule}.`;
   }
+}
+
+/** A proposal that waits for an owner: who proposed it, the goal, and when. */
+export function proposalLine(goal: GoalView, viewerId: string | undefined): string {
+  const proposed = goal.record.find((entry) => entry.kind === GoalEventKind.Proposed);
+  const who = memberName(goal.proposedBy ?? proposed, viewerId);
+  const days = formatNumber(goal.days);
+  const on = formatMediumDate(proposed?.at ?? goal.createdAt);
+  return `${who} proposed a goal: ${measureName(goal)}, ${ruleInSentence(goal)}, over the last ${days} days. Proposed ${on}.`;
 }
 
 /** How a goal that is no longer in force ended. */
@@ -189,6 +284,13 @@ export function endedLine(goal: Pick<GoalView, "state" | "endedAt">): string {
     default:
       return `Replaced${on}.`;
   }
+}
+
+/** Who declined a proposal and when, as its record says; when alone where the record has no such entry. */
+export function declinedLine(goal: Pick<GoalView, "record" | "state" | "endedAt">, viewerId: string | undefined): string {
+  const declined = goal.record.find((entry) => entry.kind === GoalEventKind.Declined);
+  if (!declined) return endedLine(goal);
+  return `${memberName(declined, viewerId)} declined it ${formatMediumDate(declined.at)}.`;
 }
 
 /** What a screen reader says for the bar and its pin. */

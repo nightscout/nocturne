@@ -338,7 +338,8 @@ public class GoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
 
     /// <summary>
     /// The spec the Goals page sends for a goal's trajectory, as the web's <c>goal-trajectory-spec.test.ts</c> keeps it
-    /// in <c>goal-trajectory-spec.fixture.json</c>, with this test's goal and a range that ends now.
+    /// in <c>goal-trajectory-spec.fixture.json</c>, with this test's goal and the fixture's own span, ending now. The
+    /// fixture holds the longest range the page sends, 183 days to the millisecond, so the validator takes the limit.
     /// </summary>
     [Fact]
     public async Task The_goals_page_spec_draws_time_in_range_each_week_and_its_goal_as_steps_on_one_chart()
@@ -359,7 +360,9 @@ public class GoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
 
         var spec = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(RepositoryRoot(), GoalsPageSpecPath)))!.AsObject();
         var now = DateTimeOffset.UtcNow;
-        spec["range"] = new JsonObject { ["from"] = now.AddDays(-60).ToString("o"), ["to"] = now.ToString("o") };
+        var span = spec["range"]!["to"]!.GetValue<DateTimeOffset>() - spec["range"]!["from"]!.GetValue<DateTimeOffset>();
+        span.Should().Be(TimeSpan.FromDays(183), "the fixture is the page's spec at the longest range it sends");
+        spec["range"] = new JsonObject { ["from"] = (now - span).ToString("o"), ["to"] = now.ToString("o") };
         var layers = spec["panels"]![0]!["tracks"]![0]!["layers"]!.AsArray();
         layers[1]!["dataset"]!["goal"] = goal.ToString();
 
@@ -377,7 +380,7 @@ public class GoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
 
         measure.GetProperty("mark").GetString().Should().Be("line");
         var points = measure.GetProperty("rows").EnumerateArray().ToList();
-        points.Should().HaveCountGreaterThanOrEqualTo(8, "a point each week over 60 days");
+        points.Should().HaveCountGreaterThanOrEqualTo(26, "a point each week over 183 days");
         points.Select(r => r.GetProperty("time").GetInt64()).Should().BeInAscendingOrder();
         points[^1].GetProperty("timeInRangePercent").ValueKind.Should().Be(JsonValueKind.Number);
 
@@ -388,8 +391,18 @@ public class GoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
         step.GetProperty("end").GetInt64().Should().Be(steps.GetProperty("window").GetProperty("to").GetInt64(),
             "a step still in force ends where the range ends, which the page runs on to the due date");
 
+        ColorOf(measure).Should().Be("glucose-in-range", "the measure is drawn in its fact's colour");
+        ColorOf(steps).Should().BeNull("a goal's steps have no colour, so the chart draws them in its own ink");
+
         steps.GetProperty("unit").GetString().Should().Be(measure.GetProperty("unit").GetString());
         steps.GetProperty("side").GetString().Should().Be(measure.GetProperty("side").GetString(), "one value axis");
+    }
+
+    /// <summary>The colour of a layer's time in range field, or null when it has none.</summary>
+    private static string? ColorOf(JsonElement layer)
+    {
+        var field = layer.GetProperty("fields").EnumerateArray().Single(f => f.GetProperty("name").GetString() == "timeInRangePercent");
+        return field.TryGetProperty("color", out var color) && color.ValueKind == JsonValueKind.String ? color.GetString() : null;
     }
 
     private const string GoalsPageSpecPath = "src/Web/packages/app/src/lib/components/goals/goal-trajectory-spec.fixture.json";

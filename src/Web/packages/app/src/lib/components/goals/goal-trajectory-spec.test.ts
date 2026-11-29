@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { readReport } from "@nocturne/charts/core";
 import { makeTrajectoryRun } from "./goal-fixtures.js";
-import { goalTrajectorySpec, inGoalInk, MAX_TRAJECTORY_DAYS, trajectoryEnd } from "./goal-trajectory-spec.js";
+import { forCard, goalTrajectorySpec, MAX_TRAJECTORY_DAYS, trajectoryAhead } from "./goal-trajectory-spec.js";
 
 const FIXTURE = fileURLToPath(new URL("./goal-trajectory-spec.fixture.json", import.meta.url));
 const DAY_MS = 86_400_000;
@@ -15,14 +15,16 @@ const request = {
   days: 14,
   since: now - 60 * DAY_MS,
 };
+const daysBack = (spec: ReturnType<typeof goalTrajectorySpec>) => (now - Date.parse(spec.range.from)) / DAY_MS;
 
 describe("a goal's trajectory spec", () => {
-  // The API's GoalsIntegrationTests runs this file's spec, with its own goal and range, through POST /reports/custom/run.
-  it("is the spec the fixture holds, which the API's integration test runs", () => {
-    const spec = goalTrajectorySpec(request, now);
+  // The API's GoalsIntegrationTests posts this file's spec, with its own goal and a range of the same length to now.
+  it("is the spec the fixture holds, at the longest range, which the API's integration test runs", () => {
+    const spec = goalTrajectorySpec({ ...request, since: now - 400 * DAY_MS, dueOn: "2028-11-29" }, now);
     if (process.env.UPDATE_FIXTURES === "1") writeFileSync(FIXTURE, `${JSON.stringify(spec, null, 2)}\n`);
     const fixture: unknown = existsSync(FIXTURE) ? JSON.parse(readFileSync(FIXTURE, "utf8")) : null;
     expect(fixture, "Out of date: rewrite it with UPDATE_FIXTURES=1").toEqual(spec);
+    expect(Date.parse(spec.range.to) - Date.parse(spec.range.from)).toBe(MAX_TRAJECTORY_DAYS * DAY_MS);
   });
 
   it("draws the goal's fact over the goal's days each week as a line, and the goal's steps, on one track", () => {
@@ -48,86 +50,66 @@ describe("a goal's trajectory spec", () => {
   });
 
   it("starts no earlier than the longest range the datasets read", () => {
-    const spec = goalTrajectorySpec({ ...request, since: now - 400 * DAY_MS }, now);
-
-    expect(spec.range.from).toBe(new Date(now - MAX_TRAJECTORY_DAYS * DAY_MS).toISOString());
+    expect(daysBack(goalTrajectorySpec({ ...request, since: now - 400 * DAY_MS }, now))).toBe(MAX_TRAJECTORY_DAYS);
   });
 
   it("reaches back at least four weeks, the least time the chart shows after now", () => {
-    const spec = goalTrajectorySpec({ ...request, since: now }, now);
-
-    expect(spec.range.from).toBe(new Date(now - 28 * DAY_MS).toISOString());
+    expect(daysBack(goalTrajectorySpec({ ...request, since: now }, now))).toBe(28);
   });
 
   it("reaches back at least one window of the goal's days", () => {
-    const spec = goalTrajectorySpec({ ...request, days: 60, since: now }, now);
-
-    expect(spec.range.from).toBe(new Date(now - 60 * DAY_MS).toISOString());
+    expect(daysBack(goalTrajectorySpec({ ...request, days: 60, since: now }, now))).toBe(60);
   });
 
   it("reaches back as far as the due date is ahead, so the measured line is not a stub beside the time after now", () => {
-    const spec = goalTrajectorySpec({ ...request, since: now - 10 * DAY_MS, dueOn: now + 92 * DAY_MS }, now);
-
-    expect(spec.range.from).toBe(new Date(now - 92 * DAY_MS).toISOString());
+    // 2027-03-01 is 91.5 days after noon on 2026-11-29.
+    expect(daysBack(goalTrajectorySpec({ ...request, since: now - 10 * DAY_MS, dueOn: "2027-03-01" }, now))).toBe(91.5);
   });
 
-  it("keeps to the longest range for a due date further ahead than it", () => {
-    const spec = goalTrajectorySpec({ ...request, since: now, dueOn: now + 300 * DAY_MS }, now);
-
-    expect(spec.range.from).toBe(new Date(now - MAX_TRAJECTORY_DAYS * DAY_MS).toISOString());
+  it("keeps to the longest range for a due date two years ahead", () => {
+    expect(daysBack(goalTrajectorySpec({ ...request, since: now, dueOn: "2028-11-29" }, now))).toBe(MAX_TRAJECTORY_DAYS);
   });
 });
 
-describe("where a goal's trajectory ends", () => {
-  it("is the due date when that is more than four weeks after now", () => {
-    expect(trajectoryEnd(now + 92 * DAY_MS, now)).toBe(now + 92 * DAY_MS);
+describe("how far a goal's trajectory runs after now", () => {
+  it("runs to a due date that is more than four weeks and less than the longest range ahead", () => {
+    expect(trajectoryAhead(now + 92 * DAY_MS, now)).toBe(92 * DAY_MS);
   });
 
-  it("is four weeks after now for a nearer or past due date, and for none", () => {
-    expect(trajectoryEnd(now + 3 * DAY_MS, now)).toBe(now + 28 * DAY_MS);
-    expect(trajectoryEnd(now - 3 * DAY_MS, now)).toBe(now + 28 * DAY_MS);
-    expect(trajectoryEnd(undefined, now)).toBe(now + 28 * DAY_MS);
+  it("runs four weeks for a nearer or past due date, and for none", () => {
+    expect(trajectoryAhead(now + 3 * DAY_MS, now)).toBe(28 * DAY_MS);
+    expect(trajectoryAhead(now - 3 * DAY_MS, now)).toBe(28 * DAY_MS);
+    expect(trajectoryAhead(undefined, now)).toBe(28 * DAY_MS);
+  });
+
+  it("runs no further than the longest past the chart shows, for a due date two years ahead", () => {
+    expect(trajectoryAhead(now + 730 * DAY_MS, now)).toBe(MAX_TRAJECTORY_DAYS * DAY_MS);
+  });
+
+  it("is never longer than the past the spec asks for", () => {
+    for (const dueOn of [undefined, "2026-12-05", "2027-03-01", "2028-11-29"]) {
+      const due = dueOn ? Date.parse(`${dueOn}T00:00:00Z`) : undefined;
+      const spec = goalTrajectorySpec({ ...request, since: now, dueOn }, now);
+      expect(trajectoryAhead(due, now)).toBeLessThanOrEqual(now - Date.parse(spec.range.from));
+    }
   });
 });
 
-describe("a goal's trajectory in the page's ink", () => {
-  const layersOf = (result: unknown) => inGoalInk(readReport(result)!).panels[0].tracks[0].layers;
-  const colorOf = (layer: ReturnType<typeof layersOf>[number]) =>
-    layer.fields.find((field) => field.name === "timeInRangePercent")?.color;
-
-  it("gives the goal's steps no colour, so they take foreground ink, and keeps the measure's own colour", () => {
-    const [measure, goal] = layersOf(makeTrajectoryRun().result);
-
-    expect(colorOf(measure)).toBe("glucose-in-range");
-    expect(colorOf(goal)).toBeUndefined();
-    expect(goal.rows).toHaveLength(2);
-  });
-
-  it("draws the line of a fact with no colour in muted ink", () => {
-    const run = makeTrajectoryRun();
-    for (const layer of run.result.panels[0].tracks[0].layers) for (const field of layer.fields) delete field.color;
-
-    const [measure, goal] = layersOf(run.result);
-
-    expect(colorOf(measure)).toBe("muted-foreground");
-    expect(colorOf(goal)).toBeUndefined();
-  });
-
+describe("a goal's trajectory as the page's card shows it", () => {
   it("takes the panel's heading and its line of range away: the card has them", () => {
     const run = makeTrajectoryRun();
     Object.assign(run.result.panels[0], { title: "Rolling figures", context: "2026-10-26 to 2026-11-30. 4 points." });
 
-    const panel = inGoalInk(readReport(run.result)!).panels[0];
+    const panel = forCard(readReport(run.result)!).panels[0];
 
     expect(panel.title).toBeUndefined();
     expect(panel.context).toBeUndefined();
     expect(panel.summary).toBe("Time in range each week, and the goal's steps.");
   });
 
-  it("leaves any other layer as it is", () => {
-    const run = makeTrajectoryRun();
-    run.result.panels[0].tracks[0].layers[1].id = "other";
+  it("leaves every colour as the API gave it", () => {
+    const read = readReport(makeTrajectoryRun().result)!;
 
-    expect(colorOf(layersOf(run.result)[1])).toBe("glucose-in-range");
+    expect(forCard(read).panels[0].tracks).toEqual(read.panels[0].tracks);
   });
 });
