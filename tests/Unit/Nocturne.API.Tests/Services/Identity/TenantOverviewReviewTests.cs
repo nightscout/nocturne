@@ -316,6 +316,93 @@ public partial class TenantOverviewReviewTests
             .People.Select(p => p.TenantId).Should().BeEquivalentTo([inGroup, outside]);
     }
 
+    [Fact]
+    public async Task The_review_states_time_below_and_above_range_their_extremes_and_the_glycemia_risk_index()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var tenantId = SeedMembership(options, subjectId, "family", ReportReader);
+        var harness = new Harness(options);
+        double[] cycle = [50, 65, 120, 120, 120, 120, 120, 120, 200, 300];
+        harness.Series[tenantId] = (from, to) => Harness.Cycle(from, to, cycle);
+
+        var review = await harness.Service.GetReviewAsync(
+            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+
+        var statistics = review.People.Single().Statistics!;
+        statistics.TimeVeryLow.Should().BeApproximately(10, 1);
+        statistics.TimeBelowRange.Should().BeApproximately(20, 1);
+        statistics.TimeVeryHigh.Should().BeApproximately(10, 1);
+        statistics.TimeAboveRange.Should().BeApproximately(20, 1);
+        statistics.Gri.Should().BeApproximately(3.0 * 10 + 2.4 * 10 + 1.6 * 10 + 0.8 * 10, 3);
+        review.Thresholds.Should().Be(new TenantReviewThresholds(54, 70, 180, 250));
+    }
+
+    [Fact]
+    public async Task The_hourly_profile_states_each_hours_percentiles_in_whole_milligrams()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var tenantId = SeedMembership(options, subjectId, "family", ReportReader);
+        var harness = new Harness(options);
+        harness.Series[tenantId] = (from, to) => Harness.Cycle(from, to, [120]);
+
+        var review = await harness.Service.GetReviewAsync(
+            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+
+        var profile = review.People.Single().Statistics!.HourlyProfile!;
+        foreach (var hours in new[] { profile.P5, profile.P25, profile.P50, profile.P75, profile.P95 })
+            hours.Should().HaveCount(24).And.OnlyContain(value => value == 120);
+    }
+
+    [Fact]
+    public async Task A_period_without_readings_has_no_band_figures_and_no_hourly_profile()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        SeedMembership(options, subjectId, "quiet", ReportReader);
+        var harness = new Harness(options);
+
+        var review = await harness.Service.GetReviewAsync(
+            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+
+        var statistics = review.People.Single().Statistics!;
+        statistics.TimeBelowRange.Should().BeNull();
+        statistics.TimeVeryLow.Should().BeNull();
+        statistics.TimeAboveRange.Should().BeNull();
+        statistics.TimeVeryHigh.Should().BeNull();
+        statistics.Gri.Should().BeNull();
+        statistics.HourlyProfile.Should().BeNull();
+    }
+
+    [Fact]
+    public void An_hour_with_too_few_days_or_readings_has_no_percentiles_and_the_rest_are_rounded()
+    {
+        static AveragedStats Hour(int hour, int days, int count, double p5) => new()
+        {
+            Hour = hour,
+            DayCount = days,
+            Count = count,
+            Percentiles = new GlucosePercentiles { P5 = p5, P25 = 90.4, P50 = 120.5, P75 = 150, P95 = 210.49 },
+        };
+
+        var profile = TenantOverviewService.HourlyProfileOf(
+        [
+            Hour(0, StatisticsService.HourlyPatternsMinimumDays, StatisticsService.HourlyPatternsMinimumReadings, 62.5),
+            Hour(1, StatisticsService.HourlyPatternsMinimumDays - 1, 100, 60),
+            Hour(2, 14, StatisticsService.HourlyPatternsMinimumReadings - 1, 60),
+        ]);
+
+        profile.P5.Should().HaveCount(24);
+        profile.P5[0].Should().Be(63);
+        profile.P25[0].Should().Be(90);
+        profile.P50[0].Should().Be(121);
+        profile.P75[0].Should().Be(150);
+        profile.P95[0].Should().Be(210);
+        foreach (var hours in new[] { profile.P5, profile.P25, profile.P50, profile.P75, profile.P95 })
+            hours.Skip(1).Should().OnlyContain(value => value == null, "hour 1 has too few days, 2 too few readings and the rest none");
+    }
+
     private sealed class Harness
     {
         private const int SamplesPerDay = 48;
@@ -424,6 +511,16 @@ public partial class TenantOverviewReviewTests
             (from, to) => to == Now
                 ? Readings(from, to, current)
                 : Readings(previousDaysOfData is { } days ? to.AddDays(-days) : from, to, previous);
+
+        /// <summary>Half-hourly readings that take each value of <paramref name="values"/> in turn.</summary>
+        public static IReadOnlyList<SensorGlucose> Cycle(DateTime from, DateTime to, double[] values)
+        {
+            var step = TimeSpan.FromDays(1) / SamplesPerDay;
+            var readings = new List<SensorGlucose>();
+            for (var (at, i) = (from, 0); at < to; at += step, i++)
+                readings.Add(new SensorGlucose { Mgdl = values[i % values.Length], Timestamp = at });
+            return readings;
+        }
 
         private static List<SensorGlucose> Readings(DateTime from, DateTime to, int inRangeOfFour)
         {
