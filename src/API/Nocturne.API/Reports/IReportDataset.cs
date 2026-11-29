@@ -342,6 +342,12 @@ internal interface IReportDataset
     /// <summary>Errors in the parameters, as messages naming the parameter.</summary>
     IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters);
 
+    /// <summary>
+    /// Errors in a chart layer's parameters that depend on its <paramref name="mark"/> and on the bindings it sends
+    /// (<paramref name="sentBindings"/>, by key), by the parameter they name. Checked before the bindings are read.
+    /// </summary>
+    IEnumerable<(string Field, string Message)> ValidateLayer(ReportDatasetParameters parameters, ReportMark mark, IReadOnlySet<string> sentBindings) => [];
+
     /// <summary>Errors in a chart layer's bindings that only the dataset knows of, by the binding they name.</summary>
     IEnumerable<(string Field, string Message)> ValidateBindings(ReportLayerBindings bindings) => [];
 

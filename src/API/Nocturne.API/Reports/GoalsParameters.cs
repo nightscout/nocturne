@@ -16,11 +16,11 @@ internal sealed record GoalsParameters : ReportDatasetParameters
     [JsonIgnore]
     public override string DatasetName => Name;
 
-    [Description("Only the goals of one fact: its dataset and field, as the goal facts list names them. Optional; every goal when missing. Do not send with 'goal'.")]
+    [Description("Only the goals of one fact: its dataset and field, as the goal facts list names them. Optional; every goal when missing. With 'goal', the fact of that goal, which names the field a chart layer draws.")]
     [DisplayName("Fact")]
     public GoalFactParameter? Fact { get; init; }
 
-    [Description("Only one goal, by its id, and the steps it follows. Optional; every goal when missing. Do not send with 'fact'.")]
+    [Description("Only one goal, by its id, and the steps it follows. Optional; every goal when missing. A chart layer of one goal also sends its 'fact', or the field to draw in 'y'.")]
     [DisplayName("Goal")]
     public string? Goal { get; init; }
 }

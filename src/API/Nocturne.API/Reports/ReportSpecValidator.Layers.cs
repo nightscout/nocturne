@@ -594,6 +594,16 @@ internal sealed partial class ReportSpecValidator
             return null;
 
         layer.TryGetProperty("bindings", out var b);
+        if (dataset is not null)
+        {
+            var sent = b.ValueKind == JsonValueKind.Object
+                ? b.EnumerateObject().Where(p => p.Value.ValueKind != JsonValueKind.Null).Select(p => p.Name).ToHashSet(StringComparer.Ordinal)
+                : [];
+            foreach (var (field, message) in dataset.ValidateLayer(parameters!, drawn, sent))
+                Error($"{at}.dataset.{field}", message);
+            if (failed)
+                return null;
+        }
         var companions = dataset?.FieldsFor(ReportPanelKind.Chart).Where(f => f.Companion).Select(f => f.Name).ToHashSet(StringComparer.Ordinal) ?? [];
         var bindings = ReadLayerBindings(b, $"{at}.bindings", drawn, fields, companions, defaults(drawn), Error);
         if (failed || bindings is null)

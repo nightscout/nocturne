@@ -129,9 +129,9 @@ public class GoalsDatasetTests
     }
 
     [Theory]
-    [InlineData("""{ "name": "goals", "fact": { "dataset": "glucose_statistics", "field": "cv" }, "goal": "0190a1b2-0000-7000-8000-000000000001" }""",
-        "dataset.goal", "Send 'fact' or 'goal', not both.")]
-    [InlineData("""{ "name": "goals", "goal": "next" }""", "dataset.goal", "'next' is not a goal id.")]
+    [InlineData("""{ "name": "goals", "goal": "next", "fact": { "dataset": "glucose_statistics", "field": "cv" } }""", "dataset.goal", "'next' is not a goal id.")]
+    [InlineData("""{ "name": "goals", "goal": "0190a1b2-0000-7000-8000-000000000001" }""", "dataset.fact",
+        "Send the fact of the goal with its id, or send the field to draw in 'y'.")]
     [InlineData("""{ "name": "goals", "fact": { "dataset": "glucose_series", "field": "glucose" } }""",
         "dataset.fact.dataset", "'glucose_series' has no facts a goal can name. Send one of: glucose_statistics.")]
     [InlineData("""{ "name": "goals", "fact": { "dataset": "glucose_statistics", "field": "readings" } }""",
@@ -165,9 +165,11 @@ public class GoalsDatasetTests
 
         errors.Should().ContainSingle().Which.Should().Be((
             "panels[0].tracks[0].layers[0].bindings.y",
-            "This layer reads only the goals of CV, so it has no values of Time in consensus range. Send [\"cv\"]."));
+            "This layer reads only the goals of CV. Their values are in 'cv', not in 'timeInRangePercent'. Send [\"cv\"]."));
         Errors(StepsSpec("""{ "name": "goals", "fact": { "dataset": "glucose_statistics", "field": "cv" } }""", """{ "y": ["cv"] }"""))
             .Should().BeEmpty();
+        Errors(StepsSpec("""{ "name": "goals", "fact": { "dataset": "glucose_statistics", "field": "cv" } }""", """{ "y": ["days"] }"""))
+            .Should().BeEmpty("every row holds its goal's days");
     }
 
     [Fact]
@@ -327,9 +329,10 @@ public class GoalsDatasetTests
         var next = GoalOf(value: 70, agreed: Now.AddDays(-25), previous: first.Id);
         var other = GoalOf("cv", 36, agreed: Now.AddDays(-10));
 
-        (await StepsAsync(HarnessWith(first, next, other), $$"""{ "name": "goals", "goal": "{{next.Id}}" }"""))
+        const string Tir = """{ "dataset": "glucose_statistics", "field": "timeInRangePercent" }""";
+        (await StepsAsync(HarnessWith(first, next, other), $$"""{ "name": "goals", "goal": "{{next.Id}}", "fact": {{Tir}} }"""))
             .Rows.Select(r => r["start"]).Should().Equal(Ms(Now.AddDays(-60)), Ms(Now.AddDays(-25)));
-        (await StepsAsync(HarnessWith(first, next, other), $$"""{ "name": "goals", "goal": "{{first.Id}}" }"""))
+        (await StepsAsync(HarnessWith(first, next, other), $$"""{ "name": "goals", "goal": "{{first.Id}}", "fact": {{Tir}} }"""))
             .Rows.Should().ContainSingle();
         var cv = await StepsAsync(HarnessWith(first, next, other), """{ "name": "goals", "fact": { "dataset": "glucose_statistics", "field": "cv" } }""");
         cv.Bindings.Y.Should().Equal("cv");
@@ -339,10 +342,47 @@ public class GoalsDatasetTests
     [Fact]
     public async Task A_goal_id_with_no_goal_draws_nothing_and_says_so()
     {
-        var layer = await StepsAsync(HarnessWith(GoalOf(agreed: Now.AddDays(-5))), $$"""{ "name": "goals", "goal": "{{Guid.NewGuid()}}" }""");
+        var layer = await StepsAsync(HarnessWith(GoalOf(agreed: Now.AddDays(-5))),
+            $$"""{ "name": "goals", "goal": "{{Guid.NewGuid()}}", "fact": { "dataset": "glucose_statistics", "field": "timeInRangePercent" } }""");
 
         layer.Rows.Should().BeEmpty();
         layer.Summary.Should().Contain("no goal with this id came into force in the range");
+    }
+
+    [Fact]
+    public async Task A_layer_of_one_goal_draws_the_field_of_the_fact_it_sends()
+    {
+        var cv = GoalOf("cv", 36, agreed: Now.AddDays(-10));
+        var harness = HarnessWith(cv, GoalOf(agreed: Now.AddDays(-10)));
+
+        var layer = await StepsAsync(harness, $$"""{ "name": "goals", "goal": "{{cv.Id}}", "fact": { "dataset": "glucose_statistics", "field": "cv" } }""");
+
+        layer.Bindings.Y.Should().Equal("cv");
+        layer.Rows.Single()["cv"].Should().Be(36.0);
+    }
+
+    [Fact]
+    public async Task A_layer_of_one_goal_whose_fact_is_not_the_fact_it_sends_draws_nothing_and_says_so()
+    {
+        var cv = GoalOf("cv", 36, agreed: Now.AddDays(-10));
+
+        var layer = await StepsAsync(HarnessWith(cv),
+            $$"""{ "name": "goals", "goal": "{{cv.Id}}", "fact": { "dataset": "glucose_statistics", "field": "timeInRangePercent" } }""");
+
+        layer.Rows.Should().BeEmpty();
+        layer.Summary.Should().Be("Goals: the goal with this id is a goal of CV, not of Time in consensus range. The layer draws no steps.");
+    }
+
+    [Fact]
+    public async Task A_layer_of_one_goal_with_no_fact_draws_the_y_it_sends()
+    {
+        var cv = GoalOf("cv", 36, agreed: Now.AddDays(-10));
+        var (runner, context, _) = HarnessWith(cv).Arrange(Full);
+
+        var layer = (await runner.RunAsync(Spec(StepsSpec($$"""{ "name": "goals", "goal": "{{cv.Id}}" }""", """{ "y": ["cv"] }""")),
+            context, CancellationToken.None)).Panels.Single().Tracks!.Single().Layers.Single();
+
+        layer.Rows.Single()["cv"].Should().Be(36.0);
     }
 
     [Fact]
@@ -426,14 +466,17 @@ public class GoalsDatasetTests
     }
 
     [Fact]
-    public async Task A_goal_the_engine_can_no_longer_check_keeps_its_record_for_a_reader_without_its_scopes_but_not_a_24_hour_reader()
+    public async Task A_goal_whose_terms_the_engine_no_longer_checks_keeps_its_record_only_for_a_reader_of_its_fact()
     {
-        // 999 days is past what the engine checks, so the gate finds no fact: no scope keeps a reader from the stored
-        // record, but the 24-hour limit holds whatever the fact.
+        // 999 days is past what the engine checks, but the engine still names the fact, so its scopes still keep a
+        // reader out; the 24-hour limit holds whatever the fact.
         var goal = ReplacedOf(Now.AddDays(-50), Now.AddHours(-1), reached: Now.AddHours(-3)) with { Days = 999 };
         var harness = HarnessWith(goal);
         var gate = new GoalJudge(new GoalCatalogue(ReportSpecValidatorTests.Registry, RecordDatasetTests.Validator));
-        gate.Gate(goal, new GoalReader(new HashSet<string> { Scope.ReportsRead }, false)).Uncheckable.Should().Be(GoalUncheckableReason.UnknownFact);
+        var withoutScope = gate.Gate(goal, new GoalReader(new HashSet<string> { Scope.ReportsRead }, false));
+        withoutScope.Uncheckable.Should().Be(GoalUncheckableReason.MissingScope);
+        withoutScope.MissingScope.Should().Be(Scope.GlucoseRead);
+        gate.Gate(goal, new GoalReader(new HashSet<string>(Full), false)).Uncheckable.Should().Be(GoalUncheckableReason.UnknownFact);
         gate.Gate(goal, new GoalReader(new HashSet<string>(Full), true)).Uncheckable.Should().Be(GoalUncheckableReason.HistoryLimited);
         const string Table = """
             { "version": 1, "range": { "hours": 2160 }, "panels": [ { "kind": "table", "dataset": { "name": "goals" } } ] }
@@ -441,7 +484,8 @@ public class GoalsDatasetTests
 
         foreach (var (clamped, scopes, state, reached) in new[]
                  {
-                     (false, new[] { Scope.ReportsRead }, "reached", (long?)Ms(Now.AddHours(-3))),
+                     (false, Full, "reached", (long?)Ms(Now.AddHours(-3))),
+                     (false, new[] { Scope.ReportsRead }, "replaced", null),
                      (true, Full, "replaced", null),
                  })
         {
@@ -451,6 +495,16 @@ public class GoalsDatasetTests
             row["state"].Should().Be(state);
             row["reached"].Should().Be(reached);
         }
+    }
+
+    [Fact]
+    public void A_goal_on_a_fact_the_engine_no_longer_has_keeps_its_record_for_a_reader_without_the_reports_scopes()
+    {
+        var goal = ReplacedOf(Now.AddDays(-50), Now.AddHours(-1), reached: Now.AddHours(-3)) with { Field = "gone" };
+        var gate = new GoalJudge(new GoalCatalogue(ReportSpecValidatorTests.Registry, RecordDatasetTests.Validator));
+
+        gate.Gate(goal, new GoalReader(new HashSet<string> { Scope.ReportsRead }, false)).ShowsRecord.Should().BeTrue();
+        gate.Gate(goal, new GoalReader(new HashSet<string> { Scope.ReportsRead }, true)).ShowsRecord.Should().BeFalse();
     }
 
     [Fact]

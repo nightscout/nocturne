@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Goals;
 
 namespace Nocturne.API.Reports.Goals;
@@ -24,7 +25,7 @@ internal sealed record GoalJudging(
     /// <summary>
     /// Whether the reader sees what the judging of the fact over history recorded: the reached entries and date, and
     /// whether a replaced goal was reached. Hidden from a reader the scopes or the 24-hour limit keep from the fact; a
-    /// fact the engine no longer has hides nothing, since the record needs no new read.
+    /// fact the engine no longer has hides nothing from any other reader, since the record needs no new read.
     /// </summary>
     public bool ShowsRecord => Uncheckable is not (GoalUncheckableReason.HistoryLimited or GoalUncheckableReason.MissingScope);
 }
@@ -86,10 +87,16 @@ internal sealed class GoalJudge(GoalCatalogue catalogue) : IGoalJudge
     /// </summary>
     public GoalJudging Gate(Goal goal, GoalReader reader)
     {
-        // The 24-hour limit holds whatever the fact, so it wins over a fact the engine no longer has.
         if (catalogue.CheckFact(goal.Dataset, goal.Field, goal.Days, goal.Comparison, goal.Value).Condition is not { } condition)
-            return new GoalJudging(
-                null, null, null, reader.HistoryLimited ? GoalUncheckableReason.HistoryLimited : GoalUncheckableReason.UnknownFact, null);
+        {
+            // The engine no longer checks the goal, but the record is still a judgement of the fact: the 24-hour limit
+            // holds whatever the fact, and a fact the engine still names keeps out a reader without its scopes.
+            if (reader.HistoryLimited)
+                return new GoalJudging(null, null, null, GoalUncheckableReason.HistoryLimited, null);
+            return catalogue.ScopesOf(goal.Dataset, goal.Field)?.FirstOrDefault(s => !Scope.Satisfies(reader.Granted, s)) is { } missing
+                ? new GoalJudging(null, null, null, GoalUncheckableReason.MissingScope, missing)
+                : new GoalJudging(null, null, null, GoalUncheckableReason.UnknownFact, null);
+        }
 
         return FlagFactEvaluator.Uncheckable(reader.Granted, reader.HistoryLimited, condition) is { } uncheckable
             ? new GoalJudging(

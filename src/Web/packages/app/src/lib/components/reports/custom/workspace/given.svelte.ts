@@ -346,13 +346,18 @@ function validValue(value: unknown, fields: string[], counts: number[]): boolean
   return typeof value === "boolean";
 }
 
-/** The layer drawn as `mark`: bindings that still fit kept, and the mark's defaults for the rest it needs. */
+/**
+ * The layer drawn as `mark`: bindings that still fit kept, and the mark's defaults for the rest it needs. A layer with
+ * no bindings of its own keeps none, so the API gives it the defaults of its parameters (a goals layer of one fact
+ * draws that fact), which the catalogue's defaults do not know.
+ */
 export function setLayerMark(catalogue: CustomReportCatalogue, panel: Json, t: number, l: number, mark: string): Json {
   return edit(panel, (tracks) => {
     const layers = layersOf(tracks[t]);
     const layer = layers[l];
     layer.mark = mark;
-    if (!layer.derived) {
+    const own = Object.values(asObject(layer.bindings) ?? {}).some((v) => v !== null && v !== undefined);
+    if (!layer.derived && own) {
       const target = datasetOf(catalogue, layer.dataset)?.marks.find((m) => m.name === mark);
       if (target) {
         const current = effectiveBindings(catalogue, layer);

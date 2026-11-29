@@ -55,6 +55,16 @@ internal sealed class GoalCatalogue(IReportDatasetRegistry registry, ReportSpecV
 {
     private const string Statistics = GlucoseStatisticsParameters.Name;
 
+    /// <summary>
+    /// The scopes a reader needs to judge the fact <paramref name="field"/> of <paramref name="dataset"/>
+    /// (<see cref="FlagFacts.Scopes"/>), or null when the engine no longer has that fact. Known also for a goal whose
+    /// terms the engine no longer checks.
+    /// </summary>
+    internal IReadOnlyList<string>? ScopesOf(string dataset, string field) =>
+        registry.Find(dataset) is { } named && FlagFacts.Of(named).FirstOrDefault(f => f.Name == field) is { } fact
+            ? FlagFacts.Scopes(named, fact)
+            : null;
+
     /// <summary>The consensus judges 14 days of sensor data.</summary>
     internal const int PresetDays = 14;
 

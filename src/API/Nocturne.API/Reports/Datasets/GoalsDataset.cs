@@ -97,15 +97,27 @@ internal sealed class GoalsDataset : IReportDataset
         };
     }
 
-    /// <summary>A layer that reads one fact's goals holds values only under that fact's field.</summary>
+    /// <summary>
+    /// A layer of one goal draws the value of that goal's fact, which only <c>fact</c> or the layer's own <c>y</c> can name:
+    /// the spec is checked without reading the goals.
+    /// </summary>
+    public IEnumerable<(string Field, string Message)> ValidateLayer(ReportDatasetParameters parameters, ReportMark mark, IReadOnlySet<string> sentBindings)
+    {
+        var goals = (GoalsParameters)parameters;
+        if (goals.Goal is not null && goals.Fact is null && !sentBindings.Contains("y"))
+            yield return ("fact", "Send the fact of the goal with its id, or send the field to draw in 'y'.");
+    }
+
+    /// <summary>A layer that reads one fact's goals holds the goals' values only under that fact's field.</summary>
     public IEnumerable<(string Field, string Message)> ValidateBindings(ReportLayerBindings bindings, ReportDatasetParameters parameters)
     {
         if (((GoalsParameters)parameters).Fact is not { } fact || !FactFields.TryGetValue((fact.Dataset, fact.Field), out var chosen))
             yield break;
-        var others = (bindings.Y ?? []).Where(name => name != chosen.Name).ToList();
+        var factNames = FactFields.Values.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+        var others = (bindings.Y ?? []).Where(name => name != chosen.Name && factNames.Contains(name)).ToList();
         if (others.Count > 0)
-            yield return ("y", $"This layer reads only the goals of {chosen.Label}, so it has no values of "
-                + $"{string.Join(", ", others.Select(name => Fields.FirstOrDefault(f => f.Name == name)?.Label ?? name))}. Send [\"{chosen.Name}\"].");
+            yield return ("y", $"This layer reads only the goals of {chosen.Label}. Their values are in '{chosen.Name}', not in "
+                + $"{string.Join(", ", others.Select(name => $"'{name}'"))}. Send [\"{chosen.Name}\"].");
     }
 
     public TimeSpan DefaultRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
@@ -123,8 +135,6 @@ internal sealed class GoalsDataset : IReportDataset
     public IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters)
     {
         var goals = (GoalsParameters)parameters;
-        if (goals.Fact is not null && goals.Goal is not null)
-            yield return ("goal", "Send 'fact' or 'goal', not both.");
         if (goals.Goal is { } goal && !Guid.TryParse(goal, out _))
             yield return ("goal", $"'{Shorten(goal)}' is not a goal id. Send the id of a goal, as the goals list gives it.");
         if (goals.Fact is not { } fact)
@@ -184,9 +194,11 @@ internal sealed class GoalsDataset : IReportDataset
         }
 
         var goalCount = steps.Select(s => s.Goal.Id).Distinct().Count();
-        var heading = parameters.Goal is not null && goalCount == 0
-            ? "Goals: no goal with this id came into force in the range."
-            : $"Goals: {ReportFacts.Plural(rows.Count, "step")} in the range.";
+        var heading = OnOtherFact(all, parameters) is { } other
+            ? $"Goals: the goal with this id is a goal of {other.Label}, not of {FactFields[(parameters.Fact!.Dataset, parameters.Fact.Field)].Label}. The layer draws no steps."
+            : parameters.Goal is not null && goalCount == 0
+                ? "Goals: no goal with this id came into force in the range."
+                : $"Goals: {ReportFacts.Plural(rows.Count, "step")} in the range.";
         return new ReportDatasetOutput
         {
             Rows = rows,
@@ -221,12 +233,17 @@ internal sealed class GoalsDataset : IReportDataset
 
     private static long? Within(long? at, long from, long to) => at >= from && at <= to ? at : null;
 
+    /// <summary>The goals of one fact, or one goal and the steps it follows; with both, the steps of the goal on that fact.</summary>
     private static IEnumerable<Goal> Chosen(IReadOnlyList<Goal> all, GoalsParameters parameters)
     {
-        if (parameters.Fact is { } fact)
-            return all.Where(g => g.Dataset == fact.Dataset && g.Field == fact.Field);
+        var chosen = Chain(all, parameters) ?? all;
+        return parameters.Fact is { } fact ? chosen.Where(g => g.Dataset == fact.Dataset && g.Field == fact.Field) : chosen;
+    }
+
+    private static IReadOnlyList<Goal>? Chain(IReadOnlyList<Goal> all, GoalsParameters parameters)
+    {
         if (parameters.Goal is null || !Guid.TryParse(parameters.Goal, out var id))
-            return all;
+            return null;
 
         var byId = all.ToDictionary(g => g.Id);
         var chain = new List<Goal>();
@@ -235,6 +252,13 @@ internal sealed class GoalsDataset : IReportDataset
             chain.Add(step);
         return chain;
     }
+
+    /// <summary>The fact of the goal the parameters name, when it is not the fact they name.</summary>
+    private static ReportField? OnOtherFact(IReadOnlyList<Goal> all, GoalsParameters parameters) =>
+        parameters.Fact is { } fact && Chain(all, parameters) is [var goal, ..]
+            && (goal.Dataset, goal.Field) != (fact.Dataset, fact.Field) && FactFields.TryGetValue((goal.Dataset, goal.Field), out var field)
+            ? field
+            : null;
 
     private static long? EndOf(Goal goal) => goal.State != GoalState.Active && goal.EndedAt is { } ended ? Mills(ended) : null;
 
