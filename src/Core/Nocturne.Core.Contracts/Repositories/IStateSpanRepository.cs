@@ -204,8 +204,9 @@ public interface IStateSpanRepository
     /// <see cref="PumpModeState.Suspended"/> span a suspension fold opened (<see cref="PumpSuspensionSpanKeys"/>)
     /// for a record dated from <paramref name="from"/> on: a pump snapshot, or the device event of a Pump
     /// Suspend a treatment was decomposed into. Each delete is attributed to the system, so a fold can open
-    /// the span again under its key, and releases the spans it ended, as <see cref="DeleteStateSpanAsync"/>
-    /// does. No other span is deleted.
+    /// the span again under its key. The spans it ended are reopened, to be ended at their first live
+    /// successor, so the fold's span ends them again when it is written again; unlike
+    /// <see cref="DeleteStateSpanAsync"/>, a deleted span's own end does not end them. No other span is deleted.
     /// </summary>
     /// <param name="from">The window's start.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -265,9 +266,10 @@ public interface IStateSpanRepository
     /// <summary>
     /// Hard-deletes every span written by <paramref name="source"/> and writes <paramref name="stateSpans"/>
     /// in their place in one transaction, as given: no end-at-successor or deduplication of them. A span of
-    /// another source that a purged span ended is reopened. Every span of another source that is open, or
-    /// ended by supersession, is then ended at its first live successor among what is stored after the
-    /// write. For the sample-data seeder's idempotent re-seed only.
+    /// another source that a purged span ended is reopened, whatever end the purged span had of its own, as
+    /// the source is written again. Every span of another source that is open, or ended by supersession, is
+    /// then ended at its first live successor among what is stored after the write, so a span written again
+    /// ends it as before. For the sample-data seeder's idempotent re-seed only.
     /// </summary>
     Task ReplaceBySourceAsync(
         string source,

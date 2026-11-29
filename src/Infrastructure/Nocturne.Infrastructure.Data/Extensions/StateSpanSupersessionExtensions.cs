@@ -28,23 +28,49 @@ internal static class StateSpanSupersessionExtensions
     /// <summary>What a span was written with.</summary>
     internal readonly record struct WrittenEnd(DateTime? End, Guid? SupersededById, DateTime UpdatedAt);
 
+    /// <summary>Why the spans <see cref="ReopenSupersededAsync"/> releases from no longer end them.</summary>
+    public enum ReleaseCause
+    {
+        /// <summary>
+        /// They are written again straight after, which settles their supersession anew: an upload changed
+        /// their start or category or made them end nothing (<see cref="StateSpanSuccession.EndsNothing"/>),
+        /// or the pump-suspension rebuild reset them to fold their records again.
+        /// </summary>
+        Rewritten,
+
+        /// <summary>They were soft-deleted.</summary>
+        Deleted,
+
+        /// <summary>
+        /// They are being purged. The purge takes the pointer of a soft-deleted span that names one, which is
+        /// all a later restore could tell its superseded end by, so such an end is cleared with it.
+        /// </summary>
+        Purged,
+
+        /// <summary>
+        /// They are being purged and their source written again straight after: a soft-deleted span they
+        /// ended is cleared as for <see cref="Purged"/>, a live one released as for <see cref="Rewritten"/>.
+        /// </summary>
+        Replaced,
+    }
+
     /// <summary>
     /// Undoes what <paramref name="removedIds"/> did to the other live spans they superseded. A span
     /// whose end is its superseder's start is reopened and ended at its next live successor other than
-    /// a removed one, if it has one. A span whose end is another loses only
-    /// <see cref="StateSpanEntity.SupersededById"/>. A soft delete calls it once every row is stamped,
-    /// a purge before its rows go, while the superseders' starts can still be read.
+    /// a removed one, if it has one, or, when <paramref name="cause"/> is <see cref="ReleaseCause.Deleted"/> or
+    /// <see cref="ReleaseCause.Purged"/> and its superseder had an end of its own
+    /// (<see cref="StateSpanSuccession.RemovedSupersederEnd"/>), at that end if no successor starts
+    /// before it. A span whose end is another loses only <see cref="StateSpanEntity.SupersededById"/>. A
+    /// soft delete calls it once every row is stamped, a purge before its rows go, while the superseders'
+    /// starts can still be read.
     /// </summary>
-    /// <param name="ctx">The context the spans are removed through.</param>
-    /// <param name="removedIds">The spans removed.</param>
-    /// <param name="purged">
-    /// Whether they are being purged. The purge takes the pointer of a soft-deleted span that names one,
-    /// which is all a later restore could tell its superseded end by, so such an end is cleared with it.
-    /// </param>
+    /// <param name="ctx">The context the spans are released through.</param>
+    /// <param name="removedIds">The spans that no longer end what they ended.</param>
+    /// <param name="cause">Why they no longer do.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>What each span written was written with, by id.</returns>
     public static async Task<IReadOnlyDictionary<Guid, WrittenEnd>> ReopenSupersededAsync(
-        this NocturneDbContext ctx, IReadOnlyCollection<Guid> removedIds, bool purged, CancellationToken ct)
+        this NocturneDbContext ctx, IReadOnlyCollection<Guid> removedIds, ReleaseCause cause, CancellationToken ct)
     {
         if (removedIds.Count == 0)
             return new Dictionary<Guid, WrittenEnd>();
@@ -56,25 +82,27 @@ internal static class StateSpanSupersessionExtensions
             async token =>
             {
                 await ctx.PlanForEachArrayAsync(ids.Length, token);
-                var pointing = purged ? ctx.StateSpans.IncludingDeleted() : ctx.StateSpans;
+                var pointing = cause is ReleaseCause.Purged or ReleaseCause.Replaced
+                    ? ctx.StateSpans.IncludingDeleted()
+                    : ctx.StateSpans;
                 var superseded = await pointing.AsNoTracking()
                     .Where(s => ids.Contains(s.SupersededById) && !rowIds.Contains(s.Id))
                     .Join(
                         ctx.StateSpans.IncludingDeleted(),
                         s => s.SupersededById,
                         d => (Guid?)d.Id,
-                        (s, d) => new { Span = s, SupersederStart = d.StartTimestamp })
+                        (s, d) => new { Span = s, Superseder = d })
                     .ToListAsync(token);
                 if (superseded.Count == 0)
                     return (IReadOnlyDictionary<Guid, WrittenEnd>)new Dictionary<Guid, WrittenEnd>();
 
                 var touchedAt = ctx.NowAtStoredPrecision();
                 var kept = superseded
-                    .Where(r => r.Span.DeletedAt == null && !StateSpanSuccession.EndsAtSuperseder(r.Span, r.SupersederStart))
+                    .Where(r => r.Span.DeletedAt == null && !StateSpanSuccession.EndsAtSuperseder(r.Span, r.Superseder.StartTimestamp))
                     .Select(r => r.Span)
                     .ToList();
                 var deletedReopened = superseded
-                    .Where(r => r.Span.DeletedAt != null && StateSpanSuccession.EndsAtSuperseder(r.Span, r.SupersederStart))
+                    .Where(r => r.Span.DeletedAt != null && StateSpanSuccession.EndsAtSuperseder(r.Span, r.Superseder.StartTimestamp))
                     .Select(r => r.Span)
                     .ToList();
                 await ClearAsync(kept, s => s.SetProperty(e => e.SupersededById, (Guid?)null));
@@ -82,11 +110,22 @@ internal static class StateSpanSupersessionExtensions
                     .SetProperty(e => e.EndTimestamp, (DateTime?)null)
                     .SetProperty(e => e.SupersededById, (Guid?)null));
                 var reopened = superseded
-                    .Where(r => r.Span.DeletedAt == null && StateSpanSuccession.EndsAtSuperseder(r.Span, r.SupersederStart))
-                    .Select(r => r.Span)
+                    .Where(r => r.Span.DeletedAt == null && StateSpanSuccession.EndsAtSuperseder(r.Span, r.Superseder.StartTimestamp))
                     .ToList();
+                Dictionary<Guid, DateTime?> endsBy = [];
+                if (cause is ReleaseCause.Deleted or ReleaseCause.Purged)
+                {
+                    var lines = reopened
+                        .Where(r => StateSpanSuccession.SameStateOnly(r.Superseder.Category))
+                        .ToList();
+                    var chain = await SupersederChainsAsync(ctx, lines.Select(r => r.Superseder), removed, token);
+                    endsBy = lines.ToDictionary(
+                        r => r.Span.Id, r => StateSpanSuccession.RemovedSupersederEnd(r.Superseder, chain, removed));
+                }
+
                 var written = await EndAtSuccessorsAsync(
-                    ctx, reopened, s => !removed.Contains(s.Id), writeUnchanged: true, touchedAt, token);
+                    ctx, [.. reopened.Select(r => r.Span)], s => !removed.Contains(s.Id), writeUnchanged: true,
+                    touchedAt, endsBy, token);
                 foreach (var span in kept)
                     written[span.Id] = new WrittenEnd(span.EndTimestamp, null, touchedAt);
                 foreach (var span in deletedReopened)
@@ -155,9 +194,31 @@ internal static class StateSpanSupersessionExtensions
                     .Where(s => StateSpanSuccession.IsMovable(s, superseders))
                     .ToList();
                 return await EndAtSuccessorsAsync(
-                    ctx, movable, _ => true, writeUnchanged: false, ctx.NowAtStoredPrecision(), token);
+                    ctx, movable, _ => true, writeUnchanged: false, ctx.NowAtStoredPrecision(), endsBy: null, token);
             },
             ct);
+    }
+
+    /// <summary>
+    /// The span each of <paramref name="superseders"/> names, and in turn the span each one of those that
+    /// is also in <paramref name="removed"/> names, live or not, as stored, by its id: what
+    /// <see cref="StateSpanSuccession.RemovedSupersederEnd"/> follows. One read per link of the longest chain.
+    /// </summary>
+    private static async Task<Dictionary<Guid, StateSpanEntity>> SupersederChainsAsync(
+        NocturneDbContext ctx, IEnumerable<StateSpanEntity> superseders, IReadOnlySet<Guid> removed, CancellationToken ct)
+    {
+        var chain = new Dictionary<Guid, StateSpanEntity>();
+        List<StateSpanEntity> next = [.. superseders];
+        while (next.Count > 0)
+        {
+            var found = await ctx.SupersedersAsync(
+                next.Where(s => s.SupersededById is { } by && !chain.ContainsKey(by)), ct);
+            foreach (var (id, span) in found)
+                chain[id] = span;
+            next = [.. found.Values.Where(s => removed.Contains(s.Id))];
+        }
+
+        return chain;
     }
 
     /// <summary>The span each of <paramref name="spans"/> names as its superseder, live or not, as stored, by its id.</summary>
@@ -262,7 +323,7 @@ internal static class StateSpanSupersessionExtensions
 
         return await ctx.ExecuteInTransactionAsync(async token =>
         {
-            var released = await ctx.ReopenSupersededAsync(moved, purged: false, token);
+            var released = await ctx.ReopenSupersededAsync(moved, ReleaseCause.Rewritten, token);
             foreach (var entry in ctx.ChangeTracker.Entries<StateSpanEntity>().ToList())
             {
                 if (released.TryGetValue(entry.Entity.Id, out var end))
@@ -344,18 +405,20 @@ internal static class StateSpanSupersessionExtensions
 
     /// <summary>
     /// Writes each of <paramref name="spans"/> ended at its first live <paramref name="eligible"/>
-    /// successor, or open when it has none: every one when <paramref name="writeUnchanged"/>, else only
-    /// those whose end or pointer moves. One statement writes every end.
+    /// successor, or open when it has none, and no later than its end in <paramref name="endsBy"/>, if
+    /// any: every one when <paramref name="writeUnchanged"/>, else only those whose end or pointer moves.
+    /// One statement writes every end.
     /// </summary>
     /// <returns>What each span written was written with, by id.</returns>
     private static async Task<Dictionary<Guid, WrittenEnd>> EndAtSuccessorsAsync(
         NocturneDbContext ctx, IReadOnlyList<StateSpanEntity> spans, Func<StateSpanEntity, bool> eligible,
-        bool writeUnchanged, DateTime touchedAt, CancellationToken ct)
+        bool writeUnchanged, DateTime touchedAt, IReadOnlyDictionary<Guid, DateTime?>? endsBy, CancellationToken ct)
     {
         var successors = await SuccessorsAsync(ctx, spans, eligible, ct);
         var moves = spans
             .Select(s => (s.Id, Was: (s.EndTimestamp, s.SupersededById),
-                Target: EndAtMillisecond(StateSpanSuccession.EndAt(successors.GetValueOrDefault(s.Id)))))
+                Target: EndAtMillisecond(StateSpanSuccession.EndAt(
+                    successors.GetValueOrDefault(s.Id), endsBy?.GetValueOrDefault(s.Id)))))
             .Where(s => writeUnchanged || s.Target != s.Was)
             .ToList();
         if (moves.Count == 0)

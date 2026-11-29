@@ -349,7 +349,7 @@ public static class LinkedRecordTypes
     /// The <see cref="RecordTypeKeys"/> key the rows of <paramref name="entityType"/> are linked
     /// under, or null for a type deduplication does not cover. A hard delete of such rows deletes
     /// their links with them (<see cref="RetentionPurgeExtensions.PurgeOlderThanAsync"/>,
-    /// <see cref="PurgeExtensions.PurgeAsync{TEntity}"/>).
+    /// <see cref="PurgeExtensions.PurgeAsync{TEntity}(DbSet{TEntity}, Expression{Func{TEntity, bool}}, CancellationToken)"/>).
     /// </summary>
     public static string? LinkedRecordTypeKeyOf(Type entityType) =>
         DuplicateGroupPrimaries.RecordTypeOf(entityType) is { } recordType ? RecordTypeKeys.Key(recordType) : null;
