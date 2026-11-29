@@ -5,10 +5,11 @@
 	import { getFoodState } from './food-context.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { FoodFields } from '#lib/components/food/index.js';
+	import { useToastSubmission } from '#lib/forms/index.js';
 
 	interface Props {
 		food: Food;
-		onsave: (draft: Food) => void;
+		onsave: (draft: Food) => Promise<unknown>;
 		oncancel: () => void;
 	}
 
@@ -19,6 +20,9 @@
 	let draft = $state<Food>({ ...food });
 	let confirming = $state(false);
 	let attributionCount = $state(0);
+	const saving = useToastSubmission('Failed to update food');
+	const deleting = useToastSubmission('Failed to delete food');
+	const busy = $derived(saving.busy || deleting.busy);
 
 	async function handleDeleteClick() {
 		if (!food._id) return;
@@ -27,14 +31,15 @@
 	}
 
 	async function confirmDelete() {
-		if (!food._id) return;
-		await foodState.deleteFood(food._id, 'clear');
+		const foodId = food._id;
+		if (!foodId) return;
+		await deleting.run(() => foodState.deleteFood(foodId, 'clear'));
 	}
 
 	/** Enter saves, after the browser's required-field checks. */
 	function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
-		onsave(draft);
+		void saving.run(() => onsave(draft));
 	}
 </script>
 
@@ -53,17 +58,17 @@
 				{/if}
 			</span>
 			<div class="ml-auto flex items-center gap-2">
-				<Button variant="ghost" size="sm" onclick={() => { confirming = false; }}>Cancel</Button>
-				<Button variant="destructive" size="sm" onclick={confirmDelete}><Trash2 class="h-3 w-3" /> Delete</Button>
+				<Button variant="ghost" size="sm" disabled={busy} onclick={() => { confirming = false; }}>Cancel</Button>
+				<Button variant="destructive" size="sm" disabled={busy} onclick={confirmDelete}><Trash2 class="h-3 w-3" /> Delete</Button>
 			</div>
 		</div>
 	{/if}
 
 	<FoodFields bind:draft categories={foodState.categoryMap}>
 		{#snippet actions()}
-			<Button variant="ghost-destructive" size="sm" onclick={handleDeleteClick}><Trash2 class="h-3.5 w-3.5" /> Delete</Button>
+			<Button variant="ghost-destructive" size="sm" disabled={busy} onclick={handleDeleteClick}><Trash2 class="h-3.5 w-3.5" /> Delete</Button>
 			<Button variant="outline" size="sm" onclick={oncancel}>Cancel</Button>
-			<Button type="submit" size="sm"><Check class="h-3.5 w-3.5" /> Save changes</Button>
+			<Button type="submit" size="sm" disabled={busy}><Check class="h-3.5 w-3.5" /> Save changes</Button>
 		{/snippet}
 	</FoodFields>
 </form>
