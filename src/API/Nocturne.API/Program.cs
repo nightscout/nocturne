@@ -257,6 +257,7 @@ var secretKey = isTesting
         : "test-instance-key-for-unit-tests-minimum-length"
     : InstanceKeyDigest.RequireKey(builder.Configuration);
 var key = Encoding.UTF8.GetBytes(secretKey);
+builder.Services.AddSingleton<IAuditEntityIdKey>(new AuditEntityIdKey(key));
 
 builder
     .Services.AddAuthentication(options =>

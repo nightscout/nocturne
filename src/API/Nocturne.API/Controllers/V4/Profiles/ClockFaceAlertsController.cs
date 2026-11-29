@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using OpenApi.Remote.Attributes;
+using Nocturne.API.Attributes;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Platform;
@@ -47,7 +48,7 @@ public class ClockFaceAlertsController(
     [RemoteQuery]
     [ProducesResponseType(typeof(ClockAlertDto[]), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<ClockAlertDto[]>> GetClockAlerts(Guid id)
+    public async Task<ActionResult<ClockAlertDto[]>> GetClockAlerts([CredentialRouteValue] Guid id)
     {
         var ct = HttpContext.RequestAborted;
         var face = await clockFaces.GetByIdAsync(id, ct);
@@ -95,7 +96,7 @@ public class ClockFaceAlertsController(
     [RemoteCommand(Invalidates = [nameof(GetClockAlerts)])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult> MarkClockAlertSeen(Guid id, Guid excursionId)
+    public async Task<ActionResult> MarkClockAlertSeen([CredentialRouteValue] Guid id, Guid excursionId)
     {
         var ct = HttpContext.RequestAborted;
         var face = await clockFaces.GetByIdAsync(id, ct);

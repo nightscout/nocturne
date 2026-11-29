@@ -6,10 +6,12 @@ namespace Nocturne.Infrastructure.Data.Entities;
 
 /// <summary>
 /// PostgreSQL entity for ClockFace (saved clock face configuration)
-/// Stores user-created clock face layouts with drag-and-drop configured elements
+/// Stores user-created clock face layouts with drag-and-drop configured elements.
+/// The id is the face's public link: anyone holding it reads what the layout shows, without signing in.
 /// </summary>
 [Table("clock_faces")]
-public class ClockFaceEntity : ITenantScoped, ISystemTimestamped, IEntityCreated
+[AuditHashedEntityId]
+public class ClockFaceEntity : ITenantScoped, ISystemTimestamped, IEntityCreated, IAuditable
 {
     /// <summary>
     /// Identifier of the tenant this clock face belongs to
@@ -41,6 +43,7 @@ public class ClockFaceEntity : ITenantScoped, ISystemTimestamped, IEntityCreated
     /// Clock face configuration as JSONB (rows, elements, settings)
     /// </summary>
     [Column("config", TypeName = "jsonb")]
+    [AuditJsonDiff(RedactedKeys = ["backgroundImage"])]
     public string ConfigJson { get; set; } = "{}";
 
     /// <summary>
@@ -54,18 +57,21 @@ public class ClockFaceEntity : ITenantScoped, ISystemTimestamped, IEntityCreated
     /// NocturneDbContext stamps this alongside <see cref="SysUpdatedAt"/>, with the same
     /// insert/modify split as <see cref="ISystemTimestamped.SysUpdatedAt"/>.
     /// </summary>
+    [AuditIgnored]
     [Column("updated_at")]
     public DateTime? UpdatedAt { get; set; }
 
     /// <summary>
     /// System tracking - when the record was created in PostgreSQL
     /// </summary>
+    [AuditIgnored]
     [Column("sys_created_at")]
     public DateTime SysCreatedAt { get; set; } = DateTime.UtcNow;
 
     /// <summary>
     /// System tracking - when the record was last updated in PostgreSQL
     /// </summary>
+    [AuditIgnored]
     [Column("sys_updated_at")]
     public DateTime SysUpdatedAt { get; set; } = DateTime.UtcNow;
 }

@@ -15,8 +15,13 @@ namespace Nocturne.Infrastructure.Data.Interceptors;
 /// transaction. Registered as a singleton; the actor is the <see cref="NocturneDbContext.AuditContext"/>
 /// of the context being saved.
 /// </summary>
-public class MutationAuditInterceptor : SaveChangesInterceptor
+/// <param name="entityIds">Keys the id of an <see cref="AuditHashedEntityIdAttribute"/> entity; a save
+/// that audits one without it throws.</param>
+public class MutationAuditInterceptor(IAuditEntityIdKey? entityIds = null) : SaveChangesInterceptor
 {
+    private static readonly ConcurrentDictionary<(Type EntityType, string PropertyName), AuditJsonDiffAttribute>
+        JsonDiffCache = new();
+
     private static readonly ConcurrentDictionary<(Type EntityType, string PropertyName), AuditPropertyBehavior>
         PropertyBehaviorCache = new();
 
@@ -87,7 +92,7 @@ public class MutationAuditInterceptor : SaveChangesInterceptor
                 context.TenantId,
                 auditContext,
                 EntityName(entry.Entity.GetType()),
-                GetEntityId(entry),
+                AuditedEntityIds.Recorded(entry.Entity.GetType(), GetEntityId(entry), entityIds),
                 action,
                 changesJson,
                 now));
@@ -153,7 +158,12 @@ public class MutationAuditInterceptor : SaveChangesInterceptor
             if (Equals(oldValue, newValue))
                 continue;
 
-            if (behavior == AuditPropertyBehavior.Redacted)
+            if (behavior == AuditPropertyBehavior.JsonDiff)
+            {
+                AuditJsonDiff.AddChanges(
+                    changes, prop.Metadata.Name, JsonDiffOf(entry, prop), oldValue as string, newValue as string);
+            }
+            else if (behavior == AuditPropertyBehavior.Redacted)
             {
                 changes[prop.Metadata.Name] = new Dictionary<string, object?>
                 {
@@ -180,7 +190,8 @@ public class MutationAuditInterceptor : SaveChangesInterceptor
     /// <summary>
     /// The audit snapshot of an entity as it was before a delete: every property that is not its key or
     /// <see cref="AuditIgnoredAttribute"/>, a <see cref="AuditRedactedAttribute"/> one as
-    /// <c>[redacted]</c> and an unreadable one as <c>[unreadable]</c>.
+    /// <c>[redacted]</c>, an <see cref="AuditJsonDiffAttribute"/> one as its values
+    /// and an unreadable one as <c>[unreadable]</c>.
     /// </summary>
     internal static string BuildDeleteSnapshot(EntityEntry entry) => BuildSnapshot(entry, prop => prop.OriginalValue);
 
@@ -200,9 +211,12 @@ public class MutationAuditInterceptor : SaveChangesInterceptor
             if (behavior == AuditPropertyBehavior.Ignored)
                 continue;
 
-            snapshot[prop.Metadata.Name] = behavior == AuditPropertyBehavior.Redacted
-                ? "[redacted]"
-                : Recorded(prop, read(prop));
+            if (behavior == AuditPropertyBehavior.JsonDiff)
+                AuditJsonDiff.AddSnapshot(snapshot, prop.Metadata.Name, JsonDiffOf(entry, prop), read(prop) as string);
+            else
+                snapshot[prop.Metadata.Name] = behavior == AuditPropertyBehavior.Redacted
+                    ? "[redacted]"
+                    : Recorded(prop, read(prop));
         }
 
         return JsonSerializer.Serialize(snapshot, JsonOptions);
@@ -220,6 +234,11 @@ public class MutationAuditInterceptor : SaveChangesInterceptor
         prop.Metadata.GetValueConverter() is Converters.IUnreadableValues converter && converter.IsUnreadable(value)
             ? "[unreadable]"
             : value;
+
+    private static AuditJsonDiffAttribute JsonDiffOf(EntityEntry entry, PropertyEntry prop) =>
+        JsonDiffCache.GetOrAdd((entry.Entity.GetType(), prop.Metadata.Name), key =>
+            key.EntityType.GetProperty(key.PropertyName, BindingFlags.Public | BindingFlags.Instance)!
+                .GetCustomAttribute<AuditJsonDiffAttribute>()!);
 
     internal static Guid GetEntityId(EntityEntry entry)
     {
@@ -243,6 +262,9 @@ public class MutationAuditInterceptor : SaveChangesInterceptor
             if (property.GetCustomAttribute<AuditRedactedAttribute>() is not null)
                 return AuditPropertyBehavior.Redacted;
 
+            if (property.GetCustomAttribute<AuditJsonDiffAttribute>() is not null)
+                return AuditPropertyBehavior.JsonDiff;
+
             return AuditPropertyBehavior.Normal;
         });
     }
@@ -251,6 +273,7 @@ public class MutationAuditInterceptor : SaveChangesInterceptor
     {
         Normal,
         Ignored,
-        Redacted
+        Redacted,
+        JsonDiff
     }
 }
