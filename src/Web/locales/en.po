@@ -8158,7 +8158,8 @@ msgstr "<0/> {0} fat, protein, category..."
 msgid "Failed to load food database"
 msgstr "Failed to load food database"
 
-#: src/routes/(authenticated)/food/food-state.svelte.ts
+#: src/lib/components/treatments/TreatmentFoodSelectorDialog.svelte
+#: src/routes/(authenticated)/food/FoodRow.svelte
 msgid "Failed to update favorite"
 msgstr "Failed to update favorite"
 
@@ -8166,8 +8167,7 @@ msgstr "Failed to update favorite"
 msgid "Food created"
 msgstr "Food created"
 
-#: src/routes/(authenticated)/food/food-state.svelte.ts
-#: src/routes/(authenticated)/food/food-state.svelte.ts
+#: src/routes/(authenticated)/food/Composer.svelte
 msgid "Failed to create food"
 msgstr "Failed to create food"
 
@@ -32803,9 +32803,8 @@ msgstr "Request path"
 msgid "Match type"
 msgstr "Match type"
 
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "Show compatible requests (perfect & minor differences)"
-msgstr "Show compatible requests (perfect & minor differences)"
+#~ msgid "Show compatible requests (perfect & minor differences)"
+#~ msgstr "Show compatible requests (perfect & minor differences)"
 
 #. 0: filteredAnalyses.length; 1: showCompatible ? "" \\: " incompatible"
 #: src/routes/(authenticated)/compatibility/+page.svelte
@@ -53431,3 +53430,7 @@ msgstr "Alert: {0}"
 #: src/lib/components/people/attention-phrases.svelte.ts
 msgid "Alerts: {0}"
 msgstr "Alerts: {0}"
+
+#: src/routes/(authenticated)/compatibility/+page.svelte
+msgid "<0/> Show compatible requests (perfect & minor differences)"
+msgstr "<0/> Show compatible requests (perfect & minor differences)"

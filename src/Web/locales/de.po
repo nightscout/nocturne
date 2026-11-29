@@ -8158,7 +8158,8 @@ msgstr "<0/> {0} Fett, Eiweiß, Kategorie..."
 msgid "Failed to load food database"
 msgstr "Lebensmittel-Datenbank konnte nicht geladen werden"
 
-#: src/routes/(authenticated)/food/food-state.svelte.ts
+#: src/lib/components/treatments/TreatmentFoodSelectorDialog.svelte
+#: src/routes/(authenticated)/food/FoodRow.svelte
 msgid "Failed to update favorite"
 msgstr "Favorit konnte nicht aktualisiert werden"
 
@@ -8166,8 +8167,7 @@ msgstr "Favorit konnte nicht aktualisiert werden"
 msgid "Food created"
 msgstr "Lebensmittel erstellt"
 
-#: src/routes/(authenticated)/food/food-state.svelte.ts
-#: src/routes/(authenticated)/food/food-state.svelte.ts
+#: src/routes/(authenticated)/food/Composer.svelte
 msgid "Failed to create food"
 msgstr "Lebensmittel konnte nicht erstellt werden"
 
@@ -32803,9 +32803,8 @@ msgstr "Anfragepfad"
 msgid "Match type"
 msgstr "Abgleichstyp"
 
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "Show compatible requests (perfect & minor differences)"
-msgstr "Kompatible Anfragen anzeigen (perfekt & geringe Abweichungen)"
+#~ msgid "Show compatible requests (perfect & minor differences)"
+#~ msgstr "Kompatible Anfragen anzeigen (perfekt & geringe Abweichungen)"
 
 #. 0: filteredAnalyses.length; 1: showCompatible ? "" \\: " incompatible"
 #: src/routes/(authenticated)/compatibility/+page.svelte
@@ -53430,4 +53429,8 @@ msgstr ""
 #. 0: names.join(", ")
 #: src/lib/components/people/attention-phrases.svelte.ts
 msgid "Alerts: {0}"
+msgstr ""
+
+#: src/routes/(authenticated)/compatibility/+page.svelte
+msgid "<0/> Show compatible requests (perfect & minor differences)"
 msgstr ""
