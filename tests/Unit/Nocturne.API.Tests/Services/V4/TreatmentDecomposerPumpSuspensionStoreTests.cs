@@ -445,6 +445,54 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
         ]);
     }
 
+    /// <summary>
+    /// A suspension stored ended at its own start, between a batch's two suspensions, ends nothing in the
+    /// store. The first stays open past it, so the resume between them ends the first, not the later one.
+    /// </summary>
+    [Fact]
+    public async Task AStoredSuspensionEndedAtItsOwnStart_BetweenTwoOfABatch_LeavesTheFirstOpenForTheResume()
+    {
+        var between = Now.AddHours(1);
+        await StoreSuspensionEndedAtItsOwnStartAsync(between);
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddHours(2)));
+        await DecomposeAsync(
+            PumpEvent("first", "Pump Suspend", Now),
+            PumpEvent("resume", "Pump Resume", Now.AddMinutes(90)),
+            PumpEvent("last", "Pump Suspend", Now.AddHours(2)));
+
+        (await SuspensionsAsync()).Should().BeEquivalentTo(
+        [
+            ("pump-suspended-tx:first", Now, (DateTime?)Now.AddMinutes(90)),
+            ("pump-suspended-tx:between", between, (DateTime?)between),
+            ("pump-suspended-tx:last", Now.AddHours(2), (DateTime?)null),
+        ]);
+    }
+
+    /// <summary>
+    /// With no later suspension in the batch, the first stays open past the stored one that ends at its own
+    /// start, so the resume ends it.
+    /// </summary>
+    [Fact]
+    public async Task AStoredSuspensionEndedAtItsOwnStart_AfterABatchSuspension_LeavesItOpenForTheResume()
+    {
+        var between = Now.AddHours(1);
+        await StoreSuspensionEndedAtItsOwnStartAsync(between);
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddHours(2)));
+        await DecomposeAsync(PumpEvent("first", "Pump Suspend", Now), PumpEvent("resume", "Pump Resume", Now.AddHours(2)));
+
+        (await SuspensionsAsync()).Should().BeEquivalentTo(
+        [
+            ("pump-suspended-tx:first", Now, (DateTime?)Now.AddHours(2)),
+            ("pump-suspended-tx:between", between, (DateTime?)between),
+        ]);
+    }
+
+    private async Task StoreSuspensionEndedAtItsOwnStartAsync(DateTime at)
+    {
+        _clock.SetUtcNow(new DateTimeOffset(at));
+        await DecomposeAsync(PumpEvent("between", "Pump Suspend", at), PumpEvent("between-resume", "Pump Resume", at));
+    }
+
     private static Treatment PumpEvent(string id, string eventType, DateTime at) =>
         new() { Id = id, EventType = eventType, Mills = new DateTimeOffset(at).ToUnixTimeMilliseconds() };
 

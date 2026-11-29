@@ -2287,13 +2287,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var suspended = PumpModeState.Suspended.ToString();
         var pumpModes = spans[StateSpanCategory.PumpMode];
 
-        // The ends the store gives the open suspensions when it inserts this batch's, which the folds after
-        // it read but this one must not write: the store records which span ended each one only when it
-        // sets the end itself. It ends an open suspension at the first later one that ends something.
+        // The ends the store gives the open suspensions when it inserts this batch's, by
+        // StateSpanSuccessionRule.Follows, which the folds after it read but this one must not write: the
+        // store records which span ended each one only when it sets the end itself.
         var storeEnds = new Dictionary<StateSpan, DateTime?>(ReferenceEqualityComparer.Instance);
         DateTime? EndOf(StateSpan span) => storeEnds.TryGetValue(span, out var end) ? end : span.EndTimestamp;
+        var category = nameof(StateSpanCategory.PumpMode);
         DateTime? StoreEnd(StateSpan open) => pumpModes
-            .Where(s => s.State == suspended && s.StartTimestamp > open.StartTimestamp && EndOf(s) != s.StartTimestamp)
+            .Where(s => StateSpanSuccessionRule.Follows(
+                category, open.State, open.StartTimestamp, category, s.State, s.StartTimestamp, EndOf(s)))
             .MinBy(s => s.StartTimestamp)?.StartTimestamp;
 
         void End(StateSpan span, DateTime end, BatchTreatment batched)
@@ -2302,7 +2304,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             storeEnds.Remove(span);
             spans.Change(span);
             sources.TryAdd(span, batched);
-            if (end != span.StartTimestamp)
+            if (!StateSpanSuccessionRule.EndsNothing(category, span.StartTimestamp, end))
                 return;
             PumpModeSpanClock.Release(pumpModes, suspended, end);
             foreach (var cut in storeEnds.Where(e => e.Value == end).Select(e => e.Key).ToList())
@@ -2379,7 +2381,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 End(closable, end, batched);
 
                 // One that ends where it starts ends nothing, so a suspension the store ended at it is open again.
-                closable = closable.StartTimestamp == end ? Closable() : null;
+                closable = StateSpanSuccessionRule.EndsNothing(category, closable.StartTimestamp, end) ? Closable() : null;
             }
         }
     }
