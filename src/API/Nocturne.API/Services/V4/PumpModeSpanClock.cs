@@ -103,7 +103,8 @@ internal static class PumpModeSpanClock
     /// <paramref name="spans"/>, the pump's, given the transition that opened each when the fold knows it. Its
     /// own time, moved later by each of the pump's spans that ended after that time: to when the transition
     /// took effect (<see cref="TookEffect"/>) for any span ended by then, and to the end of a span of its line
-    /// that it follows, ended no later than its arrival. Neither moves it when its source's time gives no order.
+    /// (<see cref="PumpModeLines"/>) that it follows, ended no later than its arrival. Neither moves it when its
+    /// source's time gives no order.
     /// </summary>
     public static DateTime OpensAt(
         Transition transition, string state, IEnumerable<StateSpan> spans, Func<StateSpan, Transition?> openerOf)
@@ -117,20 +118,12 @@ internal static class PumpModeSpanClock
             var end = span.EndTimestamp!.Value;
             if (end <= tookEffect)
                 opensAt = TimeBounds.Later(opensAt, tookEffect);
-            if (end <= transition.ArrivedAt && OnOneLine(span.State, state) && SentOrder(transition, openerOf(span)) > 0)
+            if (end <= transition.ArrivedAt && PumpModeLines.OnOneLine(span.State, state) && SentOrder(transition, openerOf(span)) > 0)
                 opensAt = TimeBounds.Later(opensAt, end);
         }
 
         return opensAt;
     }
-
-    /// <summary>
-    /// Whether two pump-mode states are on one line: Suspended alone, or the loop modes, which follow each other.
-    /// </summary>
-    private static bool OnOneLine(string? state, string other) =>
-        (state == SuspendedState) == (other == SuspendedState);
-
-    private const string SuspendedState = nameof(PumpModeState.Suspended);
 
     /// <summary>
     /// The end a transition out of <paramref name="open"/>'s mode gives it, given the transition that opened
@@ -171,6 +164,12 @@ internal static class PumpModeSpanClock
         Stamped(transition.ArrivedAt) is { } arrived
             ? TimeBounds.Earlier(arrived, Sent(transition))
             : null;
+
+    /// <summary>
+    /// Whether the source dated <paramref name="transition"/> before <paramref name="opener"/>, so it is the
+    /// older of the two; false when either time gives no order.
+    /// </summary>
+    public static bool SentBefore(Transition transition, Transition? opener) => SentOrder(transition, opener) < 0;
 
     /// <summary>
     /// Whether the source dated <paramref name="transition"/> after <paramref name="opener"/> (positive) or
@@ -224,28 +223,35 @@ internal static class PumpModeSpanClock
     private static TimeSpan? Lead(DateTime at, DateTime? storedAt) => Stamped(storedAt) is { } stored ? at - stored : null;
 
     /// <summary>
-    /// The open spans of <paramref name="state"/> among <paramref name="spans"/>, with the spans released
-    /// by each one <paramref name="ends"/> ends at its own start (<see cref="Release"/>).
+    /// The open spans of the states <paramref name="reads"/> among <paramref name="spans"/>, with those of them
+    /// released by each one <paramref name="ends"/> ends at its own start (<see cref="Release"/>), and in turn
+    /// by each released one it ends there, as the store releases a chain of spans dated ahead.
     /// </summary>
     /// <param name="spans">The pump-mode spans the fold holds.</param>
-    /// <param name="state">The state read.</param>
+    /// <param name="reads">The states read.</param>
     /// <param name="ends">The end the transition gives a span.</param>
     /// <param name="endOf">A span's end as the fold sees it, when that is not its <see cref="StateSpan.EndTimestamp"/>.</param>
     public static List<StateSpan> OpenAfterRelease(
-        List<StateSpan> spans, string state, Func<StateSpan, DateTime?> ends, Func<StateSpan, DateTime?>? endOf = null)
+        List<StateSpan> spans, Func<string?, bool> reads, Func<StateSpan, DateTime?> ends,
+        Func<StateSpan, DateTime?>? endOf = null)
     {
         endOf ??= s => s.EndTimestamp;
-        var open = spans.Where(s => s.State == state && endOf(s) == null).ToList();
-        foreach (var start in open.Where(s => ends(s) == s.StartTimestamp).Select(s => s.StartTimestamp).Distinct().ToList())
-            open.AddRange(Release(spans, state, start));
+        var open = spans.Where(s => reads(s.State) && endOf(s) == null).ToList();
+        var releasedAt = new HashSet<(DateTime Start, PumpModeLine Line)>();
+        for (var i = 0; i < open.Count; i++)
+        {
+            var span = open[i];
+            if (ends(span) == span.StartTimestamp && releasedAt.Add((span.StartTimestamp, PumpModeLines.Of(span.State))))
+                open.AddRange(Release(spans, span.State, span.StartTimestamp).Where(s => reads(s.State)));
+        }
 
         return open;
     }
 
     /// <summary>
-    /// Reopens in place, and returns, each span of <paramref name="state"/> the store ended at
-    /// <paramref name="start"/>, the start of a span about to end there: that one then ends nothing, and the
-    /// store releases what it ended (<c>StateSpanSuccession.EndsNothing</c>).
+    /// Reopens in place, and returns, each span on the line of <paramref name="state"/> the store ended at
+    /// <paramref name="start"/>, the start of a span of <paramref name="state"/> about to end there: that one
+    /// then ends nothing, and the store releases what it ended (<c>StateSpanSuccession.EndsNothing</c>).
     /// </summary>
     /// <remarks>
     /// The reopened spans are not marked changed. The store's write of the span ended at its own start is
@@ -253,10 +259,10 @@ internal static class PumpModeSpanClock
     /// span names its superseder by row id, which a span with an original id does not show, so a span the
     /// store ended is told by its pointer and its end.
     /// </remarks>
-    public static List<StateSpan> Release(List<StateSpan> spans, string state, DateTime start)
+    public static List<StateSpan> Release(List<StateSpan> spans, string? state, DateTime start)
     {
         var released = spans
-            .Where(s => s.State == state && s.SupersededById is not null && s.EndTimestamp == start)
+            .Where(s => PumpModeLines.OnOneLine(s.State, state) && s.SupersededById is not null && s.EndTimestamp == start)
             .ToList();
         foreach (var span in released)
         {

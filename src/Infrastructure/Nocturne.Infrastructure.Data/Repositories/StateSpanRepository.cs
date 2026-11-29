@@ -49,12 +49,13 @@ public class StateSpanRepository : IStateSpanRepository
     private const int OpenCarryInLimit = 10;
 
     /// <summary>
-    /// Exclusive categories whose open spans exclude each other only within a partition.
+    /// Exclusive categories whose open spans exclude each other only within a partition: in PumpMode, a
+    /// line (<see cref="PumpModeLines"/>), told apart by whether it is the suspension line.
     /// </summary>
-    private static readonly Dictionary<string, Expression<Func<StateSpanEntity, string?>>>
+    private static readonly Dictionary<string, Expression<Func<StateSpanEntity, bool>>>
         CarryInPartitions = new(StringComparer.OrdinalIgnoreCase)
         {
-            [nameof(StateSpanCategory.PumpMode)] = s => s.State,
+            [nameof(StateSpanCategory.PumpMode)] = StateSpanSuccession.OnLine(PumpModeLine.Suspension),
         };
 
     /// <summary>
@@ -1171,7 +1172,10 @@ public class StateSpanRepository : IStateSpanRepository
                 // An exclusive span older than a newer closed one is not in effect, even if open.
                 if (CarryInPartitions.TryGetValue(category, out var partition))
                 {
+                    // A span that ends at its own start ends nothing (StateSpanSuccession.EndsNothing), so it
+                    // leaves the span before it in effect.
                     var newest = await before
+                        .Where(s => s.EndTimestamp != s.StartTimestamp)
                         .GroupBy(partition)
                         .Select(g => g
                             .OrderByDescending(s => s.StartTimestamp)
