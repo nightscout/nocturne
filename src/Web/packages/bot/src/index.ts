@@ -1,4 +1,10 @@
-export { createBot, type BotOptions, type PlatformCredentials } from "./bot.js";
+export {
+  createBot,
+  platformsFailedToInitialize,
+  runningPlatforms,
+  type BotOptions,
+  type PlatformCredentials,
+} from "./bot.js";
 export { AlertDeliveryHandler } from "./alerts/deliver.js";
 export { AlertCard, AcknowledgedCard, ActiveAlertsCard } from "./cards/alert.js";
 export { GlucoseCard } from "./cards/glucose.js";

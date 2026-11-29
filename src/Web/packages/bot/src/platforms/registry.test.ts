@@ -59,6 +59,23 @@ describe("resolvePlatforms", () => {
     expect(platforms.slack).toBe(false);
   });
 
+  it("leaves Resend off when it is enabled with no API key in the settings or the environment", () => {
+    const resend = { category: "resend", enabled: true, fields: { fromAddress: "alerts@nocturne.test" } };
+
+    expect(resolvePlatforms([resend], env).resend).toBe(false);
+    expect(resolvePlatforms([resend], { ...env, RESEND_API_KEY: "" }).resend).toBe(false);
+  });
+
+  it("runs Resend with an API key from the settings or from the environment", () => {
+    const fields = { fromAddress: "alerts@nocturne.test" };
+    const stored = { category: "resend", enabled: true, fields: { ...fields, apiKey: "stored" } };
+
+    expect(resolvePlatforms([stored], env).resend).toMatchObject({ apiKey: "stored" });
+    expect(resolvePlatforms([{ ...stored, fields }], { ...env, RESEND_API_KEY: "env-key" }).resend).toMatchObject({
+      fromAddress: "alerts@nocturne.test",
+    });
+  });
+
   it("reads every platform from the environment when the stored settings could not be read", () => {
     expect(resolvePlatforms(null, env)).toEqual({
       discord: true,

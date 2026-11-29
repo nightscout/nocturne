@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { AlertDispatchEvent, BotApiClient } from "@nocturne/bot";
 
 interface MemoryState {
@@ -6,7 +6,17 @@ interface MemoryState {
 	set(key: string, value: unknown): Promise<void>;
 }
 
-const held = vi.hoisted(() => ({ state: null as MemoryState | null, bot: null as Promise<unknown> | null }));
+const held = vi.hoisted(() => ({
+	state: null as MemoryState | null,
+	bot: null as Promise<unknown> | null,
+	credentials: [] as unknown[],
+	fetchCredentials: undefined as unknown as Mock<(...args: unknown[]) => unknown>,
+	apiBaseUrl: null as string | null,
+	heartbeat: undefined as unknown as Mock<(...args: unknown[]) => unknown>,
+	telegramInitialize: undefined as unknown as Mock<(...args: unknown[]) => unknown>,
+	freshStates: false,
+	createState: undefined as unknown as () => MemoryState,
+}));
 
 // The bot's entry point and its state adapter load from the bot's own sources and dependencies,
 // which need no build and no Postgres.
@@ -21,27 +31,55 @@ const paths = await vi.hoisted(async () => {
 		pg: entry("@chat-adapter/state-pg"),
 		memory: pathToFileURL(entry("@chat-adapter/state-memory")).href,
 		resend: entry("@resend/chat-sdk-adapter"),
+		telegram: entry("@chat-adapter/telegram"),
 	};
 });
 
 // Loaded once: each test resets the app's modules to get a bot that is not yet initialised, and the
 // bot's sources are slow to load.
 vi.mock("@nocturne/bot", () => (held.bot ??= import(/* @vite-ignore */ paths.bot)));
-// Resend is not under test, and its adapter needs a peer that a workspace install may not link here.
-vi.mock(paths.resend, () => ({ createResendAdapter: () => ({}) }));
-vi.mock(paths.pg, () => ({ createPostgresState: () => held.state }));
-vi.mock("./platform-credentials", () => ({
-	fetchDecryptedPlatformCredentials: async () => [
-		{
-			category: "whatsapp",
-			enabled: true,
-			fields: { accessToken: "not-a-token", appSecret: "not-a-secret", phoneNumberId: "1000", verifyToken: "not-a-token" },
+// The real adapter's peer may not be linked here. Like the real one, it fails to initialise without a key.
+vi.mock(paths.resend, () => ({
+	createResendAdapter: (config: { apiKey?: string }) => ({
+		name: "resend",
+		initialize: async () => {
+			if (!config.apiKey && !process.env.RESEND_API_KEY) throw new Error("Resend API key is required.");
 		},
-	],
+	}),
+}));
+// The real adapter asks Telegram who the bot is when it initialises.
+vi.mock(paths.telegram, () => ({
+	createTelegramAdapter: (config: { botToken?: string }) => {
+		if (!config.botToken && !process.env.TELEGRAM_BOT_TOKEN) throw new Error("botToken is required.");
+		return {
+			name: "telegram",
+			initialize: (...args: unknown[]) => held.telegramInitialize(...args),
+			disconnect: async () => {},
+		};
+	},
+}));
+vi.mock(paths.pg, () => ({ createPostgresState: () => (held.freshStates ? held.createState() : held.state) }));
+vi.mock("./platform-credentials", () => ({
+	fetchDecryptedPlatformCredentials: (...args: unknown[]) => held.fetchCredentials(...args),
 }));
 vi.mock("./state-url", () => ({ botPostgresUrl: () => "postgres://unused" }));
-vi.mock("#lib/server/api-client-factory.js", () => ({ getApiBaseUrl: () => null, createServerApiClient: vi.fn() }));
+vi.mock("#lib/server/api-client-factory.js", () => ({
+	getApiBaseUrl: () => held.apiBaseUrl,
+	createServerApiClient: () => ({ system: { heartbeat: (...args: unknown[]) => held.heartbeat(...args) } }),
+}));
 vi.mock("#lib/server/instance-key.js", () => ({ getHashedInstanceKey: () => "hashed" }));
+
+const WHATSAPP_SETTINGS = {
+	category: "whatsapp",
+	enabled: true,
+	fields: { accessToken: "not-a-token", appSecret: "not-a-secret", phoneNumberId: "1000", verifyToken: "not-a-token" },
+};
+
+const TELEGRAM_SETTINGS = {
+	category: "telegram",
+	enabled: true,
+	fields: { botToken: "not-a-token", webhookSecretToken: "not-a-secret" },
+};
 
 const THREAD_NUMBER = "61400000000";
 const CURRENT_NUMBER = "61400000111";
@@ -74,10 +112,17 @@ describe("the bot an alert is delivered by", { timeout: 60_000 }, () => {
 		process.env.BASE_DOMAIN = "nocturne.test";
 		const { createMemoryState } = await import(/* @vite-ignore */ paths.memory);
 		held.state = createMemoryState();
+		held.createState = createMemoryState;
+		held.freshStates = false;
 		await held.state!.connect();
 		// The user changed number: Meta reported it, so the route holds the new one and the thread the old one.
 		await held.state!.set(`whatsapp:identity:route:1000:${THREAD_NUMBER}`, { phone: CURRENT_NUMBER });
 
+		held.credentials = [WHATSAPP_SETTINGS];
+		held.fetchCredentials = vi.fn(async () => held.credentials);
+		held.apiBaseUrl = null;
+		held.heartbeat = vi.fn().mockResolvedValue(undefined);
+		held.telegramInitialize = vi.fn().mockResolvedValue(undefined);
 		sent = [];
 		vi.stubGlobal(
 			"fetch",
@@ -90,13 +135,17 @@ describe("the bot an alert is delivered by", { timeout: 60_000 }, () => {
 	});
 
 	afterEach(() => {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+		vi.unstubAllEnvs();
 		vi.unstubAllGlobals();
 		if (baseDomain === undefined) delete process.env.BASE_DOMAIN;
 		else process.env.BASE_DOMAIN = baseDomain;
 	});
 
 	it("sends the first alert after a restart, before any webhook, to the number the route holds now", async () => {
-		const { handleBotDispatch } = await import("./index");
+		const { startBot, handleBotDispatch } = await import("./index");
+		startBot();
 
 		await handleBotDispatch(alert(), api);
 
@@ -104,9 +153,11 @@ describe("the bot an alert is delivered by", { timeout: 60_000 }, () => {
 		expect(sent[0].to).toBe(`+${CURRENT_NUMBER}`);
 	});
 
-	it("initialises once when the first calls arrive together, and hands every caller the same bot", async () => {
-		const { getBot } = await import("./index");
+	it("starts once however often it is asked to, and hands every caller the same bot", async () => {
+		const { startBot, getBot } = await import("./index");
 		const connect = vi.spyOn(held.state!, "connect");
+		startBot();
+		startBot();
 
 		const bots = await Promise.all([getBot(), getBot(), getBot()]);
 
@@ -114,11 +165,302 @@ describe("the bot an alert is delivered by", { timeout: 60_000 }, () => {
 		expect(connect).toHaveBeenCalledTimes(1);
 	});
 
-	it("tries again after an initialisation that failed, rather than hand out the failure for ever", async () => {
-		const { getBot } = await import("./index");
-		vi.spyOn(held.state!, "connect").mockRejectedValueOnce(new Error("connect ECONNREFUSED"));
+	it("is never started by a request: one that arrives first only waits, then fails without sending", async () => {
+		const { handleBotDispatch, BOT_WAIT_MS } = await import("./index");
+		const connect = vi.spyOn(held.state!, "connect");
+		vi.useFakeTimers();
 
-		await expect(getBot()).rejects.toThrow("ECONNREFUSED");
+		const dispatched = expect(handleBotDispatch(alert(), api)).rejects.toThrow("still starting");
+		await vi.advanceTimersByTimeAsync(BOT_WAIT_MS);
+		await dispatched;
+
+		expect(held.fetchCredentials).not.toHaveBeenCalled();
+		expect(connect).not.toHaveBeenCalled();
+		expect(sent).toEqual([]);
+	});
+
+	it("gives a dispatch that arrives while the bot is still starting less time than the API does, then fails it unsent", async () => {
+		const { startBot, handleBotDispatch, BOT_WAIT_MS } = await import("./index");
+		vi.spyOn(held.state!, "connect").mockReturnValue(new Promise(() => {}));
+		vi.useFakeTimers();
+		startBot();
+
+		let outcome = "pending";
+		handleBotDispatch(alert(), api).then(
+			() => (outcome = "delivered"),
+			(err: Error) => (outcome = err.message),
+		);
+		await vi.advanceTimersByTimeAsync(BOT_WAIT_MS - 1);
+		expect(outcome).toBe("pending");
+		await vi.advanceTimersByTimeAsync(1);
+
+		expect(BOT_WAIT_MS).toBeLessThan(10_000);
+		expect(outcome).toMatch(/still starting/);
+		expect(sent).toEqual([]);
+	});
+
+	it("tries again from the start-up chain after a start that failed, rather than hand out the failure for ever", async () => {
+		const { startBot, getBot } = await import("./index");
+		vi.spyOn(held.state!, "connect").mockRejectedValueOnce(new Error("connect ECONNREFUSED"));
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		vi.useFakeTimers();
+
+		startBot();
+		await vi.advanceTimersByTimeAsync(60_000);
+
 		await expect(getBot()).resolves.toBeDefined();
+	});
+
+	it("waits longer after each failed start, up to a bound", async () => {
+		const { startBot } = await import("./index");
+		const connect = vi.spyOn(held.state!, "connect").mockRejectedValue(new Error("connect ECONNREFUSED"));
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		vi.useFakeTimers();
+
+		startBot();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(connect).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(1_999);
+		expect(connect).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(connect).toHaveBeenCalledTimes(2);
+		await vi.advanceTimersByTimeAsync(3_999);
+		expect(connect).toHaveBeenCalledTimes(2);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(connect).toHaveBeenCalledTimes(3);
+
+		await vi.advanceTimersByTimeAsync(10 * 60_000);
+		const before = connect.mock.calls.length;
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(connect.mock.calls.length - before).toBe(1);
+	});
+
+	it("starts the heartbeat outside the request that asks for the bot", async () => {
+		const { AsyncLocalStorage } = await import("node:async_hooks");
+		const request = new AsyncLocalStorage<string>();
+		held.apiBaseUrl = "http://api.test";
+		const intervals: (string | undefined)[] = [];
+		vi.spyOn(globalThis, "setInterval").mockImplementation((() => {
+			intervals.push(request.getStore());
+			return 0;
+		}) as never);
+		const { startBot, getBot } = await import("./index");
+
+		startBot();
+		await request.run("request", () => getBot());
+
+		expect(intervals).toEqual([undefined]);
+	});
+
+	it("delivers an alert on WhatsApp when Resend is enabled with no API key, and reports only WhatsApp as running", async () => {
+		held.apiBaseUrl = "http://api.test";
+		held.credentials = [WHATSAPP_SETTINGS, { category: "resend", enabled: true, fields: { fromAddress: "alerts@nocturne.test" } }];
+		vi.spyOn(globalThis, "setInterval").mockImplementation((() => 0) as never);
+		const { startBot, handleBotDispatch } = await import("./index");
+		startBot();
+
+		await handleBotDispatch(alert(), api);
+
+		expect(sent).toHaveLength(1);
+		expect(held.heartbeat).toHaveBeenCalledWith({ platforms: ["whatsapp"], service: "bot" });
+	});
+
+	it("tries again from the start-up chain when the API has not answered with the platform settings yet", async () => {
+		held.apiBaseUrl = "http://api.test";
+		held.fetchCredentials.mockResolvedValueOnce(null).mockResolvedValue([WHATSAPP_SETTINGS]);
+		const connect = vi.spyOn(held.state!, "connect");
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const { startBot, getBot } = await import("./index");
+		const { runningPlatforms } = await import("@nocturne/bot");
+		vi.useFakeTimers();
+
+		startBot();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(connect).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(2_000);
+
+		expect(runningPlatforms(await getBot())).toEqual(["whatsapp"]);
+		expect(held.heartbeat).toHaveBeenLastCalledWith({ platforms: ["whatsapp"], service: "bot" });
+	});
+
+	it("starts from the environment when no API is configured to ask", async () => {
+		held.fetchCredentials.mockResolvedValue(null);
+		vi.stubEnv("WHATSAPP_ACCESS_TOKEN", "not-a-token");
+		vi.stubEnv("WHATSAPP_APP_SECRET", "not-a-secret");
+		vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "1000");
+		vi.stubEnv("WHATSAPP_VERIFY_TOKEN", "not-a-token");
+		const { startBot, getBot } = await import("./index");
+		const { runningPlatforms } = await import("@nocturne/bot");
+
+		startBot();
+
+		expect(runningPlatforms(await getBot())).toEqual(["whatsapp"]);
+	});
+
+	it("reports no platform running to the API when none could start", async () => {
+		held.apiBaseUrl = "http://api.test";
+		held.credentials = [];
+		vi.spyOn(globalThis, "setInterval").mockImplementation((() => 0) as never);
+		const { startBot, getBot } = await import("./index");
+
+		startBot();
+		await getBot();
+
+		expect(held.heartbeat).toHaveBeenCalledExactlyOnceWith({ platforms: [], service: "bot" });
+	});
+
+	it("does not start, and does not retry, without a BASE_DOMAIN to link with", async () => {
+		delete process.env.BASE_DOMAIN;
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		const { startBot } = await import("./index");
+		vi.useFakeTimers();
+
+		startBot();
+		await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+		expect(error).toHaveBeenCalledOnce();
+		expect(held.fetchCredentials).not.toHaveBeenCalled();
+	});
+
+	describe("a platform whose adapter fails to initialise", () => {
+		beforeEach(() => {
+			held.credentials = [WHATSAPP_SETTINGS, TELEGRAM_SETTINGS];
+			held.freshStates = true;
+			vi.spyOn(console, "error").mockImplementation(() => {});
+			vi.spyOn(console, "warn").mockImplementation(() => {});
+		});
+
+		it("is tried again by a new bot that replaces the first once it runs more platforms, and the first is shut down", async () => {
+			held.apiBaseUrl = "http://api.test";
+			held.telegramInitialize.mockRejectedValueOnce(new Error("getMe timed out"));
+			const secondTelegram = Promise.withResolvers<void>();
+			held.telegramInitialize.mockReturnValueOnce(secondTelegram.promise);
+			const { startBot, getBot } = await import("./index");
+			const { runningPlatforms } = await import("@nocturne/bot");
+			vi.useFakeTimers();
+
+			startBot();
+			await vi.advanceTimersByTimeAsync(0);
+			const first = await getBot();
+			const shutdown = vi.spyOn(first, "shutdown");
+			expect(runningPlatforms(first)).toEqual(["whatsapp"]);
+			expect(held.heartbeat).toHaveBeenLastCalledWith({ platforms: ["whatsapp"], service: "bot" });
+
+			await vi.advanceTimersByTimeAsync(2_000);
+			expect(held.telegramInitialize).toHaveBeenCalledTimes(2);
+			expect(await getBot()).toBe(first);
+			expect(shutdown).not.toHaveBeenCalled();
+
+			secondTelegram.resolve();
+			await vi.advanceTimersByTimeAsync(0);
+
+			const second = await getBot();
+			expect(second).not.toBe(first);
+			expect(runningPlatforms(second).sort()).toEqual(["telegram", "whatsapp"]);
+			expect(held.heartbeat).toHaveBeenLastCalledWith({
+				platforms: expect.arrayContaining(["telegram", "whatsapp"]),
+				service: "bot",
+			});
+			await first.getState().set("written-after-the-swap", true);
+			expect(shutdown).not.toHaveBeenCalled();
+
+			await vi.advanceTimersByTimeAsync(59_999);
+			expect(shutdown).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1);
+			expect(shutdown).toHaveBeenCalledOnce();
+		});
+
+		it("serves a dispatch through the first bot while the new one is still starting", async () => {
+			held.telegramInitialize.mockRejectedValueOnce(new Error("getMe timed out"));
+			held.telegramInitialize.mockReturnValueOnce(new Promise(() => {}));
+			const { startBot, getBot, handleBotDispatch } = await import("./index");
+			vi.useFakeTimers();
+
+			startBot();
+			await vi.advanceTimersByTimeAsync(2_000);
+			expect(held.telegramInitialize).toHaveBeenCalledTimes(2);
+			await handleBotDispatch(alert(), api);
+
+			expect(sent).toHaveLength(1);
+			expect(await getBot()).toBeDefined();
+		});
+
+		it("is tried again no more once every platform runs, and the heartbeat has one interval", async () => {
+			held.apiBaseUrl = "http://api.test";
+			held.telegramInitialize.mockRejectedValueOnce(new Error("getMe timed out"));
+			const { startBot } = await import("./index");
+			vi.useFakeTimers();
+			const interval = vi.spyOn(globalThis, "setInterval");
+
+			startBot();
+			await vi.advanceTimersByTimeAsync(2_000);
+			expect(held.telegramInitialize).toHaveBeenCalledTimes(2);
+			await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+			expect(held.telegramInitialize).toHaveBeenCalledTimes(2);
+			expect(interval).toHaveBeenCalledTimes(1);
+		});
+
+		it("keeps the first bot when a new one runs no more platforms, shuts the new one down, and tries again", async () => {
+			held.telegramInitialize.mockRejectedValue(new Error("getMe timed out"));
+			const { createMemoryState } = await import(/* @vite-ignore */ paths.memory);
+			const disconnects: Mock<() => Promise<void>>[] = [];
+			held.createState = () => {
+				const state = createMemoryState();
+				disconnects.push(vi.spyOn(state as { disconnect(): Promise<void> }, "disconnect"));
+				return state;
+			};
+			const { startBot, getBot } = await import("./index");
+			vi.useFakeTimers();
+
+			startBot();
+			await vi.advanceTimersByTimeAsync(0);
+			const first = await getBot();
+			const shutdown = vi.spyOn(first, "shutdown");
+			await vi.advanceTimersByTimeAsync(2_000);
+
+			expect(disconnects).toHaveLength(2);
+			expect(disconnects[1]).toHaveBeenCalledOnce();
+			await vi.advanceTimersByTimeAsync(4_000);
+			expect(held.telegramInitialize.mock.calls.length).toBeGreaterThanOrEqual(3);
+			expect(disconnects[2]).toHaveBeenCalledOnce();
+			await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+			expect(await getBot()).toBe(first);
+			expect(shutdown).not.toHaveBeenCalled();
+			expect(disconnects[0]).not.toHaveBeenCalled();
+		});
+
+		it("waits up to 15 minutes between tries, where a failed start waits no more than a minute", async () => {
+			held.telegramInitialize.mockRejectedValue(new Error("getMe timed out"));
+			const { startBot } = await import("./index");
+			vi.useFakeTimers();
+
+			startBot();
+			const tries = () => held.telegramInitialize.mock.calls.length;
+			await vi.advanceTimersByTimeAsync(2 * 60 * 60_000);
+			const seen = tries();
+			while (tries() === seen) await vi.advanceTimersByTimeAsync(1_000);
+			const justTried = tries();
+
+			await vi.advanceTimersByTimeAsync(14 * 60_000);
+			expect(tries()).toBe(justTried);
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(tries()).toBe(justTried + 1);
+		});
+
+		it("is not tried again when it was left out for a credential no retry can supply", async () => {
+			vi.stubEnv("TELEGRAM_BOT_TOKEN", "");
+			held.credentials = [WHATSAPP_SETTINGS, { category: "telegram", enabled: true, fields: {} }];
+			const { startBot, getBot } = await import("./index");
+			const { runningPlatforms } = await import("@nocturne/bot");
+			vi.useFakeTimers();
+
+			startBot();
+			await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+			expect(runningPlatforms(await getBot())).toEqual(["whatsapp"]);
+			expect(held.fetchCredentials).toHaveBeenCalledTimes(1);
+		});
 	});
 });

@@ -7,13 +7,16 @@ export const resend = {
   commands: "none",
   webhookMethods: ["POST"],
   channelTypes: { resend_email: "direct" },
-  fromSettings: (fields) => ({
-    enabled: true,
-    fromAddress: fields["fromAddress"],
-    fromName: fields["fromName"],
-    apiKey: fields["apiKey"],
-    webhookSecret: fields["webhookSecret"],
-  }),
+  fromSettings: (fields, env) =>
+    fields["apiKey"] || env.RESEND_API_KEY
+      ? {
+          enabled: true,
+          fromAddress: fields["fromAddress"],
+          fromName: fields["fromName"],
+          apiKey: fields["apiKey"],
+          webhookSecret: fields["webhookSecret"],
+        }
+      : false,
   configuredInEnvironment: (env) => !!(env.RESEND_API_KEY && env.RESEND_FROM_ADDRESS),
   createAdapter: (credentials) =>
     credentials
