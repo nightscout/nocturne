@@ -303,7 +303,8 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
                 req.DestinationLabel,
                 SerializeMetadata(req.Metadata),
                 Secret: req.Secret is null ? null : EncryptSecret(req.Secret),
-                KeepsStoredSecret: req.Secret is null);
+                KeepsStoredSecret: req.Secret is null,
+                FromLevel: req.FromLevel);
         }).ToList();
     }
 

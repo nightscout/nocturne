@@ -301,10 +301,12 @@ public class AlertRepository : IAlertRepository
 
     /// <inheritdoc/>
     public virtual async Task<QuietEnd> EndLapsedSnoozeAsync(
-        Guid instanceId, DateTime lapsedUntil, DateTime? silencedAt, DateTime? renotifyAt, CancellationToken ct)
+        Guid instanceId, DateTime lapsedUntil, DateTime? silencedAt, DateTime? renotifyAt, int level,
+        DateTime? renotifyFrom, CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);
         var at = renotifyAt is { } value ? NocturneDbContext.AtStoredPrecision(value) : (DateTime?)null;
+        var from = renotifyFrom is { } clock ? NocturneDbContext.AtStoredPrecision(clock) : (DateTime?)null;
 
         return await context.ExecuteInTransactionAsync(async token =>
         {
@@ -323,7 +325,9 @@ public class AlertRepository : IAlertRepository
                 ? await instance.ExecuteUpdateAsync(s => s.SetProperty(i => i.SnoozedUntil, (DateTime?)null), token)
                 : await instance.ExecuteUpdateAsync(s => s
                     .SetProperty(i => i.SnoozedUntil, (DateTime?)null)
-                    .SetProperty(i => i.RenotifiedAt, at), token);
+                    .SetProperty(i => i.RenotifiedAt, at)
+                    .SetProperty(i => i.RenotifyLevel, level)
+                    .SetProperty(i => i.RenotifyCause, AlertRenotifyCauses.SnoozeLapse), token);
             if (ended == 0)
                 return QuietEnd.Lost;
             if (at is null)
@@ -331,6 +335,8 @@ public class AlertRepository : IAlertRepository
 
             await excursion.Where(e => e.SilencedAt != null)
                 .ExecuteUpdateAsync(s => s.SetProperty(e => e.SilencedAt, (DateTime?)null), token);
+            if (from is not null)
+                await excursion.ExecuteUpdateAsync(s => s.SetProperty(e => e.RenotifyFrom, from), token);
             var held = await excursion.Where(e => e.OpenedOwedAt == null)
                 .ExecuteUpdateAsync(s => s.SetProperty(e => e.OpenedOwedAt, at), token);
             return held == 1 ? QuietEnd.EndedHoldingOpening : QuietEnd.Ended;
@@ -403,16 +409,109 @@ public class AlertRepository : IAlertRepository
                 Instance = e.Instances
                     .Where(i => i.ResolvedAt == null && !i.IsTest)
                     .OrderBy(i => i.TriggeredAt)
-                    .Select(i => new { i.Id, i.SnoozedUntil, i.SnoozeCount })
+                    .Select(i => new { i.Id, i.SnoozedUntil, i.SnoozeCount, i.RenotifyCount })
                     .FirstOrDefault(),
+                Renotify = context.AlertRules.Where(r => r.Id == e.AlertRuleId).Select(r => r.Renotify).FirstOrDefault(),
             })
             .Select(c => new SupersessionCandidate(
                 c.Excursion.Id, c.Excursion.AlertRuleId, c.Excursion.HysteresisStartedAt,
                 c.Excursion.AcknowledgedAt, c.Excursion.SilencedAt,
                 c.Instance == null ? null : c.Instance.Id,
                 c.Instance == null ? null : c.Instance.SnoozedUntil,
-                c.Instance == null ? 0 : c.Instance.SnoozeCount))
+                c.Instance == null ? 0 : c.Instance.SnoozeCount,
+                c.Instance == null ? 0 : c.Instance.RenotifyCount,
+                c.Renotify))
             .ToListAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<RepeatCandidate>> GetRepeatCandidatesAsync(CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        return await context.AlertExcursions
+            .AsNoTracking()
+            .OfCondition()
+            .Where(e => e.EndedAt == null && e.AcknowledgedAt == null && e.SilencedAt == null
+                        && e.Instances.Any(i => i.ResolvedAt == null && !i.IsTest))
+            .Join(
+                context.AlertRules.Where(r => r.IsEnabled && r.Renotify != null),
+                e => e.AlertRuleId, r => r.Id,
+                (e, r) => new
+                {
+                    Excursion = e,
+                    r.Renotify,
+                    Instance = e.Instances
+                        .Where(i => i.ResolvedAt == null && !i.IsTest)
+                        .OrderBy(i => i.TriggeredAt)
+                        .Select(i => new { i.Id, i.RenotifiedAt, i.RenotifyCount, i.SnoozedUntil, i.SnoozeCount })
+                        .First(),
+                })
+            .Select(c => new RepeatCandidate(
+                c.Excursion.Id, c.Excursion.AlertRuleId, c.Instance.Id, c.Renotify!,
+                c.Instance.RenotifiedAt, c.Excursion.RenotifyFrom, c.Instance.RenotifyCount,
+                c.Excursion.HysteresisStartedAt, c.Instance.SnoozedUntil, c.Instance.SnoozeCount))
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<QuietEnd> RecordRepeatAsync(
+        RepeatCandidate read, int count, int level, DateTime renotifyAt, DateTime renotifyFrom, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+        var at = NocturneDbContext.AtStoredPrecision(renotifyAt);
+        var from = NocturneDbContext.AtStoredPrecision(renotifyFrom);
+
+        return await context.ExecuteInTransactionAsync(async token =>
+        {
+            var excursion = context.AlertExcursions.OfCondition()
+                .Where(e => e.Id == read.ExcursionId && e.EndedAt == null && e.AcknowledgedAt == null
+                            && e.SilencedAt == null && e.HysteresisStartedAt == null && e.RenotifyFrom == read.RenotifyFrom);
+            // Moving the clock first holds the excursion's row, so no acknowledgement, silence or
+            // hysteresis lands between this check and the record below.
+            if (await excursion.ExecuteUpdateAsync(s => s.SetProperty(e => e.RenotifyFrom, from), token) == 0)
+                return QuietEnd.Lost;
+
+            var recorded = await context.AlertInstances.OfCondition()
+                .Where(i => i.Id == read.InstanceId && i.ResolvedAt == null
+                            && i.RenotifyCount == read.RenotifyCount && i.RenotifiedAt == read.RenotifiedAt
+                            && i.SnoozedUntil == read.SnoozedUntil)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(i => i.RenotifyCount, count)
+                    .SetProperty(i => i.RenotifyLevel, level)
+                    .SetProperty(i => i.RenotifyCause, AlertRenotifyCauses.Interval)
+                    .SetProperty(i => i.RenotifiedAt, at), token);
+            if (recorded == 0)
+                return QuietEnd.Lost;
+
+            var held = await context.AlertExcursions.OfCondition()
+                .Where(e => e.Id == read.ExcursionId && e.OpenedOwedAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.OpenedOwedAt, at), token);
+            return held == 1 ? QuietEnd.EndedHoldingOpening : QuietEnd.Ended;
+        },
+        verifySucceeded: async (end, token) =>
+            end == QuietEnd.Lost
+            || await context.AlertInstances.OfCondition().AnyAsync(
+                i => i.Id == read.InstanceId && i.RenotifiedAt == at && i.RenotifyCount == count, token),
+        ct: ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<bool> StartRepeatClockAsync(RepeatCandidate read, DateTime renotifyFrom, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+        var from = NocturneDbContext.AtStoredPrecision(renotifyFrom);
+
+        return await context.ExecuteInTransactionAsync(
+            async token => await context.AlertExcursions.OfCondition()
+                .Where(e => e.Id == read.ExcursionId && e.EndedAt == null && e.AcknowledgedAt == null
+                            && e.SilencedAt == null && e.HysteresisStartedAt == null && e.RenotifyFrom == null
+                            && e.Instances.Any(i => i.Id == read.InstanceId && i.ResolvedAt == null && i.SnoozedUntil == null))
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.RenotifyFrom, from), token) == 1,
+            verifySucceeded: async (started, token) =>
+                !started
+                || await context.AlertExcursions.OfCondition().AnyAsync(e => e.Id == read.ExcursionId && e.RenotifyFrom == from, token),
+            ct: ct);
     }
 
     /// <inheritdoc/>
@@ -433,10 +532,12 @@ public class AlertRepository : IAlertRepository
 
     /// <inheritdoc/>
     public virtual async Task<QuietEnd> EndSilenceAsync(
-        Guid excursionId, DateTime silencedSince, DateTime? hysteresisStartedAt, DateTime? renotifyAt, CancellationToken ct)
+        Guid excursionId, DateTime silencedSince, DateTime? hysteresisStartedAt, DateTime? renotifyAt, int level,
+        DateTime? renotifyFrom, CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);
         var at = renotifyAt is { } value ? NocturneDbContext.AtStoredPrecision(value) : (DateTime?)null;
+        var from = renotifyFrom is { } clock ? NocturneDbContext.AtStoredPrecision(clock) : (DateTime?)null;
 
         return await context.ExecuteInTransactionAsync(async token =>
         {
@@ -451,7 +552,14 @@ public class AlertRepository : IAlertRepository
 
             await context.AlertInstances.OfCondition()
                 .Where(i => i.AlertExcursionId == excursionId && i.ResolvedAt == null)
-                .ExecuteUpdateAsync(s => s.SetProperty(i => i.RenotifiedAt, at), token);
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(i => i.RenotifiedAt, at)
+                    .SetProperty(i => i.RenotifyLevel, level)
+                    .SetProperty(i => i.RenotifyCause, AlertRenotifyCauses.Release), token);
+            if (from is not null)
+                await context.AlertExcursions.OfCondition()
+                    .Where(e => e.Id == excursionId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(e => e.RenotifyFrom, from), token);
             var held = await context.AlertExcursions.OfCondition()
                 .Where(e => e.Id == excursionId && e.OpenedOwedAt == null)
                 .ExecuteUpdateAsync(s => s.SetProperty(e => e.OpenedOwedAt, at), token);

@@ -182,6 +182,47 @@ describe("conditionIssuesMessage", () => {
 	});
 });
 
+const repeatIssue = (reason: string, field?: string, path = "renotify"): RustValidationIssue => ({
+	scope: "renotify",
+	path,
+	reason,
+	field,
+});
+
+describe("repeat issues", () => {
+	it("says what is wrong with each part of a refused repeat", () => {
+		for (const [reason, field, sentence] of [
+			["out_of_range", "interval_minutes", "The minutes between alerts must be a whole number from 1 to 1440."],
+			["invalid_field", "interval_minutes", "The minutes between alerts must be a whole number from 1 to 1440."],
+			["field_missing", "interval_minutes", "The minutes between alerts must be a whole number from 1 to 1440."],
+			["out_of_range", "after", "Each repeat step needs a whole number of repeats, 1 or more."],
+			["field_missing", "level", "Each repeat step needs a level from 1 to 9."],
+			["not_increasing", "after", "Each repeat step must start after more repeats than the step before it."],
+			["not_increasing", "level", "Each repeat step must use a higher level than the step before it."],
+			["too_many", "steps", "An alert can have 9 repeat steps at most."],
+			["unknown_field", undefined, "The repeat settings of this rule have a setting that Nocturne does not know, so they cannot be saved."],
+			["invalid_field", "steps", "The repeat settings of this rule are malformed, so they cannot be saved."],
+		] as const) {
+			expect(conditionIssuesMessage(rejected(400, [repeatIssue(reason, field)]))).toBe(sentence);
+		}
+	});
+
+	it("reads a repeat issue by its scope, not as a condition issue", () => {
+		expect(conditionIssuesMessage(rejected(400, [repeatIssue("field_missing", "after", "renotify.steps[0]")]))).toBe(
+			"Each repeat step needs a whole number of repeats, 1 or more."
+		);
+	});
+
+	it("names the repeat settings of a stored rule before what is wrong in them", () => {
+		expect(storedConditionIssuesMessage([repeatIssue("not_increasing", "level", "renotify.steps[1]")])).toBe(
+			"The repeat settings of this rule cannot run as set, so the alert does not repeat. Each repeat step must use a higher level than the step before it."
+		);
+		expect(storedConditionIssuesMessage([repeatIssue("not_an_object")])).toBe(
+			"The repeat settings of this rule cannot run as set, so the alert does not repeat. Edit the repeat settings and save the rule."
+		);
+	});
+});
+
 describe("storedConditionIssuesMessage", () => {
 	it("says nothing about a stored rule with no issues", () => {
 		expect(storedConditionIssuesMessage(undefined)).toBeNull();

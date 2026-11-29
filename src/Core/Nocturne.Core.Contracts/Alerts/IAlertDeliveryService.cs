@@ -40,9 +40,9 @@ public interface IAlertDeliveryService
         CancellationToken ct);
 
     /// <summary>
-    /// Dispatches the payload to every channel again, with new delivery rows, whatever the
-    /// instance was sent before: the re-notification of an alert still standing when its snooze
-    /// lapses.
+    /// Dispatches the payload again, with new delivery rows, whatever the instance was sent before,
+    /// to every channel at the level of its latest re-notification: the re-notification of an alert
+    /// still standing when its snooze lapses, its silence ends or its repeat interval passes.
     /// </summary>
     Task RenotifyAsync(
         Guid alertInstanceId,

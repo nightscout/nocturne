@@ -11,6 +11,7 @@ import {
 	buildBody,
 	buildCreateBody,
 	freshnessIssue,
+	renotifyIssue,
 	toReplayRule,
 	parseChannelMetadata,
 	validateChannels,
@@ -183,6 +184,59 @@ describe("supersedes", () => {
 
 	it("starts a new rule with none", () => {
 		expect(buildBody(parseRule(null)).supersedes).toEqual([]);
+	});
+});
+
+describe("renotify", () => {
+	const stored = {
+		name: "Low",
+		conditionType: AlertConditionType.Threshold,
+		conditionParams: { operator: "<", value: 70 },
+		renotify: { intervalMinutes: 10, steps: [{ after: 2, level: 1 }] },
+		channels: [{ channelType: ChannelType.InApp, destination: "", fromLevel: 1 }],
+	};
+
+	it("keeps the stored repeat and each channel's level", () => {
+		const body = buildBody(parseRule(stored));
+
+		expect(body.renotify).toEqual(stored.renotify);
+		expect(body.clearRenotify).toBeUndefined();
+		expect(body.channels[0].fromLevel).toBe(1);
+	});
+
+	it("clears a stored repeat that is turned off, and every channel goes back to level 0", () => {
+		const state = parseRule(stored);
+		state.renotify = null;
+		const body = buildBody(state);
+
+		expect(body.renotify).toBeUndefined();
+		expect(body.clearRenotify).toBe(true);
+		expect(body.channels[0].fromLevel).toBe(0);
+	});
+
+	it("refuses repeat settings the engine would refuse, before the save is sent", () => {
+		const state = parseRule({ ...stored, channels: [{ channelType: ChannelType.InApp, destination: "" }] });
+		expect(renotifyIssue(state)).toBeNull();
+
+		state.renotify = { intervalMinutes: 0, steps: [] };
+		expect(renotifyIssue(state)).toBe("The minutes between alerts must be a whole number from 1 to 1440.");
+		state.renotify = { intervalMinutes: 10, steps: [{ after: 2, level: 1 }, { after: 2, level: 2 }] };
+		expect(renotifyIssue(state)).toBe("Each repeat step must start after more repeats than the step before it.");
+		state.renotify = { intervalMinutes: 10, steps: [{ after: 2, level: 2 }, { after: 3, level: 2 }] };
+		expect(renotifyIssue(state)).toBe("Each repeat step must use a higher level than the step before it.");
+		state.renotify = null;
+		expect(renotifyIssue(state)).toBeNull();
+	});
+
+	it("refuses a rule whose first alert goes to no channel", () => {
+		expect(renotifyIssue(parseRule(stored))).toBe("The first alert goes to no channel. Set one channel to level 0.");
+	});
+
+	it("sends no clear for a new rule, which has nothing stored", () => {
+		const body = buildCreateBody(parseRule(null));
+
+		expect(body).not.toHaveProperty("clearRenotify");
+		expect(body.renotify).toBeUndefined();
 	});
 });
 

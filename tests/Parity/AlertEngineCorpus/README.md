@@ -33,7 +33,11 @@ consumer threads from the previous response. `<name>.expected.json` is, per step
 `malformed_policy` when the response carries it, and the tracker's `state` and lifecycle fields
 (`acknowledged_at`, `snoozed_until`, `snooze_count`, `silenced_since`) after it. A host sends
 `client_configuration` as stored text where a step has an object; the engine reads both the same.
-A scenario that reads a supersession names the tracker's `rule_id` on every step.
+A scenario that reads a supersession names the tracker's `rule_id` on every step. A step may
+carry `renotify`, the rule's repeat policy (engine-semantics.md §6.5.7), which `tracker_process`
+reads to start the clock and `tracker_act` reads for a `repeat`, a lapse and a release. The
+tracker's `renotify_count` and `renotify_from`, and a renotify transition's `count` and `level`,
+appear only when not zero or unset, so a snapshot without a policy is unchanged.
 
 **The corpus is frozen.** The snapshots were generated from the C# engine the crate
 replaced, and a committed `.expected.json` is never regenerated: a change in behaviour fails

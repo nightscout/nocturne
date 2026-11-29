@@ -211,3 +211,66 @@ fn evaluate_node_rejects_a_tree_that_cannot_be_evaluated_under_its_root() {
         json!("malformed condition node: unsupported_schema at 'snooze' (field 'schema_version')")
     );
 }
+
+#[test]
+fn validate_reports_every_problem_with_a_renotify() {
+    let response = validate(json!({
+        "schema_version": 1,
+        "condition_type": "threshold",
+        "condition_params": { "schema_version": 2, "operator": "<", "value": 70 },
+        "renotify": {
+            "interval_minutes": 0,
+            "steps": [{ "after": 2, "level": 2 }, { "after": 1, "level": 2 }]
+        }
+    }));
+    assert_eq!(response["valid"], json!(false));
+    assert_eq!(
+        response["issues"],
+        json!([
+            { "scope": "renotify", "path": "renotify", "reason": "out_of_range", "field": "interval_minutes" },
+            { "scope": "renotify", "path": "renotify.steps[1]", "reason": "not_increasing", "field": "after" },
+            { "scope": "renotify", "path": "renotify.steps[1]", "reason": "not_increasing", "field": "level" },
+        ])
+    );
+}
+
+#[test]
+fn validate_accepts_a_renotify_within_its_bounds_and_a_null_one() {
+    for renotify in [
+        json!({ "interval_minutes": 1440, "steps": [{ "after": 1, "level": 1 }, { "after": 2, "level": 9 }] }),
+        Value::Null,
+    ] {
+        let response = validate(json!({
+            "schema_version": 1,
+            "condition_type": "threshold",
+            "condition_params": { "schema_version": 2, "operator": "<", "value": 70 },
+            "renotify": renotify,
+        }));
+        assert_eq!(response["valid"], json!(true), "{renotify}: {response}");
+    }
+}
+
+#[test]
+fn evaluate_refuses_a_rule_whose_renotify_is_invalid() {
+    let response = call(
+        nocturne_alerts_evaluate,
+        &json!({
+            "schema_version": 1,
+            "rule": {
+                "id": "00000000-0000-0000-0000-000000000001",
+                "condition_type": "threshold",
+                "condition_params": { "schema_version": 2, "operator": "<", "value": 70 },
+                "renotify": { "interval_minutes": 1441 }
+            },
+            "context": {},
+            "now": "2026-01-05T12:00:00Z"
+        }),
+    );
+    assert_eq!(response["ok"], json!(false));
+    assert!(
+        response["error"]
+            .as_str()
+            .is_some_and(|e| e.starts_with("invalid renotify: out_of_range at 'renotify'")),
+        "{response}"
+    );
+}

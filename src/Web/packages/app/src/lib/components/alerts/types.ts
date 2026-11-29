@@ -15,6 +15,7 @@ import {
 	AlertWindowExtreme,
 } from "@nocturne/api-client";
 import type {
+	AlertRenotify,
 	AlertRuleResponse,
 	AlertRuleSettingOptionsResponse,
 	ReplayRuleDefinition,
@@ -1021,14 +1022,62 @@ export function buildBody(state: RuleEditorState) {
 		onUnknown: state.onUnknown,
 		glucoseFreshnessMinutes: state.glucoseFreshnessMinutes,
 		clearGlucoseFreshness: state.clearGlucoseFreshness || undefined,
-		channels: state.channels.map(toChannelRequest),
+		renotify: state.renotify ?? undefined,
+		clearRenotify: (state.renotify === null && state.hasStoredRenotify) || undefined,
+		channels: state.channels.map((c) => ({
+			...toChannelRequest(c),
+			// A channel waiting for a level the steps no longer reach goes back to every send.
+			fromLevel: (c.fromLevel ?? 0) <= highestLevel(state.renotify) ? (c.fromLevel ?? 0) : 0,
+		})),
 		supersedes: state.supersedes,
 	};
 }
 
 export function buildCreateBody(state: RuleEditorState) {
-	const { clearGlucoseFreshness: _cleared, ...body } = buildBody(state);
+	const { clearGlucoseFreshness: _cleared, clearRenotify: _stopped, ...body } = buildBody(state);
 	return body;
+}
+
+/**
+ * The highest level the rule's escalation steps reach, 0 without steps. A channel cannot start
+ * above it.
+ */
+export function highestLevel(renotify: AlertRenotify | null): number {
+	return Math.max(0, ...(renotify?.steps ?? []).map((s) => s.level ?? 0));
+}
+
+/**
+ * Why the rule's repeat settings cannot be saved, or `null` when they can: the limits the engine
+ * holds a repeat to (docs/alerts/engine-semantics.md §6.5.7), and a channel for the first alert.
+ */
+export function renotifyIssue(state: RuleEditorState): string | null {
+	const renotify = state.renotify;
+	if (renotify === null) return null;
+	const whole = (n: number | undefined, min: number, max: number) =>
+		n !== undefined && Number.isInteger(n) && n >= min && n <= max;
+	if (!whole(renotify.intervalMinutes, 1, 1440))
+		return "The minutes between alerts must be a whole number from 1 to 1440.";
+	const steps = renotify.steps ?? [];
+	if (steps.length > 9) return "An alert can have 9 repeat steps at most.";
+	let after = 0;
+	let level = 0;
+	for (const step of steps) {
+		if (!whole(step.after, after + 1, Number.MAX_SAFE_INTEGER))
+			return "Each repeat step must start after more repeats than the step before it.";
+		if (!whole(step.level, level + 1, 9))
+			return "Each repeat step must use a higher level than the step before it.";
+		after = step.after!;
+		level = step.level!;
+	}
+	const highest = highestLevel(renotify);
+	if (state.channels.length > 0 && !state.channels.some((c) => (c.fromLevel ?? 0) === 0 || (c.fromLevel ?? 0) > highest))
+		return "The first alert goes to no channel. Set one channel to level 0.";
+	return null;
+}
+
+/** Brings the repeat fields in line with what a save stored. */
+export function markRenotifySaved(state: RuleEditorState): void {
+	state.hasStoredRenotify = state.renotify !== null;
 }
 
 /**
@@ -1120,6 +1169,7 @@ export function toChannelDef(c: AlertRuleChannelResponse): ChannelDef {
 		metadata: parseChannelMetadata(c.metadata),
 		hasSecret: c.hasSecret ?? false,
 		recipient: c.recipient ?? null,
+		fromLevel: c.fromLevel ?? 0,
 	};
 }
 
@@ -1236,6 +1286,8 @@ export interface ChannelDef extends ChannelState {
 	 * secret I was never shown" from "there should be no secret".
 	 */
 	hasSecret?: boolean;
+	/** The lowest escalation level a send goes to this channel at; 0 or unset for every send. */
+	fromLevel?: number;
 }
 
 /** Metadata shape for a <c>device_action</c> channel. */
@@ -1268,6 +1320,10 @@ export interface RuleEditorState {
 	hasStoredFreshnessBound: boolean;
 	/** The rules this one silences while it is open. */
 	supersedes: string[];
+	/** How often the open alert is sent again, and its escalation steps; null sends it once. */
+	renotify: AlertRenotify | null;
+	/** Whether the rule has a repeat stored, so that turning it off has one to clear. */
+	hasStoredRenotify: boolean;
 }
 
 export function defaultClientConfig(): ClientConfiguration {
@@ -1326,6 +1382,8 @@ function defaultState(): RuleEditorState {
 		clearGlucoseFreshness: false,
 		hasStoredFreshnessBound: false,
 		supersedes: [],
+		renotify: null,
+		hasStoredRenotify: false,
 	};
 }
 
@@ -1448,5 +1506,7 @@ export function parseRule(r: AlertRuleResponse | null): RuleEditorState {
 		clearGlucoseFreshness: false,
 		hasStoredFreshnessBound: r.glucoseFreshnessMinutes != null,
 		supersedes: r.supersedes ?? [],
+		renotify: r.renotify ?? null,
+		hasStoredRenotify: r.renotify != null,
 	};
 }

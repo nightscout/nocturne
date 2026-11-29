@@ -127,6 +127,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
                      (CheckHeldRulesAsync, "checking held rules"),
                      (EvaluateAutoResolveAsync, "evaluating auto-resolve"),
                      (CheckSupersessionAsync, "checking superseded alerts"),
+                     (CheckRepeatsAsync, "sending due repeats"),
                  })
         {
             try
@@ -326,11 +327,18 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
 
     /// <summary>
     /// Runs <see cref="IAlertSupersessionCheck"/>, so a release the close of an alert did not finish,
-    /// or a silence an edit of the relation changed, is acted on within a run. It runs last, after every
+    /// or a silence an edit of the relation changed, is acted on within a run. It runs after every
     /// pass that can close an excursion or resume one from hysteresis.
     /// </summary>
     private static Task CheckSupersessionAsync(Sweep sweep, CancellationToken ct) =>
         sweep.Services.GetRequiredService<IAlertSupersessionCheck>().CheckAsync(ct);
+
+    /// <summary>
+    /// Runs <see cref="IAlertRepeatCheck"/> last, after the supersession check, so an alert that check
+    /// silences is not sent again.
+    /// </summary>
+    private static Task CheckRepeatsAsync(Sweep sweep, CancellationToken ct) =>
+        sweep.Services.GetRequiredService<IAlertRepeatCheck>().CheckAsync(ct);
 
     /// <summary>
     /// Closes excursions whose hysteresis window has elapsed, so a window still expires when no

@@ -11,6 +11,7 @@ use uuid::Uuid;
 use nocturne_alerts_core::context::check_timestamp;
 use nocturne_alerts_core::excursion::{CloseReason, ExcursionTracker, Transition};
 use nocturne_alerts_core::lifecycle::{Action, SnoozePolicy};
+use nocturne_alerts_core::renotify::Renotify;
 use nocturne_alerts_core::supersession::Supersession;
 
 use crate::envelope::{WireTracker, ok, read_request, tracker_json};
@@ -34,6 +35,10 @@ struct ProcessRequest {
     /// §6.5.6); absent, the rule is not silent.
     #[serde(default)]
     supersession: Option<Supersession>,
+    /// The rule's `renotify`, whose repeat clock an opening starts
+    /// (engine-semantics.md §6.5.7); absent, it has none.
+    #[serde(default)]
+    renotify: Option<Renotify>,
 }
 
 #[derive(Deserialize)]
@@ -55,6 +60,10 @@ struct ActRequest {
     /// The tracker's rule, which an action that reads a supersession needs.
     #[serde(default)]
     rule_id: Option<Uuid>,
+    /// The rule's `renotify`, which a re-notification reads for its level
+    /// and its clock and a `repeat` for its interval.
+    #[serde(default)]
+    renotify: Option<Renotify>,
 }
 
 #[derive(Deserialize)]
@@ -109,6 +118,7 @@ pub(crate) fn process(request_json: &str) -> Result<Value, String> {
         &req.supersession.unwrap_or_default(),
         req.now,
     );
+    tracker.start_renotify_clock(rule, transition, req.renotify.as_ref(), req.now);
     Ok(respond(transition, &tracker, rule))
 }
 
@@ -141,7 +151,7 @@ pub(crate) fn act(request_json: &str) -> Result<Value, String> {
     let req: ActRequest = read_request(request_json, |r: &ActRequest| r.schema_version)?;
     let rule = rule_key(req.rule_id, req.action.supersession().is_some())?;
     let mut tracker = restore(req.tracker.as_ref(), req.now, rule)?;
-    let outcome = tracker.act(rule, &req.action, req.now);
+    let outcome = tracker.act(rule, &req.action, req.renotify.as_ref(), req.now);
     if let Some(until) = tracker.state(rule).and_then(|s| s.lifecycle.snoozed_until) {
         check_timestamp(until, "snoozed_until")?;
     }

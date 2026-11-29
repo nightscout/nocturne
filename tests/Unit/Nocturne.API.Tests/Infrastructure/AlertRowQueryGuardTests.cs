@@ -83,6 +83,8 @@ public class AlertRowQueryGuardTests
             "the engine's own excursion, named by the tracker state; never a notice",
         ["src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/AlertTrackerRepository.cs:AlertTrackerRepository.ClearHysteresisAsync"] =
             "the engine's own excursion, named by the tracker state; never a notice",
+        ["src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/AlertTrackerRepository.cs:AlertTrackerRepository.GetTrackerStateAsync"] =
+            "the engine's own excursion, named by the tracker state; never a notice",
     };
 
     [Fact]

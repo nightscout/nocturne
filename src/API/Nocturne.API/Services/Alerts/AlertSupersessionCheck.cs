@@ -39,6 +39,8 @@ internal sealed class AlertSupersessionCheck(
     ILogger<AlertSupersessionCheck> logger)
     : IAlertSupersessionCheck
 {
+    private readonly HashSet<Guid> _refusedPolicies = [];
+
     public async Task CheckAsync(CancellationToken ct)
     {
         try
@@ -59,13 +61,19 @@ internal sealed class AlertSupersessionCheck(
     private async Task ActAsync(SupersessionCandidate alert, RustSupersession supersession, CancellationToken ct)
     {
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        var response = lifecycle.Act(
+        var response = lifecycle.ActUnderStoredPolicy(
             ExcursionLifecycle.Tracker(
                 open: true, alert.HysteresisStartedAt, alert.AcknowledgedAt, alert.SnoozedUntil, alert.SnoozeCount,
-                now, alert.SilencedAt),
+                now, alert.SilencedAt, alert.RenotifyCount),
             new RustLifecycleAction { Type = RustLifecycleActionType.Supersession, Supersession = supersession },
             now,
-            alert.AlertRuleId);
+            alert.AlertRuleId,
+            alert.Renotify,
+            out var refused);
+        if (refused && _refusedPolicies.Add(alert.AlertRuleId))
+            logger.LogWarning(
+                "The engine refuses the stored repeat policy of rule {AlertRuleId}; its alerts are released without it until the rule is saved again",
+                alert.AlertRuleId);
 
         switch (response.Transition!.Type)
         {
@@ -75,13 +83,15 @@ internal sealed class AlertSupersessionCheck(
                 break;
 
             case RustLifecycleOutcome.SilenceEnded:
-                if (await repository.EndSilenceAsync(alert.ExcursionId, alert.SilencedAt!.Value, alert.HysteresisStartedAt, renotifyAt: null, ct)
+                if (await repository.EndSilenceAsync(
+                        alert.ExcursionId, alert.SilencedAt!.Value, alert.HysteresisStartedAt, renotifyAt: null, level: 0,
+                        renotifyFrom: null, ct)
                     != QuietEnd.Lost)
                     await BroadcastAsync("alert_released", alert);
                 break;
 
             case RustLifecycleOutcome.Renotify:
-                await ReleaseAsync(alert, now, ct);
+                await ReleaseAsync(alert, response.Transition.Level, response.Tracker?.RenotifyFrom, now, ct);
                 break;
         }
     }
@@ -101,7 +111,8 @@ internal sealed class AlertSupersessionCheck(
     /// A release of an alert whose rule is gone, off or unreadable, or whose opening has raised no
     /// instance yet, ends the silence without a send: the owed opening sends a new alert itself.
     /// </summary>
-    private async Task ReleaseAsync(SupersessionCandidate alert, DateTime now, CancellationToken ct)
+    private async Task ReleaseAsync(
+        SupersessionCandidate alert, int level, DateTime? renotifyFrom, DateTime now, CancellationToken ct)
     {
         var silencedSince = alert.SilencedAt!.Value;
         var rule = await repository.GetRuleAsync(alert.AlertRuleId, ct);
@@ -110,14 +121,17 @@ internal sealed class AlertSupersessionCheck(
             || !rule.IsEnabled
             || rule.Unreadable != AlertRuleUnreadableValues.None)
         {
-            if (await repository.EndSilenceAsync(alert.ExcursionId, silencedSince, alert.HysteresisStartedAt, renotifyAt: null, ct) != QuietEnd.Lost)
+            if (await repository.EndSilenceAsync(
+                    alert.ExcursionId, silencedSince, alert.HysteresisStartedAt, renotifyAt: null, level: 0,
+                    renotifyFrom: null, ct) != QuietEnd.Lost)
                 await BroadcastAsync("alert_released", alert);
             return;
         }
 
         var sent = await renotifier.RenotifyAsync(
             rule.Rule, alert.ExcursionId, instanceId, now,
-            renotifyAt => repository.EndSilenceAsync(alert.ExcursionId, silencedSince, alert.HysteresisStartedAt, renotifyAt, ct),
+            renotifyAt => repository.EndSilenceAsync(
+                alert.ExcursionId, silencedSince, alert.HysteresisStartedAt, renotifyAt, level, renotifyFrom, ct),
             ct);
         await BroadcastAsync("alert_released", alert);
         if (sent == Renotification.EndedWhileSending)

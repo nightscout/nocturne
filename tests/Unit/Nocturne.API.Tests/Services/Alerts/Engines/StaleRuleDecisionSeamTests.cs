@@ -58,7 +58,7 @@ public class StaleRuleDecisionSeamTests
         var time = new ManualTimeProvider();
         time.SetUtcNow(T0);
         var store = new InMemoryTrackerRepository([rule]);
-        var excursion = await store.CreateExcursionAsync(RuleId, T0.AddMinutes(-5), null);
+        var excursion = await store.CreateExcursionAsync(RuleId, T0.AddMinutes(-5), null, null);
         await store.UpsertTrackerStateAsync(new AlertTrackerState
         {
             AlertRuleId = RuleId,
@@ -321,8 +321,9 @@ public class StaleRuleDecisionSeamTests
             inner.GetRuleAsync(alertRuleId, ct);
 
         public Task<AlertExcursion> CreateExcursionAsync(
-            Guid alertRuleId, DateTime startedAt, DateTime? silencedAt, CancellationToken ct = default) =>
-            inner.CreateExcursionAsync(alertRuleId, startedAt, silencedAt, ct);
+            Guid alertRuleId, DateTime startedAt, DateTime? silencedAt, DateTime? renotifyFrom,
+        CancellationToken ct = default) =>
+            inner.CreateExcursionAsync(alertRuleId, startedAt, silencedAt, renotifyFrom, ct);
 
         public Task<AlertExcursion?> GetExcursionAsync(Guid excursionId, CancellationToken ct = default) =>
             inner.GetExcursionAsync(excursionId, ct);
@@ -333,7 +334,7 @@ public class StaleRuleDecisionSeamTests
         public Task SetHysteresisStartedAsync(Guid excursionId, DateTime hysteresisStartedAt, CancellationToken ct = default) =>
             inner.SetHysteresisStartedAsync(excursionId, hysteresisStartedAt, ct);
 
-        public Task ClearHysteresisAsync(Guid excursionId, CancellationToken ct = default) =>
-            inner.ClearHysteresisAsync(excursionId, ct);
+        public Task ClearHysteresisAsync(Guid excursionId, DateTime? renotifyFrom, CancellationToken ct = default) =>
+            inner.ClearHysteresisAsync(excursionId, renotifyFrom, ct);
     }
 }

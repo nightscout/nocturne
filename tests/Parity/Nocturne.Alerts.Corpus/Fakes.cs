@@ -101,7 +101,8 @@ public sealed class InMemoryTrackerRepository : IAlertTrackerRepository
         Task.FromResult(_rules.TryGetValue(alertRuleId, out var r) ? r : null);
 
     public Task<AlertExcursion> CreateExcursionAsync(
-        Guid alertRuleId, DateTime startedAt, DateTime? silencedAt, CancellationToken ct = default)
+        Guid alertRuleId, DateTime startedAt, DateTime? silencedAt, DateTime? renotifyFrom,
+        CancellationToken ct = default)
     {
         var ordinal = _nextOrdinal++;
         var excursion = new AlertExcursion
@@ -136,7 +137,7 @@ public sealed class InMemoryTrackerRepository : IAlertTrackerRepository
         return Task.CompletedTask;
     }
 
-    public Task ClearHysteresisAsync(Guid excursionId, CancellationToken ct = default)
+    public Task ClearHysteresisAsync(Guid excursionId, DateTime? renotifyFrom, CancellationToken ct = default)
     {
         if (_excursions.TryGetValue(excursionId, out var e)) e.HysteresisStartedAt = null;
         return Task.CompletedTask;

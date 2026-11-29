@@ -145,5 +145,6 @@ public class FfiCorpusParityTests
         GlucoseFreshnessMinutes = rule.GlucoseFreshnessMinutes,
         EnabledAt = rule.EnabledAt,
         Supersedes = rule.Supersedes,
+        Renotify = rule.Renotify?.Deserialize<RustRenotify>(AlertEnvelopeJson.Options),
     };
 }

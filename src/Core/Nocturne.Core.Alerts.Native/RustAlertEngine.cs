@@ -42,6 +42,17 @@ public sealed class RustAlertEngineException : Exception
             || error.StartsWith("unknown condition_type", StringComparison.Ordinal));
 
     /// <summary>
+    /// The engine rejected the request's <c>renotify</c> as invalid (docs/alerts/engine-semantics.md
+    /// §6.5.7). The fault is in the stored repeat policy, not the engine. A lifecycle action reads
+    /// the policy while it parses its envelope, so there the refusal comes back inside the
+    /// envelope's parse error.
+    /// </summary>
+    public bool IsRenotifyRejection =>
+        Rejection is { } error
+        && (error.StartsWith("invalid renotify: ", StringComparison.Ordinal)
+            || error.StartsWith("invalid request envelope: invalid renotify: ", StringComparison.Ordinal));
+
+    /// <summary>
     /// The rule a replay stopped at because it changed more often between two ticks than the
     /// engine steps (docs/alerts/engine-semantics.md §8), else <see langword="null"/>.
     /// </summary>
@@ -213,6 +224,9 @@ public static partial class RustAlertEngine
         Require(!leavesRequested || result.Leaves is not null, "evaluate", "result.leaves");
         Require(result.Transition is not null, "evaluate", "result.transition");
         Require((result.Transition == RustTransition.Closed) == (result.CloseReason is not null), "evaluate", "result.close_reason");
+        Require(
+            result.Renotify is null || result.Renotify is { Type: RustLifecycleOutcome.Renotify, Interval: true },
+            "evaluate", "result.renotify");
         return result;
     }
 

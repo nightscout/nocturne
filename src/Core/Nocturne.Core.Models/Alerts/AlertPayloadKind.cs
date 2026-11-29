@@ -42,6 +42,14 @@ public enum AlertPayloadKind
     /// </summary>
     [EnumMember(Value = "held_closed"), JsonStringEnumMemberName("held_closed")]
     HeldClosed,
+
+    /// <summary>
+    /// As <see cref="PartlyUnevaluable"/>, for a rule whose stored repeat policy is the only part the
+    /// engine cannot evaluate: the alert is sent once and not again until the rule is edited
+    /// (docs/alerts/engine-semantics.md §6.5.7).
+    /// </summary>
+    [EnumMember(Value = "repeat_unevaluable"), JsonStringEnumMemberName("repeat_unevaluable")]
+    RepeatUnevaluable,
 }
 
 /// <summary>Which payload kinds are notices rather than excursions.</summary>

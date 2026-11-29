@@ -54,8 +54,8 @@ public class AlertSupersessionCheckTests
             .Setup(r => r.SilenceExcursionAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
         _repository
-            .Setup(r => r.EndSilenceAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid _, DateTime _, DateTime? _, DateTime? renotifyAt, CancellationToken _) =>
+            .Setup(r => r.EndSilenceAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid _, DateTime _, DateTime? _, DateTime? renotifyAt, int _, DateTime? _, CancellationToken _) =>
                 renotifyAt is null ? QuietEnd.Ended : QuietEnd.EndedHoldingOpening);
     }
 
@@ -175,7 +175,7 @@ public class AlertSupersessionCheckTests
         await Check().CheckAsync(CancellationToken.None);
 
         _repository.Verify(r => r.SilenceExcursionAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
-        _repository.Verify(r => r.EndSilenceAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _repository.Verify(r => r.EndSilenceAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [NativeFact]
@@ -187,12 +187,46 @@ public class AlertSupersessionCheckTests
 
         await Check().CheckAsync(CancellationToken.None);
 
-        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, Now, It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, Now, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
         _delivery.Verify(d => d.RenotifyAsync(alert.InstanceId!.Value, It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
             It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()), Times.Once);
         _repository.Verify(r => r.SettleTransitionAsync(
             alert.ExcursionId, ExcursionTransitionType.ExcursionOpened, Now, It.IsAny<CancellationToken>()), Times.Once);
         _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_released", It.IsAny<object>()), Times.Once);
+    }
+
+    [NativeFact]
+    public async Task A_release_re_notifies_at_the_level_of_the_repeats_so_far_without_counting()
+    {
+        Relation(new Dictionary<Guid, IReadOnlyList<Guid>> { [Higher] = [Lower] }, Lower);
+        var alert = new SupersessionCandidate(
+            Guid.NewGuid(), Lower, null, null, SilencedSince, Guid.NewGuid(), null, 0,
+            RenotifyCount: 2, Renotify: """{"interval_minutes":10,"steps":[{"after":2,"level":3}]}""");
+        _repository
+            .Setup(r => r.GetSupersessionCandidatesAsync(It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([alert]);
+        StoredRule();
+
+        await Check().CheckAsync(CancellationToken.None);
+
+        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, Now, 3, Now, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [NativeFact]
+    public async Task A_release_under_a_stored_policy_the_engine_refuses_still_re_notifies_without_it()
+    {
+        Relation(new Dictionary<Guid, IReadOnlyList<Guid>> { [Higher] = [Lower] }, Lower);
+        var alert = new SupersessionCandidate(
+            Guid.NewGuid(), Lower, null, null, SilencedSince, Guid.NewGuid(), null, 0,
+            RenotifyCount: 2, Renotify: """{"interval_minutes":0}""");
+        _repository
+            .Setup(r => r.GetSupersessionCandidatesAsync(It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([alert]);
+        StoredRule();
+
+        await Check().CheckAsync(CancellationToken.None);
+
+        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, Now, 0, null, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [NativeFact]
@@ -202,7 +236,7 @@ public class AlertSupersessionCheckTests
         Candidate(silencedAt: SilencedSince);
         StoredRule();
         _repository
-            .Setup(r => r.EndSilenceAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.EndSilenceAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(QuietEnd.Lost);
 
         await Check().CheckAsync(CancellationToken.None);
@@ -219,7 +253,7 @@ public class AlertSupersessionCheckTests
 
         await Check().CheckAsync(CancellationToken.None);
 
-        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, null, It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, null, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
         VerifyNoSend();
         _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_released", It.IsAny<object>()), Times.Once);
     }
@@ -233,7 +267,7 @@ public class AlertSupersessionCheckTests
 
         await Check().CheckAsync(CancellationToken.None);
 
-        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, null, It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, null, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
         VerifyNoSend();
     }
 
@@ -247,7 +281,7 @@ public class AlertSupersessionCheckTests
         await Check().CheckAsync(CancellationToken.None);
 
         _repository.Verify(r => r.EndSilenceAsync(
-            It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
         VerifyNoSend();
     }
 
@@ -260,7 +294,7 @@ public class AlertSupersessionCheckTests
 
         await Check().CheckAsync(CancellationToken.None);
 
-        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, null, It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, null, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
         VerifyNoSend();
     }
 
@@ -272,7 +306,7 @@ public class AlertSupersessionCheckTests
 
         await Check().CheckAsync(CancellationToken.None);
 
-        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, null, It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, null, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
         VerifyNoSend();
     }
 
@@ -285,7 +319,7 @@ public class AlertSupersessionCheckTests
 
         await Check().CheckAsync(CancellationToken.None);
 
-        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, null, It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, null, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
         VerifyNoSend();
     }
 
@@ -302,7 +336,7 @@ public class AlertSupersessionCheckTests
 
         await Check().CheckAsync(CancellationToken.None);
 
-        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, null, It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, null, null, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
         VerifyNoSend();
     }
 

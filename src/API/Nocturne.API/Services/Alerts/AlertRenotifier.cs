@@ -9,14 +9,18 @@ namespace Nocturne.API.Services.Alerts;
 
 /// <summary>
 /// Sends an open alert again once the engine decided its quiet is over: a lapsed snooze
-/// (<see cref="IAlertSnoozeService.ResumeAsync"/>) or a released silence
-/// (<see cref="AlertSupersessionCheck"/>, docs/alerts/engine-semantics.md §6.5.6).
+/// (<see cref="IAlertSnoozeService.ResumeAsync"/>), a released silence
+/// (<see cref="AlertSupersessionCheck"/>, docs/alerts/engine-semantics.md §6.5.6) or a repeat
+/// interval that passed (<see cref="AlertRepeatCheck"/>, §6.5.7).
 /// </summary>
 /// <remarks>
 /// The quiet is ended through the caller's write: with null when Do Not Disturb covers the rule,
 /// which sends nothing, and otherwise with the instant of the send, which the same write records as
 /// the instance's latest send and holds the excursion's opening owed, so a run that dies after it is
-/// finished by the sweep. A write another run won first sends nothing. An excursion that ended while
+/// finished by the sweep. A write another run won first sends nothing. A repeat is not written at all
+/// when Do Not Disturb covers the rule: it stays due, and its level does not climb while nothing is
+/// sent. A member's mute skips only that member's channels, so the repeat is recorded and climbs to
+/// the channels of the members who did not mute. An excursion that ended while
 /// the alert was sent has its close owed again before the opening is settled, so the sweep finishes
 /// a run that dies between; the caller runs that close
 /// (<see cref="IExcursionResolutionHandler.CloseAgainIfEndedAsync"/>).
@@ -37,7 +41,8 @@ internal sealed class AlertRenotifier(
         Guid instanceId,
         DateTime now,
         Func<DateTime?, Task<QuietEnd>> end,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool repeat = false)
     {
         var tenantId = tenantAccessor.TenantId;
 
@@ -74,6 +79,14 @@ internal sealed class AlertRenotifier(
 
         if (DndSuppressionGate.SuppressingScope(rule, context.ActiveDndScopes) is { } scope)
         {
+            // The sweep asks again on every run while a repeat stays due.
+            if (repeat)
+            {
+                logger.LogDebug(
+                    "DND (scope {Scope}) covers rule {RuleName}; the repeat of alert instance {InstanceId} waits",
+                    scope, rule.Name, instanceId);
+                return Renotification.NotSent;
+            }
             logger.LogInformation(
                 "DND (scope {Scope}) covers rule {RuleName}; alert instance {InstanceId} is not re-notified",
                 scope, rule.Name, instanceId);

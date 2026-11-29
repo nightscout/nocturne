@@ -93,6 +93,13 @@ pub enum Reason {
     /// A `window_minutes` outside [`MIN_WINDOW_MINUTES`] to
     /// [`MAX_WINDOW_MINUTES`].
     WindowOutOfRange,
+    /// A `renotify` number outside its range (engine-semantics.md §6.5.7).
+    OutOfRange(&'static str),
+    /// A `renotify` escalation step whose `after` or `level` is not above the
+    /// step before it.
+    NotIncreasing(&'static str),
+    /// More `renotify` escalation steps than a rule may declare.
+    TooMany(&'static str),
     /// A tree whose root does not carry [`SCHEMA_VERSION`] `2`.
     UnsupportedSchema,
 }
@@ -126,6 +133,9 @@ impl Reason {
             Reason::OffsetOutOfRange => "offset_out_of_range",
             Reason::SelfReference => "self_reference",
             Reason::WindowOutOfRange => "window_out_of_range",
+            Reason::OutOfRange(_) => "out_of_range",
+            Reason::NotIncreasing(_) => "not_increasing",
+            Reason::TooMany(_) => "too_many",
             Reason::UnsupportedSchema => "unsupported_schema",
         }
     }
@@ -141,7 +151,10 @@ impl Reason {
             | Reason::ListEmpty(f)
             | Reason::MinutesNotPositive(f)
             | Reason::MinutesNegative(f)
-            | Reason::SelectorConflict(f) => Some(f),
+            | Reason::SelectorConflict(f)
+            | Reason::OutOfRange(f)
+            | Reason::NotIncreasing(f)
+            | Reason::TooMany(f) => Some(f),
             Reason::PumpModeCategory => Some("category"),
             Reason::MarginNegative
             | Reason::MarginOnEquality

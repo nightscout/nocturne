@@ -34,6 +34,8 @@ public class UnevaluableRuleNoticePartsTests
     private static readonly RustValidationIssue BodyIssue = new("condition", "threshold", "field_missing", "value");
     private static readonly RustValidationIssue AutoResolveIssue = new("auto_resolve", "auto_resolve", "unsupported_schema", "schema_version");
     private static readonly RustValidationIssue SnoozeIssue = new("snooze", "snooze[0]", "unsupported_schema", "schema_version");
+    private static readonly RustValidationIssue RepeatIssue = new("renotify", "renotify", "out_of_range", "interval_minutes");
+    private static readonly AlertRenotify RefusedPolicy = new(0);
 
     private static AlertRuleSnapshot Rule(
         string body = Body, bool autoResolveEnabled = false, string? autoResolve = null, string clientConfiguration = "{}") =>
@@ -125,6 +127,48 @@ public class UnevaluableRuleNoticePartsTests
     }
 
     [Fact]
+    public void A_refused_repeat_policy_is_versioned_by_the_policy_and_named_as_the_repeat()
+    {
+        var rule = Rule(autoResolveEnabled: true, autoResolve: SchemaOneAutoResolve) with { Renotify = RefusedPolicy };
+
+        var version = UnevaluableRuleNotice.PartsVersionOf(rule, [RepeatIssue]);
+
+        version.Should().HaveLength(64);
+        UnevaluableRuleNotice.PartsKindOf(version).Should().Be(AlertPayloadKind.RepeatUnevaluable);
+        UnevaluableRuleNotice.PartsVersionOf(rule with { Renotify = new AlertRenotify(2000) }, [RepeatIssue])
+            .Should().NotBe(version, "the refused policy was edited to another refused value");
+        UnevaluableRuleNotice.PartsVersionOf(rule with { AutoResolveParams = SchemaOneAutoResolve.Replace("80", "90") }, [RepeatIssue])
+            .Should().Be(version, "the auto-resolve tree can be evaluated");
+        UnevaluableRuleNotice.PartsKindOf(UnevaluableRuleNotice.PartsVersionOf(rule, [AutoResolveIssue, RepeatIssue]))
+            .Should().Be(AlertPayloadKind.PartlyUnevaluable);
+    }
+
+    [Fact]
+    public void A_parts_version_without_a_repeat_part_keeps_the_form_stored_before_repeats()
+    {
+        var version = UnevaluableRuleNotice.PartsVersionOf(BothParts() with { Renotify = RefusedPolicy }, [AutoResolveIssue]);
+
+        (version[0], version[32], version.Length).Should().Be(('r', 's', 64));
+        UnevaluableRuleNotice.PartsKindOf(version).Should().Be(AlertPayloadKind.PartlyUnevaluable);
+    }
+
+    [Fact]
+    public void A_notice_holds_across_the_repeat_part_only_while_it_names_the_same_parts()
+    {
+        var rule = BothParts() with { Renotify = RefusedPolicy };
+        var autoResolveOnly = UnevaluableRuleNotice.PartsVersionOf(rule, [AutoResolveIssue]);
+        var autoResolveAndRepeat = UnevaluableRuleNotice.PartsVersionOf(rule, [AutoResolveIssue, RepeatIssue]);
+        var repeatOnly = UnevaluableRuleNotice.PartsVersionOf(rule, [RepeatIssue]);
+
+        UnevaluableRuleNotice.PartsVersionCovers(autoResolveAndRepeat, autoResolveOnly)
+            .Should().BeTrue("the same auto-resolve tree, hashed to fewer digits, is still broken");
+        UnevaluableRuleNotice.PartsVersionCovers(autoResolveOnly, autoResolveAndRepeat).Should().BeFalse("the repeat newly cannot be evaluated");
+        UnevaluableRuleNotice.PartsVersionCovers(autoResolveAndRepeat, repeatOnly)
+            .Should().BeFalse("the standing notice names the auto-resolve, which is fixed, and not the repeat");
+        UnevaluableRuleNotice.PartsVersionCovers(repeatOnly, repeatOnly).Should().BeTrue();
+    }
+
+    [Fact]
     public void The_partly_notice_of_an_urgent_rule_that_pierces_do_not_disturb_is_info_and_does_not()
     {
         var urgent = Rule() with { Severity = AlertRuleSeverity.Critical, AllowThroughDnd = true, ScopeClass = RuleScopeClass.Low };
@@ -180,6 +224,19 @@ public class UnevaluableRuleNoticePartsTests
     }
 
     [Fact]
+    public async Task A_rule_with_only_a_repeat_issue_is_recorded_for_its_parts_version()
+    {
+        var rule = Rule() with { Renotify = RefusedPolicy };
+        var (notice, repository) = Notice([RepeatIssue]);
+        var partsVersion = UnevaluableRuleNotice.PartsVersionOf(rule, [RepeatIssue]);
+
+        await notice.CheckAsync(new EnabledAlertRules([rule], []), CancellationToken.None);
+
+        repository.Verify(r => r.RecordUnevaluableNoticeAsync(
+            rule, partsVersion, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task A_rule_whose_body_cannot_be_evaluated_either_is_recorded_for_its_body_version()
     {
         var rule = Rule(autoResolveEnabled: true, autoResolve: SchemaOneAutoResolve);
@@ -207,7 +264,7 @@ public class UnevaluableRuleNoticePartsTests
         var validator = new Mock<IAlertRuleConditionValidator>();
         validator
             .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(),
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns(issues);
 
         var notice = new UnevaluableRuleNotice(

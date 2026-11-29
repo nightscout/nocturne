@@ -479,6 +479,7 @@ fn held_rule(condition_type: ConditionKind, condition_params: Value) -> Rule {
         glucose_freshness: DEFAULT_GLUCOSE_FRESHNESS,
         enabled_at: None,
         supersedes: Vec::new(),
+        renotify: None,
     }
 }
 
@@ -1362,6 +1363,7 @@ fn relapsing_low_rule() -> Rule {
         glucose_freshness: DEFAULT_GLUCOSE_FRESHNESS,
         enabled_at: None,
         supersedes: Vec::new(),
+        renotify: None,
     }
 }
 

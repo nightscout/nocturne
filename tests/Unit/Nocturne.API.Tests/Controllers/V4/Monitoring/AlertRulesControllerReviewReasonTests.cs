@@ -54,8 +54,8 @@ public class AlertRulesControllerReviewReasonTests
         var validator = new Mock<IAlertRuleConditionValidator>();
         validator
             .Setup(v => v.Validate(
-                It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>()))
-            .Returns((AlertConditionType _, string body, bool _, string? _, string? _) =>
+                It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
+            .Returns((AlertConditionType _, string body, bool _, string? _, string? _, AlertRenotify? _) =>
                 body == Body ? new List<RustValidationIssue> { Issue } : new List<RustValidationIssue>());
 
         var referenceService = new Mock<IAlertReferenceService>();

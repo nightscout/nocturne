@@ -160,6 +160,14 @@ public class AlertRuleEntity : ITenantScoped, IAuditable
     public List<Guid>? Supersedes { get; set; }
 
     /// <summary>
+    /// How often the rule's open alert is sent again and the level each repeat reaches
+    /// (docs/alerts/engine-semantics.md §6.5.7), as <c>AlertRenotify</c> stores it; null repeats
+    /// nothing. Every save is validated by the engine.
+    /// </summary>
+    [Column("renotify", TypeName = "jsonb")]
+    public string? Renotify { get; set; }
+
+    /// <summary>
     /// Why the rule needs its owner to look at it, one of <see cref="AlertRuleReviewReasons"/>:
     /// a data repair changed or disabled it. Null otherwise; an edit clears it.
     /// </summary>

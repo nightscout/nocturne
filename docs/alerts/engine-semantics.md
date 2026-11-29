@@ -166,9 +166,13 @@ The rule still fires in both cases, so the host tells the rule's recipients, thr
 channels, that its auto-resolve or smart snooze does nothing until it is edited: a payload of kind
 `partly_unevaluable`. Since the rule still fires, the notice wakes no one: it is sent at `info`
 severity and never through Do Not Disturb, whatever the rule's severity and `allow_through_dnd`.
-It is versioned by the trees that cannot be evaluated, each as the engine is handed it, so an
-edit to the body, to a tree that can be evaluated or to the rest of the client configuration does
-not send it again. Fixing one of two broken trees leaves it standing for the other; an edit to a
+A stored repeat policy that the engine refuses (§6.5.7) is a third such part: the rule fires but
+does not repeat. When it is the only part that cannot be evaluated, the notice is of kind
+`repeat_unevaluable` instead, and names the repeat settings; with a broken tree as well, it is
+`partly_unevaluable`. It is versioned by the parts that cannot be evaluated, each as the engine is
+handed it, so an edit to the body, to a part that can be evaluated or to the rest of the client
+configuration does not send it again, and a notice whose parts change from or to the repeat policy
+alone is sent again, since it names other parts. Fixing one of two broken trees leaves it standing for the other; an edit to a
 broken tree, or a tree that newly cannot be evaluated, sends it again. It is resolved as the
 body's notice is. A rule whose body cannot be evaluated either is sent only the body's notice.
 
@@ -1309,6 +1313,7 @@ even when the root does not. Containers contribute only through their children, 
 | Tracker in `hysteresis` | The instant its window closes (§6.1), or, once that has passed, at once. This holds for an evaluation the rule held (§6.4) as well. |
 | A body with a clear margin above `0` (§3) whose evaluation closed the excursion | At once. The next evaluation reads the plain limit, and can answer false where this one read true: an auto-resolve that closes an excursion the body held by its margin leaves a rule whose next evaluation, read closed, finds the body false and re-arms. An opening adds nothing: the next evaluation reads the root at least as true (§3), so it continues. A margin changes nothing else: a value leaf contributes no instant with or without one, and the open flag moves only on a tracker transition. |
 | Tracker held, its bound not yet reported | `HeldSince + HOLD_BOUND` (§6.4), measured as §5.4 measures an anchor, or, once that has passed, at once. With every fact frozen the root stays unknown, so the hold goes on to its bound. |
+| A repeat pending (§6.5.7): the rule has `renotify` and the excursion is active, unacknowledged, unsnoozed and not silent, with its clock running | `renotify_from + interval_minutes`, where the next interval repeat is due, or, once that has passed, at once. |
 | Every other kind | Nothing: with the facts frozen it cannot move. `predicted` offsets are relative to the forecast's start, not to `now` (§3). |
 
 A leaf unknown because its anchor is more than 5 minutes ahead of `now` contributes
@@ -1745,6 +1750,7 @@ back unchanged.
 | `acknowledge` | none | `acknowledged`, recording `now`. Already acknowledged: `none`, keeping the first instant |
 | `snooze` | `minutes` (a whole number from 1), `client_configuration` | `snoozed`: `snoozed_until = now + minutes`, count + 1, replacing any snooze in force. `refused` with `snooze_limit` when `snooze_count >= maxCount` |
 | `snooze_lapsed` | `client_configuration`, `condition_type`, `condition_params`, `readings`, `conditions` | The lapse decision of §6.5.4 |
+| `repeat` | none; the request's `renotify` | The interval repeat of §6.5.7: `renotify` with `interval: true` when one is due, else `none` |
 
 With no open excursion every action is `refused` with `no_open_excursion`. An open excursion in
 hysteresis can be acknowledged and snoozed. A host that keeps who acknowledged keeps it with the
@@ -1890,8 +1896,8 @@ a lapse ends quietly, its pending deliveries expire and its alarm clears. It sta
 lists, marked silent. A host runs the `supersession` action for each open excursion of a rule that
 another rule supersedes, and for each that is silent, whenever the open set may have changed or a
 held release may be due: after an opening of a rule that declares `supersedes`, after an evaluation
-pass that closed an excursion or resumed one from hysteresis, after a rule is retired, and last in
-every sweep, so a check a run did not finish and a relation an edit changed are acted on. `silenced`
+pass that closed an excursion or resumed one from hysteresis, after a rule is retired, and in every
+sweep after every pass that can close or resume an excursion, so a check a run did not finish and a relation an edit changed are acted on. `silenced`
 and `silence_ended` are written only while the excursion still holds the silence the decision read,
 so of two runs one acts. A release's `renotify` is owed work as a lapse's is (§6.5.5): the write that
 clears `silenced_since` records the re-notification and holds the opening owed, and the same gates
@@ -1909,15 +1915,107 @@ and snooze do not carry from the higher excursion to the lower one; acknowledge-
 Preset linking runs each time a rule is created from a preset, and links by the stored `preset`
 marker of the tenant's rules, even when the user has edited such a rule or removed its link since.
 
-#### 6.5.7 `renotify` and escalation (not yet implemented)
+#### 6.5.7 `renotify` and escalation
 
-A rule declares `renotify.intervalMinutes` and optional escalation steps (after N re-notifications,
-level L). While an excursion is open, active, unacknowledged, unsnoozed and not superseded, the
-engine emits `renotify {count, level}` each interval since the last notification; its due time
-contributes to `next_change_at` (§5.3). A snooze lapse is the same transition at the current level.
-Acknowledgement stops repeats and escalation for the excursion. Hosts map a level to delivery
-(backend: channels gain `from_level`; phone hosts: volume or critical override). `alert_state`
-chains keep working but are not the escalation mechanism.
+A rule may declare `renotify`: how often an open alert that nobody answers is sent again, and the
+level each repeat reaches. A rule without it repeats nothing, which is every rule until its owner
+gives it one: presets declare none, and no stored rule is given one.
+
+```json
+{ "interval_minutes": 15, "steps": [{ "after": 2, "level": 1 }, { "after": 4, "level": 2 }] }
+```
+
+`interval_minutes` is a whole number from 1 to 1440. `steps`, absent or `null` for none, holds at
+most 9 steps, each with `after`, a whole number from 1, and `level`, a whole number from 1 to 9, both
+strictly increasing from step to step. Anything else is an error: `validate` reports each problem
+under the scope `renotify` (`field_missing`, `invalid_field`, `out_of_range`, `not_increasing`,
+`too_many`, `unknown_field`, `not_an_object`), and `evaluate`, `tracker_process` and `tracker_act`
+refuse an envelope whose `renotify` is invalid. The level after `count` interval repeats is the
+`level` of the last step whose `after` is at most `count`, and 0 before the first step.
+
+**Lifecycle.** The tracker carries two more lifecycle fields, cleared on open and close as those of
+§6.5.1 are:
+
+| Field | Wire | Meaning |
+|---|---|---|
+| repeat count | `renotify_count` | The excursion's interval repeats so far; the wire omits it at 0 |
+| repeat clock | `renotify_from` | The instant the next interval repeat is counted from; absent while the excursion has no clock |
+
+The clock runs from the last notification the person was sent for the excursion. An opening that is
+not silent starts it at the opening (`evaluate` and `tracker_process` take the rule's `renotify` for
+this). A silent opening (§6.5.6) is not a notification, so a silent excursion has no clock until its
+release. An opening that Do Not Disturb holds still starts it: the engine does not know about
+delivery. Every re-notification moves it to `now`. Hysteresis pauses it: no interval repeat is due in
+hysteresis, and a resume moves the clock to the resume when that is later than the last
+notification. A rule without `renotify` has no clock. A rule that gains `renotify` while its
+excursion is open, active, unacknowledged, unsnoozed and not silent has no clock either: the first
+`repeat` that sees the policy starts it at `now` and reports nothing, so the first repeat is due one
+interval later. There is one clock, the engine's: a host stores `renotify_from` as the engine returns
+it and sends it back, and never computes it.
+
+**The repeat.** A repeat is due at `renotify_from + interval_minutes`, inclusive, while the excursion
+is active, unacknowledged, unsnoozed (no `snoozed_until`, lapsed or not: a lapsed snooze leaves the
+next send to its lapse) and not silent. `evaluate` with the rule's `renotify` reports it as
+`result.renotify`, and `tracker_act` with the `repeat` action and the request's `renotify` reports it
+as its transition. A due repeat counts: `renotify_count + 1`, the level read from the new count, and
+the clock moved to `now`. While a repeat can come due, its instant contributes to `next_change_at`
+(§5.3), so a phone host can sleep until it.
+
+**Re-notifications.** Every `renotify` transition carries its cause and, when above 0, its count and
+level: `interval: true` for a repeat, `lapse` with the lapse reason for a snooze lapse (§6.5.4), and
+`released: true` for a release (§6.5.6). Only interval repeats advance the count. A lapse and a
+release re-notify at the current level without advancing it, since a snooze is attention and a
+release is not neglect, and both move the clock. `tracker_act` takes the rule's `renotify` for those
+actions too; without it they re-notify at level 0. Acknowledgement stops repeats and escalation for
+the excursion, and a new excursion starts at count 0, level 0. `alert_state` chains keep working, but
+they are not the escalation mechanism.
+
+**Host.** The engine decides when and how loud; the host decides how to deliver. A phone host maps a
+level to volume or critical override. The backend gives each channel a `from_level`, 0 by default and
+at most the highest level of the rule's steps: a send at level L goes to the channels whose
+`from_level` is at most L, so a send at a higher level goes to every channel at or below it, not only
+the new ones. The opening is level 0, and so is every send of a rule without steps, so the backend
+refuses a rule that has channels and none at level 0: its opening would reach no channel. The payload
+carries the level, and on a re-notification its `cause` (`interval`, `snooze_lapse`, `release`),
+mapped from the transition's flags in one place, so webhooks and Home Assistant see both. A notice
+that a rule cannot be evaluated or waits for data goes to every channel.
+
+The backend stores the engine's clock in the excursion's `renotify_from`. Its evaluations send the
+rule's `renotify` only with a tracker that has no active excursion, so the engine starts the clock of
+the excursion it opens and the opening stores it. Every later write that moves the clock stores the
+one the engine returned. Three of them compare: a lapse and a release write it only on the branch
+that sends, inside the update that compares the snooze or the silence they read; a repeat compares
+`renotify_from` with the value it read and moves it first; and the start of a missing clock writes
+only while `renotify_from` is null. The resume from hysteresis does not compare: it writes under the
+rule's evaluation lease, and while an excursion is in hysteresis nothing else moves its clock (a
+repeat and a clock start require no hysteresis, a lapse in hysteresis is quiet, and a release in
+hysteresis keeps the silence). Its evaluation tracker carries none of the other lifecycle
+a repeat reads, so the backend takes repeats from the sweep, not from evaluations. Each sweep, after
+the supersession check, runs `repeat` for every open excursion of a condition that is neither
+acknowledged nor silent, of an enabled rule with `renotify`, with the stored clock. When the engine
+starts a missing clock, the sweep stores it, only while the excursion still has none, and owes
+nothing. A due repeat is owed work, as a lapse's and a release's re-notification are (§6.5.5): one
+write moves the clock and records the count, the level, the cause and the start of the send
+(`renotify_count`, `renotify_level`, `renotify_cause`, `renotified_at`) and holds the excursion's
+opening owed, and only while the excursion is still open, active, unacknowledged and not silent and
+the rows still hold the clock, the count, the send and the snooze the decision read, so of two runs
+one sends, and an acknowledgement that lands after the read leaves nothing recorded or sent. The send comes after the write, and the sweep finishes a run that dies after
+it as an owed opening, delivering at the stored level with the stored cause, even if the rule's steps
+were edited since. The owed delivery rule holds per level: a rerun sends what the latest send left
+without an answer among the channels at its level. A lapse and a release record their level and cause
+in their own writes the same way.
+
+Do Not Disturb, a rule disabled or unreadable, and building the payload gate the send. For a repeat
+they are checked before the write, so a repeat they stop is not recorded: nothing is owed for a send
+that will not happen, the repeat stays due, and its level does not climb while nothing is sent. A
+repeat is held only when the whole send is: a mute is one member's, and skips only that member's
+channels (in-app, and the direct messages of their linked accounts), so a repeat is recorded and its
+count climbs whichever channels are muted. Acknowledgement is what stops the rule's repeats for
+everyone. A stored policy the engine refuses, as one saved before a limit tightened, skips the repeat
+of that rule's excursions, with one warning per rule each sweep; a lapse or a release of that rule
+still re-notifies, without the policy: at level 0, and leaving the clock where it was. The sweep asks again every 30 seconds while it stays due,
+and logs nothing above debug for a repeat that waits. The backend has no throttle that stops a send:
+the device-action throttle limits only the live nudge, never the alert.
 
 ---
 
@@ -2209,6 +2307,9 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
 - **Acknowledgement and snooze.** They are user actions that replay does not read. A replayed
   excursion is never acknowledged, so an `alert_state` leaf over `acknowledged` never holds, and
   no snooze or smart-snooze extension quiets it.
+- **Repeats** (§6.5.7). Replay reads no rule's `renotify` and reports no re-notification: an
+  unanswered replayed excursion would repeat on every interval, which tells nothing a fire does not,
+  and a repeat is delivery, not a change in what the rule found.
 - **Delivery.** Channels, retries, escalation and info auto-ack: replay reports that an excursion
   opened, not who was told or how.
 - **Manual and rule-disabled closes** (§6.2). The only force-close replay makes is auto-resolve.
@@ -2281,13 +2382,19 @@ these, each by at most its 30 s sweep:
   facts come from the newest canonical reading only when it is at most the default glucose
   freshness old. `evaluate_node` flags an unknown value, and the host sends the result as
   `unknown`, which ends the snooze.
-- Gating a lapse's or a release's re-notification (§6.5.5, §6.5.6): Do Not Disturb, the rule
-  disabled or unreadable, and the payload.
+- Gating a lapse's, a release's or a repeat's re-notification (§6.5.5, §6.5.6, §6.5.7): Do Not
+  Disturb, the rule disabled or unreadable, and the payload; for a repeat also a mute of every channel
+  at its level, checked before the write.
+- Around repeats (§6.5.7), which are the crate's: reading the clock and the count from the rows,
+  running the `repeat` action each sweep, recording a due repeat as owed work, and delivering by level
+  (`from_level`, the payload's `level` and `cause`).
 - Around silence (§6.5.6), which is the crate's: reading the stored relation and the open set,
   ordering a batch, running the `supersession` action when the open set may have changed, and
   keeping a silent alert from every delivery surface.
-- Rule CRUD, host-specific validation (channels, tracker and alert references, and `supersedes`:
-  the tenant's own rules, not the rule itself, no cycle), `RuleReferenceResolver.FilterEvaluable`, topo-sort inputs; the condition-tree check itself is the crate's `validate` (§1.4)
+- Rule CRUD, host-specific validation (channels, tracker and alert references, `supersedes`:
+  the tenant's own rules, not the rule itself, no cycle, and each channel's `from_level` at most the
+  highest level of the rule's steps), `RuleReferenceResolver.FilterEvaluable`, topo-sort inputs; the
+  condition-tree check and the `renotify` check are the crate's `validate` (§1.4, §6.5.7)
 
 ## 10. Known anomalies index
 

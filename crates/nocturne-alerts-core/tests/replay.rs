@@ -51,6 +51,7 @@ fn rule(n: u128, kind: ConditionKind, params: Value) -> Rule {
         glucose_freshness: DEFAULT_GLUCOSE_FRESHNESS,
         enabled_at: None,
         supersedes: Vec::new(),
+        renotify: None,
     }
 }
 
