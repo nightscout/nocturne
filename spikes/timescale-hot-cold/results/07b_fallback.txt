@@ -1,0 +1,49 @@
+ rows_differing_from_ref |          columns          
+-------------------------+---------------------------
+                      25 | deleted_at,sys_updated_at
+(1 row)
+
+ of_which_seeded_deleted_at_in_the_future 
+------------------------------------------
+                                       24
+(1 row)
+
+Time: 0.088 ms
+ day_moved_back 
+----------------
+            287
+(1 row)
+
+Time: 17.551 ms
+Time: 0.211 ms
+Time: 0.101 ms
+ source_moved_back 
+-------------------
+            101664
+(1 row)
+
+Time: 3953.091 ms (00:03.953)
+Time: 0.432 ms
+Time: 0.100 ms
+ source_soft_deleted_set_based_in_cold 
+---------------------------------------
+                                101664
+(1 row)
+
+Time: 4602.120 ms (00:04.602)
+Time: 0.506 ms
+ chunks_touched 
+----------------
+              0
+(1 row)
+
+ chunks_reindexed 
+------------------
+                1
+(1 row)
+
+ cold_size_end 
+---------------
+ 188 MB
+(1 row)
+

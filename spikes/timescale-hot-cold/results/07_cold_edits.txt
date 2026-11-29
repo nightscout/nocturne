@@ -1,0 +1,85 @@
+ cold_size_start | partial_chunks 
+-----------------+----------------
+ 170 MB          |              0
+(1 row)
+
+--- one cold row by id (EF shape: tenant as a value): soft delete, undo, mgdl correction
+Time: 41.067 ms
+Time: 7.173 ms
+Time: 5.697 ms
+--- the same row by (id, timestamp)
+Time: 2.301 ms
+--- soft delete one cold day (288 rows), then undo
+Time: 128.845 ms
+Time: 90.503 ms
+--- soft delete the tenant's whole source (all history), committed
+Time: 41333.324 ms (00:41.333)
+ visible_live_after_source_delete 
+----------------------------------
+                                0
+(1 row)
+
+Time: 42.116 ms
+ cold_size_after_edits | partial_chunks 
+-----------------------+----------------
+ 224 MB                |             13
+(1 row)
+
+Time: 0.163 ms
+ recompressed_chunks 
+---------------------
+                  13
+(1 row)
+
+Time: 1000.545 ms (00:01.001)
+Time: 0.447 ms
+Time: 233.953 ms
+ cold_size_after_recompress_vacuum 
+-----------------------------------
+ 154 MB
+(1 row)
+
+--- restore the source (nocturne's undo), committed
+Time: 40806.704 ms (00:40.807)
+Time: 2.170 ms
+ recompressed_chunks 
+---------------------
+                  13
+(1 row)
+
+Time: 923.960 ms
+Time: 0.333 ms
+Time: 210.176 ms
+ cold_size_after_restore_recompress 
+------------------------------------
+ 155 MB
+(1 row)
+
+ tenants | rows_ref | rows_tiered | tenants_mismatched 
+---------+----------+-------------+--------------------
+      36 |  2389824 |     2389824 |                  1
+(1 row)
+
+--- fallback for comparison: move the rows back to hot set-based (rolled back), as cloud_tiering
+              set_config              
+--------------------------------------
+ 01937b24-0205-733d-869f-9aa8563aaa05
+(1 row)
+
+Time: 0.100 ms
+Time: 2.327 ms
+Time: 0.160 ms
+Time: 0.090 ms
+ERROR:  tuple decompression limit exceeded by operation
+Time: 783.739 ms
+Time: 0.132 ms
+ chunks_touched_by_rollbacks 
+-----------------------------
+                           0
+(1 row)
+
+ cold_size_end 
+---------------
+ 188 MB
+(1 row)
+

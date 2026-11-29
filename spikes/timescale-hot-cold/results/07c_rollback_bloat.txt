@@ -1,0 +1,20 @@
+ before 
+--------
+ 188 MB
+(1 row)
+
+Time: 14.760 ms
+Time: 102.114 ms
+ after_vacuum 
+--------------
+ 188 MB
+(1 row)
+
+Time: 6.103 ms
+Time: 56.856 ms
+ after_reindex_all_chunks | cold_rows 
+--------------------------+-----------
+ 134 MB                   |   2078805
+(1 row)
+
+Time: 15.616 ms
