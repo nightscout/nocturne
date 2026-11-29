@@ -1,0 +1,80 @@
+=== without the hooks: the view pins hot's columns
+ERROR:  cannot drop column upstream_fingerprint of table sensor_glucose because other objects depend on it
+ERROR:  cannot alter type of a column used by a view or rule
+added column visible through the view before a rebuild?
+ view_has_probe_note 
+---------------------
+                   0
+(1 row)
+
+=== with the hooks: before -> migration shapes as nocturne_migrator -> after
+ before_migrations 
+-------------------
+ 
+(1 row)
+
+M1 AddColumn nullable
+M2 AddColumn NOT NULL DEFAULT false
+M3 AddColumn NOT NULL DEFAULT CURRENT_TIMESTAMP
+M4 AlterColumn varchar(32) -> varchar(64)
+M5 AlterColumn integer -> bigint
+M6 DropColumn
+M7 CREATE INDEX CONCURRENTLY shape (ConcurrentIndexBuilder; plain CREATE INDEX here, CONCURRENTLY cannot run in a transaction)
+M8 ReconcileShareRlsPoliciesAsync statements on hot
+after hook
+ERROR:  operation not supported on hypertables with compressed chunks
+       attname        |       cold_type       | cold_default 
+----------------------+-----------------------+--------------
+ direction            | character varying(32) | 
+ rssi                 | integer               | 
+ upstream_fingerprint | text                  | 
+(3 rows)
+
+ERROR:  column "m3_stamped_at" does not exist at character 31
+retry M5 on cold with chunks decompressed? (the cost of a type change on a compressed hypertable)
+ compressed_chunks 
+-------------------
+                13
+(1 row)
+
+=== the app after the hooks: read, insert, update a cold row, through the view
+ rows_visible | with_m3 
+--------------+---------
+         8640 |    8640
+(1 row)
+
+ m2_flag | m3_set 
+---------+--------
+ f       | t
+(1 row)
+
+ cold_rows_updated 
+-------------------
+                 0
+(1 row)
+
+=== a data migration on hot only (TruncateRecordTimesToTheMillisecond shape)
+ hot_rows_the_migration_reached 
+--------------------------------
+                           8641
+(1 row)
+
+ cold_rows_it_never_saw 
+------------------------
+                 101664
+(1 row)
+
+=== tenant deletion cascades into cold (FK), patient device deletion sets NULL in cold
+ t1_cold_rows_before 
+---------------------
+              101664
+(1 row)
+
+ERROR:  tuple decompression limit exceeded by operation
+Time: 1074.750 ms (00:01.075)
+Time: 85.836 ms
+ t1_cold_rows_after 
+--------------------
+                  0
+(1 row)
+

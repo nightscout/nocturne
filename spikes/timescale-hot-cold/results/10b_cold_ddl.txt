@@ -1,0 +1,21 @@
+ADD nullable
+ADD NOT NULL DEFAULT false
+ADD NOT NULL DEFAULT constant timestamptz, then SET DEFAULT CURRENT_TIMESTAMP
+ALTER TYPE varchar(32) -> varchar(64)
+ERROR:  operation not supported on hypertables with compressed chunks
+ALTER TYPE integer -> bigint
+ERROR:  operation not supported on hypertables with compressed chunks
+DROP COLUMN
+ERROR:  cannot drop desired object(s) because other objects depend on them
+RENAME COLUMN
+DROP COLUMN that is an index column (legacy_id)
+ERROR:  cannot drop desired object(s) because other objects depend on them
+type change after decompressing every chunk: time
+ count 
+-------
+    13
+(1 row)
+
+Time: 31127.925 ms (00:31.128)
+ERROR:  cannot alter type of a column used by a view or rule
+Time: 2.652 ms

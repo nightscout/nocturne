@@ -1,0 +1,14 @@
+If the after-migrations hook fails, the view is missing and nocturne_app falls through search_path to public.sensor_glucose (hot only).
+Fix: revoke nocturne_app on the hot table; the view reads and writes it as its owner (cloud_tiering).
+ via_view_with_hot_revoked 
+---------------------------
+                    110304
+(1 row)
+
+ hot_updates_via_view 
+----------------------
+                 2887
+(1 row)
+
+ERROR:  permission denied for table sensor_glucose
+ERROR:  permission denied for table sensor_glucose
