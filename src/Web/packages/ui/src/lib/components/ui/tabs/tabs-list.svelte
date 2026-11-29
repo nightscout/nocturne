@@ -5,7 +5,7 @@
 
   const variantClass: Record<TabsListVariant, string> = {
     tabs: `${bar} inline-flex w-fit items-center`,
-    row: `${bar} flex w-max max-w-full items-center overflow-x-auto`,
+    row: `${bar} flex w-max max-w-full items-center justify-start overflow-x-auto`,
     wrap: `${bar} grid w-full grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))] gap-y-0.5`,
     tiles: "grid w-full grid-cols-[repeat(auto-fit,minmax(4.5rem,1fr))] gap-2",
   };

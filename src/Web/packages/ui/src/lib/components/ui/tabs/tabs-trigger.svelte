@@ -7,11 +7,17 @@
     ref = $bindable(null),
     class: className,
     indicator,
+    tabindex,
     children,
     ...restProps
-  }: TabsPrimitive.TriggerProps & {
+  }: Omit<TabsPrimitive.TriggerProps, "tabindex"> & {
     /** Decoration drawn inside the trigger, positioned against it; told whether this tab is selected. */
     indicator?: Snippet<[{ active: boolean }]>;
+    /**
+     * Wins over the roving tabindex bits-ui gives. With no tab selected bits-ui puts every tab in the tab
+     * order, so a list that can have none selected passes 0 to one tab and -1 to the rest.
+     */
+    tabindex?: number;
   } = $props();
 
   const triggerClass = $derived(
@@ -24,13 +30,13 @@
   );
 </script>
 
-<!-- Only an indicator takes over rendering, so a caller's own `child` snippet still reaches bits-ui. -->
-{#if indicator}
+<!-- Only an indicator or a tabindex takes over rendering, so a caller's own `child` snippet still reaches bits-ui. -->
+{#if indicator || tabindex !== undefined}
   <TabsPrimitive.Trigger bind:ref data-slot="tabs-trigger" class={triggerClass} {...restProps}>
     {#snippet child({ props })}
-      <button {...props}>
+      <button {...props} tabindex={tabindex ?? props.tabindex}>
         {@render children?.()}
-        {@render indicator({ active: props["data-state"] === "active" })}
+        {@render indicator?.({ active: props["data-state"] === "active" })}
       </button>
     {/snippet}
   </TabsPrimitive.Trigger>

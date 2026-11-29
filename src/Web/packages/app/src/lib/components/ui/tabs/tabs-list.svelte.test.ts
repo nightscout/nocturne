@@ -118,6 +118,8 @@ describe("Tabs.List", () => {
 
     expect(rowTops()).toHaveLength(1);
     expect(list().scrollWidth).toBeGreaterThan(list().clientWidth);
+    expect(list().scrollLeft).toBe(0);
+    expect(tabs()[0].getBoundingClientRect().left).toBeGreaterThanOrEqual(list().getBoundingClientRect().left);
     for (const tab of tabs()) expect(tab.getBoundingClientRect().height).toBeLessThan(40);
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
   });
