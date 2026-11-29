@@ -163,7 +163,7 @@ describe("Review rows", () => {
   });
 
   it("flags a person by the viewer's own rule and states the rule's reason, as in the Now lens", async () => {
-    const phrase = "Time below consensus range: 6.5% in the last 14 days (your rule: above 4%)";
+    const phrase = "Below 70 6.5%";
     const people = [
       makePerson({ slug: "zoe" }),
       makePerson({ slug: "amy", attention: [ruleAttention(makeRuleReason(), NotificationUrgency.Warn)] }),
@@ -425,8 +425,9 @@ describe("Review reliability", () => {
     expect(bar.hasAttribute("data-hatched")).toBe(true);
     expect(hatchOf(bar)).toContain("repeating-linear-gradient");
     expect(limited.textContent).toContain("Limited data");
-    expect(limited.className).toContain("text-severity-warn");
-    expect(limited.querySelector(".lucide-triangle-alert")).not.toBeNull();
+    expect(limited.className).toContain("text-muted-foreground");
+    expect(limited.querySelector(".lucide-circle-dashed")).not.toBeNull();
+    expect(limited.querySelector(".lucide-triangle-alert")).toBeNull();
     expect(
       limited.compareDocumentPosition(row.querySelector('[data-testid="review-change"]')!) &
         Node.DOCUMENT_POSITION_FOLLOWING
@@ -501,7 +502,7 @@ describe("Review in the large layout", () => {
     const strip = row.querySelector("dl")!;
     const limited = row.querySelector('[data-testid="review-limited"]')!;
     expect(limited.textContent).toContain("Limited data");
-    expect(limited.querySelector(".lucide-triangle-alert")).not.toBeNull();
+    expect(limited.querySelector(".lucide-circle-dashed")).not.toBeNull();
     expect(strip.textContent).not.toContain("Limited data");
     expect(strip.querySelector("svg")).toBeNull();
     expect(

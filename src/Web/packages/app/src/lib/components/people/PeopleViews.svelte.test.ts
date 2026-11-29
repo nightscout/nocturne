@@ -200,6 +200,8 @@ vi.mock("#lib/api/generated/flagRules.generated.remote.js", async () => {
         state.facts = "ready";
       },
     }),
+    getFlagRules: () => ({ current: { rules: [], limit: 20 }, error: undefined, refresh: async () => {} }),
+    getTeamFlagRules: () => ({ current: { rules: [], limit: 20 }, error: undefined, refresh: async () => {} }),
   };
 });
 
