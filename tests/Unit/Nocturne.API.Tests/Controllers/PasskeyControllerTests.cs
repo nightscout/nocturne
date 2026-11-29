@@ -2018,12 +2018,10 @@ public class PasskeyControllerTests : IDisposable
         (await MembershipRequests().GetPendingRequestsAsync(otherTenant)).Should().BeEmpty();
 
         var adminList = new AccessRequestController(
-            new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
             new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
             Mock.Of<ISubjectDeletion>(),
             new Mock<IAccessRequestService>().Object,
             _tenantAccessor,
-            new Mock<IInAppNotificationService>().Object,
             Mock.Of<ILogger<AccessRequestController>>());
         var listed = Assert.IsType<OkObjectResult>((await adminList.GetPendingRequests(CancellationToken.None)).Result);
 

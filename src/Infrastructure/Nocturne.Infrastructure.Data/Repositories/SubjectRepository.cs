@@ -673,8 +673,8 @@ public class SubjectRepository : ISubjectRepository
             var named = tenantNotices
                 .Where(n => n.UserId == subjectKey
                     || (n.SourceId != null
-                        && ((NotificationSubjectNaming.PointingAtRequests.Contains(n.Type) && requestIds.Contains(n.SourceId))
-                            || (NotificationSubjectNaming.PointingAtSubject.Contains(n.Type) && n.SourceId == subjectKey))));
+                        && NotificationSubjectNaming.PointingAtRequests.Contains(n.Type)
+                        && requestIds.Contains(n.SourceId)));
             var othersHeld = await db.WriteWithHistoryClampLiftedAsync(
                 async token =>
                 {

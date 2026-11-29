@@ -436,10 +436,8 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
         await TeamReasonAsync(s.Tenant, s.Person, s.CaretakerRole, "Clinic");
         var service = new AccessRequestService(
             new SubjectRepository(Contexts(s.Tenant, s.Manager), AccountLinkRoutes.Off),
-            new TenantMembershipRepository(Contexts(s.Tenant, s.Manager), AccountLinkRoutes.Off),
             Contexts(s.Tenant, s.Manager),
             GrantsEverything(),
-            Mock.Of<IInAppNotificationService>(),
             new FakeTimeProvider(Now),
             NullLogger<AccessRequestService>.Instance,
             AccountLinkRoutes.Off,

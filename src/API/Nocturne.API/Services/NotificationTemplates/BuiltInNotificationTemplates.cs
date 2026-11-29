@@ -67,16 +67,6 @@ public static class BuiltInNotificationTemplates
 
         registry.Register(new NotificationTemplate
         {
-            Type = InAppNotificationType.PasskeyAnonymousLoginRequest.ToWireString(),
-            Category = NotificationCategory.ActionRequired,
-            NamesSubject = true,
-            DefaultUrgency = NotificationUrgency.Info,
-            Icon = "user",
-            Source = "auth"
-        });
-
-        registry.Register(new NotificationTemplate
-        {
             Type = InAppNotificationType.GlucosePredictedLow.ToWireString(),
             Category = NotificationCategory.Alert,
             NamesSubject = false,
