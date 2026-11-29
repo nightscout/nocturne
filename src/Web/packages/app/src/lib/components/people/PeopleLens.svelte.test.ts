@@ -525,6 +525,20 @@ describe("PeoplePage address", () => {
     await expect.poll(() => nav.address.search).toBe("?lens=review&days=30&person=person2");
   });
 
+  it.each(["review-bar", "review-profile"])("opens the person from a click on their %s", async (testId) => {
+    await page.viewport(1400, 900);
+    setUp();
+    openAt("?lens=review&days=14");
+    const chart = page.getByTestId(testId).nth(1);
+    await expect.element(chart).toBeVisible();
+
+    // Forced, so the click lands where the chart is drawn whatever takes it there, as a pointer's would.
+    await chart.click({ force: true });
+
+    await expect.element(page.getByTestId("person-panel")).toBeVisible();
+    expect(nav.address.searchParams.get("person")).toBe("person1");
+  });
+
   it("drops a person who leaves the list from the address and keeps the lens", async () => {
     setUp();
     openAt("");

@@ -11,7 +11,7 @@
 </script>
 
 <span
-  class="inline-flex shrink-0 items-center gap-1 text-xs font-medium {VALUE_TONE.warn}"
+  class="relative inline-flex shrink-0 items-center gap-1 text-xs font-medium {VALUE_TONE.warn}"
   data-testid="review-limited"
   title={iconOnly ? "Limited data" : undefined}
 >
