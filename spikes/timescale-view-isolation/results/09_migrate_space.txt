@@ -5,3 +5,6 @@ start base 9155 MB wal 2976 MB | peak base 10128 MB wal 2976 MB | peak extra 973
 after: 282 MB
 == path 2: batched copy into a new hypertable, compressing each month as it fills
 copy of A: 429 MB heap, 978 MB indexes, 1407 MB total
+seconds: 244
+start base 9156 MB wal 2976 MB | peak base 9575 MB wal 2976 MB | peak extra 419 MB
+after: 215 MB, rows 1717088
