@@ -4,6 +4,7 @@ using Nocturne.API.Multitenancy;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Connectors;
@@ -153,7 +154,7 @@ public class ConnectorSyncService : IConnectorSyncService
                 Message = $"Connector '{connectorId}' is not configured or is disabled",
             };
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             _logger.LogError(
                 ex,

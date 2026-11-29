@@ -134,7 +134,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
             {
                 await pass(sweep, ct);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
                 logger.LogError(ex, "Error {Pass} for tenant {TenantId}", what, tenantId);
                 failed ??= ex;
@@ -368,7 +368,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
                     closedCount++;
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
                 logger.LogError(ex,
                     "Error closing hysteresis excursion {ExcursionId} for rule {AlertRuleId}",
@@ -521,7 +521,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         {
             await services.GetRequiredService<IAlertSnoozeService>().ResumeAsync(instanceId, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             logger.LogError(ex, "Failed to resume alert instance {InstanceId} after its snooze lapsed", instanceId);
         }
@@ -538,7 +538,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
                 .Where(r => r.Timestamp <= bound)
                 .ToList();
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             logger.LogError(ex, "Failed to load recent glucose for snooze evaluation on tenant {TenantId}", tenantId);
             return [];
@@ -599,7 +599,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
             };
             return await enricher.EnrichAsync(baseContext, syntheticRules, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             logger.LogError(ex, "Failed to enrich sensor context for snooze evaluation on tenant {TenantId}", sweep.TenantId);
             return null;
@@ -627,7 +627,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
                 ? RustSnoozeConditionsResult.Met
                 : RustSnoozeConditionsResult.NotMet;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             logger.LogError(ex, "Snooze conditions evaluation failed for instance {InstanceId}", instance.InstanceId);
             return RustSnoozeConditionsResult.Unknown;
@@ -679,7 +679,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
             {
                 transition = await engine.EvaluateAutoResolveAsync(entry.Rule, enriched, ct);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
                 logger.LogError(ex, "Auto-resolve evaluation failed for rule {AlertRuleId}", entry.Rule.Id);
                 continue;

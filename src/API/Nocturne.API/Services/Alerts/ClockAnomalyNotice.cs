@@ -298,7 +298,7 @@ internal static class ClockAnomalyNoticeIsolation
         {
             await notice.ReportReadingAsync(selection, now, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             logger.LogError(ex, "The clock-anomaly notice could not be updated for a reading selection");
         }
@@ -312,7 +312,7 @@ internal static class ClockAnomalyNoticeIsolation
         {
             await notice.ReportAsync(context, anomalies, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             logger.LogError(ex, "The clock-anomaly notice could not be updated for an evaluation pass");
         }

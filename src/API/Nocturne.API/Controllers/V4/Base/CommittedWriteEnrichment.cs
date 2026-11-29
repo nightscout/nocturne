@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Controllers.V4.Base;
@@ -30,7 +31,7 @@ internal static class CommittedWriteEnrichment
         {
             await enrich();
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             var logger = controller.HttpContext?.RequestServices?.GetService<ILoggerFactory>()?.CreateLogger(controller.GetType())
                 ?? NullLogger.Instance;

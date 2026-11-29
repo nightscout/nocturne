@@ -193,7 +193,7 @@ public class DataOverviewService : IDataOverviewService
             {
                 result.DailySummary = await GetDailySummaryAsync(year, dataSources, reads, cancellationToken);
             }
-            catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
                 _logger.LogWarning(ex, "Failed to build daily summary for year {Year}", year);
             }
@@ -205,7 +205,7 @@ public class DataOverviewService : IDataOverviewService
             {
                 result.GriTimeline = await GetGriTimelineAsync(year, dataSources, reads, cancellationToken);
             }
-            catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
                 _logger.LogWarning(ex, "Failed to build GRI timeline for year {Year}", year);
             }
@@ -588,7 +588,7 @@ public class DataOverviewService : IDataOverviewService
                 .ToListAsync(cancellationToken);
             allReadings.AddRange(meterReadings.Select(r => (r.Timestamp, r.Mgdl)));
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             allSourcesRead = false;
             _logger.LogWarning(ex, "Failed to collect MeterGlucose for eHbA1c timeline {Year}", year);
@@ -718,13 +718,6 @@ public class DataOverviewService : IDataOverviewService
     }
 
     /// <summary>
-    /// True for anything but the caller's own cancellation, which must propagate; a cancellation
-    /// raised while the request is still live (e.g. a command timeout) is a failed source.
-    /// </summary>
-    private static bool IsSourceFailure(Exception ex, CancellationToken cancellationToken) =>
-        ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested;
-
-    /// <summary>
     /// The half-open UTC interval covering <paramref name="year"/> in <paramref name="tz"/>, so a
     /// year runs from local midnight to local midnight rather than from midnight UTC.
     /// </summary>
@@ -780,7 +773,7 @@ public class DataOverviewService : IDataOverviewService
             }
             return true;
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, failureMessage, year);
             return false;
@@ -816,7 +809,7 @@ public class DataOverviewService : IDataOverviewService
                 totalsByMonth[month] = existing + value;
             }
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, failureMessage, year);
         }
@@ -928,7 +921,7 @@ public class DataOverviewService : IDataOverviewService
         {
             return (null, null);
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to get min/max timestamp from table");
             return (null, null);
@@ -947,7 +940,7 @@ public class DataOverviewService : IDataOverviewService
         {
             return await dataSourceQuery.Distinct().ToListAsync(cancellationToken);
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to get distinct data sources from table");
             return [];
@@ -987,7 +980,7 @@ public class DataOverviewService : IDataOverviewService
 
             allReadings.AddRange(sensorReadings.Select(r => (r.Timestamp, r.Mgdl)));
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to collect glucose averages from SensorGlucose");
             return;
@@ -1005,7 +998,7 @@ public class DataOverviewService : IDataOverviewService
 
             allReadings.AddRange(meterReadings.Select(r => (r.Timestamp, r.Mgdl)));
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to collect glucose averages from MeterGlucose");
         }
@@ -1096,7 +1089,7 @@ public class DataOverviewService : IDataOverviewService
                 }
             }
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to collect bolus insulin totals");
         }
@@ -1135,7 +1128,7 @@ public class DataOverviewService : IDataOverviewService
                 }
             }
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to collect bolus insulin from algorithm boluses");
         }
@@ -1195,7 +1188,7 @@ public class DataOverviewService : IDataOverviewService
                 }
             }
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to collect basal insulin from TempBasals");
         }
@@ -1245,7 +1238,7 @@ public class DataOverviewService : IDataOverviewService
                 day.TotalCarbs = ScaledRounding.Round(group.TotalCarbs, 1);
             }
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to collect carb totals");
         }
@@ -1298,7 +1291,7 @@ public class DataOverviewService : IDataOverviewService
                 day.Counts[dataType] = existing + group.Count;
             }
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to collect counts for {DataType}", dataType);
         }

@@ -127,7 +127,7 @@ public class DemoDataHostedService : BackgroundService
                 {
                     _logger.LogInformation("Demo data generation service is stopping");
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+                catch (Exception ex) when (CallerCancellation.IsNot(ex, stoppingToken))
                 {
                     _logger.LogError(ex, "Error generating demo data");
                     var failedAt = UtcNow;
@@ -398,8 +398,7 @@ public class DemoDataHostedService : BackgroundService
         {
             await _apiClient.SeedAsync(_config.BackfillDays, cancellationToken);
         }
-        catch (Exception ex) when (
-            ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogError(ex, "Failed to seed the demo sample set");
             outcome = DemoRegeneration.SeedFailed;
@@ -446,8 +445,7 @@ public class DemoDataHostedService : BackgroundService
             {
                 await _apiClient.SeedPersonAsync(person.Key, DemoClinic.PersonBackfillDays, cancellationToken);
             }
-            catch (Exception ex) when (
-                ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
                 _logger.LogError(ex, "Failed to seed demo clinic person {Person}", person.Key);
             }
@@ -534,8 +532,7 @@ public class DemoDataHostedService : BackgroundService
         {
             return await _apiClient.GetGlucoseHistoryAsync(cancellationToken);
         }
-        catch (Exception ex) when (
-            ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to read the demo glucose history");
             return null;

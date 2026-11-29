@@ -2201,7 +2201,7 @@ internal class MigrationJob
                     pull.Migrated += page.Length - (pull.Tally.DocumentsSkipped - before);
                     ObserveDataWatermark(collection.Cursor.Newest(page));
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
                 {
                     _logger.LogError(ex, "Failed to decompose {Collection} page", collection.Label);
                     pull.Failed += page.Length;
@@ -2284,7 +2284,7 @@ internal class MigrationJob
                 UpdateCollectionProgress(collectionName, documents.Length, totalMigrated, totalFailed, false, tally);
                 UpdateOverallProgress();
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
                 totalFailed++;
             }
@@ -2344,7 +2344,7 @@ internal class MigrationJob
                         importing.Add(food);
                     totalMigrated++;
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
                 {
                     totalFailed++;
                 }

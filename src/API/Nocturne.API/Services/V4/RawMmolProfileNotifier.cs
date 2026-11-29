@@ -94,7 +94,7 @@ public sealed class RawMmolProfileNotifier(
                 actions: [new NotificationActionDto { ActionId = "review", Label = NotificationLabel.Review.ToWireString(), Icon = "eye", Variant = "default" }],
                 cancellationToken: cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             logger.LogError(
                 ex, "Could not tell the owner of tenant {TenantId} about profile values still in mmol/L", tenant.Id);
