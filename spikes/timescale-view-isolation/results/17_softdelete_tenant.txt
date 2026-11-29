@@ -1,0 +1,42 @@
+Pager usage is off.
+ timescaledb.max_tuples_decompressed_per_dml_transaction 
+---------------------------------------------------------
+ 100000
+(1 row)
+
+BEGIN
+DROP INDEX
+DROP INDEX
+SET
+SET
+              set_config              
+--------------------------------------
+ 01939094-61c6-78e2-bb17-fe41cf0f22b2
+(1 row)
+
+Timing is on.
+== soft delete 200 old rows by id with the day as a hint
+UPDATE 200
+Time: 382.027 ms
+== update one recent row by id only (EF key today)
+UPDATE 1
+Time: 936.093 ms
+== update one recent row by (id, timestamp)
+UPDATE 1
+Time: 3.131 ms
+== update one old row by id only
+UPDATE 1
+Time: 631.241 ms
+== update one old row by (id, timestamp)
+UPDATE 1
+Time: 2.446 ms
+== set is_secondary_stream on 200 old rows (GlucoseStreamFlags shape)
+UPDATE 200
+Time: 5053.491 ms (00:05.053)
+== delete one old row by id
+DELETE 1
+Time: 10.698 ms
+== soft delete 200 old rows by id only (first run: 157.9 s, then the decompression limit)
+Timing is off.
+ROLLBACK
+SDDONE

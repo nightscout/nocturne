@@ -1,4 +1,5 @@
 #:package Npgsql.EntityFrameworkCore.PostgreSQL@10.0.3
+// Run from outside the repo: its central package management rejects the version above.
 #:property PublishAot=false
 
 // Does EF Core, configured as nocturne configures it (unqualified table name, tenant GUC written on
@@ -31,7 +32,7 @@ var old = DateTime.UtcNow.AddDays(-100);
 await Step("relation EF resolves", async db => string.Join(",", await db.Database.SqlQueryRaw<string>(
     "SELECT 'search_path=' || current_setting('search_path') || ' sensor_glucose=' || to_regclass('sensor_glucose')::text AS \"Value\"").ToListAsync()));
 await Step("count own rows", async db => (await db.Readings.CountAsync()).ToString());
-await Step("count other tenant rows", async db => (await db.Readings.CountAsync(r => r.TenantId == other)).ToString());
+await Step("count other tenant rows (filter off)", async db => (await db.Readings.IgnoreQueryFilters().CountAsync(r => r.TenantId == other)).ToString());
 await Step("AddRange 100 + SaveChanges (INSERT ... RETURNING sys_created_at)", async db =>
 {
     db.Readings.AddRange(batch);
@@ -63,7 +64,7 @@ await Step("ExecuteDelete of the batch", async db =>
     return (await db.Readings.Where(r => ids.Contains(r.Id)).ExecuteDeleteAsync()).ToString();
 });
 await Step("ExecuteDelete targeting other tenant", async db =>
-    (await db.Readings.Where(r => r.TenantId == other).ExecuteDeleteAsync()).ToString());
+    (await db.Readings.IgnoreQueryFilters().Where(r => r.TenantId == other).ExecuteDeleteAsync()).ToString());
 
 Console.WriteLine("-- SQL EF sent (first line of each distinct statement):");
 foreach (var s in sqlLog.Select(s => s.Split('\n')[0].Trim()).Distinct().Take(14)) Console.WriteLine("   " + s);
@@ -92,6 +93,7 @@ sealed class Probe(string cs, Guid tenant, List<string> sqlLog) : DbContext
     protected override void OnModelCreating(ModelBuilder m) => m.Entity<Reading>(e =>
     {
         e.ToTable("sensor_glucose");
+        e.HasQueryFilter(r => r.TenantId == tenant); // nocturne's tenant query filter
         e.HasKey(r => r.Id);
         e.Property(r => r.Id).HasColumnName("id");
         e.Property(r => r.TenantId).HasColumnName("tenant_id");
