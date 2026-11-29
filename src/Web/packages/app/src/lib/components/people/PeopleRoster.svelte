@@ -239,22 +239,39 @@
   /** Every column of the widest layout, which a section's heading row spans. */
   const columnCount = $derived(review ? 8 : 7);
 
-  const sections = $derived(
-    flagged.length > 0
-      ? [
-          { title: "Flagged", people: flagged, shown: flagged.slice(0, shownRows) },
-          ...(others.length > 0
-            ? [
-                {
-                  title: "Other people",
-                  people: others,
-                  shown: others.slice(0, Math.max(0, shownRows - flagged.length)),
-                },
-              ]
-            : []),
-        ]
-      : [{ title: null, people: others, shown: others.slice(0, shownRows) }]
-  );
+  type Line =
+    | { key: string; kind: "title"; title: string; count: number }
+    | { key: string; kind: "person"; person: TenantOverviewItem };
+
+  /** The same line for the same person object, so an answer that keeps a person renders nothing of their row again. */
+  const personLines = new WeakMap<TenantOverviewItem, Line>();
+  function personLine(person: TenantOverviewItem): Line {
+    let line = personLines.get(person);
+    if (!line) {
+      line = { key: person.tenantId ?? person.slug ?? "", kind: "person", person };
+      personLines.set(person, line);
+    }
+    return line;
+  }
+
+  /**
+   * The mounted rows, each section's title row before its people. One keyed list, so a sort that ends the split moves
+   * the rows it has and mounts none again.
+   */
+  const lines = $derived.by(() => {
+    const result: Line[] = [];
+    const add = (title: string | null, all: TenantOverviewItem[], shown: number) => {
+      if (title) result.push({ key: `title:${title}`, kind: "title", title, count: all.length });
+      for (const person of all.slice(0, shown)) result.push(personLine(person));
+    };
+    if (flagged.length > 0) {
+      add("Flagged", flagged, shownRows);
+      if (others.length > 0) add("Other people", others, Math.max(0, shownRows - flagged.length));
+    } else {
+      add(null, others, shownRows);
+    }
+    return result;
+  });
 
   const PROFILE_TICKS = [0, 6, 12, 18];
 </script>
@@ -423,26 +440,23 @@
   {/if}
   <div role="table" aria-labelledby={labelledby} data-testid="people-table">
     {@render headings()}
-    {#each sections as section (section.title)}
-      <div role="rowgroup">
-        {#if section.title}
+    <div role="rowgroup">
+      {#each lines as line (line.key)}
+        {#if line.kind === "title"}
           <div role="row">
             <div role="cell" aria-colspan={columnCount} class="px-3 pt-5 pb-1">
               <h2 class="text-sm font-semibold">
-                {section.title}
-                <span class="font-normal text-muted-foreground tabular-nums">{section.people.length}</span>
+                {line.title}
+                <span class="font-normal text-muted-foreground tabular-nums">{line.count}</span>
               </h2>
             </div>
           </div>
+        {:else if review}
+          <ReviewRow person={line.person} cell={cellOf(line.person)} />
+        {:else}
+          <PersonRow person={line.person} />
         {/if}
-        {#each section.shown as person (person.tenantId)}
-          {#if review}
-            <ReviewRow {person} cell={cellOf(person)} />
-          {:else}
-            <PersonRow {person} />
-          {/if}
-        {/each}
-      </div>
-    {/each}
+      {/each}
+    </div>
   </div>
 </div>
