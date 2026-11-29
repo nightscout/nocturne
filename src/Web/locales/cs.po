@@ -8209,11 +8209,11 @@ msgstr "Střední GI"
 msgid "High GI"
 msgstr "Vysoký GI"
 
-#: src/routes/(authenticated)/food/FoodRow.svelte
+#: src/lib/components/food/FavoriteStar.svelte
 msgid "Remove from favorites"
 msgstr "Odebrat z oblíbených"
 
-#: src/routes/(authenticated)/food/FoodRow.svelte
+#: src/lib/components/food/FavoriteStar.svelte
 msgid "Add to favorites"
 msgstr "Přidat do oblíbených"
 
