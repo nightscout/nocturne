@@ -426,25 +426,30 @@ public class GoalsDatasetTests
     }
 
     [Fact]
-    public async Task A_goal_the_engine_can_no_longer_check_keeps_its_record_for_every_reader()
+    public async Task A_goal_the_engine_can_no_longer_check_keeps_its_record_for_a_reader_without_its_scopes_but_not_a_24_hour_reader()
     {
-        // 999 days is past what the engine checks, so the gate finds no fact to keep a reader from: the stored record shows.
+        // 999 days is past what the engine checks, so the gate finds no fact: no scope keeps a reader from the stored
+        // record, but the 24-hour limit holds whatever the fact.
         var goal = ReplacedOf(Now.AddDays(-50), Now.AddHours(-1), reached: Now.AddHours(-3)) with { Days = 999 };
         var harness = HarnessWith(goal);
-        new GoalJudge(new GoalCatalogue(ReportSpecValidatorTests.Registry, RecordDatasetTests.Validator))
-            .Gate(goal, new GoalReader(new HashSet<string> { Scope.ReportsRead }, true)).Uncheckable
-            .Should().Be(GoalUncheckableReason.UnknownFact);
+        var gate = new GoalJudge(new GoalCatalogue(ReportSpecValidatorTests.Registry, RecordDatasetTests.Validator));
+        gate.Gate(goal, new GoalReader(new HashSet<string> { Scope.ReportsRead }, false)).Uncheckable.Should().Be(GoalUncheckableReason.UnknownFact);
+        gate.Gate(goal, new GoalReader(new HashSet<string>(Full), true)).Uncheckable.Should().Be(GoalUncheckableReason.HistoryLimited);
         const string Table = """
             { "version": 1, "range": { "hours": 2160 }, "panels": [ { "kind": "table", "dataset": { "name": "goals" } } ] }
             """;
 
-        foreach (var (clamped, scopes) in new[] { (false, new[] { Scope.ReportsRead }), (true, Full) })
+        foreach (var (clamped, scopes, state, reached) in new[]
+                 {
+                     (false, new[] { Scope.ReportsRead }, "reached", (long?)Ms(Now.AddHours(-3))),
+                     (true, Full, "replaced", null),
+                 })
         {
             var (runner, context, _) = clamped ? harness.ArrangeClamped(scopes) : harness.Arrange(scopes);
             var row = (await runner.RunAsync(Spec(Table), context, CancellationToken.None)).Panels.Single().Rows.Single();
 
-            row["state"].Should().Be("reached");
-            row["reached"].Should().Be(Ms(Now.AddHours(-3)));
+            row["state"].Should().Be(state);
+            row["reached"].Should().Be(reached);
         }
     }
 
