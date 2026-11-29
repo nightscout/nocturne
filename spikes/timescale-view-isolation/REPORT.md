@@ -342,12 +342,13 @@ What drives the gaps:
   exist: Timescale refuses to update a column that a unique index on a compressed chunk depends on.
   With those two indexes dropped it works.
 - **The first write timings were inflated by bloat.** `17_softdelete_tenant.txt` (382 ms for 200
-  soft deletes, 0.6–0.9 s for one row by id, 5 s for the flag update) and W6 ran on chunks that
-  carried 7.8 million dead decompressed rows and 7.4 GB of index pages left by earlier aborted runs
-  (next section). After VACUUM + REINDEX the same script (`results/17b_softdelete_tenant_clean.txt`,
-  through the view as `nocturne_app`, tenant as a value) gives the numbers below. The reads were
-  re-run on the clean data too (`results/07b_perf_reads_clean.txt`) and did not change: R4 95.8 ms,
-  R9 40.0 ms, the others within about a third of the table above in both directions.
+  soft deletes, 0.6–0.9 s for one row by id, 5 s for the flag update) ran on chunks that carried
+  7.8 million dead decompressed rows and 7.4 GB of index pages left by earlier aborted runs (next
+  section). W6 probably did too. After VACUUM + REINDEX the same script
+  (`results/17b_softdelete_tenant_clean.txt`, through the view as `nocturne_app`, tenant as a value)
+  gives the numbers below. The reads were re-run on the clean data too
+  (`results/07b_perf_reads_clean.txt`) and the picture is the same: R4 95.8 ms, R9 40.0 ms, the
+  others within about a third of the table above in both directions.
 
 | Write on B, clean, tenant as a value, partial unique indexes dropped | Time |
 |---|---|
