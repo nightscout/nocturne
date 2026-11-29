@@ -108,6 +108,16 @@ export function previewPendingSentence(pending: number): string {
   return `The data of ${plural(pending, ["# more person", "# more people"])} is loading.`;
 }
 
+/** The count of a draft after its re-reads ran out with the figures of `pending` people still not read. */
+export function previewIncompleteSentence(pending: number): string {
+  return `The count is not complete. The data of ${plural(pending, ["# more person", "# more people"])} did not load.`;
+}
+
+/** A draft whose rule has nobody to apply to. `team`: a team's rule. */
+export function previewNoPeopleSentence(team: boolean): string {
+  return team ? "This team follows no people that you can see." : "You follow no people.";
+}
+
 /** How many of the people a rule applies to it cannot be checked for. `team`: a team's rule. */
 export function cannotCheckSentence(count: number, team: boolean): string {
   return team

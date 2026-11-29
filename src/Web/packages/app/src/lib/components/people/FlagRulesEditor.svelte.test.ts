@@ -134,7 +134,7 @@ describe("FlagRulesEditor", () => {
   it("counts the people a draft flags once it stops changing", async () => {
     render(FlagRulesEditor, { props: personal });
     await page.getByRole("button", { name: "Add a rule" }).click();
-    expect(page.getByTestId("flag-rule-preview").elements()).toHaveLength(0);
+    expect(page.getByText("This rule flags", { exact: false }).elements()).toHaveLength(0);
 
     await page.getByTestId("flag-rule-preset").first().click();
 
@@ -285,7 +285,7 @@ describe("FlagRulesEditor", () => {
 
       await page.getByRole("button", { name: "Add a rule" }).click();
       await page.getByTestId("flag-rule-preset").first().click();
-      await expect.element(page.getByTestId("flag-rule-preview")).toBeVisible();
+      await expect.element(page.getByTestId("flag-rule-preview-count")).toHaveTextContent("This rule flags 9 of 11 people.");
       expect(state.previews.at(-1)).toEqual(expect.objectContaining({ teamId }));
       await page.getByRole("button", { name: "Save rule" }).click();
       expect(state.createTeam).toHaveBeenCalledWith({ teamId, request: expect.objectContaining({ field: "timeBelow", value: 4 }) });

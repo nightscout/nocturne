@@ -4,6 +4,8 @@ import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { makeRule, makeRuleReason } from "./flag-rule-fixtures.js";
 import {
   cannotCheckSentence,
+  previewIncompleteSentence,
+  previewNoPeopleSentence,
   previewPendingSentence,
   previewSentence,
   ruleLevelLabel,
@@ -165,6 +167,13 @@ describe("rule levels and previews", () => {
       "This rule flags 0 of 1 person."
     );
     expect(previewSentence({ flagged: 0, checked: 0, pending: 2, cannotCheck: 0 })).toBeNull();
+  });
+
+  it("says a count is not complete, and that there is nobody to count", () => {
+    expect(previewIncompleteSentence(1)).toBe("The count is not complete. The data of 1 more person did not load.");
+    expect(previewIncompleteSentence(4)).toBe("The count is not complete. The data of 4 more people did not load.");
+    expect(previewNoPeopleSentence(true)).toBe("This team follows no people that you can see.");
+    expect(previewNoPeopleSentence(false)).toBe("You follow no people.");
   });
 
   it("says whose data is still loading", () => {
