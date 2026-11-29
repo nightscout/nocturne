@@ -61,6 +61,15 @@
                 Snoozed until {time(alert.snoozedUntil)}
               </span>
             {/if}
+            {#if alert.silencedAt}
+              <span
+                class="ml-2 inline-flex items-center gap-1 text-xs text-muted-foreground"
+                data-testid="alert-silent"
+              >
+                <BellOff class="h-3 w-3" />
+                Silent while a higher alert is active
+              </span>
+            {/if}
             {#if actions.hasAccount && seenBy(alert.receipts)}
               <span class="ml-2 text-xs text-muted-foreground">
                 {seenBy(alert.receipts)}

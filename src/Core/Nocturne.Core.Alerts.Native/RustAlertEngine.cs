@@ -169,10 +169,12 @@ public static partial class RustAlertEngine
         IReadOnlyDictionary<string, DateTime>? timers = null,
         RustTrackerState? tracker = null,
         bool includeLeaves = false,
-        IReadOnlyDictionary<string, DateTime>? notTrue = null)
+        IReadOnlyDictionary<string, DateTime>? notTrue = null,
+        RustSupersession? supersession = null)
     {
         return Evaluate(new RustEvaluateRequest
         {
+            Supersession = supersession,
             Rule = rule,
             Context = context,
             Now = now,

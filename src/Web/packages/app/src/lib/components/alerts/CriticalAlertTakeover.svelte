@@ -19,7 +19,8 @@
 
   const critical = $derived(
     actions.alerts.filter(
-      (a) => a.severity === "critical" && !a.snoozedUntil && actions.isOutstanding(a)
+      (a) =>
+        a.severity === "critical" && !a.snoozedUntil && !a.silencedAt && actions.isOutstanding(a)
     )
   );
   const current = $derived(critical[0]);

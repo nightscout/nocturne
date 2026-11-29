@@ -128,7 +128,8 @@ public class AlertEngineCorpusTests
                 AlertEngineEvaluation evaluation;
                 try
                 {
-                    evaluation = await engine.EvaluateRuleAsync(snapshot, context, options, ct);
+                    evaluation = await engine.EvaluateRuleAsync(
+                        snapshot, context, options with { Supersession = SupersessionOf(tick.Supersession) }, ct);
                 }
                 catch (RustAlertEngineException)
                 {
@@ -145,6 +146,13 @@ public class AlertEngineCorpusTests
         var file = new ExpectedFile { Scenario = scenario.Name, Ticks = expectedTicks };
         return JsonSerializer.SerializeToNode(file, CorpusJson.Options)!;
     }
+
+    private static AlertSupersession? SupersessionOf(ScenarioSupersession? supersession) =>
+        supersession is null
+            ? null
+            : new AlertSupersession(
+                supersession.Supersedes.ToDictionary(r => r.Key, r => (IReadOnlyList<Guid>)r.Value),
+                supersession.Open.ToHashSet());
 
     private static void AssertMatches(JsonNode actual, JsonNode expected, string scenarioName)
     {

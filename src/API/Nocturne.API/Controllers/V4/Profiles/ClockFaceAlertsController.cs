@@ -84,6 +84,7 @@ public class ClockFaceAlertsController(
                 .Where(i => i.ResolvedAt == null)
                 .Select(i => AlertSnooze.ActiveUntil(i.SnoozedUntil, now))
                 .Max(),
+            SilencedAt = e.SilencedAt,
         }).ToArray());
     }
 

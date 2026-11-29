@@ -144,6 +144,22 @@ public class AlertRuleEntity : ITenantScoped, IAuditable
     public StarterAlertKind? StarterKind { get; set; }
 
     /// <summary>
+    /// The <see cref="AlertPreset.Id"/> the rule was created from, or null for a rule made without
+    /// one. Only creation reads it, to link the preset's <see cref="AlertPreset.Supersedes"/>.
+    /// </summary>
+    [Column("preset")]
+    [MaxLength(ColumnLengths.AlertRule.Preset)]
+    public string? Preset { get; set; }
+
+    /// <summary>
+    /// The rules this rule silences while its alert is open (docs/alerts/engine-semantics.md
+    /// §6.5.6); null on a rule that has never had any. Each is another rule of the tenant, and the
+    /// relation has no cycle; a rule deleted since stays listed and names nothing.
+    /// </summary>
+    [Column("supersedes")]
+    public List<Guid>? Supersedes { get; set; }
+
+    /// <summary>
     /// Why the rule needs its owner to look at it, one of <see cref="AlertRuleReviewReasons"/>:
     /// a data repair changed or disabled it. Null otherwise; an edit clears it.
     /// </summary>

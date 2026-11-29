@@ -93,11 +93,12 @@ describe("CriticalAlertTakeover", () => {
 		expect(calls.sounds).toEqual([]);
 	});
 
-	it("stays down for an alert that is acknowledged, muted or snoozed", async () => {
+	it("stays down for an alert that is acknowledged, muted, snoozed or silent", async () => {
 		activeAlerts = [
 			excursion("ack", { acknowledgedAt: new Date().toISOString() }),
 			excursion("mute", { mutedByCaller: true }),
 			excursion("snz", { snoozedUntil: new Date(Date.now() + 600_000).toISOString() }),
+			excursion("silent", { silencedAt: new Date().toISOString() }),
 		];
 
 		render(CriticalAlertTakeover);

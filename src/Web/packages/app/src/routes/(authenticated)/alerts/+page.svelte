@@ -352,6 +352,8 @@
                 <Badge variant="outline" class="shrink-0">
                   Snoozed until {formatClock(a.snoozedUntil)}
                 </Badge>
+              {:else if a.silencedAt}
+                <Badge variant="outline" class="shrink-0" data-testid="alert-silent">Silent</Badge>
               {/if}
             </div>
           {/each}

@@ -50,7 +50,8 @@ public class AlertReferenceServiceTests
             NullLogger<AlertReferenceService>.Instance);
     }
 
-    private async Task<Guid> SeedRuleAsync(AlertConditionType type, object conditionPayload)
+    private async Task<Guid> SeedRuleAsync(
+        AlertConditionType type, object conditionPayload, List<Guid>? supersedes = null)
     {
         await using var db = new NocturneDbContext(_options) { TenantId = _tenantId };
         var id = Guid.NewGuid();
@@ -63,11 +64,62 @@ public class AlertReferenceServiceTests
             ConditionParams = ConditionSchema.Stamp(JsonSerializer.Serialize(conditionPayload, JsonOptions)),
             ClientConfiguration = "{}",
             IsEnabled = true,
+            Supersedes = supersedes,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,
         });
         await db.SaveChangesAsync();
         return id;
+    }
+
+    private Task<Guid> SeedThresholdAsync(params Guid[] supersedes) =>
+        SeedRuleAsync(AlertConditionType.Threshold, new ThresholdCondition("<", 70m), [.. supersedes]);
+
+    // ---- CheckSupersedesAsync ----
+
+    [NativeFact]
+    public async Task CheckSupersedes_TenantRules_AreAccepted()
+    {
+        var lower = await SeedThresholdAsync();
+        var higher = await SeedThresholdAsync();
+
+        (await _sut.CheckSupersedesAsync(higher, [lower], CancellationToken.None)).Should().BeNull();
+        (await _sut.CheckSupersedesAsync(null, [lower], CancellationToken.None)).Should().BeNull();
+    }
+
+    [NativeFact]
+    public async Task CheckSupersedes_ItsOwnId_IsRefused()
+    {
+        var rule = await SeedThresholdAsync();
+
+        (await _sut.CheckSupersedesAsync(rule, [rule], CancellationToken.None)).Should().NotBeNull();
+    }
+
+    [NativeFact]
+    public async Task CheckSupersedes_AnIdThatIsNotTheTenantsRule_IsRefused()
+    {
+        var rule = await SeedThresholdAsync();
+
+        (await _sut.CheckSupersedesAsync(rule, [Guid.NewGuid()], CancellationToken.None)).Should().NotBeNull();
+    }
+
+    [NativeFact]
+    public async Task CheckSupersedes_ACycleThroughAnotherRule_IsRefused()
+    {
+        var top = await SeedThresholdAsync();
+        var middle = await SeedThresholdAsync(top);
+
+        (await _sut.CheckSupersedesAsync(top, [middle], CancellationToken.None)).Should().NotBeNull();
+    }
+
+    [NativeFact]
+    public async Task CheckSupersedes_TwoRulesSupersedingOneRule_IsNotACycle()
+    {
+        var lower = await SeedThresholdAsync();
+        await SeedThresholdAsync(lower);
+        var other = await SeedThresholdAsync();
+
+        (await _sut.CheckSupersedesAsync(other, [lower], CancellationToken.None)).Should().BeNull();
     }
 
     // ---- FindReferencingRulesAsync ----

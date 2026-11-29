@@ -13,8 +13,9 @@ public enum AlertPresetGroup
 /// <summary>
 /// A ready-made alert: one condition with a fixed comparison, so a person sets a number and never
 /// an operator. The alert wizard offers every preset, and the setup hub starts a tenant with the
-/// ones that have a <see cref="StarterKind"/>. A preset is where a rule starts and nothing ties a
-/// rule to it afterwards.
+/// ones that have a <see cref="StarterKind"/>. A preset is where a rule starts: the rule records
+/// which, so that creation can link it to the rules of the presets it supersedes or is superseded
+/// by, and nothing else reads that afterwards.
 /// </summary>
 /// <param name="Id">The preset's stable key; the wizard has its name and description under it.</param>
 /// <param name="CanWait">Whether the condition can be held for a time before the alert starts. A
@@ -48,6 +49,12 @@ public sealed record AlertPreset(
 
     /// <summary>The setup hub's starter rule this preset is, when it is one.</summary>
     public StarterAlertKind? StarterKind { get; init; }
+
+    /// <summary>
+    /// The presets whose rules a rule of this preset supersedes (docs/alerts/engine-semantics.md
+    /// §6.5.6), linked when either rule is created after the other.
+    /// </summary>
+    public IReadOnlyList<string> Supersedes { get; init; } = [];
 }
 
 /// <summary>The one list of ready-made alerts, in the order they are offered.</summary>
@@ -59,6 +66,7 @@ public static class AlertPresets
             AlertConditionType.Threshold, Body("""{"operator":"<","value":55}"""), AutoResolve: true)
         {
             StarterKind = StarterAlertKind.UrgentLow,
+            Supersedes = ["low", "urgent_low_soon"],
         },
         new("low", AlertPresetGroup.Common, AlertRuleSeverity.Warning, CanWait: true,
             AlertConditionType.Threshold, Body("""{"operator":"<","value":70}"""), AutoResolve: true)
@@ -115,6 +123,13 @@ public static class AlertPresets
     ];
 
     private static string Body(string payload) => ConditionSchema.Stamp(payload);
+
+    /// <summary>Whether a rule of preset <paramref name="higher"/> supersedes one of <paramref name="lower"/>.</summary>
+    public static bool Supersedes(string higher, string lower) =>
+        All.FirstOrDefault(p => p.Id == higher) is { } preset && preset.Supersedes.Contains(lower);
+
+    /// <summary>Whether <paramref name="id"/> names a preset.</summary>
+    public static bool Exists(string id) => All.Any(p => p.Id == id);
 
     /// <summary>The preset the setup hub starts a tenant with for <paramref name="kind"/>.</summary>
     public static AlertPreset Starter(StarterAlertKind kind) => All.Single(p => p.StarterKind == kind);

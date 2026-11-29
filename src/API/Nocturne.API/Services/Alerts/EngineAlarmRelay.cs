@@ -181,6 +181,7 @@ internal sealed class EngineAlarmRelay(
     /// The unresolved instances that keep their excursion sounding. An excursion in hysteresis counts:
     /// it is still open and returns to active without a new dispatch, so an all-clear sent then would
     /// leave it silent if the condition returns. A lapsed snooze counts too, before the engine resumes it.
+    /// A silent excursion does not: nothing is sent for it until its release re-notifies it.
     /// </summary>
     private static IQueryable<AlertInstanceEntity> Alarming(NocturneDbContext db, DateTime now) =>
         db.AlertInstances
@@ -191,6 +192,7 @@ internal sealed class EngineAlarmRelay(
                         && (i.SnoozedUntil == null || i.SnoozedUntil <= now)
                         && i.AlertExcursion!.EndedAt == null
                         && i.AlertExcursion.AcknowledgedAt == null
+                        && i.AlertExcursion.SilencedAt == null
                         && i.AlertExcursion.AlertRule!.IsEnabled)
             .Where(RaisesAlarmByRule);
 

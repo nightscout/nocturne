@@ -172,12 +172,19 @@ public class AlertSetupService(
         Guid callerId, DateTime? callerAccessEndsAt, SaveAlertSetupRequest request, CancellationToken ct)
     {
         await using (var unit = await DbUnitOfWork.OpenAsync(contexts, ct))
-            await SaveStartersAsync(unit, callerId, callerAccessEndsAt, request, ct);
+        {
+            var retired = await unit.CommitAsync(
+                token => SaveStartersAsync(unit, callerId, callerAccessEndsAt, request, token), ct: ct);
+            rearm.Committed();
+            if (retired.Count > 0)
+                await retirement.CloseAsync(retired, unit.Context.TenantId, CancellationToken.None);
+        }
 
         return await GetAsync(callerId, ct);
     }
 
-    private async Task SaveStartersAsync(
+    /// <returns>The rules the save turned off, which the caller closes once it has committed.</returns>
+    private async Task<IReadOnlyList<Guid>> SaveStartersAsync(
         DbUnitOfWork unit, Guid callerId, DateTime? callerAccessEndsAt, SaveAlertSetupRequest request, CancellationToken ct)
     {
         var db = unit.Context;
@@ -194,8 +201,8 @@ public class AlertSetupService(
 
         var units = await UnitsAsync(callerId, ct);
         var writer = new AlertRuleRepository(unit, time);
+        await writer.LockRelationsAsync(ct);
         var starters = await writer.GetStarterRulesAsync(ct);
-        var tenantId = db.TenantId;
         var channelWrites = await _channels.ToWritesAsync(channelRequests, callerId, callerAccessEndsAt, db, ct);
         var rearmed = new List<Guid>();
         var retired = new List<Guid>();
@@ -239,7 +246,8 @@ public class AlertSetupService(
                             AutoResolveEnabled: autoResolve is not null, AutoResolveParams: autoResolve,
                             ClientConfiguration: "{}"),
                         channelWrites,
-                        StarterKind: kind),
+                        StarterKind: kind,
+                        Preset: preset.Id),
                     ct));
                 continue;
             }
@@ -271,8 +279,7 @@ public class AlertSetupService(
             await rearm.SaveAndClearAsync(unit, rearmed, ct);
         else
             await db.SaveChangesAsync(ct);
-        if (retired.Count > 0)
-            await retirement.CloseAsync(retired, tenantId, CancellationToken.None);
+        return retired;
     }
 
     /// <summary>

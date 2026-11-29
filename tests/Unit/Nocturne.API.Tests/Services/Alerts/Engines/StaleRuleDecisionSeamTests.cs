@@ -58,7 +58,7 @@ public class StaleRuleDecisionSeamTests
         var time = new ManualTimeProvider();
         time.SetUtcNow(T0);
         var store = new InMemoryTrackerRepository([rule]);
-        var excursion = await store.CreateExcursionAsync(RuleId, T0.AddMinutes(-5));
+        var excursion = await store.CreateExcursionAsync(RuleId, T0.AddMinutes(-5), null);
         await store.UpsertTrackerStateAsync(new AlertTrackerState
         {
             AlertRuleId = RuleId,
@@ -320,8 +320,9 @@ public class StaleRuleDecisionSeamTests
         public Task<AlertRule?> GetRuleAsync(Guid alertRuleId, CancellationToken ct = default) =>
             inner.GetRuleAsync(alertRuleId, ct);
 
-        public Task<AlertExcursion> CreateExcursionAsync(Guid alertRuleId, DateTime startedAt, CancellationToken ct = default) =>
-            inner.CreateExcursionAsync(alertRuleId, startedAt, ct);
+        public Task<AlertExcursion> CreateExcursionAsync(
+            Guid alertRuleId, DateTime startedAt, DateTime? silencedAt, CancellationToken ct = default) =>
+            inner.CreateExcursionAsync(alertRuleId, startedAt, silencedAt, ct);
 
         public Task<AlertExcursion?> GetExcursionAsync(Guid excursionId, CancellationToken ct = default) =>
             inner.GetExcursionAsync(excursionId, ct);

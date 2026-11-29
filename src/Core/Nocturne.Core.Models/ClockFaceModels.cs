@@ -587,4 +587,10 @@ public class ClockAlertDto
 
     /// <summary>When the latest snooze on it lapses, or null when it is not snoozed.</summary>
     public DateTime? SnoozedUntil { get; set; }
+
+    /// <summary>
+    /// Since when it is silent while a rule that supersedes its rule is open, or null when it is not
+    /// (docs/alerts/engine-semantics.md §6.5.6).
+    /// </summary>
+    public DateTime? SilencedAt { get; set; }
 }

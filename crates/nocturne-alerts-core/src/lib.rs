@@ -29,6 +29,7 @@ pub mod model;
 pub mod next_change;
 pub mod paths;
 pub mod replay;
+pub mod supersession;
 pub mod sustained;
 pub mod truth;
 pub mod unknown;

@@ -6,12 +6,13 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Nocturne.API.Tests.Infrastructure;
 
 /// <summary>
-/// The engine decides an open excursion's acknowledgement and snooze (docs/alerts/engine-semantics.md
-/// §6.5), and the host stores only what an engine action returned: <c>ExcursionLifecycle.Store</c>
-/// for a tracked row, and the lapse writes of <c>AlertRepository</c>, which persist a lapse under a
-/// compare-and-set on the snooze the decision read. Each member that writes
-/// <c>acknowledged_at</c>, <c>acknowledged_by</c>, <c>snoozed_until</c>, <c>snooze_count</c> or
-/// <c>renotified_at</c> is listed here, by the kind of write it makes, with the reason it may.
+/// The engine decides an open excursion's acknowledgement, snooze and silence
+/// (docs/alerts/engine-semantics.md §6.5), and the host stores only what an engine action or
+/// evaluation returned: <c>ExcursionLifecycle.Store</c> for a tracked row, and the lapse and silence
+/// writes of <c>AlertRepository</c>, which persist a decision under a compare-and-set on the row the
+/// decision read. Each member that writes <c>acknowledged_at</c>, <c>acknowledged_by</c>,
+/// <c>snoozed_until</c>, <c>snooze_count</c>, <c>renotified_at</c> or <c>silenced_at</c> is listed
+/// here, by the kind of write it makes, with the reason it may.
 /// </summary>
 /// <remarks>
 /// Syntax only, so a write is recognised by its shape: an assignment or increment of a member with
@@ -40,6 +41,12 @@ public partial class ExcursionLifecycleWriterGuardTests
             "writes the post-state an engine action returned onto the tracked excursion or instance",
         [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.EndLapsedSnoozeAsync ({Set})"] =
             "ends a lapse the engine did not extend, while the snooze still holds the lapse that was decided, with the re-notification it owes in the same write",
+        [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.SilenceExcursionAsync ({Set})"] =
+            "stores the silence the engine recorded, while the excursion is open and not silent already",
+        [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.EndSilenceAsync ({Set})"] =
+            "ends a silence the engine found over, while the excursion still holds the silence that was decided, with the re-notification it owes in the same write",
+        [$"{Data}/Repositories/AlertTrackerRepository.cs: AlertTrackerRepository.CreateExcursionAsync ({Create})"] =
+            "opens the excursion the engine's evaluation opened, silent from its opening when the evaluation found it silent",
         [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.ExtendLapsedSnoozeAsync ({Set})"] =
             "writes the extension the engine decided, while the snooze still holds the lapse that was decided",
         [$"{Data}/Repositories/AlertTrackerRepository.cs: AlertTrackerRepository.MapAlertExcursion ({Create})"] =
@@ -48,7 +55,7 @@ public partial class ExcursionLifecycleWriterGuardTests
             "creates sample alert history: closed excursions, some acknowledged, which no engine action reaches",
     };
 
-    private static readonly string[] Names = ["AcknowledgedAt", "AcknowledgedBy", "SnoozedUntil", "SnoozeCount", "RenotifiedAt"];
+    private static readonly string[] Names = ["AcknowledgedAt", "AcknowledgedBy", "SnoozedUntil", "SnoozeCount", "RenotifiedAt", "SilencedAt"];
 
     private static readonly string[] Rows = ["AlertExcursionEntity", "AlertInstanceEntity"];
 
@@ -163,9 +170,9 @@ public partial class ExcursionLifecycleWriterGuardTests
         _ => string.Empty,
     };
 
-    [GeneratedRegex(@"\bset\b[^;]*\b(acknowledged_at|acknowledged_by|snoozed_until|snooze_count|renotified_at)""?\s*=", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\bset\b[^;]*\b(acknowledged_at|acknowledged_by|snoozed_until|snooze_count|renotified_at|silenced_at)""?\s*=", RegexOptions.IgnoreCase)]
     private static partial Regex ColumnWrite();
 
-    [GeneratedRegex(@"\binsert\s+into\s+[^(;]*\([^);]*\b(acknowledged_at|acknowledged_by|snoozed_until|snooze_count|renotified_at)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\binsert\s+into\s+[^(;]*\([^);]*\b(acknowledged_at|acknowledged_by|snoozed_until|snooze_count|renotified_at|silenced_at)\b", RegexOptions.IgnoreCase)]
     private static partial Regex ColumnInsert();
 }

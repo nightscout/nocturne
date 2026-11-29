@@ -31,7 +31,7 @@ public static class AlertRuleMapper
         r.Id, r.TenantId, r.Name, Readable(r.ConditionType),
         r.ConditionParams, Readable(r.Severity), r.ClientConfiguration, r.SortOrder,
         r.AutoResolveEnabled, r.AutoResolveParams, r.AllowThroughDnd, Readable(r.ScopeClass), r.OnUnknown,
-        r.GlucoseFreshnessMinutes, r.EnabledAt);
+        r.GlucoseFreshnessMinutes, r.EnabledAt, r.Supersedes);
 
     public static AlertRuleChannelSnapshot ToSnapshot(AlertRuleChannelEntity c) => new(
         c.Id, c.AlertRuleId, c.ChannelType,

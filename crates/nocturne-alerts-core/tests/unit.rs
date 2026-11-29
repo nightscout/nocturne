@@ -478,6 +478,7 @@ fn held_rule(condition_type: ConditionKind, condition_params: Value) -> Rule {
         on_unknown: OnUnknown::Hold,
         glucose_freshness: DEFAULT_GLUCOSE_FRESHNESS,
         enabled_at: None,
+        supersedes: Vec::new(),
     }
 }
 
@@ -1360,6 +1361,7 @@ fn relapsing_low_rule() -> Rule {
         on_unknown: OnUnknown::Hold,
         glucose_freshness: DEFAULT_GLUCOSE_FRESHNESS,
         enabled_at: None,
+        supersedes: Vec::new(),
     }
 }
 

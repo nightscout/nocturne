@@ -9,11 +9,13 @@ use chrono::{DateTime, TimeDelta, Utc};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{Map, Number, Value};
+use uuid::Uuid;
 
 use crate::engine::format_instant;
 use crate::enums::CmpOp;
 use crate::eval::DEFAULT_GLUCOSE_FRESHNESS;
 use crate::model::{ConditionKind, Margined, Payload, decimal_from_number, parse_payload};
+use crate::supersession::Supersession;
 
 /// The open excursion's acknowledgement and snooze.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -26,6 +28,11 @@ pub struct Lifecycle {
     /// Manual snoozes and smart-snooze extensions alike, capped by
     /// [`SnoozePolicy::max_count`].
     pub snooze_count: u32,
+    /// Since when the engine has found the excursion silent
+    /// (engine-semantics.md §6.5.6); absent while it has not. Set by a silent
+    /// opening or a `supersession` action and cleared by the action that
+    /// finds the silence over, so a release is decided once.
+    pub silenced_since: Option<DateTime<Utc>>,
 }
 
 impl Lifecycle {
@@ -39,6 +46,9 @@ impl Lifecycle {
         }
         if self.snooze_count > 0 {
             into.insert("snooze_count".into(), self.snooze_count.into());
+        }
+        if let Some(at) = self.silenced_since {
+            into.insert("silenced_since".into(), format_instant(at).into());
         }
     }
 }
@@ -401,6 +411,9 @@ pub struct Lapse {
     /// The snooze conditions' evaluation; `None` when the host has not
     /// evaluated them.
     pub conditions: Option<ConditionsResult>,
+    /// What a lapse that would re-notify reads to end quietly while the rule
+    /// is silent; absent, the rule is not.
+    pub supersession: Option<Supersession>,
 }
 
 /// An action on the open excursion's lifecycle.
@@ -408,8 +421,14 @@ pub struct Lapse {
 #[serde(try_from = "WireAction")]
 pub enum Action {
     Acknowledge,
-    Snooze { minutes: u32, policy: SnoozePolicy },
+    Snooze {
+        minutes: u32,
+        policy: SnoozePolicy,
+    },
     SnoozeLapsed(Lapse),
+    /// Whether the rule is silent now: records a silence that began and
+    /// decides one that ended (engine-semantics.md §6.5.6).
+    Supersession(Supersession),
 }
 
 impl Action {
@@ -417,9 +436,19 @@ impl Action {
     #[must_use]
     pub fn policy(&self) -> Option<&SnoozePolicy> {
         match self {
-            Action::Acknowledge => None,
+            Action::Acknowledge | Action::Supersession(_) => None,
             Action::Snooze { policy, .. } => Some(policy),
             Action::SnoozeLapsed(lapse) => Some(&lapse.policy),
+        }
+    }
+
+    /// The supersession the action reads, which needs the rule's id.
+    #[must_use]
+    pub fn supersession(&self) -> Option<&Supersession> {
+        match self {
+            Action::Supersession(s) => Some(s),
+            Action::SnoozeLapsed(lapse) => lapse.supersession.as_ref(),
+            Action::Acknowledge | Action::Snooze { .. } => None,
         }
     }
 }
@@ -440,6 +469,8 @@ struct WireAction {
     readings: Vec<TrendReading>,
     #[serde(default)]
     conditions: Option<String>,
+    #[serde(default)]
+    supersession: Option<Supersession>,
 }
 
 impl TryFrom<WireAction> for Action {
@@ -475,8 +506,13 @@ impl TryFrom<WireAction> for Action {
                     condition_params: w.condition_params,
                     readings: w.readings,
                     conditions,
+                    supersession: w.supersession,
                 }))
             }
+            "supersession" => Ok(Action::Supersession(
+                w.supersession
+                    .ok_or("a supersession action needs supersession")?,
+            )),
             other => Err(format!("unknown action '{}'", other.escape_default())),
         }
     }
@@ -515,11 +551,15 @@ impl LapseReason {
     }
 }
 
-/// Why an ended snooze sends nothing.
+/// Why an ended snooze or an ended silence sends nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quiet {
     Hysteresis,
     Acknowledged,
+    /// The rule is silent (engine-semantics.md §6.5.6).
+    Superseded,
+    /// A snooze, lapsed or not, whose lapse decides the re-notification.
+    Snoozed,
 }
 
 impl Quiet {
@@ -528,8 +568,19 @@ impl Quiet {
         match self {
             Quiet::Hysteresis => "hysteresis",
             Quiet::Acknowledged => "acknowledged",
+            Quiet::Superseded => "superseded",
+            Quiet::Snoozed => "snoozed",
         }
     }
+}
+
+/// What a re-notification follows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Renotified {
+    /// A snooze that lapsed and ended.
+    Lapse(LapseReason),
+    /// A silence that ended while the excursion stayed open.
+    Released,
 }
 
 /// Why an action changed nothing although it was well formed.
@@ -564,8 +615,12 @@ pub enum ActOutcome {
         lapse: LapseReason,
         quiet: Quiet,
     },
-    /// The snooze ended and the alert is sent again.
-    Renotify(LapseReason),
+    /// The alert is sent again.
+    Renotify(Renotified),
+    /// The rule was found silent, from now.
+    Silenced,
+    /// The silence ended and nothing is sent.
+    SilenceEnded(Quiet),
     /// The lapse needs the snooze conditions evaluated: the host evaluates
     /// them and acts again with the result. Nothing changed.
     ConditionsNeeded,
@@ -573,7 +628,7 @@ pub enum ActOutcome {
 }
 
 impl ActOutcome {
-    /// `{type, lapse?, quiet?, refusal?}`.
+    /// `{type, lapse?, released?, quiet?, refusal?}`.
     #[must_use]
     pub fn to_json(self) -> Value {
         let (kind, lapse, quiet, refusal) = match self {
@@ -584,7 +639,10 @@ impl ActOutcome {
             ActOutcome::SnoozeEnded { lapse, quiet } => {
                 ("snooze_ended", Some(lapse), Some(quiet), None)
             }
-            ActOutcome::Renotify(lapse) => ("renotify", Some(lapse), None, None),
+            ActOutcome::Renotify(Renotified::Lapse(lapse)) => ("renotify", Some(lapse), None, None),
+            ActOutcome::Renotify(Renotified::Released) => ("renotify", None, None, None),
+            ActOutcome::Silenced => ("silenced", None, None, None),
+            ActOutcome::SilenceEnded(quiet) => ("silence_ended", None, Some(quiet), None),
             ActOutcome::ConditionsNeeded => ("conditions_needed", None, None, None),
             ActOutcome::Refused(refusal) => ("refused", None, None, Some(refusal)),
         };
@@ -592,6 +650,9 @@ impl ActOutcome {
         o.insert("type".into(), kind.into());
         if let Some(lapse) = lapse {
             o.insert("lapse".into(), lapse.wire().into());
+        }
+        if self == ActOutcome::Renotify(Renotified::Released) {
+            o.insert("released".into(), true.into());
         }
         if let Some(quiet) = quiet {
             o.insert("quiet".into(), quiet.wire().into());
@@ -610,11 +671,12 @@ pub(crate) enum Open {
     Hysteresis,
 }
 
-/// Applies `action` to an open excursion's `lifecycle`, or refuses it with
-/// none (`open` is `None`).
+/// Applies `action` to the `lifecycle` of rule `rule_id`'s open excursion, or
+/// refuses it with none (`open` is `None`).
 pub(crate) fn act(
     lifecycle: &mut Lifecycle,
     open: Option<Open>,
+    rule_id: Uuid,
     action: &Action,
     now: DateTime<Utc>,
 ) -> ActOutcome {
@@ -636,7 +698,40 @@ pub(crate) fn act(
             snooze_for(lifecycle, now, *minutes);
             ActOutcome::Snoozed
         }
-        Action::SnoozeLapsed(lapse) => lapsed(lifecycle, open, lapse, now),
+        Action::SnoozeLapsed(lapse) => lapsed(lifecycle, open, rule_id, lapse, now),
+        Action::Supersession(s) => supersession(lifecycle, open, s.silent(rule_id), now),
+    }
+}
+
+/// Records a silence that began, or decides one that ended: a release
+/// re-notifies an active excursion that is neither acknowledged nor snoozed.
+/// A snooze, lapsed or not, leaves the re-notification to its lapse, so the
+/// alert is not sent twice. A release in hysteresis keeps the silence, so the
+/// same action after the excursion resumes is the release, and a close ends it
+/// with nothing sent.
+fn supersession(
+    lifecycle: &mut Lifecycle,
+    open: Open,
+    silent: bool,
+    now: DateTime<Utc>,
+) -> ActOutcome {
+    match (silent, lifecycle.silenced_since) {
+        (true, Some(_)) | (false, None) => ActOutcome::None,
+        (true, None) => {
+            lifecycle.silenced_since = Some(now);
+            ActOutcome::Silenced
+        }
+        (false, Some(_)) if open == Open::Hysteresis => ActOutcome::None,
+        (false, Some(_)) => {
+            lifecycle.silenced_since = None;
+            if lifecycle.acknowledged_at.is_some() {
+                ActOutcome::SilenceEnded(Quiet::Acknowledged)
+            } else if lifecycle.snoozed_until.is_some() {
+                ActOutcome::SilenceEnded(Quiet::Snoozed)
+            } else {
+                ActOutcome::Renotify(Renotified::Released)
+            }
+        }
     }
 }
 
@@ -650,7 +745,16 @@ fn snooze_for(lifecycle: &mut Lifecycle, now: DateTime<Utc>, minutes: u32) {
     lifecycle.snooze_count = lifecycle.snooze_count.saturating_add(1);
 }
 
-fn lapsed(lifecycle: &mut Lifecycle, open: Open, lapse: &Lapse, now: DateTime<Utc>) -> ActOutcome {
+/// A lapse that re-notifies sends the alert a release would, so it also ends
+/// a recorded silence. A lapse that is silent records the silence, so that its
+/// release re-notifies.
+fn lapsed(
+    lifecycle: &mut Lifecycle,
+    open: Open,
+    rule_id: Uuid,
+    lapse: &Lapse,
+    now: DateTime<Utc>,
+) -> ActOutcome {
     let Some(until) = lifecycle.snoozed_until else {
         return ActOutcome::None;
     };
@@ -702,8 +806,19 @@ fn lapsed(lifecycle: &mut Lifecycle, open: Open, lapse: &Lapse, now: DateTime<Ut
             lapse: reason,
             quiet: Quiet::Acknowledged,
         }
+    } else if lapse
+        .supersession
+        .as_ref()
+        .is_some_and(|s| s.silent(rule_id))
+    {
+        lifecycle.silenced_since.get_or_insert(now);
+        ActOutcome::SnoozeEnded {
+            lapse: reason,
+            quiet: Quiet::Superseded,
+        }
     } else {
-        ActOutcome::Renotify(reason)
+        lifecycle.silenced_since = None;
+        ActOutcome::Renotify(Renotified::Lapse(reason))
     }
 }
 

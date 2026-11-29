@@ -76,6 +76,7 @@ public sealed class InMemoryTrackerRepository : IAlertTrackerRepository
     private readonly Dictionary<Guid, AlertTrackerState> _states = new();
     private readonly Dictionary<Guid, AlertExcursion> _excursions = new();
     private readonly Dictionary<Guid, int> _excursionOrdinals = new();
+    private readonly Dictionary<Guid, DateTime> _silencedAt = new();
     private int _nextOrdinal = 1;
 
     public InMemoryTrackerRepository(IEnumerable<AlertRule> rules)
@@ -99,7 +100,8 @@ public sealed class InMemoryTrackerRepository : IAlertTrackerRepository
     public Task<AlertRule?> GetRuleAsync(Guid alertRuleId, CancellationToken ct = default) =>
         Task.FromResult(_rules.TryGetValue(alertRuleId, out var r) ? r : null);
 
-    public Task<AlertExcursion> CreateExcursionAsync(Guid alertRuleId, DateTime startedAt, CancellationToken ct = default)
+    public Task<AlertExcursion> CreateExcursionAsync(
+        Guid alertRuleId, DateTime startedAt, DateTime? silencedAt, CancellationToken ct = default)
     {
         var ordinal = _nextOrdinal++;
         var excursion = new AlertExcursion
@@ -110,8 +112,14 @@ public sealed class InMemoryTrackerRepository : IAlertTrackerRepository
         };
         _excursions[excursion.Id] = excursion;
         _excursionOrdinals[excursion.Id] = ordinal;
+        if (silencedAt is { } at)
+            _silencedAt[excursion.Id] = at;
         return Task.FromResult(excursion);
     }
+
+    /// <summary>Since when the excursion has been silent, or null.</summary>
+    public DateTime? SilencedAt(Guid? excursionId) =>
+        excursionId is { } id && _silencedAt.TryGetValue(id, out var at) ? at : null;
 
     public Task<AlertExcursion?> GetExcursionAsync(Guid excursionId, CancellationToken ct = default) =>
         Task.FromResult(_excursions.GetValueOrDefault(excursionId));

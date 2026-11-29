@@ -254,8 +254,9 @@ pub unsafe extern "C" fn nocturne_alerts_tracker_close_elapsed_hysteresis(
     }
 }
 
-/// Applies one action (acknowledge, snooze, a lapsed snooze) to one rule's
-/// open excursion. Free the result with [`nocturne_alerts_free_string`].
+/// Applies one action (acknowledge, snooze, a lapsed snooze, a supersession)
+/// to one rule's open excursion. Free the result with
+/// [`nocturne_alerts_free_string`].
 ///
 /// # Safety
 /// `request_json` must be null or a NUL-terminated string valid for reads for

@@ -57,6 +57,7 @@
   import ChannelsNotSent from "#lib/components/alerts/ChannelsNotSent.svelte";
   import { channelNotSentMessage } from "#lib/components/alerts/channelState.svelte.js";
   import AdvancedSection from "#lib/components/alerts/AdvancedSection.svelte";
+  import SupersedesSection from "#lib/components/alerts/SupersedesSection.svelte";
   import ReplayPanel from "#lib/components/alerts/ReplayPanel.svelte";
   import HistoryCheck from "#lib/components/alerts/HistoryCheck.svelte";
   import OpenOnlyWarning from "#lib/components/alerts/OpenOnlyWarning.svelte";
@@ -103,7 +104,8 @@
 
   const historyQuery = $derived(getAlertHistory({ page: 1, pageSize: 25, alertRuleId: ruleId }));
 
-  const availableRules = $derived<{ id: string; name: string }[]>((rulesQuery.current ?? []).filter((r) => r.id !== ruleId).map((r) => ({ id: r.id ?? "", name: r.name ?? "(unnamed)" })));
+  const otherRules = $derived((rulesQuery.current ?? []).filter((r) => r.id !== ruleId));
+  const availableRules = $derived<{ id: string; name: string }[]>(otherRules.map((r) => ({ id: r.id ?? "", name: r.name ?? "(unnamed)" })));
   const history = $derived<HistoryExcursionResponse[]>(historyQuery.current?.items ?? []);
   const historyLoading = $derived(historyQuery.current === undefined);
 
@@ -502,6 +504,24 @@
               {ruleId}
             />
             <OpenOnlyWarning channels={editor.channels} />
+          </CardContent>
+        </Card>
+
+        <Card data-testid="alert-supersedes-card">
+          <CardHeader>
+            <CardTitle>Alerts this alert replaces</CardTitle>
+            <CardDescription>
+              While this alert is active, the alerts you select stay in the list but send nothing.
+              When this alert stops, an alert that is still active sends again.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <SupersedesSection
+              bind:supersedes={editor.supersedes}
+              rules={otherRules}
+              channels={editor.channels}
+              blocked={ruleQuery.current?.cannotSupersede ?? []}
+            />
           </CardContent>
         </Card>
 

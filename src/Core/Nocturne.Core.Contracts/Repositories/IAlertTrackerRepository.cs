@@ -50,10 +50,15 @@ public interface IAlertTrackerRepository
     /// </summary>
     /// <param name="alertRuleId">The <see cref="AlertRule"/> that triggered the excursion.</param>
     /// <param name="startedAt">UTC time when the excursion began.</param>
+    /// <param name="silencedAt">
+    /// When the excursion opened silent (docs/alerts/engine-semantics.md §6.5.6), so its opening sends
+    /// nothing; null for an opening that is not.
+    /// </param>
     /// <returns>The newly created <see cref="AlertExcursion"/>.</returns>
     Task<AlertExcursion> CreateExcursionAsync(
         Guid alertRuleId,
         DateTime startedAt,
+        DateTime? silencedAt,
         CancellationToken ct = default);
 
     /// <summary>The excursion with <paramref name="excursionId"/>, or <c>null</c> if there is none.</summary>

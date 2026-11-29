@@ -153,6 +153,7 @@ public static class ColumnLengths
     {
         public const int Name = 128;
         public const int Description = 512;
+        public const int Preset = 32;
     }
 
     /// <summary>The string columns of an in-app notification.</summary>

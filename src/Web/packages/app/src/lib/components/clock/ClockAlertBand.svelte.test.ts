@@ -36,6 +36,15 @@ describe("ClockAlertBand", () => {
     expect(seen).toEqual(["e"]);
   });
 
+  it("marks an alert that is silent while a higher alert is active", async () => {
+    render(ClockAlertBand, {
+      alerts: [{ ...firing, silencedAt: new Date().toISOString() }],
+      now: Date.now(),
+    });
+
+    await expect.element(page.getByTestId("clock-alert-silent")).toBeVisible();
+  });
+
   it("says so once this clock has seen it", async () => {
     render(ClockAlertBand, {
       alerts: [{ ...firing, seenHere: true }],

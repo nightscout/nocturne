@@ -24,6 +24,7 @@ use uuid::Uuid;
 
 use nocturne_alerts_core::excursion::{CloseReason, ExcursionTracker};
 use nocturne_alerts_core::lifecycle::Action;
+use nocturne_alerts_core::supersession::Supersession;
 
 const RULE: Uuid = Uuid::nil();
 
@@ -47,6 +48,12 @@ struct Step {
     reason: Option<String>,
     #[serde(default)]
     action: Option<Action>,
+    /// The tracker's rule; a scenario that reads a supersession names it on
+    /// every step.
+    #[serde(default)]
+    rule_id: Option<Uuid>,
+    #[serde(default)]
+    supersession: Option<Supersession>,
 }
 
 fn lifecycle_corpus_dir() -> PathBuf {
@@ -58,30 +65,44 @@ fn lifecycle_corpus_dir() -> PathBuf {
 
 fn step(tracker: &mut ExcursionTracker, step: &Step) -> Value {
     let mut o = Map::new();
+    let rule = step.rule_id.unwrap_or(RULE);
     let transition = match step.call.as_str() {
-        "tracker_process" => tracker
-            .process_evaluation(RULE, step.condition_met, step.auto_resolve_met, step.now)
-            .to_json(),
+        "tracker_process" => {
+            let opened = tracker.process_evaluation(
+                rule,
+                step.condition_met,
+                step.auto_resolve_met,
+                step.now,
+            );
+            tracker
+                .silence_opening(
+                    rule,
+                    opened,
+                    &step.supersession.clone().unwrap_or_default(),
+                    step.now,
+                )
+                .to_json()
+        }
         "tracker_force_close" => {
             let reason = step.reason.as_deref().expect("force_close names a reason");
             let reason = CloseReason::from_wire(reason).expect("known close reason");
-            tracker.force_close(RULE, reason, step.now).to_json()
+            tracker.force_close(rule, reason, step.now).to_json()
         }
         "tracker_close_elapsed_hysteresis" => {
-            tracker.close_elapsed_hysteresis(RULE, step.now).to_json()
+            tracker.close_elapsed_hysteresis(rule, step.now).to_json()
         }
         "tracker_act" => {
             let action = step.action.as_ref().expect("tracker_act carries an action");
             if action.policy().is_some_and(|p| p.malformed) {
                 o.insert("malformed_policy".into(), true.into());
             }
-            tracker.act(RULE, action, step.now).to_json()
+            tracker.act(rule, action, step.now).to_json()
         }
         other => panic!("unknown call '{other}'"),
     };
     o.insert("transition".into(), transition);
     let mut t = Map::new();
-    if let Some(state) = tracker.state(RULE) {
+    if let Some(state) = tracker.state(rule) {
         t.insert("state".into(), state.state.wire().into());
         state.lifecycle.write(&mut t);
     }

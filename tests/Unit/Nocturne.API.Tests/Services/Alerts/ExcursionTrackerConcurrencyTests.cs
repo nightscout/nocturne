@@ -143,7 +143,7 @@ public class ExcursionTrackerConcurrencyTests
             Task.FromResult(rules.FirstOrDefault(r => r.Id == alertRuleId));
 
         public Task<AlertExcursion> CreateExcursionAsync(
-            Guid alertRuleId, DateTime startedAt, CancellationToken ct = default)
+            Guid alertRuleId, DateTime startedAt, DateTime? silencedAt, CancellationToken ct = default)
         {
             var excursion = new AlertExcursion
             {

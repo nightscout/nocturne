@@ -114,7 +114,7 @@ final class CorpusScenarioTests: XCTestCase {
                 if let flag = response["malformed_policy"] { projected["malformed_policy"] = flag }
                 projected["transition"] = try XCTUnwrap(response["transition"])
                 projected["tracker"] = returned.filter {
-                    ["state", "acknowledged_at", "snoozed_until", "snooze_count"].contains($0.key)
+                    ["state", "acknowledged_at", "snoozed_until", "snooze_count", "silenced_since"].contains($0.key)
                 }
                 XCTAssertEqual(projected, expectedStep, "\(name) step \(index)")
                 tracker = returned

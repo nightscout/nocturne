@@ -119,6 +119,9 @@ public sealed record ScenarioRule
     /// <summary>When the rule was last enabled; absent is not recorded.</summary>
     [JsonPropertyName("enabled_at")]
     public DateTime? EnabledAt { get; init; }
+
+    /// <summary>The rules it silences while open; replay reads it (engine-semantics.md §6.5.6).</summary>
+    public List<Guid>? Supersedes { get; init; }
 }
 
 public sealed record ScenarioTick
@@ -127,6 +130,17 @@ public sealed record ScenarioTick
     public required DateTime At { get; init; }
 
     public required ScenarioContext Context { get; init; }
+
+    /// <summary>The relation and the open set every rule's evaluation on the tick reads; absent finds no rule silent.</summary>
+    public ScenarioSupersession? Supersession { get; init; }
+}
+
+/// <summary>The evaluate envelope's <c>supersession</c> (engine-semantics.md §6.5.6).</summary>
+public sealed record ScenarioSupersession
+{
+    public Dictionary<Guid, List<Guid>> Supersedes { get; init; } = [];
+
+    public List<Guid> Open { get; init; } = [];
 }
 
 /// <summary>
@@ -313,6 +327,9 @@ public sealed record ExpectedRuleResult
     [JsonPropertyName("close_reason")]
     public string? CloseReason { get; init; }
 
+    /// <summary>An opening the engine silenced (engine-semantics.md §6.5.6); carried only when true.</summary>
+    public bool? Silent { get; init; }
+
     /// <summary>The evaluation's hold reached the engine's bound (§6.4); carried only when true.</summary>
     [JsonPropertyName("held_too_long")]
     public bool? HeldTooLong { get; init; }
@@ -391,6 +408,9 @@ public sealed record ExpectedTrackerState
     /// <summary>When the rule's current hold began; present only while it is held (§6.4).</summary>
     [JsonPropertyName("held_since")]
     public DateTime? HeldSince { get; init; }
+
+    /// <summary>Since when the open excursion has been silent (engine-semantics.md §6.5.6); present only while it is.</summary>
+    public DateTime? SilencedSince { get; init; }
 }
 
 public sealed record ExpectedTimerOp(

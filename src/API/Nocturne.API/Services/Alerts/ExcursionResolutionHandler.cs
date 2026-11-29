@@ -12,8 +12,8 @@ namespace Nocturne.API.Services.Alerts;
 /// orchestrator's per-reading state machine or <see cref="AlertSweepJob"/>'s
 /// periodic run): stamps <c>resolution_reason</c> on instances, expires their
 /// pending deliveries, deletes members' mutes of the excursion, broadcasts
-/// <c>alert_resolved</c>, archives the in-app notifications and clears the alarm, then records
-/// that the close it was handed owes no more work, while its stamp still holds
+/// <c>alert_resolved</c>, archives the in-app notifications and clears the alarm, then records that
+/// the close it was handed owes no more work, while its stamp still holds
 /// (<see cref="IAlertRepository.SettleTransitionAsync"/>).
 /// </summary>
 /// <remarks>
