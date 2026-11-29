@@ -19,7 +19,7 @@ internal static class SweepServices
 {
     /// <summary>
     /// Adds a double for each sweep service the collection does not already register: the notices
-    /// with nothing to report, a supersession check that finds nothing, a settable tenant and the
+    /// with nothing to report, a supersession check and a repeat check that find nothing, a settable tenant and the
     /// scope's audit context.
     /// </summary>
     public static IServiceCollection AddSweepServices(this IServiceCollection services)
@@ -29,6 +29,7 @@ internal static class SweepServices
         services.TryAddSingleton(Mock.Of<IClockAnomalyNotice>());
         services.TryAddSingleton(Mock.Of<IAlertChannelNotice>());
         services.TryAddSingleton(Mock.Of<IAlertSupersessionCheck>());
+        services.TryAddSingleton(Mock.Of<IAlertRepeatCheck>());
         services.TryAddScoped<ITenantAccessor>(_ => new SettableTenantAccessor());
         services.TryAddScoped<IAuditContext, AuditContext>();
         services.TryAddSingleton(_ => Lifecycles.Engine());

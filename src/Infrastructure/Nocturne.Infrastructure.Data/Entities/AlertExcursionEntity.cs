@@ -69,6 +69,13 @@ public class AlertExcursionEntity : ITenantScoped, IAuditable
     public DateTime? HysteresisStartedAt { get; set; }
 
     /// <summary>
+    /// Where the repeat interval runs from, as the engine last returned it
+    /// (docs/alerts/engine-semantics.md §6.5.7); null while the excursion has no repeat clock.
+    /// </summary>
+    [Column("renotify_from")]
+    public DateTime? RenotifyFrom { get; set; }
+
+    /// <summary>
     /// Set only on the row of a notice about the rule: for a notice that its stored condition cannot
     /// be evaluated, the version of the condition the notice was sent for
     /// (<c>UnevaluableRuleNotice.VersionOf</c>), or of its auto-resolve and snooze trees for a notice

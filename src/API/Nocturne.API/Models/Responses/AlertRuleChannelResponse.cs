@@ -9,6 +9,8 @@ public class AlertRuleChannelResponse
     public string Destination { get; set; } = string.Empty;
     public string? DestinationLabel { get; set; }
     public int SortOrder { get; set; }
+    /// <summary>The lowest escalation level a send goes to this channel at; 0 for every send.</summary>
+    public int FromLevel { get; set; }
     /// <summary>Channel-specific config (e.g. device_action capabilities). Null when unset.</summary>
     public object? Metadata { get; set; }
     /// <summary>Whether a webhook signing secret is stored for this channel. The secret itself is

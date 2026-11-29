@@ -68,8 +68,9 @@ public static partial class RustAlertEngine
 
     /// <summary>
     /// A successful act envelope carries <c>transition</c> and <c>tracker</c>; the transition carries
-    /// <c>lapse</c>, <c>released</c>, <c>quiet</c> and <c>refusal</c> exactly on the outcomes that
-    /// have them. A re-notification is a lapse's or a release's, never both.
+    /// <c>lapse</c>, <c>released</c>, <c>interval</c>, <c>quiet</c> and <c>refusal</c> exactly on the
+    /// outcomes that have them. A re-notification has exactly one cause: a lapse, a release or an
+    /// interval.
     /// </summary>
     internal static RustTrackerActResponse ParseTrackerActResponse(string responseJson, string operation)
     {
@@ -79,10 +80,12 @@ public static partial class RustAlertEngine
         var type = transition.Type;
         Require(
             (type is RustLifecycleOutcome.SnoozeExtended or RustLifecycleOutcome.SnoozeEnded
-                 || (type == RustLifecycleOutcome.Renotify && !transition.Released))
+                 || (type == RustLifecycleOutcome.Renotify && !transition.Released && !transition.Interval))
                 == (transition.Lapse is not null),
             operation, "transition.lapse");
         Require(!transition.Released || type == RustLifecycleOutcome.Renotify, operation, "transition.released");
+        Require(!transition.Interval || type == RustLifecycleOutcome.Renotify, operation, "transition.interval");
+        Require(!(transition.Released && transition.Interval), operation, "transition.interval");
         Require(
             (type is RustLifecycleOutcome.SnoozeEnded or RustLifecycleOutcome.SilenceEnded) == (transition.Quiet is not null),
             operation, "transition.quiet");

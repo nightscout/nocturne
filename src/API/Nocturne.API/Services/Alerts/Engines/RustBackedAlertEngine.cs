@@ -66,7 +66,7 @@ internal sealed class RustBackedAlertEngine(
         var (response, result) = errors.Track("evaluate", () =>
         {
             var response = RustAlertEngine.Evaluate(
-                RustEnvelopeMapper.BuildRule(ruleRow),
+                RustEnvelopeMapper.BuildRule(ruleRow, opening: trackerState?.ActiveExcursionId is null),
                 RustEnvelopeMapper.BuildContext(context),
                 now,
                 RustEnvelopeMapper.BuildTimers(timers.FirstTrue),

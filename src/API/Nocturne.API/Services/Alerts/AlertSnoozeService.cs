@@ -37,6 +37,8 @@ internal sealed class AlertSnoozeService(
     ILogger<AlertSnoozeService> logger)
     : IAlertSnoozeService
 {
+    private readonly HashSet<Guid> _refusedPolicies = [];
+
     public async Task<SnoozeOutcome> SnoozeAsync(Guid instanceId, int minutes, CancellationToken ct)
     {
         var tenantId = tenantAccessor.TenantId;
@@ -117,14 +119,14 @@ internal sealed class AlertSnoozeService(
         var ruleEntity = excursion?.AlertRule;
         if (excursion is null || ruleEntity is null)
         {
-            await repository.EndLapsedSnoozeAsync(instance.Id, lapsed, silencedAt: null, renotifyAt: null, ct);
+            await repository.EndLapsedSnoozeAsync(instance.Id, lapsed, silencedAt: null, renotifyAt: null, level: 0, renotifyFrom: null, ct);
             return false;
         }
 
         // The caller has decided against extending the snooze, so the lapse is decided under the
         // default policy, which never extends: what is left is whether the alert still stands and
         // is not silent.
-        var lapse = lifecycle.Act(
+        var lapse = lifecycle.ActUnderStoredPolicy(
             TrackerOf(instance, now),
             new RustLifecycleAction
             {
@@ -133,7 +135,13 @@ internal sealed class AlertSnoozeService(
                 Supersession = RustEnvelopeMapper.BuildSupersession(await repository.GetSupersessionAsync(ct)),
             },
             now,
-            ruleEntity.Id);
+            ruleEntity.Id,
+            ruleEntity.Renotify,
+            out var refused);
+        if (refused && _refusedPolicies.Add(ruleEntity.Id))
+            logger.LogWarning(
+                "The engine refuses the stored repeat policy of rule {AlertRuleId}; its lapsed snoozes end without it until the rule is saved again",
+                ruleEntity.Id);
         if (lapse.Transition!.Type == RustLifecycleOutcome.None)
             return false;
 
@@ -141,7 +149,7 @@ internal sealed class AlertSnoozeService(
             || !ruleEntity.IsEnabled
             || !AlertRuleMapper.IsReadable(ruleEntity))
         {
-            await repository.EndLapsedSnoozeAsync(instance.Id, lapsed, silencedAt: null, renotifyAt: null, ct);
+            await repository.EndLapsedSnoozeAsync(instance.Id, lapsed, silencedAt: null, renotifyAt: null, level: 0, renotifyFrom: null, ct);
             if (lapse.Tracker?.SilencedSince is { } silencedSince && excursion.SilencedAt is null)
                 await repository.SilenceExcursionAsync(excursion.Id, silencedSince, ct);
             return false;
@@ -150,7 +158,9 @@ internal sealed class AlertSnoozeService(
         var rule = AlertRuleMapper.ToSnapshot(ruleEntity);
         var sent = await renotifier.RenotifyAsync(
             rule, excursion.Id, instance.Id, now,
-            renotifyAt => repository.EndLapsedSnoozeAsync(instance.Id, lapsed, excursion.SilencedAt, renotifyAt, ct),
+            renotifyAt => repository.EndLapsedSnoozeAsync(
+                instance.Id, lapsed, excursion.SilencedAt, renotifyAt, lapse.Transition.Level,
+                lapse.Tracker?.RenotifyFrom, ct),
             ct);
         if (sent == Renotification.EndedWhileSending)
             await resolutionHandler.CloseAgainIfEndedAsync(excursion.Id, tenantAccessor.TenantId, ct);
@@ -174,5 +184,6 @@ internal sealed class AlertSnoozeService(
             instance.SnoozedUntil,
             instance.SnoozeCount,
             now,
-            instance.AlertExcursion?.SilencedAt);
+            instance.AlertExcursion?.SilencedAt,
+            instance.RenotifyCount);
 }

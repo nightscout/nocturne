@@ -220,8 +220,10 @@ public class AlertRulesController : ControllerBase
         [FromBody] CreateAlertRuleRequest request, CancellationToken ct)
     {
         var trees = RequestTrees.From(request.ConditionParams, request.AutoResolveParams, request.ClientConfiguration);
-        if (RejectInvalidConditions(request.ConditionType, trees, request.AutoResolveEnabled) is { } invalid)
+        if (RejectInvalidConditions(request.ConditionType, trees, request.AutoResolveEnabled, request.Renotify) is { } invalid)
             return invalid;
+        if (RejectChannelLevels(request.Channels?.Select(c => c.FromLevel), request.Renotify) is { } badLevel)
+            return badLevel;
 
         // No cycle detection on create: the new id is server-generated, so the proposed tree
         // cannot reference an id it doesn't yet know. Cycles can only be introduced via PUT.
@@ -262,7 +264,8 @@ public class AlertRulesController : ControllerBase
                         trees.ClientConfiguration ?? "{}",
                         OnUnknown: request.OnUnknown ?? AlertRuleOnUnknown.Hold,
                         GlucoseFreshnessMinutes: request.GlucoseFreshnessMinutes,
-                        Supersedes: request.Supersedes),
+                        Supersedes: request.Supersedes,
+                        Renotify: request.Renotify),
                     channels,
                     Preset: request.Preset),
                 token);
@@ -293,9 +296,13 @@ public class AlertRulesController : ControllerBase
         if (rule is null)
             return NotFound();
 
+        var renotify = request.ClearRenotify ? null : request.Renotify ?? rule.Rule.Renotify;
         var trees = RequestTrees.From(request.ConditionParams, request.AutoResolveParams, request.ClientConfiguration);
-        if (RejectInvalidConditions(request.ConditionType, trees, request.AutoResolveEnabled) is { } invalid)
+        if (RejectInvalidConditions(request.ConditionType, trees, request.AutoResolveEnabled, renotify) is { } invalid)
             return invalid;
+        if (RejectChannelLevels(
+                request.Channels?.Select(c => c.FromLevel) ?? rule.Channels.Select(c => c.FromLevel), renotify) is { } badLevel)
+            return badLevel;
 
         await using var unit = await DbUnitOfWork.OpenAsync(_contextFactory, ct);
         var db = unit.Context;
@@ -345,7 +352,8 @@ public class AlertRulesController : ControllerBase
             trees.ClientConfiguration ?? "{}",
             OnUnknown: onUnknown,
             GlucoseFreshnessMinutes: glucoseFreshnessMinutes,
-            Supersedes: request.Supersedes);
+            Supersedes: request.Supersedes,
+            Renotify: renotify);
         var refused = await unit.CommitAsync<ActionResult?>(async token =>
         {
             var rules = new AlertRuleRepository(unit, _time);
@@ -592,7 +600,7 @@ public class AlertRulesController : ControllerBase
         {
             return _conditionValidator.Validate(
                 rule.ConditionType, rule.ConditionParams, rule.AutoResolveEnabled,
-                rule.AutoResolveParams, rule.ClientConfiguration);
+                rule.AutoResolveParams, rule.ClientConfiguration, rule.Renotify);
         }
         catch (RustAlertEngineException ex)
         {
@@ -743,6 +751,7 @@ public class AlertRulesController : ControllerBase
             : AlertRuleResponses.Json(record.Rule.AutoResolveParams),
         OnUnknown = record.Rule.OnUnknown,
         GlucoseFreshnessMinutes = record.Rule.GlucoseFreshnessMinutes,
+        Renotify = record.Rule.Renotify,
         ClientConfiguration = AlertRuleResponses.Json(record.Rule.ClientConfiguration),
         Channels = record.Channels
             .Select(AlertRuleResponses.Channel)
@@ -784,9 +793,27 @@ public class AlertRulesController : ControllerBase
     /// <c>{scope}:{path}</c> and each value a reason code, suffixed <c>:{field}</c> when the
     /// problem is on a field; the <c>issues</c> extension carries the same list structured.
     /// </summary>
-    private ActionResult? RejectInvalidConditions(AlertConditionType type, RequestTrees trees, bool autoResolveEnabled) =>
+    private ActionResult? RejectInvalidConditions(
+        AlertConditionType type, RequestTrees trees, bool autoResolveEnabled, AlertRenotify? renotify) =>
         ConditionProblem(_conditionValidator.Validate(
-            type, trees.ConditionParams, autoResolveEnabled, trees.AutoResolveParams, trees.ClientConfiguration));
+            type, trees.ConditionParams, autoResolveEnabled, trees.AutoResolveParams, trees.ClientConfiguration, renotify));
+
+    /// <summary>
+    /// Returns a <c>400</c> when a channel waits for a level the rule's repeats never reach: each
+    /// channel's <see cref="CreateAlertRuleChannelRequest.FromLevel"/> is from 0 to the highest level
+    /// of <paramref name="renotify"/>'s steps, which is 0 without steps; or when the rule has channels
+    /// and none starts at level 0, which the first alert is sent at.
+    /// </summary>
+    private BadRequestObjectResult? RejectChannelLevels(IEnumerable<int>? fromLevels, AlertRenotify? renotify)
+    {
+        var levels = fromLevels?.ToList() ?? [];
+        var highest = renotify?.HighestLevel ?? 0;
+        if (levels.Where(l => l < 0 || l > highest).Select(l => (int?)l).FirstOrDefault() is { } level)
+            return BadRequest(new { message = $"A channel cannot start at level {level}: the rule's repeats reach level {highest} at most." });
+        return levels.Count > 0 && !levels.Contains(0)
+            ? BadRequest(new { message = "At least one channel must start at level 0, or the first alert reaches no channel." })
+            : null;
+    }
 
     /// <inheritdoc cref="RejectInvalidConditions"/>
     private ActionResult? ConditionProblem(IReadOnlyList<RustValidationIssue> issues)
@@ -940,6 +967,9 @@ public class AlertRuleResponse
     /// <summary>How many minutes old a reading may be before the rule's glucose conditions read it
     /// unknown; null is the engine's default (docs/alerts/engine-semantics.md §3).</summary>
     public int? GlucoseFreshnessMinutes { get; set; }
+    /// <summary>How often the open alert is sent again while nobody answers it, and the level each
+    /// repeat reaches (docs/alerts/engine-semantics.md §6.5.7); null repeats nothing.</summary>
+    public AlertRenotify? Renotify { get; set; }
     public object ClientConfiguration { get; set; } = new { };
     /// <summary>Flat list of delivery channels. Dispatched in parallel when the rule fires.</summary>
     public List<AlertRuleChannelResponse> Channels { get; set; } = [];
@@ -967,6 +997,10 @@ public class CreateAlertRuleRequest
     public string? OnUnknown { get; set; }
     /// <summary>In <see cref="AlertRuleGlucoseFreshness"/>'s range; null is the engine's default.</summary>
     public int? GlucoseFreshnessMinutes { get; set; }
+    /// <summary>The rule's repeat interval, 1 to 1440 minutes, and escalation steps, each starting at a
+    /// higher repeat count and level from 1 to 9, at most 9 of them; null repeats nothing. The engine
+    /// checks it (docs/alerts/engine-semantics.md §6.5.7).</summary>
+    public AlertRenotify? Renotify { get; set; }
     public object? ClientConfiguration { get; set; }
     public List<CreateAlertRuleChannelRequest>? Channels { get; set; }
     /// <summary>The rules this rule silences while its alert is open; each another rule of the
@@ -998,6 +1032,11 @@ public class UpdateAlertRuleRequest
     public int? GlucoseFreshnessMinutes { get; set; }
     /// <summary>Returns the rule to the engine's default bound; not with <see cref="GlucoseFreshnessMinutes"/>.</summary>
     public bool ClearGlucoseFreshness { get; set; }
+    /// <summary>As <see cref="CreateAlertRuleRequest.Renotify"/>; null keeps the stored policy.
+    /// <see cref="ClearRenotify"/> clears it.</summary>
+    public AlertRenotify? Renotify { get; set; }
+    /// <summary>Stops the rule's repeats; not with <see cref="Renotify"/>.</summary>
+    public bool ClearRenotify { get; set; }
     public object? ClientConfiguration { get; set; }
     public List<CreateAlertRuleChannelRequest>? Channels { get; set; }
     /// <summary>The rules this rule silences while its alert is open; null keeps the stored

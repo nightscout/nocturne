@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use nocturne_alerts_core::model::ParseError;
 use nocturne_alerts_core::paths::{AUTO_RESOLVE_ROOT, SNOOZE_ROOT};
+use nocturne_alerts_core::renotify::validate_renotify;
 use nocturne_alerts_core::validate::{snooze_tree, validate_node, validate_rule};
 
 use crate::envelope::{ok, read_request};
@@ -23,6 +24,10 @@ struct ValidateRequest {
     /// evaluate as ([`snooze_tree`]).
     #[serde(default)]
     snooze_conditions: Option<Vec<Value>>,
+    /// The rule's `renotify`, checked when present and not null
+    /// (engine-semantics.md §6.5.7).
+    #[serde(default)]
+    renotify: Option<Value>,
 }
 
 pub(crate) fn validate(request_json: &str) -> Result<Value, String> {
@@ -48,6 +53,12 @@ pub(crate) fn validate(request_json: &str) -> Result<Value, String> {
             validate_node(&snooze_tree(&conditions), SNOOZE_ROOT),
         );
     }
+
+    push(
+        &mut issues,
+        "renotify",
+        validate_renotify(req.renotify.as_ref()),
+    );
 
     Ok(ok(json!({ "valid": issues.is_empty(), "issues": issues })))
 }

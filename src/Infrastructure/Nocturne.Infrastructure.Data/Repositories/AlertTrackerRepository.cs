@@ -49,10 +49,24 @@ public class AlertTrackerRepository : IAlertTrackerRepository
         CancellationToken ct = default)
     {
         await using var lease = await OpenAsync(ct);
-        var entity = await lease.Context.AlertTrackerState
-            .FirstOrDefaultAsync(s => s.AlertRuleId == alertRuleId, ct);
+        var db = lease.Context;
+        var row = await db.AlertTrackerState
+            .Where(s => s.AlertRuleId == alertRuleId)
+            .Select(s => new
+            {
+                State = s,
+                RenotifyFrom = db.AlertExcursions
+                    .Where(e => e.Id == s.ActiveExcursionId)
+                    .Select(e => e.RenotifyFrom)
+                    .FirstOrDefault(),
+            })
+            .FirstOrDefaultAsync(ct);
 
-        return entity == null ? null : MapTrackerState(entity);
+        if (row == null)
+            return null;
+        var state = MapTrackerState(row.State);
+        state.RenotifyFrom = row.RenotifyFrom;
+        return state;
     }
 
     /// <summary>
@@ -136,6 +150,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
         Guid alertRuleId,
         DateTime startedAt,
         DateTime? silencedAt,
+        DateTime? renotifyFrom,
         CancellationToken ct = default)
     {
         var excursion = new AlertExcursionEntity
@@ -145,6 +160,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
             StartedAt = startedAt,
             OpenedOwedAt = startedAt,
             SilencedAt = silencedAt,
+            RenotifyFrom = renotifyFrom,
         };
 
         await using var lease = await OpenAsync(ct);
@@ -200,6 +216,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
     /// <param name="ct">The cancellation token.</param>
     public virtual async Task ClearHysteresisAsync(
         Guid excursionId,
+        DateTime? renotifyFrom,
         CancellationToken ct = default)
     {
         await using var lease = await OpenAsync(ct);
@@ -209,6 +226,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
         if (excursion != null)
         {
             excursion.HysteresisStartedAt = null;
+            excursion.RenotifyFrom = renotifyFrom is { } from ? NocturneDbContext.AtStoredPrecision(from) : null;
             await lease.Context.SaveChangesAsync(ct);
         }
     }
@@ -290,6 +308,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
         AutoResolveParams = entity.AutoResolveParams,
         OnUnknown = entity.OnUnknown,
         GlucoseFreshnessMinutes = entity.GlucoseFreshnessMinutes,
+        Renotify = Core.Models.Alerts.AlertRenotify.FromStored(entity.Renotify),
         CreatedAt = entity.CreatedAt,
         UpdatedAt = entity.UpdatedAt,
     };

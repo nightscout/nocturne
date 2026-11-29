@@ -458,6 +458,7 @@ public class AlertRuleRepository : IAlertRuleRepository
         entity.GlucoseFreshnessMinutes = rule.GlucoseFreshnessMinutes;
         if (rule.Supersedes is { } supersedes)
             entity.Supersedes = [.. supersedes.Distinct()];
+        entity.Renotify = AlertRenotify.ToStored(rule.Renotify);
     }
 
     private static AlertRuleChannelEntity NewChannel(
@@ -485,6 +486,7 @@ public class AlertRuleRepository : IAlertRuleRepository
                 ? null
                 : channel.RecipientSubjectId ?? stamps?.RecipientSubjectId,
             SortOrder = sortOrder,
+            FromLevel = channel.FromLevel,
             CreatedAt = now,
         };
     }

@@ -24,6 +24,7 @@ use uuid::Uuid;
 
 use nocturne_alerts_core::excursion::{CloseReason, ExcursionTracker};
 use nocturne_alerts_core::lifecycle::Action;
+use nocturne_alerts_core::renotify::Renotify;
 use nocturne_alerts_core::supersession::Supersession;
 
 const RULE: Uuid = Uuid::nil();
@@ -54,6 +55,10 @@ struct Step {
     rule_id: Option<Uuid>,
     #[serde(default)]
     supersession: Option<Supersession>,
+    /// The rule's `renotify`; a scenario that reads one names it on every
+    /// step.
+    #[serde(default)]
+    renotify: Option<Renotify>,
 }
 
 fn lifecycle_corpus_dir() -> PathBuf {
@@ -74,14 +79,14 @@ fn step(tracker: &mut ExcursionTracker, step: &Step) -> Value {
                 step.auto_resolve_met,
                 step.now,
             );
-            tracker
-                .silence_opening(
-                    rule,
-                    opened,
-                    &step.supersession.clone().unwrap_or_default(),
-                    step.now,
-                )
-                .to_json()
+            let opened = tracker.silence_opening(
+                rule,
+                opened,
+                &step.supersession.clone().unwrap_or_default(),
+                step.now,
+            );
+            tracker.start_renotify_clock(rule, opened, step.renotify.as_ref(), step.now);
+            opened.to_json()
         }
         "tracker_force_close" => {
             let reason = step.reason.as_deref().expect("force_close names a reason");
@@ -96,7 +101,9 @@ fn step(tracker: &mut ExcursionTracker, step: &Step) -> Value {
             if action.policy().is_some_and(|p| p.malformed) {
                 o.insert("malformed_policy".into(), true.into());
             }
-            tracker.act(rule, action, step.now).to_json()
+            tracker
+                .act(rule, action, step.renotify.as_ref(), step.now)
+                .to_json()
         }
         other => panic!("unknown call '{other}'"),
     };

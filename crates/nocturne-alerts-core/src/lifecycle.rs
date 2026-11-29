@@ -15,6 +15,7 @@ use crate::engine::format_instant;
 use crate::enums::CmpOp;
 use crate::eval::DEFAULT_GLUCOSE_FRESHNESS;
 use crate::model::{ConditionKind, Margined, Payload, decimal_from_number, parse_payload};
+use crate::renotify::Renotify;
 use crate::supersession::Supersession;
 
 /// The open excursion's acknowledgement and snooze.
@@ -33,6 +34,14 @@ pub struct Lifecycle {
     /// opening or a `supersession` action and cleared by the action that
     /// finds the silence over, so a release is decided once.
     pub silenced_since: Option<DateTime<Utc>>,
+    /// Interval repeats so far (engine-semantics.md §6.5.7); a snooze lapse
+    /// and a release re-notify without counting.
+    pub renotify_count: u32,
+    /// Where the repeat interval runs from: the last notification sent for
+    /// the excursion, a resume from hysteresis after it, or the first instant
+    /// the engine saw the excursion able to repeat under a `renotify` it had
+    /// no clock for. Absent while the excursion has no clock.
+    pub renotify_from: Option<DateTime<Utc>>,
 }
 
 impl Lifecycle {
@@ -49,6 +58,79 @@ impl Lifecycle {
         }
         if let Some(at) = self.silenced_since {
             into.insert("silenced_since".into(), format_instant(at).into());
+        }
+        if self.renotify_count > 0 {
+            into.insert("renotify_count".into(), self.renotify_count.into());
+        }
+        if let Some(at) = self.renotify_from {
+            into.insert("renotify_from".into(), format_instant(at).into());
+        }
+    }
+
+    /// Whether the excursion can repeat: active, unacknowledged, unsnoozed
+    /// and not silent.
+    fn can_repeat(&self, open: Open) -> bool {
+        open == Open::Active
+            && self.acknowledged_at.is_none()
+            && self.snoozed_until.is_none()
+            && self.silenced_since.is_none()
+    }
+
+    /// Where the next interval repeat falls while one can fall: the excursion
+    /// able to repeat and with a clock.
+    #[must_use]
+    pub(crate) fn repeat_due_at(&self, open: Open, renotify: &Renotify) -> Option<DateTime<Utc>> {
+        if !self.can_repeat(open) {
+            return None;
+        }
+        self.renotify_from?.checked_add_signed(renotify.interval())
+    }
+
+    /// The interval repeat due at `now`, if one is: it counts, and the clock
+    /// runs from `now`. An excursion able to repeat with no clock gets one
+    /// from `now`, so a policy added to an open alert repeats one interval
+    /// after the engine first sees it, not at once.
+    pub(crate) fn repeat(
+        &mut self,
+        open: Open,
+        renotify: &Renotify,
+        now: DateTime<Utc>,
+    ) -> Option<Renotification> {
+        if !self.can_repeat(open) {
+            return None;
+        }
+        if self.renotify_from.is_none() {
+            self.renotify_from = Some(now);
+            return None;
+        }
+        let due = self.repeat_due_at(open, renotify)?;
+        if now < due {
+            return None;
+        }
+        self.renotify_count = self.renotify_count.saturating_add(1);
+        self.renotify_from = Some(now);
+        Some(Renotification {
+            cause: RenotifyCause::Interval,
+            count: self.renotify_count,
+            level: renotify.level(self.renotify_count),
+        })
+    }
+
+    /// A lapse or a release re-notifies at the current level without
+    /// counting, and the interval runs again from it.
+    fn renotified(
+        &mut self,
+        cause: RenotifyCause,
+        renotify: Option<&Renotify>,
+        now: DateTime<Utc>,
+    ) -> Renotification {
+        if renotify.is_some() {
+            self.renotify_from = Some(now);
+        }
+        Renotification {
+            cause,
+            count: self.renotify_count,
+            level: renotify.map_or(0, |r| r.level(self.renotify_count)),
         }
     }
 }
@@ -429,6 +511,8 @@ pub enum Action {
     /// Whether the rule is silent now: records a silence that began and
     /// decides one that ended (engine-semantics.md §6.5.6).
     Supersession(Supersession),
+    /// Whether an interval repeat is due (engine-semantics.md §6.5.7).
+    Repeat,
 }
 
 impl Action {
@@ -436,7 +520,7 @@ impl Action {
     #[must_use]
     pub fn policy(&self) -> Option<&SnoozePolicy> {
         match self {
-            Action::Acknowledge | Action::Supersession(_) => None,
+            Action::Acknowledge | Action::Supersession(_) | Action::Repeat => None,
             Action::Snooze { policy, .. } => Some(policy),
             Action::SnoozeLapsed(lapse) => Some(&lapse.policy),
         }
@@ -448,7 +532,7 @@ impl Action {
         match self {
             Action::Supersession(s) => Some(s),
             Action::SnoozeLapsed(lapse) => lapse.supersession.as_ref(),
-            Action::Acknowledge | Action::Snooze { .. } => None,
+            Action::Acknowledge | Action::Snooze { .. } | Action::Repeat => None,
         }
     }
 }
@@ -509,6 +593,7 @@ impl TryFrom<WireAction> for Action {
                     supersession: w.supersession,
                 }))
             }
+            "repeat" => Ok(Action::Repeat),
             "supersession" => Ok(Action::Supersession(
                 w.supersession
                     .ok_or("a supersession action needs supersession")?,
@@ -576,11 +661,52 @@ impl Quiet {
 
 /// What a re-notification follows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Renotified {
+pub enum RenotifyCause {
+    /// The repeat interval passed since the last notification.
+    Interval,
     /// A snooze that lapsed and ended.
     Lapse(LapseReason),
     /// A silence that ended while the excursion stayed open.
     Released,
+}
+
+/// An alert sent again, and how loud.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Renotification {
+    pub cause: RenotifyCause,
+    /// Interval repeats of the excursion so far, this one included.
+    pub count: u32,
+    /// The escalation level the count has reached (engine-semantics.md
+    /// §6.5.7); 0 for a rule without steps.
+    pub level: u8,
+}
+
+impl Renotification {
+    /// `{type: "renotify", lapse? | released? | interval?, count?, level?}`,
+    /// `count` and `level` only above 0.
+    #[must_use]
+    pub fn to_json(self) -> Value {
+        let mut o = Map::new();
+        o.insert("type".into(), "renotify".into());
+        match self.cause {
+            RenotifyCause::Lapse(lapse) => {
+                o.insert("lapse".into(), lapse.wire().into());
+            }
+            RenotifyCause::Released => {
+                o.insert("released".into(), true.into());
+            }
+            RenotifyCause::Interval => {
+                o.insert("interval".into(), true.into());
+            }
+        }
+        if self.count > 0 {
+            o.insert("count".into(), self.count.into());
+        }
+        if self.level > 0 {
+            o.insert("level".into(), self.level.into());
+        }
+        Value::Object(o)
+    }
 }
 
 /// Why an action changed nothing although it was well formed.
@@ -616,7 +742,7 @@ pub enum ActOutcome {
         quiet: Quiet,
     },
     /// The alert is sent again.
-    Renotify(Renotified),
+    Renotify(Renotification),
     /// The rule was found silent, from now.
     Silenced,
     /// The silence ended and nothing is sent.
@@ -628,10 +754,12 @@ pub enum ActOutcome {
 }
 
 impl ActOutcome {
-    /// `{type, lapse?, released?, quiet?, refusal?}`.
+    /// `{type, lapse?, quiet?, refusal?}`; a re-notification is
+    /// [`Renotification::to_json`].
     #[must_use]
     pub fn to_json(self) -> Value {
         let (kind, lapse, quiet, refusal) = match self {
+            ActOutcome::Renotify(r) => return r.to_json(),
             ActOutcome::None => ("none", None, None, None),
             ActOutcome::Acknowledged => ("acknowledged", None, None, None),
             ActOutcome::Snoozed => ("snoozed", None, None, None),
@@ -639,8 +767,6 @@ impl ActOutcome {
             ActOutcome::SnoozeEnded { lapse, quiet } => {
                 ("snooze_ended", Some(lapse), Some(quiet), None)
             }
-            ActOutcome::Renotify(Renotified::Lapse(lapse)) => ("renotify", Some(lapse), None, None),
-            ActOutcome::Renotify(Renotified::Released) => ("renotify", None, None, None),
             ActOutcome::Silenced => ("silenced", None, None, None),
             ActOutcome::SilenceEnded(quiet) => ("silence_ended", None, Some(quiet), None),
             ActOutcome::ConditionsNeeded => ("conditions_needed", None, None, None),
@@ -650,9 +776,6 @@ impl ActOutcome {
         o.insert("type".into(), kind.into());
         if let Some(lapse) = lapse {
             o.insert("lapse".into(), lapse.wire().into());
-        }
-        if self == ActOutcome::Renotify(Renotified::Released) {
-            o.insert("released".into(), true.into());
         }
         if let Some(quiet) = quiet {
             o.insert("quiet".into(), quiet.wire().into());
@@ -672,12 +795,14 @@ pub(crate) enum Open {
 }
 
 /// Applies `action` to the `lifecycle` of rule `rule_id`'s open excursion, or
-/// refuses it with none (`open` is `None`).
+/// refuses it with none (`open` is `None`). `renotify` is the rule's, which a
+/// re-notification reads for its level and its clock.
 pub(crate) fn act(
     lifecycle: &mut Lifecycle,
     open: Option<Open>,
     rule_id: Uuid,
     action: &Action,
+    renotify: Option<&Renotify>,
     now: DateTime<Utc>,
 ) -> ActOutcome {
     let Some(open) = open else {
@@ -698,8 +823,11 @@ pub(crate) fn act(
             snooze_for(lifecycle, now, *minutes);
             ActOutcome::Snoozed
         }
-        Action::SnoozeLapsed(lapse) => lapsed(lifecycle, open, rule_id, lapse, now),
-        Action::Supersession(s) => supersession(lifecycle, open, s.silent(rule_id), now),
+        Action::SnoozeLapsed(lapse) => lapsed(lifecycle, open, rule_id, lapse, renotify, now),
+        Action::Supersession(s) => supersession(lifecycle, open, s.silent(rule_id), renotify, now),
+        Action::Repeat => renotify
+            .and_then(|r| lifecycle.repeat(open, r, now))
+            .map_or(ActOutcome::None, ActOutcome::Renotify),
     }
 }
 
@@ -713,6 +841,7 @@ fn supersession(
     lifecycle: &mut Lifecycle,
     open: Open,
     silent: bool,
+    renotify: Option<&Renotify>,
     now: DateTime<Utc>,
 ) -> ActOutcome {
     match (silent, lifecycle.silenced_since) {
@@ -729,7 +858,7 @@ fn supersession(
             } else if lifecycle.snoozed_until.is_some() {
                 ActOutcome::SilenceEnded(Quiet::Snoozed)
             } else {
-                ActOutcome::Renotify(Renotified::Released)
+                ActOutcome::Renotify(lifecycle.renotified(RenotifyCause::Released, renotify, now))
             }
         }
     }
@@ -753,6 +882,7 @@ fn lapsed(
     open: Open,
     rule_id: Uuid,
     lapse: &Lapse,
+    renotify: Option<&Renotify>,
     now: DateTime<Utc>,
 ) -> ActOutcome {
     let Some(until) = lifecycle.snoozed_until else {
@@ -818,7 +948,7 @@ fn lapsed(
         }
     } else {
         lifecycle.silenced_since = None;
-        ActOutcome::Renotify(Renotified::Lapse(reason))
+        ActOutcome::Renotify(lifecycle.renotified(RenotifyCause::Lapse(reason), renotify, now))
     }
 }
 

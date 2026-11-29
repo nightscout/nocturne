@@ -73,13 +73,13 @@ public class AlertRulesControllerLowCoverageTests
         var validator = new Mock<IAlertRuleConditionValidator>();
         validator
             .Setup(v => v.Validate(
-                It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns(new List<RustValidationIssue>());
         if (engineRejectsUnreadable)
         {
             validator
                 .Setup(v => v.Validate(
-                    It.IsAny<AlertConditionType>(), It.Is<string>(p => p == Unreadable), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>()))
+                    It.IsAny<AlertConditionType>(), It.Is<string>(p => p == Unreadable), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
                 .Throws(new RustAlertEngineException("cannot check"));
         }
 

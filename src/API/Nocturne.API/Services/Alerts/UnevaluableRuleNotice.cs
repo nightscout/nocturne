@@ -13,8 +13,8 @@ namespace Nocturne.API.Services.Alerts;
 
 /// <summary>
 /// Tells a rule's recipients, once per version of its condition, that the rule cannot fire until
-/// it is edited, or that its auto-resolve or smart snooze does nothing until it is edited
-/// (docs/alerts/engine-semantics.md §1.4), and takes the notice back once it can.
+/// it is edited, or that its auto-resolve, smart snooze or repeat does nothing until it is edited
+/// (docs/alerts/engine-semantics.md §1.4, §6.5.7), and takes the notice back once it can.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -22,10 +22,12 @@ namespace Nocturne.API.Services.Alerts;
 /// of its condition, by whichever of <see cref="Report"/> and <see cref="CheckAsync"/> sees the
 /// version first. A body that cannot be evaluated skips the rule, and is sent as
 /// <see cref="AlertPayloadKind.Unevaluable"/> for the version of the body
-/// (<see cref="VersionOf(AlertRuleSnapshot)"/>). An auto-resolve tree or snooze conditions that
-/// cannot be evaluated leave the rule firing, so with a body that can be they are sent as
-/// <see cref="AlertPayloadKind.PartlyUnevaluable"/> for the version of the trees that cannot
-/// (<see cref="PartsVersionOf"/>); with one that cannot, the body's notice stands for both. Since
+/// (<see cref="VersionOf(AlertRuleSnapshot)"/>). An auto-resolve tree, snooze conditions or a
+/// repeat policy that cannot be evaluated leave the rule firing, so with a body that can be they
+/// are sent as <see cref="AlertPayloadKind.PartlyUnevaluable"/>, or as
+/// <see cref="AlertPayloadKind.RepeatUnevaluable"/> when the repeat policy is the only part that
+/// cannot, for the version of the parts that cannot (<see cref="PartsVersionOf"/>); with a body
+/// that cannot, the body's notice stands for all of them. Since
 /// such a rule still fires, its notice must wake no one: it is sent at
 /// <see cref="AlertRuleSeverity.Info"/> and never through Do Not Disturb, whatever the rule's own
 /// severity and <see cref="AlertRuleSnapshot.AllowThroughDnd"/> (<see cref="PartlyNoticeRule"/>). A rule
@@ -96,33 +98,62 @@ internal sealed class UnevaluableRuleNotice(
     private const string BodyScope = "condition";
     private const string AutoResolveScope = "auto_resolve";
     private const string SnoozeScope = "snooze";
-
-    /// <summary>A half of <see cref="PartsVersionOf"/> for a tree that can be evaluated.</summary>
-    private static readonly string NoPart = new('-', 31);
+    private const string RenotifyScope = "renotify";
 
     /// <summary>The version of a rule's condition a notice is sent for.</summary>
     internal static string VersionOf(AlertRuleSnapshot rule) =>
         Hash($"{AlertConditionTypeNames.ToWireString(rule.ConditionType)}\n{rule.ConditionParams}");
 
     /// <summary>
-    /// The version a <see cref="AlertPayloadKind.PartlyUnevaluable"/> notice is sent for:
-    /// <c>r</c> and 31 hex digits of the auto-resolve tree, then <c>s</c> and 31 of the smart-snooze
-    /// conditions, each hashed only when <paramref name="issues"/> has an issue in its scope and a
-    /// run of <c>-</c> otherwise. So only an edit to a tree that cannot be evaluated changes it: not
-    /// one to the body, to a tree that can be, or to the rest of the client configuration. Snooze
-    /// conditions that cannot be read count as the whole client configuration. Neither letter is a
-    /// hex digit, so it never equals a <see cref="VersionOf(AlertRuleSnapshot)"/>, and it is as long
-    /// as one, which the column holds.
+    /// The version a <see cref="AlertPayloadKind.PartlyUnevaluable"/> or
+    /// <see cref="AlertPayloadKind.RepeatUnevaluable"/> notice is sent for: <c>r</c> and hex digits of
+    /// the auto-resolve tree, then <c>s</c> and hex digits of the smart-snooze conditions, then, only
+    /// when the repeat policy cannot be evaluated, <c>n</c> and hex digits of the stored policy. Each
+    /// part is hashed only when <paramref name="issues"/> has an issue in its scope, and is a run of
+    /// <c>-</c> otherwise. Without the repeat part the halves are 31 digits, the form a notice stored
+    /// before repeats has; with it the parts are 20, 20 and 21. So only an edit to a part that cannot
+    /// be evaluated changes it: not one to the body, to a part that can be, or to the rest of the
+    /// client configuration. Snooze conditions that cannot be read count as the whole client
+    /// configuration. No letter is a hex digit, so it never equals a
+    /// <see cref="VersionOf(AlertRuleSnapshot)"/>, and it is as long as one, which the column holds.
     /// </summary>
     internal static string PartsVersionOf(AlertRuleSnapshot rule, IReadOnlyList<RustValidationIssue> issues)
     {
         var autoResolve = issues.Any(i => i.Scope == AutoResolveScope)
-            ? Hash($"auto_resolve\n{rule.AutoResolveParams}")[..31]
-            : NoPart;
+            ? Hash($"auto_resolve\n{rule.AutoResolveParams}")
+            : null;
         var snooze = issues.Any(i => i.Scope == SnoozeScope)
-            ? Hash($"snooze\n{SnoozeConditionsOf(rule.ClientConfiguration)}")[..31]
-            : NoPart;
-        return $"r{autoResolve}s{snooze}";
+            ? Hash($"snooze\n{SnoozeConditionsOf(rule.ClientConfiguration)}")
+            : null;
+        if (!issues.Any(i => i.Scope == RenotifyScope))
+            return $"r{Part(autoResolve, 31)}s{Part(snooze, 31)}";
+        var repeat = Hash($"renotify\n{AlertRenotify.ToStored(rule.Renotify)}");
+        return $"r{Part(autoResolve, 20)}s{Part(snooze, 20)}n{Part(repeat, 21)}";
+
+        static string Part(string? hash, int length) => hash?[..length] ?? new string('-', length);
+    }
+
+    /// <summary>
+    /// Whether a notice for <paramref name="parts"/> names only the repeat policy, so is sent as
+    /// <see cref="AlertPayloadKind.RepeatUnevaluable"/>.
+    /// </summary>
+    private static bool NamesOnlyTheRepeat(VersionParts parts) =>
+        parts.AutoResolve is null && parts.Snooze is null && parts.Repeat is not null;
+
+    /// <summary>The hashed parts of a parts version, null for a part that can be evaluated.</summary>
+    private sealed record VersionParts(string? AutoResolve, string? Snooze, string? Repeat);
+
+    private static VersionParts? PartsOf(string version)
+    {
+        if (version.Length != 64 || version[0] != 'r')
+            return null;
+        if (version[32] == 's')
+            return new VersionParts(Hashed(version[1..32]), Hashed(version[33..]), null);
+        if (version[21] == 's' && version[42] == 'n')
+            return new VersionParts(Hashed(version[1..21]), Hashed(version[22..42]), Hashed(version[43..]));
+        return null;
+
+        static string? Hashed(string part) => part.All(c => c == '-') ? null : part;
     }
 
     private static string SnoozeConditionsOf(string clientConfiguration)
@@ -137,18 +168,31 @@ internal sealed class UnevaluableRuleNotice(
 
     /// <summary>
     /// Whether the notice standing for parts version <paramref name="standing"/> still holds for
-    /// <paramref name="current"/>: every tree that cannot be evaluated now is one it was sent for,
-    /// unchanged. So fixing one of two broken trees leaves the notice for the other standing rather
-    /// than resolving and sending it again; a tree that newly cannot be evaluated sends it again.
+    /// <paramref name="current"/>: every part that cannot be evaluated now is one it was sent for,
+    /// unchanged, and it names the same parts in its text (<see cref="NamesOnlyTheRepeat"/>). So
+    /// fixing one of two broken trees leaves the notice for the other standing rather than resolving
+    /// and sending it again; a part that newly cannot be evaluated sends it again, and so does a fix
+    /// that leaves only the repeat policy, which the standing notice does not name. A part hashed to
+    /// 31 digits and to 20 is the same part when one is the start of the other.
     /// </summary>
     internal static bool PartsVersionCovers(string standing, string current)
     {
-        if (standing.Length != current.Length || standing[0] != 'r' || standing[32] != 's')
+        if (PartsOf(standing) is not { } was || PartsOf(current) is not { } now
+            || NamesOnlyTheRepeat(was) != NamesOnlyTheRepeat(now))
             return false;
-        return Holds(standing[1..32], current[1..32]) && Holds(standing[33..], current[33..]);
+        return Holds(was.AutoResolve, now.AutoResolve) && Holds(was.Snooze, now.Snooze) && Holds(was.Repeat, now.Repeat);
 
-        static bool Holds(string standingHalf, string currentHalf) => currentHalf == NoPart || currentHalf == standingHalf;
+        static bool Holds(string? standingPart, string? currentPart) =>
+            currentPart is null
+            || (standingPart is not null && (standingPart.StartsWith(currentPart, StringComparison.Ordinal)
+                                             || currentPart.StartsWith(standingPart, StringComparison.Ordinal)));
     }
+
+    /// <summary>The kind of the notice for parts version <paramref name="version"/>.</summary>
+    internal static AlertPayloadKind PartsKindOf(string version) =>
+        PartsOf(version) is { } parts && NamesOnlyTheRepeat(parts)
+            ? AlertPayloadKind.RepeatUnevaluable
+            : AlertPayloadKind.PartlyUnevaluable;
 
     /// <summary>
     /// The rule as its <see cref="AlertPayloadKind.PartlyUnevaluable"/> notice is sent: at the
@@ -185,10 +229,11 @@ internal sealed class UnevaluableRuleNotice(
             if (Issues(rule, tenantId) is not { } issues)
                 continue;
 
+            var parts = issues.Count > 0 ? PartsVersion(rule, issues, standing) : null;
             var (version, kind, noticeRule) = issues.Any(i => i.Scope == BodyScope)
                 ? (VersionOf(rule), AlertPayloadKind.Unevaluable, NoticeRule.Of(rule))
-                : issues.Count > 0
-                    ? (PartsVersion(rule, issues, standing), AlertPayloadKind.PartlyUnevaluable, PartlyNoticeRule(rule))
+                : parts is not null
+                    ? (parts, PartsKindOf(parts), PartlyNoticeRule(rule))
                     : ((string?)null, AlertPayloadKind.Unevaluable, NoticeRule.Of(rule));
             await SendOnceAsync(
                 noticeRule,
@@ -294,7 +339,7 @@ internal sealed class UnevaluableRuleNotice(
             issues = conditionLog.IssuesFor(rule,
                 () => conditionValidator.Validate(
                     rule.ConditionType, rule.ConditionParams, rule.AutoResolveEnabled,
-                    rule.AutoResolveParams, rule.ClientConfiguration),
+                    rule.AutoResolveParams, rule.ClientConfiguration, rule.Renotify),
                 out validated);
         }
         catch (RustAlertEngineException ex)
@@ -340,8 +385,12 @@ internal sealed class UnevaluableRuleNotice(
     }
 
     /// <summary>What of the rule a notice of <paramref name="kind"/> says cannot be evaluated, for the log.</summary>
-    private static string PartOf(AlertPayloadKind kind) =>
-        kind == AlertPayloadKind.PartlyUnevaluable ? "the auto-resolve or smart-snooze conditions" : "the condition";
+    private static string PartOf(AlertPayloadKind kind) => kind switch
+    {
+        AlertPayloadKind.PartlyUnevaluable => "the auto-resolve or smart-snooze conditions",
+        AlertPayloadKind.RepeatUnevaluable => "the repeat settings",
+        _ => "the condition",
+    };
 
     private Task ResolveNoticeAsync(Guid excursionId, ExcursionCloseReason reason, CancellationToken ct) =>
         RuleNoticeDispatch.ResolveAsync(

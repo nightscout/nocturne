@@ -171,6 +171,36 @@ public class MarshallingStressTests
     }
 
     [NativeFact]
+    public void An_invalid_renotify_is_a_renotify_rejection_on_evaluation_and_on_an_action_and_a_malformed_condition_is_not()
+    {
+        var now = new DateTime(2026, 1, 5, 12, 0, 0, DateTimeKind.Utc);
+        var rule = new RustAlertRule
+        {
+            Id = RuleId,
+            ConditionType = "threshold",
+            ConditionParams = JsonDocument.Parse("""{"schema_version":2,"operator":"<","value":70}""").RootElement.Clone(),
+            Renotify = new RustRenotify { IntervalMinutes = 0, Steps = [] },
+        };
+
+        var refused = () => RustAlertEngine.Evaluate(rule, EmptyContext(), now);
+        var malformed = () => RustAlertEngine.Evaluate(
+            rule with { ConditionParams = JsonDocument.Parse("null").RootElement.Clone(), Renotify = null },
+            EmptyContext(), now);
+
+        var refusedAction = () => RustAlertEngine.TrackerAct(new RustTrackerActRequest
+        {
+            Tracker = new RustTrackerState { State = "active", ActiveExcursionOrdinal = 1, UpdatedAt = now, LastExcursionOrdinal = 1 },
+            Now = now,
+            Action = new RustLifecycleAction { Type = RustLifecycleActionType.Repeat },
+            Renotify = rule.Renotify,
+        });
+
+        refused.Should().Throw<RustAlertEngineException>().Which.IsRenotifyRejection.Should().BeTrue();
+        refusedAction.Should().Throw<RustAlertEngineException>().Which.IsRenotifyRejection.Should().BeTrue();
+        malformed.Should().Throw<RustAlertEngineException>().Which.IsRenotifyRejection.Should().BeFalse();
+    }
+
+    [NativeFact]
     public void Unsupported_schema_version_throws_typed_exception()
     {
         var request = new RustEvaluateRequest

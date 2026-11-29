@@ -8,10 +8,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Controllers.V4.Monitoring;
+using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -59,7 +61,7 @@ public class AlertRulesControllerConditionValidationTests
     {
         var validator = new Mock<IAlertRuleConditionValidator>();
         validator
-            .Setup(v => v.Validate(AlertConditionType.Composite, It.IsAny<string>(), true, It.IsAny<string?>(), It.IsAny<string?>()))
+            .Setup(v => v.Validate(AlertConditionType.Composite, It.IsAny<string>(), true, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns(
             [
                 new RustValidationIssue("condition", "composite[1].composite", "list_empty", "conditions"),
@@ -92,7 +94,51 @@ public class AlertRulesControllerConditionValidationTests
             """{"schema_version":2,"operator":"and","conditions":[]}""",
             true,
             "[]",
+            null,
             null));
+    }
+
+    [NativeFact]
+    public async Task A_repeat_with_only_an_interval_saves_with_no_steps()
+    {
+        var (controller, db) = CreateController(new AlertRuleConditionValidator());
+        var renotify = JsonSerializer.Deserialize<AlertRenotify>("""{"intervalMinutes":10}""", JsonSerializerOptions.Web)!;
+
+        var result = await controller.CreateRule(new CreateAlertRuleRequest
+        {
+            Name = "Low",
+            ConditionType = AlertConditionType.Threshold,
+            ConditionParams = Json("""{"schema_version": 2, "operator": "<", "value": 70}"""),
+            Renotify = renotify,
+        }, CancellationToken.None);
+
+        result.Result.Should().BeOfType<CreatedAtActionResult>();
+        var stored = AlertRenotify.FromStored((await db.AlertRules.AsNoTracking().SingleAsync()).Renotify);
+        (stored!.IntervalMinutes, stored.Steps.Count).Should().Be((10, 0));
+    }
+
+    [NativeTheory]
+    [InlineData(new[] { 1 })]
+    [InlineData(new[] { 1, 2 })]
+    public async Task A_rule_whose_channels_all_wait_for_a_repeat_is_refused(int[] fromLevels)
+    {
+        var (controller, db) = CreateController(new AlertRuleConditionValidator());
+
+        var result = await controller.CreateRule(new CreateAlertRuleRequest
+        {
+            Name = "Low",
+            ConditionType = AlertConditionType.Threshold,
+            ConditionParams = Json("""{"schema_version": 2, "operator": "<", "value": 70}"""),
+            Renotify = new AlertRenotify(5) { Steps = [new AlertEscalationStep(1, 1), new AlertEscalationStep(2, 2)] },
+            Channels = [.. fromLevels.Select(l => new CreateAlertRuleChannelRequest
+            {
+                ChannelType = ChannelType.InApp, Destination = Guid.NewGuid().ToString(), FromLevel = l,
+            })],
+        }, CancellationToken.None);
+
+        JsonSerializer.Serialize(result.Result.Should().BeOfType<BadRequestObjectResult>().Which.Value)
+            .Should().Contain("level 0");
+        (await db.AlertRules.CountAsync()).Should().Be(0);
     }
 
     [Fact]
@@ -100,7 +146,7 @@ public class AlertRulesControllerConditionValidationTests
     {
         var validator = new Mock<IAlertRuleConditionValidator>();
         validator
-            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>()))
+            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([]);
         var (controller, db) = CreateController(validator.Object);
         var body = Json("""{"schema_version": 2, "operator": "<", "value": 70}""");
@@ -145,7 +191,7 @@ public class AlertRulesControllerConditionValidationTests
     {
         var validator = new Mock<IAlertRuleConditionValidator>();
         validator
-            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>()))
+            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([]);
         var (controller, db) = CreateController(validator.Object);
         var body = Json("""{"schema_version": 2, "operator": "<", "value": 70}""");
@@ -215,7 +261,7 @@ public class AlertRulesControllerConditionValidationTests
     {
         var validator = new Mock<IAlertRuleConditionValidator>();
         validator
-            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>()))
+            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([]);
         var (controller, _) = CreateController(validator.Object);
 
@@ -235,7 +281,7 @@ public class AlertRulesControllerConditionValidationTests
     {
         var validator = new Mock<IAlertRuleConditionValidator>();
         validator
-            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>()))
+            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([new RustValidationIssue("condition", "threshold", "field_missing", "direction")]);
         var (controller, db) = CreateController(validator.Object);
         var id = Guid.NewGuid();
@@ -265,7 +311,7 @@ public class AlertRulesControllerConditionValidationTests
     {
         var validator = new Mock<IAlertRuleConditionValidator>();
         validator
-            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>()))
+            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([new RustValidationIssue("condition", "threshold", "field_missing", "direction")]);
         var (controller, _) = CreateController(validator.Object);
 
@@ -324,7 +370,8 @@ public class AlertRulesControllerConditionValidationTests
             $$"""{"schema_version": 2, "from": "22:00", "to": "06:00", "timezone": "{{zone}}"}""",
             autoResolveEnabled: false,
             autoResolveParamsJson: null,
-            clientConfigurationJson: null);
+            clientConfigurationJson: null,
+            null);
 
         issues.Should().Equal(new RustValidationIssue("condition", "time_of_day", "invalid_field", "timezone"));
     }
@@ -339,7 +386,8 @@ public class AlertRulesControllerConditionValidationTests
             """{"schema_version": 2, "from": "22:00", "to": "06:00", "timezone": "Not/AZone"}""",
             autoResolveEnabled: true,
             """{"schema_version": 2, "type": "time_of_day", "time_of_day": {"from": "06:00", "to": "07:00", "timezone": "Also/NotAZone"}}""",
-            clientConfigurationJson: null);
+            clientConfigurationJson: null,
+            null);
 
         issues.Should().Contain(new RustValidationIssue("condition", "time_of_day", "invalid_field", "timezone"))
             .And.Contain(new RustValidationIssue("auto_resolve", "auto_resolve", "invalid_field", "timezone"));
@@ -355,7 +403,8 @@ public class AlertRulesControllerConditionValidationTests
             """{"schema_version": 2, "operator": "and", "conditions": [{"type": "sustained", "sustained": {"minutes": 0, "child": {"type": "threshold", "threshold": {"operator": "<", "value": 70}}}}]}""",
             autoResolveEnabled: true,
             """{"schema_version": 2, "type": "alert_state", "alert_state": {"alert_id": ""}}""",
-            """{"snooze": {"smartSnooze": true, "conditions": [{"schema_version": 2, "type": "composite", "composite": {"operator": "and", "conditions": []}}]}}""");
+            """{"snooze": {"smartSnooze": true, "conditions": [{"schema_version": 2, "type": "composite", "composite": {"operator": "and", "conditions": []}}]}}""",
+            null);
 
         issues.Should().Equal(
             new RustValidationIssue("condition", "composite[0].sustained", "minutes_not_positive", "minutes"),
@@ -374,7 +423,8 @@ public class AlertRulesControllerConditionValidationTests
             """{"schema_version": 2, "operator": "<", "value": 70}""",
             autoResolveEnabled: false,
             """{"schema_version": 2, "type": "not", "not": {}}""",
-            """{"snooze": {"smartSnooze": false, "conditions": [{"type": "warp_drive"}]}}""");
+            """{"snooze": {"smartSnooze": false, "conditions": [{"type": "warp_drive"}]}}""",
+            null);
 
         issues.Should().BeEmpty();
     }

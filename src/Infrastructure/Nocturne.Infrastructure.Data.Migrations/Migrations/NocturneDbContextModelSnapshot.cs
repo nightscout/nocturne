@@ -301,6 +301,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("opened_owed_at");
 
+                    b.Property<DateTime?>("RenotifyFrom")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("renotify_from");
+
                     b.Property<DateTime?>("SilencedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("silenced_at");
@@ -438,6 +442,19 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTime?>("RenotifiedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("renotified_at");
+
+                    b.Property<string>("RenotifyCause")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("renotify_cause");
+
+                    b.Property<int>("RenotifyCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("renotify_count");
+
+                    b.Property<int>("RenotifyLevel")
+                        .HasColumnType("integer")
+                        .HasColumnName("renotify_level");
 
                     b.Property<string>("ResolutionReason")
                         .HasMaxLength(32)
@@ -588,6 +605,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("destination_label");
 
+                    b.Property<int>("FromLevel")
+                        .HasColumnType("integer")
+                        .HasColumnName("from_level");
+
                     b.Property<string>("Metadata")
                         .HasColumnType("jsonb")
                         .HasColumnName("metadata");
@@ -713,6 +734,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
                         .HasColumnName("preset");
+
+                    b.Property<string>("Renotify")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("renotify");
 
                     b.Property<string>("ReviewReason")
                         .HasMaxLength(64)

@@ -21,6 +21,34 @@ const PART_SENTENCES: Record<string, { lead: string; oldFormat: string; malforme
 	},
 };
 
+const RENOTIFY_MALFORMED = "The repeat settings of this rule are malformed, so they cannot be saved.";
+const RENOTIFY_INTERVAL = "The minutes between alerts must be a whole number from 1 to 1440.";
+const RENOTIFY_AFTER = "Each repeat step needs a whole number of repeats, 1 or more.";
+const RENOTIFY_LEVEL = "Each repeat step needs a level from 1 to 9.";
+
+/**
+ * Sentences for the issues reported under the `renotify` scope
+ * (docs/alerts/engine-semantics.md §6.5.7), by reason and field, then by reason.
+ */
+const RENOTIFY_MESSAGES: Record<string, string> = {
+	"out_of_range:interval_minutes": RENOTIFY_INTERVAL,
+	"invalid_field:interval_minutes": RENOTIFY_INTERVAL,
+	"field_missing:interval_minutes": RENOTIFY_INTERVAL,
+	"out_of_range:after": RENOTIFY_AFTER,
+	"invalid_field:after": RENOTIFY_AFTER,
+	"field_missing:after": RENOTIFY_AFTER,
+	"out_of_range:level": RENOTIFY_LEVEL,
+	"invalid_field:level": RENOTIFY_LEVEL,
+	"field_missing:level": RENOTIFY_LEVEL,
+	"not_increasing:after": "Each repeat step must start after more repeats than the step before it.",
+	"not_increasing:level": "Each repeat step must use a higher level than the step before it.",
+	"too_many:steps": "An alert can have 9 repeat steps at most.",
+	unknown_field: "The repeat settings of this rule have a setting that Nocturne does not know, so they cannot be saved.",
+};
+
+const STORED_RENOTIFY_LEAD = "The repeat settings of this rule cannot run as set, so the alert does not repeat.";
+const STORED_RENOTIFY_FIX = "Edit the repeat settings and save the rule.";
+
 /**
  * Sentences for the reason codes a rule save is rejected with
  * (docs/alerts/engine-semantics.md §1.4). A code arrives with a field or
@@ -120,6 +148,7 @@ export function storedConditionIssuesMessage(
 }
 
 function storedSentences(issue: RustValidationIssue): string[] {
+	if (issue.scope === "renotify") return [STORED_RENOTIFY_LEAD, renotifySentence(issue) ?? STORED_RENOTIFY_FIX];
 	const part =
 		issue.scope !== undefined && Object.hasOwn(PART_SENTENCES, issue.scope)
 			? PART_SENTENCES[issue.scope]
@@ -139,14 +168,19 @@ function distinct(sentences: string[]): string[] {
 }
 
 function sentenceFor(issue: RustValidationIssue): string | undefined {
+	if (issue.scope === "renotify") return renotifySentence(issue) ?? RENOTIFY_MALFORMED;
+	return lookup(ISSUE_MESSAGES, issue);
+}
+
+function renotifySentence(issue: RustValidationIssue): string | undefined {
+	return lookup(RENOTIFY_MESSAGES, issue);
+}
+
+function lookup(messages: Record<string, string>, issue: RustValidationIssue): string | undefined {
 	const reason = issue.reason;
 	const key = reason && issue.field ? `${reason}:${issue.field}` : undefined;
 	return (
-		(key !== undefined && Object.hasOwn(ISSUE_MESSAGES, key)
-			? ISSUE_MESSAGES[key]
-			: undefined) ??
-		(reason !== undefined && Object.hasOwn(ISSUE_MESSAGES, reason)
-			? ISSUE_MESSAGES[reason]
-			: undefined)
+		(key !== undefined && Object.hasOwn(messages, key) ? messages[key] : undefined) ??
+		(reason !== undefined && Object.hasOwn(messages, reason) ? messages[reason] : undefined)
 	);
 }

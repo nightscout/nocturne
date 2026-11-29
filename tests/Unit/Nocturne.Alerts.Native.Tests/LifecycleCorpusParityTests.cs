@@ -75,6 +75,7 @@ public class LifecycleCorpusParityTests
                     AutoResolveMet = step["auto_resolve_met"]?.GetValue<bool>() ?? false,
                     RuleId = RuleId(step),
                     Supersession = step["supersession"].Deserialize<RustSupersession>(AlertEnvelopeJson.Options),
+                    Renotify = Renotify(step),
                 }));
             case "tracker_force_close":
                 return Tracked(RustAlertEngine.TrackerForceClose(new RustTrackerForceCloseRequest
@@ -99,6 +100,7 @@ public class LifecycleCorpusParityTests
                     Now = now,
                     Action = action.Deserialize<RustLifecycleAction>(AlertEnvelopeJson.Options)!,
                     RuleId = RuleId(step),
+                    Renotify = Renotify(step),
                 });
                 return (Node(response.Transition), response.MalformedPolicy, response.Tracker!);
             case var other:
@@ -107,6 +109,9 @@ public class LifecycleCorpusParityTests
     }
 
     private static Guid? RuleId(JsonNode step) => step["rule_id"]?.GetValue<Guid>();
+
+    private static RustRenotify? Renotify(JsonNode step) =>
+        step["renotify"].Deserialize<RustRenotify>(AlertEnvelopeJson.Options);
 
     private static (JsonNode, bool, RustTrackerState) Tracked(RustTrackerResponse response) =>
         (Node(response.Transition), false, response.Tracker!);
@@ -126,6 +131,10 @@ public class LifecycleCorpusParityTests
             t["snooze_count"] = tracker.SnoozeCount;
         if (tracker.SilencedSince is { } silenced)
             t["silenced_since"] = Node(silenced);
+        if (tracker.RenotifyCount > 0)
+            t["renotify_count"] = tracker.RenotifyCount;
+        if (tracker.RenotifyFrom is { } from)
+            t["renotify_from"] = Node(from);
         return t;
     }
 }

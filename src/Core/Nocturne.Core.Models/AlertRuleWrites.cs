@@ -19,6 +19,7 @@ namespace Nocturne.Core.Models;
 /// The rules this rule silences while its alert is open (docs/alerts/engine-semantics.md §6.5.6);
 /// null keeps the stored relation, and stores none on a new rule.
 /// </param>
+/// <param name="Renotify">The rule's repeat interval and escalation steps, as stored; null stores none.</param>
 public sealed record AlertRuleWrite(
     string Name,
     string? Description,
@@ -35,7 +36,8 @@ public sealed record AlertRuleWrite(
     string? ReviewReason = null,
     string OnUnknown = AlertRuleOnUnknown.Hold,
     int? GlucoseFreshnessMinutes = null,
-    IReadOnlyList<Guid>? Supersedes = null)
+    IReadOnlyList<Guid>? Supersedes = null,
+    AlertRenotify? Renotify = null)
 {
     /// <summary>The stored rule's values.</summary>
     public static AlertRuleWrite Of(AlertRuleRecord record) => new(
@@ -54,7 +56,8 @@ public sealed record AlertRuleWrite(
         record.ReviewReason,
         record.Rule.OnUnknown,
         record.Rule.GlucoseFreshnessMinutes,
-        record.Rule.Supersedes)
+        record.Rule.Supersedes,
+        record.Rule.Renotify)
     {
         CopiedStandIns = record.Unreadable == AlertRuleUnreadableValues.None
             ? null
@@ -125,6 +128,7 @@ public sealed record NewAlertRule(
 /// <see cref="AlertRuleChannelSnapshot.RecipientSubjectId"/>; null keeps the one stored under the
 /// same type and destination.
 /// </param>
+/// <param name="FromLevel"><see cref="AlertRuleChannelSnapshot.FromLevel"/>.</param>
 public sealed record AlertRuleChannelWrite(
     ChannelType ChannelType,
     string Destination,
@@ -134,7 +138,8 @@ public sealed record AlertRuleChannelWrite(
     string? DestinationLabel = null,
     string? Metadata = null,
     string? Secret = null,
-    bool KeepsStoredSecret = false);
+    bool KeepsStoredSecret = false,
+    int FromLevel = 0);
 
 /// <summary>
 /// The outcome of seeding rules by name: every seeded rule's id by its name, whether it was already

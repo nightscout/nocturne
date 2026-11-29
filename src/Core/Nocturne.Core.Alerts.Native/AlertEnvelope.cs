@@ -109,7 +109,28 @@ public sealed record RustAlertRule
     /// Replay reads it; an evaluation reads <see cref="RustEvaluateRequest.Supersession"/>.
     /// </summary>
     public List<Guid>? Supersedes { get; init; }
+
+    /// <summary>
+    /// How often the open alert is sent again, and the level each repeat reaches
+    /// (docs/alerts/engine-semantics.md §6.5.7); null repeats nothing. An invalid one is an
+    /// envelope error.
+    /// </summary>
+    public RustRenotify? Renotify { get; init; }
 }
+
+/// <summary>A rule's <c>renotify</c> in the engine's wire shape (docs/alerts/engine-semantics.md §6.5.7).</summary>
+public sealed record RustRenotify
+{
+    [JsonPropertyName("interval_minutes")]
+    public required int IntervalMinutes { get; init; }
+
+    public List<RustEscalationStep>? Steps { get; init; }
+}
+
+/// <summary>From the <c>after</c>th interval repeat on, the excursion is at <c>level</c>.</summary>
+public sealed record RustEscalationStep(
+    [property: JsonPropertyName("after")] int After,
+    [property: JsonPropertyName("level")] int Level);
 
 /// <summary>
 /// The stored <c>supersedes</c> relation and the rules with an excursion open, from which the
@@ -190,6 +211,20 @@ public sealed record RustTrackerState
     /// </summary>
     [JsonPropertyName("silenced_since")]
     public DateTime? SilencedSince { get; init; }
+
+    /// <summary>
+    /// The open excursion's interval repeats (docs/alerts/engine-semantics.md §6.5.7); the wire
+    /// carries it only when above zero.
+    /// </summary>
+    [JsonPropertyName("renotify_count")]
+    public int RenotifyCount { get; init; }
+
+    /// <summary>
+    /// The instant the open excursion's next repeat is counted from: its last notification, or a
+    /// later resume from hysteresis. Present only while it has one.
+    /// </summary>
+    [JsonPropertyName("renotify_from")]
+    public DateTime? RenotifyFrom { get; init; }
 }
 
 /// <summary>Request envelope for <c>nocturne_alerts_evaluate</c>.</summary>
@@ -316,6 +351,13 @@ public sealed record RustRuleResult
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Silent { get; init; }
+
+    /// <summary>
+    /// The interval repeat this evaluation found due (docs/alerts/engine-semantics.md §6.5.7), a
+    /// <see cref="RustLifecycleOutcome.Renotify"/> with <see cref="RustLifecycleTransition.Interval"/>;
+    /// omitted when none was.
+    /// </summary>
+    public RustLifecycleTransition? Renotify { get; init; }
 
     /// <summary>
     /// This evaluation's hold reached the engine's bound, once per hold
