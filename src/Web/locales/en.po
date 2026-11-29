@@ -29302,10 +29302,8 @@ msgstr "Create a role with fine-grained permissions for your subject. After savi
 msgid "We could not check that code. Try again."
 msgstr "We could not check that code. Try again."
 
-#: src/lib/components/auth/LoginForm.svelte
-#: src/lib/components/auth/LoginForm.svelte
-msgid "Could not sign you in just now. Try again."
-msgstr "Could not sign you in just now. Try again."
+#~ msgid "Could not sign you in just now. Try again."
+#~ msgstr "Could not sign you in just now. Try again."
 
 #: src/lib/forms/submit-messages.svelte.ts
 msgid "Could not sign you in. Try again."
@@ -49186,13 +49184,11 @@ msgstr "Some profile values look like mmol/L"
 msgid "Each value must be greater than zero."
 msgstr "Each value must be greater than zero."
 
-#: src/lib/test-stubs/LoginForm.test-stub.svelte
-msgid "Start sign-in"
-msgstr "Start sign-in"
+#~ msgid "Start sign-in"
+#~ msgstr "Start sign-in"
 
-#: src/lib/test-stubs/LoginForm.test-stub.svelte
-msgid "Fail sign-in"
-msgstr "Fail sign-in"
+#~ msgid "Fail sign-in"
+#~ msgstr "Fail sign-in"
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 msgid "Stats"
