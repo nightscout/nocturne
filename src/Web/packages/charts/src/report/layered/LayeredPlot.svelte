@@ -212,11 +212,21 @@
     return Number.isFinite(px) && px >= 0 && px < chart.width ? px : null;
   });
 
-  /** Where the horizon's named time is, when it is after `now` and inside the plot. */
-  const markX = $derived.by(() => {
-    if (!horizon?.mark || nowX === null || horizon.mark.at <= horizon.now) return null;
+  /** The pixels the words of `now` take each side of its rule, which the named time's words keep clear of. */
+  const NOW_WORDS = 28;
+
+  /**
+   * The horizon's named time: where its rule is, or no rule for a time after the axis ends, and where its words are.
+   * Null when the plot has no horizon, or the time is before the axis starts.
+   */
+  const named = $derived.by(() => {
+    if (!horizon?.mark || nowX === null) return null;
     const px = pixelOf(0, horizon.mark.at);
-    return Number.isFinite(px) && px <= chart.width ? px : null;
+    if (!Number.isFinite(px) || px < 0) return null;
+    if (px > chart.width) return { rule: null, x: chart.width, anchor: "end" as const };
+    if (chart.width - px < 48) return { rule: px, x: chart.width, anchor: "end" as const };
+    if (px < nowX) return { rule: px, x: Math.min(px, nowX - NOW_WORDS), anchor: "end" as const };
+    return { rule: px, x: Math.max(px, nowX + NOW_WORDS), anchor: px - nowX < NOW_WORDS * 2 ? ("start" as const) : ("middle" as const) };
   });
 
   const LIMITS = [
@@ -306,14 +316,15 @@
 {#if horizon && nowX !== null}
   <Line x1={nowX} x2={nowX} y1={0} y2={chart.height} class="stroke-muted-foreground" data-testid="report-horizon-now" />
   <Text x={nowX} y={-8} value={horizon.nowLabel} textAnchor="middle" fontSize={11} {...text.muted} data-testid="report-horizon-now-label" />
-  {#if horizon.mark && markX !== null}
-    {@const end = chart.width - markX < 48}
-    <Line x1={markX} x2={markX} y1={0} y2={chart.height} class="stroke-muted-foreground" dashArray="2 3" data-testid="report-horizon-mark" />
+  {#if horizon.mark && named}
+    {#if named.rule !== null}
+      <Line x1={named.rule} x2={named.rule} y1={0} y2={chart.height} class="stroke-muted-foreground" dashArray="2 3" data-testid="report-horizon-mark" />
+    {/if}
     <Text
-      x={end ? chart.width : markX}
+      x={named.x}
       y={-8}
       value={horizon.mark.label}
-      textAnchor={end ? "end" : "middle"}
+      textAnchor={named.anchor}
       fontSize={11}
       {...text.strong}
       data-testid="report-horizon-mark-label"

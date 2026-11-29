@@ -65,7 +65,9 @@
     keysHint?: string;
     /**
      * Draw the plot in the server's render too. No box is measured there, so it is drawn at {@link SERVER_WIDTH} and its
-     * own height; the browser draws it at its box's size once it has one.
+     * own height; the browser draws it at its box's size once it has one. Until then the plot is shown only on a
+     * viewport wide enough for that width (Tailwind's `xl`), and its box keeps its height on a narrower one, so a
+     * phone gets no plot wider than its card and nothing moves when the browser draws it.
      */
     ssr?: boolean;
     /** Time after the panel's range that a time axis shows; see {@link ChartHorizon}. */
@@ -281,7 +283,11 @@
   -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div
-    class="h-(--plot-height) w-full rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+    class={[
+      "h-(--plot-height) w-full rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+      fixed && "overflow-hidden max-xl:invisible",
+    ]}
+    data-server-size={fixed ? "" : undefined}
     style:--plot-height="{height}px"
     data-testid="report-layered-chart"
     data-tracks={panel.tracks.length}

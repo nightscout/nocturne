@@ -184,7 +184,10 @@ export interface ChartHorizon {
   until: number;
   /** The word at the mark of `now`. */
   nowLabel: string;
-  /** A time after `now` the host names, such as a due date: a dashed rule there, with the host's words. */
+  /**
+   * A time the host names, such as a due date: a dashed rule there, with the host's words over it. A time after the
+   * end of the axis has no rule: its words are at the axis's end.
+   */
   mark?: { at: number; label: string };
 }
 

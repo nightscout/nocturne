@@ -93,7 +93,7 @@ describe("a layered chart on the page", () => {
     expect(Number(svg.querySelector('[data-testid="report-horizon-mark"]')!.getAttribute("x1"))).toBeGreaterThan(shadedFrom * 1.5);
   });
 
-  it("names no time at or before now", async () => {
+  it("names a time before now inside the range, with its words clear of the word at now", async () => {
     const now = goalFrom + 30 * day;
     render(LayeredChart, {
       panel: panelOf(goalStepsPanel),
@@ -102,8 +102,62 @@ describe("a layered chart on the page", () => {
     });
 
     const svg = page.getByTestId("report-layered-chart").element();
+    await expect.poll(() => svg.querySelector('[data-testid="report-horizon-mark"]')).not.toBeNull();
+    const nowX = Number(svg.querySelector('[data-testid="report-horizon-now"]')!.getAttribute("x1"));
+    const rule = Number(svg.querySelector('[data-testid="report-horizon-mark"]')!.getAttribute("x1"));
+    const label = svg.querySelector('[data-testid="report-horizon-mark-label"]')!;
+    expect(rule).toBeLessThan(nowX);
+    expect(nowX - rule).toBeLessThan(28);
+    expect(label.getAttribute("text-anchor")).toBe("end");
+    expect(Number(label.getAttribute("x"))).toBeCloseTo(nowX - 28, 3);
+  });
+
+  it("names a time just after now with its words clear of the word at now", async () => {
+    const now = goalFrom + 30 * day;
+    render(LayeredChart, {
+      panel: panelOf(goalStepsPanel),
+      format,
+      horizon: { now, until: now + 30 * day, nowLabel: "Today", mark: { at: now + day, label: "Due 1 Nov" } },
+    });
+
+    const svg = page.getByTestId("report-layered-chart").element();
+    await expect.poll(() => svg.querySelector('[data-testid="report-horizon-mark"]')).not.toBeNull();
+    const nowX = Number(svg.querySelector('[data-testid="report-horizon-now"]')!.getAttribute("x1"));
+    const label = svg.querySelector('[data-testid="report-horizon-mark-label"]')!;
+    expect(label.getAttribute("text-anchor")).toBe("start");
+    expect(Number(label.getAttribute("x"))).toBeCloseTo(nowX + 28, 3);
+  });
+
+  it("names a time after the end of the axis at the axis's end, with no rule", async () => {
+    const now = goalFrom + 30 * day;
+    render(LayeredChart, {
+      panel: panelOf(goalStepsPanel),
+      format,
+      horizon: { now, until: now + 30 * day, nowLabel: "Today", mark: { at: now + 400 * day, label: "Due 5 Dec 2027" } },
+    });
+
+    const svg = page.getByTestId("report-layered-chart").element();
+    await expect.poll(() => svg.querySelector('[data-testid="report-horizon-mark-label"]')?.textContent).toBe("Due 5 Dec 2027");
+    expect(svg.querySelector('[data-testid="report-horizon-mark"]')).toBeNull();
+    const shaded = svg.querySelector('[data-testid="report-horizon"]')!;
+    const end = Number(shaded.getAttribute("x")) + Number(shaded.getAttribute("width"));
+    const label = svg.querySelector('[data-testid="report-horizon-mark-label"]')!;
+    expect(label.getAttribute("text-anchor")).toBe("end");
+    expect(Number(label.getAttribute("x"))).toBeCloseTo(end, 3);
+  });
+
+  it("names no time before the axis starts", async () => {
+    const now = goalFrom + 30 * day;
+    render(LayeredChart, {
+      panel: panelOf(goalStepsPanel),
+      format,
+      horizon: { now, until: now + 30 * day, nowLabel: "Today", mark: { at: goalFrom - day, label: "Due 30 Sep" } },
+    });
+
+    const svg = page.getByTestId("report-layered-chart").element();
     await expect.poll(() => svg.querySelector('[data-testid="report-horizon-now"]')).not.toBeNull();
     expect(svg.querySelector('[data-testid="report-horizon-mark"]')).toBeNull();
+    expect(svg.querySelector('[data-testid="report-horizon-mark-label"]')).toBeNull();
   });
 
   it("draws no horizon without one", async () => {
