@@ -89,14 +89,29 @@ const noReading: ClockGlucoseSource = {
   thresholds: resolveChartThresholds(),
 };
 
-/** Computed value of a CSS variable, to compare a rendered colour against. */
+/** Computed value of a CSS variable in the dark theme every face is drawn in. */
 function cssColor(variable: string) {
+  const scope = document.createElement("div");
+  scope.className = "dark";
   const probe = document.createElement("div");
   probe.style.backgroundColor = `var(${variable})`;
-  document.body.append(probe);
+  scope.append(probe);
+  document.body.append(scope);
   const color = getComputedStyle(probe).backgroundColor;
-  probe.remove();
+  scope.remove();
   return color;
+}
+
+/** Relative luminance of a computed colour, 0 for black to 1 for white, read off a canvas. */
+function luminance(color: string) {
+  const context = document.createElement("canvas").getContext("2d")!;
+  context.fillStyle = color;
+  context.fillRect(0, 0, 1, 1);
+  const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].slice(0, 3).map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
 function face(
@@ -284,6 +299,56 @@ describe("ClockFaceRenderer", () => {
 
     expect(face(reading, iobFace, withValues).text).toBe("1.2U");
     expect(face(reading, iobFace).text).toBe("");
+  });
+
+  it("draws a dark screen with light text in the light theme", () => {
+    document.documentElement.classList.remove("dark");
+    const { background, glucoseColor } = face(noReading);
+
+    expect(background).toBe(cssColor("--background"));
+    expect(luminance(background)).toBeLessThan(0.05);
+    expect(luminance(glucoseColor("--"))).toBeGreaterThan(0.9);
+  });
+
+  it("draws the face the screen shows in the editor, with the editor's controls around it", () => {
+    const iobFace: ClockFaceConfig = {
+      rows: [{ elements: [{ type: "iob", size: 20 }, { type: "sg", size: 40 }] }, { elements: [{ type: "time" }] }],
+    };
+    const { container } = render(Harness, {
+      config: iobFace,
+      glucose: reading,
+      faceData: withValues,
+      editing: true,
+    });
+
+    expect(container.querySelectorAll("[data-testid='edit-row']")).toHaveLength(2);
+    const elements = [...container.querySelectorAll("[data-testid='edit-element']")];
+    expect(elements.map((e) => e.textContent?.trim()).slice(0, 2)).toEqual(["1.2U", "55 mg/dL"]);
+    expect(container.querySelector("[data-testid='edit-above']")).not.toBeNull();
+    expect(container.querySelector("[data-testid='edit-below']")).not.toBeNull();
+  });
+
+  it("names an element that shows nothing in the editor, so it can be selected", () => {
+    const emptyFace: ClockFaceConfig = {
+      rows: [{ elements: [{ type: "iob" }, { type: "trackers" }, { type: "delta" }, { type: "sg" }] }],
+    };
+    const { container } = render(Harness, { config: emptyFace, glucose: noReading, editing: true });
+
+    const names = [...container.querySelectorAll("[data-testid='edit-element']")].map((e) =>
+      e.textContent?.trim()
+    );
+    expect(names).toEqual(["IOB", "Trackers", "Delta", "--"]);
+  });
+
+  it("puts the editor's control over a background chart", () => {
+    const { container } = render(Harness, {
+      config: { rows: [{ elements: [{ type: "chart", chartConfig: { asBackground: true } }, { type: "sg" }] }] },
+      glucose: reading,
+      editing: true,
+    });
+
+    expect(container.querySelector("[data-testid='edit-background-chart']")).not.toBeNull();
+    expect(container.querySelectorAll("[data-testid='edit-element']")).toHaveLength(1);
   });
 
   it("draws a chart from the face's chart window, without the realtime store", async () => {

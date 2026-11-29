@@ -129,10 +129,19 @@ export function dataShapeOf(config: ClockFaceConfig): ClockFaceConfig {
   };
 }
 
-/**
- * The scope the caller lacks to add a part, as the API reports it; null when the caller may add it
- * or the API has not answered yet. A chart's base is `feature` undefined.
- */
+/** Only what decides the chart window a layout draws, as {@link dataShapeOf} is for its values. */
+export function chartShapeOf(config: ClockFaceConfig): ClockFaceConfig {
+  return {
+    rows: [
+      {
+        elements: elementsOf(config)
+          .filter((e) => e.type === "chart")
+          .map((e) => ({ type: e.type, hours: e.hours ?? undefined, chartConfig: e.chartConfig })),
+      },
+    ],
+  };
+}
+
 /**
  * Whether the caller may add the part: false until the API has said what the caller may add, so
  * nothing is added that the save would refuse.
@@ -145,6 +154,10 @@ export function canAdd(
   return parts !== undefined && missingScopeFor(parts, type, feature) === null;
 }
 
+/**
+ * The scope the caller lacks to add a part, as the API reports it; null when the caller may add it
+ * or the API has not answered yet. A chart's base is `feature` undefined.
+ */
 export function missingScopeFor(
   parts: readonly ClockPartAccessDto[],
   type: string,

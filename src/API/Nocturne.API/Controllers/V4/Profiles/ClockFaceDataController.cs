@@ -16,7 +16,7 @@ namespace Nocturne.API.Controllers.V4.Profiles;
 /// <summary>
 /// What a clock face shows beyond the latest reading: insulin and carbs on board, the basal rate, a
 /// forecast, time in range, trackers and charts. Read a public face's values and chart by its id, or
-/// preview the values of a layout before it is saved.
+/// preview the values and chart of a layout before it is saved.
 /// </summary>
 /// <remarks>
 /// The clock id is the capability, as for <see cref="ClockFacesController.GetGlucose"/>: a caller
@@ -72,8 +72,8 @@ public class ClockFaceDataController(
     }
 
     /// <summary>
-    /// The values a layout not yet saved would show, read as the caller may read them, so the editor
-    /// shows what the face will.
+    /// The values a layout not yet saved would show, read as the face would serve them once saved
+    /// (<see cref="PreviewScopes"/>), so the editor shows what the face will.
     /// </summary>
     [HttpPost("preview/data")]
     [RequestSizeLimit(ClockFacesController.MaxBodyBytes)]
@@ -89,14 +89,44 @@ public class ClockFaceDataController(
         if (config.Validate() is { } configError)
             return Problem(detail: configError, statusCode: 400, title: "Bad Request");
 
-        var held = HttpContext.GetGrantedScopes();
-        if (!TrackerReadAccess.Allows(HttpContext))
-        {
-            // A reader without an account reads no trackers even holding the scope; see TrackerReadAccess.
-            held = held.Where(s => !Scope.Satisfies(s, Scope.AlertsRead)).ToHashSet();
-        }
+        return Ok(await data.ReadAsync(config, PreviewScopes(), HttpContext.RequestAborted));
+    }
 
-        return Ok(await data.ReadAsync(config, held, HttpContext.RequestAborted));
+    /// <summary>
+    /// The chart window a layout not yet saved would draw, read as the face would serve it once saved
+    /// (<see cref="PreviewScopes"/>), so the editor draws what the face will. Its chart is null when
+    /// the layout has no chart the face could serve.
+    /// </summary>
+    [HttpPost("preview/chart")]
+    [RequestSizeLimit(ClockFacesController.MaxBodyBytes)]
+    [Authorize]
+    [RequireScope(Scope.SharingManage)]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(ClockFaceChart), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<ClockFaceChart>> PreviewClockFaceChart([FromBody] ClockFaceConfig config)
+    {
+        if (config.Validate() is { } configError)
+            return Problem(detail: configError, statusCode: 400, title: "Bad Request");
+
+        return Ok(await data.ReadChartAsync(config, PreviewScopes(), HttpContext.RequestAborted));
+    }
+
+    /// <summary>
+    /// What the caller may put on a face (<see cref="ClockFaceOwnerScopes.ClockFaceGivableScopes"/>),
+    /// the bound the save and the live face hold to, so access that comes only through a team is not
+    /// previewed.
+    /// </summary>
+    private IReadOnlySet<string> PreviewScopes()
+    {
+        var held = HttpContext.ClockFaceGivableScopes();
+        if (TrackerReadAccess.Allows(HttpContext))
+            return held;
+
+        // A reader without an account reads no trackers even holding the scope; see TrackerReadAccess.
+        return held.Where(s => !Scope.Satisfies(s, Scope.AlertsRead)).ToHashSet();
     }
 
     /// <summary>

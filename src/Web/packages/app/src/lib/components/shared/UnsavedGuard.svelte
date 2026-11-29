@@ -1,5 +1,5 @@
 <!--
-  Asks before the page leaves a report with unsaved changes. A navigation in the app waits for the
+  Asks before the page leaves unsaved changes. A navigation in the app waits for the
   member's answer in a dialog. A reload, a closed tab or another site gets the browser's own question:
   SvelteKit cancels its "leave" navigation from the page's beforeunload event.
 -->
@@ -8,10 +8,10 @@
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
 
   interface Props {
-    /** Whether the report has changes that are not saved. */
+    /** Whether the page has changes that are not saved. */
     dirty: boolean;
-    /** Whether this browser keeps those changes (see `ReportDraft.kept`). */
-    kept: boolean;
+    /** Whether this browser keeps those changes (see `ReportDraft.kept`); absent where nothing keeps them. */
+    kept?: boolean;
     /** Whether the page has one member to keep changes for (see `ReportDraft.keeps`). */
     keeps?: boolean;
   }
@@ -62,7 +62,9 @@
   onConfirm={leave}
 >
   {#snippet description()}
-    {#if !keeps}
+    {#if kept === undefined}
+      Your changes are not saved. You lose them when you leave.
+    {:else if !keeps}
       Your changes are not saved. Nocturne keeps unsaved changes in the browser only for a signed-in member, so you lose them when you leave.
     {:else if kept}
       Your changes are not saved. This browser keeps them, and the report opens with them when you come back.

@@ -1,3 +1,20 @@
+<script lang="ts" module>
+  import type { Snippet } from "svelte";
+
+  /**
+   * The editor's controls around a face, so the editor draws the face through the renderer the
+   * screen uses. Each snippet takes the content it wraps.
+   */
+  export interface ClockFaceEditor {
+    row: Snippet<[rowIndex: number, content: Snippet]>;
+    element: Snippet<[rowIndex: number, elementIndex: number, content: Snippet]>;
+    /** Over the background chart, which has no place in a row to select it by. */
+    backgroundChart: Snippet<[rowIndex: number, elementIndex: number]>;
+    above: Snippet;
+    below: Snippet;
+  }
+</script>
+
 <script lang="ts">
   import { browser } from "$app/env";
   import { Now } from "#lib/hooks/now.svelte.js";
@@ -6,6 +23,7 @@
     buildCustomCssString,
     buildStyleString,
     clockBackgroundStyle,
+    elementInfo,
     elementSize,
     getElementColor,
     getFontClass,
@@ -16,7 +34,7 @@
   import ClockChart from "#lib/components/clock/ClockChart.svelte";
   import ClockTrackers from "#lib/components/clock/ClockTrackers.svelte";
   import { getClockFaceDataSource, visibleTrackers } from "#lib/components/clock/clock-face-data.svelte.js";
-  import type { ClockFaceConfig } from "#lib/api/index.js";
+  import type { ClockElement, ClockFaceConfig } from "#lib/api/index.js";
   import {
     advance,
     angleToVel,
@@ -37,6 +55,8 @@
     class?: string;
     /** Enable bouncing screensaver mode. Only honour from fullscreen views. */
     screensaver?: boolean;
+    /** Set in the editor, where an element that shows nothing is named so it can be selected. */
+    editor?: ClockFaceEditor;
   }
 
   let {
@@ -45,6 +65,7 @@
     showCharts = true,
     class: className = "",
     screensaver = false,
+    editor,
   }: Props = $props();
 
   // Live glucose source: the realtime store in authenticated previews, or the
@@ -68,15 +89,16 @@
     )
   );
 
-  // Background chart element
+  function isBackgroundChart(element: ClockElement): boolean {
+    return element.type === "chart" && (element.chartConfig?.asBackground ?? false);
+  }
+
   const backgroundChart = $derived.by(() => {
-    if (!config?.rows) return null;
-    for (const row of config.rows) {
-      for (const element of row.elements ?? []) {
-        if (element.type === "chart" && element.chartConfig?.asBackground) {
-          return element;
-        }
-      }
+    const rows = config?.rows ?? [];
+    for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+      const elements = rows[rowIndex].elements ?? [];
+      const elementIndex = elements.findIndex(isBackgroundChart);
+      if (elementIndex >= 0) return { rowIndex, elementIndex, element: elements[elementIndex] };
     }
     return null;
   });
@@ -233,6 +255,67 @@
   });
 </script>
 
+{#snippet placeholder(element: ClockElement)}
+  <span
+    class="leading-none italic opacity-60"
+    style={buildStyleString(element, currentBG, scale, glucose.thresholds)}
+  >
+    {elementInfo(element.type)?.name ?? element.type}
+  </span>
+{/snippet}
+
+{#snippet elementBody(element: ClockElement)}
+  {#if element.type === "chart"}
+    <div
+      class="overflow-hidden rounded {showCharts ? '' : 'border border-current/10'}"
+      style="width: {(element.width || 400) * scale}px; height: {(element.height || 200) * scale}px;"
+    >
+      {#if showCharts}
+        <ClockChart
+          chartConfig={element.chartConfig}
+          hours={element.hours}
+          glucoseUnits={faceUnits(config?.settings)}
+        />
+      {/if}
+    </div>
+  {:else if element.type === "arrow"}
+    {@const size = elementSize(element) * scale}
+    {@const customCss = buildCustomCssString(element)}
+    <div
+      class="flex items-center"
+      style="color: {getElementColor(element, currentBG, glucose.thresholds)}; opacity: {element.style?.opacity ?? 1.0};{customCss ? ` ${customCss}` : ''}"
+    >
+      <TrendArrow {direction} {size} />
+    </div>
+  {:else if element.type === "tracker" || element.type === "trackers"}
+    {@const trackers = visibleTrackers(element, faceData.data)}
+    {@const customCss = buildCustomCssString(element)}
+    {#if editor && trackers.length === 0}
+      {@render placeholder(element)}
+    {:else}
+      <ClockTrackers
+        {trackers}
+        show={element.show}
+        size={elementSize(element) * scale}
+        class="{getFontClass(element.style?.font)} {getFontWeightClass(element.style?.fontWeight)}"
+        style="color: {getElementColor(element, currentBG, glucose.thresholds)}; opacity: {element.style?.opacity ?? 1.0};{customCss ? ` ${customCss}` : ''}"
+      />
+    {/if}
+  {:else}
+    {@const value = renderClockElementValue(element, config.settings, glucose, currentTime, faceData.data)}
+    {#if editor && !value}
+      {@render placeholder(element)}
+    {:else}
+      <span
+        class="leading-none tabular-nums {getFontClass(element.style?.font)} {getFontWeightClass(element.style?.fontWeight)} {isStale && element.type === 'sg' ? 'line-through opacity-60' : ''}"
+        style={buildStyleString(element, currentBG, scale, glucose.thresholds)}
+      >
+        {value}
+      </span>
+    {/if}
+  {/if}
+{/snippet}
+
 {#snippet body()}
   <!-- Background overlay for image opacity -->
   {#if config?.settings?.backgroundImage}
@@ -242,77 +325,59 @@
     ></div>
   {/if}
 
-  <!-- Background chart -->
   {#if backgroundChart}
     <div class="absolute inset-0 z-0">
       {#if showCharts}
         <ClockChart
-          chartConfig={backgroundChart.chartConfig}
-          hours={backgroundChart.hours}
+          chartConfig={backgroundChart.element.chartConfig}
+          hours={backgroundChart.element.hours}
           glucoseUnits={faceUnits(config?.settings)}
         />
       {/if}
     </div>
+    {#if editor}
+      <div class="absolute left-2 top-2 z-20">
+        {@render editor.backgroundChart(backgroundChart.rowIndex, backgroundChart.elementIndex)}
+      </div>
+    {/if}
   {/if}
 
-  <!-- Rows -->
   <div
     data-testid="clock-face-rows"
     class="relative z-10 flex flex-col items-center p-2"
     style="gap: {3 * scale}px;"
   >
+    {@render editor?.above()}
     {#each config?.rows ?? [] as row, rowIndex (rowIndex)}
-      <div class="flex items-center" style="gap: {2 * scale}px;">
-        {#each row.elements ?? [] as element, elementIndex (elementIndex)}
-          {#if !(element.type === "chart" && element.chartConfig?.asBackground)}
-            {#if element.type === "chart"}
-              <div
-                class="overflow-hidden rounded {showCharts ? '' : 'border border-current/10'}"
-                style="width: {(element.width || 400) * scale}px; height: {(element.height || 200) * scale}px;"
-              >
-                {#if showCharts}
-                  <ClockChart
-                    chartConfig={element.chartConfig}
-                    hours={element.hours}
-                    glucoseUnits={faceUnits(config?.settings)}
-                  />
-                {/if}
-              </div>
-            {:else if element.type === "arrow"}
-              {@const size = elementSize(element) * scale}
-              {@const customCss = buildCustomCssString(element)}
-              <div
-                class="flex items-center"
-                style="color: {getElementColor(element, currentBG, glucose.thresholds)}; opacity: {element.style?.opacity ?? 1.0};{customCss ? ` ${customCss}` : ''}"
-              >
-                <TrendArrow {direction} {size} />
-              </div>
-            {:else if element.type === "tracker" || element.type === "trackers"}
-              {@const customCss = buildCustomCssString(element)}
-              <ClockTrackers
-                trackers={visibleTrackers(element, faceData.data)}
-                show={element.show}
-                size={elementSize(element) * scale}
-                class="{getFontClass(element.style?.font)} {getFontWeightClass(element.style?.fontWeight)}"
-                style="color: {getElementColor(element, currentBG, glucose.thresholds)}; opacity: {element.style?.opacity ?? 1.0};{customCss ? ` ${customCss}` : ''}"
-              />
-            {:else if element.type !== "chart"}
-              <span
-                class="leading-none tabular-nums {getFontClass(element.style?.font)} {getFontWeightClass(element.style?.fontWeight)} {isStale && element.type === 'sg' ? 'line-through opacity-60' : ''}"
-                style={buildStyleString(element, currentBG, scale, glucose.thresholds)}
-              >
-                {renderClockElementValue(element, config.settings, glucose, currentTime, faceData.data)}
-              </span>
+      {#snippet rowContent()}
+        <div class="flex items-center" style="gap: {2 * scale}px;">
+          {#each row.elements ?? [] as element, elementIndex (elementIndex)}
+            {#if !isBackgroundChart(element)}
+              {#snippet content()}
+                {@render elementBody(element)}
+              {/snippet}
+              {#if editor}
+                {@render editor.element(rowIndex, elementIndex, content)}
+              {:else}
+                {@render content()}
+              {/if}
             {/if}
-          {/if}
-        {/each}
-      </div>
+          {/each}
+        </div>
+      {/snippet}
+      {#if editor}
+        {@render editor.row(rowIndex, rowContent)}
+      {:else}
+        {@render rowContent()}
+      {/if}
     {/each}
+    {@render editor?.below()}
   </div>
 {/snippet}
 
+<!-- `dark`: a clock is a dark screen whatever theme the app is in. -->
 {#if screensaver}
-  <div class="{className} fixed inset-0 overflow-hidden bg-black">
+  <div class="{className} dark fixed inset-0 overflow-hidden bg-black text-foreground">
     <div
       bind:this={bouncerRef}
       class="absolute"
@@ -330,8 +395,12 @@
     {/each}
   </div>
 {:else}
+  <!-- In the editor the face grows to its widest row and leaves the scrolling to the canvas, so a
+       row wider than the canvas is scrolled to rather than clipped at both edges. -->
   <div
-    class="{className} relative flex flex-col items-center justify-center overflow-hidden"
+    class="{className} dark relative flex flex-col items-center justify-center text-foreground {editor
+      ? 'min-h-full w-max min-w-full'
+      : 'overflow-hidden'}"
     style={bgStyle}
   >
     {@render body()}

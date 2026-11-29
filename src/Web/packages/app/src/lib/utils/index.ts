@@ -2,6 +2,7 @@
 export {
   cn,
   copyToClipboard,
+  copyDeferredToClipboard,
   type WithoutChild,
   type WithoutChildren,
   type WithoutChildrenOrChild,
