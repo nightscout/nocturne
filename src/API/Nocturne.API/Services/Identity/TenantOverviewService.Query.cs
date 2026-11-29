@@ -55,6 +55,18 @@ public partial class TenantOverviewService
         return new KeptItems(items, run?.PeopleWithRulesPending ?? 0, run?.Teams ?? []);
     }
 
+    public async Task<FactFilterCount> CountFactMatchesAsync(
+        Guid subjectId,
+        IReadOnlyList<GlucoseReadTenant> people,
+        PeopleFilter fact,
+        bool credentialLimitTo24Hours,
+        CancellationToken ct)
+    {
+        var kept = await KeptItemsAsync(
+            subjectId, people, OverviewRuleSet.Fixed, new PeopleQuery(null, [fact], null), credentialLimitTo24Hours, ct);
+        return new FactFilterCount(kept.Items.Count, kept.Pending);
+    }
+
     /// <summary>
     /// The people of <paramref name="people"/> the search and the person facts of <paramref name="query"/> keep, in
     /// their order: the search on the display name, where each comes from (<see cref="ITenantMembershipRepository.ListSourcesOfSubjectAsync"/>),

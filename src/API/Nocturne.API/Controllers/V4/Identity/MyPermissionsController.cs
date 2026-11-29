@@ -120,7 +120,7 @@ public class MyPermissionsResponse
 
     /// <summary>
     /// True when the caller is a demo subject the gate also refuses the <see cref="DemoSubjectOpening.StaffWrite"/>
-    /// writes: their saved views and their own flag rules.
+    /// writes: their saved views.
     /// </summary>
     public bool RefusedStaffWritesAsDemoSubject { get; set; }
 

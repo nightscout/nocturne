@@ -37,14 +37,17 @@ public class DemoSubjectTeamSurfaceTests
             ["FlagRulesController.GetFlagRules"] = DemoSubjectOpening.Read,
             ["FlagRulesController.GetFlagRuleFacts"] = DemoSubjectOpening.Read,
             ["FlagRulesController.GetTeamFlagRules"] = DemoSubjectOpening.Read,
+            ["FlagRulesController.PreviewFlagRule"] = DemoSubjectOpening.Read,
 
             ["PeopleViewsController.CreatePeopleView"] = DemoSubjectOpening.StaffWrite,
             ["PeopleViewsController.UpdatePeopleView"] = DemoSubjectOpening.StaffWrite,
             ["PeopleViewsController.DeletePeopleView"] = DemoSubjectOpening.StaffWrite,
             ["PeopleViewsController.ReorderPeopleViews"] = DemoSubjectOpening.StaffWrite,
-            ["FlagRulesController.CreateFlagRule"] = DemoSubjectOpening.StaffWrite,
-            ["FlagRulesController.UpdateFlagRule"] = DemoSubjectOpening.StaffWrite,
-            ["FlagRulesController.DeleteFlagRule"] = DemoSubjectOpening.StaffWrite,
+
+            // The persona is one account every visitor shares, and a rule decides who every later visitor sees flagged.
+            ["FlagRulesController.CreateFlagRule"] = null,
+            ["FlagRulesController.UpdateFlagRule"] = null,
+            ["FlagRulesController.DeleteFlagRule"] = null,
 
             ["TeamsController.CreateTeam"] = null,
 

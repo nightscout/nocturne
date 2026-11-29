@@ -115,6 +115,7 @@ public class ReadEndpointScopeEnforcementTests
             ["FlagRulesController.GetFlagRules"] = V4Reason.OwnDataInteractiveOnly,
             ["FlagRulesController.GetFlagRuleFacts"] = V4Reason.OwnDataInteractiveOnly,
             ["FlagRulesController.GetTeamFlagRules"] = V4Reason.OwnDataInteractiveOnly,
+            ["FlagRulesController.PreviewFlagRule"] = V4Reason.OwnDataInteractiveOnly,
             ["PeopleViewsController.GetPeopleViews"] = V4Reason.OwnDataInteractiveOnly,
             ["RecoveryEmailPromptController.GetRecoveryEmailPrompt"] = V4Reason.OwnData,
             ["MembershipRequestController.GetMyRequest"] = V4Reason.OwnData,

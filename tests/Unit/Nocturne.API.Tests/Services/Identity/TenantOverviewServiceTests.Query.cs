@@ -131,6 +131,29 @@ public partial class TenantOverviewServiceTests
         rules.FactsBegunFor.Single().Should().Equal(fact);
     }
 
+    [Fact]
+    public async Task A_fact_count_judges_the_fact_alone_over_the_people_it_is_given_and_counts_who_is_pending()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var matched = SeedMembership(options, subjectId, "matched", [Scope.GlucoseRead]);
+        var unmatched = SeedMembership(options, subjectId, "unmatched", [Scope.GlucoseRead]);
+        var left = SeedMembership(options, subjectId, "left out", [Scope.GlucoseRead]);
+        var fact = FactFilter();
+        var rules = new ScriptedRules { Pending = 1, FailingFilters = { unmatched } };
+        var service = NewService(options, fakes: QuietFakes(matched, unmatched, left), flagRules: rules);
+        var people = (await service.GetGlucoseReadTenantsAsync(subjectId, FullTokenScopes, AuthType.SessionCookie))
+            .Where(p => p.Tenant.Id != left).ToList();
+
+        var count = await service.CountFactMatchesAsync(subjectId, people, fact, credentialLimitTo24Hours: true, CancellationToken.None);
+
+        count.Should().Be(new FactFilterCount(1, 1));
+        rules.RuleSets.Should().Equal(OverviewRuleSet.Fixed);
+        rules.FactsBegunFor.Single().Should().Equal(fact);
+        rules.PeopleBegunFor.Single().Should().BeEquivalentTo([matched, unmatched]);
+        rules.CredentialLimits.Should().Equal(true);
+    }
+
     [Theory]
     [InlineData(OverviewRuleSet.Fixed, new[] { "stale" })]
     [InlineData(OverviewRuleSet.Team, new[] { "ruled", "stale" })]

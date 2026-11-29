@@ -90,6 +90,19 @@ public interface ITenantOverviewService
         CancellationToken ct = default);
 
     /// <summary>
+    /// How many of <paramref name="people"/>, a subset of what <see cref="GetGlucoseReadTenantsAsync"/> returns,
+    /// <paramref name="fact"/>, a fact filter (<see cref="PeopleFilterKind.Fact"/>), keeps as <see cref="GetOverviewAsync"/>
+    /// judges it with no flag rules: where a rule on the same fact would give a reason. Like the overview it never waits
+    /// on a figure, so a person whose figure is not yet read is counted as pending, not matched.
+    /// </summary>
+    Task<FactFilterCount> CountFactMatchesAsync(
+        Guid subjectId,
+        IReadOnlyList<GlucoseReadTenant> people,
+        PeopleFilter fact,
+        bool credentialLimitTo24Hours,
+        CancellationToken ct);
+
+    /// <summary>
     /// Returns every active tenant the subject may read glucose for: active memberships
     /// (revoked ones are excluded by the global query filter) whose scopes, as resolved by
     /// <see cref="MemberScopeResolver"/> from <paramref name="authType"/> and
@@ -120,3 +133,8 @@ public sealed record GlucoseReadTenant(
     IReadOnlySet<string> AllowedScopes,
     bool MembershipLimitTo24Hours,
     IReadOnlySet<string> EffectivePermissions);
+
+/// <summary>What <see cref="ITenantOverviewService.CountFactMatchesAsync"/> found.</summary>
+/// <param name="Matched">The people the fact filter keeps.</param>
+/// <param name="Pending">The people it is still being checked for, read in the background.</param>
+public sealed record FactFilterCount(int Matched, int Pending);
