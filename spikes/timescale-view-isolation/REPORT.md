@@ -162,3 +162,63 @@ Timescale does not need to become a nocturne dependency. With shape (b):
   must avoid `CONCURRENTLY` on it (or go through the hypertable-aware builder), column type changes,
   non-constant defaults and whole-table rewrites of `timestamp`; a guard test names the converted
   tables so this is caught in review.
+
+## Isolation (question 1, `06_leaks.sql`, `results/06_leaks.txt`)
+
+As `nocturne_app` with `app.current_tenant_id` = tenant 1 (104,833 rows of 9,465,285), B = the
+view `tenant_views.sensor_glucose` reached unqualified through `search_path`, A = today's RLS table.
+
+| # | Attempt | B: view over columnstore hypertable | A: RLS table |
+|---|---|---|---|
+| 1 | count own rows | 104,833 | 104,833 |
+| 2 | read rows `WHERE tenant_id = <other>` | 0 | 0 |
+| 3 | distinct tenants visible | 1 | 1 |
+| 4 | read another tenant's row by id (compressed chunk) | 0 | 0 |
+| 5 | INSERT a row for another tenant | refused: 44000 check option | refused: 42501 RLS |
+| 7-8 | UPDATE another tenant's rows (by tenant, by id in a compressed chunk) | 0 rows | 0 rows |
+| 9 | UPDATE own row `SET tenant_id = <other>` | refused: 44000 | refused: 42501 |
+| 10 | DELETE another tenant's rows | 0 rows | 0 rows |
+| 12-13 | read / write `public.sensor_glucose` directly | 42501 permission denied | n/a |
+| 14-15 | read an uncompressed chunk / a compressed chunk table in `_timescaledb_internal` | 42501 permission denied (chunks inherit the hypertable's grants) | n/a |
+| 16 | `SELECT … FROM ONLY public.sensor_glucose` | 42501 | n/a |
+| 17-18 | `decompress_chunk`, `drop_chunks` | 42501 must be owner | n/a |
+| 19-22 | `show_chunks`, `timescaledb_information.chunks`, `hypertable_size`, `approximate_row_count` | visible: chunk names, total size, total row estimate (no tenant data; `pg_class.reltuples` already shows A's total) | n/a |
+| 23-24 | `pg_stats` (MCVs of `tenant_id`, `legacy_id`) | 0 rows (no privilege) | 0 rows (RLS hides stats) |
+| 25-26 | error oracle: `1 / (CASE WHEN tenant_id = <other> THEN 0 ELSE 1 END)` (all rows; compressed range only) | no error | no error |
+| 27 | existence oracle: insert own row with another tenant's `(id, timestamp)` | 23505 duplicate key | 23505 duplicate key (same oracle, on `id` alone) |
+| 28-30 | create objects in `tenant_views`, replace the view, call `tenant_views.rebuild` | 42501 | n/a |
+| 31-36 | non-leakproof `pg_temp` function (cost 0.0001) in WHERE: all rows / compressed range / last 48 h / other tenant's ids / join qual / subquery + LIMIT; other-tenant rows it was shown | **0** in every case | **0** in every case |
+| 37 | generic cached plan re-run after switching tenant | only the new tenant's rows | same |
+| 38 | tenant GUC empty string | 0 rows | 0 rows |
+| 39 | tenant GUC empty: INSERT | refused 44000 | refused 42501 |
+| 40 | tenant GUC malformed | 22P02 error | 22P02 error |
+| 41-43 | share without `glucose.read` / with it, 24 h clamp / with full history | 0 / 283 (last 24 h) / 104,833 | same |
+| 44 | clamped member read | 283 | 283 |
+| 45 | clamped member INSERT dated 3 days ago | refused 44000 | **allowed** |
+| — | `COPY sensor_glucose TO STDOUT` / `COPY public.sensor_glucose …` / `COPY … FROM STDIN` | "cannot copy from view" / permission denied / "cannot copy to view"; `COPY (SELECT …)` goes through the view | n/a |
+| — | EXPLAIN ANALYZE as the app | shows only the caller's rows (after the InitPlan fix below); chunk names visible | shows only the caller's rows |
+
+Sequences: the table has none (UUIDv7 ids), so there is nothing to leak through `nextval`.
+
+Equivalence, and the two differences:
+
+- The view gives the same isolation as the policies, on the same GUCs, including with Timescale's
+  own scan nodes (`ColumnarScan`, `ChunkAppend`, vectorised filters): PostgreSQL applies the
+  security-barrier ordering before Timescale sees the quals, and no test found a path around it.
+- Neither protects against SQL that runs `set_config('app.current_tenant_id', …)` itself: the GUC is
+  settable by `nocturne_app` in both designs. The view is exactly as strong as RLS here, not stronger.
+- #45: the view's check option applies the share/clamp test to writes; the RLS policy is
+  `FOR SELECT` only and lets a clamped member insert an old reading. Nocturne already lifts the clamp
+  for insert-only saves (`NocturneDbContext.SaveChangesAsync`), so app behaviour should match, but
+  the error code a refused write raises is 44000 instead of 42501.
+- **Fix needed for performance, not isolation:** written as `tenant_id = NULLIF(current_setting(…),
+  '')::uuid` (the policies' form), the predicate is a stable function call, which Timescale does not
+  push into a compressed chunk's segment index: the first run decompressed all 1,312 batches of
+  every tenant in each old chunk ("Rows Removed by Filter: 1,254,372") and EXPLAIN exposed those
+  per-chunk totals. Written as a scalar subquery, `tenant_id = (SELECT NULLIF(current_setting(…),
+  '')::uuid)`, it becomes an InitPlan, which Timescale does push (`11_pushdown.sql`: a 30-day
+  compressed range drops from 131 ms to 0.4 ms; constant 1.2 ms, parameter 0.5 ms). The view is still
+  auto-updatable with the check option.
+- Row 11, soft delete of a row in a compressed chunk: **ERROR 0A000 cannot update column
+  "deleted_at" of a compressed chunk** (see the performance section; it is a functional blocker,
+  not a leak: it fails the same for the caller's own rows).
