@@ -35,7 +35,7 @@ public class ReportRunCacheTests
             || (at > Now.AddDays(-7).AddHours(-6) && at < Now.AddDays(-7).AddHours(6));
 
         var readings = Enumerable.Range(0, 15 * 288)
-            .Select(i => (At: Now.AddMinutes(-5 * i), Index: i))
+            .Select(i => (At: Now.AddMinutes(-5.0 * i), Index: i))
             .Where(r => !InGap(r.At))
             .Select(r => new SensorGlucose { Id = Guid.NewGuid(), Timestamp = r.At.UtcDateTime, Mgdl = 40 + r.Index * 37 % 330 })
             .ToList();
@@ -45,7 +45,8 @@ public class ReportRunCacheTests
 
     /// <summary>
     /// <see cref="ISensorGlucoseRepository.GetForAnalyticsAsync"/> over <paramref name="readings"/> as the repository
-    /// reads: bounds inclusive, in timestamp then id order, at most the limit, after the cursor when one is given.
+    /// reads: bounds inclusive and truncated to the microsecond as Npgsql sends them, in timestamp then id order, at
+    /// most the limit, after the cursor when one is given.
     /// </summary>
     private static Mock<ISensorGlucoseRepository> Store(Mock<ISensorGlucoseRepository> glucose, IReadOnlyList<SensorGlucose> readings)
     {
@@ -55,7 +56,7 @@ public class ReportRunCacheTests
             .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int offset, bool _, DateTime? afterAt, Guid? afterId,
                 CancellationToken _, Guid? _, GlucoseStreams _) =>
             {
-                var rows = ordered.Where(r => r.Timestamp >= from && r.Timestamp <= to);
+                var rows = ordered.Where(r => r.Timestamp >= Microseconds(from!.Value) && r.Timestamp <= Microseconds(to!.Value));
                 rows = afterAt is { } at && afterId is { } id
                     ? rows.Where(r => r.Timestamp > at || (r.Timestamp == at && r.Id.CompareTo(id) > 0))
                     : rows.Skip(offset);
@@ -63,6 +64,8 @@ public class ReportRunCacheTests
             });
         return glucose;
     }
+
+    private static DateTime Microseconds(DateTime at) => new(at.Ticks - at.Ticks % TimeSpan.TicksPerMicrosecond, at.Kind);
 
     private static ReportDatasetRequest Request(
         IServiceProvider services, DateTimeOffset from, DateTimeOffset to, ReportRunCache? cache, ReportReadLog? log = null,
@@ -191,17 +194,30 @@ public class ReportRunCacheTests
     }
 
     [Fact]
-    public async Task A_range_is_not_taken_from_a_read_another_reader_made()
+    public async Task A_cache_serves_the_reader_of_its_first_request_and_refuses_another()
     {
-        var glucose = Store(new Mock<ISensorGlucoseRepository>(), Readings());
-        var owner = new ServiceCollection().AddSingleton(glucose.Object).BuildServiceProvider();
-        var other = new ServiceCollection().AddSingleton(glucose.Object).BuildServiceProvider();
+        var harness = new RecordDatasetTests.Harness();
+        Store(harness.Glucose, Readings());
+        var owner = harness.Arrange(Scope.GlucoseRead).Context.Services;
+        var other = harness.Arrange(Scope.GlucoseRead).Context.Services;
         var cache = new ReportRunCache();
-
         await cache.GlucoseAsync(Request(owner, WideFrom, Now, cache), CancellationToken.None);
-        await cache.GlucoseAsync(Request(other, Now.AddDays(-2), Now, cache), CancellationToken.None);
 
-        Reads(glucose).Should().Be(2, "a reader's services carry its tenant, share categories and clamp, so its rows are read through them");
+        var asOther = Request(other, Now.AddDays(-2), Now, cache);
+        foreach (var read in new Func<Task>[]
+        {
+            () => cache.GlucoseAsync(asOther, CancellationToken.None),
+            () => cache.AnalysisAsync(asOther, CancellationToken.None),
+            () => cache.ClockAsync(asOther, CancellationToken.None),
+            () => cache.ChartAsync(asOther, CancellationToken.None),
+        })
+        {
+            await read.Should().ThrowAsync<InvalidOperationException>(
+                "no key names the reader, so another reader's request would be answered with the first reader's rows");
+        }
+        harness.GlucoseReads.Should().Be(1);
+        (await cache.AnalysisAsync(Request(owner, Now.AddDays(-2), Now, cache), CancellationToken.None)).BasicStats.Count
+            .Should().BeGreaterThan(0, "the first reader is still served");
     }
 
     [Fact]
@@ -232,7 +248,7 @@ public class ReportRunCacheTests
         var boundary = start.UtcDateTime + ReportRunCache.MaxGlucoseReadSpan;
         var atBoundary = Enumerable.Range(0, 3).Select(i => new SensorGlucose { Id = Guid.NewGuid(), Timestamp = boundary, Mgdl = 80 + i });
         var fiveMinutely = Enumerable.Range(0, 120 * 288)
-            .Select(i => new SensorGlucose { Id = Guid.NewGuid(), Timestamp = start.AddDays(60).AddMinutes(5 * i).UtcDateTime, Mgdl = 150 });
+            .Select(i => new SensorGlucose { Id = Guid.NewGuid(), Timestamp = start.AddDays(60).AddMinutes(5.0 * i).UtcDateTime, Mgdl = 150 });
         List<SensorGlucose> readings = [.. minutely, .. atBoundary, .. fiveMinutely];
         var glucose = Store(new Mock<ISensorGlucoseRepository>(), readings);
         var services = new ServiceCollection().AddSingleton(glucose.Object).BuildServiceProvider();
@@ -245,6 +261,11 @@ public class ReportRunCacheTests
         var calls = glucose.Invocations.Where(i => i.Method.Name == nameof(ISensorGlucoseRepository.GetForAnalyticsAsync)).ToList();
         calls.Should().OnlyContain(c => (DateTime)c.Arguments[1]! - (DateTime)c.Arguments[0]! <= ReportRunCache.MaxGlucoseReadSpan);
         calls.Should().OnlyContain(c => (int)c.Arguments[4]! == ReportDatasetRequest.MaxWholeRows);
+        var resumed = calls.Where(c => c.Arguments[7] is DateTime).ToList();
+        resumed.Should().OnlyContain(c => (DateTime)c.Arguments[0]! >= (DateTime)c.Arguments[7]!,
+            "a page after the first starts its window no earlier than the row it resumes after");
+        resumed.Should().Contain(c => (DateTime)c.Arguments[0]! == (DateTime)c.Arguments[7]!,
+            "a page inside a span starts its window at the row it resumes after, not at the span's start");
         calls.Should().HaveCountGreaterThan(3, "200 days is three spans, and the first holds more readings than one page");
         log.RecordCount.Should().Be(rows.Count);
     }

@@ -72,7 +72,7 @@ public class ReportRunCachePostgresTests(ReportRunCachePostgresTests.Database da
             await using var db = new NocturneDbContext(Options) { TenantId = tenant };
             for (var i = 0; i <= 4 * 288; i++)
             {
-                var at = Now.AddMinutes(-5 * i).UtcDateTime;
+                var at = Now.AddMinutes(-5.0 * i).UtcDateTime;
                 db.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.CreateVersion7(), Timestamp = at, Mgdl = 40 + i * 37 % 330, DataSource = "a" });
                 if (i % 12 != 0)
                     continue;
@@ -163,6 +163,23 @@ public class ReportRunCachePostgresTests(ReportRunCachePostgresTests.Database da
         slice.Should().NotBeEmpty();
         wide.Should().HaveCount(3 * 288 + 1 + 3 * 24 + 1, "one tenant's canonical readings, each copy once, both ends included");
         owner.Log.RecordCount.Should().Be(counted + alone.Count, "the range taken from the read is not counted again");
+    }
+
+    [Fact]
+    public async Task A_range_whose_bounds_fall_between_microseconds_is_the_rows_the_repository_returns_for_it()
+    {
+        await using var owner = new Reader(database, null);
+        var now = database.Now;
+        await owner.ReadAsync(now.AddDays(-3), now);
+        var from = now.AddHours(-36).AddTicks(5);
+        var to = now.AddHours(-30).AddTicks(3);
+
+        var slice = await owner.ReadAsync(from, to);
+        var alone = await owner.ReadAsync(from, to, shared: false);
+
+        Keys(slice).Should().Equal(Keys(alone), "the database compares the bounds to the microsecond, and so does the slice");
+        slice.Should().Contain(r => r.Timestamp == now.AddHours(-36).UtcDateTime, "the reading five ticks before the start is in its microsecond");
+        slice.Should().Contain(r => r.Timestamp == now.AddHours(-30).UtcDateTime);
     }
 
     [Theory]

@@ -18,8 +18,15 @@ namespace Nocturne.API.Reports.Datasets;
 /// is not locked.
 /// </summary>
 /// <remarks>
+/// <para>
 /// The readings of a range inside one already read are taken from that read (<see cref="GlucoseAsync"/>); the
 /// other reads are shared only by an exact key or range.
+/// </para>
+/// <para>
+/// No key names the reader, so a cache serves one: the first request binds it to its
+/// <see cref="ReportDatasetRequest.Services"/>, whose database context carries the reader's tenant, share
+/// categories and history clamp, and a request with other services is refused.
+/// </para>
 /// </remarks>
 internal sealed class ReportRunCache
 {
@@ -42,6 +49,7 @@ internal sealed class ReportRunCache
     private readonly Dictionary<(long From, long To), ExtendedGlucoseAnalytics> _analysis = [];
     private readonly Dictionary<(long From, long To), DashboardChartData> _chart = [];
     private TenantClock? _clock;
+    private IServiceProvider? _reader;
 
     /// <summary>The dataset reads made so far, reads that share their costly part (<see cref="IReportDataset.SharedRead"/>) once.</summary>
     public int Reads => _counted.Count;
@@ -85,30 +93,39 @@ internal sealed class ReportRunCache
     /// </summary>
     /// <remarks>
     /// The read is the request's own range, never wider, in pieces of at most <see cref="MaxGlucoseReadSpan"/> and
-    /// <see cref="ReportDatasetRequest.MaxWholeRows"/> rows. Reads are held per <see cref="ReportDatasetRequest.Services"/>,
-    /// whose database context carries the reader's tenant, share categories and history clamp, so a range is only ever
-    /// taken from a read the same reader made. Every row filter the repository applies is a property of the row alone,
-    /// so the rows of a range inside a read are the rows a read of that range returns.
+    /// <see cref="ReportDatasetRequest.MaxWholeRows"/> rows. Every row filter the repository applies is a property of the
+    /// row alone, so the rows of a range inside a read are the rows a read of that range returns.
     /// </remarks>
     public async Task<IReadOnlyList<SensorGlucose>> GlucoseAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
     {
+        var services = ReaderOf(request);
         var from = AtDatabasePrecision(request.From.UtcDateTime);
         var to = AtDatabasePrecision(request.To.UtcDateTime);
-        var reader = request.Services;
-        if (_glucose.Find(r => ReferenceEquals(r.Reader, reader) && r.From <= from && to <= r.To) is { } held)
+        if (_glucose.Find(r => r.From <= from && to <= r.To) is { } held)
             return held.Slice(from, to);
 
-        var rows = await ReadGlucoseAsync(reader.GetRequiredService<ISensorGlucoseRepository>(), from, to, cancellationToken);
+        var rows = await ReadGlucoseAsync(services.GetRequiredService<ISensorGlucoseRepository>(), from, to, cancellationToken);
         if (rows.Length > 0)
             request.ReadLog.Record("glucose", rows.Length);
-        _glucose.RemoveAll(r => ReferenceEquals(r.Reader, reader) && from <= r.From && r.To <= to);
-        _glucose.Add(new GlucoseRead(reader, from, to, rows));
+        _glucose.RemoveAll(r => from <= r.From && r.To <= to);
+        _glucose.Add(new GlucoseRead(from, to, rows));
         return rows;
+    }
+
+    /// <summary>The services of the reader this cache serves, bound by its first request.</summary>
+    /// <exception cref="InvalidOperationException">The request reads as another reader.</exception>
+    private IServiceProvider ReaderOf(ReportDatasetRequest request)
+    {
+        _reader ??= request.Services;
+        return ReferenceEquals(_reader, request.Services)
+            ? _reader
+            : throw new InvalidOperationException("A report run cache serves one reader; this request reads as another.");
     }
 
     /// <summary>
     /// The canonical readings over [<paramref name="from"/>, <paramref name="to"/>] in observation order, read a span
-    /// and a page at a time. Each page resumes after the last row read, so a row at a span's end is read once.
+    /// and a page at a time. Each page resumes after the last row read, so a row at a span's end is read once, and its
+    /// window starts at that row's time, which the index seeks to.
     /// </summary>
     private static async Task<SensorGlucose[]> ReadGlucoseAsync(
         ISensorGlucoseRepository repository, DateTime from, DateTime to, CancellationToken cancellationToken)
@@ -122,7 +139,7 @@ internal sealed class ReportRunCache
             {
                 var last = rows.Count > 0 ? rows[^1] : null;
                 var page = (await repository.GetForAnalyticsAsync(
-                    start, end, null, null, ReportDatasetRequest.MaxWholeRows, descending: false,
+                    last is not null && last.Timestamp > start ? last.Timestamp : start, end, null, null, ReportDatasetRequest.MaxWholeRows, descending: false,
                     afterTimestamp: last?.Timestamp, afterId: last?.Id, ct: cancellationToken,
                     streams: GlucoseStreams.Canonical)).ToList();
                 rows.AddRange(page);
@@ -140,10 +157,10 @@ internal sealed class ReportRunCache
     /// sent truncated to it.
     /// </summary>
     private static DateTime AtDatabasePrecision(DateTime at) =>
-        new(at.Ticks - at.Ticks % (TimeSpan.TicksPerMillisecond / 1000), at.Kind);
+        new(at.Ticks - at.Ticks % TimeSpan.TicksPerMicrosecond, at.Kind);
 
-    /// <summary>One read of the readings: the reader that made it, its inclusive bounds, and its rows in observation order.</summary>
-    private sealed record GlucoseRead(IServiceProvider Reader, DateTime From, DateTime To, SensorGlucose[] Rows)
+    /// <summary>One read of the readings: its inclusive bounds and its rows in observation order.</summary>
+    private sealed record GlucoseRead(DateTime From, DateTime To, SensorGlucose[] Rows)
     {
         /// <summary>The rows from <paramref name="from"/> to <paramref name="to"/>, both inclusive, without a copy.</summary>
         public IReadOnlyList<SensorGlucose> Slice(DateTime from, DateTime to)
@@ -174,6 +191,7 @@ internal sealed class ReportRunCache
     /// </summary>
     public async Task<ExtendedGlucoseAnalytics> AnalysisAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
     {
+        ReaderOf(request);
         var key = Key(request);
         if (_analysis.TryGetValue(key, out var cached))
             return cached;
@@ -189,7 +207,7 @@ internal sealed class ReportRunCache
 
     /// <summary>The tenant's clock, resolved once per run.</summary>
     public async Task<TenantClock> ClockAsync(ReportDatasetRequest request, CancellationToken cancellationToken) =>
-        _clock ??= await request.Services.GetRequiredService<TenantClockResolver>().ResolveAsync(cancellationToken);
+        _clock ??= await ReaderOf(request).GetRequiredService<TenantClockResolver>().ResolveAsync(cancellationToken);
 
     /// <summary>
     /// The dashboard chart's payload over the request's range, without the health series, redacted
@@ -198,6 +216,7 @@ internal sealed class ReportRunCache
     /// </summary>
     public async Task<DashboardChartData> ChartAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
     {
+        ReaderOf(request);
         var key = Key(request);
         if (_chart.TryGetValue(key, out var cached))
             return cached;
