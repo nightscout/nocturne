@@ -5,15 +5,15 @@ import { getOriginalHost, getOriginalProto } from "#lib/server/request-host.js";
 
 interface WebhookRequest {
   request: Request;
-  fetch: typeof fetch;
 }
 
 /**
  * The context every bot handler reads its API clients from. The bot is a trusted service, so it
  * uses instance-key clients, never `locals.apiClient`, which carries only the end user's
  * credentials. The tenant is resolved later, by `requireLink`, from the directory lookup.
+ * Its clients are built on the global `fetch`, as `buildBotApiClient` requires.
  */
-export function botRequestContext({ request, fetch }: WebhookRequest): BotRequestContext {
+export function botRequestContext({ request }: WebhookRequest): BotRequestContext {
   const extraHeaders: Record<string, string> = {
     "X-Forwarded-Proto": getOriginalProto(request),
   };

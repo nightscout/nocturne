@@ -40,7 +40,7 @@ export const POST: RequestHandler = async ({ request }) => {
 			});
 		}
 
-		// Not event.fetch: that one belongs to this request, and the delivery outlives it.
+		// Global fetch: see buildBotApiClient.
 		const botApiClient = buildScopedBotApiClient(fetch, event.tenantSlug);
 		void handleBotDispatch(event, botApiClient);
 		return new Response(null, { status: 202 });
