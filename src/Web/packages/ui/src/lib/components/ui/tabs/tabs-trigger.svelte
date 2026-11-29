@@ -34,7 +34,7 @@
 {#if indicator || tabindex !== undefined}
   <TabsPrimitive.Trigger bind:ref data-slot="tabs-trigger" class={triggerClass} {...restProps}>
     {#snippet child({ props })}
-      <button {...props} tabindex={tabindex ?? props.tabindex}>
+      <button {...props} {...tabindex === undefined ? {} : { tabindex }}>
         {@render children?.()}
         {@render indicator?.({ active: props["data-state"] === "active" })}
       </button>
