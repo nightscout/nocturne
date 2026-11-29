@@ -147,7 +147,9 @@ public interface IStateSpanRepository
 
     /// <summary>
     /// The live spans of <paramref name="category"/> stored under any of <paramref name="originalIds"/>, or
-    /// ending at any of <paramref name="endingAt"/> and starting no earlier than the first of them, in one query.
+    /// ending at any of <paramref name="endingAt"/> and starting no earlier than the first of them, and in turn
+    /// each one the store ended where a span read starts (it ends at the start of the span it names) that starts no
+    /// earlier than that first end, in one query.
     /// </summary>
     Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingAsync(
         StateSpanCategory category,

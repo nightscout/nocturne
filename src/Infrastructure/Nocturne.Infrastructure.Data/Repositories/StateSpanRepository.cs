@@ -199,9 +199,10 @@ public class StateSpanRepository : IStateSpanRepository
         DateTime? from,
         DateTime? to,
         string? source,
-        bool? active)
+        bool? active,
+        IQueryable<StateSpanEntity>? rows = null)
     {
-        var query = db.StateSpans.AsNoTracking();
+        var query = (rows ?? db.StateSpans).AsNoTracking();
 
         if (category.HasValue)
             query = query.Where(s => s.Category == category.Value.ToString());
@@ -412,6 +413,13 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// One recursive statement on PostgreSQL. Each link is found through the span that starts where the last
+    /// one read starts and the pointer to it, both indexed equalities, where a link found by its end would
+    /// scan every span of the category per link. Its arrays are a batch's keys and ends, never as long as
+    /// the data, so it needs no <see cref="ArrayFilterPlans"/>. Elsewhere it reads every candidate and picks
+    /// them out by <see cref="KeyedOrEnding"/>.
+    /// </remarks>
     public async Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingAsync(
         StateSpanCategory category,
         IReadOnlyCollection<string> originalIds,
@@ -421,15 +429,69 @@ public class StateSpanRepository : IStateSpanRepository
         if (originalIds.Count == 0 && endingAt.Count == 0)
             return [];
 
-        var ends = endingAt.Distinct().Select(e => (DateTime?)e).ToList();
-        var first = endingAt.DefaultIfEmpty().Min();
-        var last = endingAt.DefaultIfEmpty().Max();
+        DateTime? first = endingAt.Count == 0 ? null : endingAt.Min();
+        DateTime? last = endingAt.Count == 0 ? null : endingAt.Max();
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        var rows = await BuildFilteredQuery(db, category, null, null, null, null, null)
-            .Where(s => (s.LegacyId != null && originalIds.Contains(s.LegacyId))
-                || (ends.Contains(s.EndTimestamp) && s.StartTimestamp >= first && s.StartTimestamp <= last))
-            .ToListAsync(cancellationToken);
+        if (!db.Database.IsNpgsql())
+        {
+            var candidates = await BuildFilteredQuery(db, category, null, null, null, null, null)
+                .Where(s => (s.LegacyId != null && originalIds.Contains(s.LegacyId)) || s.StartTimestamp >= first)
+                .ToListAsync(cancellationToken);
+            var superseders = await db.SupersedersAsync(candidates, cancellationToken);
+            return [.. KeyedOrEnding(candidates, superseders, originalIds, endingAt).Select(StateSpanMapper.ToDomainModel)];
+        }
+
+        var keys = originalIds.Distinct().ToArray();
+        var ends = endingAt.Distinct().ToArray();
+        var tenant = db.TenantId;
+        var categoryName = category.ToString();
+        var chain = db.StateSpans.FromSql($"""
+            SELECT * FROM state_spans WHERE id IN (
+                WITH RECURSIVE chain AS (
+                    SELECT s.id, s.start_timestamp FROM state_spans s
+                    WHERE s.tenant_id = {tenant} AND s.category = {categoryName} AND s.deleted_at IS NULL AND NOT s.is_duplicate
+                      AND (s.original_id = ANY({keys})
+                        OR (s.end_timestamp = ANY({ends})
+                          AND s.start_timestamp >= {first}::timestamptz AND s.start_timestamp <= {last}::timestamptz))
+                    UNION
+                    SELECT s.id, s.start_timestamp FROM chain c
+                    JOIN state_spans x ON x.tenant_id = {tenant} AND x.start_timestamp = c.start_timestamp
+                    JOIN state_spans s ON s.tenant_id = {tenant} AND s.superseded_by_id = x.id AND s.end_timestamp = c.start_timestamp
+                    WHERE s.category = {categoryName} AND s.deleted_at IS NULL AND NOT s.is_duplicate
+                      AND s.start_timestamp >= {first}::timestamptz)
+                SELECT id FROM chain)
+            """);
+        var rows = await BuildFilteredQuery(db, category, null, null, null, null, null, chain).ToListAsync(cancellationToken);
         return [.. rows.Select(StateSpanMapper.ToDomainModel)];
+    }
+
+    /// <summary>
+    /// The spans of <paramref name="spans"/> that <see cref="GetStateSpansKeyedOrEndingAsync"/> reads, from
+    /// the live spans of its category: the keyed and ending ones, and in turn each one the store ended
+    /// where one of those starts (<see cref="StateSpanSupersessionExtensions.SupersededEnd(StateSpanEntity, IReadOnlyDictionary{Guid, StateSpanEntity})"/>).
+    /// </summary>
+    /// <param name="spans">The live spans of the category.</param>
+    /// <param name="superseders">The spans those name, deleted or not, by id.</param>
+    /// <param name="originalIds">The keys asked.</param>
+    /// <param name="endingAt">The ends asked.</param>
+    internal static List<StateSpanEntity> KeyedOrEnding(
+        IReadOnlyCollection<StateSpanEntity> spans, IReadOnlyDictionary<Guid, StateSpanEntity> superseders,
+        IReadOnlyCollection<string> originalIds, IReadOnlyCollection<DateTime> endingAt)
+    {
+        DateTime? first = endingAt.Count == 0 ? null : endingAt.Min();
+        DateTime? last = endingAt.Count == 0 ? null : endingAt.Max();
+        var read = spans
+            .Where(s => (s.LegacyId is { } key && originalIds.Contains(key))
+                || (s.EndTimestamp is { } end && endingAt.Contains(end) && s.StartTimestamp >= first && s.StartTimestamp <= last))
+            .ToList();
+        for (var i = 0; i < read.Count; i++)
+        {
+            var start = read[i].StartTimestamp;
+            read.AddRange(spans.Where(s => StateSpanSupersessionExtensions.SupersededEnd(s, superseders) == start
+                && s.StartTimestamp >= first && !read.Contains(s)));
+        }
+
+        return read;
     }
 
     /// <summary>
