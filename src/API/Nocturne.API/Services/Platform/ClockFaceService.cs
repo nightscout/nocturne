@@ -72,6 +72,7 @@ public class ClockFaceService : IClockFaceService
 
         var id = face.Id;
         var stale = now - ClockScreenStatus.HeartbeatInterval;
+        var settled = now - ClockScreenStatus.StateChangeFloor;
         try
         {
             await using var db = await _contexts.CreateAsync(cancellationToken);
@@ -79,7 +80,9 @@ public class ClockFaceService : IClockFaceService
             {
                 await db.ClockFaces
                     .Where(cf => cf.Id == id
-                        && (cf.LastVisibleAt == null || cf.LastVisibleAt < stale || cf.LastVisibleAt < cf.LastSeenAt))
+                        && (cf.LastSeenAt == null
+                            || (cf.LastVisibleAt != null && cf.LastVisibleAt >= cf.LastSeenAt && cf.LastVisibleAt < stale)
+                            || ((cf.LastVisibleAt == null || cf.LastVisibleAt < cf.LastSeenAt) && cf.LastSeenAt <= settled)))
                     .ExecuteUpdateAsync(
                         set => set.SetProperty(cf => cf.LastSeenAt, now).SetProperty(cf => cf.LastVisibleAt, now),
                         cancellationToken);
@@ -88,7 +91,9 @@ public class ClockFaceService : IClockFaceService
             {
                 await db.ClockFaces
                     .Where(cf => cf.Id == id
-                        && (cf.LastSeenAt == null || cf.LastSeenAt < stale || cf.LastVisibleAt >= cf.LastSeenAt))
+                        && (cf.LastSeenAt == null
+                            || ((cf.LastVisibleAt == null || cf.LastVisibleAt < cf.LastSeenAt) && cf.LastSeenAt < stale)
+                            || (cf.LastVisibleAt != null && cf.LastVisibleAt >= cf.LastSeenAt && cf.LastVisibleAt <= settled)))
                     .ExecuteUpdateAsync(set => set.SetProperty(cf => cf.LastSeenAt, now), cancellationToken);
             }
         }

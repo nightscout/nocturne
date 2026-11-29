@@ -140,6 +140,41 @@ public class ClockFaceHeartbeatPostgresTests(ClockFaceHeartbeatPostgresTests.Dat
     }
 
     [Fact]
+    public async Task A_change_of_state_inside_the_floor_is_not_written_until_the_floor_passes()
+    {
+        var tenant = await NewTenantAsync();
+        var id = await AddFaceAsync(tenant);
+        await BeatAsync(tenant, id, visible: true);
+
+        _time.Advance(TimeSpan.FromSeconds(3));
+        await BeatAsync(tenant, id, visible: false);
+        var inside = await ReadAsync(tenant, id);
+
+        _time.Advance(TimeSpan.FromSeconds(9));
+        await BeatAsync(tenant, id, visible: false);
+        var after = await ReadAsync(tenant, id);
+
+        inside.LastSeenAt.Should().Be(At(TimeSpan.Zero));
+        after.LastSeenAt.Should().Be(At(TimeSpan.FromSeconds(12)));
+        after.LastVisibleAt.Should().Be(At(TimeSpan.Zero));
+        (await ScreenAsync(tenant, id)).State.Should().Be(ClockScreenState.Asleep);
+    }
+
+    [Fact]
+    public async Task The_statement_holds_the_floor_for_a_face_read_before_a_racing_write()
+    {
+        var tenant = await NewTenantAsync();
+        var id = await AddFaceAsync(tenant);
+        var readBeforeTheRace = (await tenant.Service.GetByIdAsync(id, Ct))!;
+        await BeatAsync(tenant, id, visible: true);
+
+        _time.Advance(TimeSpan.FromSeconds(3));
+        await tenant.Service.RecordHeartbeatAsync(readBeforeTheRace, visible: false, Ct);
+
+        (await ReadAsync(tenant, id)).LastSeenAt.Should().Be(At(TimeSpan.Zero));
+    }
+
+    [Fact]
     public async Task A_visible_heartbeat_soon_after_a_hidden_one_is_written_and_reads_on()
     {
         var tenant = await NewTenantAsync();

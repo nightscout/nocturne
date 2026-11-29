@@ -78,6 +78,11 @@ public class ClockScreenStatusTests
         { "a hidden one just after a visible one", 10, 10, false, true },
         { "a visible one just after a hidden one", 10, 20, true, true },
         { "a visible one at the interval's edge", 60, 60, true, false },
+        { "a hidden one 3 s after a visible one", 3, 3, false, false },
+        { "a hidden one 9 s after a visible one", 9, 9, false, false },
+        { "a visible one 3 s after a hidden one", 3, 20, true, false },
+        { "a visible one 10 s after a hidden one, never visible before", 10, null, true, true },
+        { "a visible one 3 s after a hidden one, never visible before", 3, null, true, false },
     };
 
     [Theory]

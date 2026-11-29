@@ -25,9 +25,9 @@ public enum ClockScreenState
 /// <remarks>
 /// The face keeps two times: the newest heartbeat of any kind, and the newest from a showing page. A
 /// written visible heartbeat sets both, so the face reads as on exactly while the visible time is the
-/// newest. A heartbeat that changes the state is written at once (<see cref="HeartbeatDue"/>), so a page
+/// newest. A heartbeat that changes the state skips the throttle (<see cref="HeartbeatDue"/>), so a page
 /// that goes hidden reads as asleep on its next poll rather than after the window. With no screen
-/// identity, two screens in different states make the status follow whichever polled last.
+/// identity, two screens in different states make the status follow whichever polled last (#4631).
 /// </remarks>
 public class ClockScreenStatus
 {
@@ -43,6 +43,13 @@ public class ClockScreenStatus
     /// poll, so an open screen's heartbeat can be close to two minutes old.
     /// </summary>
     public static readonly TimeSpan PresenceWindow = TimeSpan.FromMinutes(3);
+
+    /// <summary>
+    /// How old the newest heartbeat must be before a change of state skips <see cref="HeartbeatInterval"/>.
+    /// Anyone holding the link can alternate the visibility it sends, so this caps a face at about six
+    /// writes a minute; a real screen polls 30 seconds apart, so its change still shows at once.
+    /// </summary>
+    public static readonly TimeSpan StateChangeFloor = TimeSpan.FromSeconds(10);
 
     public ClockScreenState State { get; set; }
 
@@ -67,17 +74,21 @@ public class ClockScreenStatus
     }
 
     /// <summary>
-    /// Whether a heartbeat would change what the face holds: a heartbeat in a new state (visible after
-    /// hidden, or hidden after visible), or one in the same state once its time is older than
-    /// <see cref="HeartbeatInterval"/>. The write repeats this test in its own statement, so a poll
-    /// that races another writes nothing twice.
+    /// Whether a heartbeat would change what the face holds: one in the same state as the newest
+    /// once that state's time is older than <see cref="HeartbeatInterval"/>, or one in a new state
+    /// (visible after hidden, or hidden after visible) once the newest heartbeat is at least
+    /// <see cref="StateChangeFloor"/> old. The write's WHERE repeats these clauses term for term, so
+    /// they hold across replicas and a poll that races another writes nothing twice.
     /// </summary>
     public static bool HeartbeatDue(DateTime? lastSeenAt, DateTime? lastVisibleAt, bool visible, DateTime now)
     {
         var stale = now - HeartbeatInterval;
-        return visible
-            ? lastVisibleAt is not { } shown || shown < stale || shown < lastSeenAt
-            : lastSeenAt is not { } seen || seen < stale || lastVisibleAt >= seen;
+        var settled = now - StateChangeFloor;
+        var newestWasVisible = lastVisibleAt >= lastSeenAt;
+        var newestWasHidden = lastVisibleAt is null || lastVisibleAt < lastSeenAt;
+        return lastSeenAt is null || (visible
+            ? (newestWasVisible && lastVisibleAt < stale) || (newestWasHidden && lastSeenAt <= settled)
+            : (newestWasHidden && lastSeenAt < stale) || (newestWasVisible && lastVisibleAt <= settled));
     }
 
     private static DateTime? Later(DateTime? a, DateTime? b) => a > b || b is null ? a : b;
