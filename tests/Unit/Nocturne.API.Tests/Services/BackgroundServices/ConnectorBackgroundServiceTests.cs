@@ -1022,14 +1022,22 @@ public class ConnectorBackgroundServiceTests
 
         nudge.Invalidate("testconnector", tenant);
         var delays = TestConnectorBackgroundService.ConfigurationRequestRetryDelays;
-        for (var attempt = 1; attempt <= delays.Length; attempt++)
+        await Eventually.UntilAsync("the first request", () => Task.FromResult(ledger.Invocations.Count == 1));
+        for (var attempt = 2; attempt <= delays.Length + 1; attempt++)
         {
             var expected = attempt;
+            var delay = delays[attempt - 2];
+            logger.Errors.Should().BeEmpty();
+            // The retry's timer may not exist yet when the call is seen, so time is moved on until it fires.
             await Eventually.UntilAsync(
                 $"request attempt {expected}",
-                () => Task.FromResult(ledger.Invocations.Count == expected));
-            logger.Errors.Should().BeEmpty();
-            clock.Advance(delays[attempt - 1]);
+                () =>
+                {
+                    if (ledger.Invocations.Count >= expected)
+                        return Task.FromResult(true);
+                    clock.Advance(delay);
+                    return Task.FromResult(false);
+                });
         }
 
         await Eventually.UntilAsync(

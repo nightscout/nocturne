@@ -207,6 +207,14 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                     "Could not request a {ConnectorName} sync for tenant {TenantId}; trying again in {Delay}",
                     ConnectorName, tenantId, retryDelays[attempt]);
             }
+            catch (Exception ex) when (retryDelays.Count == 0)
+            {
+                Logger.LogWarning(
+                    ex,
+                    "Could not request a {ConnectorName} sync for tenant {TenantId}; it syncs at its next due time",
+                    ConnectorName, tenantId);
+                return;
+            }
             catch (Exception ex)
             {
                 Logger.LogError(
