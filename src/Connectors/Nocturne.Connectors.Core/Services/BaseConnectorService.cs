@@ -998,7 +998,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
             return result;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
         {
             _logger.LogError(
                 ex,

@@ -106,12 +106,9 @@ public partial class TokenConnectorSessionRuleTests
 
     private static List<string> Sources()
     {
-        var connectors = Path.Combine(RepositoryTree.Root(), "src", "Connectors");
         var separator = Path.DirectorySeparatorChar;
 
-        return [.. Directory.EnumerateFiles(connectors, "*ConnectorService.cs", SearchOption.AllDirectories)
-            .Where(file => file.Contains($"{separator}Services{separator}")
-                           && !file.Contains($"{separator}obj{separator}")
-                           && !file.Contains($"{separator}bin{separator}"))];
+        return [.. RepositoryTree.ConnectorSources("*ConnectorService.cs")
+            .Where(file => file.Contains($"{separator}Services{separator}"))];
     }
 }

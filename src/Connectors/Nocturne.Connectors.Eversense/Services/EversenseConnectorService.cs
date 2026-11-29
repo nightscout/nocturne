@@ -149,7 +149,7 @@ public class EversenseConnectorService
             await PublishRecordTypeAsync(result, activeTypes,
                 records, config, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
         {
             RecordSyncError(result, ex);
         }
