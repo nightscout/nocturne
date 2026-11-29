@@ -1,0 +1,7 @@
+== path 1: in place (create_hypertable migrate_data => true)
+copy of A: 429 MB heap, 978 MB indexes, 1407 MB total
+seconds: 36
+start base 9155 MB wal 2976 MB | peak base 10128 MB wal 2976 MB | peak extra 973 MB
+after: 282 MB
+== path 2: batched copy into a new hypertable, compressing each month as it fills
+copy of A: 429 MB heap, 978 MB indexes, 1407 MB total

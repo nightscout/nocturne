@@ -25,7 +25,8 @@ setup_copy() {
 DROP TABLE IF EXISTS public.conv_sg CASCADE;
 DROP TABLE IF EXISTS public.conv_sg_new CASCADE;
 CREATE TABLE public.conv_sg (LIKE public.sensor_glucose_rls INCLUDING ALL);
-INSERT INTO public.conv_sg SELECT * FROM public.sensor_glucose_rls;
+-- a fifth of the tenants, so the copy fits the 4 GB container; the cost is read as a ratio of the copy
+INSERT INTO public.conv_sg SELECT * FROM public.sensor_glucose_rls WHERE tenant_id IN (SELECT id FROM tenants ORDER BY slug LIMIT 33);
 ALTER TABLE public.conv_sg ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.conv_sg FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON public.conv_sg USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);

@@ -1,0 +1,174 @@
+Pager usage is off.
+Timing is on.
+== table, superuser
+BEGIN
+Time: 0.102 ms
+UPDATE 1
+Time: 195.844 ms
+ROLLBACK
+Time: 0.285 ms
+BEGIN
+Time: 0.117 ms
+UPDATE 1
+Time: 12.719 ms
+ROLLBACK
+Time: 0.209 ms
+BEGIN
+Time: 0.095 ms
+UPDATE 1
+Time: 11.585 ms
+ROLLBACK
+Time: 0.200 ms
+== view, nocturne_app
+BEGIN
+Time: 0.098 ms
+SET
+Time: 0.221 ms
+SET
+Time: 0.178 ms
+ set 
+-----
+ t
+(1 row)
+
+Time: 0.406 ms
+UPDATE 1
+Time: 13.437 ms
+ROLLBACK
+Time: 0.207 ms
+BEGIN
+Time: 0.108 ms
+SET
+Time: 0.156 ms
+SET
+Time: 0.164 ms
+ set 
+-----
+ t
+(1 row)
+
+Time: 0.170 ms
+UPDATE 1
+Time: 10.094 ms
+ROLLBACK
+Time: 0.280 ms
+BEGIN
+Time: 0.122 ms
+SET
+Time: 0.163 ms
+SET
+Time: 0.171 ms
+ set 
+-----
+ t
+(1 row)
+
+Time: 0.208 ms
+UPDATE 1
+Time: 10.221 ms
+ROLLBACK
+Time: 0.253 ms
+Timing is off.
+== plan through the view
+BEGIN
+SET
+SET
+ set 
+-----
+ t
+(1 row)
+
+                                                                                                                                                                                                                                            QUERY PLAN                                                                                                                                                                                                                                             
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (ModifyHypertable) (actual rows=0 loops=1)
+   Batches scanned: 102
+   Compressed batches filtered: 98
+   Batches filtered after decompression: 3
+   Batches decompressed: 1
+   Tuples decompressed: 190
+   Batches checked by bloom: 102
+   Batches pruned by bloom: 98
+   Batches bloom false positives: 3
+   InitPlan 1
+     ->  Result (actual rows=1 loops=1)
+   InitPlan 2
+     ->  Result (actual rows=1 loops=1)
+   ->  Update on sensor_glucose (actual rows=0 loops=1)
+         Update on _hyper_1_1_chunk sensor_glucose_1
+         Update on _hyper_1_2_chunk sensor_glucose_2
+         Update on _hyper_1_3_chunk sensor_glucose_3
+         Update on _hyper_1_4_chunk sensor_glucose_4
+         Update on _hyper_1_5_chunk sensor_glucose_5
+         Update on _hyper_1_6_chunk sensor_glucose_6
+         Update on _hyper_1_7_chunk sensor_glucose_7
+         Update on _hyper_1_8_chunk sensor_glucose_8
+         Update on _hyper_1_9_chunk sensor_glucose_9
+         Update on _hyper_1_10_chunk sensor_glucose_10
+         Update on _hyper_1_11_chunk sensor_glucose_11
+         Update on _hyper_1_12_chunk sensor_glucose_12
+         Update on _hyper_1_13_chunk sensor_glucose_13
+         ->  Result (actual rows=1 loops=1)
+               ->  Result (actual rows=1 loops=1)
+                     One-Time Filter: ((InitPlan 2).col1 = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid)
+                     ->  Custom Scan (ChunkAppend) on sensor_glucose (actual rows=1 loops=1)
+                           Chunks excluded during startup: 0
+                           Hypertables excluded during runtime: 0
+                           ->  Result (actual rows=0 loops=1)
+                                 One-Time Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND ((InitPlan 2).col1 = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid))
+                                 ->  Seq Scan on _hyper_1_1_chunk sensor_glucose_1 (actual rows=0 loops=1)
+                                       Filter: ((tenant_id = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid) AND (id = '019ad41a-41e2-7d56-b035-c5025aafe12f'::uuid) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                           ->  Result (actual rows=0 loops=1)
+                                 One-Time Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND ((InitPlan 2).col1 = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid))
+                                 ->  Seq Scan on _hyper_1_2_chunk sensor_glucose_2 (actual rows=0 loops=1)
+                                       Filter: ((tenant_id = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid) AND (id = '019ad41a-41e2-7d56-b035-c5025aafe12f'::uuid) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                           ->  Result (actual rows=0 loops=1)
+                                 One-Time Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND ((InitPlan 2).col1 = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid))
+                                 ->  Seq Scan on _hyper_1_3_chunk sensor_glucose_3 (actual rows=0 loops=1)
+                                       Filter: ((tenant_id = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid) AND (id = '019ad41a-41e2-7d56-b035-c5025aafe12f'::uuid) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                           ->  Result (actual rows=0 loops=1)
+                                 One-Time Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND ((InitPlan 2).col1 = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid))
+                                 ->  Index Scan using "4_PK_sensor_glucose" on _hyper_1_4_chunk sensor_glucose_4 (actual rows=0 loops=1)
+                                       Index Cond: (id = '019ad41a-41e2-7d56-b035-c5025aafe12f'::uuid)
+                                       Filter: ((tenant_id = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                           ->  Result (actual rows=0 loops=1)
+                                 One-Time Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND ((InitPlan 2).col1 = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid))
+                                 ->  Seq Scan on _hyper_1_5_chunk sensor_glucose_5 (actual rows=0 loops=1)
+                                       Filter: ((tenant_id = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid) AND (id = '019ad41a-41e2-7d56-b035-c5025aafe12f'::uuid) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                           ->  Result (actual rows=0 loops=1)
+                                 One-Time Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND ((InitPlan 2).col1 = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid))
+                                 ->  Seq Scan on _hyper_1_6_chunk sensor_glucose_6 (actual rows=0 loops=1)
+                                       Filter: ((tenant_id = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid) AND (id = '019ad41a-41e2-7d56-b035-c5025aafe12f'::uuid) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                           ->  Result (actual rows=0 loops=1)
+                                 One-Time Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND ((InitPlan 2).col1 = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid))
+                                 ->  Seq Scan on _hyper_1_7_chunk sensor_glucose_7 (actual rows=0 loops=1)
+                                       Filter: ((tenant_id = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid) AND (id = '019ad41a-41e2-7d56-b035-c5025aafe12f'::uuid) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                           ->  Result (actual rows=0 loops=1)
+                                 One-Time Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND ((InitPlan 2).col1 = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid))
+                                 ->  Seq Scan on _hyper_1_8_chunk sensor_glucose_8 (actual rows=0 loops=1)
+                                       Filter: ((tenant_id = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid) AND (id = '019ad41a-41e2-7d56-b035-c5025aafe12f'::uuid) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                           ->  Result (actual rows=0 loops=1)
+                                 One-Time Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND ((InitPlan 2).col1 = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid))
+                                 ->  Seq Scan on _hyper_1_9_chunk sensor_glucose_9 (actual rows=0 loops=1)
+                                       Filter: ((tenant_id = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid) AND (id = '019ad41a-41e2-7d56-b035-c5025aafe12f'::uuid) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                           ->  Result (actual rows=0 loops=1)
+                                 One-Time Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND ((InitPlan 2).col1 = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid))
+                                 ->  Seq Scan on _hyper_1_10_chunk sensor_glucose_10 (actual rows=0 loops=1)
+                                       Filter: ((tenant_id = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid) AND (id = '019ad41a-41e2-7d56-b035-c5025aafe12f'::uuid) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                           ->  Result (actual rows=0 loops=1)
+                                 One-Time Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND ((InitPlan 2).col1 = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid))
+                                 ->  Seq Scan on _hyper_1_11_chunk sensor_glucose_11 (actual rows=0 loops=1)
+                                       Filter: ((tenant_id = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid) AND (id = '019ad41a-41e2-7d56-b035-c5025aafe12f'::uuid) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                           ->  Result (actual rows=1 loops=1)
+                                 One-Time Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND ((InitPlan 2).col1 = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid))
+                                 ->  Seq Scan on _hyper_1_12_chunk sensor_glucose_12 (actual rows=1 loops=1)
+                                       Filter: ((tenant_id = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid) AND (id = '019ad41a-41e2-7d56-b035-c5025aafe12f'::uuid) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                       Rows Removed by Filter: 189
+                           ->  Result (actual rows=0 loops=1)
+                                 One-Time Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND ((InitPlan 2).col1 = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid))
+                                 ->  Seq Scan on _hyper_1_13_chunk sensor_glucose_13 (actual rows=0 loops=1)
+                                       Filter: ((tenant_id = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid) AND (id = '019ad41a-41e2-7d56-b035-c5025aafe12f'::uuid) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+ Trigger for constraint FK_sg_device on _hyper_1_12_chunk: calls=1
+ Trigger for constraint FK_sg_tenant on _hyper_1_12_chunk: calls=1
+(89 rows)
+
+ROLLBACK

@@ -1,0 +1,857 @@
+Pager usage is off.
+You are now connected to database "spike" as user "nocturne_app".
+              set_config              
+--------------------------------------
+ 01939282-c446-759a-9522-cbf933be6442
+(1 row)
+
+tenant 01939282-c446-759a-9522-cbf933be6442 history_days 361
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE TABLE
+CREATE FUNCTION
+ both 
+------
+ 
+(1 row)
+
+ both 
+------
+ 
+(1 row)
+
+ both 
+------
+ 
+(1 row)
+
+ both 
+------
+ 
+(1 row)
+
+ both 
+------
+ 
+(1 row)
+
+ both 
+------
+ 
+(1 row)
+
+ both 
+------
+ 
+(1 row)
+
+ both 
+------
+ 
+(1 row)
+
+ both 
+------
+ 
+(1 row)
+
+ both 
+------
+ 
+(1 row)
+
+ both 
+------
+ 
+(1 row)
+
+ both 
+------
+ 
+(1 row)
+
+Output format is aligned.
+ n  |                    test                    |     B: view over columnstore     |          A: RLS table           
+----+--------------------------------------------+----------------------------------+---------------------------------
+  1 | R1 last 48h, visible, newest first         | 0.91 ms (+0.80 plan), 548 rows   | 0.25 ms (+0.41 plan), 548 rows
+  2 | R2 last 30 days (mostly uncompressed)      | 8.51 ms (+1.07 plan), 8504 rows  | 4.27 ms (+0.39 plan), 8504 rows
+  3 | R3 30 days, 90-120 days ago (compressed)   | 8.79 ms (+2.97 plan), 8515 rows  | 4.54 ms (+0.40 plan), 8515 rows
+  4 | R3b same, all columns                      | 13.26 ms (+2.75 plan), 8515 rows | 3.65 ms (+0.32 plan), 8515 rows
+  5 | R4 latest value                            | 95.77 ms (+4.62 plan), 1 rows    | 0.05 ms (+0.22 plan), 1 rows
+  6 | R5 one old row by id (compressed)          | 3.55 ms (+3.62 plan), 1 rows     | 0.04 ms (+0.17 plan), 1 rows
+  7 | R6 200 old rows by id (compressed)         | 40.84 ms (+7.73 plan), 200 rows  | 0.28 ms (+0.23 plan), 200 rows
+  8 | R7 old row by legacy_id (dedup lookup)     | 5.64 ms (+4.64 plan), 1 rows     | 0.06 ms (+0.25 plan), 1 rows
+  9 | R8 v3 history page, changed in last 2 days | 2.62 ms (+4.26 plan), 500 rows   | 0.18 ms (+0.20 plan), 500 rows
+ 10 | R9 v3 history page from 200 days back      | 40.00 ms (+4.58 plan), 500 rows  | 0.22 ms (+0.21 plan), 500 rows
+ 11 | R10 90-day daily mean (report shape)       | 19.22 ms (+1.39 plan), 91 rows   | 12.21 ms (+0.27 plan), 91 rows
+ 12 | R11 whole history count                    | 33.29 ms (+3.21 plan), 1 rows    | 15.69 ms (+0.29 plan), 1 rows
+(12 rows)
+
+SET
+PREPARE
+PREPARE
+PREPARE
+PREPARE
+INSERT 0 2
+RESET
+ n  |       test       |     B: view over columnstore     |          A: RLS table           
+----+------------------+----------------------------------+---------------------------------
+ 13 | R1 generic plan  | 0.75 ms (+0.01 plan), 548 rows   | 0.13 ms (+0.00 plan), 548 rows
+ 14 | R3b generic plan | 10.73 ms (+0.02 plan), 8515 rows | 2.16 ms (+0.01 plan), 8515 rows
+(2 rows)
+
+== plans
+                                                                                                                                                                          QUERY PLAN                                                                                                                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort (actual time=0.626..0.640 rows=548 loops=1)
+   Sort Key: sensor_glucose."timestamp" DESC
+   Sort Method: quicksort  Memory: 176kB
+   Buffers: shared hit=30
+   ->  Result (actual time=0.038..0.369 rows=548 loops=1)
+         One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+         Buffers: shared hit=30
+         InitPlan 1
+           ->  Result (actual time=0.002..0.002 rows=1 loops=1)
+         ->  Custom Scan (ChunkAppend) on sensor_glucose (actual time=0.037..0.322 rows=548 loops=1)
+               Chunks excluded during startup: 0
+               Hypertables excluded during runtime: 0
+               Buffers: shared hit=30
+               ->  Result (actual time=0.023..0.283 rows=548 loops=1)
+                     One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                     Buffers: shared hit=30
+                     ->  Index Scan using _hyper_1_4_chunk_ix_sg_tenant_visible_timestamp_id on _hyper_1_4_chunk (actual time=0.021..0.195 rows=548 loops=1)
+                           Index Cond: ((tenant_id = (InitPlan 1).col1) AND ("timestamp" >= (now() - '48:00:00'::interval)))
+                           Filter: (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text)))
+                           Buffers: shared hit=30
+ Planning:
+   Buffers: shared hit=13
+ Planning Time: 0.699 ms
+ Execution Time: 0.800 ms
+(24 rows)
+
+                                                                                                                                                                                                                                                                  QUERY PLAN                                                                                                                                                                                                                                                                  
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Index Scan Backward using ix_sgr_tenant_visible_timestamp_id on sensor_glucose_rls (actual time=0.032..0.168 rows=548 loops=1)
+   Index Cond: ((tenant_id = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AND ("timestamp" >= (now() - '48:00:00'::interval)))
+   Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+   Buffers: shared hit=45
+ Planning:
+   Buffers: shared hit=14
+ Planning Time: 0.318 ms
+ Execution Time: 0.215 ms
+(8 rows)
+
+                                                                                                                                                                                                                                                                              QUERY PLAN                                                                                                                                                                                                                                                                              
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort (actual time=9.999..10.360 rows=8515 loops=1)
+   Sort Key: sensor_glucose."timestamp"
+   Sort Method: quicksort  Memory: 2744kB
+   Buffers: shared hit=638
+   ->  Result (actual time=0.287..6.468 rows=8515 loops=1)
+         One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+         Buffers: shared hit=638
+         InitPlan 1
+           ->  Result (actual time=0.002..0.002 rows=1 loops=1)
+         ->  Custom Scan (ChunkAppend) on sensor_glucose (actual time=0.283..5.714 rows=8515 loops=1)
+               Chunks excluded during startup: 3
+               Hypertables excluded during runtime: 0
+               Buffers: shared hit=638
+               ->  Result (actual time=0.265..4.462 rows=7514 loops=1)
+                     One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                     Buffers: shared hit=511
+                     ->  Custom Scan (ColumnarScan) on _hyper_1_6_chunk (actual time=0.263..3.831 rows=7514 loops=1)
+                           Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                           Rows Removed by Filter: 126
+                           Vectorized Filter: ((deleted_at IS NULL) AND (NOT is_duplicate) AND ("timestamp" >= (now() - '120 days'::interval)) AND ("timestamp" < (now() - '90 days'::interval)))
+                           Buffers: shared hit=511
+                           ->  Bitmap Heap Scan on _hyper_1_6_chunk_compressed (actual time=0.011..0.026 rows=8 loops=1)
+                                 Recheck Cond: ((tenant_id = (InitPlan 1).col1) AND (_ts_meta_v2_first_timestamp >= (now() - '120 days'::interval)) AND (_ts_meta_v2_last_timestamp < (now() - '90 days'::interval)))
+                                 Heap Blocks: exact=8
+                                 Buffers: shared hit=10
+                                 ->  Bitmap Index Scan on _hyper_1_6_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.007..0.007 rows=8 loops=1)
+                                       Index Cond: ((tenant_id = (InitPlan 1).col1) AND (_ts_meta_v2_first_timestamp >= (now() - '120 days'::interval)) AND (_ts_meta_v2_last_timestamp < (now() - '90 days'::interval)))
+                                       Buffers: shared hit=2
+               ->  Result (actual time=0.282..0.863 rows=1001 loops=1)
+                     One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                     Buffers: shared hit=127
+                     ->  Custom Scan (ColumnarScan) on _hyper_1_7_chunk (actual time=0.278..0.756 rows=1001 loops=1)
+                           Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                           Rows Removed by Filter: 999
+                           Vectorized Filter: ((deleted_at IS NULL) AND (NOT is_duplicate) AND ("timestamp" >= (now() - '120 days'::interval)) AND ("timestamp" < (now() - '90 days'::interval)))
+                           Buffers: shared hit=127
+                           ->  Bitmap Heap Scan on _hyper_1_7_chunk_compressed (actual time=0.010..0.013 rows=2 loops=1)
+                                 Recheck Cond: ((tenant_id = (InitPlan 1).col1) AND (_ts_meta_v2_first_timestamp >= (now() - '120 days'::interval)) AND (_ts_meta_v2_last_timestamp < (now() - '90 days'::interval)))
+                                 Heap Blocks: exact=2
+                                 Buffers: shared hit=4
+                                 ->  Bitmap Index Scan on _hyper_1_7_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.005..0.005 rows=2 loops=1)
+                                       Index Cond: ((tenant_id = (InitPlan 1).col1) AND (_ts_meta_v2_first_timestamp >= (now() - '120 days'::interval)) AND (_ts_meta_v2_last_timestamp < (now() - '90 days'::interval)))
+                                       Buffers: shared hit=2
+ Planning:
+   Buffers: shared hit=83
+ Planning Time: 3.164 ms
+ Execution Time: 11.386 ms
+(47 rows)
+
+                                                                                                                                                                                                                                                                  QUERY PLAN                                                                                                                                                                                                                                                                  
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Index Scan using ix_sgr_tenant_visible_timestamp_id on sensor_glucose_rls (actual time=0.025..2.585 rows=8515 loops=1)
+   Index Cond: ((tenant_id = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AND ("timestamp" >= (now() - '120 days'::interval)) AND ("timestamp" < (now() - '90 days'::interval)))
+   Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+   Buffers: shared hit=1356
+ Planning:
+   Buffers: shared hit=9
+ Planning Time: 0.253 ms
+ Execution Time: 2.818 ms
+(8 rows)
+
+                                                                                                                                                                                                                                                                                 QUERY PLAN                                                                                                                                                                                                                                                                                 
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=88.112..88.135 rows=1 loops=1)
+   Buffers: shared hit=6739
+   ->  Sort (actual time=88.110..88.133 rows=1 loops=1)
+         Sort Key: sensor_glucose."timestamp" DESC
+         Sort Method: top-N heapsort  Memory: 25kB
+         Buffers: shared hit=6739
+         ->  Result (actual time=0.394..66.042 rows=102463 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               Buffers: shared hit=6739
+               InitPlan 1
+                 ->  Result (actual time=0.002..0.002 rows=1 loops=1)
+               ->  Custom Scan (ChunkAppend) on sensor_glucose (actual time=0.390..57.113 rows=102463 loops=1)
+                     Chunks excluded during startup: 0
+                     Hypertables excluded during runtime: 0
+                     Buffers: shared hit=6739
+                     ->  Result (actual time=0.258..4.936 rows=8520 loops=1)
+                           One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                           Buffers: shared hit=575
+                           ->  Custom Scan (ColumnarScan) on _hyper_1_1_chunk (actual time=0.255..4.173 rows=8520 loops=1)
+                                 Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                 Rows Removed by Filter: 120
+                                 Vectorized Filter: ((deleted_at IS NULL) AND (NOT is_duplicate))
+                                 Buffers: shared hit=575
+                                 ->  Bitmap Heap Scan on _hyper_1_1_chunk_compressed (actual time=0.014..0.029 rows=9 loops=1)
+                                       Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                       Heap Blocks: exact=9
+                                       Buffers: shared hit=11
+                                       ->  Bitmap Index Scan on _hyper_1_1_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.008..0.008 rows=9 loops=1)
+                                             Index Cond: (tenant_id = (InitPlan 1).col1)
+                                             Buffers: shared hit=2
+                     ->  Result (actual time=0.301..4.495 rows=8526 loops=1)
+                           One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                           Buffers: shared hit=575
+                           ->  Custom Scan (ColumnarScan) on _hyper_1_2_chunk (actual time=0.298..3.789 rows=8526 loops=1)
+                                 Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                 Rows Removed by Filter: 114
+                                 Vectorized Filter: ((deleted_at IS NULL) AND (NOT is_duplicate))
+                                 Buffers: shared hit=575
+                                 ->  Bitmap Heap Scan on _hyper_1_2_chunk_compressed (actual time=0.011..0.024 rows=9 loops=1)
+                                       Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                       Heap Blocks: exact=9
+                                       Buffers: shared hit=11
+                                       ->  Bitmap Index Scan on _hyper_1_2_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.006..0.006 rows=9 loops=1)
+                                             Index Cond: (tenant_id = (InitPlan 1).col1)
+                                             Buffers: shared hit=2
+                     ->  Result (actual time=0.248..4.377 rows=8519 loops=1)
+                           One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                           Buffers: shared hit=575
+                           ->  Custom Scan (ColumnarScan) on _hyper_1_3_chunk (actual time=0.245..3.659 rows=8519 loops=1)
+                                 Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                 Rows Removed by Filter: 121
+                                 Vectorized Filter: ((deleted_at IS NULL) AND (NOT is_duplicate))
+                                 Buffers: shared hit=575
+                                 ->  Bitmap Heap Scan on _hyper_1_3_chunk_compressed (actual time=0.010..0.024 rows=9 loops=1)
+                                       Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                       Heap Blocks: exact=9
+                                       Buffers: shared hit=11
+                                       ->  Bitmap Index Scan on _hyper_1_3_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.005..0.005 rows=9 loops=1)
+                                             Index Cond: (tenant_id = (InitPlan 1).col1)
+                                             Buffers: shared hit=2
+                     ->  Result (actual time=0.020..3.551 rows=7496 loops=1)
+                           One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                           Buffers: shared hit=294
+                           ->  Index Scan using _hyper_1_4_chunk_ix_sg_tenant_device_source on _hyper_1_4_chunk (actual time=0.017..2.826 rows=7496 loops=1)
+                                 Index Cond: (tenant_id = (InitPlan 1).col1)
+                                 Filter: ((NOT is_duplicate) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                 Rows Removed by Filter: 66
+                                 Buffers: shared hit=294
+                     ->  Result (actual time=0.289..4.541 rows=8535 loops=1)
+                           One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                           Buffers: shared hit=575
+                           ->  Custom Scan (ColumnarScan) on _hyper_1_5_chunk (actual time=0.285..3.833 rows=8535 loops=1)
+                                 Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                 Rows Removed by Filter: 105
+                                 Vectorized Filter: ((deleted_at IS NULL) AND (NOT is_duplicate))
+                                 Buffers: shared hit=575
+                                 ->  Bitmap Heap Scan on _hyper_1_5_chunk_compressed (actual time=0.016..0.030 rows=9 loops=1)
+                                       Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                       Heap Blocks: exact=9
+                                       Buffers: shared hit=11
+                                       ->  Bitmap Index Scan on _hyper_1_5_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.006..0.006 rows=9 loops=1)
+                                             Index Cond: (tenant_id = (InitPlan 1).col1)
+                                             Buffers: shared hit=2
+                     ->  Result (actual time=0.270..4.512 rows=8513 loops=1)
+                           One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                           Buffers: shared hit=575
+                           ->  Custom Scan (ColumnarScan) on _hyper_1_6_chunk (actual time=0.266..3.776 rows=8513 loops=1)
+                                 Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                 Rows Removed by Filter: 127
+                                 Vectorized Filter: ((deleted_at IS NULL) AND (NOT is_duplicate))
+                                 Buffers: shared hit=575
+                                 ->  Bitmap Heap Scan on _hyper_1_6_chunk_compressed (actual time=0.017..0.032 rows=9 loops=1)
+                                       Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                       Heap Blocks: exact=9
+                                       Buffers: shared hit=11
+                                       ->  Bitmap Index Scan on _hyper_1_6_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.013..0.013 rows=9 loops=1)
+                                             Index Cond: (tenant_id = (InitPlan 1).col1)
+                                             Buffers: shared hit=2
+                     ->  Result (actual time=0.291..4.090 rows=8504 loops=1)
+                           One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                           Buffers: shared hit=572
+                           ->  Custom Scan (ColumnarScan) on _hyper_1_7_chunk (actual time=0.287..3.366 rows=8504 loops=1)
+                                 Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                 Rows Removed by Filter: 136
+                                 Vectorized Filter: ((deleted_at IS NULL) AND (NOT is_duplicate))
+                                 Buffers: shared hit=572
+                                 ->  Bitmap Heap Scan on _hyper_1_7_chunk_compressed (actual time=0.015..0.026 rows=9 loops=1)
+                                       Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                       Heap Blocks: exact=9
+                                       Buffers: shared hit=11
+                                       ->  Bitmap Index Scan on _hyper_1_7_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.010..0.011 rows=9 loops=1)
+                                             Index Cond: (tenant_id = (InitPlan 1).col1)
+                                             Buffers: shared hit=2
+                     ->  Result (actual time=0.273..3.868 rows=8504 loops=1)
+                           One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                           Buffers: shared hit=575
+                           ->  Custom Scan (ColumnarScan) on _hyper_1_8_chunk (actual time=0.269..3.174 rows=8504 loops=1)
+                                 Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                 Rows Removed by Filter: 136
+                                 Vectorized Filter: ((deleted_at IS NULL) AND (NOT is_duplicate))
+                                 Buffers: shared hit=575
+                                 ->  Bitmap Heap Scan on _hyper_1_8_chunk_compressed (actual time=0.023..0.037 rows=9 loops=1)
+                                       Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                       Heap Blocks: exact=9
+                                       Buffers: shared hit=11
+                                       ->  Bitmap Index Scan on _hyper_1_8_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.016..0.017 rows=9 loops=1)
+                                             Index Cond: (tenant_id = (InitPlan 1).col1)
+                                             Buffers: shared hit=2
+                     ->  Result (actual time=0.271..4.046 rows=8511 loops=1)
+                           One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                           Buffers: shared hit=575
+                           ->  Custom Scan (ColumnarScan) on _hyper_1_9_chunk (actual time=0.267..3.348 rows=8511 loops=1)
+                                 Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                 Rows Removed by Filter: 129
+                                 Vectorized Filter: ((deleted_at IS NULL) AND (NOT is_duplicate))
+                                 Buffers: shared hit=575
+                                 ->  Bitmap Heap Scan on _hyper_1_9_chunk_compressed (actual time=0.020..0.034 rows=9 loops=1)
+                                       Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                       Heap Blocks: exact=9
+                                       Buffers: shared hit=11
+                                       ->  Bitmap Index Scan on _hyper_1_9_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.016..0.016 rows=9 loops=1)
+                                             Index Cond: (tenant_id = (InitPlan 1).col1)
+                                             Buffers: shared hit=2
+                     ->  Result (actual time=0.247..4.094 rows=8521 loops=1)
+                           One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                           Buffers: shared hit=575
+                           ->  Custom Scan (ColumnarScan) on _hyper_1_10_chunk (actual time=0.242..3.380 rows=8521 loops=1)
+                                 Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                 Rows Removed by Filter: 119
+                                 Vectorized Filter: ((deleted_at IS NULL) AND (NOT is_duplicate))
+                                 Buffers: shared hit=575
+                                 ->  Bitmap Heap Scan on _hyper_1_10_chunk_compressed (actual time=0.016..0.028 rows=9 loops=1)
+                                       Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                       Heap Blocks: exact=9
+                                       Buffers: shared hit=11
+                                       ->  Bitmap Index Scan on _hyper_1_10_chunk_compressed_tenant_id__ts_meta_v2_first_ti_idx (actual time=0.011..0.011 rows=9 loops=1)
+                                             Index Cond: (tenant_id = (InitPlan 1).col1)
+                                             Buffers: shared hit=2
+                     ->  Result (actual time=0.251..4.016 rows=8508 loops=1)
+                           One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                           Buffers: shared hit=575
+                           ->  Custom Scan (ColumnarScan) on _hyper_1_11_chunk (actual time=0.246..3.302 rows=8508 loops=1)
+                                 Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                 Rows Removed by Filter: 132
+                                 Vectorized Filter: ((deleted_at IS NULL) AND (NOT is_duplicate))
+                                 Buffers: shared hit=575
+                                 ->  Bitmap Heap Scan on _hyper_1_11_chunk_compressed (actual time=0.012..0.026 rows=9 loops=1)
+                                       Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                       Heap Blocks: exact=9
+                                       Buffers: shared hit=11
+                                       ->  Bitmap Index Scan on _hyper_1_11_chunk_compressed_tenant_id__ts_meta_v2_first_ti_idx (actual time=0.005..0.005 rows=9 loops=1)
+                                             Index Cond: (tenant_id = (InitPlan 1).col1)
+                                             Buffers: shared hit=2
+                     ->  Result (actual time=0.249..0.762 rows=1301 loops=1)
+                           One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                           Buffers: shared hit=124
+                           ->  Custom Scan (ColumnarScan) on _hyper_1_12_chunk (actual time=0.245..0.645 rows=1301 loops=1)
+                                 Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                 Rows Removed by Filter: 25
+                                 Vectorized Filter: ((deleted_at IS NULL) AND (NOT is_duplicate))
+                                 Buffers: shared hit=124
+                                 ->  Bitmap Heap Scan on _hyper_1_12_chunk_compressed (actual time=0.016..0.018 rows=2 loops=1)
+                                       Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                       Heap Blocks: exact=2
+                                       Buffers: shared hit=3
+                                       ->  Bitmap Index Scan on _hyper_1_12_chunk_compressed_tenant_id__ts_meta_v2_first_ti_idx (actual time=0.009..0.009 rows=2 loops=1)
+                                             Index Cond: (tenant_id = (InitPlan 1).col1)
+                                             Buffers: shared hit=1
+                     ->  Result (actual time=0.374..5.176 rows=8505 loops=1)
+                           One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                           Buffers: shared hit=574
+                           ->  Custom Scan (ColumnarScan) on _hyper_1_13_chunk (actual time=0.369..4.366 rows=8505 loops=1)
+                                 Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                 Rows Removed by Filter: 135
+                                 Vectorized Filter: ((deleted_at IS NULL) AND (NOT is_duplicate))
+                                 Buffers: shared hit=574
+                                 ->  Bitmap Heap Scan on _hyper_1_13_chunk_compressed (actual time=0.010..0.028 rows=9 loops=1)
+                                       Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                       Heap Blocks: exact=9
+                                       Buffers: shared hit=10
+                                       ->  Bitmap Index Scan on _hyper_1_13_chunk_compressed_tenant_id__ts_meta_v2_first_ti_idx (actual time=0.004..0.004 rows=9 loops=1)
+                                             Index Cond: (tenant_id = (InitPlan 1).col1)
+                                             Buffers: shared hit=1
+ Planning:
+   Buffers: shared hit=179
+ Planning Time: 4.601 ms
+ Execution Time: 90.652 ms
+(207 rows)
+
+                                                                                                                                                                                                                                                                           QUERY PLAN                                                                                                                                                                                                                                                                           
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Result (actual time=1.985..2.159 rows=1 loops=1)
+   One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+   Buffers: shared hit=491
+   InitPlan 1
+     ->  Result (actual time=0.003..0.003 rows=1 loops=1)
+   ->  Custom Scan (ChunkAppend) on sensor_glucose (actual time=1.983..2.156 rows=1 loops=1)
+         Chunks excluded during startup: 0
+         Hypertables excluded during runtime: 0
+         Buffers: shared hit=491
+         ->  Result (actual time=0.180..0.180 rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               Buffers: shared hit=38
+               ->  Custom Scan (ColumnarScan) on _hyper_1_1_chunk (actual time=0.179..0.179 rows=0 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Vectorized Filter: (id = '019ae38d-51e4-7589-8a65-be2856f2926b'::uuid)
+                     Buffers: shared hit=38
+                     ->  Bitmap Heap Scan on _hyper_1_1_chunk_compressed (actual time=0.178..0.179 rows=0 loops=1)
+                           Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                           Filter: _timescaledb_functions.bloom1_contains_any_hashes(_ts_meta_v2_bloomh_id, '{8847649351906700993}'::bigint[])
+                           Rows Removed by Filter: 9
+                           Heap Blocks: exact=9
+                           Buffers: shared hit=38
+                           ->  Bitmap Index Scan on _hyper_1_1_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.007..0.008 rows=9 loops=1)
+                                 Index Cond: (tenant_id = (InitPlan 1).col1)
+                                 Buffers: shared hit=2
+         ->  Result (actual time=0.163..0.164 rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               Buffers: shared hit=38
+               ->  Custom Scan (ColumnarScan) on _hyper_1_2_chunk (actual time=0.162..0.163 rows=0 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Vectorized Filter: (id = '019ae38d-51e4-7589-8a65-be2856f2926b'::uuid)
+                     Buffers: shared hit=38
+                     ->  Bitmap Heap Scan on _hyper_1_2_chunk_compressed (actual time=0.162..0.162 rows=0 loops=1)
+                           Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                           Filter: _timescaledb_functions.bloom1_contains_any_hashes(_ts_meta_v2_bloomh_id, '{8847649351906700993}'::bigint[])
+                           Rows Removed by Filter: 9
+                           Heap Blocks: exact=9
+                           Buffers: shared hit=38
+                           ->  Bitmap Index Scan on _hyper_1_2_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.004..0.004 rows=9 loops=1)
+                                 Index Cond: (tenant_id = (InitPlan 1).col1)
+                                 Buffers: shared hit=2
+         ->  Result (actual time=0.159..0.159 rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               Buffers: shared hit=38
+               ->  Custom Scan (ColumnarScan) on _hyper_1_3_chunk (actual time=0.158..0.159 rows=0 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Vectorized Filter: (id = '019ae38d-51e4-7589-8a65-be2856f2926b'::uuid)
+                     Buffers: shared hit=38
+                     ->  Bitmap Heap Scan on _hyper_1_3_chunk_compressed (actual time=0.158..0.158 rows=0 loops=1)
+                           Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                           Filter: _timescaledb_functions.bloom1_contains_any_hashes(_ts_meta_v2_bloomh_id, '{8847649351906700993}'::bigint[])
+                           Rows Removed by Filter: 9
+                           Heap Blocks: exact=9
+                           Buffers: shared hit=38
+                           ->  Bitmap Index Scan on _hyper_1_3_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.005..0.005 rows=9 loops=1)
+                                 Index Cond: (tenant_id = (InitPlan 1).col1)
+                                 Buffers: shared hit=2
+         ->  Result (actual time=0.014..0.015 rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               Buffers: shared hit=3
+               ->  Index Scan using "4_PK_sensor_glucose" on _hyper_1_4_chunk (actual time=0.014..0.014 rows=0 loops=1)
+                     Index Cond: (id = '019ae38d-51e4-7589-8a65-be2856f2926b'::uuid)
+                     Filter: ((tenant_id = (InitPlan 1).col1) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Buffers: shared hit=3
+         ->  Result (actual time=0.160..0.160 rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               Buffers: shared hit=38
+               ->  Custom Scan (ColumnarScan) on _hyper_1_5_chunk (actual time=0.159..0.159 rows=0 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Vectorized Filter: (id = '019ae38d-51e4-7589-8a65-be2856f2926b'::uuid)
+                     Buffers: shared hit=38
+                     ->  Bitmap Heap Scan on _hyper_1_5_chunk_compressed (actual time=0.159..0.159 rows=0 loops=1)
+                           Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                           Filter: _timescaledb_functions.bloom1_contains_any_hashes(_ts_meta_v2_bloomh_id, '{8847649351906700993}'::bigint[])
+                           Rows Removed by Filter: 9
+                           Heap Blocks: exact=9
+                           Buffers: shared hit=38
+                           ->  Bitmap Index Scan on _hyper_1_5_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.004..0.004 rows=9 loops=1)
+                                 Index Cond: (tenant_id = (InitPlan 1).col1)
+                                 Buffers: shared hit=2
+         ->  Result (actual time=0.169..0.169 rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               Buffers: shared hit=38
+               ->  Custom Scan (ColumnarScan) on _hyper_1_6_chunk (actual time=0.168..0.169 rows=0 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Vectorized Filter: (id = '019ae38d-51e4-7589-8a65-be2856f2926b'::uuid)
+                     Buffers: shared hit=38
+                     ->  Bitmap Heap Scan on _hyper_1_6_chunk_compressed (actual time=0.168..0.168 rows=0 loops=1)
+                           Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                           Filter: _timescaledb_functions.bloom1_contains_any_hashes(_ts_meta_v2_bloomh_id, '{8847649351906700993}'::bigint[])
+                           Rows Removed by Filter: 9
+                           Heap Blocks: exact=9
+                           Buffers: shared hit=38
+                           ->  Bitmap Index Scan on _hyper_1_6_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.013..0.013 rows=9 loops=1)
+                                 Index Cond: (tenant_id = (InitPlan 1).col1)
+                                 Buffers: shared hit=2
+         ->  Result (actual time=0.197..0.197 rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               Buffers: shared hit=38
+               ->  Custom Scan (ColumnarScan) on _hyper_1_7_chunk (actual time=0.196..0.196 rows=0 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Vectorized Filter: (id = '019ae38d-51e4-7589-8a65-be2856f2926b'::uuid)
+                     Buffers: shared hit=38
+                     ->  Bitmap Heap Scan on _hyper_1_7_chunk_compressed (actual time=0.196..0.196 rows=0 loops=1)
+                           Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                           Filter: _timescaledb_functions.bloom1_contains_any_hashes(_ts_meta_v2_bloomh_id, '{8847649351906700993}'::bigint[])
+                           Rows Removed by Filter: 9
+                           Heap Blocks: exact=9
+                           Buffers: shared hit=38
+                           ->  Bitmap Index Scan on _hyper_1_7_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.012..0.012 rows=9 loops=1)
+                                 Index Cond: (tenant_id = (InitPlan 1).col1)
+                                 Buffers: shared hit=2
+         ->  Result (actual time=0.169..0.170 rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               Buffers: shared hit=38
+               ->  Custom Scan (ColumnarScan) on _hyper_1_8_chunk (actual time=0.168..0.168 rows=0 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Vectorized Filter: (id = '019ae38d-51e4-7589-8a65-be2856f2926b'::uuid)
+                     Buffers: shared hit=38
+                     ->  Bitmap Heap Scan on _hyper_1_8_chunk_compressed (actual time=0.168..0.168 rows=0 loops=1)
+                           Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                           Filter: _timescaledb_functions.bloom1_contains_any_hashes(_ts_meta_v2_bloomh_id, '{8847649351906700993}'::bigint[])
+                           Rows Removed by Filter: 9
+                           Heap Blocks: exact=9
+                           Buffers: shared hit=38
+                           ->  Bitmap Index Scan on _hyper_1_8_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.012..0.012 rows=9 loops=1)
+                                 Index Cond: (tenant_id = (InitPlan 1).col1)
+                                 Buffers: shared hit=2
+         ->  Result (actual time=0.268..0.268 rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               Buffers: shared hit=42
+               ->  Custom Scan (ColumnarScan) on _hyper_1_9_chunk (actual time=0.267..0.267 rows=0 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Rows Removed by Filter: 1000
+                     Vectorized Filter: (id = '019ae38d-51e4-7589-8a65-be2856f2926b'::uuid)
+                     Buffers: shared hit=42
+                     ->  Bitmap Heap Scan on _hyper_1_9_chunk_compressed (actual time=0.147..0.196 rows=1 loops=1)
+                           Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                           Filter: _timescaledb_functions.bloom1_contains_any_hashes(_ts_meta_v2_bloomh_id, '{8847649351906700993}'::bigint[])
+                           Rows Removed by Filter: 8
+                           Heap Blocks: exact=9
+                           Buffers: shared hit=38
+                           ->  Bitmap Index Scan on _hyper_1_9_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.027..0.027 rows=9 loops=1)
+                                 Index Cond: (tenant_id = (InitPlan 1).col1)
+                                 Buffers: shared hit=2
+         ->  Result (actual time=0.168..0.168 rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               Buffers: shared hit=38
+               ->  Custom Scan (ColumnarScan) on _hyper_1_10_chunk (actual time=0.167..0.167 rows=0 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Vectorized Filter: (id = '019ae38d-51e4-7589-8a65-be2856f2926b'::uuid)
+                     Buffers: shared hit=38
+                     ->  Bitmap Heap Scan on _hyper_1_10_chunk_compressed (actual time=0.166..0.167 rows=0 loops=1)
+                           Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                           Filter: _timescaledb_functions.bloom1_contains_any_hashes(_ts_meta_v2_bloomh_id, '{8847649351906700993}'::bigint[])
+                           Rows Removed by Filter: 9
+                           Heap Blocks: exact=9
+                           Buffers: shared hit=38
+                           ->  Bitmap Index Scan on _hyper_1_10_chunk_compressed_tenant_id__ts_meta_v2_first_ti_idx (actual time=0.013..0.013 rows=9 loops=1)
+                                 Index Cond: (tenant_id = (InitPlan 1).col1)
+                                 Buffers: shared hit=2
+         ->  Result (actual time=0.160..0.160 rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               Buffers: shared hit=38
+               ->  Custom Scan (ColumnarScan) on _hyper_1_11_chunk (actual time=0.159..0.159 rows=0 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Vectorized Filter: (id = '019ae38d-51e4-7589-8a65-be2856f2926b'::uuid)
+                     Buffers: shared hit=38
+                     ->  Bitmap Heap Scan on _hyper_1_11_chunk_compressed (actual time=0.159..0.159 rows=0 loops=1)
+                           Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                           Filter: _timescaledb_functions.bloom1_contains_any_hashes(_ts_meta_v2_bloomh_id, '{8847649351906700993}'::bigint[])
+                           Rows Removed by Filter: 9
+                           Heap Blocks: exact=9
+                           Buffers: shared hit=38
+                           ->  Bitmap Index Scan on _hyper_1_11_chunk_compressed_tenant_id__ts_meta_v2_first_ti_idx (actual time=0.009..0.009 rows=9 loops=1)
+                                 Index Cond: (tenant_id = (InitPlan 1).col1)
+                                 Buffers: shared hit=2
+         ->  Result (actual time=0.157..0.157 rows=1 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               Buffers: shared hit=67
+               ->  Custom Scan (ColumnarScan) on _hyper_1_12_chunk (actual time=0.155..0.155 rows=1 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Rows Removed by Filter: 325
+                     Vectorized Filter: (id = '019ae38d-51e4-7589-8a65-be2856f2926b'::uuid)
+                     Buffers: shared hit=67
+                     ->  Bitmap Heap Scan on _hyper_1_12_chunk_compressed (actual time=0.048..0.048 rows=1 loops=1)
+                           Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                           Filter: _timescaledb_functions.bloom1_contains_any_hashes(_ts_meta_v2_bloomh_id, '{8847649351906700993}'::bigint[])
+                           Rows Removed by Filter: 1
+                           Heap Blocks: exact=2
+                           Buffers: shared hit=9
+                           ->  Bitmap Index Scan on _hyper_1_12_chunk_compressed_tenant_id__ts_meta_v2_first_ti_idx (actual time=0.009..0.009 rows=2 loops=1)
+                                 Index Cond: (tenant_id = (InitPlan 1).col1)
+                                 Buffers: shared hit=1
+         ->  Result (actual time=0.167..0.168 rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               Buffers: shared hit=37
+               ->  Custom Scan (ColumnarScan) on _hyper_1_13_chunk (actual time=0.167..0.167 rows=0 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Vectorized Filter: (id = '019ae38d-51e4-7589-8a65-be2856f2926b'::uuid)
+                     Buffers: shared hit=37
+                     ->  Bitmap Heap Scan on _hyper_1_13_chunk_compressed (actual time=0.166..0.166 rows=0 loops=1)
+                           Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                           Filter: _timescaledb_functions.bloom1_contains_any_hashes(_ts_meta_v2_bloomh_id, '{8847649351906700993}'::bigint[])
+                           Rows Removed by Filter: 9
+                           Heap Blocks: exact=9
+                           Buffers: shared hit=37
+                           ->  Bitmap Index Scan on _hyper_1_13_chunk_compressed_tenant_id__ts_meta_v2_first_ti_idx (actual time=0.012..0.012 rows=9 loops=1)
+                                 Index Cond: (tenant_id = (InitPlan 1).col1)
+                                 Buffers: shared hit=1
+ Planning:
+   Buffers: shared hit=179
+ Planning Time: 4.966 ms
+ Execution Time: 3.474 ms
+(214 rows)
+
+                                                                                                                                                                                                                                                                                    QUERY PLAN                                                                                                                                                                                                                                                                                    
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=36.263..39.915 rows=500 loops=1)
+   Buffers: shared hit=3911
+   ->  Gather Merge (actual time=36.262..39.892 rows=500 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=3911
+         ->  Sort (actual time=19.746..19.762 rows=317 loops=3)
+               Sort Key: sensor_glucose.sys_updated_at, sensor_glucose.id
+               Sort Method: top-N heapsort  Memory: 533kB
+               Buffers: shared hit=3911
+               Worker 0:  Sort Method: top-N heapsort  Memory: 533kB
+               Worker 1:  Sort Method: top-N heapsort  Memory: 533kB
+               ->  Result (actual time=1.071..14.959 rows=19193 loops=3)
+                     One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                     Buffers: shared hit=3881
+                     InitPlan 1
+                       ->  Result (actual time=0.003..0.004 rows=1 loops=3)
+                     ->  Parallel Custom Scan (ChunkAppend) on sensor_glucose (actual time=1.067..13.296 rows=19193 loops=3)
+                           Chunks excluded during startup: 0
+                           Hypertables excluded during runtime: 0
+                           Buffers: shared hit=3881
+                           ->  Result (actual time=0.662..0.664 rows=0 loops=1)
+                                 One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                                 Buffers: shared hit=11
+                                 ->  Custom Scan (ColumnarScan) on _hyper_1_8_chunk (actual time=0.660..0.661 rows=0 loops=1)
+                                       Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                       Vectorized Filter: (sys_updated_at > (now() - '200 days'::interval))
+                                       Buffers: shared hit=11
+                                       ->  Parallel Bitmap Heap Scan on _hyper_1_8_chunk_compressed (actual time=0.660..0.661 rows=0 loops=1)
+                                             Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                             Filter: (_ts_meta_v2_max_sys_updated_at > (now() - '200 days'::interval))
+                                             Rows Removed by Filter: 9
+                                             Heap Blocks: exact=9
+                                             Buffers: shared hit=11
+                                             ->  Bitmap Index Scan on _hyper_1_8_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.642..0.643 rows=9 loops=1)
+                                                   Index Cond: (tenant_id = (InitPlan 1).col1)
+                                                   Buffers: shared hit=2
+                           ->  Result (actual time=0.026..0.028 rows=0 loops=1)
+                                 One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                                 Buffers: shared hit=11
+                                 ->  Custom Scan (ColumnarScan) on _hyper_1_9_chunk (actual time=0.025..0.026 rows=0 loops=1)
+                                       Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                       Vectorized Filter: (sys_updated_at > (now() - '200 days'::interval))
+                                       Buffers: shared hit=11
+                                       ->  Parallel Bitmap Heap Scan on _hyper_1_9_chunk_compressed (actual time=0.025..0.025 rows=0 loops=1)
+                                             Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                             Filter: (_ts_meta_v2_max_sys_updated_at > (now() - '200 days'::interval))
+                                             Rows Removed by Filter: 9
+                                             Heap Blocks: exact=9
+                                             Buffers: shared hit=11
+                                             ->  Bitmap Index Scan on _hyper_1_9_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.012..0.013 rows=9 loops=1)
+                                                   Index Cond: (tenant_id = (InitPlan 1).col1)
+                                                   Buffers: shared hit=2
+                           ->  Result (actual time=0.019..0.020 rows=0 loops=1)
+                                 One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                                 Buffers: shared hit=11
+                                 ->  Custom Scan (ColumnarScan) on _hyper_1_11_chunk (actual time=0.018..0.019 rows=0 loops=1)
+                                       Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                       Vectorized Filter: (sys_updated_at > (now() - '200 days'::interval))
+                                       Buffers: shared hit=11
+                                       ->  Parallel Bitmap Heap Scan on _hyper_1_11_chunk_compressed (actual time=0.018..0.019 rows=0 loops=1)
+                                             Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                             Filter: (_ts_meta_v2_max_sys_updated_at > (now() - '200 days'::interval))
+                                             Rows Removed by Filter: 9
+                                             Heap Blocks: exact=9
+                                             Buffers: shared hit=11
+                                             ->  Bitmap Index Scan on _hyper_1_11_chunk_compressed_tenant_id__ts_meta_v2_first_ti_idx (actual time=0.009..0.009 rows=9 loops=1)
+                                                   Index Cond: (tenant_id = (InitPlan 1).col1)
+                                                   Buffers: shared hit=2
+                           ->  Result (actual time=0.021..0.022 rows=0 loops=1)
+                                 One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                                 Buffers: shared hit=11
+                                 ->  Custom Scan (ColumnarScan) on _hyper_1_10_chunk (actual time=0.021..0.021 rows=0 loops=1)
+                                       Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                       Vectorized Filter: (sys_updated_at > (now() - '200 days'::interval))
+                                       Buffers: shared hit=11
+                                       ->  Parallel Bitmap Heap Scan on _hyper_1_10_chunk_compressed (actual time=0.020..0.021 rows=0 loops=1)
+                                             Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                             Filter: (_ts_meta_v2_max_sys_updated_at > (now() - '200 days'::interval))
+                                             Rows Removed by Filter: 9
+                                             Heap Blocks: exact=9
+                                             Buffers: shared hit=11
+                                             ->  Bitmap Index Scan on _hyper_1_10_chunk_compressed_tenant_id__ts_meta_v2_first_ti_idx (actual time=0.011..0.011 rows=9 loops=1)
+                                                   Index Cond: (tenant_id = (InitPlan 1).col1)
+                                                   Buffers: shared hit=2
+                           ->  Result (actual time=0.021..0.022 rows=0 loops=1)
+                                 One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                                 Buffers: shared hit=10
+                                 ->  Custom Scan (ColumnarScan) on _hyper_1_13_chunk (actual time=0.021..0.021 rows=0 loops=1)
+                                       Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                       Vectorized Filter: (sys_updated_at > (now() - '200 days'::interval))
+                                       Buffers: shared hit=10
+                                       ->  Parallel Bitmap Heap Scan on _hyper_1_13_chunk_compressed (actual time=0.021..0.021 rows=0 loops=1)
+                                             Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                             Filter: (_ts_meta_v2_max_sys_updated_at > (now() - '200 days'::interval))
+                                             Rows Removed by Filter: 9
+                                             Heap Blocks: exact=9
+                                             Buffers: shared hit=10
+                                             ->  Bitmap Index Scan on _hyper_1_13_chunk_compressed_tenant_id__ts_meta_v2_first_ti_idx (actual time=0.009..0.010 rows=9 loops=1)
+                                                   Index Cond: (tenant_id = (InitPlan 1).col1)
+                                                   Buffers: shared hit=1
+                           ->  Result (actual time=0.474..4.519 rows=6777 loops=1)
+                                 One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                                 Buffers: shared hit=452
+                                 ->  Custom Scan (ColumnarScan) on _hyper_1_5_chunk (actual time=0.473..3.940 rows=6777 loops=1)
+                                       Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                       Rows Removed by Filter: 223
+                                       Vectorized Filter: (sys_updated_at > (now() - '200 days'::interval))
+                                       Buffers: shared hit=452
+                                       ->  Parallel Bitmap Heap Scan on _hyper_1_5_chunk_compressed (actual time=0.014..0.034 rows=7 loops=1)
+                                             Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                             Filter: (_ts_meta_v2_max_sys_updated_at > (now() - '200 days'::interval))
+                                             Rows Removed by Filter: 2
+                                             Heap Blocks: exact=9
+                                             Buffers: shared hit=11
+                                             ->  Bitmap Index Scan on _hyper_1_5_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.010..0.010 rows=9 loops=1)
+                                                   Index Cond: (tenant_id = (InitPlan 1).col1)
+                                                   Buffers: shared hit=2
+                           ->  Result (actual time=0.379..4.823 rows=8640 loops=1)
+                                 One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                                 Buffers: shared hit=575
+                                 ->  Custom Scan (ColumnarScan) on _hyper_1_3_chunk (actual time=0.376..4.082 rows=8640 loops=1)
+                                       Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                       Vectorized Filter: (sys_updated_at > (now() - '200 days'::interval))
+                                       Buffers: shared hit=575
+                                       ->  Parallel Bitmap Heap Scan on _hyper_1_3_chunk_compressed (actual time=0.020..0.037 rows=9 loops=1)
+                                             Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                             Filter: (_ts_meta_v2_max_sys_updated_at > (now() - '200 days'::interval))
+                                             Heap Blocks: exact=9
+                                             Buffers: shared hit=11
+                                             ->  Bitmap Index Scan on _hyper_1_3_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.015..0.015 rows=9 loops=1)
+                                                   Index Cond: (tenant_id = (InitPlan 1).col1)
+                                                   Buffers: shared hit=2
+                           ->  Result (actual time=0.370..5.284 rows=8640 loops=1)
+                                 One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                                 Buffers: shared hit=575
+                                 ->  Custom Scan (ColumnarScan) on _hyper_1_1_chunk (actual time=0.366..4.590 rows=8640 loops=1)
+                                       Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                       Vectorized Filter: (sys_updated_at > (now() - '200 days'::interval))
+                                       Buffers: shared hit=575
+                                       ->  Parallel Bitmap Heap Scan on _hyper_1_1_chunk_compressed (actual time=0.019..0.043 rows=9 loops=1)
+                                             Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                             Filter: (_ts_meta_v2_max_sys_updated_at > (now() - '200 days'::interval))
+                                             Heap Blocks: exact=9
+                                             Buffers: shared hit=11
+                                             ->  Bitmap Index Scan on _hyper_1_1_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.014..0.014 rows=9 loops=1)
+                                                   Index Cond: (tenant_id = (InitPlan 1).col1)
+                                                   Buffers: shared hit=2
+                           ->  Result (actual time=0.859..6.429 rows=8640 loops=1)
+                                 One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                                 Buffers: shared hit=637
+                                 ->  Custom Scan (ColumnarScan) on _hyper_1_2_chunk (actual time=0.857..5.661 rows=8640 loops=1)
+                                       Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                       Vectorized Filter: (sys_updated_at > (now() - '200 days'::interval))
+                                       Buffers: shared hit=637
+                                       ->  Parallel Bitmap Heap Scan on _hyper_1_2_chunk_compressed (actual time=0.065..0.093 rows=9 loops=1)
+                                             Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                             Filter: (_ts_meta_v2_max_sys_updated_at > (now() - '200 days'::interval))
+                                             Buffers: shared hit=12
+                                             ->  Bitmap Index Scan on _hyper_1_2_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.049..0.049 rows=9 loops=1)
+                                                   Index Cond: (tenant_id = (InitPlan 1).col1)
+                                                   Buffers: shared hit=3
+                           ->  Result (actual time=1.009..6.406 rows=8640 loops=1)
+                                 One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                                 Buffers: shared hit=637
+                                 ->  Custom Scan (ColumnarScan) on _hyper_1_6_chunk (actual time=1.006..5.599 rows=8640 loops=1)
+                                       Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                       Vectorized Filter: (sys_updated_at > (now() - '200 days'::interval))
+                                       Buffers: shared hit=637
+                                       ->  Parallel Bitmap Heap Scan on _hyper_1_6_chunk_compressed (actual time=0.064..0.107 rows=9 loops=1)
+                                             Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                             Filter: (_ts_meta_v2_max_sys_updated_at > (now() - '200 days'::interval))
+                                             Buffers: shared hit=12
+                                             ->  Bitmap Index Scan on _hyper_1_6_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.047..0.047 rows=9 loops=1)
+                                                   Index Cond: (tenant_id = (InitPlan 1).col1)
+                                                   Buffers: shared hit=3
+                           ->  Result (actual time=0.467..2.322 rows=4320 loops=2)
+                                 One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                                 Buffers: shared hit=597
+                                 ->  Custom Scan (ColumnarScan) on _hyper_1_7_chunk (actual time=0.463..1.961 rows=4320 loops=2)
+                                       Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                       Vectorized Filter: (sys_updated_at > (now() - '200 days'::interval))
+                                       Buffers: shared hit=597
+                                       ->  Parallel Bitmap Heap Scan on _hyper_1_7_chunk_compressed (actual time=0.020..0.029 rows=4 loops=2)
+                                             Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                             Filter: (_ts_meta_v2_max_sys_updated_at > (now() - '200 days'::interval))
+                                             Heap Blocks: exact=8
+                                             Buffers: shared hit=11
+                                             ->  Bitmap Index Scan on _hyper_1_7_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual time=0.015..0.015 rows=9 loops=1)
+                                                   Index Cond: (tenant_id = (InitPlan 1).col1)
+                                                   Buffers: shared hit=2
+                           ->  Result (actual time=0.058..0.059 rows=0 loops=1)
+                                 One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                                 Buffers: shared hit=4
+                                 ->  Custom Scan (ColumnarScan) on _hyper_1_12_chunk (actual time=0.056..0.057 rows=0 loops=1)
+                                       Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                       Vectorized Filter: (sys_updated_at > (now() - '200 days'::interval))
+                                       Buffers: shared hit=4
+                                       ->  Parallel Bitmap Heap Scan on _hyper_1_12_chunk_compressed (actual time=0.056..0.056 rows=0 loops=1)
+                                             Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                                             Filter: (_ts_meta_v2_max_sys_updated_at > (now() - '200 days'::interval))
+                                             Rows Removed by Filter: 2
+                                             Buffers: shared hit=4
+                                             ->  Bitmap Index Scan on _hyper_1_12_chunk_compressed_tenant_id__ts_meta_v2_first_ti_idx (actual time=0.024..0.024 rows=2 loops=1)
+                                                   Index Cond: (tenant_id = (InitPlan 1).col1)
+                                                   Buffers: shared hit=2
+                           ->  Result (actual time=0.026..1.429 rows=2534 loops=3)
+                                 One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+                                 Buffers: shared hit=350
+                                 ->  Parallel Index Scan using _hyper_1_4_chunk_ix_sg_tenant_timestamp on _hyper_1_4_chunk (actual time=0.023..1.131 rows=2534 loops=3)
+                                       Index Cond: (tenant_id = (InitPlan 1).col1)
+                                       Filter: ((sys_updated_at > (now() - '200 days'::interval)) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                                       Buffers: shared hit=350
+ Planning:
+   Buffers: shared hit=179
+ Planning Time: 4.589 ms
+ Execution Time: 41.844 ms
+(217 rows)
+

@@ -1,0 +1,123 @@
+Pager usage is off.
+DROP TABLE
+CREATE TABLE
+INSERT 0 1029610
+ALTER TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+SET
+ create_hypertable 
+-------------------
+ (6,t)
+(1 row)
+
+RESET
+psql:/spike/19.sql:26: WARNING:  column "id" should be used for segmenting or ordering
+ALTER TABLE
+ compressed_chunks 
+-------------------
+                11
+(1 row)
+
+VACUUM
+CREATE FUNCTION
+                                                     state                                                      
+----------------------------------------------------------------------------------------------------------------
+ start: size 184 MB, chunks 13, compressed 11, partial (rows waiting in the heap) 0, tenant rows visible 104305
+(1 row)
+
+SET
+Timing is on.
+== 1. soft delete one old reading by (id, timestamp)
+psql:/spike/19.sql:44: error: unterminated quoted string
+UPDATE 1
+Time: 17.881 ms
+== 2. undo 1 by id only (EFs key
+UPDATE 1
+Time: 7.928 ms
+== 3. soft delete a day (200 readings) by id with the day as a hint
+UPDATE 200
+Time: 31.732 ms
+Timing is off.
+                                                       state                                                        
+--------------------------------------------------------------------------------------------------------------------
+ after 1-3: size 187 MB, chunks 13, compressed 11, partial (rows waiting in the heap) 2, tenant rows visible 104105
+(1 row)
+
+Timing is on.
+== 4. soft delete the tenant's whole source (a year, 104,833 readings: "delete this connection's data")
+UPDATE 104105
+Time: 2546.507 ms (00:02.547)
+Timing is off.
+                                                    state                                                     
+--------------------------------------------------------------------------------------------------------------
+ after 4: size 297 MB, chunks 13, compressed 11, partial (rows waiting in the heap) 11, tenant rows visible 0
+(1 row)
+
+Timing is on.
+== 5. recompress the partial chunks (what the columnstore policy does on its next run)
+ count 
+-------
+    11
+(1 row)
+
+Time: 467.936 ms
+Timing is off.
+                                                        state                                                         
+----------------------------------------------------------------------------------------------------------------------
+ after recompress: size 302 MB, chunks 13, compressed 11, partial (rows waiting in the heap) 0, tenant rows visible 0
+(1 row)
+
+Timing is on.
+VACUUM
+Time: 248.014 ms
+Timing is off.
+                                                      state                                                       
+------------------------------------------------------------------------------------------------------------------
+ after VACUUM: size 259 MB, chunks 13, compressed 11, partial (rows waiting in the heap) 0, tenant rows visible 0
+(1 row)
+
+Timing is on.
+== 6. REINDEX the compressed chunks (their heaps are empty; the indexes keep the decompressed rows' pages)
+DO
+Time: 76.941 ms
+Timing is off.
+                                                       state                                                       
+-------------------------------------------------------------------------------------------------------------------
+ after REINDEX: size 196 MB, chunks 13, compressed 11, partial (rows waiting in the heap) 0, tenant rows visible 0
+(1 row)
+
+Timing is on.
+== 7. undo 4 (nocturne's restore of a source), then recompress
+UPDATE 104833
+Time: 2535.413 ms (00:02.535)
+ count 
+-------
+    11
+(1 row)
+
+Time: 459.061 ms
+Timing is off.
+                                                              state                                                               
+----------------------------------------------------------------------------------------------------------------------------------
+ after undo + recompress: size 307 MB, chunks 13, compressed 11, partial (rows waiting in the heap) 0, tenant rows visible 104833
+(1 row)
+
+== 8. the same source delete with the default limit (100,000 decompressed tuples per transaction)
+RESET
+BEGIN
+UPDATE 104833
+ROLLBACK
+                                                               state                                                                
+------------------------------------------------------------------------------------------------------------------------------------
+ after the refused attempt: size 373 MB, chunks 13, compressed 11, partial (rows waiting in the heap) 0, tenant rows visible 104833
+(1 row)
+
+DROP TABLE
+SDCDONE

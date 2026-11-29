@@ -4,7 +4,7 @@
 \pset pager off
 SELECT id AS t FROM tenants ORDER BY history_days DESC, slug LIMIT 1 \gset
 SELECT array_agg(id)::text AS old_ids FROM (SELECT id FROM sensor_glucose_rls WHERE tenant_id = :'t' AND "timestamp" BETWEEN now() - interval '100 days' AND now() - interval '99 days' LIMIT 200) s \gset
-SELECT id AS new_id, "timestamp" AS new_ts FROM sensor_glucose_rls WHERE tenant_id = :'t' AND "timestamp" > now() - interval '1 hour' LIMIT 1 \gset
+SELECT id AS new_id, "timestamp" AS new_ts FROM sensor_glucose_rls WHERE tenant_id = :'t' ORDER BY "timestamp" DESC LIMIT 1 \gset
 SELECT id AS old_id, "timestamp" AS old_ts FROM sensor_glucose_rls WHERE tenant_id = :'t' AND "timestamp" < now() - interval '100 days' LIMIT 1 \gset
 SHOW timescaledb.max_tuples_decompressed_per_dml_transaction;
 \set ON_ERROR_ROLLBACK on

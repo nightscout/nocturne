@@ -1,0 +1,12 @@
+lib.sh restore_into_scratch_postgres, as on nocturne-cloud master: postgres:17, one psql with ON_ERROR_STOP=0, then count tables. Dump: backup.sh's shape (globals + pg_dump --create) of the spike database, A's data excluded.
+psql exit: 0, 113 s, 1366 errors
+   1335 ERROR:  schema "…" does not exist
+     20 ERROR:  syntax error at or near "…"
+      6 ERROR:  relation "…" does not exist
+      2 ERROR:  trailing junk after numeric literal at or near "…"
+      1 ERROR:  role "…" already exists
+      1 ERROR:  extension "…" is not available
+      1 ERROR:  extension "…" does not exist
+drill's check (tables restored): 9
+public.sensor_glucose rows: 0
+tenant_views.sensor_glucose exists: true
