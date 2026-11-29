@@ -1,0 +1,148 @@
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Alerts;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
+using Xunit;
+
+namespace Nocturne.Infrastructure.Data.Tests.Repositories;
+
+/// <summary>
+/// The sweep's snooze writes in <see cref="AlertRepository"/> put the extension and the end of a
+/// snooze on the alarm's timeline in the transaction that makes the change, and only when the change
+/// is made. On PostgreSQL under the runtime role and Row Level Security, since they rest on
+/// <c>ExecuteUpdate</c> in a transaction.
+/// </summary>
+[Trait("Category", "Integration")]
+public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEventsPostgresTests.Database database)
+    : IClassFixture<AlertRepositorySnoozeEventsPostgresTests.Database>
+{
+    private static readonly DateTime Lapsed = new(2026, 11, 29, 3, 0, 0, DateTimeKind.Utc);
+    private static readonly TestAuditActor Sweep = new() { IsSystem = true, Endpoint = "AlertSweepJob" };
+
+    public sealed class Database() : MigratedDatabase("alert_snooze_events");
+
+    private NocturneDbContext Context(Guid tenant) => TestContexts.Context(database.AppConnectionString, tenant);
+
+    private AlertRepository Repository(Guid tenant) =>
+        new(new SuppliedContextFactory(() => Context(tenant).ActingAs(Sweep)));
+
+    private async Task<(Guid Tenant, Guid Excursion, Guid Instance)> SeedSnoozedAsync()
+    {
+        var tenant = Guid.NewGuid();
+        await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
+        {
+            await conn.OpenAsync();
+            await conn.SeedTenantAsync(tenant, $"snooze-{tenant:N}", "alert-snooze-events-test");
+        }
+
+        var rule = Guid.CreateVersion7();
+        var excursion = Guid.CreateVersion7();
+        var instance = Guid.CreateVersion7();
+        await using var db = Context(tenant);
+        db.AlertRules.Add(new AlertRuleEntity
+        {
+            Id = rule, TenantId = tenant, Name = "Low", ConditionType = AlertConditionType.Threshold,
+            ConditionParams = """{"schema_version":2,"operator":"<","value":70}""", Severity = AlertRuleSeverity.Warning,
+            ScopeClass = RuleScopeClass.Low, IsEnabled = true, CreatedAt = Lapsed.AddHours(-1), UpdatedAt = Lapsed.AddHours(-1),
+        });
+        db.AlertExcursions.Add(new AlertExcursionEntity
+        {
+            Id = excursion, TenantId = tenant, AlertRuleId = rule, StartedAt = Lapsed.AddMinutes(-30),
+        });
+        db.AlertInstances.Add(new AlertInstanceEntity
+        {
+            Id = instance, TenantId = tenant, AlertExcursionId = excursion, Status = "triggered",
+            TriggeredAt = Lapsed.AddMinutes(-30), SnoozedUntil = Lapsed, SnoozeCount = 1,
+        });
+        await db.SaveChangesAsync();
+        return (tenant, excursion, instance);
+    }
+
+    private async Task<List<AlertExcursionEventEntity>> EventsAsync(Guid tenant)
+    {
+        await using var db = Context(tenant);
+        return await db.AlertExcursionEvents.AsNoTracking().ToListAsync();
+    }
+
+    [Fact]
+    public async Task An_extension_is_on_the_timeline_as_the_sweep_with_its_new_end()
+    {
+        var (tenant, excursion, instance) = await SeedSnoozedAsync();
+        var extendedAt = Lapsed.AddMinutes(1);
+
+        (await Repository(tenant).ExtendLapsedSnoozeAsync(
+            instance, Lapsed, Lapsed.AddMinutes(16), 2, extendedAt, CancellationToken.None)).Should().BeTrue();
+
+        var recorded = (await EventsAsync(tenant)).Should().ContainSingle().Subject;
+        (recorded.TenantId, recorded.AlertExcursionId, recorded.AlertInstanceId, recorded.Kind)
+            .Should().Be((tenant, excursion, (Guid?)instance, AlertExcursionEventKind.SnoozeExtended));
+        (recorded.OccurredAt, recorded.SnoozedUntil).Should().Be((extendedAt, (DateTime?)Lapsed.AddMinutes(16)));
+        (recorded.ActorKind, recorded.ActorId, recorded.ActorLabel)
+            .Should().Be((AlertActorKind.System, (Guid?)null, "AlertSweepJob"));
+    }
+
+    [Fact]
+    public async Task An_extension_that_lost_to_another_writer_is_not_on_the_timeline()
+    {
+        var (tenant, _, instance) = await SeedSnoozedAsync();
+
+        (await Repository(tenant).ExtendLapsedSnoozeAsync(
+            instance, Lapsed.AddMinutes(-5), Lapsed.AddMinutes(16), 2, Lapsed, CancellationToken.None)).Should().BeFalse();
+
+        (await EventsAsync(tenant)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_snooze_that_ended_and_notified_again_is_on_the_timeline()
+    {
+        var (tenant, excursion, instance) = await SeedSnoozedAsync();
+        var renotifyAt = Lapsed.AddMinutes(1);
+
+        (await Repository(tenant).EndLapsedSnoozeAsync(instance, Lapsed, silencedAt: null, renotifyAt: renotifyAt, level: 0, renotifyFrom: null, CancellationToken.None))
+            .Should().Be(QuietEnd.EndedHoldingOpening);
+
+        var recorded = (await EventsAsync(tenant)).Should().ContainSingle().Subject;
+        (recorded.AlertExcursionId, recorded.AlertInstanceId, recorded.Kind, recorded.OccurredAt, recorded.SnoozedUntil)
+            .Should().Be((excursion, (Guid?)instance, AlertExcursionEventKind.SnoozeEnded, renotifyAt, (DateTime?)null));
+        recorded.ActorKind.Should().Be(AlertActorKind.System);
+    }
+
+    [Fact]
+    public async Task A_snooze_that_ended_without_notifying_again_is_not_on_the_timeline()
+    {
+        var (tenant, _, instance) = await SeedSnoozedAsync();
+
+        (await Repository(tenant).EndLapsedSnoozeAsync(instance, Lapsed, silencedAt: null, renotifyAt: null, level: 0, renotifyFrom: null, CancellationToken.None))
+            .Should().Be(QuietEnd.Ended);
+
+        (await EventsAsync(tenant)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_end_that_lost_to_another_writer_is_not_on_the_timeline()
+    {
+        var (tenant, _, instance) = await SeedSnoozedAsync();
+
+        (await Repository(tenant).EndLapsedSnoozeAsync(instance, Lapsed.AddMinutes(-5), silencedAt: null, renotifyAt: Lapsed, level: 0, renotifyFrom: null, CancellationToken.None))
+            .Should().Be(QuietEnd.Lost);
+
+        (await EventsAsync(tenant)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Another_tenant_reads_none_of_the_timeline()
+    {
+        var (tenant, _, instance) = await SeedSnoozedAsync();
+        var (other, _, _) = await SeedSnoozedAsync();
+
+        await Repository(tenant).ExtendLapsedSnoozeAsync(
+            instance, Lapsed, Lapsed.AddMinutes(16), 2, Lapsed, CancellationToken.None);
+
+        (await EventsAsync(tenant)).Should().ContainSingle();
+        (await EventsAsync(other)).Should().BeEmpty();
+    }
+}

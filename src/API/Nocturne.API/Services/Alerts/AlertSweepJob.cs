@@ -479,7 +479,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         {
             var post = response.Tracker!;
             if (await sweep.Repository.ExtendLapsedSnoozeAsync(
-                    instance.InstanceId, instance.SnoozedUntil, post.SnoozedUntil!.Value, post.SnoozeCount, ct))
+                    instance.InstanceId, instance.SnoozedUntil, post.SnoozedUntil!.Value, post.SnoozeCount, now, ct))
                 logger.LogInformation(
                     "Smart snooze extended instance {InstanceId} until {SnoozedUntil} (count: {Count}, reason: {Reason})",
                     instance.InstanceId, post.SnoozedUntil, post.SnoozeCount, response.Transition.Lapse);

@@ -60,7 +60,7 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
     public static TheoryData<string> TenantRowsNamingASubject() => new(
         "login code", "member invite it created", "grant it holds", "grant it created", "authorization code",
         "excursion mute", "membership request", "membership request it decided", "client device", "device code",
-        "alert invite it created", "alert invite it used", "excursion receipt", "team access it approved");
+        "alert invite it created", "alert invite it used", "excursion receipt", "excursion event it did", "team access it approved");
 
     public static TheoryData<string> AdoptedSubjectClauses() => new(
         "inactive", "system", "demo", "platform admin", "member of the setup tenant", "member of another tenant",
@@ -276,7 +276,15 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
                 db.AlertExcursionReceipts.Add(new AlertExcursionReceiptEntity
                 {
                     Id = Guid.CreateVersion7(), TenantId = tenant, AlertExcursionId = other,
-                    ActorKind = AlertReceiptActorKind.Member, ActorId = subject, SeenAt = DateTime.UtcNow,
+                    ActorKind = AlertActorKind.Member, ActorId = subject, SeenAt = DateTime.UtcNow,
+                });
+                break;
+            case "excursion event it did":
+                db.AlertExcursionEvents.Add(new AlertExcursionEventEntity
+                {
+                    Id = Guid.CreateVersion7(), TenantId = tenant, AlertExcursionId = other,
+                    Kind = AlertExcursionEventKind.Snoozed, OccurredAt = DateTime.UtcNow,
+                    ActorKind = AlertActorKind.Member, ActorId = subject,
                 });
                 break;
             case "team access it approved":

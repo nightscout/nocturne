@@ -39,10 +39,11 @@ internal sealed class AlertSnoozeService(
 {
     private readonly HashSet<Guid> _refusedPolicies = [];
 
-    public async Task<SnoozeOutcome> SnoozeAsync(Guid instanceId, int minutes, CancellationToken ct)
+    public async Task<SnoozeOutcome> SnoozeAsync(
+        Guid instanceId, int minutes, AlertActor? actingFor, DateTime? at, CancellationToken ct)
     {
         var tenantId = tenantAccessor.TenantId;
-        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var now = at ?? timeProvider.GetUtcNow().UtcDateTime;
 
         await using var db = await contextFactory.CreateAsync(ct);
 
@@ -74,6 +75,9 @@ internal sealed class AlertSnoozeService(
 
         ExcursionLifecycle.Store(response, instance);
         var until = instance.SnoozedUntil!.Value;
+        AlertExcursionEventLog.Add(
+            db, instance.TenantId, instance.AlertExcursionId, AlertExcursionEventKind.Snoozed,
+            actingFor ?? AlertExcursionEventLog.ActorOf(db.AuditContext), now, instanceId, until);
         await db.SaveChangesAsync(ct);
 
         // A chat-bot delivery still pending would otherwise be picked up by the bot's poll

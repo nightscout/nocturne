@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { AlertReceiptActorKind, type AlertReceiptResponse } from "@nocturne/api-client";
+import { AlertActorKind, type AlertReceiptResponse } from "@nocturne/api-client";
 import { renderInLanguage } from "#lib/test-fixtures/render-in-language.js";
 import { seedCatalogue } from "#lib/test-stubs/catalogue-seed.js";
 import { seenBy } from "./receipts.svelte.js";
 
 const seenAt = new Date().toISOString();
 const receipts: AlertReceiptResponse[] = [
-  { actorKind: AlertReceiptActorKind.PublicLink, seenAt },
-  { actorKind: AlertReceiptActorKind.Guest, actorLabel: "Grandma", seenAt },
-  { actorKind: AlertReceiptActorKind.Clock, actorLabel: "Kitchen", seenAt },
+  { actorKind: AlertActorKind.PublicLink, seenAt },
+  { actorKind: AlertActorKind.Guest, actorLabel: "Grandma", seenAt },
+  { actorKind: AlertActorKind.Clock, actorLabel: "Kitchen", seenAt },
 ];
 
 let restore: () => void;

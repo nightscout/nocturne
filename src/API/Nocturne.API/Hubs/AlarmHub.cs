@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.SignalR;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 
@@ -128,7 +129,40 @@ public class AlarmHub : TenantAwareHub
     /// <param name="group">Alarm group to acknowledge</param>
     /// <param name="silenceTime">Time to silence alarm in milliseconds</param>
     [HubScope(Scope.AlertsAcknowledge)]
-    public async Task Ack(int level, string group, int silenceTime)
+    public Task Ack(int level, string group, int silenceTime) => AckAsync(level, group, silenceTime, actingFor: null);
+
+    /// <summary>
+    /// Acknowledge an alarm for a Socket.IO <c>/alarm</c> subscriber, which the bridge relays on its
+    /// own connection after checking the subscriber may silence alarms. The alarm's timeline names
+    /// <paramref name="subscriber"/>, not the bridge.
+    /// </summary>
+    /// <remarks>
+    /// Only the bridge's instance key is trusted to name someone else: from any other connection
+    /// <paramref name="subscriber"/> is ignored and the ack is the connection's own, as through
+    /// <see cref="Ack"/>.
+    /// </remarks>
+    /// <param name="level">Alarm level to acknowledge</param>
+    /// <param name="group">Alarm group to acknowledge</param>
+    /// <param name="silenceTime">Time to silence alarm in milliseconds</param>
+    /// <param name="subscriber">Who the bridge acknowledges for, from the subscriber's admission.</param>
+    [HubScope(Scope.AlertsAcknowledge)]
+    /// <exception cref="HubException">The bridge named no subscriber.</exception>
+    public Task AckFor(int level, string group, int silenceTime, AlarmAckSubscriber? subscriber)
+    {
+        if (HubAuthorizationState.Resolve(Context) is { IsInfrastructure: true })
+        {
+            return subscriber is null
+                ? throw new HubException("AckFor needs the subscriber the ack is relayed for.")
+                : AckAsync(level, group, silenceTime, subscriber.Actor());
+        }
+
+        _logger.LogWarning(
+            "Client {ConnectionId} named a subscriber to acknowledge for without the instance key; acknowledging as itself",
+            Context.ConnectionId);
+        return AckAsync(level, group, silenceTime, actingFor: null);
+    }
+
+    private async Task AckAsync(int level, string group, int silenceTime, AlertActor? actingFor)
     {
         try
         {
@@ -139,7 +173,7 @@ public class AlarmHub : TenantAwareHub
                 silenceTime
             );
 
-            var ackResult = await _ackHandler.AckAsync(level, group, silenceTime, Context.ConnectionAborted);
+            var ackResult = await _ackHandler.AckAsync(level, group, silenceTime, actingFor, Context.ConnectionAborted);
 
             if (ackResult.Success)
             {
@@ -277,6 +311,30 @@ public class AlarmHub : TenantAwareHub
         );
         await base.OnDisconnectedAsync(exception);
     }
+}
+
+/// <summary>
+/// The Socket.IO subscriber the bridge acknowledges an alarm for (<see cref="AlarmHub.AckFor"/>), as
+/// its realtime admission named it.
+/// </summary>
+public class AlarmAckSubscriber
+{
+    /// <summary>The member the subscriber's credential belongs to, if any.</summary>
+    public Guid? SubjectId { get; set; }
+
+    /// <summary>The OAuth grant the subscriber's credential authenticates under, if any.</summary>
+    public Guid? GrantId { get; set; }
+
+    /// <summary>
+    /// The actor the alarm's timeline records: the member (through their grant), else the app, else
+    /// a Nightscout client whose credential names neither.
+    /// </summary>
+    internal AlertActor Actor() => (SubjectId, GrantId) switch
+    {
+        ({ } subject, var grant) => new(AlertActorKind.Member, subject, GrantId: grant),
+        (null, { } grant) => new(AlertActorKind.App, grant),
+        _ => new(AlertActorKind.NightscoutClient, null),
+    };
 }
 
 /// <summary>

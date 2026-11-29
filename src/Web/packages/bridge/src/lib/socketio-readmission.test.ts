@@ -297,7 +297,10 @@ describe('SocketIOServer re-admission of a socket admitted on its own credential
     await server.readmit(socket as never);
     server.handleAlarmAck(socket as never, 2, 'revoked', 60000);
 
-    expect(onAlarmAck).toHaveBeenCalledExactlyOnceWith('rhys', 2, 'granted', 60000);
+    expect(onAlarmAck).toHaveBeenCalledExactlyOnceWith('rhys', 2, 'granted', 60000, {
+      subjectId: undefined,
+      grantId: undefined,
+    });
   });
 });
 
