@@ -63,7 +63,11 @@ vi.mock("#lib/server/api-client-factory.js", async (importOriginal) => ({
   },
 }));
 
-const { handle, handleError } = await import("./hooks.server");
+const botStart = vi.hoisted(() => ({ startBot: vi.fn() }));
+vi.mock("#lib/server/bot/index.js", () => botStart);
+vi.mock("#lib/server/bot/thread-history.js", () => ({ purgeKeptThreadHistory: async () => {} }));
+
+const { handle, handleError, init } = await import("./hooks.server");
 /** Sets up the request store SvelteKit's server wraps `handle` in, which sequence() reads. */
 const withRequestStore = (kitInternal as { with_request_store: <T>(store: unknown, fn: () => T) => T })
   .with_request_store;
@@ -577,5 +581,25 @@ describe("hooks — handleError", () => {
     const outcome = await handleError({ kind: "unknown", error: new Error("boom"), event });
 
     expect(outcome).toMatchObject({ message: "boom", errorId: expect.any(String) });
+  });
+});
+
+describe("hooks: the bot at server start", () => {
+  it("starts the bot from init, outside any request", async () => {
+    botStart.startBot.mockReset();
+
+    await init();
+    await vi.waitFor(() => expect(botStart.startBot).toHaveBeenCalledOnce());
+  });
+
+  it("does not wait for the bot, and survives one that cannot start", async () => {
+    botStart.startBot.mockReset();
+    botStart.startBot.mockImplementation(() => {
+      throw new Error("no bot");
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    await expect(Promise.resolve(init())).resolves.toBeUndefined();
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(expect.stringContaining("start it"), expect.any(Error)));
   });
 });

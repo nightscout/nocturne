@@ -54,7 +54,7 @@ export function resolvePlatforms(
   for (const platform of PLATFORMS) {
     const entry = stored?.find((s) => s.category === platform.name);
     settings[platform.name] = entry
-      ? !!entry.enabled && platform.fromSettings(entry.fields ?? {})
+      ? !!entry.enabled && platform.fromSettings(entry.fields ?? {}, env)
       : platform.configuredInEnvironment(env);
   }
   return settings;
