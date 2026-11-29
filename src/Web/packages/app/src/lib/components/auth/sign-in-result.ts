@@ -23,11 +23,31 @@ export type SignInOutcome =
   | { state: "signed-in"; recoveryCodes: string[] };
 
 /**
- * Turns a completed passkey ceremony into a session. A signed-in outcome has had its cookies
- * validated, unless it carries recovery codes: a cookie failure then still shows the codes, since
- * the API shows them nowhere else. The page data is not refreshed here: the caller refreshes it as
- * it moves on, which waits while recovery codes are on screen, since a refresh would carry a
- * signed-in page away.
+ * Whether a sign-in that issued a session may go on. True when there is no token to validate, when
+ * the session validates, and when recovery codes were issued, even if the session does not validate
+ * or validating it fails: the API shows the codes nowhere else, so they are shown all the same.
+ * Without codes, a session that does not validate is refused and a failed validation rethrows.
+ */
+export async function validateSession(
+  accessToken: string | null | undefined,
+  recoveryCodes: readonly string[]
+): Promise<boolean> {
+  if (!accessToken) return true;
+  try {
+    if ((await setAuthCookies()).success) return true;
+  } catch (err) {
+    if (recoveryCodes.length === 0) throw err;
+  }
+  return recoveryCodes.length > 0;
+}
+
+/**
+ * Turns a completed passkey ceremony into a session. A signed-in outcome has had its session
+ * validated, unless it carries recovery codes: a session that does not validate, or a validation
+ * that fails, then still shows the codes, since the API shows them nowhere else. Without codes, a
+ * session that does not validate is refused. The page data is not refreshed here: the caller
+ * refreshes it as it moves on, which waits while recovery codes are on screen, since a refresh
+ * would carry a signed-in page away.
  */
 export async function settleSignIn(
   result: PasskeyLoginCompleteResponse | SetupOwnerCompleteResponse
@@ -42,17 +62,8 @@ export async function settleSignIn(
 
   const recoveryCodes = result.recoveryCodes ?? [];
 
-  if (result.accessToken) {
-    try {
-      await setAuthCookies({
-        accessToken: result.accessToken,
-        refreshToken: "refreshToken" in result ? result.refreshToken : undefined,
-        expiresIn: result.expiresIn,
-      });
-    } catch (err) {
-      // The codes are stored and this answer is the only copy, so they are shown all the same.
-      if (recoveryCodes.length === 0) throw err;
-    }
+  if (!(await validateSession(result.accessToken, recoveryCodes))) {
+    return { state: "refused", message: signInFailedError() };
   }
 
   return { state: "signed-in", recoveryCodes };

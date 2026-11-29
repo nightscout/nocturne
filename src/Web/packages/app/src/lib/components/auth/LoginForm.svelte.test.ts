@@ -30,7 +30,7 @@ vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", async () => ({
       return { enabled: providers.length > 0, providers };
     },
   }),
-  setAuthCookies: (request: unknown) => signIn.setAuthCookies(request),
+  setAuthCookies: () => signIn.setAuthCookies(),
   signInWithAuthenticator: {
     pending: 0,
     enhance: () => ({}),
@@ -63,7 +63,7 @@ const signIn = vi.hoisted(() => {
   const state = {
     result: {} as Record<string, unknown>,
     loginComplete: vi.fn(async (_request: unknown) => state.result),
-    setAuthCookies: vi.fn(async (_request: unknown): Promise<unknown> => ({ success: true })),
+    setAuthCookies: vi.fn(async (): Promise<unknown> => ({ success: true })),
     goToReturnUrl: vi.fn(async (_url: string, _options?: unknown) => {}),
     invalidateAll: vi.fn(async () => {}),
     autofillAvailable: false,
@@ -365,6 +365,30 @@ describe("LoginForm after a passkey sign-in that issued the first recovery codes
     await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
     expect(signIn.setAuthCookies).toHaveBeenCalled();
     await expect.element(page.getByText(/sign-in failed/i)).not.toBeInTheDocument();
+  });
+
+  it("still shows the codes when the session does not validate, since they are stored and shown nowhere else", async () => {
+    signIn.setAuthCookies.mockResolvedValue({ success: false });
+    signIn.result = { success: true, accessToken: "t", recoveryCodes: ["AAAAA-BBBBB"] };
+    render(LoginForm, { props: { returnUrl: "/reports" } });
+
+    await page.getByRole("button", { name: "Sign in with passkey" }).click();
+
+    await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
+    await expect.element(page.getByText("Could not sign you in. Try again.")).not.toBeInTheDocument();
+  });
+
+  it("does not report a sign-in as made when the session does not validate and no codes were issued", async () => {
+    signIn.setAuthCookies.mockResolvedValue({ success: false });
+    signIn.result = { success: true, accessToken: "t" };
+    render(LoginForm, { props: { returnUrl: "/reports" } });
+
+    await page.getByRole("button", { name: "Sign in with passkey" }).click();
+
+    await expect.element(page.getByText("Could not sign you in. Try again.")).toBeVisible();
+    expect(signIn.setAuthCookies).toHaveBeenCalledExactlyOnceWith();
+    expect(signIn.goToReturnUrl).not.toHaveBeenCalled();
+    expect(signIn.invalidateAll).not.toHaveBeenCalled();
   });
 
   it("keeps the sign-in dialog open while the codes are on screen", async () => {

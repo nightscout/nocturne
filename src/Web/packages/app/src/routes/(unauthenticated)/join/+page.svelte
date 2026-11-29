@@ -22,10 +22,8 @@
     inviteOptions,
     inviteComplete,
   } from "#lib/api/generated/passkeys.generated.remote.js";
-  import {
-    getOidcProviders,
-    setAuthCookies,
-  } from "#routes/(unauthenticated)/auth/auth.remote.js";
+  import { getOidcProviders } from "#routes/(unauthenticated)/auth/auth.remote.js";
+  import { validateSession } from "#lib/components/auth/sign-in-result.js";
   import RecoveryCodes from "#lib/components/auth/RecoveryCodes.svelte";
   import OidcProviderButtons from "#lib/components/auth/OidcProviderButtons.svelte";
   import PasskeyRegistrationForm from "#lib/components/auth/PasskeyRegistrationForm.svelte";
@@ -35,6 +33,7 @@
     parseCeremonyOptions,
   } from "#lib/components/auth/passkey-errors.js";
   import { FormError, describeSubmitError } from "#lib/forms/index.js";
+  import { signInFailedError } from "#lib/forms/submit-messages.svelte.js";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { withWelcome } from "#lib/components/members/welcome.js";
 
@@ -137,16 +136,14 @@
         challengeToken,
       });
 
-      if (result.accessToken) {
-        await setAuthCookies({
-          accessToken: result.accessToken,
-          refreshToken: result.refreshToken ?? undefined,
-          expiresIn: result.expiresIn ?? undefined,
-        });
+      const issuedCodes = result.recoveryCodes ?? [];
+      if (!(await validateSession(result.accessToken, issuedCodes))) {
+        passkeyError = signInFailedError();
+        return;
       }
 
       registrationComplete = true;
-      recoveryCodes = result.recoveryCodes ?? [];
+      recoveryCodes = issuedCodes;
     } catch (err) {
       console.error("Passkey registration from invite failed:", err);
       passkeyError = describePasskeyError(
