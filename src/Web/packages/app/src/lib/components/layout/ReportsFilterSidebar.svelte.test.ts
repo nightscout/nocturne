@@ -8,6 +8,16 @@ vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
 
 import Harness from "./ReportsFilterSidebar.test-harness.svelte";
 
+/**
+ * Resolves when the sheet has slid in. A click checks its target on pointerdown only, so a button that moves before
+ * mouseup takes no click.
+ */
+async function sheetOpened() {
+  const sheet = page.getByRole("dialog");
+  await expect.element(sheet).toBeVisible();
+  await Promise.all(sheet.element().getAnimations().map((animation) => animation.finished));
+}
+
 describe("ReportsFilterSidebar", () => {
   it("seeds the default range's preset and dates from the resolved range", async () => {
     render(Harness);
@@ -47,6 +57,7 @@ describe("ReportsFilterSidebar", () => {
     await expect.element(page.getByLabelText("Report filter", { exact: true })).toBeVisible();
     expect(log).toEqual(["begin"]);
 
+    await sheetOpened();
     await page.getByRole("button", { name: "Apply filters" }).click();
     await expect.poll(() => log).toEqual(["begin", "apply"]);
   });
@@ -55,6 +66,7 @@ describe("ReportsFilterSidebar", () => {
     const log: string[] = [];
     render(Harness, { props: { extensionLog: log } });
 
+    await sheetOpened();
     await page.getByRole("button", { name: "Reset" }).click();
     await expect.poll(() => log).toEqual(["begin", "reset"]);
   });
