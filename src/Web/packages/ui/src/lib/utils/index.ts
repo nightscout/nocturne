@@ -34,6 +34,8 @@ export async function copyDeferredToClipboard(text: Promise<string>): Promise<bo
   }
   if (typeof ClipboardItem !== "undefined" && typeof navigator.clipboard.write === "function") {
     const blob = text.then((value) => new Blob([value], { type: "text/plain" }));
+    // A write refused before it reads the item leaves `blob` with no one to see it reject.
+    blob.catch(() => undefined);
     try {
       await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
       return true;

@@ -134,9 +134,15 @@
       <span class="ml-2 hidden @xl:inline">Preview</span>
     </Button>
   </div>
+  <!-- Always present, so the message is announced when it fills; it holds the message only. -->
+  <span
+    role="status"
+    class={manualLink ? "basis-full text-sm text-muted-foreground" : "sr-only"}
+  >
+    {#if manualLink}The browser did not copy the link. Copy it from here:{/if}
+  </span>
   {#if manualLink}
-    <div class="flex basis-full items-center gap-2 text-sm" role="status">
-      <span class="shrink-0 text-muted-foreground">The browser did not copy the link. Copy it from here:</span>
+    <div class="flex basis-full items-center gap-2">
       <Input
         readonly
         value={manualLink}
@@ -144,6 +150,7 @@
         size="sm"
         class="min-w-0 flex-1"
         onfocus={(e: FocusEvent & { currentTarget: HTMLInputElement }) => e.currentTarget.select()}
+        {@attach (node: HTMLInputElement) => node.focus()}
       />
       <Button variant="ghost" size="icon-sm" aria-label="Close" onclick={onDismissManualLink}>
         <X class="size-4" />

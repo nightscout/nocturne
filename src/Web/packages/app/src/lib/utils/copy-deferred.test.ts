@@ -49,6 +49,28 @@ describe("copyDeferredToClipboard", () => {
     expect(board.written).toEqual([]);
   });
 
+  it("leaves no rejection unhandled when the write is refused before the text fails", async () => {
+    const board = clipboard();
+    board.write.mockRejectedValue(new DOMException("Document is not focused.", "NotAllowedError"));
+    vi.stubGlobal("navigator", { clipboard: board });
+    vi.stubGlobal("ClipboardItem", FakeClipboardItem);
+    const unhandled: unknown[] = [];
+    const record = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", record);
+    try {
+      let fail!: (error: Error) => void;
+      const copied = copyDeferredToClipboard(new Promise<string>((_, reject) => (fail = reject)));
+
+      expect(await copied).toBe(false);
+      fail(new Error("not saved"));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", record);
+    }
+  });
+
   it("waits for the text and writes it where ClipboardItem is missing", async () => {
     const board = clipboard();
     vi.stubGlobal("navigator", { clipboard: board });
