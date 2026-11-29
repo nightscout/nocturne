@@ -169,6 +169,31 @@ internal enum ReportFlagFactKind
     Live,
 }
 
+/// <summary>The glucose band a time figure is the share of the time of.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<FlagFactBandKind>))]
+public enum FlagFactBandKind
+{
+    /// <summary>Below the very low limit.</summary>
+    [EnumMember(Value = "veryLow"), JsonStringEnumMemberName("veryLow")]
+    VeryLow,
+
+    /// <summary>Below the target range, very low included.</summary>
+    [EnumMember(Value = "below"), JsonStringEnumMemberName("below")]
+    Below,
+
+    /// <summary>In the target range.</summary>
+    [EnumMember(Value = "inRange"), JsonStringEnumMemberName("inRange")]
+    InRange,
+
+    /// <summary>Above the target range, very high included.</summary>
+    [EnumMember(Value = "above"), JsonStringEnumMemberName("above")]
+    Above,
+
+    /// <summary>Above the very high limit.</summary>
+    [EnumMember(Value = "veryHigh"), JsonStringEnumMemberName("veryHigh")]
+    VeryHigh,
+}
+
 /// <summary>The target range a glucose time figure is measured against.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ReportRangeFamily>))]
 internal enum ReportRangeFamily
@@ -197,6 +222,9 @@ internal enum ReportRangeFamily
 internal sealed record ReportFlagFact(ReportFlagFactKind Kind, ReportRangeFamily Range, string? CoverageField)
 {
     public bool OwnRange => Range == ReportRangeFamily.Own;
+
+    /// <summary>For a time-in-band figure, the band whose share of the time it is; null for any other fact.</summary>
+    public CustomReportFlagFactBand? Band { get; init; }
 
     /// <summary>The row field an own-range fact's dataset writes the range's low edge to, in the display unit.</summary>
     public const string OwnRangeLowField = "ownRangeLow";

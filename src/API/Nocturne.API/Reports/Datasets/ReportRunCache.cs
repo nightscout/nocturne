@@ -18,7 +18,8 @@ namespace Nocturne.API.Reports.Datasets;
 /// </summary>
 internal sealed class ReportRunCache
 {
-    private const DiabetesPopulation Population = DiabetesPopulation.Type1Adult;
+    /// <summary>The population whose target range a run's analysis measures time in range against.</summary>
+    internal const DiabetesPopulation Population = DiabetesPopulation.Type1Adult;
 
     /// <summary>The interval the chart payload's IOB, COB and basal series are computed at.</summary>
     private const int ChartIntervalMinutes = 5;
