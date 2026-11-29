@@ -106,6 +106,38 @@ public class ConnectorFaultsTests
     }
 
     [Fact]
+    public void IsNotCallerCancellation_CallerCancelled_IsFalse()
+    {
+        using var caller = new CancellationTokenSource();
+        caller.Cancel();
+
+        ConnectorFaults.IsNotCallerCancellation(new OperationCanceledException(caller.Token), caller.Token)
+            .Should().BeFalse();
+        ConnectorFaults.IsNotCallerCancellation(new TaskCanceledException(), caller.Token)
+            .Should().BeFalse();
+    }
+
+    [Fact]
+    public void IsNotCallerCancellation_TimeoutWithTheCallerTokenLive_IsTrue()
+    {
+        using var caller = new CancellationTokenSource();
+
+        ConnectorFaults.IsNotCallerCancellation(new TaskCanceledException("timed out"), caller.Token)
+            .Should().BeTrue();
+        ConnectorFaults.IsNotCallerCancellation(new OperationCanceledException(), CancellationToken.None)
+            .Should().BeTrue();
+    }
+
+    [Theory]
+    [MemberData(nameof(Defects))]
+    [MemberData(nameof(SourceFailures))]
+    [MemberData(nameof(MalformedRecords))]
+    public void IsNotCallerCancellation_AnyOtherException_IsTrue(Exception ex)
+    {
+        ConnectorFaults.IsNotCallerCancellation(ex, CancellationToken.None).Should().BeTrue();
+    }
+
+    [Fact]
     public void NonNullRecords_DropsNullElementsAndKeepsTheRestInOrder()
     {
         string?[] records = ["a", null, "b", null, "c"];

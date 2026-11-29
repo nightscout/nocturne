@@ -79,7 +79,7 @@ public class TidepoolConnectorService
                         _sensorGlucoseMapper.MapBgValues(bgValues).ToList(), config, cancellationToken);
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+            catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
             {
                 RecordTypeSyncError(result, "Glucose", ex);
             }
@@ -117,7 +117,7 @@ public class TidepoolConnectorService
                     await PublishRecordTypeAsync(result, activeTypes,
                         mappedCarbs, config, cancellationToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+            catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
             {
                 RecordTypeSyncError(result, "Treatments", ex);
             }
