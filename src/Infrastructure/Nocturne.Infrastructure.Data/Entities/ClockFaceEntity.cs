@@ -62,6 +62,23 @@ public class ClockFaceEntity : ITenantScoped, ISystemTimestamped, IEntityCreated
     public DateTime? UpdatedAt { get; set; }
 
     /// <summary>
+    /// The newest heartbeat from a screen showing the face's public view, visible or not. Written by
+    /// a conditional bulk update, never a tracked save, so a heartbeat neither moves
+    /// <see cref="UpdatedAt"/> nor writes an audit row.
+    /// </summary>
+    [AuditIgnored]
+    [Column("last_seen_at")]
+    public DateTime? LastSeenAt { get; set; }
+
+    /// <summary>
+    /// The newest heartbeat from a page the screen was showing, kept apart from <see cref="LastSeenAt"/>
+    /// so a face open on two screens, one asleep, still reads as on.
+    /// </summary>
+    [AuditIgnored]
+    [Column("last_visible_at")]
+    public DateTime? LastVisibleAt { get; set; }
+
+    /// <summary>
     /// System tracking - when the record was created in PostgreSQL
     /// </summary>
     [AuditIgnored]

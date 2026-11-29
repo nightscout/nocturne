@@ -423,4 +423,96 @@ public class ClockFacesControllerTests
             .Which.Value.Should().BeAssignableTo<ClockGlucoseDto[]>().Which.Should().BeEmpty();
         _sensorGlucoseRepositoryMock.VerifyNoOtherCalls();
     }
+
+    private Guid AFaceWithNoReadings()
+    {
+        var id = Guid.NewGuid();
+        _clockFaceServiceMock
+            .Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ClockFace { Id = id, UserId = _owner.ToString(), Config = new ClockFaceConfig() });
+        _sensorGlucoseRepositoryMock
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<SensorGlucose>());
+        return id;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetGlucose_RecordsAHeartbeatWithThePagesVisibility(bool visible)
+    {
+        var id = AFaceWithNoReadings();
+
+        var result = await CreateController().GetGlucose(id, visible);
+
+        result.Result.Should().BeOfType<OkObjectResult>();
+        _clockFaceServiceMock.Verify(s => s.RecordHeartbeatAsync(id, visible, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetGlucose_RecordsNoHeartbeat_WhenTheCallerSendsNoVisibility()
+    {
+        var id = AFaceWithNoReadings();
+
+        await CreateController().GetGlucose(id);
+
+        _clockFaceServiceMock.Verify(
+            s => s.RecordHeartbeatAsync(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetGlucose_RecordsNoHeartbeat_ForAClockThatDoesNotExist()
+    {
+        var id = Guid.NewGuid();
+        _clockFaceServiceMock
+            .Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ClockFace?)null);
+
+        var result = await CreateController().GetGlucose(id, visible: true);
+
+        result.Result.Should().BeOfType<NotFoundResult>();
+        _clockFaceServiceMock.Verify(
+            s => s.RecordHeartbeatAsync(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetGlucose_RecordsAHeartbeat_WhenTheOwnerMayNotGiveGlucose()
+    {
+        var id = Guid.NewGuid();
+        OwnerHolds(Scope.TreatmentsRead);
+        _clockFaceServiceMock
+            .Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ClockFace { Id = id, UserId = _owner.ToString(), Config = new ClockFaceConfig() });
+
+        var result = await CreateController().GetGlucose(id, visible: true);
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeAssignableTo<ClockGlucoseDto[]>().Which.Should().BeEmpty();
+        _clockFaceServiceMock.Verify(s => s.RecordHeartbeatAsync(id, true, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task List_ReturnsEachFacesScreenStatus()
+    {
+        var seenAt = new DateTime(2026, 11, 22, 9, 0, 0, DateTimeKind.Utc);
+        var face = new ClockFaceListItem
+        {
+            Id = Guid.NewGuid(),
+            Name = "Bedside",
+            Screen = new ClockScreenStatus { State = ClockScreenState.Away, LastSeenAt = seenAt },
+        };
+        _clockFaceServiceMock
+            .Setup(s => s.GetByUserAsync(_owner.ToString(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([face]);
+
+        var result = await CreateController().List();
+
+        var listed = result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeAssignableTo<ClockFaceListItem[]>().Which.Should().ContainSingle().Subject;
+        listed.Screen.State.Should().Be(ClockScreenState.Away);
+        listed.Screen.LastSeenAt.Should().Be(seenAt);
+    }
 }

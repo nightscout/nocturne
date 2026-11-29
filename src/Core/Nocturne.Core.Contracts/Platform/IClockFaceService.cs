@@ -13,6 +13,14 @@ public interface IClockFaceService
     /// <returns>Clock face if found, null otherwise</returns>
     Task<ClockFace?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Records that a screen has the face's public view open, at most once per
+    /// <see cref="ClockScreenStatus.HeartbeatInterval"/> for each of seen and visible. A failed
+    /// write is logged, not thrown: a heartbeat must never cost the clock its reading.
+    /// </summary>
+    /// <param name="visible">Whether the page was showing on its screen.</param>
+    Task RecordHeartbeatAsync(Guid id, bool visible, CancellationToken cancellationToken = default);
+
     /// <returns>List of clock faces belonging to the user</returns>
     Task<IEnumerable<ClockFaceListItem>> GetByUserAsync(string userId, CancellationToken cancellationToken = default);
 

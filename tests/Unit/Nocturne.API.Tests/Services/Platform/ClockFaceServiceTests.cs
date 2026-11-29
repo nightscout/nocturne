@@ -1,5 +1,8 @@
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Nocturne.API.Services.Platform;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
@@ -71,5 +74,24 @@ public class ClockFaceServiceTests
 
         stored!.Config.Settings.GlucoseUnits.Should().Be("mg/dl");
         stored.Config.Rows.Single().Elements.Single().Type.Should().Be("time");
+    }
+
+    [Fact]
+    public async Task A_heartbeat_the_database_refuses_is_logged_not_thrown()
+    {
+        var logger = new Mock<ILogger<ClockFaceService>>();
+        var unreachable = new SuppliedContextFactory(() => TestContexts.Context(
+            "Host=127.0.0.1;Port=1;Database=none;Username=none;Password=none;Timeout=2", Guid.NewGuid(),
+            npgsql: o => o.EnableRetryOnFailure(0, TimeSpan.Zero, null)));
+        var service = new ClockFaceService(
+            unreachable, new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off), TimeProvider.System, logger.Object);
+
+        await service.Invoking(s => s.RecordHeartbeatAsync(Guid.NewGuid(), visible: true)).Should().NotThrowAsync();
+
+        logger.Verify(
+            l => l.Log(
+                LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+                It.IsAny<RetryLimitExceededException>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once);
     }
 }

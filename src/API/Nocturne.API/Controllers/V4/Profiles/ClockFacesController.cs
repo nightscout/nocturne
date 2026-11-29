@@ -102,15 +102,19 @@ public class ClockFacesController : ControllerBase
     /// of the tenant's global anonymous-read setting. It reads as the face's owner may give
     /// (<see cref="ClockFaceOwnerScopes"/>): no readings once the owner may not give
     /// <see cref="ClockFaceReadScopes.Base"/>, and only the last 24 hours when the owner is clamped.
+    /// The poll is also the face's heartbeat (<see cref="IClockFaceService.RecordHeartbeatAsync"/>),
+    /// written beside the read so it adds no wait to it.
     /// </remarks>
     /// <param name="id">Clock face UUID</param>
+    /// <param name="visible">Whether the polling page is showing on its screen. Only the face's public view
+    /// sends it, so an omitted value records no heartbeat.</param>
     /// <returns>The two most recent sensor glucose readings (newest first), or 404 if the clock does not exist.</returns>
     [HttpGet("{id:guid}/glucose")]
     [RemoteQuery]
     [AllowAnonymous]
     [ProducesResponseType(typeof(ClockGlucoseDto[]), 200)]
     [ProducesResponseType(404)]
-    public async Task<ActionResult<ClockGlucoseDto[]>> GetGlucose([CredentialRouteValue] Guid id)
+    public async Task<ActionResult<ClockGlucoseDto[]>> GetGlucose([CredentialRouteValue] Guid id, [FromQuery] bool? visible = null)
     {
         var clockFace = await _clockFaceService.GetByIdAsync(id, HttpContext.RequestAborted);
 
@@ -119,10 +123,25 @@ public class ClockFacesController : ControllerBase
             return NotFound();
         }
 
+        var heartbeat = visible is { } shown
+            ? _clockFaceService.RecordHeartbeatAsync(id, shown, HttpContext.RequestAborted)
+            : Task.CompletedTask;
+        try
+        {
+            return Ok(await ReadGlucoseAsync(clockFace));
+        }
+        finally
+        {
+            await heartbeat;
+        }
+    }
+
+    private async Task<ClockGlucoseDto[]> ReadGlucoseAsync(ClockFace clockFace)
+    {
         var held = await HttpContext.ReadAsOwnerAsync(_members, _tenant.TenantId, clockFace, HttpContext.RequestAborted);
         if (!Scope.Satisfies(held, ClockFaceReadScopes.Base.Scope))
         {
-            return Ok(Array.Empty<ClockGlucoseDto>());
+            return [];
         }
 
         // Latest two readings: the newest drives the value/trend; the previous is a delta fallback.
@@ -130,7 +149,7 @@ public class ClockFacesController : ControllerBase
             from: null, to: null, device: null, source: null,
             limit: 2, offset: 0, descending: true, ct: HttpContext.RequestAborted);
 
-        var dtos = readings.Select(r => new ClockGlucoseDto
+        return readings.Select(r => new ClockGlucoseDto
         {
             Mills = r.Mills,
             Mgdl = r.Mgdl,
@@ -138,8 +157,6 @@ public class ClockFacesController : ControllerBase
             Delta = r.Delta,
             DataSource = r.DataSource,
         }).ToArray();
-
-        return Ok(dtos);
     }
 
     /// <summary>

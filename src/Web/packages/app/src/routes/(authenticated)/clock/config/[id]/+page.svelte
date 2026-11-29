@@ -20,6 +20,7 @@
   import { getByIdForEdit as getClockFaceById } from "#lib/api/clockfaces.remote.js";
   import {
     getStarter as getStarterClockFace,
+    list as listClockFaces,
     update as updateClockFace,
   } from "#lib/api/generated/clockFaces.generated.remote.js";
   import {
@@ -108,6 +109,15 @@
     const query = previewQuery;
     if (!browser || !query) return;
     const interval = setInterval(() => void query.refresh(), 60_000);
+    return () => clearInterval(interval);
+  });
+
+  // Whether a screen is showing this face, refreshed as it changes without any action here.
+  const facesQuery = listClockFaces();
+  const screen = $derived(facesQuery.current?.find((face) => face.id === clockFaceId)?.screen);
+  $effect(() => {
+    if (!browser) return;
+    const interval = setInterval(() => void facesQuery.refresh(), 60_000);
     return () => clearInterval(interval);
   });
 
@@ -533,6 +543,7 @@
     <!-- Header -->
     <ClockBuilderHeader
       clockName={clockName}
+      {screen}
       saving={save.busy}
       saved={save.saved}
       canUndo={history.canUndo}
