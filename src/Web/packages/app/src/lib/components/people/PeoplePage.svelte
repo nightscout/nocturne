@@ -540,7 +540,7 @@
     <div class="flex w-full flex-wrap items-center gap-1 @2xl:ml-auto @2xl:w-auto">
       <Button variant="ghost-muted" size="sm" href={resolve("/(authenticated)/people/rules")}>
         <Flag aria-hidden="true" />
-        Your flag rules
+        Flag rules
       </Button>
       {#if lens === "now"}
         <Button variant="ghost-muted" size="sm" href={wallLocation}>
