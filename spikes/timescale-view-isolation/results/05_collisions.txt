@@ -1,0 +1,168 @@
+NOTICE:  extension "timescaledb" already exists, skipping
+CREATE EXTENSION
+DROP TABLE
+DROP SCHEMA
+CREATE TABLE
+== 1. RLS on, then columnstore on (how prod looks today)
+ALTER TABLE
+ALTER TABLE
+WARNING:  column type "character varying" used for "legacy_id" does not follow best practices
+HINT:  Use datatype TEXT instead.
+WARNING:  column type "character varying" used for "data_source" does not follow best practices
+HINT:  Use datatype TEXT instead.
+WARNING:  column type "character varying" used for "sync_identifier" does not follow best practices
+HINT:  Use datatype TEXT instead.
+ create_hypertable 
+-------------------
+ (2,t)
+(1 row)
+
+ERROR:  columnstore cannot be used on table with row security
+== 2. RLS off, columnstore on, compress a chunk
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+INSERT 0 30000
+ compressed 
+------------
+          2
+(1 row)
+
+== 3. What ReconcileShareRlsPoliciesAsync runs on every startup: ENABLE + FORCE RLS + CREATE POLICY
+BEGIN
+ERROR:  operation not supported on hypertables that have columnstore enabled
+ERROR:  current transaction is aborted, commands ignored until end of transaction block
+ERROR:  current transaction is aborted, commands ignored until end of transaction block
+ERROR:  current transaction is aborted, commands ignored until end of transaction block
+ROLLBACK
+ relrowsecurity | relforcerowsecurity 
+----------------+---------------------
+ f              | f
+(1 row)
+
+-- and then compressing the next chunk / inserting into a compressed chunk with RLS back on:
+NOTICE:  chunk "_hyper_2_4_chunk" is already converted to columnstore
+NOTICE:  chunk "_hyper_2_5_chunk" is already converted to columnstore
+ count 
+-------
+     3
+(1 row)
+
+INSERT 0 1
+ERROR:  operation not supported on hypertables that have columnstore enabled
+ERROR:  operation not supported on hypertables that have columnstore enabled
+NOTICE:  policy "share_category_read" for relation "sg" does not exist, skipping
+DROP POLICY
+== 4. What ReconcileTenantTableStorageParametersAsync runs: ALTER TABLE ... SET (autovacuum_*)
+ALTER TABLE
+== 5. The unique indexes the model has today, which lack the partitioning column
+ERROR:  cannot create a unique index without the column "timestamp" (used in partitioning)
+HINT:  If you're creating a hypertable on a table with a primary key, ensure the partitioning column is part of the primary or composite key.
+ERROR:  cannot create a unique index without the column "timestamp" (used in partitioning)
+HINT:  If you're creating a hypertable on a table with a primary key, ensure the partitioning column is part of the primary or composite key.
+ERROR:  cannot create a unique index without the column "timestamp" (used in partitioning)
+HINT:  If you're creating a hypertable on a table with a primary key, ensure the partitioning column is part of the primary or composite key.
+-- with the partitioning column added:
+ALTER TABLE
+CREATE INDEX
+== 6. ConcurrentIndexBuilder.Build / BuildUnique (every index migration on a large table)
+ERROR:  hypertables do not support concurrent index creation
+-- the Timescale alternative: transaction_per_chunk
+ERROR:  DROP INDEX CONCURRENTLY does not support dropping multiple objects
+CREATE INDEX
+== 7. View in tenant_views over the hypertable, then the schema changes EF migrations make
+CREATE SCHEMA
+CREATE VIEW
+-- AddColumn (nullable, then NOT NULL DEFAULT false like AddDuplicateFlag/AddSecondaryStreamFlag):
+ALTER TABLE
+ALTER TABLE
+ view_columns 
+--------------
+            8
+(1 row)
+
+-- AlterColumn type / DropColumn / RenameColumn with the view depending on it:
+ERROR:  operation not supported on hypertables with compressed chunks
+ERROR:  cannot drop desired object(s) because other objects depend on them
+DETAIL:  view tenant_views.sg depends on column sync_identifier of table sg
+HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+ALTER TABLE
+ column_name 
+-------------
+ legacy_id
+(1 row)
+
+ALTER TABLE
+-- RenameTable (EF RenameTable): view follows the OID
+ALTER TABLE
+                                        View "tenant_views.sg"
+     Column      |           Type           | Collation | Nullable | Default | Storage  | Description 
+-----------------+--------------------------+-----------+----------+---------+----------+-------------
+ id              | uuid                     |           |          |         | plain    | 
+ tenant_id       | uuid                     |           |          |         | plain    | 
+ timestamp       | timestamp with time zone |           |          |         | plain    | 
+ mgdl            | double precision         |           |          |         | plain    | 
+ legacy_id       | character varying(255)   |           |          |         | extended | 
+ data_source     | character varying(256)   |           |          |         | extended | 
+ sync_identifier | character varying(256)   |           |          |         | extended | 
+ deleted_at      | timestamp with time zone |           |          |         | plain    | 
+View definition:
+ SELECT id,
+    tenant_id,
+    "timestamp",
+    mgdl,
+    legacy_id,
+    data_source,
+    sync_identifier,
+    deleted_at
+   FROM sg2
+  WHERE tenant_id = NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text)::uuid;
+Options: security_barrier=true, check_option=cascaded
+
+ALTER TABLE
+-- DROP COLUMN on a compressed hypertable without the view:
+DROP VIEW
+ALTER TABLE
+-- AddColumn NOT NULL with a non-constant default on compressed chunks (EF HasDefaultValueSql(now())):
+ERROR:  cannot add column with non-constant default expression to a hypertable that has columnstore enabled
+== 8. Data migration shape: whole-table UPDATE (TruncateRecordTimesToTheMillisecond, AddWriterGrantId backfill)
+ compressed_chunks | chunks 
+-------------------+--------
+                 3 |      4
+(1 row)
+
+Timing is on.
+ERROR:  cannot update column "timestamp" of a compressed chunk
+DETAIL:  The conflicting rows cannot be determined without decompressing the whole chunk.
+HINT:  Decompress the chunk before running this update.
+Time: 56.526 ms
+Timing is off.
+ compressed_chunks_after 
+-------------------------
+                       3
+(1 row)
+
+    chunk_name    | before_compression_total_bytes | after_compression_total_bytes 
+------------------+--------------------------------+-------------------------------
+ _hyper_2_2_chunk |                                |                              
+ _hyper_2_3_chunk |                        1105920 |                        327680
+ _hyper_2_4_chunk |                        1122304 |                        327680
+(3 rows)
+
+== 9. UPDATE that moves a row to another chunk (timezone re-correction moves a reading)
+ERROR:  cannot update column "timestamp" of a compressed chunk
+DETAIL:  The conflicting rows cannot be determined without decompressing the whole chunk.
+HINT:  Decompress the chunk before running this update.
+ legacy_id | moved 
+-----------+-------
+ L5        | f
+(1 row)
+
+-- cross-chunk timestamp move, both chunks uncompressed:
+ERROR:  new row for relation "_hyper_3_6_chunk" violates check constraint "constraint_6"
+DETAIL:  Failing row contains (c89aba8e-b800-4afe-9538-78dca3fa1893, 00000000-0000-0000-0000-000000000001, 2026-10-20 09:24:23.414444+00, 100).
+-- within-chunk move with PK (id, timestamp) on uncompressed chunk:
+ALTER TABLE
+UPDATE 11
+-- within-chunk move with PK (id, timestamp) on compressed chunk:
+UPDATE 12
