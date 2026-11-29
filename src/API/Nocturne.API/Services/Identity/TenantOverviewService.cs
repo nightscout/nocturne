@@ -411,28 +411,37 @@ public partial class TenantOverviewService : ITenantOverviewService
         var timeInRange = comparison.Metrics.Single(m => m.Metric == PeriodComparisonMetric.TirTarget);
         var previousIsReliable = previous.Analysis.Reliability?.MeetsReliabilityCriteria == true;
         var bands = comparison.PeriodB.TimeInRange;
+        var wear = Figure(PeriodComparisonMetric.CgmActivePercent);
 
         return new TenantReviewStatistics(
             bands,
             Figure(PeriodComparisonMetric.Gmi),
             Figure(PeriodComparisonMetric.Cv),
-            Figure(PeriodComparisonMetric.CgmActivePercent),
+            wear,
             current.Analysis.Reliability,
             previousIsReliable ? timeInRange.Delta : null,
-            bands is null ? null : ScaledRounding.Round(bands.BelowRange, 1),
-            Figure(PeriodComparisonMetric.VeryLowPercent),
-            bands is null ? null : ScaledRounding.Round(bands.AboveRange, 1),
-            Figure(PeriodComparisonMetric.VeryHighPercent),
+            bands is null ? null : BandFigure(bands.BelowRange),
+            bands is null ? null : BandFigure(bands.VeryLow),
+            bands is null ? null : BandFigure(bands.AboveRange),
+            bands is null ? null : BandFigure(bands.VeryHigh),
             Figure(PeriodComparisonMetric.Gri),
-            bands is null ? null : HourlyProfileOf([.. current.AveragedStats]));
+            bands is null ? null : HourlyProfileOf([.. current.AveragedStats], ReviewThresholds.Low),
+            wear < TenantReviewThresholds.ConsensusSufficientWear);
     }
+
+    /// <summary>
+    /// A band's percentage to one place, rounded as <see cref="PeriodComparisonCalculator"/> rounds, so a band never
+    /// reads lower than a band inside it (below range and very low).
+    /// </summary>
+    internal static double BandFigure(double percent) =>
+        ScaledRounding.Round(percent, 1, MidpointRounding.AwayFromZero);
 
     /// <summary>
     /// The percentiles of each hour of <paramref name="hours"/>, with null for an hour that has too few readings for
     /// <see cref="IStatisticsService.CalculateHourlyPatterns"/> to rank it
     /// (<see cref="StatisticsService.HourlyPatternsMinimumDays"/>, <see cref="StatisticsService.HourlyPatternsMinimumReadings"/>).
     /// </summary>
-    internal static TenantReviewHourlyProfile HourlyProfileOf(IReadOnlyList<AveragedStats> hours)
+    internal static TenantReviewHourlyProfile HourlyProfileOf(IReadOnlyList<AveragedStats> hours, double low)
     {
         var shown = Enumerable.Range(0, 24)
             .Select(hour => hours.FirstOrDefault(h => h.Hour == hour) is { } stats
@@ -445,11 +454,16 @@ public partial class TenantOverviewService : ITenantOverviewService
         List<int?> Of(Func<GlucosePercentiles, double> pick) =>
             [.. shown.Select(p => p is null ? (int?)null : (int)Math.Round(pick(p), MidpointRounding.AwayFromZero))];
 
+        List<int> HoursBelow(IReadOnlyList<int?> values) =>
+            [.. Enumerable.Range(0, values.Count).Where(hour => values[hour] < low)];
+
+        var lows = Of(p => p.P5);
         var medians = Of(p => p.P50);
         var highs = Of(p => p.P95);
         return new TenantReviewHourlyProfile(
-            Of(p => p.P5), Of(p => p.P25), medians, Of(p => p.P75), highs,
-            HourOf(medians, lowest: true), HourOf(highs, lowest: false));
+            lows, Of(p => p.P25), medians, Of(p => p.P75), highs,
+            HourOf(medians, lowest: true), HourOf(highs, lowest: false),
+            HoursBelow(lows), HoursBelow(medians));
     }
 
     /// <summary>The first hour of <paramref name="values"/> that holds its lowest or highest value; null when none holds one.</summary>

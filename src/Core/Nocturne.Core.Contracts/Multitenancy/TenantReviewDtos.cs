@@ -80,8 +80,10 @@ public record TenantReviewPerson(
 /// <param name="TimeVeryLow">Percentage of time very low.</param>
 /// <param name="TimeAboveRange">Percentage of time above the target range, very high included.</param>
 /// <param name="TimeVeryHigh">Percentage of time very high.</param>
+/// <remarks>The four band figures are rounded the same way, so a band never reads lower than the band it holds.</remarks>
 /// <param name="Gri">Glycemia Risk Index, 0 to 100.</param>
 /// <param name="HourlyProfile">The glucose percentiles of each hour of the day.</param>
+/// <param name="LowWear">The sensor was worn for less of the period than <see cref="TenantReviewThresholds.SufficientWear"/>.</param>
 public record TenantReviewStatistics(
     TimeInRangePercentages? TimeInRange,
     double? Gmi,
@@ -94,7 +96,8 @@ public record TenantReviewStatistics(
     double? TimeAboveRange = null,
     double? TimeVeryHigh = null,
     double? Gri = null,
-    TenantReviewHourlyProfile? HourlyProfile = null);
+    TenantReviewHourlyProfile? HourlyProfile = null,
+    bool LowWear = false);
 
 /// <summary>
 /// The glucose percentiles of each hour of the day on the person's own clock, in whole mg/dL, as five lists of 24
@@ -103,6 +106,8 @@ public record TenantReviewStatistics(
 /// </summary>
 /// <param name="LowestMedianHour">The hour whose median is lowest, the earliest of a tie; null when no hour has one.</param>
 /// <param name="HighestP95Hour">The hour whose 95th percentile is highest, the earliest of a tie; null when no hour has one.</param>
+/// <param name="LowP5Hours">The hours whose 5th percentile, as stated, is below <see cref="TenantReviewThresholds.Low"/>.</param>
+/// <param name="LowMedianHours">The hours whose median, as stated, is below <see cref="TenantReviewThresholds.Low"/>.</param>
 public record TenantReviewHourlyProfile(
     IReadOnlyList<int?> P5,
     IReadOnlyList<int?> P25,
@@ -110,7 +115,9 @@ public record TenantReviewHourlyProfile(
     IReadOnlyList<int?> P75,
     IReadOnlyList<int?> P95,
     int? LowestMedianHour,
-    int? HighestP95Hour);
+    int? HighestP95Hour,
+    IReadOnlyList<int> LowP5Hours,
+    IReadOnlyList<int> LowMedianHours);
 
 /// <summary>Why the caller has no figures for a person.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<TenantReviewUnavailable>))]
