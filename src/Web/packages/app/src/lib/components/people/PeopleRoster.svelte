@@ -45,6 +45,8 @@
     onSort?: (sort: PeopleSort | null) => void;
     /** Lists the flagged people under a heading of their own, then the rest: only where the API lists the flagged first. */
     split?: boolean;
+    /** Whether the API's own order, with no sort, lists the flagged first; a data or flagged filter orders by name. */
+    flaggedFirst?: boolean;
     /** The id of the heading that names the roster, which takes focus when the row to focus is not mounted yet. */
     labelledby?: string;
   }
@@ -58,13 +60,14 @@
     sort = null,
     onSort,
     split = false,
+    flaggedFirst = true,
     labelledby,
   }: Props = $props();
 
   const ASCENDING = PeopleSortDirection.Ascending;
   const DESCENDING = PeopleSortDirection.Descending;
 
-  /** The sorts the Time in ranges heading offers, the Glycemia Risk Index first. */
+  /** The sorts the Time in ranges menu offers; a click on the heading itself takes the first. */
   const RANGE_SORTS: PeopleSort[] = [
     { column: PeopleSortColumn.Gri, direction: DESCENDING },
     { column: PeopleSortColumn.TimeInRange, direction: ASCENDING },
@@ -140,7 +143,7 @@
   }
 
   function sortLabel(choice: PeopleSort | null): string {
-    if (!choice) return "Flagged first, then by name";
+    if (!choice) return flaggedFirst ? "Flagged first, then by name" : "By name";
     const name = columnName(choice.column);
     if (choice.column === PeopleSortColumn.Name) {
       return choice.direction === ASCENDING ? "Name, A to Z" : "Name, Z to A";
@@ -319,14 +322,28 @@
 
 {#snippet rangesHeading()}
   {@const active = !!sort && RANGE_COLUMNS.includes(sort.column)}
-  <div role="columnheader" class="flex items-center" aria-sort={ariaSort(RANGE_COLUMNS)}>
+  <div role="columnheader" class="flex items-center gap-0.5" aria-sort={ariaSort(RANGE_COLUMNS)}>
     {#if onSort}
+      <Button
+        variant="subtle"
+        size="inline-xs"
+        aria-label="Time in ranges, sort by Glycemia Risk Index"
+        title="Sort by Glycemia Risk Index"
+        onclick={() => sortBy(PeopleSortColumn.Gri, DESCENDING)}
+      >
+        Time in ranges
+        {@render arrow(active)}
+      </Button>
       <DropdownMenu.Root>
         <DropdownMenu.Trigger>
           {#snippet child({ props }: { props: Record<string, unknown> })}
-            <Button {...props} variant="subtle" size="inline-xs" data-testid="ranges-sort">
-              Time in ranges
-              {@render arrow(active)}
+            <Button
+              {...props}
+              variant="subtle"
+              size="inline-xs"
+              aria-label="More sorts for time in ranges"
+              data-testid="ranges-sort"
+            >
               <ChevronDown aria-hidden="true" />
             </Button>
           {/snippet}

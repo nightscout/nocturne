@@ -84,13 +84,6 @@ export function reviewCell(
   };
 }
 
-/** Whether the sensor was worn for less of the period than its figures need, by the mark the review states. */
-export function isLowWear(statistics: TenantReviewStatistics, thresholds: TenantReviewThresholds): boolean {
-  const wear = statistics.cgmActivePercent;
-  const sufficient = thresholds.sufficientWear;
-  return wear != null && sufficient != null && wear < sufficient;
-}
-
 /** The verdict's own flag: the period does not meet the reliability criteria. */
 export function isNotReliable(statistics: TenantReviewStatistics): boolean {
   return statistics.reliability?.meetsReliabilityCriteria === false;

@@ -734,6 +734,7 @@
                 sort={query.sort}
                 onSort={sortBy}
                 split={tab.kind === "everyone" && hasDefaultOrder(query)}
+                flaggedFirst={hasDefaultOrder({ ...query, sort: null })}
                 selectedSlug={selected?.slug ?? null}
                 onSelect={select}
                 hrefFor={personLocation}

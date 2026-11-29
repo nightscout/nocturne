@@ -108,7 +108,7 @@ describe("Review rows", () => {
   });
 
   it("shows the wear when it is under the consensus mark", async () => {
-    renderAll(crowd(5), { cgmActivePercent: 55 });
+    renderAll(crowd(5), { cgmActivePercent: 55, lowWear: true });
 
     await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
     expect(textOf(cellOf("Person0", "review-wear"))).toBe("Wear 55%");
@@ -124,7 +124,7 @@ describe("Review rows", () => {
   });
 
   it("labels the time in range, the low band and the wear in words only where the column labels are hidden", async () => {
-    renderAll(crowd(5), { cgmActivePercent: 55 });
+    renderAll(crowd(5), { cgmActivePercent: 55, lowWear: true });
     await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
     const row = rowOf("Person0");
     const words = [...row.querySelectorAll("span")].filter((el) =>
@@ -196,7 +196,7 @@ describe("Review rows", () => {
 
     renderReview(people, ready(people.map((p) => makeReviewEntry(p))), { split: true });
 
-    await expect.element(page.getByText(phrase)).toBeVisible();
+    await expect.element(page.getByTestId("attention-reasons").getByText(phrase)).toBeVisible();
     expect(headingNames()).toEqual(["Flagged 1", "Other people 5"]);
   });
 
@@ -226,13 +226,13 @@ describe("Review rows", () => {
 });
 
 describe("Review flag marks", () => {
-  function renderFlagged(field: string) {
+  function renderFlagged(field: string, ruleDays = 14, lensDays: ReviewDays = 14) {
     const people = crowd(5);
     people[0] = makePerson({
       slug: "person0",
-      attention: [ruleAttention(makeRuleReason({ field, label: "Flag label" }))],
+      attention: [ruleAttention(makeRuleReason({ field, label: "Flag label", days: ruleDays }))],
     });
-    renderReview(people, ready(people.map((p) => makeReviewEntry(p))));
+    renderReview(people, ready(people.map((p) => makeReviewEntry(p)), lensDays));
   }
 
   it("marks the figure a period flag is about and states the flag for a screen reader", async () => {
@@ -243,8 +243,18 @@ describe("Review flag marks", () => {
     expect(marks).toHaveLength(1);
     expect(marks[0].closest('[data-testid="review-below"]')).not.toBeNull();
     expect(marks[0].querySelector(".lucide-flag")).not.toBeNull();
-    expect(textOf(marks[0])).toContain("Flagged: Flag label.");
+    expect(textOf(marks[0])).toContain("Flagged: Flag label: 6.5% in the last 14 days (your rule: above 4%).");
     expect(rowOf("Person1").querySelector('[data-testid="flag-mark"]')).toBeNull();
+  });
+
+  it("marks no figure for a flag read over another period, and still states the flag under the name", async () => {
+    renderFlagged("timeBelow", 30, 14);
+
+    await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
+    expect(rowOf("Person0").querySelector('[data-testid="flag-mark"]')).toBeNull();
+    expect(rowOf("Person0").querySelector('[data-testid="attention-reasons"]')?.textContent).toContain(
+      "in the last 30 days"
+    );
   });
 
   it("shows the wear a flag is about even when it is over the consensus mark", async () => {
@@ -282,7 +292,7 @@ describe("Review glucose by hour", () => {
   });
 
   it("hatches the profile and says so when the sensor was worn too little", async () => {
-    renderAll(crowd(5), { cgmActivePercent: 55 });
+    renderAll(crowd(5), { cgmActivePercent: 55, lowWear: true });
 
     const profile = page.getByTestId("review-profile").first();
     await expect.element(profile).toBeVisible();
@@ -330,6 +340,15 @@ describe("Review sorting", () => {
       column: PeopleSortColumn.TimeInRange,
       direction: PeopleSortDirection.Ascending,
     });
+  });
+
+  it("sorts by the Glycemia Risk Index, highest first, on a click on the Time in ranges heading", async () => {
+    const onSort = vi.fn();
+    renderReview(crowd(5), ready(crowd(5).map((p) => makeReviewEntry(p))), { onSort });
+
+    await page.getByRole("button", { name: "Time in ranges, sort by Glycemia Risk Index" }).click();
+
+    expect(onSort).toHaveBeenCalledWith(byGri);
   });
 
   it("marks the ranges column sorted and offers to remove the sort", async () => {
@@ -390,12 +409,14 @@ describe("Review in mmol/L", () => {
     glucoseUnits.current = "mg/dl";
   });
 
-  it("names the low bands by their thresholds in the viewer's unit", async () => {
-    renderAll(crowd(5));
+  it("names the bands by their thresholds in the viewer's unit, each to one place", async () => {
+    renderReview(crowd(5), ready(crowd(5).map((p) => makeReviewEntry(p))), { onSort: () => {} });
 
     await expect
-      .element(page.getByRole("columnheader", { name: /^Below 3\.9\s*Below 3$/ }))
+      .element(page.getByRole("columnheader", { name: /^Below 3\.9\s*Below 3\.0$/ }))
       .toBeVisible();
+    await page.getByTestId("ranges-sort").click();
+    await expect.element(page.getByRole("menuitemradio", { name: "Above 10.0, highest first" })).toBeVisible();
   });
 });
 
@@ -621,6 +642,22 @@ describe("Review reliability", () => {
     expect(row.querySelector('[data-testid="review-wear"]')?.textContent).not.toContain("Limited data");
   });
 
+  it("keeps the limited data mark and the name above the row's link, so their titles show on hover", async () => {
+    renderMixed();
+
+    await expect.element(page.getByTestId("review-bar").first()).toBeVisible();
+    const row = rowOf("Person0");
+    // Polled: a row is hit-tested as empty until it is first painted (ROW_ITEM).
+    for (const el of [row.querySelector('[data-testid="review-limited"]')!, row.querySelector("p")!]) {
+      await expect
+        .poll(() => {
+          const box = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+        })
+        .toBe(true);
+    }
+  });
+
   it("leaves a reliable period solid and unmarked", async () => {
     renderMixed();
 
@@ -660,6 +697,7 @@ describe("Review row at a narrow width", () => {
               statistics: makeStatistics({
                 timeInRangeChange: -12,
                 cgmActivePercent: 55,
+                lowWear: true,
                 reliability: { meetsReliabilityCriteria: false, daysOfData: 2 },
               }),
             })

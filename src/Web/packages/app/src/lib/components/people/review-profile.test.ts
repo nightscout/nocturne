@@ -30,10 +30,23 @@ describe("the glucose by hour of a review row", () => {
   });
 
   it("marks each hour whose 5th percentile or median is below the low threshold", () => {
-    const marks = lowMarks(profileRuns(makeHourlyProfile()), 70);
+    const marks = lowMarks(profileRuns(makeHourlyProfile()), makeHourlyProfile());
     expect(marks).toEqual([
       { hour: 3, value: 48 },
       { hour: 3, value: 65 },
+    ]);
+  });
+
+  it("marks only the hours the API states, whatever the figures read", () => {
+    const profile = makeHourlyProfile({ lowP5Hours: [5], lowMedianHours: [] });
+    expect(lowMarks(profileRuns(profile), profile)).toEqual([{ hour: 5, value: 70 }]);
+  });
+
+  it("marks midnight at both ends of the day", () => {
+    const profile = makeHourlyProfile({ lowP5Hours: [0], lowMedianHours: [] });
+    expect(lowMarks(profileRuns(profile), profile)).toEqual([
+      { hour: 0, value: 70 },
+      { hour: 24, value: 70 },
     ]);
   });
 

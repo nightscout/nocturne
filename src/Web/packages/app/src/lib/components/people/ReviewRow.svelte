@@ -11,7 +11,7 @@
   import ReviewProfile from "./ReviewProfile.svelte";
   import { onePlacePercent, wholePercent } from "./review-format.js";
   import { cellFlags } from "./review-flags.js";
-  import { isLowWear, isNotReliable, type ReviewCell } from "./review-lens.js";
+  import { isNotReliable, type ReviewCell } from "./review-lens.js";
   import { belowLabel } from "./review-phrases.svelte.js";
   import { REVIEW_ROW_GRID, ROW_ITEM } from "./row-grid.js";
 
@@ -25,7 +25,7 @@
   /** Every column of the review, for a notice that spans the figures. */
   const FIGURE_COLUMNS = 7;
 
-  const flags = $derived(cellFlags(person));
+  const flags = $derived(cell.kind === "figures" ? cellFlags(person, cell.days) : {});
 </script>
 
 {#snippet figure(value: number | undefined | null, digits: "whole" | "one")}
@@ -44,7 +44,7 @@
 >
   <div role="rowheader" class="min-w-0 basis-full @2xl:basis-auto">
     <PersonSelect {person}>
-      <PersonCell {person} />
+      <PersonCell {person} class="relative" />
     </PersonSelect>
   </div>
   {#if cell.kind === "figures"}
@@ -52,7 +52,7 @@
     {@const thresholds = cell.thresholds}
     {@const timeInRange = statistics.timeInRange}
     {@const notReliable = isNotReliable(statistics)}
-    {@const lowWear = isLowWear(statistics, thresholds)}
+    {@const lowWear = statistics.lowWear === true}
     <div role="cell" class="flex min-w-0 items-center gap-2" data-testid="review-ranges">
       {#if timeInRange?.target != null}
         <FlagMark flags={flags.ranges}>
@@ -64,7 +64,7 @@
         <ReviewBar
           percentages={timeInRange}
           reliable={!notReliable}
-          class="w-16 @2xl:w-auto @2xl:flex-1"
+          class="pointer-events-none w-16 @2xl:w-auto @2xl:flex-1"
         />
       {:else}
         <span class="text-sm text-muted-foreground"><NoFigure /></span>
@@ -106,7 +106,7 @@
           profile={statistics.hourlyProfile}
           {thresholds}
           limited={lowWear}
-          class="h-8 w-full"
+          class="pointer-events-none h-8 w-full"
         />
       {/if}
     </div>

@@ -39,7 +39,12 @@ function crowd(count: number, flagged: string[] = []): TenantOverviewItem[] {
 
 function renderRoster(
   people: TenantOverviewItem[],
-  props: { split?: boolean; sort?: PeopleSort | null; onSort?: (sort: PeopleSort | null) => void } = {}
+  props: {
+    split?: boolean;
+    flaggedFirst?: boolean;
+    sort?: PeopleSort | null;
+    onSort?: (sort: PeopleSort | null) => void;
+  } = {}
 ) {
   return render(PeopleRoster, { props: { people, ...props } });
 }
@@ -49,6 +54,12 @@ function linkedNames() {
     .getByTestId("person-row")
     .elements()
     .map((link) => link.querySelector("p")?.textContent?.trim());
+}
+
+/** Whether a pointer at the middle of `el` lands on it, or on what it holds. */
+function hitsItself(el: Element) {
+  const box = el.getBoundingClientRect();
+  return el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
 }
 
 /** The table row of the person, which holds their name link and every cell. */
@@ -235,6 +246,24 @@ describe("PeopleRoster sorting", () => {
       column: PeopleSortColumn.ReadingAge,
       direction: PeopleSortDirection.Ascending,
     });
+  });
+
+  it("names the API's own order by name in the select when a filter orders it so", async () => {
+    await page.viewport(375, 900);
+    renderRoster(crowd(5), { onSort: () => {}, flaggedFirst: false });
+
+    await expect.element(page.getByTestId("people-sort")).toHaveTextContent("By name");
+  });
+
+  it("keeps the alerts lock above the row's link, so its title shows on hover", async () => {
+    const people = crowd(5);
+    people[0] = makePerson({ slug: "person0", activeAlertCount: undefined });
+    renderRoster(people);
+
+    const lock = rowOf("person0").getByTitle(noAccessTitle);
+    await expect.element(lock).toBeVisible();
+    // Polled: a row is hit-tested as empty until it is first painted (ROW_ITEM).
+    await expect.poll(() => hitsItself(lock.element())).toBe(true);
   });
 
   it("offers the sorts in a select in place of the headings on a narrow container", async () => {
@@ -425,7 +454,7 @@ describe("PeopleRoster pump values", () => {
     expect(rowOf("person0").getByTestId("pump-battery-cell").element().textContent?.trim()).toBe("");
   });
 
-  it("shows the age of the pump snapshot under the reservoir", async () => {
+  it("shows the age of the pump snapshot with each pump value", async () => {
     const people = crowd(5);
     people[0] = makePerson({
       slug: "person0",
@@ -437,10 +466,20 @@ describe("PeopleRoster pump values", () => {
     });
     renderRoster(people);
 
-    await expect.element(rowOf("person0").getByTestId("pump-cell")).toHaveTextContent("120 U");
-    await expect
-      .element(rowOf("person0").getByTestId("pump-age"))
-      .toHaveTextContent(/2\s*h/);
+    await expect.element(rowOf("person0").getByTestId("pump-cell")).toHaveTextContent(/120 U\s*2\s*h/);
+    await expect.element(rowOf("person0").getByTestId("pump-battery-cell")).toHaveTextContent(/85%\s*2\s*h/);
+  });
+
+  it("shows the age beside a battery reading that has no reservoir", async () => {
+    const people = crowd(5);
+    people[0] = makePerson({
+      slug: "person0",
+      devices: { pumpBatteryPercent: 40, snapshotAt: minutesAgo(120) },
+    });
+    renderRoster(people);
+
+    await expect.element(rowOf("person0").getByTestId("pump-battery-cell")).toHaveTextContent(/40%\s*2\s*h/);
+    expect(rowOf("person0").getByTestId("pump-cell").element().textContent?.trim()).toBe("");
   });
 
   it("shows no pump age without a snapshot time", async () => {

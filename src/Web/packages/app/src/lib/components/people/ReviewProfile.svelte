@@ -22,7 +22,7 @@
   const { profile, thresholds, limited, class: className = "" }: Props = $props();
 
   const runs = $derived(profileRuns(profile));
-  const marks = $derived(lowMarks(runs, thresholds.low ?? PROFILE_Y_DOMAIN[0]));
+  const marks = $derived(lowMarks(runs, profile));
   const hatch = $derived(limited ? textureBackground("limited-data") : null);
 </script>
 

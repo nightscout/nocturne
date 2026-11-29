@@ -88,6 +88,8 @@ export function makeHourlyProfile(
     p95: hours((hour) => (hour === 18 ? 320 : 240)),
     lowestMedianHour: 3,
     highestP95Hour: 18,
+    lowP5Hours: [3],
+    lowMedianHours: [3],
     ...overrides,
   };
 }

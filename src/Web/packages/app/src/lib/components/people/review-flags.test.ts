@@ -15,7 +15,7 @@ describe("the Review cells a period flag is about", () => {
       attention: [below, veryLow, inRange, veryHigh, wear].map((rule) => ruleAttention(rule)),
     });
 
-    expect(cellFlags(person)).toEqual({
+    expect(cellFlags(person, 14)).toEqual({
       below: [below],
       veryLow: [veryLow],
       ranges: [inRange, veryHigh],
@@ -33,6 +33,16 @@ describe("the Review cells a period flag is about", () => {
       ],
     });
 
-    expect(cellFlags(person)).toEqual({});
+    expect(cellFlags(person, 14)).toEqual({});
+  });
+
+  it("marks a cell only for a flag read over the period the cells show", () => {
+    const fortnight = makeRuleReason({ days: 14 });
+    const month = makeRuleReason({ ruleId: "r2", days: 30 });
+    const person = makePerson({ attention: [ruleAttention(fortnight), ruleAttention(month)] });
+
+    expect(cellFlags(person, 14)).toEqual({ below: [fortnight] });
+    expect(cellFlags(person, 30)).toEqual({ below: [month] });
+    expect(cellFlags(person, 90)).toEqual({});
   });
 });

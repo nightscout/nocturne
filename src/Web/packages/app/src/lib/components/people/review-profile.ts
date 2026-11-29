@@ -48,13 +48,16 @@ export function profileRuns(profile: TenantReviewHourlyProfile): ProfilePoint[][
   return runs;
 }
 
-/** Where the 5th percentile or the median is below `low`, the mark of each, at the figure as drawn. */
-export function lowMarks(runs: ProfilePoint[][], low: number): LowMark[] {
+/** A mark at each hour the API states the 5th percentile or the median is below range, at the figure as drawn. */
+export function lowMarks(runs: ProfilePoint[][], profile: TenantReviewHourlyProfile): LowMark[] {
+  const lowP5 = new Set(profile.lowP5Hours ?? []);
+  const lowMedian = new Set(profile.lowMedianHours ?? []);
   const marks: LowMark[] = [];
   for (const run of runs) {
     for (const point of run) {
-      if (point.p5 < low) marks.push({ hour: point.hour, value: point.p5 });
-      if (point.p50 < low) marks.push({ hour: point.hour, value: point.p50 });
+      const hour = point.hour % 24;
+      if (lowP5.has(hour)) marks.push({ hour: point.hour, value: point.p5 });
+      if (lowMedian.has(hour)) marks.push({ hour: point.hour, value: point.p50 });
     }
   }
   return marks;
