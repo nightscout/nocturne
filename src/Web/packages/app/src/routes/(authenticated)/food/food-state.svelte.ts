@@ -15,7 +15,6 @@ import {
   getFoodAttributionCount,
 } from '#lib/api/generated/foods.generated.remote.js';
 import { deleteFood as deleteFoodRemote } from './data.remote';
-import { describeSubmitError } from '#lib/forms/submit-error.js';
 import { remoteErrorMessage } from '#lib/api/remote-error.js';
 import { fresh } from "#lib/api/fresh-query.js";
 
@@ -86,9 +85,7 @@ export class FoodState {
         fresh(getFavorites(undefined)),
       ]);
       this.foods = foods ?? [];
-      this.favorites = new SvelteSet(
-        (favs ?? []).map((f: Food) => f._id).filter((id): id is string => !!id)
-      );
+      this.setFavorites(favs);
     } catch (err) {
       console.error('Failed to load food data:', err);
       toast.error(remoteErrorMessage(err, 'Failed to load food database'));
@@ -101,6 +98,13 @@ export class FoodState {
     return !!foodId && this.favorites.has(foodId);
   }
 
+  private setFavorites(favs: Food[] | undefined) {
+    this.favorites = new SvelteSet(
+      (favs ?? []).map((f: Food) => f._id).filter((id): id is string => !!id)
+    );
+  }
+
+  /** Rejects when the call fails, after putting the favourites back as the server holds them. */
   async toggleFavorite(foodId: string | undefined) {
     if (!foodId) return;
     try {
@@ -112,28 +116,20 @@ export class FoodState {
         await addFavoriteRemote(foodId);
       }
     } catch (err) {
-      toast.error(describeSubmitError(err, 'Failed to update favorite'));
-      const favs = await fresh(getFavorites(undefined));
-      this.favorites = new SvelteSet(
-        (favs ?? []).map((f: Food) => f._id).filter((id): id is string => !!id)
-      );
+      this.setFavorites(await fresh(getFavorites(undefined)));
+      throw err;
     }
   }
 
-  /** The composer confirms the add itself, so this posts no success toast. */
-  async addFood(food: Food): Promise<Food | null> {
-    try {
-      const result = await createFoodRemote(food);
-      if (!result?._id) {
-        toast.error('Failed to create food');
-        return null;
-      }
-      this.foods = [result, ...this.foods];
-      return result;
-    } catch (err) {
-      toast.error(describeSubmitError(err, 'Failed to create food'));
-      return null;
-    }
+  /**
+   * The composer confirms the add itself, so this posts no success toast.
+   * Rejects when the create fails; the caller reports it.
+   */
+  async addFood(food: Food): Promise<Food> {
+    const result = await createFoodRemote(food);
+    if (!result?._id) throw new Error('The server returned no food');
+    this.foods = [result, ...this.foods];
+    return result;
   }
 
   /** Rejects when the update fails; the caller reports it. */

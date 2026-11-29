@@ -10,6 +10,7 @@
     favorites: Food[];
     categories: FoodCategoryMap;
     isCreatingNew: boolean;
+    favoriteBusy: boolean;
     onToggleFavorite: () => void;
     onsubmit?: (event: SubmitEvent) => void;
   }
@@ -20,6 +21,7 @@
     favorites,
     categories,
     isCreatingNew,
+    favoriteBusy,
     onToggleFavorite,
     onsubmit,
   }: Props = $props();
@@ -52,6 +54,7 @@
         type="button"
         variant="ghost"
         size="sm"
+        disabled={favoriteBusy}
         onclick={onToggleFavorite}
       >
         <Star
