@@ -61,3 +61,62 @@ Columnstore is Timescale License (TSL) code, not Apache-2. Text checked:
   Apache-2 builds some distributions ship (e.g. Debian's) do not include columnstore at all.
 
 Not legal advice; a lawyer should confirm the notification wording.
+
+### What nocturne code would hit at runtime (read from the code)
+
+- **Sync upsert moves timestamps in place.** `SyncUpsertRepositoryBase.UpsertAsync` finds the row by
+  `(data_source, sync_identifier)` and saves the tracked entity with the new `Timestamp`
+  (`UPDATE … SET "timestamp" = … WHERE id = …`). On a hypertable that fails when the new time is in
+  another chunk, and fails for any row in a compressed chunk while a unique index contains
+  `timestamp` (measured above). It has to become delete-then-insert of the same id when the time
+  changes. That is safe on plain PostgreSQL too, so it can go upstream.
+- **The unique keys are the race backstop.** The upsert is find-then-insert with no lock; two
+  concurrent uploads of the same reading are stopped by `ix_sensor_glucose_tenant_source_sync_id` /
+  `ix_sensor_glucose_tenant_legacy_id` (23505). A hypertable can only hold those with `timestamp`
+  added, which no longer stops the same key arriving with two different times. Keeping the guarantee
+  needs a per-tenant advisory lock around the upsert (the tenant stream lock in `GlucoseStreamFlags`
+  is the existing pattern) or a small non-hypertable key table.
+- **Lookups by `id` alone** (`WHERE id = @id`, `id = ANY(@ids)`: EF's key, soft delete, restore,
+  `GlucoseStreamFlags.WriteAsync`) cannot prune chunks. Measured in the performance section.
+- Raw SQL in the repositories names tables unqualified (`FROM sensor_glucose`), no connection string
+  sets `Search Path`, and no code qualifies `public.`, so a `search_path` of `tenant_views, public`
+  does redirect every read and write. Nothing reads `xmin` on these tables.
+- `TenantConnectionInterceptor` writes the same five GUCs the view reads, on every open, so the view
+  needs no interceptor change. `HistoryClampLiftExtensions` lifts the clamp by GUC, which the view's
+  check option honours the same way. One difference: a refused write is SQLSTATE 44000
+  (`with_check_option_violation`) through the view, not 42501.
+
+### Verdict per shape
+
+| | (a) cloud-only SQL, zero nocturne change | (b) small seam in nocturne | (c) ports and adapters |
+|---|---|---|---|
+| Works? | **No.** Startup throws in `ReconcileShareRlsPoliciesAsync` (ENABLE RLS is refused on a columnstore hypertable) and `VerifyRlsAsync` would refuse the table. Sync re-imports that move a time fail. Migrations with `CONCURRENTLY`, `ALTER TYPE`, `DROP COLUMN` (view dependency) or a `now()` default fail at startup. | Yes, with the changes below. | Yes. |
+| Upstream change | none (does not run) | ~5 small, plain-Postgres-safe changes (below) | a storage port for each converted table, with the base repositories' behaviour (dedup, audit, soft delete, write-back, stream flags) re-implemented behind it |
+| Cloud change | deploy SQL | deploy SQL + implementations of two hooks + a CI job | a second implementation of the sensor_glucose repository stack |
+| Ongoing cost | n/a | every nocturne migration touching a converted table must be checked; a guard test and a cloud CI job running nocturne's migrations against a converted database catch it before deploy | every upstream change to the repository stack has to be mirrored; drift is silent |
+
+The seam for (b), smallest set that is safe:
+
+1. **Externally isolated tables.** A configured list (`Database:ViewIsolatedTables`, empty by
+   default) that `ReconcileShareRlsPoliciesAsync` skips and `VerifyRlsAsync` checks differently:
+   no RLS required, but `nocturne_app` must hold no privilege on the table, and a same-named view in
+   the first `search_path` schema must exist with `security_barrier` and `check_option=cascaded`.
+   Upstream behaviour with an empty list is unchanged.
+2. **Migration hooks.** `IDatabaseLifecycleHook` (`BeforeMigrationsAsync`, `AfterMigrationsAsync`),
+   no implementation upstream. The cloud drops the views before EF migrations and recreates them
+   (from the table's current columns, `04_views.sql`'s `tenant_views.rebuild`) after, so `DROP
+   COLUMN` and `ALTER TYPE` are not blocked and added columns appear.
+3. **`ConcurrentIndexBuilder` aware of hypertables**: if the table is a hypertable, build with
+   `WITH (timescaledb.transaction_per_chunk)` instead of `CONCURRENTLY` (and drop without it). One
+   catalog lookup; plain PostgreSQL takes the existing path.
+4. **Timestamp moves as delete + insert** in `SyncUpsertRepositoryBase` (and any other path that
+   rewrites `timestamp`).
+5. **Upsert race guard independent of the unique index**: a per-tenant advisory lock around the
+   find-then-insert, so the unique keys can carry `timestamp` in the cloud without losing the
+   at-most-one guarantee. Upstream keeps its keys; the cloud re-keys after migrations under the
+   same index names, so later EF migrations that name them still resolve.
+
+Plus a guard test upstream naming the tables the cloud converts, which fails a new migration that
+touches one with an operation the columnstore refuses (`CONCURRENTLY`, column type change,
+non-constant default, whole-table `UPDATE` of `timestamp`), so the author decides with the cloud
+before merge rather than at deploy.
