@@ -12,8 +12,9 @@ namespace Nocturne.API.Reports.Datasets;
 /// <summary>
 /// The person's goals as steps over time, read as <c>GET /api/v4/goals</c> reads them: one row per step that came into
 /// force. A step's value is held under its fact's own field (<see cref="FactFields"/>), so a step shares the axis of the
-/// measure it is a goal for. A reached date is shown only to a reader who can check the step's fact
-/// (<see cref="GoalJudge.Gate"/>), as the goals API shows it. A step has no met state: met is the goals API's judgement.
+/// measure it is a goal for. A reached date, and whether a replaced step was reached, are hidden from a reader the scopes
+/// or the 24-hour limit keep from the step's fact (<see cref="GoalJudging.ShowsRecord"/>, <see cref="GoalViews.StateOf"/>),
+/// as the goals API hides them. A step has no met state: met is the goals API's judgement.
 /// </summary>
 internal sealed class GoalsDataset : IReportDataset
 {
@@ -60,13 +61,14 @@ internal sealed class GoalsDataset : IReportDataset
             "When the step ended: the start of the next step, or when it was retired. The end of the range for a step still in force after it."),
         .. FactFields.Values,
         new(ReachedField, "Reached", ReportFieldKind.Time, null,
-            "When the daily check first found the step met. Empty when it never was, when it was outside the range, or when your access cannot check its fact."),
+            "When the daily check first found the step met. Empty when it never was, when it was outside the range, or when your access does not reach its fact."),
         new(DueField, "Due", ReportFieldKind.Time, null,
             "The start of the step's due date, local time. Empty for a step with no due date, or one outside the range."),
         new(ComparisonField, "Comparison", ReportFieldKind.Category, null, "at_least or at_most: how the figure is compared with the value."),
         new(FactField, "Fact", ReportFieldKind.Category, null, "The fact the goal compares, in words."),
         new(DaysField, "Days", ReportFieldKind.Number, null, "The last N days the goal's figure covers.", Aggregate: ReportAggregate.Last),
-        new(StateField, "State", ReportFieldKind.Category, null, "active, reached (replaced after it was reached) or retired."),
+        new(StateField, "State", ReportFieldKind.Category, null,
+            "active, reached (replaced after it was reached), retired, or replaced: a goal a next step replaced, when your access does not reach its fact."),
         new(GoalField, "Goal", ReportFieldKind.Category, null, "The goal's id."),
     ];
 
@@ -156,7 +158,8 @@ internal sealed class GoalsDataset : IReportDataset
             var fact = FactFields[(goal.Dataset, goal.Field)];
             var field = fact.ResolveUnit(request.UseMmol);
             var value = fact.InGlucoseUnit ? ReportGlucose.Scale(goal.Value, request.UseMmol) : goal.Value;
-            long? reached = judge.Gate(goal, reader).CanCheck && goal.ReachedAt is { } at ? Mills(at) : null;
+            var showsRecord = judge.Gate(goal, reader).ShowsRecord;
+            long? reached = showsRecord && goal.ReachedAt is { } at ? Mills(at) : null;
             long? due = goal.DueOn is { } day ? LocalSlotBinning.DayStartMills(day, zone) : null;
             rows.Add(new Dictionary<string, object?>
             {
@@ -168,7 +171,7 @@ internal sealed class GoalsDataset : IReportDataset
                 [ComparisonField] = ComparisonWire(goal.Comparison),
                 [FactField] = field.Label,
                 [DaysField] = goal.Days,
-                [StateField] = StateWire(goal.State),
+                [StateField] = StateWire(GoalViews.StateOf(goal, showsRecord)),
                 [GoalField] = goal.Id.ToString(),
             });
             lines.Add(Sentence(goal, field, value, step, reached, clock));
@@ -243,6 +246,7 @@ internal sealed class GoalsDataset : IReportDataset
         GoalState.Active => "active",
         GoalState.Reached => "reached",
         GoalState.Retired => "retired",
+        GoalState.Replaced => "replaced",
         _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Only a goal that came into force is a step."),
     };
 

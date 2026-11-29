@@ -3,6 +3,7 @@ using FluentAssertions;
 using Moq;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
+using Nocturne.API.Reports.Goals;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Goals;
 using Xunit;
@@ -35,6 +36,13 @@ public class GoalsDatasetTests
         new(id ?? Guid.NewGuid(), "glucose_statistics", field, 14, comparison, value, due, state, previous, Guid.NewGuid(),
             agreed is null ? null : Guid.NewGuid(), agreed?.UtcDateTime, ended?.UtcDateTime, (agreed ?? Now.AddDays(-60)).UtcDateTime,
             reached is { } at ? [new GoalEvent(GoalEventKind.Reached, null, null, at.UtcDateTime)] : []);
+
+    /// <summary>A goal a next step replaced at <paramref name="ended"/>, reached first when <paramref name="reached"/> is given.</summary>
+    private static Goal ReplacedOf(DateTimeOffset agreed, DateTimeOffset ended, DateTimeOffset? reached = null)
+    {
+        var goal = GoalOf(state: reached is null ? GoalState.Retired : GoalState.Reached, agreed: agreed, ended: ended, reached: reached);
+        return goal with { Events = [.. goal.Events, new GoalEvent(GoalEventKind.Replaced, Guid.NewGuid(), null, ended.UtcDateTime)] };
+    }
 
     private static RecordDatasetTests.Harness HarnessWith(params Goal[] goals)
     {
@@ -372,6 +380,62 @@ public class GoalsDatasetTests
         layer.Rows.Select(r => r.GetValueOrDefault("timeInRangePercent") ?? r.GetValueOrDefault("cv")).Should().Equal(70.0, 36.0);
         layer.Rows.Should().OnlyContain(r => r["reached"] == null);
         layer.Summary.Should().NotContain("Reached");
+    }
+
+    [Theory]
+    [InlineData("missing scope")]
+    [InlineData("24 hours")]
+    public async Task A_reader_who_cannot_check_the_fact_cannot_tell_a_reached_replaced_step_from_an_unreached_one(string reason)
+    {
+        var harness = HarnessWith(
+            ReplacedOf(Now.AddDays(-50), Now.AddHours(-1), reached: Now.AddHours(-3)),
+            ReplacedOf(Now.AddDays(-50), Now.AddHours(-1)));
+        var clamped = reason == "24 hours";
+        const string Table = """
+            { "version": 1, "range": { "hours": 2160 }, "panels": [ { "kind": "table", "dataset": { "name": "goals" } } ] }
+            """;
+
+        async Task<ReportPanelResult> Read(bool clampedReader, params string[] scopes)
+        {
+            var (runner, context, _) = clampedReader ? harness.ArrangeClamped(scopes) : harness.Arrange(scopes);
+            return (await runner.RunAsync(Spec(Table), context, CancellationToken.None)).Panels.Single();
+        }
+
+        var owner = await Read(false, Full);
+        owner.Rows.Select(r => r["state"]).Should().Equal("reached", "retired");
+        owner.Rows[0]["reached"].Should().Be(Ms(Now.AddHours(-3)));
+
+        var panel = clamped ? await Read(true, Full) : await Read(false, Scope.ReportsRead);
+
+        var seen = panel.Rows.Select(r => r.Where(kv => kv.Key != "goal").ToDictionary(kv => kv.Key, kv => kv.Value)).ToList();
+        seen.Should().HaveCount(2);
+        seen[0].Should().Equal(seen[1]);
+        seen[0]["state"].Should().Be("replaced");
+        seen[0]["reached"].Should().BeNull();
+        panel.Summary.Should().NotContain("Reached").And.NotContain("reached");
+    }
+
+    [Fact]
+    public async Task A_goal_the_engine_can_no_longer_check_keeps_its_record_for_every_reader()
+    {
+        // 999 days is past what the engine checks, so the gate finds no fact to keep a reader from: the stored record shows.
+        var goal = ReplacedOf(Now.AddDays(-50), Now.AddHours(-1), reached: Now.AddHours(-3)) with { Days = 999 };
+        var harness = HarnessWith(goal);
+        new GoalJudge(new GoalCatalogue(ReportSpecValidatorTests.Registry, RecordDatasetTests.Validator))
+            .Gate(goal, new GoalReader(new HashSet<string> { Scope.ReportsRead }, true)).Uncheckable
+            .Should().Be(GoalUncheckableReason.UnknownFact);
+        const string Table = """
+            { "version": 1, "range": { "hours": 2160 }, "panels": [ { "kind": "table", "dataset": { "name": "goals" } } ] }
+            """;
+
+        foreach (var (clamped, scopes) in new[] { (false, new[] { Scope.ReportsRead }), (true, Full) })
+        {
+            var (runner, context, _) = clamped ? harness.ArrangeClamped(scopes) : harness.Arrange(scopes);
+            var row = (await runner.RunAsync(Spec(Table), context, CancellationToken.None)).Panels.Single().Rows.Single();
+
+            row["state"].Should().Be("reached");
+            row["reached"].Should().Be(Ms(Now.AddHours(-3)));
+        }
     }
 
     [Fact]

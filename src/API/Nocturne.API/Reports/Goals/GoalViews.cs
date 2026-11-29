@@ -245,8 +245,11 @@ internal static class GoalViews
             ? all.GetValueOrDefault(previous) is { State: GoalState.Active }
             : !all.Values.Any(g => g.State == GoalState.Active && g.Dataset == goal.Dataset && g.Field == goal.Field));
 
-    /// <summary>The state a reader sees: one kept from the record sees a replacement, not what it judged.</summary>
-    private static GoalState StateOf(Goal goal, bool showsRecord) =>
+    /// <summary>
+    /// The state a reader sees: one kept from the record (<see cref="GoalJudging.ShowsRecord"/>) sees a replacement, not
+    /// what it judged. The goals dataset's steps show it too.
+    /// </summary>
+    internal static GoalState StateOf(Goal goal, bool showsRecord) =>
         showsRecord || !WasReplaced(goal) ? goal.State : GoalState.Replaced;
 
     private static bool WasReplaced(Goal goal) =>
