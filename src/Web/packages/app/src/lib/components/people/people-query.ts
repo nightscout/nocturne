@@ -71,6 +71,11 @@ export const SORT_COLUMNS: Record<Lens, readonly PeopleSortColumn[]> = {
     PeopleSortColumn.Gmi,
     PeopleSortColumn.Cv,
     PeopleSortColumn.Wear,
+    PeopleSortColumn.TimeBelow,
+    PeopleSortColumn.TimeVeryLow,
+    PeopleSortColumn.TimeAbove,
+    PeopleSortColumn.TimeVeryHigh,
+    PeopleSortColumn.Gri,
   ],
 };
 
@@ -79,12 +84,22 @@ export function isReviewSort(sort: PeopleSort | null): boolean {
   return !!sort && sort.column !== PeopleSortColumn.Name && SORT_COLUMNS.review.includes(sort.column);
 }
 
-/** The next sort a click on `column`'s header asks for: ascending, then descending, then none. */
-export function nextSort(current: PeopleSort | null, column: PeopleSortColumn): PeopleSort | null {
-  if (current?.column !== column) return { column, direction: PeopleSortDirection.Ascending };
-  return current.direction === PeopleSortDirection.Ascending
-    ? { column, direction: PeopleSortDirection.Descending }
-    : null;
+/**
+ * The next sort a click on `column`'s header asks for: `first` (ascending unless given), then the other direction,
+ * then none.
+ */
+export function nextSort(
+  current: PeopleSort | null,
+  column: PeopleSortColumn,
+  first: PeopleSortDirection = PeopleSortDirection.Ascending
+): PeopleSort | null {
+  if (current?.column !== column) return { column, direction: first };
+  if (current.direction !== first) return null;
+  return {
+    column,
+    direction:
+      first === PeopleSortDirection.Ascending ? PeopleSortDirection.Descending : PeopleSortDirection.Ascending,
+  };
 }
 
 /** A data filter: the fact, range, comparison and value of a rule's body, with no level. */
@@ -101,6 +116,17 @@ export function factFilterOf(request: FlagRuleRequest): PeopleFilter {
 
 export function hasFactFilter(query: QueryState): boolean {
   return query.filters.some((filter) => filter.kind === PeopleFilterKind.Fact);
+}
+
+/**
+ * Whether the API lists the query in its own order, flagged people first: with no sort, no data filter and no
+ * flagged filter, as `PeopleQuery.HasDefaultOrder` states it.
+ */
+export function hasDefaultOrder(query: QueryState): boolean {
+  return (
+    !query.sort &&
+    !query.filters.some((filter) => filter.kind === PeopleFilterKind.Fact || filter.kind === PeopleFilterKind.Flagged)
+  );
 }
 
 export function isEmptyQuery(query: QueryState): boolean {

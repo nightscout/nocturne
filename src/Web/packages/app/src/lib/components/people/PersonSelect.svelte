@@ -1,3 +1,7 @@
+<!--
+  The link that opens a person, around their name. It stretches over its row (the nearest positioned ancestor, which
+  ROW_ITEM makes the row), so the whole row is one target while each cell stays a cell of the table.
+-->
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { TenantOverviewItem } from "@nocturne/api-client";
@@ -31,7 +35,7 @@
   aria-current={selected ? "true" : undefined}
   data-testid="person-row"
   data-person={person.slug}
-  class="block outline-none transition-colors hover:bg-accent/50 focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50 aria-[current=true]:bg-accent {className}"
+  class="block outline-none after:absolute after:inset-0 focus-visible:after:ring-3 focus-visible:after:ring-inset focus-visible:after:ring-ring/50 {className}"
   {onclick}
 >
   {@render children()}

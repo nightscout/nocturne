@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { TenantOverviewItem } from "@nocturne/api-client";
-  import TIRStackedChart from "#lib/components/reports/TIRStackedChart.svelte";
+  import FlagMark from "./FlagMark.svelte";
   import LimitedData from "./LimitedData.svelte";
   import NoFigure from "./NoFigure.svelte";
   import PersonCell from "./PersonCell.svelte";
@@ -8,9 +8,11 @@
   import ReviewBar from "./ReviewBar.svelte";
   import ReviewChange from "./ReviewChange.svelte";
   import ReviewNotice from "./ReviewNotice.svelte";
-  import WhenNear from "./WhenNear.svelte";
+  import ReviewProfile from "./ReviewProfile.svelte";
   import { onePlacePercent, wholePercent } from "./review-format.js";
-  import { isNotReliable, type ReviewCell } from "./review-lens.js";
+  import { cellFlags } from "./review-flags.js";
+  import { isLowWear, isNotReliable, type ReviewCell } from "./review-lens.js";
+  import { belowLabel } from "./review-phrases.svelte.js";
   import { REVIEW_ROW_GRID, ROW_ITEM } from "./row-grid.js";
 
   interface Props {
@@ -19,6 +21,11 @@
   }
 
   const { person, cell }: Props = $props();
+
+  /** Every column of the review, for a notice that spans the figures. */
+  const FIGURE_COLUMNS = 7;
+
+  const flags = $derived(cellFlags(person));
 </script>
 
 {#snippet figure(value: number | undefined | null, digits: "whole" | "one")}
@@ -29,62 +36,101 @@
   {/if}
 {/snippet}
 
-<li class={ROW_ITEM}>
-  <PersonSelect
-    {person}
-    class="flex flex-wrap items-center gap-x-3 gap-y-1 {REVIEW_ROW_GRID}"
-  >
-    <PersonCell {person} class="basis-full @2xl:basis-auto" />
-    {#if cell.kind === "figures"}
-      {@const statistics = cell.statistics}
-      {@const timeInRange = statistics.timeInRange}
-      {@const notReliable = isNotReliable(statistics)}
-      <div class="flex items-center gap-2">
-        {#if timeInRange?.target != null}
-          <ReviewBar
-            percent={timeInRange.target}
-            reliable={!notReliable}
-            class="w-14 min-w-0 @2xl:w-auto @2xl:flex-1"
-          />
-          <span class="text-sm tabular-nums @2xl:w-10 @2xl:text-right">
+<div
+  role="row"
+  class="{ROW_ITEM} flex flex-wrap items-center gap-x-3 gap-y-1 {REVIEW_ROW_GRID}"
+  data-testid="review-row"
+  data-row={person.slug}
+>
+  <div role="rowheader" class="min-w-0 basis-full @2xl:basis-auto">
+    <PersonSelect {person}>
+      <PersonCell {person} />
+    </PersonSelect>
+  </div>
+  {#if cell.kind === "figures"}
+    {@const statistics = cell.statistics}
+    {@const thresholds = cell.thresholds}
+    {@const timeInRange = statistics.timeInRange}
+    {@const notReliable = isNotReliable(statistics)}
+    {@const lowWear = isLowWear(statistics, thresholds)}
+    <div role="cell" class="flex min-w-0 items-center gap-2" data-testid="review-ranges">
+      {#if timeInRange?.target != null}
+        <FlagMark flags={flags.ranges}>
+          <span class="text-sm tabular-nums @2xl:w-9 @2xl:text-right" aria-hidden="true">
             {wholePercent(timeInRange.target)}
           </span>
-          <span class="text-xs text-muted-foreground @2xl:sr-only">in range</span>
-        {:else}
-          <span class="text-sm text-muted-foreground"><NoFigure /></span>
+        </FlagMark>
+        <span class="text-xs text-muted-foreground @2xl:hidden" aria-hidden="true">in range</span>
+        <ReviewBar
+          percentages={timeInRange}
+          reliable={!notReliable}
+          class="w-16 @2xl:w-auto @2xl:flex-1"
+        />
+      {:else}
+        <span class="text-sm text-muted-foreground"><NoFigure /></span>
+      {/if}
+      {#if notReliable}
+        <LimitedData iconOnly />
+      {/if}
+    </div>
+    <div
+      role="cell"
+      class="flex items-baseline gap-x-2 text-sm tabular-nums @2xl:flex-col @2xl:items-end"
+      data-testid="review-below"
+    >
+      {#if statistics.timeBelowRange != null}
+        <span class="inline-flex items-baseline gap-1">
+          <FlagMark flags={flags.below}>{onePlacePercent(statistics.timeBelowRange)}</FlagMark>
+          {#if thresholds.low != null}
+            <span class="text-xs text-muted-foreground @2xl:hidden">{belowLabel(thresholds.low, true)}</span>
+          {/if}
+        </span>
+        {#if statistics.timeVeryLow != null}
+          <span class="inline-flex items-baseline gap-1 text-xs text-muted-foreground">
+            <FlagMark flags={flags.veryLow}>{onePlacePercent(statistics.timeVeryLow)}</FlagMark>
+            {#if thresholds.veryLow != null}
+              <span class="@2xl:sr-only">{belowLabel(thresholds.veryLow, true)}</span>
+            {/if}
+          </span>
         {/if}
-        {#if notReliable}
-          <LimitedData iconOnly />
-        {/if}
-      </div>
-      <div class="@2xl:text-right">
-        <ReviewChange change={statistics.timeInRangeChange} days={cell.days} />
-      </div>
-      <div class="hidden @4xl:block" data-testid="review-distribution">
-        <WhenNear class="h-4">
-          <TIRStackedChart
-            percentages={timeInRange}
-            orientation="horizontal"
-            compact
-            showLabels={false}
-          />
-        </WhenNear>
-      </div>
-      <span class="hidden text-right text-sm tabular-nums @2xl:block" data-testid="review-gmi">
-        {@render figure(statistics.gmi, "one")}
-      </span>
-      <span class="hidden text-right text-sm tabular-nums @2xl:block" data-testid="review-cv">
-        {@render figure(statistics.coefficientOfVariation, "whole")}
-      </span>
-      <span
-        class="ml-auto flex items-center justify-end gap-1 text-sm tabular-nums @2xl:ml-0"
-        data-testid="review-wear"
-      >
+      {:else}
+        <NoFigure />
+      {/if}
+    </div>
+    <div role="cell" class="@2xl:text-right">
+      <ReviewChange change={statistics.timeInRangeChange} days={cell.days} />
+    </div>
+    <div role="cell" class="hidden @4xl:block">
+      {#if statistics.hourlyProfile}
+        <ReviewProfile
+          profile={statistics.hourlyProfile}
+          {thresholds}
+          limited={lowWear}
+          class="h-8 w-full"
+        />
+      {/if}
+    </div>
+    <div role="cell" class="hidden text-right text-sm tabular-nums @2xl:block" data-testid="review-gmi">
+      <FlagMark flags={flags.gmi}>{@render figure(statistics.gmi, "one")}</FlagMark>
+    </div>
+    <div role="cell" class="hidden text-right text-sm tabular-nums @2xl:block" data-testid="review-cv">
+      <FlagMark flags={flags.cv}>{@render figure(statistics.coefficientOfVariation, "whole")}</FlagMark>
+    </div>
+    <div
+      role="cell"
+      class="ml-auto flex items-center justify-end gap-1 text-sm tabular-nums @2xl:ml-0"
+      data-testid="review-wear"
+    >
+      {#if lowWear || flags.wear}
         <span class="text-xs text-muted-foreground @2xl:sr-only">Wear</span>
-        {@render figure(statistics.cgmActivePercent, "whole")}
-      </span>
-    {:else if cell.kind !== "read-failed"}
-      <ReviewNotice {cell} class="@2xl:col-[2/-1]" />
-    {/if}
-  </PersonSelect>
-</li>
+        <FlagMark flags={flags.wear}>{@render figure(statistics.cgmActivePercent, "whole")}</FlagMark>
+      {/if}
+    </div>
+  {:else}
+    <div role="cell" aria-colspan={FIGURE_COLUMNS} class="@2xl:col-[2/-1]">
+      {#if cell.kind !== "read-failed"}
+        <ReviewNotice {cell} />
+      {/if}
+    </div>
+  {/if}
+</div>
