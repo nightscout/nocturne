@@ -127,7 +127,7 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
             if (report == ReadingReport.Here)
                 await _clockAnomalyNotice.ReportReadingIsolatedAsync(selection, now, _logger, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             // The write is already stored, and the evaluation runs off its request: a fault here
             // must not stop the next one.

@@ -1,4 +1,5 @@
 using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Core.Models;
 
 namespace Nocturne.API.Services.BackgroundServices;
 
@@ -81,7 +82,7 @@ public sealed class ConnectorRealtimeSupervisor(
             {
                 await poller.StartRealtimeListenersAsync(stoppingToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, stoppingToken))
             {
                 logger.LogWarning(
                     ex,

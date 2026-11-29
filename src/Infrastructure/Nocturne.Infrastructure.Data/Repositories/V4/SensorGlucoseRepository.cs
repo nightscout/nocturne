@@ -70,7 +70,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                 .Select(t => t.LastReadingAt)
                 .FirstOrDefaultAsync(ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             Logger.LogError(ex, "Could not read the tenant's last reading; glucose_reading not relayed");
             return;
@@ -187,7 +187,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                 .ToHashSet();
             return models.Where(m => shown.Contains(m.Id)).ToList();
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             Logger.LogError(ex, "Canonical stream gate failed; broadcasting unfiltered");
             return models;

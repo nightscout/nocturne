@@ -879,7 +879,7 @@ public sealed class DuplicateReconciler(
                 batch = await db.ExecuteInTransactionAsync(
                     ct => ReconcileNextBatchAsync(db, batchSize, horizon, ct), ct: cancellationToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
                 var skipped = await db.ExecuteInTransactionAsync(
                     ct => RecordFailedBatchAsync(db, batchSize, horizon, skipBatchAfterFailures, ex, ct),

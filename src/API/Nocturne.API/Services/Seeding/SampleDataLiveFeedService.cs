@@ -1,4 +1,5 @@
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Seeding;
@@ -51,7 +52,7 @@ public sealed class SampleDataLiveFeedService(
                 .Select(t => new TenantContext(t.Id, t.Slug, t.DisplayName, t.IsActive, t.IsDemo))
                 .ToList();
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             logger.LogWarning(ex, "Could not list the tenants whose sample data to continue");
             return;
@@ -70,7 +71,7 @@ public sealed class SampleDataLiveFeedService(
                 if (next is not null)
                     _cursors[tenant.TenantId] = next;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
                 logger.LogWarning(ex, "Could not continue the sample data of tenant {Slug}", tenant.Slug);
             }

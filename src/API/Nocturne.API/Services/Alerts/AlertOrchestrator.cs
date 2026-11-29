@@ -95,7 +95,7 @@ internal sealed class AlertOrchestrator(
             {
                 // The rule is skipped; IUnevaluableRuleNotice has reported why.
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
                 outcome = AlertPassOutcome.Failed;
                 logger.LogError(ex, "Error evaluating alert rule {AlertRuleId} for tenant {TenantId}",
