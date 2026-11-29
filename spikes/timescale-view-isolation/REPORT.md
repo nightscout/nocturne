@@ -120,3 +120,23 @@ Plus a guard test upstream naming the tables the cloud converts, which fails a n
 touches one with an operation the columnstore refuses (`CONCURRENTLY`, column type change,
 non-constant default, whole-table `UPDATE` of `timestamp`), so the author decides with the cloud
 before merge rather than at deploy.
+
+## Switching the prod image on the same data directory (question 5, `10_image_swap.ps1`, `results/10_image_swap.txt`)
+
+Prod runs `postgres:17.6` (Debian trixie, glibc 2.41; databases use the libc `en_US.utf8`
+collation). A data directory initialised by that image, with a text index over mixed-case,
+punctuated and accented keys, was copied and started under two images:
+
+| Image | Starts | Collation | `amcheck` on the text index | Timescale |
+|---|---|---|---|---|
+| `timescale/timescaledb:latest-pg17` (Alpine, **musl**) | yes | warns "has no actual collation version, but a version was recorded"; sort order changes (`-x` first, upper case before lower case) | **ERROR: item order invariant violated for index "t_s"** (the index is corrupt) | 2.32.1 |
+| `postgres:17.6` + Timescale's Debian package (`image/Dockerfile`) | yes | recorded 2.41 = actual 2.41, same order as the source | passes | 2.32.1; hypertable + columnstore work |
+
+**Do not swap to the official `timescale/timescaledb` image on the existing data directory.** Every
+text index (`legacy_id`, `data_source`, `sync_identifier`, `device`, slugs, tokens) would be silently
+misordered, which breaks unique checks and lookups. Use an image built `FROM postgres:17.6` plus
+`timescaledb-2-postgresql-17` from Timescale's apt repository (`image/Dockerfile`, 1 layer, builds in
+about a minute) and add `shared_preload_libraries=timescaledb`. A restart is needed for the preload;
+`CREATE EXTENSION timescaledb` then runs as superuser (the extension is not trusted, so the migrator
+cannot create it). Pin both the PostgreSQL minor and the Timescale version: a restore needs the same
+Timescale version as the dump (next section). `restore-test.sh` must use the same image.

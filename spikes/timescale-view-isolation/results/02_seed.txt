@@ -1,12 +1,25 @@
 CREATE FUNCTION
 INSERT 0 165
 INSERT 0 165
-FATAL:  terminating connection due to administrator command
-server closed the connection unexpectedly
-	This probably means the server terminated abnormally
-	before or while processing the request.
-connection to server was lost
+INSERT 0 9465285
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+VACUUM
+  rows   | heap_toast | indexes |  total  
+---------+------------+---------+---------
+ 9465285 | 2368 MB    | 3460 MB | 5828 MB
+(1 row)
 
-real	2m1.615s
-user	0m0.092s
-sys	0m0.076s
+DONE

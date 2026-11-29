@@ -1,0 +1,31 @@
+
+== initialise with postgres:17.6 and write text keys
+source: PostgreSQL 17.6 (Debian 17.6-2.pgdg13+1), collation version 2.41
+sort order: 5F1B | 5f1b2c3d4e5f60718293a4b5 | a | A | b | B | dexcom:1700000000000 | e | é | f | llu:1700000000000 | Nightscout | nightscout-upload | tenant-a | tenant_a | Tenant A | -x | _x | x 1 | x-1 | x_1 | Z
+data dir owner uid 999
+== 1. timescale/timescaledb:latest-pg17 on the copied data directory, as is
+2026-11-29 09:46:41.200 UTC [40] WARNING:  database "postgres" has no actual collation version, but a version was recorded
+WARNING:  database "postgres" has no actual collation version, but a version was recorded
+datcollversion recorded=2.41 now=<null>
+sort order: -x | 5F1B | 5f1b2c3d4e5f60718293a4b5 | A | B | Nightscout | Tenant A | Z | _x | a | b | dexcom:1700000000000 | e | f | llu:1700000000000 | nightscout-upload | tenant-a | tenant_a | x 1 | x-1 | x_1 | é
+CREATE EXTENSION
+ERROR:  item order invariant violated for index "t_s"
+DETAIL:  Lower index tid=(55,13) (points to heap tid=(152,70)) higher index tid=(55,14) (points to heap tid=(0,19)) page lsn=0/18B3A30.
+SET
+SET
+keys an index lookup cannot find: 0
+== 2. postgres:17.6 + Timescale Debian package on the copied data directory
+datcollversion recorded=2.41 now=2.41
+sort order: 5F1B | 5f1b2c3d4e5f60718293a4b5 | a | A | b | B | dexcom:1700000000000 | e | é | f | llu:1700000000000 | Nightscout | nightscout-upload | tenant-a | tenant_a | Tenant A | -x | _x | x 1 | x-1 | x_1 | Z
+CREATE EXTENSION
+amcheck: 
+SET
+SET
+keys an index lookup cannot find: 0
+CREATE EXTENSION
+timescaledb 2.32.1
+CREATE TABLE
+hypertable: (1,t)
+ALTER TABLE
+INSERT 0 2000
+compressed chunks: 11
