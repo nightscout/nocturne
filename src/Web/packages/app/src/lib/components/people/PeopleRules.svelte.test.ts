@@ -104,8 +104,6 @@ describe("PeoplePage and the viewer's own flag rules", () => {
     render(PeoplePage);
 
     await expect.element(page.getByRole("heading", { name: /Flagged/ })).toBeVisible();
-    await expect
-      .element(page.getByText("Time below consensus range: 6.5% in the last 14 days (your rule: above 4%)"))
-      .toBeVisible();
+    await expect.element(page.getByText("Below 70 6.5%")).toBeVisible();
   });
 });
