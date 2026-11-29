@@ -4,6 +4,7 @@ using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Identity;
@@ -40,6 +41,7 @@ public partial class TenantOverviewService : ITenantOverviewService
     private static readonly TimeSpan TraceBucket = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan PersonWindow = TimeSpan.FromHours(24);
     private const int PersonEntryLimit = 10;
+    private const DiabetesPopulation ReviewPopulation = DiabetesPopulation.Type1Adult;
 
     /// <summary>
     /// The most people one overview read reads at once. Each holds one pool connection for their read
@@ -286,9 +288,9 @@ public partial class TenantOverviewService : ITenantOverviewService
 
     /// <summary>
     /// The review of the people of <paramref name="glucoseReadTenants"/> <paramref name="query"/> keeps. Ordered by the
-    /// query's sort when it is a review column (<see cref="PeopleOrder.CompareReview"/>); otherwise in the overview's
-    /// order when a part of the query needs the overview's items to judge (<see cref="PeopleOrder.NeedsItems"/>), and in
-    /// no meaningful order when none does.
+    /// query's sort when it is by name or a review column (<see cref="PeopleOrder.CompareReview"/>); otherwise in the
+    /// overview's order when a part of the query needs the overview's items to judge (<see cref="PeopleOrder.NeedsItems"/>),
+    /// and in no meaningful order when none does.
     /// </summary>
     private async Task<TenantReviewResponse> BuildReviewAsync(
         Guid subjectId,
@@ -300,14 +302,12 @@ public partial class TenantOverviewService : ITenantOverviewService
         CancellationToken ct)
     {
         IReadOnlyList<GlucoseReadTenant> people;
-        IReadOnlySet<Guid> flagged = new HashSet<Guid>();
         var pending = 0;
         if (PeopleOrder.NeedsItems(query))
         {
             var kept = await KeptItemsAsync(subjectId, glucoseReadTenants, rules, query, credentialLimitTo24Hours, ct);
             var byTenant = glucoseReadTenants.ToDictionary(t => t.Tenant.Id);
             people = [.. kept.Items.Select(item => byTenant[item.TenantId])];
-            flagged = kept.Items.Where(PeopleOrder.IsFlagged).Select(item => item.TenantId).ToHashSet();
             pending = kept.Pending;
         }
         else
@@ -316,8 +316,8 @@ public partial class TenantOverviewService : ITenantOverviewService
         }
 
         var review = await ReadReviewAsync(people, days, credentialLimitTo24Hours, ct);
-        if (query.Sort is { } sort && PeopleSort.ReviewColumns.Contains(sort.Column))
-            review.People.Sort((a, b) => PeopleOrder.CompareReview(a, b, sort, flagged));
+        if (query.Sort is { } sort && PeopleOrder.OrdersReview(sort))
+            review.People.Sort((a, b) => PeopleOrder.CompareReview(a, b, sort));
         return review with { PeopleWithRulesPending = pending };
     }
 
@@ -352,7 +352,17 @@ public partial class TenantOverviewService : ITenantOverviewService
             }
         }
 
-        return new TenantReviewResponse(from, to, previousFrom, from, people, 0);
+        return new TenantReviewResponse(from, to, previousFrom, from, people, 0, ReviewThresholds);
+    }
+
+    /// <summary>The band edges of <see cref="ReviewPopulation"/>, which every person's review is measured against.</summary>
+    private static TenantReviewThresholds ReviewThresholds
+    {
+        get
+        {
+            var targets = ClinicalTargets.ForPopulation(ReviewPopulation);
+            return new(GlucoseConstants.VeryLowMgdl, targets.TargetLow, targets.TargetHigh, GlucoseConstants.VeryHighMgdl);
+        }
     }
 
     private async Task<T> TryBuildAsync<T>(TenantRecord tenant, Func<Task<T>> build, Func<T> fallback)
@@ -385,8 +395,8 @@ public partial class TenantOverviewService : ITenantOverviewService
         IServiceProvider services, DateTime from, DateTime to, DateTime previousFrom, CancellationToken ct)
     {
         var reader = services.GetRequiredService<RangeAnalyticsReader>();
-        var current = await reader.ReadAsync(from, to, DiabetesPopulation.Type1Adult, patientDeviceId: null, ct);
-        var previous = await reader.ReadAsync(previousFrom, from, DiabetesPopulation.Type1Adult, patientDeviceId: null, ct);
+        var current = await reader.ReadAsync(from, to, ReviewPopulation, patientDeviceId: null, ct);
+        var previous = await reader.ReadAsync(previousFrom, from, ReviewPopulation, patientDeviceId: null, ct);
 
         // The review states no insulin figure, so an empty delivery stands in for the read.
         var noInsulin = new InsulinDeliveryStatistics();
@@ -398,14 +408,42 @@ public partial class TenantOverviewService : ITenantOverviewService
 
         var timeInRange = comparison.Metrics.Single(m => m.Metric == PeriodComparisonMetric.TirTarget);
         var previousIsReliable = previous.Analysis.Reliability?.MeetsReliabilityCriteria == true;
+        var bands = comparison.PeriodB.TimeInRange;
 
         return new TenantReviewStatistics(
-            comparison.PeriodB.TimeInRange,
+            bands,
             Figure(PeriodComparisonMetric.Gmi),
             Figure(PeriodComparisonMetric.Cv),
             Figure(PeriodComparisonMetric.CgmActivePercent),
             current.Analysis.Reliability,
-            previousIsReliable ? timeInRange.Delta : null);
+            previousIsReliable ? timeInRange.Delta : null,
+            bands is null ? null : ScaledRounding.Round(bands.BelowRange, 1),
+            Figure(PeriodComparisonMetric.VeryLowPercent),
+            bands is null ? null : ScaledRounding.Round(bands.AboveRange, 1),
+            Figure(PeriodComparisonMetric.VeryHighPercent),
+            Figure(PeriodComparisonMetric.Gri),
+            bands is null ? null : HourlyProfileOf([.. current.AveragedStats]));
+    }
+
+    /// <summary>
+    /// The percentiles of each hour of <paramref name="hours"/>, with null for an hour that has too few readings for
+    /// <see cref="IStatisticsService.CalculateHourlyPatterns"/> to rank it
+    /// (<see cref="StatisticsService.HourlyPatternsMinimumDays"/>, <see cref="StatisticsService.HourlyPatternsMinimumReadings"/>).
+    /// </summary>
+    internal static TenantReviewHourlyProfile HourlyProfileOf(IReadOnlyList<AveragedStats> hours)
+    {
+        var shown = Enumerable.Range(0, 24)
+            .Select(hour => hours.FirstOrDefault(h => h.Hour == hour) is { } stats
+                && stats.DayCount >= StatisticsService.HourlyPatternsMinimumDays
+                && stats.Count >= StatisticsService.HourlyPatternsMinimumReadings
+                    ? stats.Percentiles
+                    : null)
+            .ToList();
+
+        List<int?> Of(Func<GlucosePercentiles, double> pick) =>
+            [.. shown.Select(p => p is null ? (int?)null : (int)Math.Round(pick(p), MidpointRounding.AwayFromZero))];
+
+        return new TenantReviewHourlyProfile(Of(p => p.P5), Of(p => p.P25), Of(p => p.P50), Of(p => p.P75), Of(p => p.P95));
     }
 
     private AsyncServiceScope OpenTenantScope(TenantRecord tenant, bool historyClamped) =>

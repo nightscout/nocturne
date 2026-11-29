@@ -51,7 +51,7 @@ public partial class TenantOverviewService
             .Where(b => b.MatchesFilters && (!flaggedOnly || PeopleOrder.IsFlagged(b.Item)))
             .Select(b => b.Item)
             .ToList();
-        items.Sort((a, b) => PeopleOrder.Compare(a, b, query.Sort, now));
+        items.Sort((a, b) => PeopleOrder.Compare(a, b, query, now));
         return new KeptItems(items, run?.PeopleWithRulesPending ?? 0, run?.Teams ?? []);
     }
 
@@ -146,9 +146,11 @@ public partial class TenantOverviewService
 }
 
 /// <summary>
-/// The order of a read's people. Flagged people come first, and a sort orders the people within the flagged and within
-/// the rest; a person with no value in its column comes after those with one, either way, and ties go by display name,
-/// then slug. With no sort, or a sort the read has no figures for, the order is <see cref="TenantOverviewService.CompareForDisplay"/>.
+/// The order of a read's people. In the query's own order (<see cref="PeopleQuery.HasDefaultOrder"/>) it is
+/// <see cref="TenantOverviewService.CompareForDisplay"/>, flagged people first. A sort orders everyone by its column
+/// alone: a person with no value in it comes after those with one, either way, and ties of a review column go by
+/// <see cref="ReviewTieBreaks"/>, then every tie by display name, then slug. A fact or flagged filter with no sort, or a
+/// sort the read has no figures for, orders everyone by name.
 /// </summary>
 internal static class PeopleOrder
 {
@@ -157,56 +159,98 @@ internal static class PeopleOrder
 
     /// <summary>
     /// Whether the review read needs the overview's items to judge <paramref name="query"/>: for a fact filter, the
-    /// flagged filter, or an order, all of which turn on the overview's figures or reasons.
+    /// flagged filter, or a sort by a Now column, all of which turn on the overview's figures or reasons.
     /// </summary>
     public static bool NeedsItems(PeopleQuery query) =>
-        query.Sort is not null || query.AllFilters.Any(f => f.Kind is PeopleFilterKind.Fact or PeopleFilterKind.Flagged);
+        query.Sort is { } sort && PeopleSort.NowColumns.Contains(sort.Column)
+        || query.AllFilters.Any(f => f.Kind is PeopleFilterKind.Fact or PeopleFilterKind.Flagged);
 
-    /// <summary>The overview's order of two items by <paramref name="sort"/>, at <paramref name="now"/>.</summary>
-    public static int Compare(TenantOverviewItem a, TenantOverviewItem b, PeopleSort? sort, DateTime now)
+    /// <summary>Whether the review read orders its people by <paramref name="sort"/> itself (<see cref="CompareReview"/>).</summary>
+    public static bool OrdersReview(PeopleSort sort) =>
+        sort.Column == PeopleSortColumn.Name || PeopleSort.ReviewColumns.Contains(sort.Column);
+
+    /// <summary>The overview's order of two items by <paramref name="query"/>, at <paramref name="now"/>.</summary>
+    public static int Compare(TenantOverviewItem a, TenantOverviewItem b, PeopleQuery query, DateTime now)
     {
-        if (sort is null || PeopleSort.ReviewColumns.Contains(sort.Column))
+        if (query.HasDefaultOrder)
             return TenantOverviewService.CompareForDisplay(a, b);
 
+        if (query.Sort is not { } sort || PeopleSort.ReviewColumns.Contains(sort.Column))
+            return ByName(a.DisplayName, a.Slug, b.DisplayName, b.Slug, descending: false);
+
         return By(
-            (IsFlagged(a), a.DisplayName, a.Slug, NowKey(a, sort.Column, now)),
-            (IsFlagged(b), b.DisplayName, b.Slug, NowKey(b, sort.Column, now)),
-            sort);
+            (a.DisplayName, a.Slug, NowKey(a, sort.Column, now)),
+            (b.DisplayName, b.Slug, NowKey(b, sort.Column, now)),
+            sort,
+            ties: 0);
     }
 
-    /// <summary>The review read's order of two people by <paramref name="sort"/>, a review column; <paramref name="flagged"/> holds the flagged people.</summary>
-    public static int CompareReview(TenantReviewPerson a, TenantReviewPerson b, PeopleSort sort, IReadOnlySet<Guid> flagged) =>
+    /// <summary>The review read's order of two people by <paramref name="sort"/>, by name or a review column.</summary>
+    public static int CompareReview(TenantReviewPerson a, TenantReviewPerson b, PeopleSort sort) =>
         By(
-            (flagged.Contains(a.TenantId), a.DisplayName, a.Slug, ReviewKey(a, sort.Column)),
-            (flagged.Contains(b.TenantId), b.DisplayName, b.Slug, ReviewKey(b, sort.Column)),
-            sort);
+            (a.DisplayName, a.Slug, ReviewKey(a, sort.Column)),
+            (b.DisplayName, b.Slug, ReviewKey(b, sort.Column)),
+            sort,
+            ties: sort.Column == PeopleSortColumn.Name ? 0 : ReviewTieBreaks(a, b));
+
+    private static readonly (PeopleSortColumn Column, bool Descending)[] TieBreakColumns =
+    [
+        (PeopleSortColumn.TimeInRange, false),
+        (PeopleSortColumn.TimeBelow, true),
+        (PeopleSortColumn.TimeAbove, true),
+    ];
+
+    /// <summary>
+    /// The order of two people a review column ties: time in range ascending, then time below range descending, then
+    /// time above range descending, each with no value last.
+    /// </summary>
+    private static int ReviewTieBreaks(TenantReviewPerson a, TenantReviewPerson b)
+    {
+        foreach (var (column, descending) in TieBreakColumns)
+        {
+            var order = ByKey(ReviewKey(a, column), ReviewKey(b, column), descending);
+            if (order != 0)
+                return order;
+        }
+
+        return 0;
+    }
 
     private static int By(
-        (bool Flagged, string Name, string Slug, double? Key) a,
-        (bool Flagged, string Name, string Slug, double? Key) b,
-        PeopleSort sort)
+        (string Name, string Slug, double? Key) a,
+        (string Name, string Slug, double? Key) b,
+        PeopleSort sort,
+        int ties)
     {
-        if (a.Flagged != b.Flagged)
-            return a.Flagged ? -1 : 1;
-
         var descending = sort.Direction == PeopleSortDirection.Descending;
         if (sort.Column == PeopleSortColumn.Name)
-        {
-            var named = StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name);
-            if (named != 0)
-                return descending ? -named : named;
-        }
-        else if (a.Key != b.Key)
-        {
-            if (a.Key is not { } first)
-                return 1;
-            if (b.Key is not { } second)
-                return -1;
-            return descending ? second.CompareTo(first) : first.CompareTo(second);
-        }
+            return ByName(a.Name, a.Slug, b.Name, b.Slug, descending);
 
-        var byName = StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name);
-        return byName != 0 ? byName : StringComparer.OrdinalIgnoreCase.Compare(a.Slug, b.Slug);
+        var byKey = ByKey(a.Key, b.Key, descending);
+        if (byKey != 0)
+            return byKey;
+        return ties != 0 ? ties : ByName(a.Name, a.Slug, b.Name, b.Slug, descending: false);
+    }
+
+    /// <summary>The order of two values, with no value last either way.</summary>
+    private static int ByKey(double? a, double? b, bool descending)
+    {
+        if (a == b)
+            return 0;
+        if (a is not { } first)
+            return 1;
+        if (b is not { } second)
+            return -1;
+        return descending ? second.CompareTo(first) : first.CompareTo(second);
+    }
+
+    /// <summary>By display name ignoring case, then by slug, which breaks the tie of two people of one name.</summary>
+    private static int ByName(string aName, string aSlug, string bName, string bSlug, bool descending)
+    {
+        var named = StringComparer.OrdinalIgnoreCase.Compare(aName, bName);
+        if (named != 0)
+            return descending ? -named : named;
+        return StringComparer.OrdinalIgnoreCase.Compare(aSlug, bSlug);
     }
 
     private static double? NowKey(TenantOverviewItem item, PeopleSortColumn column, DateTime now) => column switch
@@ -226,6 +270,11 @@ internal static class PeopleOrder
         PeopleSortColumn.Gmi => person.Statistics?.Gmi,
         PeopleSortColumn.Cv => person.Statistics?.CoefficientOfVariation,
         PeopleSortColumn.Wear => person.Statistics?.CgmActivePercent,
+        PeopleSortColumn.TimeBelow => person.Statistics?.TimeBelowRange,
+        PeopleSortColumn.TimeVeryLow => person.Statistics?.TimeVeryLow,
+        PeopleSortColumn.TimeAbove => person.Statistics?.TimeAboveRange,
+        PeopleSortColumn.TimeVeryHigh => person.Statistics?.TimeVeryHigh,
+        PeopleSortColumn.Gri => person.Statistics?.Gri,
         _ => null,
     };
 }
