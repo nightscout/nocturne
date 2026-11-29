@@ -39,6 +39,7 @@ BEGIN
       IF i > 0 THEN ms := ms || extract(epoch FROM clock_timestamp() - t0) * 1000; END IF;
       RAISE EXCEPTION USING ERRCODE = 'P0099';
     EXCEPTION WHEN SQLSTATE 'P0099' THEN NULL;
+      WHEN OTHERS THEN RETURN 'ERROR ' || SQLSTATE || ': ' || left(SQLERRM, 70);
     END;
   END LOOP;
   RETURN format('%s ms, %s rows', round(pg_temp.median(ms)::numeric, 2), k);

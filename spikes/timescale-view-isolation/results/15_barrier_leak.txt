@@ -1,0 +1,32 @@
+You are now connected to database "spike" as user "nocturne_app".
+              set_config              
+--------------------------------------
+ 01939094-61c6-78e2-bb17-fe41cf0f22b2
+(1 row)
+
+SET
+SET
+SET
+CREATE TABLE
+CREATE FUNCTION
+ count 
+-------
+  5754
+(1 row)
+
+                                       ?column?                                        
+---------------------------------------------------------------------------------------
+ no barrier, index scans off: other-tenant rows seen = 1246892, distinct tenants = 165
+(1 row)
+
+TRUNCATE TABLE
+ count 
+-------
+  5754
+(1 row)
+
+                       ?column?                       
+------------------------------------------------------
+ barrier, index scans off: other-tenant rows seen = 0
+(1 row)
+

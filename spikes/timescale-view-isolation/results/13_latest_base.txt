@@ -1,0 +1,83 @@
+              set_config              
+--------------------------------------
+ 01939094-61c6-78e2-bb17-fe41cf0f22b2
+(1 row)
+
+                                                                 QUERY PLAN                                                                 
+--------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual rows=1 loops=1)
+   ->  Custom Scan (DeferredChunkAppend) on sensor_glucose (actual rows=1 loops=1)
+         Order: "timestamp" DESC
+         Filter: ((deleted_at IS NULL)) AND ((NOT is_duplicate)) AND ((tenant_id = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid))
+         Chunks Visited: 1
+         ->  Limit (actual rows=1 loops=1)
+               ->  Index Scan Backward using _hyper_1_4_chunk_ix_sg_tenant_visible_timestamp_id on _hyper_1_4_chunk (actual rows=1 loops=1)
+                     Index Cond: (tenant_id = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid)
+ Planning Time: 3.931 ms
+ Execution Time: 4.655 ms
+(10 rows)
+
+                                                           QUERY PLAN                                                            
+---------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual rows=1 loops=1)
+   ->  Custom Scan (DeferredChunkAppend) on sensor_glucose (actual rows=1 loops=1)
+         Order: "timestamp" DESC
+         Filter: ((tenant_id = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid))
+         Chunks Visited: 1
+         ->  Limit (actual rows=1 loops=1)
+               ->  Index Scan Backward using _hyper_1_4_chunk_ix_sg_tenant_timestamp on _hyper_1_4_chunk (actual rows=1 loops=1)
+                     Index Cond: (tenant_id = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid)
+ Planning Time: 0.112 ms
+ Execution Time: 0.448 ms
+(10 rows)
+
+                                                                     QUERY PLAN                                                                      
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual rows=1 loops=1)
+   InitPlan 1
+     ->  Result (actual rows=1 loops=1)
+   ->  Custom Scan (ChunkAppend) on sensor_glucose (actual rows=1 loops=1)
+         Order: sensor_glucose."timestamp" DESC
+         Hypertables excluded during runtime: 0
+         ->  Index Scan Backward using _hyper_1_4_chunk_ix_sg_tenant_timestamp on _hyper_1_4_chunk (actual rows=1 loops=1)
+               Index Cond: (tenant_id = (InitPlan 1).col1)
+         ->  Custom Scan (ColumnarScan) on _hyper_1_3_chunk (never executed)
+               ->  Index Scan using _hyper_1_3_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx on _hyper_1_3_chunk_compressed (never executed)
+                     Index Cond: (tenant_id = (InitPlan 1).col1)
+         ->  Custom Scan (ColumnarScan) on _hyper_1_1_chunk (never executed)
+               ->  Index Scan using _hyper_1_1_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx on _hyper_1_1_chunk_compressed (never executed)
+                     Index Cond: (tenant_id = (InitPlan 1).col1)
+         ->  Custom Scan (ColumnarScan) on _hyper_1_6_chunk (never executed)
+               ->  Index Scan using _hyper_1_6_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx on _hyper_1_6_chunk_compressed (never executed)
+                     Index Cond: (tenant_id = (InitPlan 1).col1)
+         ->  Custom Scan (ColumnarScan) on _hyper_1_7_chunk (never executed)
+               ->  Index Scan using _hyper_1_7_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx on _hyper_1_7_chunk_compressed (never executed)
+                     Index Cond: (tenant_id = (InitPlan 1).col1)
+         ->  Custom Scan (ColumnarScan) on _hyper_1_2_chunk (never executed)
+               ->  Index Scan using _hyper_1_2_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx on _hyper_1_2_chunk_compressed (never executed)
+                     Index Cond: (tenant_id = (InitPlan 1).col1)
+         ->  Custom Scan (ColumnarScan) on _hyper_1_5_chunk (never executed)
+               ->  Index Scan using _hyper_1_5_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx on _hyper_1_5_chunk_compressed (never executed)
+                     Index Cond: (tenant_id = (InitPlan 1).col1)
+         ->  Custom Scan (ColumnarScan) on _hyper_1_8_chunk (never executed)
+               ->  Index Scan using _hyper_1_8_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx on _hyper_1_8_chunk_compressed (never executed)
+                     Index Cond: (tenant_id = (InitPlan 1).col1)
+         ->  Custom Scan (ColumnarScan) on _hyper_1_9_chunk (never executed)
+               ->  Index Scan using _hyper_1_9_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx on _hyper_1_9_chunk_compressed (never executed)
+                     Index Cond: (tenant_id = (InitPlan 1).col1)
+         ->  Custom Scan (ColumnarScan) on _hyper_1_11_chunk (never executed)
+               ->  Index Scan using _hyper_1_11_chunk_compressed_tenant_id__ts_meta_v2_first_ti_idx on _hyper_1_11_chunk_compressed (never executed)
+                     Index Cond: (tenant_id = (InitPlan 1).col1)
+         ->  Custom Scan (ColumnarScan) on _hyper_1_10_chunk (never executed)
+               ->  Index Scan using _hyper_1_10_chunk_compressed_tenant_id__ts_meta_v2_first_ti_idx on _hyper_1_10_chunk_compressed (never executed)
+                     Index Cond: (tenant_id = (InitPlan 1).col1)
+         ->  Custom Scan (ColumnarScan) on _hyper_1_13_chunk (never executed)
+               ->  Index Scan using _hyper_1_13_chunk_compressed_tenant_id__ts_meta_v2_first_ti_idx on _hyper_1_13_chunk_compressed (never executed)
+                     Index Cond: (tenant_id = (InitPlan 1).col1)
+         ->  Custom Scan (ColumnarScan) on _hyper_1_12_chunk (never executed)
+               ->  Index Scan using _hyper_1_12_chunk_compressed_tenant_id__ts_meta_v2_first_ti_idx on _hyper_1_12_chunk_compressed (never executed)
+                     Index Cond: (tenant_id = (InitPlan 1).col1)
+ Planning Time: 140.338 ms
+ Execution Time: 1.072 ms
+(46 rows)
+
