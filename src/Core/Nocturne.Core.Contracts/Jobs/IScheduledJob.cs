@@ -17,9 +17,9 @@ public interface IScheduledJob
     static readonly TimeSpan DefaultMaxBackoff = TimeSpan.FromHours(1);
 
     /// <summary>
-    /// How long a per-tenant job parks an inactive tenant's row before it looks again, rather than
-    /// taking a slot every interval: a reactivated tenant is picked up without any reactivation path
-    /// having to reach the ledger.
+    /// How long a per-tenant job that claims inactive tenants' rows parks one before it looks again,
+    /// rather than taking a slot every interval. A job with nothing to do for an inactive tenant sets
+    /// <see cref="SkipsInactiveTenants"/> instead.
     /// </summary>
     static readonly TimeSpan InactiveTenantRecheck = TimeSpan.FromHours(1);
 
@@ -54,6 +54,12 @@ public interface IScheduledJob
     /// The jobs whose runs count together against <see cref="MaxConcurrency"/>; by default the job alone.
     /// </summary>
     string ConcurrencyGroup => Name;
+
+    /// <summary>
+    /// Whether the job's rows of an inactive tenant are left unclaimed. They stay due, so a reactivated
+    /// tenant's run starts on the next claim, without any reactivation path having to reach the ledger.
+    /// </summary>
+    bool SkipsInactiveTenants => false;
 
     /// <summary>Runs the job once for its row.</summary>
     Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct);

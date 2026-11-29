@@ -27,13 +27,15 @@ public interface IJobLedger
     /// <paramref name="leaseUntil"/>, earliest due first, skipping rows another claim has locked. Each
     /// job maps to its group's room, and <paramref name="groups"/> maps each job to its group: no more
     /// rows of one group's jobs together than that room, which every job of the group maps to alike. A
-    /// job missing from <paramref name="groups"/> is a group of its own. Each lease's token is
-    /// <paramref name="holder"/> and a suffix unique to the claim.
+    /// job missing from <paramref name="groups"/> is a group of its own. A row of a job in
+    /// <paramref name="activeTenantsOnly"/> whose tenant is inactive is not claimed. Each lease's token
+    /// is <paramref name="holder"/> and a suffix unique to the claim.
     /// </summary>
     Task<IReadOnlyList<JobLease>> ClaimDueAsync(
         string holder,
         IReadOnlyDictionary<string, int> jobs,
         IReadOnlyDictionary<string, string> groups,
+        IReadOnlySet<string> activeTenantsOnly,
         int limit,
         DateTimeOffset now,
         DateTimeOffset leaseUntil,
@@ -98,7 +100,10 @@ public interface IJobLedger
     /// </summary>
     Task<JobLedgerListing> ListAsync(int limit, CancellationToken ct);
 
-    /// <summary>How many rows' last run failed.</summary>
+    /// <summary>
+    /// How many rows' last run failed, leaving out inactive tenants' rows: a job that skips inactive
+    /// tenants does not run such a row again until the tenant is active, so its failure is not current.
+    /// </summary>
     Task<int> CountFailingAsync(CancellationToken ct);
 }
 
