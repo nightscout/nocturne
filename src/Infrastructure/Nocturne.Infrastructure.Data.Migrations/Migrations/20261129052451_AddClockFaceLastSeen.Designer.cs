@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261129003035_AddClockFaceLastSeen")]
+    [Migration("20261129052451_AddClockFaceLastSeen")]
     partial class AddClockFaceLastSeen
     {
         /// <inheritdoc />
@@ -303,6 +303,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTime?>("OpenedOwedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("opened_owed_at");
+
+                    b.Property<DateTime?>("SilencedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("silenced_at");
 
                     b.Property<DateTime>("StartedAt")
                         .HasColumnType("timestamp with time zone")
@@ -708,6 +712,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("pre_repair");
 
+                    b.Property<string>("Preset")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("preset");
+
                     b.Property<string>("ReviewReason")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
@@ -732,6 +741,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
                         .HasColumnName("starter_kind");
+
+                    b.PrimitiveCollection<List<Guid>>("Supersedes")
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("supersedes");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
