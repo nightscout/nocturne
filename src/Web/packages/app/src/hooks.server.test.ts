@@ -65,7 +65,7 @@ vi.mock("#lib/server/api-client-factory.js", async (importOriginal) => ({
 
 const botStart = vi.hoisted(() => ({ startBot: vi.fn() }));
 vi.mock("#lib/server/bot/index.js", () => botStart);
-vi.mock("#lib/server/bot/thread-history.js", () => ({ purgeKeptThreadHistory: async () => {} }));
+vi.mock("#lib/server/bot/state-upkeep.js", () => ({ startBotStateUpkeep: () => () => {} }));
 
 const { handle, handleError, init } = await import("./hooks.server");
 /** Sets up the request store SvelteKit's server wraps `handle` in, which sequence() reads. */

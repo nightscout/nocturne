@@ -165,38 +165,53 @@ describe("the bot an alert is delivered by", { timeout: 60_000 }, () => {
 		expect(connect).toHaveBeenCalledTimes(1);
 	});
 
-	it("is never started by a request: one that arrives first only waits, then fails without sending", async () => {
+	it("is never started by a request: one that arrives first only waits, then records the delivery failed without sending", async () => {
 		const { handleBotDispatch, BOT_WAIT_MS } = await import("./index");
 		const connect = vi.spyOn(held.state!, "connect");
+		vi.spyOn(console, "error").mockImplementation(() => {});
 		vi.useFakeTimers();
 
-		const dispatched = expect(handleBotDispatch(alert(), api)).rejects.toThrow("still starting");
+		const dispatched = handleBotDispatch(alert(), api);
 		await vi.advanceTimersByTimeAsync(BOT_WAIT_MS);
 		await dispatched;
 
 		expect(held.fetchCredentials).not.toHaveBeenCalled();
 		expect(connect).not.toHaveBeenCalled();
 		expect(sent).toEqual([]);
+		expect(api.alerts.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", { error: "The bot is still starting" });
 	});
 
-	it("gives a dispatch that arrives while the bot is still starting less time than the API does, then fails it unsent", async () => {
+	it("records a dispatch that arrives while the bot is still starting as failed once the wait is over, with the error text, and does not reject", async () => {
 		const { startBot, handleBotDispatch, BOT_WAIT_MS } = await import("./index");
 		vi.spyOn(held.state!, "connect").mockReturnValue(new Promise(() => {}));
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
 		vi.useFakeTimers();
 		startBot();
 
-		let outcome = "pending";
-		handleBotDispatch(alert(), api).then(
-			() => (outcome = "delivered"),
-			(err: Error) => (outcome = err.message),
-		);
+		let settled = false;
+		const dispatched = handleBotDispatch(alert(), api).then(() => (settled = true));
 		await vi.advanceTimersByTimeAsync(BOT_WAIT_MS - 1);
-		expect(outcome).toBe("pending");
+		expect(settled).toBe(false);
+		expect(api.alerts.markFailed).not.toHaveBeenCalled();
 		await vi.advanceTimersByTimeAsync(1);
+		await dispatched;
 
-		expect(BOT_WAIT_MS).toBeLessThan(10_000);
-		expect(outcome).toMatch(/still starting/);
+		expect(api.alerts.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", { error: "The bot is still starting" });
+		expect(error).toHaveBeenCalled();
+		expect(api.alerts.markDelivered).not.toHaveBeenCalled();
 		expect(sent).toEqual([]);
+	});
+
+	it("does not reject when recording the failure fails too", async () => {
+		const { handleBotDispatch, BOT_WAIT_MS } = await import("./index");
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		(api.alerts.markFailed as Mock).mockRejectedValue(new Error("API unreachable"));
+		vi.useFakeTimers();
+
+		const dispatched = handleBotDispatch(alert(), api);
+		await vi.advanceTimersByTimeAsync(BOT_WAIT_MS);
+
+		await expect(dispatched).resolves.toBeUndefined();
 	});
 
 	it("tries again from the start-up chain after a start that failed, rather than hand out the failure for ever", async () => {

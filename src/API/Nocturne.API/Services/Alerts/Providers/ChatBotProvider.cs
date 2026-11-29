@@ -40,6 +40,11 @@ namespace Nocturne.API.Services.Alerts.Providers;
 /// text and no retry accounting. Throwing lands the reason in the row's error field
 /// via the caller's <c>MarkFailedAsync</c>, matching how an HTTP failure is recorded.
 /// </para>
+/// <para>
+/// The route answers 202 once it has accepted the dispatch and sends in the background, so a
+/// success here means the web app took the dispatch, not that the platform has the message.
+/// The bot records the delivery <c>delivered</c> or <c>failed</c> itself through the API.
+/// </para>
 /// </remarks>
 internal sealed class ChatBotProvider(
     IHttpClientFactory httpClientFactory,
@@ -84,7 +89,7 @@ internal sealed class ChatBotProvider(
     /// remarks on this type for why these are thrown rather than logged and skipped.
     /// </exception>
     /// <exception cref="TimeoutException">
-    /// Thrown when the bot does not answer within <see cref="AlertDeliveryClient.Timeout"/>. The
+    /// Thrown when the web app does not accept the dispatch within <see cref="AlertDeliveryClient.Timeout"/>. The
     /// caller's own cancellation is not a timeout and propagates as cancellation.
     /// </exception>
     public async Task SendAsync(Guid deliveryId, ChannelType channelType, string destination, AlertPayload payload, CancellationToken ct)
