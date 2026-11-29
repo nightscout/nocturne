@@ -361,7 +361,9 @@ public partial class TenantOverviewService : ITenantOverviewService
         get
         {
             var targets = ClinicalTargets.ForPopulation(ReviewPopulation);
-            return new(GlucoseConstants.VeryLowMgdl, targets.TargetLow, targets.TargetHigh, GlucoseConstants.VeryHighMgdl);
+            return new(
+                GlucoseConstants.VeryLowMgdl, targets.TargetLow, targets.TargetHigh, GlucoseConstants.VeryHighMgdl,
+                TenantReviewThresholds.ConsensusSufficientWear);
         }
     }
 
@@ -443,7 +445,26 @@ public partial class TenantOverviewService : ITenantOverviewService
         List<int?> Of(Func<GlucosePercentiles, double> pick) =>
             [.. shown.Select(p => p is null ? (int?)null : (int)Math.Round(pick(p), MidpointRounding.AwayFromZero))];
 
-        return new TenantReviewHourlyProfile(Of(p => p.P5), Of(p => p.P25), Of(p => p.P50), Of(p => p.P75), Of(p => p.P95));
+        var medians = Of(p => p.P50);
+        var highs = Of(p => p.P95);
+        return new TenantReviewHourlyProfile(
+            Of(p => p.P5), Of(p => p.P25), medians, Of(p => p.P75), highs,
+            HourOf(medians, lowest: true), HourOf(highs, lowest: false));
+    }
+
+    /// <summary>The first hour of <paramref name="values"/> that holds its lowest or highest value; null when none holds one.</summary>
+    private static int? HourOf(IReadOnlyList<int?> values, bool lowest)
+    {
+        int? hour = null;
+        for (var i = 0; i < values.Count; i++)
+        {
+            if (values[i] is not { } value)
+                continue;
+            if (hour is not { } best || (lowest ? value < values[best] : value > values[best]))
+                hour = i;
+        }
+
+        return hour;
     }
 
     private AsyncServiceScope OpenTenantScope(TenantRecord tenant, bool historyClamped) =>

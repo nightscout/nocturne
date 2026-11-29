@@ -335,7 +335,7 @@ public partial class TenantOverviewReviewTests
         statistics.TimeVeryHigh.Should().BeApproximately(10, 1);
         statistics.TimeAboveRange.Should().BeApproximately(20, 1);
         statistics.Gri.Should().BeApproximately(3.0 * 10 + 2.4 * 10 + 1.6 * 10 + 0.8 * 10, 3);
-        review.Thresholds.Should().Be(new TenantReviewThresholds(54, 70, 180, 250));
+        review.Thresholds.Should().Be(new TenantReviewThresholds(54, 70, 180, 250, 70));
     }
 
     [Fact]
@@ -353,6 +353,7 @@ public partial class TenantOverviewReviewTests
         var profile = review.People.Single().Statistics!.HourlyProfile!;
         foreach (var hours in new[] { profile.P5, profile.P25, profile.P50, profile.P75, profile.P95 })
             hours.Should().HaveCount(24).And.OnlyContain(value => value == 120);
+        profile.LowestMedianHour.Should().Be(0, "every hour ties, and a tie names the earliest");
     }
 
     [Fact]
@@ -401,6 +402,28 @@ public partial class TenantOverviewReviewTests
         profile.P95[0].Should().Be(210);
         foreach (var hours in new[] { profile.P5, profile.P25, profile.P50, profile.P75, profile.P95 })
             hours.Skip(1).Should().OnlyContain(value => value == null, "hour 1 has too few days, 2 too few readings and the rest none");
+        profile.LowestMedianHour.Should().Be(0);
+        profile.HighestP95Hour.Should().Be(0);
+    }
+
+    [Fact]
+    public void The_profile_names_the_first_hour_of_the_lowest_median_and_of_the_highest_95th_percentile()
+    {
+        static AveragedStats Hour(int hour, double median, double high) => new()
+        {
+            Hour = hour,
+            DayCount = 14,
+            Count = 100,
+            Percentiles = new GlucosePercentiles { P5 = 60, P25 = 90, P50 = median, P75 = 160, P95 = high },
+        };
+
+        var profile = TenantOverviewService.HourlyProfileOf(
+            [Hour(1, 140, 200), Hour(3, 95, 260), Hour(5, 95, 240), Hour(18, 160, 260)]);
+
+        profile.LowestMedianHour.Should().Be(3);
+        profile.HighestP95Hour.Should().Be(3);
+        TenantOverviewService.HourlyProfileOf([]).LowestMedianHour.Should().BeNull();
+        TenantOverviewService.HourlyProfileOf([]).HighestP95Hour.Should().BeNull();
     }
 
     private sealed class Harness

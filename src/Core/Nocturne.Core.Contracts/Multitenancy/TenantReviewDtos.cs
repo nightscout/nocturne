@@ -40,12 +40,19 @@ public record TenantReviewResponse(
     int PeopleWithRulesPending,
     TenantReviewThresholds Thresholds);
 
-/// <summary>The glucose band edges of a review, in mg/dL.</summary>
+/// <summary>The glucose band edges of a review, in mg/dL, and the sensor wear its figures need.</summary>
 /// <param name="VeryLow">Below it is very low.</param>
 /// <param name="Low">Below it is below the target range.</param>
 /// <param name="High">Above it is above the target range.</param>
 /// <param name="VeryHigh">Above it is very high.</param>
-public record TenantReviewThresholds(double VeryLow, double Low, double High, double VeryHigh);
+/// <param name="SufficientWear">
+/// The percent of the period a sensor must be worn for its figures to stand for it, as the 2019 international consensus
+/// on time in range sets it; a period worn less has too little data.
+/// </param>
+public record TenantReviewThresholds(double VeryLow, double Low, double High, double VeryHigh, double SufficientWear)
+{
+    public const double ConsensusSufficientWear = 70;
+}
 
 /// <summary>One person's entry in a <see cref="TenantReviewResponse"/>.</summary>
 /// <param name="Unavailable">Why the caller has no figures for the person. Null when
@@ -94,12 +101,16 @@ public record TenantReviewStatistics(
 /// with midnight first. An hour holds null in every list when it has too few readings for the hourly patterns
 /// report to rank it.
 /// </summary>
+/// <param name="LowestMedianHour">The hour whose median is lowest, the earliest of a tie; null when no hour has one.</param>
+/// <param name="HighestP95Hour">The hour whose 95th percentile is highest, the earliest of a tie; null when no hour has one.</param>
 public record TenantReviewHourlyProfile(
     IReadOnlyList<int?> P5,
     IReadOnlyList<int?> P25,
     IReadOnlyList<int?> P50,
     IReadOnlyList<int?> P75,
-    IReadOnlyList<int?> P95);
+    IReadOnlyList<int?> P95,
+    int? LowestMedianHour,
+    int? HighestP95Hour);
 
 /// <summary>Why the caller has no figures for a person.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<TenantReviewUnavailable>))]
