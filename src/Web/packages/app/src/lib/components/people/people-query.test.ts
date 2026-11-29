@@ -31,6 +31,7 @@ import {
   isReviewSort,
   isWorthKeeping,
   nextSort,
+  hasDefaultOrder,
   overviewRequest,
   pageUrl,
   readUnsaved,
@@ -283,9 +284,37 @@ describe("the sort", () => {
       PeopleSortColumn.Gmi,
       PeopleSortColumn.Cv,
       PeopleSortColumn.Wear,
+      PeopleSortColumn.TimeBelow,
+      PeopleSortColumn.TimeVeryLow,
+      PeopleSortColumn.TimeAbove,
+      PeopleSortColumn.TimeVeryHigh,
+      PeopleSortColumn.Gri,
     ]);
     expect(isReviewSort({ column: PeopleSortColumn.Name, direction: PeopleSortDirection.Ascending })).toBe(false);
     expect(isReviewSort(null)).toBe(false);
+  });
+
+  it("starts a heading's sort in the direction it asks for, then the other, then none", () => {
+    const first = nextSort(null, PeopleSortColumn.TimeBelow, PeopleSortDirection.Descending);
+    expect(first).toEqual({ column: PeopleSortColumn.TimeBelow, direction: PeopleSortDirection.Descending });
+    const second = nextSort(first, PeopleSortColumn.TimeBelow, PeopleSortDirection.Descending);
+    expect(second).toEqual({ column: PeopleSortColumn.TimeBelow, direction: PeopleSortDirection.Ascending });
+    expect(nextSort(second, PeopleSortColumn.TimeBelow, PeopleSortDirection.Descending)).toBeNull();
+  });
+
+  it("keeps the API's own order only with no sort, no data filter and no flagged filter", () => {
+    expect(hasDefaultOrder(EMPTY_QUERY)).toBe(true);
+    expect(hasDefaultOrder({ ...EMPTY_QUERY, search: "amy", filters: [{ kind: PeopleFilterKind.SourceDirect }] })).toBe(true);
+    expect(
+      hasDefaultOrder({ ...EMPTY_QUERY, sort: { column: PeopleSortColumn.Gri, direction: PeopleSortDirection.Descending } })
+    ).toBe(false);
+    expect(hasDefaultOrder({ ...EMPTY_QUERY, filters: [{ kind: PeopleFilterKind.Flagged }] })).toBe(false);
+    expect(
+      hasDefaultOrder({
+        ...EMPTY_QUERY,
+        filters: [factFilterOf({ dataset: "glucose_statistics", field: "timeBelow", days: 14, comparison: FlagRuleComparison.Above, value: 4 })],
+      })
+    ).toBe(false);
   });
 
   it("lists the review's people in its order, then anyone it lacks in the list's order", () => {
