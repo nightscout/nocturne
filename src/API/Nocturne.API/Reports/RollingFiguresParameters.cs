@@ -41,6 +41,9 @@ internal sealed record RollingFiguresParameters : ReportDatasetParameters
 {
     public const string Name = "rolling_figures";
 
+    /// <summary>The longest range a series covers: half a year of steps, the longest range of any dataset.</summary>
+    public const int MaxRangeDays = 183;
+
     /// <summary>The longest window a step's figures cover: the longest range the source reads.</summary>
     public const int MaxWindowDays = V4ReadLimits.MaxAnalyticsSpanDays;
 

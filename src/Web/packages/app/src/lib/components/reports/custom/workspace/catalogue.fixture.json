@@ -5,7 +5,7 @@
  "maxUnitsPerTrack": 2,
  "maxReads": 16,
  "maxTitleLength": 200,
- "maxRangeHours": 2160,
+ "maxRangeHours": 4392,
  "maxNameLength": 120,
  "maxGridMinutes": 1440,
  "panelKinds": [],
@@ -16878,6 +16878,7 @@
    }
   ],
   "defaultReportHours": 336,
+  "maxRangeHours": 2160,
   "combineOps": [
    "difference",
    "ratio"

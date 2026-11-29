@@ -73,6 +73,7 @@ public class ReportCatalogueTests(AuthenticationTestFactory factory) : IClassFix
         catalogue.MaxUnitsPerTrack.Should().Be(2);
         catalogue.MaxReads.Should().Be(16);
         catalogue.MaxRangeHours.Should().Be(ReportSpec.MaxRangeHours);
+        ((double)catalogue.MaxRangeHours).Should().Be(catalogue.Datasets.Max(d => d.MaxRangeHours), "it is the longest range any dataset covers");
         catalogue.PanelKinds.Select(k => k.Name).Should().Equal("chart", "stat_tiles", "table", "comparison");
         catalogue.Datasets.Select(d => d.Name).Should().BeEquivalentTo(ReportSpecValidatorTests.Registry.All.Select(d => d.Name));
         foreach (var dataset in catalogue.Datasets)

@@ -1,0 +1,129 @@
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
+using Nocturne.API.Reports;
+using Nocturne.API.Reports.Datasets;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
+using Xunit;
+
+namespace Nocturne.API.Tests.Reports;
+
+/// <summary>
+/// A run holds at most <see cref="ReportRunCache.MaxHeldReadings"/> readings: the longest read a run makes, 273 days of a
+/// reading each minute, and nothing past it. A read past it is refused, and its panel says why.
+/// </summary>
+public class ReportRunCacheLimitTests
+{
+    private static readonly DateTimeOffset Now = RecordDatasetTests.Now;
+
+    /// <summary>The start of the longest read: a rolling_figures range of 183 days and a window of 90 before it.</summary>
+    private static readonly DateTimeOffset LongestReadFrom = Now.AddDays(-RollingFiguresParameters.MaxRangeDays - RollingFiguresParameters.MaxWindowDays);
+
+    /// <summary>A reading each minute over the longest read, half a minute off its start, then <paramref name="extra"/> at its end.</summary>
+    private static List<SensorGlucose> EachMinute(int extra) =>
+    [
+        .. Enumerable.Range(0, ReportRunCache.MaxHeldReadings).Select(i => new SensorGlucose
+        {
+            Id = Guid.NewGuid(), Timestamp = LongestReadFrom.AddSeconds(30).AddMinutes(i).UtcDateTime, Mgdl = 60 + i % 200,
+        }),
+        .. Enumerable.Range(0, extra).Select(_ => new SensorGlucose { Id = Guid.NewGuid(), Timestamp = Now.UtcDateTime, Mgdl = 120 }),
+    ];
+
+    /// <summary><paramref name="glucose"/> reading <paramref name="readings"/> as the repository does: bounds inclusive, in order, paged by cursor.</summary>
+    private static Mock<ISensorGlucoseRepository> Store(Mock<ISensorGlucoseRepository> glucose, List<SensorGlucose> readings)
+    {
+        var ordered = readings.OrderBy(r => r.Timestamp).ThenBy(r => r.Id).ToList();
+        glucose.Setup(g => g.GetForAnalyticsAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), It.IsAny<int>(),
+                It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
+            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int offset, bool _, DateTime? afterAt, Guid? afterId,
+                CancellationToken _, Guid? _, GlucoseStreams _) =>
+            {
+                var rows = ordered.Where(r => r.Timestamp >= from && r.Timestamp <= to);
+                rows = afterAt is { } at && afterId is { } id
+                    ? rows.Where(r => r.Timestamp > at || (r.Timestamp == at && r.Id.CompareTo(id) > 0))
+                    : rows.Skip(offset);
+                return rows.Take(limit).ToList();
+            });
+        return glucose;
+    }
+
+    private static ReportDatasetRequest Request(IServiceProvider services, DateTimeOffset from, DateTimeOffset to, ReportRunCache cache) =>
+        new(new GlucoseStatisticsParameters(), ReportPanelKind.StatTiles, from, to, false, new HashSet<string> { Scope.GlucoseRead },
+            services, new ReportReadLog(), RunCache: cache, Now: Now);
+
+    [Fact]
+    public void The_limit_is_273_days_of_a_reading_each_minute()
+    {
+        ReportRunCache.MaxHeldReadings.Should().Be(273 * 24 * 60);
+        (Now - LongestReadFrom).Should().Be(TimeSpan.FromDays(273));
+    }
+
+    [Fact]
+    public async Task The_longest_read_of_a_reading_each_minute_is_held_and_one_reading_more_is_refused()
+    {
+        var atLimit = new ServiceCollection().AddSingleton(Store(new Mock<ISensorGlucoseRepository>(), EachMinute(0)).Object).BuildServiceProvider();
+        var pastLimit = new ServiceCollection().AddSingleton(Store(new Mock<ISensorGlucoseRepository>(), EachMinute(1)).Object).BuildServiceProvider();
+
+        var rows = await new ReportRunCache().GlucoseAsync(Request(atLimit, LongestReadFrom, Now, new ReportRunCache()), CancellationToken.None);
+        var refused = () => new ReportRunCache().GlucoseAsync(Request(pastLimit, LongestReadFrom, Now, new ReportRunCache()), CancellationToken.None);
+
+        rows.Should().HaveCount(ReportRunCache.MaxHeldReadings);
+        (await refused.Should().ThrowAsync<ReportReadTooLargeException>()).Which.Message.Should().Be(ReportReadTooLargeException.Note);
+        ReportReadTooLargeException.Note.Should().Contain("273 days of a reading each minute");
+    }
+
+    [Fact]
+    public async Task The_limit_counts_every_read_held_except_those_a_wider_read_replaces()
+    {
+        var readings = Enumerable.Range(0, 240).Select(i => new SensorGlucose
+        {
+            Id = Guid.NewGuid(), Timestamp = Now.AddMinutes(-5 * i).UtcDateTime, Mgdl = 100,
+        }).ToList();
+        var services = new ServiceCollection().AddSingleton(Store(new Mock<ISensorGlucoseRepository>(), readings).Object).BuildServiceProvider();
+        var cache = new ReportRunCache(maxHeldReadings: 100);
+
+        (await cache.GlucoseAsync(Request(services, Now.AddHours(-5), Now, cache), CancellationToken.None)).Should().HaveCount(61);
+        var disjoint = () => cache.GlucoseAsync(Request(services, Now.AddHours(-15), Now.AddHours(-11), cache), CancellationToken.None);
+        await disjoint.Should().ThrowAsync<ReportReadTooLargeException>("61 held and 49 more pass 100");
+        (await cache.GlucoseAsync(Request(services, Now.AddHours(-8), Now, cache), CancellationToken.None))
+            .Should().HaveCount(97, "the read of the last 5 hours it replaces is not counted");
+        (await cache.GlucoseAsync(Request(services, Now.AddHours(-2), Now, cache), CancellationToken.None))
+            .Should().HaveCount(25, "a range inside a held read reads nothing");
+    }
+
+    [Fact]
+    public async Task A_report_past_the_limit_draws_its_other_panels_and_says_why_the_one_past_it_is_not_drawn()
+    {
+        var spec = """
+            { "version": 1, "panels": [
+              { "id": "trend", "kind": "table", "dataset": { "name": "rolling_figures", "windowDays": 90, "every": "month" },
+                "range": { "from": "2026-04-29T12:00:00Z", "to": "2026-10-29T12:00:00Z" } },
+              { "id": "today", "kind": "stat_tiles", "dataset": { "name": "glucose_statistics" }, "range": { "hours": 24 } } ] }
+            """;
+        var validation = RecordDatasetTests.Validator.Validate(JsonDocument.Parse(spec).RootElement);
+        validation.Errors.Should().BeEmpty();
+        (Now - new DateTimeOffset(2026, 4, 29, 12, 0, 0, TimeSpan.Zero)).Should().Be(TimeSpan.FromDays(183), "the range is the longest a series covers");
+
+        var atLimit = new RecordDatasetTests.Harness();
+        Store(atLimit.Glucose, EachMinute(0));
+        var (runner, context, _) = atLimit.Arrange(Scope.GlucoseRead);
+        var drawn = await runner.RunAsync(validation.Spec!, context, CancellationToken.None);
+
+        var pastLimit = new RecordDatasetTests.Harness();
+        Store(pastLimit.Glucose, EachMinute(1));
+        (runner, context, _) = pastLimit.Arrange(Scope.GlucoseRead);
+        var refused = await runner.RunAsync(validation.Spec!, context, CancellationToken.None);
+
+        drawn.Panels[0].Status.Should().Be(ReportPanelStatus.Ok, "seven monthly windows of 90 days span 273 days, the limit");
+        drawn.Panels[0].Rows.Should().HaveCount(7);
+        refused.Panels[0].Status.Should().Be(ReportPanelStatus.Failed);
+        refused.Panels[0].Summary.Should().Be(ReportReadTooLargeException.Note);
+        refused.Panels[0].Rows.Should().BeEmpty();
+        refused.Panels[1].Status.Should().Be(ReportPanelStatus.Ok);
+        refused.Panels[1].Rows.Should().ContainSingle();
+    }
+}

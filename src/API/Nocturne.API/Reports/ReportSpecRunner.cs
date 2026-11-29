@@ -190,6 +190,10 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
         {
             return new Read(null, ReportPanelStatus.TimedOut, "Not shown: the report ran out of time before this was read.");
         }
+        catch (Datasets.ReportReadTooLargeException ex)
+        {
+            return new Read(null, ReportPanelStatus.Failed, ex.Message);
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger?.LogError(ex, "Report dataset {Dataset} failed", dataset.Name);

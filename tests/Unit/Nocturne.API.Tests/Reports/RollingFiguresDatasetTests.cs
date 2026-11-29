@@ -23,7 +23,7 @@ public class RollingFiguresDatasetTests
     private static readonly TimeZoneInfo London = TimeZoneInfo.FindSystemTimeZoneById("Europe/London");
 
     /// <summary>The days of readings and records before <see cref="Now"/>: more than the longest range plus the longest window.</summary>
-    private const int HistoryDays = 200;
+    private const int HistoryDays = 280;
 
     private static readonly string[] AllScopes = [Scope.GlucoseRead, Scope.TherapyRead, Scope.TreatmentsRead];
 
@@ -258,18 +258,21 @@ public class RollingFiguresDatasetTests
     }
 
     [Fact]
-    public async Task A_range_and_window_at_the_analytics_limit_are_read_in_two_spans_and_each_row_still_equals_its_window()
+    public async Task The_longest_range_and_window_are_read_in_spans_of_the_analytics_limit_and_each_row_still_equals_its_window()
     {
         var harness = Arrange();
         var services = Services(harness);
 
         var output = await new RollingFiguresDataset().RunAsync(
-            Request(services, new RollingFiguresParameters { WindowDays = 90 }, Now.AddDays(-90), Now), CancellationToken.None);
+            Request(services, new RollingFiguresParameters { WindowDays = 90 }, Now.AddDays(-183), Now), CancellationToken.None);
 
         var calls = harness.Glucose.Invocations.Where(i => i.Method.Name == nameof(ISensorGlucoseRepository.GetForAnalyticsAsync)).ToList();
-        calls.Should().HaveCount(2, "180 days is two reads of at most 90 days");
+        calls.Should().HaveCount(4, "the 272 days and an hour from the first step's window to the range's end are four reads of at most 90 days");
         calls.Should().OnlyContain(c => (DateTime)c.Arguments[1]! - (DateTime)c.Arguments[0]! <= ReportRunCache.MaxGlucoseReadSpan);
-        output.Rows.Should().HaveCount(13);
+        var (ends, _) = RollingFiguresDataset.StepEnds(Now.AddDays(-183), Now, ReportRollingStep.Week, London);
+        ((DateTime)calls[0].Arguments[0]!).Should().Be(ends[0].AddDays(-90).UtcDateTime);
+        ((DateTime)calls[^1].Arguments[1]!).Should().Be(Now.UtcDateTime);
+        output.Rows.Should().HaveCount(27, "a step each week back to 182 days before the end");
         foreach (var row in new[] { output.Rows[0], output.Rows[^1] })
         {
             var end = DateTimeOffset.FromUnixTimeMilliseconds((long)row[RollingFiguresDataset.TimeField]!);
@@ -278,23 +281,32 @@ public class RollingFiguresDatasetTests
     }
 
     [Fact]
-    public void A_range_longer_than_the_analytics_limit_is_refused()
+    public void A_range_longer_than_183_days_is_refused_and_every_other_dataset_still_covers_90()
     {
-        var validation = RecordDatasetTests.Validator.Validate(JsonDocument.Parse("""
-            { "version": 1, "panels": [ { "kind": "table", "dataset": { "name": "rolling_figures" }, "range": { "hours": 2161 } } ] }
-            """).RootElement);
-        var at90 = RecordDatasetTests.Validator.Validate(JsonDocument.Parse("""
+        RecordDatasetTests.Validator.Validate(JsonDocument.Parse("""
+            { "version": 1, "panels": [ { "kind": "table", "dataset": { "name": "rolling_figures" }, "range": { "hours": 4393 } } ] }
+            """).RootElement).Errors.Should().ContainSingle().Which.ToString().Should().Be("panels[0].range.hours: Send a whole number of hours, 1 to 4392.");
+        var at183 = RecordDatasetTests.Validator.Validate(JsonDocument.Parse("""
             { "version": 1, "panels": [ { "kind": "table", "dataset": { "name": "rolling_figures", "windowDays": 90 },
-              "range": { "from": "2026-07-31T12:00:00Z", "to": "2026-10-29T12:00:00Z" } } ] }
+              "range": { "from": "2026-04-29T12:00:00Z", "to": "2026-10-29T12:00:00Z" } } ] }
             """).RootElement);
-        var past90 = RecordDatasetTests.Validator.Validate(JsonDocument.Parse("""
+        var past183 = RecordDatasetTests.Validator.Validate(JsonDocument.Parse("""
             { "version": 1, "panels": [ { "kind": "table", "dataset": { "name": "rolling_figures" },
-              "range": { "from": "2026-07-31T11:00:00Z", "to": "2026-10-29T12:00:00Z" } } ] }
+              "range": { "from": "2026-04-29T11:00:00Z", "to": "2026-10-29T12:00:00Z" } } ] }
+            """).RootElement);
+        var statisticsAt91 = RecordDatasetTests.Validator.Validate(JsonDocument.Parse("""
+            { "version": 1, "panels": [ { "kind": "stat_tiles", "dataset": { "name": "glucose_statistics" }, "range": { "hours": 2184 } } ] }
+            """).RootElement);
+        var seriesAt91 = RecordDatasetTests.Validator.Validate(JsonDocument.Parse("""
+            { "version": 1, "range": { "hours": 2184 }, "panels": [ { "kind": "chart", "tracks": [ { "layers": [
+              { "dataset": { "name": "glucose_series" }, "mark": "line" } ] } ] } ] }
             """).RootElement);
 
-        validation.Errors.Should().ContainSingle().Which.Path.Should().Be("panels[0].range.hours");
-        at90.Errors.Should().BeEmpty();
-        past90.Errors.Should().ContainSingle().Which.ToString().Should().StartWith("panels[0].range: Rolling figures covers at most 90 days");
+        at183.Errors.Should().BeEmpty();
+        past183.Errors.Should().ContainSingle().Which.ToString().Should().StartWith("panels[0].range: Rolling figures covers at most 183 days");
+        statisticsAt91.Errors.Should().ContainSingle().Which.ToString().Should().StartWith("panels[0].range: Glucose statistics covers at most 90 days");
+        seriesAt91.Errors.Should().ContainSingle().Which.ToString().Should().Contain("covers at most 90 days");
+        FlagFacts.MaxDays.Should().Be(90, "a goal judges a figure over at most the 90 days its dataset reads");
     }
 
     [Fact]
@@ -429,7 +441,9 @@ public class RollingFiguresDatasetTests
 
         var entry = catalogue.Datasets.Single(d => d.Name == RollingFiguresParameters.Name);
         entry.Permitted.Should().BeTrue();
-        entry.MaxRangeHours.Should().Be(2160);
+        entry.MaxRangeHours.Should().Be(183 * 24);
+        catalogue.MaxRangeHours.Should().Be(183 * 24, "it is the longest range of any dataset");
+        catalogue.Workspace.MaxRangeHours.Should().Be(90 * 24, "no signal draws rolling_figures");
         entry.MaxReadsPerReport.Should().Be(2);
         entry.Marks.Select(m => m.Name).Should().Equal("line", "points", "bars");
         entry.PanelKinds.Select(k => k.Name).Should().Equal("table");

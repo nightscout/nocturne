@@ -19,8 +19,9 @@ namespace Nocturne.API.Reports.Datasets;
 /// </para>
 /// <para>
 /// The span every window covers is read once through the run's cache (<see cref="ReportRunCache"/>), which reads a span
-/// past one read's limit in pieces, and each window's read is then a slice of it. The span is at most the range plus
-/// one window, both at most <see cref="V4ReadLimits.MaxAnalyticsSpanDays"/> days.
+/// past one read's limit in pieces, and each window's read is then a slice of it. The span is at most the range,
+/// <see cref="RollingFiguresParameters.MaxRangeDays"/> days, plus one window of at most
+/// <see cref="RollingFiguresParameters.MaxWindowDays"/>.
 /// </para>
 /// </remarks>
 internal sealed class RollingFiguresDataset : IReportDataset
@@ -87,7 +88,7 @@ internal sealed class RollingFiguresDataset : IReportDataset
 
     public TimeSpan DefaultRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
 
-    public TimeSpan MaxRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
+    public TimeSpan MaxRange => TimeSpan.FromDays(RollingFiguresParameters.MaxRangeDays);
 
     public int PointBudget => MaxSteps;
 

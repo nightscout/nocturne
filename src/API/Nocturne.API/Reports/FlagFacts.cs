@@ -13,8 +13,8 @@ namespace Nocturne.API.Reports;
 /// </summary>
 internal static class FlagFacts
 {
-    /// <summary>The longest range a period condition reads, in days: the longest a report panel reads.</summary>
-    public const int MaxDays = ReportSpec.MaxRangeHours / 24;
+    /// <summary>The longest range a period condition reads, in days: the longest the datasets of period facts read.</summary>
+    public const int MaxDays = Controllers.V4.Base.V4ReadLimits.MaxAnalyticsSpanDays;
 
     /// <summary>The fields of <paramref name="dataset"/>'s stat tiles row marked as flag facts; none for a dataset with no such row.</summary>
     public static IEnumerable<ReportField> Of(IReportDataset dataset) =>

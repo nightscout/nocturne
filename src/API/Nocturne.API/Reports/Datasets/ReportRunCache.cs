@@ -46,6 +46,19 @@ internal sealed class ReportRunCache
     /// </summary>
     internal static readonly TimeSpan MaxGlucoseReadSpan = TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
 
+    /// <summary>
+    /// The most readings one run holds: the longest read a run makes, a <c>rolling_figures</c> range of
+    /// <see cref="RollingFiguresParameters.MaxRangeDays"/> days and a window of <see cref="RollingFiguresParameters.MaxWindowDays"/>
+    /// (273 days), from a sensor that reads each minute. A read that would hold more is refused
+    /// (<see cref="ReportReadTooLargeException"/>).
+    /// </summary>
+    /// <remarks>
+    /// Insulin and carb records are not counted: a pump records them at most each few minutes, a small part of the readings,
+    /// and counting them would refuse that read for a reader of treatments.
+    /// </remarks>
+    internal const int MaxHeldReadings = (RollingFiguresParameters.MaxRangeDays + RollingFiguresParameters.MaxWindowDays) * 24 * 60;
+
+    private readonly int _maxHeldReadings;
     private readonly List<GlucoseRead> _glucose = [];
     private readonly List<InsulinRead> _insulin = [];
     private Task<TargetRangeSchedule?>? _schedule;
@@ -53,6 +66,14 @@ internal sealed class ReportRunCache
     private readonly Dictionary<(long From, long To), DashboardChartData> _chart = [];
     private TenantClock? _clock;
     private IServiceProvider? _reader;
+
+    public ReportRunCache()
+        : this(MaxHeldReadings)
+    {
+    }
+
+    /// <param name="maxHeldReadings">The most readings the cache holds, less than <see cref="MaxHeldReadings"/> only in a test.</param>
+    internal ReportRunCache(int maxHeldReadings) => _maxHeldReadings = maxHeldReadings;
 
     /// <summary>The dataset reads made so far, reads that share their costly part (<see cref="IReportDataset.SharedRead"/>) once.</summary>
     public int Reads => _counted.Count;
@@ -99,6 +120,8 @@ internal sealed class ReportRunCache
     /// <see cref="ReportDatasetRequest.MaxWholeRows"/> rows. Every row filter the repository applies is a property of the
     /// row alone, so the rows of a range inside a read are the rows a read of that range returns.
     /// </remarks>
+    /// <exception cref="ReportReadTooLargeException">The read, with the reads it does not replace, holds more than
+    /// <see cref="MaxHeldReadings"/> readings.</exception>
     public async Task<IReadOnlyList<SensorGlucose>> GlucoseAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         var services = ReaderOf(request);
@@ -107,7 +130,9 @@ internal sealed class ReportRunCache
         if (_glucose.Find(r => r.From <= from && to <= r.To) is { } held)
             return held.Slice(from, to);
 
-        var rows = await ReadGlucoseAsync(services.GetRequiredService<ISensorGlucoseRepository>(), from, to, cancellationToken);
+        var kept = _glucose.Where(r => !(from <= r.From && r.To <= to)).Sum(r => r.Rows.Length);
+        var rows = await ReadGlucoseAsync(
+            services.GetRequiredService<ISensorGlucoseRepository>(), from, to, _maxHeldReadings - kept, cancellationToken);
         if (rows.Length > 0)
             request.ReadLog.Record("glucose", rows.Length);
         _glucose.RemoveAll(r => from <= r.From && r.To <= to);
@@ -128,10 +153,10 @@ internal sealed class ReportRunCache
     /// <summary>
     /// The canonical readings over [<paramref name="from"/>, <paramref name="to"/>] in observation order, read a span
     /// and a page at a time. Each page resumes after the last row read, so a row at a span's end is read once, and its
-    /// window starts at that row's time, which the index seeks to.
+    /// window starts at that row's time, which the index seeks to. Refused once it passes <paramref name="most"/> rows.
     /// </summary>
     private static async Task<SensorGlucose[]> ReadGlucoseAsync(
-        ISensorGlucoseRepository repository, DateTime from, DateTime to, CancellationToken cancellationToken)
+        ISensorGlucoseRepository repository, DateTime from, DateTime to, int most, CancellationToken cancellationToken)
     {
         var rows = new List<SensorGlucose>();
         var start = from;
@@ -146,6 +171,8 @@ internal sealed class ReportRunCache
                     afterTimestamp: last?.Timestamp, afterId: last?.Id, ct: cancellationToken,
                     streams: GlucoseStreams.Canonical)).ToList();
                 rows.AddRange(page);
+                if (rows.Count > most)
+                    throw new ReportReadTooLargeException();
                 if (page.Count < ReportDatasetRequest.MaxWholeRows)
                     break;
             }

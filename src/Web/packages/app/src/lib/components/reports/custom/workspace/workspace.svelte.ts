@@ -1958,7 +1958,7 @@ export class Workspace {
   get catalogueEntries(): CatalogueEntry[] {
     const lens = this.state.lens;
     const hours = this.rangeHours;
-    const most = this.#catalogue.maxRangeHours;
+    const most = this.#catalogue.workspace.maxRangeHours;
     const shown = shownSignals(this.state, this.#vocab);
     return this.#vocab.signals.map((s) => {
       const cell = this.#vocab.cellOf(lens, s.id);
@@ -2090,7 +2090,7 @@ export class Workspace {
    */
   #rangeLimit(state: WorkspaceState): { hours: number; by: SignalId | null } {
     let limit: { hours: number; by: SignalId | null } = {
-      hours: this.#catalogue.maxRangeHours,
+      hours: this.#catalogue.workspace.maxRangeHours,
       by: null,
     };
     // A view of the events one by one draws no signal: only its own dataset limits the range.
