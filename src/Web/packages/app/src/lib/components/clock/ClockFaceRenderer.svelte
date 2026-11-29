@@ -1,5 +1,6 @@
 <script lang="ts">
   import { browser } from "$app/env";
+  import { Now } from "#lib/hooks/now.svelte.js";
   import { getClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
   import {
     buildCustomCssString,
@@ -56,15 +57,8 @@
   const direction = $derived(glucose.direction);
   const lastUpdated = $derived(glucose.lastUpdated);
 
-  // Current time state
-  let currentTime = $state(new Date());
-  $effect(() => {
-    if (!browser) return;
-    const interval = setInterval(() => {
-      currentTime = new Date();
-    }, 1000);
-    return () => clearInterval(interval);
-  });
+  const clock = new Now(1000);
+  const currentTime = $derived(new Date(clock.current));
 
   const isStale = $derived(
     isClockReadingStale(

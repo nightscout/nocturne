@@ -4,7 +4,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { UploaderPlatform, type UploaderApp, type DataSourceInfo } from "@nocturne/api-client";
 
 const mocks = vi.hoisted(() => ({
-  sources: [] as unknown[],
+  refresh: vi.fn(),
   createGrant: vi.fn(),
   lookup: vi.fn(),
   deviceApprove: vi.fn(),
@@ -13,9 +13,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
   getActiveDataSources: () => ({
     get current() {
-      return mocks.sources;
+      return live.sources;
     },
-    refresh: () => Promise.resolve(),
+    refresh: () => mocks.refresh(),
   }),
 }));
 
@@ -33,6 +33,10 @@ vi.mock("#lib/api/generated/oAuths.generated.remote.js", () => ({
 
 import UploaderSetupView from "./UploaderSetupView.svelte";
 import { createQueryResource } from "#lib/test-stubs/remote-resource.js";
+import { reactiveFields } from "#lib/test-stubs/reactive-fields.svelte.js";
+import { changeTabVisibility, setTabHidden } from "#lib/test-stubs/tab-visibility.js";
+
+const live = reactiveFields({ sources: [] as unknown[] });
 
 const XDRIP: UploaderApp = { id: "xdrip", platform: UploaderPlatform.Android };
 const AAPS: UploaderApp = { id: "aaps", platform: UploaderPlatform.Android };
@@ -55,7 +59,9 @@ async function enterCode(code: string) {
 
 describe("UploaderSetupView", () => {
   beforeEach(() => {
-    mocks.sources = [];
+    live.sources = [];
+    mocks.refresh.mockReset();
+    mocks.refresh.mockResolvedValue(undefined);
     mocks.createGrant.mockReset();
     mocks.lookup.mockReset();
     mocks.lookup.mockResolvedValue({
@@ -80,7 +86,7 @@ describe("UploaderSetupView", () => {
     });
 
     it("offers the dashboard once the approved device sends data", async () => {
-      mocks.sources = [{ sourceType: "xdrip", entriesLast24h: 12 } satisfies DataSourceInfo];
+      live.sources = [{ sourceType: "xdrip", entriesLast24h: 12 } satisfies DataSourceInfo];
       const onConnected = renderView(XDRIP, OAUTH_SETUP);
 
       await enterCode("ABCD-EFGH");
@@ -120,7 +126,7 @@ describe("UploaderSetupView", () => {
     });
 
     it("offers the dashboard once the app sends data", async () => {
-      mocks.sources = [{ sourceType: "aaps", entriesLast24h: 5 } satisfies DataSourceInfo];
+      live.sources = [{ sourceType: "aaps", entriesLast24h: 5 } satisfies DataSourceInfo];
       const onConnected = renderView(AAPS, MANUAL_SETUP);
 
       await expect.element(page.getByText("Receiving data")).toBeVisible();
@@ -146,7 +152,7 @@ describe("UploaderSetupView manual setup key and polling", () => {
   let setIntervalSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
-    mocks.sources = [];
+    live.sources = [];
     mocks.createGrant.mockReset();
     setIntervalSpy = vi.spyOn(globalThis, "setInterval");
   });
@@ -196,5 +202,120 @@ describe("UploaderSetupView manual setup key and polling", () => {
 
     expect(mocks.createGrant).toHaveBeenCalledTimes(1);
     expect(pollTimers(setIntervalSpy)).toHaveLength(0);
+  });
+});
+
+describe("UploaderSetupView refreshing the data sources", () => {
+  const refreshes = () => mocks.refresh.mock.calls.length;
+
+  beforeEach(() => {
+    live.sources = [];
+    mocks.refresh.mockReset();
+    mocks.refresh.mockResolvedValue(undefined);
+    mocks.createGrant.mockReset();
+    mocks.createGrant.mockResolvedValue({ token: "noc_created" });
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    setTabHidden(false);
+  });
+
+  async function renderWithKey() {
+    const screen = render(UploaderSetupView, {
+      props: { app: AAPS, setupResponse: MANUAL_SETUP, onBack: vi.fn(), onConnected: vi.fn() },
+    });
+    await expect.element(page.getByText("noc_created")).toBeVisible();
+    return screen;
+  }
+
+  it("reads them every fifteen seconds once the key exists, while the tab is visible", async () => {
+    await renderWithKey();
+    expect(refreshes()).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(refreshes()).toBe(0);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(refreshes()).toBe(1);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(refreshes()).toBe(2);
+  });
+
+  it("keeps its fifteen second rhythm when the data sources change without the app's data in them", async () => {
+    await renderWithKey();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    live.sources = [{ sourceType: "other", entriesLast24h: 1 } satisfies DataSourceInfo];
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(refreshes()).toBe(1);
+  });
+
+  it("reads none before there is a key or an approved code", async () => {
+    mocks.createGrant.mockReturnValue(new Promise(() => {}));
+    render(UploaderSetupView, {
+      props: { app: AAPS, setupResponse: MANUAL_SETUP, onBack: vi.fn(), onConnected: vi.fn() },
+    });
+    await expect.element(page.getByText("Generating API key...")).toBeVisible();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(refreshes()).toBe(0);
+  });
+
+  it("stops reading them while the tab is hidden, and reads them as soon as it is shown", async () => {
+    await renderWithKey();
+
+    changeTabVisibility(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(refreshes()).toBe(0);
+
+    changeTabVisibility(false);
+    expect(refreshes()).toBe(1);
+  });
+
+  it("stops reading them once it is gone", async () => {
+    const screen = await renderWithKey();
+
+    await screen.unmount();
+    await vi.advanceTimersByTimeAsync(60_000);
+    changeTabVisibility(true);
+    changeTabVisibility(false);
+
+    expect(refreshes()).toBe(0);
+  });
+
+  it("stops reading them once the app sends data", async () => {
+    await renderWithKey();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(refreshes()).toBe(1);
+
+    live.sources = [{ sourceType: "aaps", entriesLast24h: 5 } satisfies DataSourceInfo];
+    await expect.element(page.getByText("Receiving data")).toBeVisible();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(refreshes()).toBe(1);
+  });
+
+  it("starts reading them when the code the app shows is approved", async () => {
+    render(UploaderSetupView, {
+      props: { app: XDRIP, setupResponse: OAUTH_SETUP, onBack: vi.fn(), onConnected: vi.fn() },
+    });
+    mocks.lookup.mockResolvedValue({
+      userCode: "ABCD-EFGH",
+      clientId: "xdrip-client",
+      clientDisplayName: "xDrip+",
+      scopes: ["entries.read"],
+    });
+    mocks.deviceApprove.mockResolvedValue({});
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(refreshes()).toBe(0);
+
+    await enterCode("ABCD-EFGH");
+    await page.getByRole("button", { name: "Approve" }).click();
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    expect(refreshes()).toBe(1);
   });
 });

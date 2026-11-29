@@ -50,6 +50,7 @@ import { illustrations } from "#lib/stores/illustrations.svelte.js";
 import * as appState from "$app/state";
 import { SHELL_DATA_KEY, SHELL_REVALIDATE_INTERVAL_MS } from "#lib/constants/shell-data.js";
 import { createQueryResource } from "#lib/test-stubs/remote-resource.js";
+import { changeTabVisibility, setTabHidden } from "#lib/test-stubs/tab-visibility.js";
 
 const BASE = new Date("2026-09-21T12:00:00Z").getTime();
 
@@ -107,15 +108,6 @@ function layoutData(overrides: Partial<LayoutData> = {}): LayoutData {
   };
 }
 
-function setHidden(hidden: boolean) {
-  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
-}
-
-function changeVisibility(hidden: boolean) {
-  setHidden(hidden);
-  document.dispatchEvent(new Event("visibilitychange"));
-}
-
 describe("authenticated layout", () => {
   beforeEach(() => {
     vi.spyOn(EngineHost.prototype, "warm").mockResolvedValue(true);
@@ -127,7 +119,7 @@ describe("authenticated layout", () => {
 
   afterEach(() => {
     vi.useRealTimers();
-    setHidden(false);
+    setTabHidden(false);
     navigation.invalidate.mockClear();
     navigation.afterNavigate.mockClear();
     shell.probe.mockReset();
@@ -401,8 +393,8 @@ describe("authenticated layout", () => {
     }
 
     async function returnToTab() {
-      changeVisibility(true);
-      changeVisibility(false);
+      changeTabVisibility(true);
+      changeTabVisibility(false);
       await vi.waitFor(() => expect(shell.probe).toHaveBeenCalled());
       await vi.advanceTimersByTimeAsync(0);
     }
@@ -462,8 +454,8 @@ describe("authenticated layout", () => {
       await mountWith();
       vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
 
-      changeVisibility(true);
-      changeVisibility(false);
+      changeTabVisibility(true);
+      changeTabVisibility(false);
       await vi.advanceTimersByTimeAsync(0);
 
       expect(shell.probe).not.toHaveBeenCalled();
@@ -480,7 +472,7 @@ describe("authenticated layout", () => {
     it("does not probe while the tab is hidden", async () => {
       await mountWith();
 
-      changeVisibility(true);
+      changeTabVisibility(true);
       await vi.advanceTimersByTimeAsync(SHELL_REVALIDATE_INTERVAL_MS * 3);
 
       expect(shell.probe).not.toHaveBeenCalled();
@@ -493,8 +485,8 @@ describe("authenticated layout", () => {
 
       screen.unmount();
       await vi.advanceTimersByTimeAsync(SHELL_REVALIDATE_INTERVAL_MS * 3);
-      changeVisibility(true);
-      changeVisibility(false);
+      changeTabVisibility(true);
+      changeTabVisibility(false);
 
       expect(shell.probe).not.toHaveBeenCalled();
     });

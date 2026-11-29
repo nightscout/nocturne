@@ -5,6 +5,7 @@
   import { page } from "$app/state";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { onMount } from "svelte";
+  import { Now } from "#lib/hooks/now.svelte.js";
   import { setClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
   import { PublicClockStore } from "#lib/stores/public-clock-store.svelte.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
@@ -80,15 +81,8 @@
       });
   });
 
-  // Current time state
-  let currentTime = $state(new Date());
-  $effect(() => {
-    if (!browser) return;
-    const interval = setInterval(() => {
-      currentTime = new Date();
-    }, 1000);
-    return () => clearInterval(interval);
-  });
+  const clock = new Now(1000);
+  const currentTime = $derived(new Date(clock.current));
 
   // Reading age, driven by the ticker above so it advances while the CGM is silent.
   const isStale = $derived(isClockReadingStale(clockConfig?.settings?.staleMinutes, lastUpdated, currentTime.getTime()));
