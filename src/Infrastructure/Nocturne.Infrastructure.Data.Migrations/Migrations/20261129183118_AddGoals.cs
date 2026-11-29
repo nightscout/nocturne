@@ -68,7 +68,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         column: x => x.previous_goal_id,
                         principalTable: "goals",
                         principalColumn: "id",
-                        onDelete: ReferentialAction.Restrict);
+                        onDelete: ReferentialAction.SetNull);
                     table.ForeignKey(
                         name: "FK_goals_subjects_agreed_by",
                         column: x => x.agreed_by,
@@ -103,7 +103,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_goal_events", x => x.id);
-                    table.CheckConstraint("ck_goal_events_kind", "kind IN ('set', 'proposed', 'agreed', 'declined', 'reached', 'retired')");
+                    table.CheckConstraint("ck_goal_events_kind", "kind IN ('set', 'proposed', 'agreed', 'declined', 'reached', 'retired', 'replaced')");
                     table.ForeignKey(
                         name: "FK_goal_events_goals_goal_id",
                         column: x => x.goal_id,

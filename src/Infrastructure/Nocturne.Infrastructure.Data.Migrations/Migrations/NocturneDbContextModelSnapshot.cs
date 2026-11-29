@@ -2751,7 +2751,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
                     b.ToTable("goal_events", t =>
                         {
-                            t.HasCheckConstraint("ck_goal_events_kind", "kind IN ('set', 'proposed', 'agreed', 'declined', 'reached', 'retired')");
+                            t.HasCheckConstraint("ck_goal_events_kind", "kind IN ('set', 'proposed', 'agreed', 'declined', 'reached', 'retired', 'replaced')");
                         });
                 });
 
@@ -12475,7 +12475,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasOne("Nocturne.Infrastructure.Data.Entities.GoalEntity", null)
                         .WithMany()
                         .HasForeignKey("PreviousGoalId")
-                        .OnDelete(DeleteBehavior.Restrict);
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Nocturne.Infrastructure.Data.Entities.SubjectEntity", null)
                         .WithMany()

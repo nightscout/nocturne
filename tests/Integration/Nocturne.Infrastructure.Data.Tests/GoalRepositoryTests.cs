@@ -11,7 +11,8 @@ namespace Nocturne.Infrastructure.Data.Tests;
 
 /// <summary>
 /// A person's goals against real Postgres under RLS: who sets and who proposes, one active goal per fact, a next step
-/// replacing its predecessor (reached when it was reached, else retired), reached recorded once, and tenant isolation.
+/// replacing its predecessor (reached when it was reached, else retired, with one replaced event either way), reached
+/// recorded once, and tenant isolation.
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("RLS completeness")]
@@ -90,6 +91,10 @@ public class GoalRepositoryTests
         (await goals.CreateAsync(Draft(TimeInRange, 75, Guid.NewGuid()), member, byOwner: false, Now, CancellationToken.None))
             .Change.Should().Be(GoalChange.NotFound);
 
+        var proposal = (await goals.CreateAsync(Draft("cv", 36), member, byOwner: false, Now, CancellationToken.None)).Goal!;
+        (await goals.CreateAsync(Draft("cv", 33, proposal.Id), owner, byOwner: true, Now, CancellationToken.None))
+            .Change.Should().Be(GoalChange.PredecessorProposed);
+
         await goals.RetireAsync(first.Id, owner, Now, CancellationToken.None);
 
         (await goals.CreateAsync(Draft(TimeInRange, 75, first.Id), member, byOwner: false, Now, CancellationToken.None))
@@ -121,7 +126,9 @@ public class GoalRepositoryTests
         predecessor.State.Should().Be(GoalState.Retired);
         predecessor.EndedAt.Should().Be(Now.AddDays(1));
         predecessor.ReachedAt.Should().BeNull();
-        predecessor.Events.Select(e => e.Kind).Should().Equal(GoalEventKind.Set, GoalEventKind.Retired);
+        predecessor.Events.Should().Equal(
+            new GoalEvent(GoalEventKind.Set, owner, "Owner", Now),
+            new GoalEvent(GoalEventKind.Replaced, owner, "Owner", Now.AddDays(1)));
         all.Single(g => g.Id == stepB.Id).State.Should().Be(GoalState.Proposed);
         all.Count(g => g.State == GoalState.Active).Should().Be(1);
     }
@@ -152,7 +159,8 @@ public class GoalRepositoryTests
         var predecessor = (await goals.GetAllAsync(CancellationToken.None)).Single(g => g.Id == first.Id);
         predecessor.State.Should().Be(GoalState.Reached);
         predecessor.EndedAt.Should().Be(Now.AddDays(16));
-        predecessor.Events.Select(e => e.Kind).Should().Equal(GoalEventKind.Set, GoalEventKind.Reached);
+        predecessor.Events.Select(e => e.Kind).Should().Equal(GoalEventKind.Set, GoalEventKind.Reached, GoalEventKind.Replaced);
+        predecessor.Events.Last().Should().Be(new GoalEvent(GoalEventKind.Replaced, owner, "Owner", Now.AddDays(16)));
         (await goals.RecordReachedAsync(first.Id, Now.AddDays(17), CancellationToken.None)).Should().BeFalse();
     }
 
@@ -189,6 +197,21 @@ public class GoalRepositoryTests
     }
 
     [Fact]
+    public async Task One_goal_is_read_with_its_record_and_an_unknown_one_is_null()
+    {
+        var (tenant, owner, member) = await SeedAsync();
+        await using var provider = BuildProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var goals = NewRepository(scope.ServiceProvider, tenant);
+
+        var proposed = (await goals.CreateAsync(Draft("cv", 36), member, byOwner: false, Now, CancellationToken.None)).Goal!;
+        await goals.CreateAsync(Draft(TimeInRange, 70), owner, byOwner: true, Now, CancellationToken.None);
+
+        (await goals.GetAsync(proposed.Id, CancellationToken.None)).Should().BeEquivalentTo(proposed);
+        (await goals.GetAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_tenant_never_reads_or_changes_another_tenants_goals()
     {
         var (mine, owner, _) = await SeedAsync();
@@ -203,6 +226,7 @@ public class GoalRepositoryTests
         var goals = NewRepository(scope.ServiceProvider, mine);
 
         (await goals.GetAllAsync(CancellationToken.None)).Should().BeEmpty();
+        (await goals.GetAsync(theirGoal.Id, CancellationToken.None)).Should().BeNull();
         (await goals.RetireAsync(theirGoal.Id, owner, Now, CancellationToken.None)).Change.Should().Be(GoalChange.NotFound);
         (await goals.RecordReachedAsync(theirGoal.Id, Now, CancellationToken.None)).Should().BeFalse();
         (await goals.CreateAsync(Draft(TimeInRange, 70), owner, byOwner: true, Now, CancellationToken.None))

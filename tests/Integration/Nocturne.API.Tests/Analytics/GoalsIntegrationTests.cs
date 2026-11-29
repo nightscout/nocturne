@@ -15,8 +15,9 @@ namespace Nocturne.API.Tests.Integration.Analytics;
 
 /// <summary>
 /// A person's goals over HTTP on the tenant against the real database: an owner sets and a member with
-/// <c>goals.write</c> proposes; a goal is refused with the field named; only an owner accepts; of several waiting next
-/// steps only the first accepted takes effect; and a 24-hour reader sees no reached date.
+/// <c>goals.write</c> proposes, as does an owner's credential that holds it without full access; a goal is refused with
+/// the field named; only an owner accepts; of several waiting next steps only the first accepted takes effect; a 24-hour
+/// reader sees no reached date and a replaced goal as replaced; and the facts say which the caller may check.
 /// </summary>
 [Collection(ApiIntegrationShards.One)]
 [Trait("Category", "Integration")]
@@ -101,6 +102,33 @@ public class GoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
     }
 
     [Fact]
+    public async Task An_owners_credential_holding_goals_write_without_full_access_only_proposes()
+    {
+        using var owner = await OwnerClientAsync("Goal Narrow Owner Setter");
+        using var narrow = await OwnerClientAsync(
+            "Goal Narrow Owner", [Scope.GlucoseRead, Scope.ReportsRead, Scope.GoalsWrite]);
+        var active = await IdOfAsync(await owner.PostAsJsonAsync(Goals, TimeInRange(70)));
+
+        var proposed = await narrow.PostAsJsonAsync(Goals,
+            new { dataset = "glucose_statistics", field = "cv", days = 14, comparison = "AtMost", value = 36 });
+        proposed.StatusCode.Should().Be(HttpStatusCode.Created);
+        var proposal = await proposed.Content.ReadFromJsonAsync<JsonElement>();
+        proposal.GetProperty("state").GetString().Should().Be("Proposed");
+        var proposalId = proposal.GetProperty("id").GetGuid();
+
+        foreach (var answer in new[] { $"{proposalId}/accept", $"{proposalId}/decline", $"{active}/retire" })
+        {
+            var refused = await narrow.PostAsync($"{Goals}/{answer}", null);
+            refused.StatusCode.Should().Be(HttpStatusCode.Forbidden, answer);
+            (await refused.Content.ReadAsStringAsync()).Should().Contain("goal_owner_only", answer);
+        }
+
+        var listed = await narrow.GetFromJsonAsync<JsonElement>(Goals);
+        listed.GetProperty("canSet").GetBoolean().Should().BeFalse();
+        listed.GetProperty("canPropose").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Of_two_waiting_next_steps_only_the_first_accepted_takes_effect()
     {
         using var owner = await OwnerClientAsync("Goal Steps Owner");
@@ -152,6 +180,54 @@ public class GoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
         asClamped.GetProperty("progress").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
+    [Fact]
+    public async Task A_24_hour_reader_sees_a_goal_replaced_by_a_next_step_as_replaced_whether_or_not_it_was_reached()
+    {
+        using var owner = await OwnerClientAsync("Goal Replaced Owner");
+        var reached = await IdOfAsync(await owner.PostAsJsonAsync(Goals, TimeInRange(70)));
+        var unreached = await IdOfAsync(await owner.PostAsJsonAsync(Goals,
+            new { dataset = "glucose_statistics", field = "cv", days = 14, comparison = "AtMost", value = 36 }));
+        await WithTenantScopeAsync(sp => sp.GetRequiredService<IGoalRepository>()
+            .RecordReachedAsync(reached, DateTime.UtcNow, CancellationToken.None));
+        object Step(string comparison, double value) => new { days = 14, comparison, value };
+        await IdOfAsync(await owner.PostAsJsonAsync($"{Goals}/{reached}/next-step", Step("AtLeast", 75)));
+        await IdOfAsync(await owner.PostAsJsonAsync($"{Goals}/{unreached}/next-step", Step("AtMost", 33)));
+        using var clamped = await CreateHistoryClampedClientAsync("Goal Replaced Clamped Reader");
+
+        JsonElement ById(JsonElement list, Guid id) =>
+            list.GetProperty("goals").EnumerateArray().Single(g => g.GetProperty("id").GetGuid() == id);
+        var asOwner = await owner.GetFromJsonAsync<JsonElement>(Goals);
+        var asClamped = await clamped.GetFromJsonAsync<JsonElement>(Goals);
+
+        ById(asOwner, reached).GetProperty("state").GetString().Should().Be("Reached");
+        ById(asOwner, unreached).GetProperty("state").GetString().Should().Be("Retired");
+        foreach (var id in new[] { reached, unreached })
+        {
+            var goal = ById(asClamped, id);
+            goal.GetProperty("state").GetString().Should().Be("Replaced");
+            Kinds(goal).Should().Equal("Replaced", "Set");
+            goal.GetProperty("reachedAt").ValueKind.Should().Be(JsonValueKind.Null);
+        }
+    }
+
+    [Fact]
+    public async Task The_facts_say_which_fields_the_caller_may_check()
+    {
+        using var reader = await MemberClientAsync("Goal Facts Reader", [Scope.ReportsRead]);
+        using var clamped = await CreateHistoryClampedClientAsync("Goal Facts Clamped");
+
+        var facts = await reader.GetFromJsonAsync<JsonElement>($"{Goals}/facts");
+        var timeInRange = facts.GetProperty("facts").EnumerateArray().Single(f =>
+            f.GetProperty("dataset").GetString() == "glucose_statistics"
+            && f.GetProperty("field").GetProperty("name").GetString() == "timeInRangePercent");
+
+        timeInRange.GetProperty("field").GetProperty("permitted").GetBoolean().Should().BeFalse();
+        timeInRange.GetProperty("scopes").EnumerateArray().Select(s => s.GetString()).Should().Contain(Scope.GlucoseRead);
+        facts.GetProperty("historyLimited").GetBoolean().Should().BeFalse();
+        (await clamped.GetFromJsonAsync<JsonElement>($"{Goals}/facts")).GetProperty("historyLimited").GetBoolean()
+            .Should().BeTrue();
+    }
+
     private static IEnumerable<string?> Kinds(JsonElement goal) =>
         goal.GetProperty("record").EnumerateArray().Select(e => e.GetProperty("kind").GetString());
 
@@ -161,11 +237,21 @@ public class GoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
     }
 
-    /// <summary>A member holding the site's Owner role, whose token carries every scope.</summary>
-    private async Task<HttpClient> OwnerClientAsync(string name)
+    /// <summary>
+    /// A member holding the site's Owner role, whose token carries every scope, or only <paramref name="scopes"/>.
+    /// </summary>
+    private async Task<HttpClient> OwnerClientAsync(string name, string[]? scopes = null)
     {
         await using var conn = await OpenPostgresAsync();
         var (subject, token) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, Fixture.TenantId, name);
+        if (scopes is not null)
+        {
+            await using var transaction = await conn.BeginTransactionAsync();
+            await conn.PinTenantAsync(Fixture.TenantId, local: true);
+            await conn.ExecuteAsync(
+                "UPDATE oauth_grants SET scopes = @scopes WHERE subject_id = @subject;", ("scopes", scopes), ("subject", subject));
+            await transaction.CommitAsync();
+        }
         var ownerRole = await AuthTestHelpers.GetTenantRoleIdAsync(conn, Fixture.TenantId, RoleSeeds.Owner);
         await conn.ExecuteAsync(
             """

@@ -14,8 +14,8 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 /// </summary>
 public class AddGoalsFixture : IAsyncLifetime
 {
-    private const string PriorMigration = "20261129091337_DropUnreadCorrelationIdIndexes";
-    private const string ThisMigration = "20261129114538_AddGoals";
+    private const string PriorMigration = "20261129121723_DeleteRetiredAnonymousLoginRequestNotices";
+    private const string ThisMigration = "20261129183118_AddGoals";
 
     internal static readonly Guid Admin = Guid.CreateVersion7();
     internal static readonly Guid Caretaker = Guid.CreateVersion7();
