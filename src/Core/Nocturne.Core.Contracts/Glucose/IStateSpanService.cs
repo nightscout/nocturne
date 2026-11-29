@@ -128,6 +128,13 @@ public interface IStateSpanService
         int following,
         CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetStateSpansKeyedOrEndingAsync"/>
+    Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingAsync(
+        StateSpanCategory category,
+        IReadOnlyCollection<string> originalIds,
+        IReadOnlyCollection<DateTime> endingAt,
+        CancellationToken cancellationToken = default);
+
     /// <returns>True if deleted successfully, false otherwise</returns>
     Task<bool> DeleteStateSpanAsync(
         string id,

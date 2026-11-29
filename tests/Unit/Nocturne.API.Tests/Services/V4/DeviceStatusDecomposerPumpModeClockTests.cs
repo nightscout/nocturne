@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Reflection;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -7,6 +8,7 @@ using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
@@ -39,6 +41,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     private readonly StateSpanRepository _spans;
     private readonly PumpSnapshotRepository _pumps;
     private readonly DeviceStatusDecomposer _decomposer;
+    private readonly List<(int Following, IReadOnlyList<StateSpan> Read)> _pumpModeReads = [];
 
     public DeviceStatusDecomposerPumpModeClockTests()
     {
@@ -48,7 +51,9 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         _spans = new StateSpanRepository(contexts, Mock.Of<IDuplicateLinker>(), _audit, NullLogger<StateSpanRepository>.Instance);
         _pumps = new PumpSnapshotRepository(contexts, _audit, NullLogger<PumpSnapshotRepository>.Instance);
         _decomposer = DeviceStatusDecomposerDoubles.Stored(
-            contexts, _audit, stateSpans: new StateSpanService(_spans, NullLogger<StateSpanService>.Instance), time: _clock);
+            contexts, _audit,
+            stateSpans: RecordingSpans.Over(new StateSpanService(_spans, NullLogger<StateSpanService>.Instance), _pumpModeReads),
+            time: _clock);
     }
 
     public void Dispose()
@@ -508,6 +513,228 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     }
 
     /// <summary>
+    /// An uploader an hour behind, and a pump clock set an hour back during a suspension. The next suspension
+    /// is dated before the first one by both clocks, but its uploader sent it after the status that opened the
+    /// first, so it opens when the first ended, not before it, and stays open, sent one status at a time or in
+    /// one batch. Decomposed again, nothing is written.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnUploaderBehind_AndAPumpClockSetBack_TheNextSuspensionOpensWhenTheFirstEnded(bool oneBatch)
+    {
+        await FoldAsync(T.AddMinutes(-90), Suspension("before", T.AddMinutes(-150), suspended: false, clock: T.AddMinutes(-90)));
+        DeviceStatus[] after =
+        [
+            Suspension("suspend", T.AddHours(-1), suspended: true, clock: T),
+            Suspension("resume", T.AddMinutes(-30), suspended: false, clock: T.AddMinutes(-30)),
+            Suspension("suspend-again", T.AddMinutes(-15), suspended: true, clock: T.AddMinutes(-15)),
+        ];
+        if (oneBatch)
+            await FoldAsync(T.AddMinutes(30), after);
+        else
+        {
+            await FoldAsync(T, after[0]);
+            await FoldAsync(T.AddMinutes(30), after[1]);
+            await FoldAsync(T.AddMinutes(45), after[2]);
+        }
+        List<(DateTime, DateTime?)> expected = [(T, T.AddMinutes(30)), (T.AddMinutes(30), null)];
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+
+        WritesNoSpan(await FoldAsync(T.AddHours(2), after));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+    }
+
+    /// <summary>
+    /// The same clocks for the mode fold: an uploader an hour behind and a pump clock set an hour back in
+    /// Automatic, then switches to Manual and back. Each mode opens when the one it follows ended, so the modes
+    /// never overlap and Automatic is open at the end. One batch arrives at one time, so Manual there ends at
+    /// its own start. Decomposed again, nothing is written.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnUploaderBehind_AndAPumpClockSetBack_EachModeOpensWhenTheOneItFollowsEnded(bool oneBatch)
+    {
+        await FoldAsync(T.AddMinutes(-90), Mode("manual", T.AddMinutes(-150), PumpModeState.Manual, clock: T.AddMinutes(-90)));
+        DeviceStatus[] after =
+        [
+            Mode("auto", T.AddHours(-1), PumpModeState.Automatic, clock: T),
+            Mode("manual-back", T.AddMinutes(-30), PumpModeState.Manual, clock: T.AddMinutes(-30)),
+            Mode("auto-back", T.AddMinutes(-15), PumpModeState.Automatic, clock: T.AddMinutes(-15)),
+        ];
+        if (oneBatch)
+            await FoldAsync(T.AddMinutes(30), after);
+        else
+        {
+            await FoldAsync(T, after[0]);
+            await FoldAsync(T.AddMinutes(30), after[1]);
+            await FoldAsync(T.AddMinutes(45), after[2]);
+        }
+        var manualEnd = oneBatch ? T.AddMinutes(30) : T.AddMinutes(45);
+        List<(string?, DateTime, DateTime?)> expected =
+        [
+            ("Manual", T.AddMinutes(-90), T),
+            ("Automatic", T, T.AddMinutes(30)),
+            ("Manual", T.AddMinutes(30), manualEnd),
+            ("Automatic", manualEnd, null),
+        ];
+
+        (await ModeSpansAsync()).Should().BeEquivalentTo(expected);
+
+        WritesNoSpan(await FoldAsync(T.AddHours(2), after));
+        (await ModeSpansAsync()).Should().BeEquivalentTo(expected);
+    }
+
+    /// <summary>
+    /// The suspension that opened when the first one ended has been resumed, and ten mode spans now start
+    /// between its pump time and its start. Sent again, it finds the span it opened by its key, not by its
+    /// time, so it writes nothing and the suspensions keep their ends.
+    /// </summary>
+    [Theory]
+    [InlineData("other")]
+    [InlineData("openaps://test")]
+    public async Task ASuspensionThatOpenedWhenTheFirstEnded_SentAgainAfterSpansStartBeforeIt_WritesNothing(string source)
+    {
+        await FoldAsync(T.AddMinutes(-90), Suspension("before", T.AddMinutes(-150), suspended: false, clock: T.AddMinutes(-90)));
+        await FoldAsync(T, Suspension("suspend", T.AddHours(-1), suspended: true, clock: T));
+        await FoldAsync(T.AddMinutes(30), Suspension("resume", T.AddMinutes(-30), suspended: false, clock: T.AddMinutes(-30)));
+        var again = Suspension("suspend-again", T.AddMinutes(-15), suspended: true, clock: T.AddMinutes(-15));
+        await FoldAsync(T.AddMinutes(45), again);
+        await FoldAsync(T.AddMinutes(70), Suspension("resume-again", T.AddMinutes(10), suspended: false, clock: T.AddMinutes(10)));
+        for (var minute = 46; minute <= 55; minute++)
+            await StoreSpanAsync(T.AddMinutes(75), $"auto-{minute}", PumpModeState.Automatic, T.AddMinutes(minute - 60), source);
+        List<(DateTime, DateTime?)> expected = [(T, T.AddMinutes(30)), (T.AddMinutes(30), T.AddMinutes(70))];
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+
+        WritesNoSpan(await FoldAsync(T.AddMinutes(80), again));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+    }
+
+    /// <summary>
+    /// The suspension that opened when the first one ended is seen again by a status still suspended, then
+    /// resumed, and ten mode spans of the pump's own source now start between the resume's pump time and the
+    /// suspension's start. Sent again, the resume finds the span it ended by that end, not by its time, so it
+    /// writes nothing and backfills no suspension.
+    /// </summary>
+    [Fact]
+    public async Task AResumeOfASuspensionThatOpenedWhenTheFirstEnded_SentAgainAfterSpansStartBeforeIt_WritesNothing()
+    {
+        await FoldAsync(T.AddMinutes(-90), Suspension("before", T.AddMinutes(-150), suspended: false, clock: T.AddMinutes(-90)));
+        await FoldAsync(T, Suspension("suspend", T.AddHours(-1), suspended: true, clock: T));
+        await FoldAsync(T.AddMinutes(30), Suspension("resume", T.AddMinutes(-30), suspended: false, clock: T.AddMinutes(-30)));
+        await FoldAsync(T.AddMinutes(45), Suspension("suspend-again", T.AddMinutes(-15), suspended: true, clock: T.AddMinutes(-15)));
+        await FoldAsync(T.AddHours(1), Suspension("still", T, suspended: true, clock: T));
+        var resume = Suspension("resume-again", T.AddMinutes(10), suspended: false, clock: T.AddMinutes(10));
+        await FoldAsync(T.AddMinutes(70), resume);
+        for (var minute = 11; minute <= 20; minute++)
+            await StoreSpanAsync(T.AddMinutes(75), $"auto-{minute}", PumpModeState.Automatic, T.AddMinutes(minute), "openaps://test");
+        List<(DateTime, DateTime?)> expected = [(T, T.AddMinutes(30)), (T.AddMinutes(30), T.AddMinutes(70))];
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+
+        WritesNoSpan(await FoldAsync(T.AddMinutes(80), resume));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+    }
+
+    /// <summary>
+    /// One clock, on time: the next suspension opens at its own time, after the resume, sent one status at a
+    /// time or in one batch. Decomposed again, nothing is written.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OneClockOnTime_TheNextSuspensionOpensAtItsOwnTime(bool oneBatch)
+    {
+        await FoldAsync(T.AddHours(-1), Suspension("before", T.AddHours(-1), suspended: false, clock: T.AddHours(-1)));
+        DeviceStatus[] after =
+        [
+            Suspension("suspend", T, suspended: true, clock: T),
+            Suspension("resume", T.AddMinutes(30), suspended: false, clock: T.AddMinutes(30)),
+            Suspension("suspend-again", T.AddMinutes(45), suspended: true, clock: T.AddMinutes(45)),
+        ];
+        if (oneBatch)
+            await FoldAsync(T.AddMinutes(45), after);
+        else
+        {
+            await FoldAsync(T, after[0]);
+            await FoldAsync(T.AddMinutes(30), after[1]);
+            await FoldAsync(T.AddMinutes(45), after[2]);
+        }
+        List<(DateTime, DateTime?)> expected = [(T, T.AddMinutes(30)), (T.AddMinutes(45), null)];
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+
+        WritesNoSpan(await FoldAsync(T.AddHours(2), after));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+    }
+
+    /// <summary>
+    /// After the suspension of an uploader an hour behind and a pump clock set back, an older suspension
+    /// arrives late, sent before the status that opened that suspension. It opens at its own time and the
+    /// store ends it where the later suspension starts. Decomposed again, nothing is written.
+    /// </summary>
+    [Fact]
+    public async Task AnOlderSuspensionUploadedLate_SentBeforeTheSpansOpener_OpensAtItsOwnTime()
+    {
+        await FoldAsync(T.AddMinutes(-90), Suspension("before", T.AddMinutes(-150), suspended: false, clock: T.AddMinutes(-90)));
+        await FoldAsync(T, Suspension("suspend", T.AddHours(-1), suspended: true, clock: T));
+        await FoldAsync(T.AddMinutes(30), Suspension("resume", T.AddMinutes(-30), suspended: false, clock: T.AddMinutes(-30)));
+        var old = Suspension("old-suspend", T.AddHours(-2), suspended: true, clock: T.AddHours(-2));
+
+        await FoldAsync(T.AddMinutes(45), old);
+        List<(DateTime, DateTime?)> expected = [(T.AddHours(-2), T), (T, T.AddMinutes(30))];
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+
+        WritesNoSpan(await FoldAsync(T.AddHours(2), old));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+    }
+
+    /// <summary>
+    /// An import, in order, of statuses a year old, arriving after twelve later suspensions were stored. The
+    /// imported suspensions open at their own times, the last ends where the first later one starts, and no
+    /// later one moves. The fold reads the first ten spans after the import, not all twelve. Decomposed again,
+    /// nothing is written.
+    /// </summary>
+    [Fact]
+    public async Task AnImportOfYearOldStatuses_OpensAtTheirOwnTimes_AndReadsOnlyTheFirstSpansAfterIt()
+    {
+        var live = T.AddDays(-1);
+        await FoldAsync(live.AddMinutes(-30), Suspension("live-before", live.AddMinutes(-30), suspended: false, clock: live.AddMinutes(-30)));
+        for (var i = 0; i < 12; i++)
+        {
+            var at = live.AddHours(i);
+            await FoldAsync(at, Suspension($"live-suspend-{i}", at, suspended: true, clock: at));
+            await FoldAsync(at.AddMinutes(20), Suspension($"live-resume-{i}", at.AddMinutes(20), suspended: false, clock: at.AddMinutes(20)));
+        }
+        var later = await SpansAsync(PumpModeState.Suspended);
+        var year = T.AddYears(-1);
+        DeviceStatus[] import =
+        [
+            Suspension("old-before", year, suspended: false, clock: year),
+            Suspension("old-suspend", year.AddMinutes(10), suspended: true, clock: year.AddMinutes(10)),
+            Suspension("old-resume", year.AddMinutes(40), suspended: false, clock: year.AddMinutes(40)),
+            Suspension("old-suspend-again", year.AddMinutes(55), suspended: true, clock: year.AddMinutes(55)),
+        ];
+        _pumpModeReads.Clear();
+
+        await FoldAsync(T, import);
+        List<(DateTime, DateTime?)> expected =
+            [(year.AddMinutes(10), year.AddMinutes(40)), (year.AddMinutes(55), live), .. later];
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+        var read = _pumpModeReads.Should().ContainSingle().Subject;
+        read.Following.Should().Be(PumpModeSpanClock.FollowingRead);
+        read.Read.Select(s => s.StartTimestamp).Should().BeEquivalentTo(later.Take(10).Select(s => s.Start));
+
+        WritesNoSpan(await FoldAsync(T.AddHours(2), import));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+    }
+
+    /// <summary>
     /// A real transition ends a span of the mode it leaves at the transition, and one of that mode
     /// dated a day ahead at that one's own start.
     /// </summary>
@@ -795,8 +1022,9 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         ], WriteOrigin.Live);
     }
 
-    /// <summary>Stores an open pump-mode span arriving at <paramref name="arrivedAt"/>, as another source writes one.</summary>
-    private async Task StoreSpanAsync(DateTime arrivedAt, string id, PumpModeState state, DateTime start)
+    /// <summary>Stores an open pump-mode span arriving at <paramref name="arrivedAt"/>, written apart from the fold, as another source writes one.</summary>
+    private async Task StoreSpanAsync(
+        DateTime arrivedAt, string id, PumpModeState state, DateTime start, string source = "other")
     {
         _clock.AdjustTime(new DateTimeOffset(arrivedAt));
         await _spans.UpsertStateSpanAsync(new StateSpan
@@ -804,7 +1032,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
             Category = StateSpanCategory.PumpMode,
             State = state.ToString(),
             StartTimestamp = start,
-            Source = "other",
+            Source = source,
             OriginalId = id,
         });
     }
@@ -813,6 +1041,39 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         [.. (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode, descending: false))
             .Where(s => s.State == state.ToString())
             .Select(s => (s.StartTimestamp, s.EndTimestamp))];
+
+    /// <summary>A span service that records what each pump-mode read around observations returned.</summary>
+    public class RecordingSpans : DispatchProxy
+    {
+        private IStateSpanService _inner = null!;
+        private List<(int Following, IReadOnlyList<StateSpan> Read)> _reads = null!;
+
+        public static IStateSpanService Over(
+            IStateSpanService inner, List<(int Following, IReadOnlyList<StateSpan> Read)> reads)
+        {
+            var proxy = Create<IStateSpanService, RecordingSpans>();
+            var recording = (RecordingSpans)(object)proxy;
+            recording._inner = inner;
+            recording._reads = reads;
+            return proxy;
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            var result = targetMethod!.Invoke(_inner, args);
+            return targetMethod.Name == nameof(IStateSpanService.GetStateSpansAroundAsync)
+                && args![0] is StateSpanCategory.PumpMode
+                    ? RecordAsync((Task<IReadOnlyList<StateSpan>>)result!, (int)args[4]!)
+                    : result;
+        }
+
+        private async Task<IReadOnlyList<StateSpan>> RecordAsync(Task<IReadOnlyList<StateSpan>> read, int following)
+        {
+            var spans = await read;
+            _reads.Add((following, spans));
+            return spans;
+        }
+    }
 
     private async Task<List<(string? State, DateTime Start, DateTime? End)>> ModeSpansAsync() =>
         [.. (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode, descending: false))

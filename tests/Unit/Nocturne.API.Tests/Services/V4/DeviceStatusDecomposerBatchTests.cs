@@ -430,8 +430,9 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
     /// <summary>
     /// A batch costs a fixed set of repository and service calls whatever its size: one stored
     /// correlation-id read per snapshot table, one device resolution, one patient-device read, one
-    /// span read per category, one bulk write per table, one stored-extras read for the statuses that
-    /// write no snapshot, one pump timeline and one APS marks read, one span update and one span upsert.
+    /// span read per category and one of the pump-mode spans the guards look for, one bulk write per table,
+    /// one stored-extras read for the statuses that write no snapshot, one pump timeline and one APS marks
+    /// read, one span update and one span upsert.
     /// </summary>
     [Fact]
     public async Task DecomposeBatchAsync_CostsTheSameCallsForOneStatusAsForFifty()
@@ -456,6 +457,7 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
             ["devices.ResolveManyAsync"] = 1,
             ["devices.GetPatientDeviceLinksAsync"] = 1,
             ["spans.GetStateSpansAroundAsync"] = 2,
+            ["spans.GetStateSpansKeyedOrEndingAsync"] = 1,
             ["spans.UpdateStateSpansAsync"] = 1,
             ["spans.UpsertStateSpansAsync"] = 1,
             ["loop.AfterSnapshotsWrittenAsync"] = 1,

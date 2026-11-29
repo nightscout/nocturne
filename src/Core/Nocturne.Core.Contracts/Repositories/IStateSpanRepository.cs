@@ -145,6 +145,16 @@ public interface IStateSpanRepository
         int following,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The live spans of <paramref name="category"/> stored under any of <paramref name="originalIds"/>, or
+    /// ending at any of <paramref name="endingAt"/> and starting no earlier than the first of them, in one query.
+    /// </summary>
+    Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingAsync(
+        StateSpanCategory category,
+        IReadOnlyCollection<string> originalIds,
+        IReadOnlyCollection<DateTime> endingAt,
+        CancellationToken cancellationToken = default);
+
     /// <param name="stateSpan">The updated <see cref="StateSpan"/> data.</param>
     /// <returns>The updated <see cref="StateSpan"/>, or <c>null</c> if not found.</returns>
     Task<StateSpan?> UpdateStateSpanAsync(
