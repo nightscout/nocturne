@@ -307,6 +307,29 @@ public class RollingFiguresDatasetTests
         statisticsAt91.Errors.Should().ContainSingle().Which.ToString().Should().StartWith("panels[0].range: Glucose statistics covers at most 90 days");
         seriesAt91.Errors.Should().ContainSingle().Which.ToString().Should().Contain("covers at most 90 days");
         FlagFacts.MaxDays.Should().Be(90, "a goal judges a figure over at most the 90 days its dataset reads");
+        ReportSpecValidatorTests.Registry.All.Where(d => d.Name != RollingFiguresParameters.Name)
+            .Should().OnlyContain(d => d.MaxRange <= TimeSpan.FromDays(90), "only a rolling_figures series covers more than 90 days");
+        ReportSpecValidatorTests.Registry.All.Should().Contain(d => d.Name == RollingFiguresParameters.Name);
+    }
+
+    [Fact]
+    public async Task A_series_that_runs_past_the_report_time_limit_stops_and_the_panel_says_it_ran_out_of_time()
+    {
+        var harness = Arrange();
+        var (runner, context, _) = harness.Arrange(AllScopes);
+        runner = new ReportSpecRunner(ReportSpecValidatorTests.Registry, new RecordDatasetTests.FixedTime(Now)) { Timeout = TimeSpan.FromMilliseconds(300) };
+        var validation = RecordDatasetTests.Validator.Validate(JsonDocument.Parse("""
+            { "version": 1, "range": { "hours": 4392 }, "panels": [
+              { "kind": "table", "dataset": { "name": "rolling_figures", "windowDays": 90, "every": "day" } } ] }
+            """).RootElement);
+        validation.Errors.Should().BeEmpty();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        var result = await runner.RunAsync(validation.Spec!, context, CancellationToken.None);
+
+        result.Panels.Single().Status.Should().Be(ReportPanelStatus.TimedOut, "sixty windows of 90 days are more than the time limit allows");
+        result.Panels.Single().Rows.Should().BeEmpty();
+        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10), "the series stops between windows when the time runs out");
     }
 
     [Fact]
@@ -323,7 +346,8 @@ public class RollingFiguresDatasetTests
         var first = new DateTimeOffset(2026, 8, 31, 11, 0, 0, TimeSpan.Zero);
         output.Rows[0][RollingFiguresDataset.TimeField].Should().Be(first.ToUnixTimeMilliseconds());
         output.CompleteFrom.Should().Be(first.ToUnixTimeMilliseconds());
-        output.CutNote.Should().Be("Only the last 60 steps are shown, from 2026-08-31 12:00 Europe/London.");
+        output.CutNote.Should().Be("This shows only the last 60 points, from 2026-08-31 12:00 Europe/London.");
+        output.Sentence.Should().Be("Each point shows the figures for the day before it.");
         output.Summary.Should().EndWith(output.CutNote);
     }
 
@@ -395,6 +419,59 @@ public class RollingFiguresDatasetTests
             row["timeInRangePercent"].Should().Be((await StatisticsAsync(services, end, 14, Scope.GlucoseRead))["timeInRangePercent"]);
         }
         readLog.Datasets.Should().Equal("glucose");
+    }
+
+    [Fact]
+    public async Task A_series_of_time_in_range_reads_no_insulin_or_carb_records_for_a_reader_who_may_read_them()
+    {
+        var harness = Arrange();
+        var (runner, context, readLog) = harness.Arrange(AllScopes);
+        var validation = RecordDatasetTests.Validator.Validate(JsonDocument.Parse("""
+            { "version": 1, "range": { "hours": 2016 }, "panels": [
+              { "kind": "chart", "tracks": [ { "layers": [ { "dataset": { "name": "rolling_figures" }, "mark": "line",
+                "bindings": { "x": "time", "y": ["timeInRangePercent"] } } ] } ] },
+              { "kind": "table", "dataset": { "name": "rolling_figures" }, "bindings": { "columns": ["time", "timeInRangePercent", "cv"] } } ] }
+            """).RootElement);
+        validation.Errors.Should().BeEmpty();
+
+        var result = await runner.RunAsync(validation.Spec!, context, CancellationToken.None);
+
+        result.Panels[0].Tracks.Single().Layers.Single().Rows.Should().NotBeEmpty();
+        result.Panels[1].Rows.Should().NotBeEmpty();
+        harness.VerifyNoInsulinRead();
+        readLog.Datasets.Should().Equal("glucose");
+        harness.GlucoseReads.Should().Be(2, "the chart and the table share one span read: 98 days, in two spans of at most 90");
+    }
+
+    public static TheoryData<string[]> BoundFields => new()
+    {
+        new[] { "timeInRangePercent" },
+        new[] { "tdd" },
+        new[] { "carbsPerDay", "timeInOwnRange" },
+        new[] { "timeBelowOwnRange", "basalPercent", "cv", GlucoseStatisticsDataset.CoverageField },
+    };
+
+    [Theory]
+    [MemberData(nameof(BoundFields))]
+    public async Task Each_bound_field_is_what_glucose_statistics_gives_over_its_window_whatever_else_is_bound(string[] bound)
+    {
+        var harness = Arrange();
+        var services = Services(harness);
+        var parameters = new RollingFiguresParameters { WindowDays = 14, Every = ReportRollingStep.Week };
+
+        var output = await new RollingFiguresDataset().RunAsync(Request(services, parameters, Now.AddDays(-42), Now, fields: bound), CancellationToken.None);
+        var carbReads = harness.Carbs.Invocations.Count;
+
+        output.Rows.Should().HaveCountGreaterThan(1);
+        foreach (var row in output.Rows)
+        {
+            var end = DateTimeOffset.FromUnixTimeMilliseconds((long)row[RollingFiguresDataset.TimeField]!);
+            var alone = await StatisticsAsync(services, end, 14);
+            foreach (var field in bound)
+                row[field].Should().NotBeNull().And.Be(alone[field], $"{field} at {end:O}");
+        }
+        carbReads.Should().Be(bound.Any(GlucoseStatisticsDataset.InsulinFields.Contains) ? 1 : 0,
+            "the series reads the records once, and only for an insulin field");
     }
 
     [Fact]

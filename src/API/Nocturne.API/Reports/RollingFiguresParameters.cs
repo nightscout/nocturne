@@ -33,9 +33,9 @@ internal enum ReportRollingStep
 }
 
 [Description(
-    "rolling_figures: the figures of another dataset over a rolling window, at each step of the range: one row per step, "
-    + "with the step's end ('time') and each figure of the source over the 'windowDays' days that end there. The last step "
-    + "ends at the range's end; the steps before it are 'every' day, week or month earlier, at most 60.")]
+    "rolling_figures: the figures of another dataset for the 'windowDays' days before each point of the range. Each row is "
+    + "one point: its time ('time') and each figure of the source. The last point is at the end of the range. The points "
+    + "before it are one 'every' (day, week or month) apart. There are at most 60 points.")]
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record RollingFiguresParameters : ReportDatasetParameters
 {
@@ -50,13 +50,13 @@ internal sealed record RollingFiguresParameters : ReportDatasetParameters
     [JsonIgnore]
     public override string DatasetName => Name;
 
-    [Description("The dataset whose figures each step gives.")]
+    [Description("The dataset that gives the figures.")]
     public ReportRollingSource Source { get; init; } = ReportRollingSource.GlucoseStatistics;
 
-    [Description("The days each step's figures cover, ending at the step. 1 to 90.")]
+    [Description("The number of days before each point that its figures are for. 1 to 90.")]
     [Range(1, MaxWindowDays)]
     public int WindowDays { get; init; } = 14;
 
-    [Description("How far apart the steps are: day, week or month.")]
+    [Description("The time between two points: day, week or month.")]
     public ReportRollingStep Every { get; init; } = ReportRollingStep.Week;
 }

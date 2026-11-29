@@ -42,7 +42,7 @@ internal sealed class RollingFiguresDataset : IReportDataset
         async (span, cancellationToken) =>
         {
             await span.Cache.GlucoseAsync(span, cancellationToken);
-            if (span.HasScope(Scope.TreatmentsRead))
+            if (span.HasScope(Scope.TreatmentsRead) && GlucoseStatisticsDataset.WantsInsulin(span.Fields))
                 await span.Cache.InsulinAsync(span, cancellationToken);
         });
 
@@ -67,7 +67,7 @@ internal sealed class RollingFiguresDataset : IReportDataset
 
     public string Label => "Rolling figures";
 
-    public string Description => "The figures of another dataset over the last days, at each step of the range.";
+    public string Description => "The figures of another dataset for a number of days before each point.";
 
     public Type ParametersType => typeof(RollingFiguresParameters);
 
@@ -75,7 +75,7 @@ internal sealed class RollingFiguresDataset : IReportDataset
 
     public IReadOnlyList<ReportField> Fields { get; } =
     [
-        new(TimeField, "Window end", ReportFieldKind.Time, null, "The end of the window the row's figures cover, Unix milliseconds."),
+        new(TimeField, "Time", ReportFieldKind.Time, null, "The time of the point, in Unix milliseconds. The figures in the row are for the days before this time."),
         .. ValueFields,
     ];
 
@@ -136,6 +136,7 @@ internal sealed class RollingFiguresDataset : IReportDataset
         IReadOnlyList<ReportOmittedField> omitted = [];
         foreach (var end in ends)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var output = await source.Dataset.RunAsync(Over(end - window, end), cancellationToken);
             var figures = output.Rows.Count > 0 ? output.Rows[0] : new Dictionary<string, object?>();
             var row = new Dictionary<string, object?> { [TimeField] = end.ToUnixTimeMilliseconds() };
@@ -147,14 +148,14 @@ internal sealed class RollingFiguresDataset : IReportDataset
 
         var clock = request.Clock;
         var cutNote = cut
-            ? $"Only the last {MaxSteps} steps are shown, from {ReportFacts.Instant(ends[0], clock)}."
+            ? $"This shows only the last {MaxSteps} points, from {ReportFacts.Instant(ends[0], clock)}."
             : null;
         return new ReportDatasetOutput
         {
             Rows = rows,
             Summary = Summarise(heading, rows, omitted, request.UseMmol, clock, cutNote),
-            Sentence = $"Each point gives the last {ReportFacts.Plural(parameters.WindowDays, "day")} to its time.",
-            Context = $"{ReportFacts.Window(ends[0] - window, ends[^1], clock)}. {ReportFacts.Plural(rows.Count, "step")}.",
+            Sentence = $"Each point shows the figures for {Days(parameters.WindowDays)} before it.",
+            Context = $"{ReportFacts.Window(ends[0] - window, ends[^1], clock)}. {ReportFacts.Plural(rows.Count, "point")}.",
             Omitted = omitted,
             CompleteFrom = cut ? ends[0].ToUnixTimeMilliseconds() : null,
             CutNote = cutNote,
@@ -162,10 +163,13 @@ internal sealed class RollingFiguresDataset : IReportDataset
     }
 
     internal const string HistoryLimitedNote =
-        "Not shown: this token reads only the last 24 hours, so it cannot read the figures over a period of days.";
+        "Not shown: this token can read only the last 24 hours. The figures for each point need more days of data.";
 
     private static string Heading(Source source, RollingFiguresParameters parameters) =>
-        $"{source.Dataset.Label} over the last {ReportFacts.Plural(parameters.WindowDays, "day")}, each {EnumWireNames<ReportRollingStep>.Of(parameters.Every)}";
+        $"{source.Dataset.Label} for {Days(parameters.WindowDays)} before each point, one point each {EnumWireNames<ReportRollingStep>.Of(parameters.Every)}";
+
+    /// <summary>"the day" or "the 14 days".</summary>
+    private static string Days(int days) => days == 1 ? "the day" : $"the {ReportFacts.Plural(days, "day")}";
 
     /// <summary>
     /// The ends of the steps from <paramref name="from"/> to <paramref name="to"/>, oldest first: <paramref name="to"/>,
@@ -211,7 +215,7 @@ internal sealed class RollingFiguresDataset : IReportDataset
         ReportClock clock,
         string? cutNote)
     {
-        var lines = new List<string> { $"{heading}. One row for each step, each the figures of the window that ends at it." };
+        var lines = new List<string> { $"{heading}. Each row is one point, with the figures for the days before it." };
         foreach (var row in rows)
         {
             var figures = ValueFields

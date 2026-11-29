@@ -253,10 +253,11 @@ internal sealed class ReportSignalAvailability(
     public async Task<CustomReportSignalAvailability> ForRangeAsync(
         int hours, IReadOnlySet<string> granted, bool historyClamped, CancellationToken cancellationToken)
     {
-        hours = Math.Clamp(hours, 1, ReportSpec.MaxRangeHours);
+        var workspace = ReportWorkspace.Build(registry, granted);
+        hours = Math.Clamp(hours, 1, (int)workspace.MaxRangeHours);
         if (historyClamped)
             hours = Math.Min(hours, (int)ReportSpecRunner.ClampedHistory.TotalHours);
-        var permitted = ReportWorkspace.Build(registry, granted).Signals.Where(s => s.Permitted).Select(s => s.Id).ToHashSet();
+        var permitted = workspace.Signals.Where(s => s.Permitted).Select(s => s.Id).ToHashSet();
         var now = time.GetUtcNow();
         var (from, to) = (now.AddHours(-hours).UtcDateTime, now.UtcDateTime);
 

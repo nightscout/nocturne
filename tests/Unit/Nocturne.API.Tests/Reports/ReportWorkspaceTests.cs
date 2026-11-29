@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Reports;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -283,7 +284,7 @@ public class ReportWorkspaceTests
 
         var result = await availability.ForRangeAsync(100_000, new HashSet<string>(), historyClamped: false, CancellationToken.None);
 
-        result.Hours.Should().Be(ReportSpec.MaxRangeHours);
+        result.Hours.Should().Be(V4ReadLimits.MaxAnalyticsSpanDays * 24, "no signal covers more, so the probe reads no more");
         result.Signals.Select(s => s.Signal).Should().Equal(ReportWorkspace.SignalTable.Select(s => s.Id));
         result.Signals.Should().OnlyContain(s => s.State == ReportSignalAvailability.NoAccess);
     }

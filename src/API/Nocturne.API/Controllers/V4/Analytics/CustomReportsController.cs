@@ -54,7 +54,7 @@ public class CustomReportsController(
 
     /// <summary>
     /// Whether each signal of the workspace has data in the last <paramref name="hours"/> hours (up to the longest
-    /// range a report covers): one existence read for each source of data the signals draw, not the data itself.
+    /// range a signal covers): one existence read for each source of data the signals draw, not the data itself.
     /// </summary>
     [HttpGet("catalogue/availability")]
     [RemoteQuery]

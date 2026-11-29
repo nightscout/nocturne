@@ -41,22 +41,24 @@ internal sealed class ReportRunCache
     private readonly HashSet<string> _counted = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Task<EventResponseDataset.EventRun>> _events = new(StringComparer.Ordinal);
     /// <summary>
-    /// The longest span one database read of the readings covers: the <see cref="IReportDataset.MaxRange"/> of every
-    /// dataset that reads them here. A longer range is read in spans of it.
+    /// The longest span one database read of the readings covers. A longer range, such as the span of a
+    /// <c>rolling_figures</c> series, is read in spans of it.
     /// </summary>
     internal static readonly TimeSpan MaxGlucoseReadSpan = TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
 
     /// <summary>
-    /// The most readings one run holds: the longest read a run makes, a <c>rolling_figures</c> range of
+    /// The most raw glucose readings one run holds (<see cref="GlucoseAsync"/>), counted over every read it keeps. It is
+    /// sized for the longest read a run makes, a <c>rolling_figures</c> range of
     /// <see cref="RollingFiguresParameters.MaxRangeDays"/> days and a window of <see cref="RollingFiguresParameters.MaxWindowDays"/>
-    /// (273 days), from a sensor that reads each minute. A read that would hold more is refused
-    /// (<see cref="ReportReadTooLargeException"/>).
+    /// (273 days), from a sensor that reads each minute, with one more day of readings for the read's inclusive ends and
+    /// a sensor that reads a little more often. A read that would hold more is refused (<see cref="ReportReadTooLargeException"/>).
     /// </summary>
     /// <remarks>
-    /// Insulin and carb records are not counted: a pump records them at most each few minutes, a small part of the readings,
-    /// and counting them would refuse that read for a reader of treatments.
+    /// It bounds this list only. The chart payload (<see cref="ChartAsync"/>), the dataset outputs and the insulin and
+    /// carb records are held outside it. A pump records insulin and carbs at most each few minutes, and counting them
+    /// would refuse the read the limit is sized for, for a reader of treatments.
     /// </remarks>
-    internal const int MaxHeldReadings = (RollingFiguresParameters.MaxRangeDays + RollingFiguresParameters.MaxWindowDays) * 24 * 60;
+    internal const int MaxHeldReadings = (RollingFiguresParameters.MaxRangeDays + RollingFiguresParameters.MaxWindowDays + 1) * 24 * 60;
 
     private readonly int _maxHeldReadings;
     private readonly List<GlucoseRead> _glucose = [];
