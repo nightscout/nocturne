@@ -128,7 +128,7 @@ public sealed class ConnectorPollerPostgresTests(ConnectorPollerPostgresTests.Da
     }
 
     /// <summary>
-    /// A tenant with no usable configuration finishes its row, which neither comes due again nor is
+    /// A tenant with no stored configuration finishes its row, which neither comes due again nor is
     /// enrolled again, and a configuration write reopens it a minute later, and the run that follows
     /// syncs.
     /// </summary>
@@ -160,32 +160,6 @@ public sealed class ConnectorPollerPostgresTests(ConnectorPollerPostgresTests.Da
         (await RunDueAsync(scheduler)).Should().Be(1, "the configuration write made the finished row due a minute later");
         poller.Syncs.Select(s => s.Tenant).Should().Equal(tenant);
         (await DueAtAsync(tenant)).Should().BeAfter(_clock.GetUtcNow(), "a configured row recurs on its interval");
-    }
-
-    /// <summary>
-    /// A resolved instance key change revives the finished rows of the jobs it names, each at its
-    /// phase within the spread, and leaves a row that is still scheduled, and other jobs' rows, alone.
-    /// </summary>
-    [Fact]
-    public async Task Reviving_finished_rows_makes_them_due_at_their_phase_and_leaves_the_rest()
-    {
-        var finished = Guid.CreateVersion7();
-        var scheduled = Guid.CreateVersion7();
-        await SeedTenantAsync(finished);
-        await SeedTenantAsync(scheduled);
-        var (scheduler, poller) = Start_();
-        await scheduler.EnrolAsync(default);
-        await FinishRowAsync(poller.Name, finished);
-        await FinishRowAsync("another-job", finished);
-        var scheduledDue = await DueAtAsync(scheduled);
-
-        var spread = TimeSpan.FromHours(1);
-        var revivedAt = Start + TimeSpan.FromDays(2);
-        await Ledger().ReviveFinishedAsync([poller.Name], revivedAt, spread, default);
-
-        (await NextDueAtAsync(poller.Name, finished)).Should().Be(revivedAt + JobPhase.Of(poller.Name, finished, spread), "the revived row comes due at its phase, worked out in SQL as in C#");
-        (await DueAtAsync(scheduled)).Should().Be(scheduledDue, "a row that is not finished keeps its time");
-        (await NextDueAtAsync("another-job", finished)).Should().BeNull("a job not named is left finished");
     }
 
     /// <summary>
@@ -400,22 +374,6 @@ public sealed class ConnectorPollerPostgresTests(ConnectorPollerPostgresTests.Da
 
     private async Task<DateTimeOffset?> NextDueAtAsync(string job, Guid tenant) =>
         (await Ledger().ListAsync(100_000, default)).Rows.Single(r => r.Job == job && r.TenantId == tenant).NextDueAt;
-
-    /// <summary>Gives <paramref name="tenant"/> a finished row of <paramref name="job"/>, adding it if absent.</summary>
-    private async Task FinishRowAsync(string job, Guid tenant)
-    {
-        await using var conn = new NpgsqlConnection(_migrator);
-        await conn.OpenAsync();
-        await using var upsert = new NpgsqlCommand(
-            """
-            INSERT INTO job_ledger (id, job, tenant_id, next_due_at, attempts) VALUES (@id, @job, @tenant, NULL, 0)
-            ON CONFLICT (job, tenant_id) DO UPDATE SET next_due_at = NULL
-            """, conn);
-        upsert.Parameters.AddWithValue("id", Guid.CreateVersion7());
-        upsert.Parameters.AddWithValue("job", job);
-        upsert.Parameters.AddWithValue("tenant", tenant);
-        await upsert.ExecuteNonQueryAsync();
-    }
 
     private async Task SeedTenantAsync(Guid tenant, bool active = true)
     {

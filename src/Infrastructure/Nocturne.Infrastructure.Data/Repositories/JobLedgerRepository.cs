@@ -28,14 +28,6 @@ public class JobLedgerRepository : IJobLedger
             52, 1), 53, 1), 'hex')::uuid
         """;
 
-    /// <summary>
-    /// The <see cref="JobPhase"/> of the row of <paramref name="job"/> for <paramref name="tenantId"/>
-    /// (SQL expressions) within <c>@spread_ms</c>, as an interval.
-    /// </summary>
-    private static string PhaseOffset(string job, string tenantId) =>
-        $"('x' || left(encode(sha256(convert_to({job} || ':' || {tenantId}::text, 'UTF8')), 'hex'), 8))::bit(32)::bigint"
-        + " * @spread_ms / 4294967296 * interval '1 millisecond'";
-
     private const string ClaimSql = """
         WITH claimed AS (
             UPDATE job_ledger
@@ -102,17 +94,13 @@ public class JobLedgerRepository : IJobLedger
     /// <remarks>The offset is <see cref="JobPhase.Of"/>, worked out in SQL.</remarks>
     private static readonly string EnrolPerTenantSql = $"""
         INSERT INTO job_ledger (id, job, tenant_id, next_due_at, attempts)
-        SELECT {UuidV7}, @job, t.id, @due + {PhaseOffset("@job", "t.id")}, 0
+        SELECT {UuidV7}, @job, t.id,
+               @due + ('x' || left(encode(sha256(convert_to(@job || ':' || t.id::text, 'UTF8')), 'hex'), 8))::bit(32)::bigint
+                      * @spread_ms / 4294967296 * interval '1 millisecond',
+               0
         FROM tenants t
         WHERE NOT EXISTS (SELECT 1 FROM job_ledger j WHERE j.job = @job AND j.tenant_id = t.id)
         ON CONFLICT DO NOTHING
-        """;
-
-    /// <remarks>The offset is <see cref="JobPhase.Of"/>, worked out in SQL.</remarks>
-    private static readonly string ReviveFinishedSql = $"""
-        UPDATE job_ledger
-        SET next_due_at = @due + {PhaseOffset("job", "tenant_id")}
-        WHERE job = ANY(@jobs) AND next_due_at IS NULL AND tenant_id IS NOT NULL
         """;
 
     private const string EnrolPlatformSql = """
@@ -251,17 +239,6 @@ public class JobLedgerRepository : IJobLedger
     /// <inheritdoc/>
     public Task EnrolPlatformAsync(string job, DateTimeOffset dueAt, CancellationToken ct) =>
         ExecuteAsync(EnrolPlatformSql, ct, Id(Guid.CreateVersion7()), Text("job", job), Timestamp("due", dueAt));
-
-    /// <inheritdoc/>
-    public Task ReviveFinishedAsync(IReadOnlyCollection<string> jobs, DateTimeOffset dueAt, TimeSpan spread, CancellationToken ct) =>
-        jobs.Count == 0
-            ? Task.CompletedTask
-            : ExecuteAsync(
-                ReviveFinishedSql,
-                ct,
-                new NpgsqlParameter("jobs", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = jobs.ToArray() },
-                Timestamp("due", dueAt),
-                new NpgsqlParameter("spread_ms", NpgsqlDbType.Bigint) { Value = Math.Max(0L, (long)spread.TotalMilliseconds) });
 
     /// <inheritdoc/>
     public Task RequestAsync(string job, Guid? tenantId, TimeSpan after, CancellationToken ct) =>
