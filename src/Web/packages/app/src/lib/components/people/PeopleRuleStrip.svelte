@@ -103,7 +103,7 @@
 {#if failed}
   <p class="flex min-h-8 flex-wrap items-center gap-x-1 text-sm text-muted-foreground" data-testid="people-rule-strip">
     The flag rules did not load.
-    <a class="underline underline-offset-4" href={resolve("/(authenticated)/people/rules")}>See your rules</a>
+    <a class="underline underline-offset-4" href={resolve("/(authenticated)/people/rules")}>See flag rules</a>
   </p>
 {:else if ready}
   <section
@@ -173,7 +173,7 @@
       href={resolve("/(authenticated)/people/rules")}
     >
       <Settings2 class="size-4" aria-hidden="true" />
-      {canEdit ? "Edit your rules" : "See your rules"}
+      {canEdit ? "Edit flag rules" : "See flag rules"}
     </Button>
   </section>
 {:else}

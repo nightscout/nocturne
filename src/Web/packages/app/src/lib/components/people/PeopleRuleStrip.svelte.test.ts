@@ -94,7 +94,7 @@ describe("PeopleRuleStrip", () => {
   it("links to the viewer's rules, as a change where they may change them", async () => {
     render(PeopleRuleStrip, { props: { teams: [] } });
 
-    const link = page.getByRole("link", { name: "Edit your rules" });
+    const link = page.getByRole("link", { name: "Edit flag rules" });
     await expect.element(link).toBeVisible();
     expect(link.element().getAttribute("href")).toBe("/people/rules");
   });
@@ -104,7 +104,7 @@ describe("PeopleRuleStrip", () => {
     pageState.data.refusedStaffWritesAsDemoSubject = true;
     render(PeopleRuleStrip, { props: { teams: [] } });
 
-    await expect.element(page.getByRole("link", { name: "See your rules" })).toBeVisible();
+    await expect.element(page.getByRole("link", { name: "See flag rules" })).toBeVisible();
   });
 
   it("says when no rule applies", async () => {
@@ -177,6 +177,6 @@ describe("PeopleRuleStrip", () => {
     render(PeopleRuleStrip, { props: { teams: [ward] } });
 
     await expect.element(page.getByText("The flag rules did not load.")).toBeVisible();
-    await expect.element(page.getByRole("link", { name: "See your rules" })).toBeVisible();
+    await expect.element(page.getByRole("link", { name: "See flag rules" })).toBeVisible();
   });
 });
