@@ -89,9 +89,52 @@ internal static class StateSpanSuccession
     internal static bool EndsAtSuperseder(StateSpanEntity span, DateTime supersederStart) =>
         span.EndTimestamp == supersederStart;
 
+    /// <summary>
+    /// The end a span released by the removal of <paramref name="removed"/>, which ended it, lasts no later
+    /// than, or null when it reopens. In PumpMode a superseder's own end, one neither supersession gave it
+    /// nor at its own start (<see cref="EndsNothing"/>), records the pump leaving that state, which ended
+    /// the released span too. A superseder ended by a span <paramref name="removedIds"/> also names is
+    /// followed to that span, so a chain removed at once still yields the end of its own at its tail. A
+    /// superseder ended by a span that stays leaves the released span to end at that span. In other
+    /// categories a span's end is its own duration, no fact about the span it cut, so that span reopens.
+    /// The end is not a supersession end: it carries no pointer, and a restore of
+    /// <paramref name="removed"/> or a later arrival does not move it (<see cref="IsMovable"/>).
+    /// </summary>
+    /// <param name="removed">The released span's superseder, as stored.</param>
+    /// <param name="superseders">The span each superseder along the chain names, as stored, by its id.</param>
+    /// <param name="removedIds">Every span removed with <paramref name="removed"/>.</param>
+    internal static DateTime? RemovedSupersederEnd(
+        StateSpanEntity removed,
+        IReadOnlyDictionary<Guid, StateSpanEntity> superseders,
+        IReadOnlySet<Guid> removedIds)
+    {
+        var seen = new HashSet<Guid>();
+        for (var span = removed;
+             SameStateOnly(span.Category) && span.EndTimestamp is not null && !EndsNothing(span) && seen.Add(span.Id);
+             span = superseders[span.SupersededById!.Value])
+        {
+            if (Extensions.StateSpanSupersessionExtensions.SupersededEnd(span, superseders) is null)
+                return span.EndTimestamp;
+            if (!removedIds.Contains(span.SupersededById!.Value))
+                return null;
+        }
+
+        return null;
+    }
+
     /// <summary>The end and pointer a span takes when <paramref name="successor"/> is its first live successor, or open when it has none.</summary>
     internal static (DateTime? End, Guid? SupersededById) EndAt(StateSpanEntity? successor) =>
         successor is null ? (null, null) : (successor.StartTimestamp, successor.Id);
+
+    /// <summary>
+    /// The end and pointer a span that lasts no later than <paramref name="endsBy"/> takes: that end with no
+    /// pointer when <paramref name="successor"/> starts no earlier, else <see cref="EndAt(StateSpanEntity?)"/>.
+    /// </summary>
+    internal static (DateTime? End, Guid? SupersededById) EndAt(StateSpanEntity? successor, DateTime? endsBy)
+    {
+        var end = TimeBounds.Earlier(endsBy, successor?.StartTimestamp);
+        return end == endsBy ? (end, null) : EndAt(successor);
+    }
 
     /// <summary>
     /// The first of <paramref name="candidates"/>, in order, that is <paramref name="eligible"/> and

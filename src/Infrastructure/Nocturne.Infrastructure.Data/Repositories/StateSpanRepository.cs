@@ -752,7 +752,7 @@ public class StateSpanRepository : IStateSpanRepository
             if (saved == 0)
                 return [];
 
-            await db.ReopenSupersededAsync([entity.Id, .. copyIds], purged: false, token);
+            await db.ReopenSupersededAsync([entity.Id, .. copyIds], StateSpanSupersessionExtensions.ReleaseCause.Deleted, token);
             return [StateSpanMapper.ToDomainModel(entity), .. copies.Select(StateSpanMapper.ToDomainModel)];
         }, ct: cancellationToken);
         if (deleted.Count > 0)
@@ -804,10 +804,10 @@ public class StateSpanRepository : IStateSpanRepository
                 return 0;
 
             await db.PlanForEachArrayAsync(rebuilt.Length, token);
-            var count = await db.AuditedSoftDeleteAsync(
+            // First, so the delete's own release, which would end them at a deleted span's own end, finds none.
+            await db.ReopenSupersededAsync(rebuilt, StateSpanSupersessionExtensions.ReleaseCause.Rewritten, token);
+            return await db.AuditedSoftDeleteAsync(
                 db.StateSpans.Where(s => rebuilt.Contains(s.Id)), auditContext: null, "pump-suspension-rebuild", token);
-            await db.ReopenSupersededAsync(rebuilt, purged: false, token);
-            return count;
         }, ct: cancellationToken);
         if (deleted > 0)
             await ReportWrittenAsync();
@@ -884,7 +884,7 @@ public class StateSpanRepository : IStateSpanRepository
                 await db.SaveChangesAsync(token);
                 count += closed.Count;
                 Guid[] endingNothing = [.. closed.Where(s => StateSpanSuccession.EndsNothing(s)).Select(s => s.Id)];
-                var released = await db.ReopenSupersededAsync(endingNothing, purged: false, token);
+                var released = await db.ReopenSupersededAsync(endingNothing, StateSpanSupersessionExtensions.ReleaseCause.Rewritten, token);
                 Guid[] reopened = [.. released.Where(r => r.Value.End is null).Select(r => r.Key)];
                 db.ChangeTracker.Clear();
                 if (reopened.Length == 0)
@@ -1041,7 +1041,8 @@ public class StateSpanRepository : IStateSpanRepository
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var purged = await db.ExecuteInTransactionAsync(async ct =>
         {
-            var count = await db.StateSpans.PurgeAsync(s => s.Source == source, ct);
+            var count = await db.StateSpans.PurgeAsync(
+                s => s.Source == source, StateSpanSupersessionExtensions.ReleaseCause.Replaced, ct);
             var written = stateSpans.Select(StateSpanMapper.ToEntity).ToList();
             db.StateSpans.AddRange(written);
             await db.SaveChangesAsync(ct);

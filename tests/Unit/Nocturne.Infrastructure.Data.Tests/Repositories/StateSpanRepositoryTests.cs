@@ -1,8 +1,10 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Repositories;
@@ -2806,6 +2808,47 @@ public class StateSpanRepositoryTests : IDisposable
         await _repository.DeleteStateSpanAsync("bystander");
 
         (await LiveRowsAsync())["first"].SupersededById.Should().Be(supersessor);
+    }
+
+    // --- Removing a superseder that ended of its own accord ---
+
+    private static StateSpan Suspension(int startHour, string originalId, int? endHour = null) =>
+        Span(StateSpanCategory.PumpMode, PumpModeState.Suspended.ToString(), startHour, originalId, endHour);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RemovingASuspensionThatEndedOfItsOwnAccord_EndsTheSuspensionItCutAtThatEnd(bool purge)
+    {
+        await _repository.UpsertStateSpanAsync(Suspension(8, "pump"));
+        var cutter = Suspension(9, "cutter", endHour: 10);
+        cutter.Source = DataSources.DemoService;
+        await _repository.UpsertStateSpanAsync(cutter);
+        (await LiveRowsAsync())["pump"].EndTimestamp.Should().Be(BatchDay.AddHours(9));
+
+        if (purge)
+            await new DemoDataPurgeRepository(_context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>())
+                .PurgeAsync(CancellationToken.None);
+        else
+            await _repository.DeleteStateSpanAsync("cutter");
+
+        var released = (await LiveRowsAsync())["pump"];
+        released.EndTimestamp.Should().Be(BatchDay.AddHours(10));
+        released.SupersededById.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task DeleteStateSpanAsync_AnOverrideThatEndedOfItsOwnAccord_ReopensTheOverrideItCut()
+    {
+        await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "first"));
+        await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 9, "second", endHour: 10));
+        (await LiveRowsAsync())["first"].EndTimestamp.Should().Be(BatchDay.AddHours(9));
+
+        await _repository.DeleteStateSpanAsync("second");
+
+        var released = (await LiveRowsAsync())["first"];
+        released.EndTimestamp.Should().BeNull();
+        released.SupersededById.Should().BeNull();
     }
 
     // --- A supersession pointer a caller sends is never stored ---
