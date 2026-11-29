@@ -298,7 +298,9 @@ public class JobLedgerRepository : IJobLedger
     public async Task<int> CountFailingAsync(CancellationToken ct)
     {
         await using var db = await _contexts.CreatePlatformAsync(ct);
-        return await db.JobLedger.CountAsync(j => j.Attempts > 0, ct);
+        return await db.JobLedger.CountAsync(
+            j => j.Attempts > 0 && !db.Tenants.Any(t => t.Id == j.TenantId && !t.IsActive),
+            ct);
     }
 
     private static DateTimeOffset? Utc(DateTime? at) =>

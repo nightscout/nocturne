@@ -134,6 +134,51 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         (await RowAsync(skips, inactive)).NextDueAt.Should().Be(Start, "the skipped row stays due");
     }
 
+    /// <summary>
+    /// The skip is applied before a job's room is counted, so an inactive tenant's row due first does
+    /// not take the one place an active tenant's row due later needs.
+    /// </summary>
+    [Fact]
+    public async Task An_inactive_tenants_row_due_first_does_not_use_up_the_jobs_room()
+    {
+        var inactive = await SeedTenantAsync(active: false);
+        var ledger = Ledger();
+        const string job = "test-skips-inactive";
+        await ledger.RequestAsync(job, inactive, default);
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        var active = await SeedTenantAsync();
+        await ledger.RequestAsync(job, active, default);
+        var now = _clock.GetUtcNow();
+
+        var leases = await ledger.ClaimDueAsync(
+            "p", Only(job, room: 1), NoGroups, new HashSet<string> { job }, 1, now, now + JobScheduler.LeaseLength, default);
+
+        leases.Should().ContainSingle().Which.Tenant!.TenantId.Should().Be(active);
+    }
+
+    /// <summary>
+    /// An inactive tenant's failed row is left out of the failing count: a job that skips inactive
+    /// tenants does not run it again, so nothing would ever clear it.
+    /// </summary>
+    [Fact]
+    public async Task An_inactive_tenants_failed_row_is_not_counted_as_failing()
+    {
+        var inactive = await SeedTenantAsync();
+        var active = await SeedTenantAsync();
+        var ledger = Ledger();
+        const string job = "test-failing";
+        await ledger.EnrolPerTenantAsync(job, Start, TimeSpan.Zero, default);
+        foreach (var lease in await ledger.ClaimDueAsync(
+                     "p", Only(job), NoGroups, NoActiveOnly, 10, Start, Start + JobScheduler.LeaseLength, default))
+            await ledger.FailAsync(lease, "boom", Start + TimeSpan.FromMinutes(1), default);
+        (await ledger.CountFailingAsync(default)).Should().Be(2);
+
+        await SetActiveAsync(inactive, false);
+
+        (await ledger.CountFailingAsync(default)).Should().Be(1);
+        (await RowAsync(job, active)).Attempts.Should().Be(1);
+    }
+
     [Fact]
     public async Task A_row_whose_holder_died_is_claimed_once_its_lease_runs_out()
     {
@@ -618,7 +663,7 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         await scheduler.DrainAsync();
     }
 
-    private static IReadOnlyDictionary<string, int> Only(string job) => new Dictionary<string, int> { [job] = int.MaxValue };
+    private static IReadOnlyDictionary<string, int> Only(string job, int room = int.MaxValue) => new Dictionary<string, int> { [job] = room };
 
     private static readonly IReadOnlyDictionary<string, string> NoGroups = new Dictionary<string, string>();
 
@@ -667,17 +712,25 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
     private async Task<Guid> SeedTenantAsync(bool active = true)
     {
         var tenant = Guid.CreateVersion7();
-        await using var conn = new NpgsqlConnection(_migrator);
-        await conn.OpenAsync();
-        await conn.SeedTenantAsync(tenant, tenant.ToString("N"), "T");
-        if (!active)
+        await using (var conn = new NpgsqlConnection(_migrator))
         {
-            await using var deactivate = new NpgsqlCommand("UPDATE tenants SET is_active = false WHERE id = @id", conn);
-            deactivate.Parameters.AddWithValue("id", tenant);
-            await deactivate.ExecuteNonQueryAsync();
+            await conn.OpenAsync();
+            await conn.SeedTenantAsync(tenant, tenant.ToString("N"), "T");
         }
 
+        if (!active)
+            await SetActiveAsync(tenant, false);
         return tenant;
+    }
+
+    private async Task SetActiveAsync(Guid tenant, bool active)
+    {
+        await using var conn = new NpgsqlConnection(_migrator);
+        await conn.OpenAsync();
+        await using var update = new NpgsqlCommand("UPDATE tenants SET is_active = @active WHERE id = @id", conn);
+        update.Parameters.AddWithValue("id", tenant);
+        update.Parameters.AddWithValue("active", active);
+        await update.ExecuteNonQueryAsync();
     }
 
     /// <summary>Walks pages 1 to <see cref="DoneAfter"/>, one a run.</summary>

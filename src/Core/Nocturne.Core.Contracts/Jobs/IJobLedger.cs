@@ -100,7 +100,10 @@ public interface IJobLedger
     /// </summary>
     Task<JobLedgerListing> ListAsync(int limit, CancellationToken ct);
 
-    /// <summary>How many rows' last run failed.</summary>
+    /// <summary>
+    /// How many rows' last run failed, leaving out inactive tenants' rows: a job that skips inactive
+    /// tenants does not run such a row again until the tenant is active, so its failure is not current.
+    /// </summary>
     Task<int> CountFailingAsync(CancellationToken ct);
 }
 
