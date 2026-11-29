@@ -508,6 +508,19 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
     private static FlagFactCondition HoursSinceReading(Harness harness, double value = 1) =>
         harness.Condition("current_status", "hoursSinceReading", null, FlagComparison.Above, value, "h");
 
+    [Fact]
+    public void Only_the_current_status_and_the_pumps_facts_are_judged_on_the_overviews_own_reads()
+    {
+        var harness = new Harness();
+        var reservoir = harness.Condition("device_status", "reservoir", null, FlagComparison.Below, 20, "U");
+
+        FlagFactEvaluator.JudgedOnOwnReads(TimeBelow(harness)).Should().BeFalse();
+        FlagFactEvaluator.JudgedOnOwnReads(HoursSinceReading(harness)).Should().BeTrue();
+        FlagFactEvaluator.JudgedOnOwnReads(reservoir).Should().BeTrue();
+        harness.Evaluator.Begin([TimeBelow(harness), TimeBelowOwnRange(harness)], false).NeedsLiveReads.Should().BeFalse();
+        harness.Evaluator.Begin([TimeBelow(harness), HoursSinceReading(harness)], false).NeedsLiveReads.Should().BeTrue();
+    }
+
     // ---- figures and outcomes ----
 
     [Fact]

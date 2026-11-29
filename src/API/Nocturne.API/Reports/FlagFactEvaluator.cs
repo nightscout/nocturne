@@ -274,6 +274,9 @@ internal sealed class FlagFactEvaluator(
         /// <summary>How many people were pending.</summary>
         public int Pending { get; private set; }
 
+        /// <summary>Whether a condition is judged on the overview's own reads (<see cref="JudgedOnOwnReads"/>).</summary>
+        public bool NeedsLiveReads => _conditions.Any(JudgedOnOwnReads);
+
         /// <summary>
         /// The conditions <paramref name="applicable"/> indexes for <paramref name="person"/>, read in
         /// <paramref name="personScope"/> (the overview's scope for the person) and on <paramref name="live"/>. A condition
@@ -354,8 +357,8 @@ internal sealed class FlagFactEvaluator(
             : FlagPersonState.Judged;
 
         /// <summary>
-        /// The conditions of <paramref name="group"/>, one read's, that are judged on <paramref name="live"/>, with the
-        /// figures they are judged on; null when none are.
+        /// The conditions of <paramref name="group"/>, one read's, that are judged on <paramref name="live"/>
+        /// (<see cref="JudgedOnOwnReads"/>), with the figures they are judged on; null when none are.
         /// </summary>
         private (IReadOnlyList<int> Judged, ServedRead Read)? OnOwnReads(IReadOnlyList<int> group, FlagLiveReads live, DateTimeOffset now)
         {
@@ -423,6 +426,14 @@ internal sealed class FlagFactEvaluator(
             return (new ServedRead(figures, shared, mark), FlagPersonState.Judged);
         }
     }
+
+    /// <summary>
+    /// Whether <paramref name="condition"/> is judged on the overview's own reads of a person (<see cref="FlagLiveReads"/>)
+    /// rather than on a kept read: the current status facts, and the pump's device status facts.
+    /// </summary>
+    internal static bool JudgedOnOwnReads(FlagFactCondition condition) =>
+        condition.Dataset.Name == CurrentStatusParameters.Name
+        || (condition.Dataset.Name == DeviceStatusParameters.Name && DeviceStatusDataset.PumpFields.Contains(condition.Field.Name));
 
     /// <summary>The fields <paramref name="shared"/> ask of one read, and the scopes it is read under.</summary>
     private static (ReportReadShape Shape, IReadOnlySet<string> Granted) ShapeOf(IReadOnlyList<FlagFactCondition> shared) =>

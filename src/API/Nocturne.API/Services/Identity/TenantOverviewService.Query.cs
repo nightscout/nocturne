@@ -33,6 +33,17 @@ public partial class TenantOverviewService
     {
         var people = await NarrowAsync(subjectId, glucoseReadTenants, query, credentialLimitTo24Hours, ct);
         var run = await BeginRulesAsync(subjectId, rules, query, people, credentialLimitTo24Hours, ct);
+        return await KeepAsync(people, run, query, credentialLimitTo24Hours, ct);
+    }
+
+    /// <summary>The items of <paramref name="people"/>, judged by <paramref name="run"/>, that <paramref name="query"/> keeps, in its order.</summary>
+    private async Task<KeptItems> KeepAsync(
+        IReadOnlyList<GlucoseReadTenant> people,
+        IViewerFlagRuleRun? run,
+        PeopleQuery query,
+        bool credentialLimitTo24Hours,
+        CancellationToken ct)
+    {
         var hasFactFilters = query.AllFilters.Any(f => f.Kind == PeopleFilterKind.Fact);
         List<(TenantOverviewItem Item, bool MatchesFilters)> built;
         try
@@ -55,6 +66,12 @@ public partial class TenantOverviewService
         return new KeptItems(items, run?.PeopleWithRulesPending ?? 0, run?.Teams ?? []);
     }
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// A fact judged on a kept read (every period fact) needs nothing of what the overview reads of a person itself, so
+    /// each person is judged in a scope of their own with none of those reads (<see cref="CountWithoutLiveReadsAsync"/>).
+    /// Only a fact the run judges on those reads (<see cref="IViewerFlagRuleRun.NeedsLiveReads"/>) builds each item.
+    /// </remarks>
     public async Task<FactFilterCount> CountFactMatchesAsync(
         Guid subjectId,
         IReadOnlyList<GlucoseReadTenant> people,
@@ -62,9 +79,53 @@ public partial class TenantOverviewService
         bool credentialLimitTo24Hours,
         CancellationToken ct)
     {
-        var kept = await KeptItemsAsync(
-            subjectId, people, OverviewRuleSet.Fixed, new PeopleQuery(null, [fact], null), credentialLimitTo24Hours, ct);
-        return new FactFilterCount(kept.Items.Count, kept.Pending);
+        var query = new PeopleQuery(null, [fact], null);
+        var narrowed = await NarrowAsync(subjectId, people, query, credentialLimitTo24Hours, ct);
+        var run = await BeginRulesAsync(subjectId, OverviewRuleSet.Fixed, query, narrowed, credentialLimitTo24Hours, ct);
+        if (run is null)
+            return new FactFilterCount(0, 0);
+        if (run.NeedsLiveReads)
+        {
+            var kept = await KeepAsync(narrowed, run, query, credentialLimitTo24Hours, ct);
+            return new FactFilterCount(kept.Items.Count, kept.Pending);
+        }
+
+        try
+        {
+            return new FactFilterCount(await CountWithoutLiveReadsAsync(narrowed, run, credentialLimitTo24Hours, ct), run.PeopleWithRulesPending);
+        }
+        finally
+        {
+            run.Finish();
+        }
+    }
+
+    /// <summary>
+    /// How many of <paramref name="people"/> every fact filter of <paramref name="run"/> matches, each judged in turn in
+    /// a scope that reads as the caller for them, as <see cref="BuildItemsAsync"/> judges them, but with no live read. A
+    /// person whose judging fails is not counted, as the overview keeps no one whose read failed.
+    /// </summary>
+    private async Task<int> CountWithoutLiveReadsAsync(
+        IReadOnlyList<GlucoseReadTenant> people, IViewerFlagRuleRun run, bool credentialLimitTo24Hours, CancellationToken ct)
+    {
+        var matched = 0;
+        foreach (var person in people)
+        {
+            var access = ItemAccess.Of(person, credentialLimitTo24Hours);
+            var matches = await TryBuildAsync(
+                person.Tenant,
+                async () =>
+                {
+                    await using var scope = OpenTenantScope(person.Tenant, access.HistoryClamped);
+                    var judged = await run.JudgeAsync(
+                        person, scope.ServiceProvider, latest: null, activeTrackers: null, pump: null, onBoard: null, ct);
+                    return judged.MatchesFilters;
+                },
+                () => false);
+            if (matches)
+                matched++;
+        }
+        return matched;
     }
 
     /// <summary>
