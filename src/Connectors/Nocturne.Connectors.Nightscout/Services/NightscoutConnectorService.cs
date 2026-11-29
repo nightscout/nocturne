@@ -734,7 +734,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     /// <param name="DeleteAsync">Deletes this connector's rows under the ids, returning how many.</param>
     /// <param name="FoundAroundAsync">
     ///     Whether a read of the range around a stored time finds an id <paramref name="ExistsAsync"/>
-    ///     did not, for a document no find by id can reach; none when null.
+    ///     did not, for a document no find by id can reach.
     /// </param>
     private sealed record GoneUpstream(
         string Collection,
@@ -742,14 +742,15 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         Func<string, bool> CanLookUp,
         Func<string, DateTime, CancellationToken, Task<bool>> ExistsAsync,
         Func<IReadOnlySet<string>, CancellationToken, Task<int>> DeleteAsync,
-        Func<string, DateTime, CancellationToken, Task<bool>>? FoundAroundAsync = null);
+        Func<string, DateTime, CancellationToken, Task<bool>> FoundAroundAsync);
 
     private GoneUpstream TreatmentsGoneUpstream(IConnectorPublisher publisher) => new(
         "treatments",
         (from, to, ct) => publisher.Treatments.GetStoredTreatmentIdsAsync(ConnectorSource, from, to, ct),
         _ => true,
         TreatmentExistsUpstreamAsync,
-        (ids, ct) => publisher.Treatments.DeleteTreatmentsAsync(ConnectorSource, ids, ct));
+        (ids, ct) => publisher.Treatments.DeleteTreatmentsAsync(ConnectorSource, ids, ct),
+        async (id, at, ct) => (await ReadAroundAsync(id, at, ct)).Count > 0);
 
     /// <remarks>
     ///     Only an ObjectId can be asked for: a <c>find[_id]</c> of any other value is an error on releases
@@ -765,8 +766,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
 
     /// <summary>
     ///     Deletes this connector's stored rows from <paramref name="windowStart"/> on that
-    ///     <paramref name="read"/> lacks, once a lookup by id, and the read around its time where the
-    ///     collection has one (<see cref="GoneUpstream.FoundAroundAsync"/>), finds each one gone. The read alone
+    ///     <paramref name="read"/> lacks, once a lookup by id, and the read around its time
+    ///     (<see cref="GoneUpstream.FoundAroundAsync"/>), finds each one gone. The read alone
     ///     proves nothing: the crawl can step past a crowded millisecond, and a stored time
     ///     can differ from its created_at. The lookup is trusted only once it finds a record the
     ///     read did return, so a source that cannot answer it deletes nothing. A failed lookup also
@@ -818,7 +819,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 foreach (var (id, at) in kind)
                 {
                     if (await gone.ExistsAsync(id, at, cancellationToken)
-                        || (gone.FoundAroundAsync is { } foundAround && await foundAround(id, at, cancellationToken)))
+                        || await gone.FoundAroundAsync(id, at, cancellationToken))
                         _lookups.Remember(LookupSource, id, now + LookUpAgainAfter);
                     else
                         goneIds.Add(id);
