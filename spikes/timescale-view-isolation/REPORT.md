@@ -37,3 +37,27 @@ The owner allows Timescale to be nocturne-cloud only. Three shapes were compared
 
 **So (a) with zero nocturne changes is not possible**: the first startup after the conversion throws in
 `ReconcileShareRlsPoliciesAsync`, before the app serves anything.
+
+## Licence (question 7)
+
+Columnstore is Timescale License (TSL) code, not Apache-2. Text checked:
+`tsl/LICENSE-TIMESCALE` on timescale/timescaledb `main`, "Posted Date: September 24, 2020".
+
+- §2.1(b) grants use "solely as incorporated into or utilized with Your Value Added Products or
+  Services". §3.10 defines those as products that use Timescale "as a back-end function or part of a
+  software stack … in support of larger value-added products or services" that (i) are "not
+  primarily database storage or operations products or services", (ii) add "substantial value of a
+  different nature", and (iii) whose users "are prohibited, either contractually or technically,
+  from defining, redefining, or modifying the database schema … such as through use of the Timescale
+  Data Definition Interfaces".
+- Nocturne Cloud fits: users get a diabetes app over HTTP and never reach SQL, DDL or the database.
+  What the TSL forbids is offering Timescale itself (a DBaaS, or a wrapper that exposes its DDL/DML).
+- Two conditions to keep: §2.1(b)(1) asks that customers be **notified** that the Timescale software
+  is under the TSL, with a copy or URL of it (a line in the terms or the third-party notices page
+  does it), and §3.10(iii)/(b)(2) means no feature may ever let a user run DDL against the database
+  (custom reports or MCP tools that emit SQL would have to stay DML-only over app-defined objects).
+- Self-hosters are not affected if Timescale stays in nocturne-cloud. If upstream nocturne shipped
+  with Timescale, a self-hoster's own instance is "Internal Use" (§2.1(a)), also allowed, but the
+  Apache-2 builds some distributions ship (e.g. Debian's) do not include columnstore at all.
+
+Not legal advice; a lawyer should confirm the notification wording.
