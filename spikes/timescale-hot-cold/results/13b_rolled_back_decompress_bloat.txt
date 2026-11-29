@@ -1,0 +1,45 @@
+After 10b/10c (decompress every cold chunk, ALTER, then ROLLBACK) and 12 (rolled back):
+ cold_before 
+-------------
+ 902 MB
+(1 row)
+
+Time: 1220.465 ms (00:01.220)
+ cold_after_vacuum 
+-------------------
+ 903 MB
+(1 row)
+
+Time: 262.813 ms
+ cold_after_reindex 
+--------------------
+ 134 MB
+(1 row)
+
+ hot_before 
+------------
+ 331 MB
+(1 row)
+
+ hot_after_vacuum 
+------------------
+ 331 MB
+(1 row)
+
+ hot_avg_leaf_density 
+----------------------
+                  NaN
+(1 row)
+
+ ref_avg_leaf_density 
+----------------------
+                  NaN
+(1 row)
+
+              what              |  rows   |  total  | bytes_per_row 
+--------------------------------+---------+---------+---------------
+ ref (today's layout, all rows) | 2389824 | 1607 MB |           705
+ hot (last 30 days)             |  311019 | 331 MB  |          1117
+ cold (older)                   | 2078805 | 134 MB  |            68
+(3 rows)
+

@@ -1,0 +1,8 @@
+| growth GB/day | tiered | now (after move) | 12 months | 24 months | saved at 12 / 24 months | Volume EUR/month saved at 12 / 24 | EUR saved over 24 months |
+|---|---|---|---|---|---|---|---|
+| 0.4 | none | 80 GB | 226 GB | 372 GB | 0 / 0 GB | 0.0 / 0.0 | 0 |
+| 0.4 | glucose+aps (measured) | 50 GB | 131 GB | 212 GB | 95 / 160 GB | 5.4 / 9.1 | 135 |
+| 0.4 | all five (3 ratios assumed) | 34 GB | 81 GB | 127 GB | 145 / 245 GB | 8.3 / 14.0 | 205 |
+| 0.5 | none | 80 GB | 262 GB | 445 GB | 0 / 0 GB | 0.0 / 0.0 | 0 |
+| 0.5 | glucose+aps (measured) | 51 GB | 152 GB | 253 GB | 110 / 192 GB | 6.3 / 10.9 | 156 |
+| 0.5 | all five (3 ratios assumed) | 36 GB | 94 GB | 153 GB | 168 / 292 GB | 9.6 / 16.7 | 237 |
