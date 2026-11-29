@@ -66,6 +66,7 @@ export const load: LayoutServerLoad = async ({ locals, request, cookies, depends
     resolveTenantPresentation(locals),
     resolvePermissions(locals),
   ]);
+  locals.tenantPresentation = tenantPresentation;
   const sources = displayPreferenceSources(locals, cookies, tenantPresentation);
   const displayPreferences = displayPreferenceLayers(sources);
   const displayLanguage = resolveLanguage(

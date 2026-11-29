@@ -57,6 +57,12 @@ declare global {
 			/** Whether this request arrived on a public share host ({token}.share.{base-domain}). */
 			isShareHost: boolean;
 			/**
+			 * The tenant owner's presentation for a share or guest viewer, set by the root layout's
+			 * load, which runs before the page chunk the root classes are written into. Unset where
+			 * the layout did not run, or the viewer is neither.
+			 */
+			tenantPresentation?: UserDisplayPreferences | null;
+			/**
 			 * The sign-in address for this request, returning to the page it belongs to where that is
 			 * known. See `signInAddressForRequest`.
 			 */

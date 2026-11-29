@@ -2,25 +2,30 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const reducedMotion = vi.hoisted(() => ({ value: false }));
+vi.mock("svelte/motion", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("svelte/motion")>()),
+  prefersReducedMotion: (await import("#lib/test-stubs/reduced-motion.svelte.js")).prefersReducedMotion,
+}));
 vi.mock("water-ui", async (importOriginal) => ({
   ...(await importOriginal<typeof import("water-ui")>()),
   Artwork: (await import("#lib/test-stubs/Artwork.test-stub.svelte")).default,
   hostSurface: () => "light",
   watchSurface: () => () => {},
-  prefersReducedMotion: () => reducedMotion.value,
   getPresentation: () => "animated",
   WARM_IDLE_TIMEOUT_MS: 0,
   getEngineHost: () => ({ ready: true, booting: null }),
 }));
 
 import { fakePlayer } from "#lib/test-stubs/Artwork.test-stub.svelte";
+import { motion } from "#lib/test-stubs/reduced-motion.svelte.js";
+import { illustrations } from "#lib/stores/illustrations.svelte.js";
 import HubPainting from "./HubPainting.svelte";
 
 const artwork = () => page.getByTestId("artwork");
 
 beforeEach(() => {
-  reducedMotion.value = false;
+  motion.reduced = false;
+  illustrations.current = "animated";
   fakePlayer.seeks = [];
   fakePlayer.plays = 0;
   Object.assign(fakePlayer.state, { mode: "live", motion: "full", progress: 0, playing: false, finished: false });
@@ -59,7 +64,7 @@ describe("HubPainting", () => {
   });
 
   it("jumps rather than paints under reduced motion, on the baked strip", async () => {
-    reducedMotion.value = true;
+    motion.reduced = true;
     fakePlayer.state.motion = "reduced";
 
     render(HubPainting, { stop: 5, from: 2 });
@@ -67,6 +72,25 @@ describe("HubPainting", () => {
     await expect.element(artwork()).toHaveAttribute("data-mode", "baked");
     await expect.poll(() => fakePlayer.seeks).toEqual([5 / 6]);
     expect(fakePlayer.plays).toBe(0);
+  });
+
+  it("follows the OS setting changing while it is shown", async () => {
+    render(HubPainting, { stop: 3 });
+    await expect.element(artwork()).toHaveAttribute("data-mode", "auto");
+
+    motion.reduced = true;
+    await expect.element(artwork()).toHaveAttribute("data-mode", "baked");
+
+    motion.reduced = false;
+    await expect.element(artwork()).toHaveAttribute("data-mode", "auto");
+  });
+
+  it("takes the baked strip while illustrations are not animated", async () => {
+    illustrations.current = "still";
+
+    render(HubPainting, { stop: 3 });
+
+    await expect.element(artwork()).toHaveAttribute("data-mode", "baked");
   });
 
   it("stays out of sight when only the finished still can be shown, and says so at once", async () => {
