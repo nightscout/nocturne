@@ -74,6 +74,7 @@ public class PermissionAtomEnumConformanceTests
             [PermissionAtom.ConnectorsRead] = Scope.ConnectorsRead,
             [PermissionAtom.ConnectorsReadWrite] = Scope.ConnectorsReadWrite,
             [PermissionAtom.ReportsRead] = Scope.ReportsRead,
+            [PermissionAtom.GoalsWrite] = Scope.GoalsWrite,
             [PermissionAtom.TherapyRead] = Scope.TherapyRead,
             [PermissionAtom.TherapyReadWrite] = Scope.TherapyReadWrite,
             [PermissionAtom.AlertsRead] = Scope.AlertsRead,

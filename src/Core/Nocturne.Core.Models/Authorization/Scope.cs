@@ -52,6 +52,11 @@ public static class Scope
     public const string FoodReadWrite = "food.readwrite";
     /// <summary>Read-only access to generated reports.</summary>
     public const string ReportsRead = "reports.read";
+    /// <summary>
+    /// Propose a goal for the person, or the next step of one. An owner of the site who holds it sets, accepts,
+    /// declines and retires goals instead; a proposal waits for an owner.
+    /// </summary>
+    public const string GoalsWrite = "goals.write";
 
     // Therapy settings
 
@@ -173,6 +178,7 @@ public static class Scope
         AlertsReadWrite,
         AlertsAcknowledge,
         ReportsRead,
+        GoalsWrite,
         IdentityRead,
         HeartRateRead,
         HeartRateReadWrite,
@@ -215,6 +221,7 @@ public static class Scope
         FoodRead, FoodReadWrite,
         ConnectorsRead, ConnectorsReadWrite,
         ReportsRead,
+        GoalsWrite,
         TherapyRead, TherapyReadWrite,
         AlertsRead, AlertsReadWrite, AlertsAcknowledge,
         IdentityRead,

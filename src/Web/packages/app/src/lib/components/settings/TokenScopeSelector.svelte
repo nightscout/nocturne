@@ -52,7 +52,7 @@
       },
       {
         header: "Platform",
-        categories: rowsFor(["alerts.read", "alerts.acknowledge", "reports.read"]),
+        categories: rowsFor(["alerts.read", "alerts.acknowledge", "reports.read", "goals.write"]),
       },
       {
         header: "Account",

@@ -1,0 +1,243 @@
+using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
+using Nocturne.API.Extensions;
+using Nocturne.API.Reports.Goals;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Reports;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Goals;
+using Nocturne.Infrastructure.Data.Extensions;
+using OpenApi.Remote.Attributes;
+
+namespace Nocturne.API.Controllers.V4.Analytics;
+
+/// <summary>A goal as it is set or proposed.</summary>
+/// <param name="Dataset">The dataset of the fact, as the goal facts list names it.</param>
+/// <param name="Field">The fact: a period fact of the dataset.</param>
+/// <param name="Days">Required: the last N days the figure covers, 1 to 90. Nullable so a body without it is refused.</param>
+/// <param name="Comparison">Required. Nullable so a body without it is refused, not read as the first comparison.</param>
+/// <param name="Value">Required, in the fact's unit: a glucose value in mg/dL. Nullable so a body without it is refused, not read as 0.</param>
+/// <param name="DueOn">The date the goal is meant to be reached by, if any.</param>
+public sealed record GoalRequest(
+    [property: Required] string Dataset,
+    [property: Required] string Field,
+    [property: Required] int? Days,
+    [property: Required] GoalComparison? Comparison,
+    [property: Required] double? Value,
+    DateOnly? DueOn) : IGoalTerms;
+
+/// <summary>The next step of a goal: the same fact, with new terms.</summary>
+/// <inheritdoc cref="GoalRequest"/>
+public sealed record GoalNextStepRequest(
+    [property: Required] int? Days,
+    [property: Required] GoalComparison? Comparison,
+    [property: Required] double? Value,
+    DateOnly? DueOn) : IGoalTerms;
+
+/// <summary>The terms every goal request carries. Nullable, so a request that leaves one out is refused.</summary>
+public interface IGoalTerms
+{
+    int? Days { get; }
+
+    GoalComparison? Comparison { get; }
+
+    double? Value { get; }
+
+    DateOnly? DueOn { get; }
+}
+
+/// <summary>
+/// A person's goals: each compares a period fact of the reports engine with a value. An owner of the site who holds
+/// <see cref="Scope.GoalsWrite"/> sets a goal, in force at once, and accepts, declines and retires; any other member
+/// who holds it proposes, and the proposal waits for an owner. At most one goal of a fact is in force; a new one
+/// replaces it only as its next step.
+/// </summary>
+/// <remarks>
+/// Reads need <see cref="Scope.ReportsRead"/> and writes <see cref="Scope.GoalsWrite"/> alone. A goal's progress needs
+/// the fact's own scopes as a flag fact does; a reader without them, or limited to 24 hours, gets the goal without
+/// progress and the reason
+/// (<see cref="GoalViews.Of"/>). Reads never write: the daily judging (<see cref="GoalJudgingJob"/>) records when a
+/// goal is reached. Share and guest links are refused, and the tables are hidden from shares too. Nothing is cached:
+/// progress is per reader.
+/// </remarks>
+[ApiController]
+[Tags("Analytics")]
+[Route("api/v4/goals")]
+[DenyNoAccountViewer]
+[Produces("application/json")]
+[ClientPropertyName("goals")]
+[ErrorEnvelope]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+public class GoalsController(
+    IGoalRepository goals,
+    IGoalCatalogue catalogue,
+    IGoalJudge judge,
+    ITenantMembershipRepository members,
+    ITenantAccessor tenant,
+    TimeProvider time) : ControllerBase
+{
+    internal const string OwnerOnlyCode = "goal_owner_only";
+    internal const string ActiveForFactCode = "goal_active_for_fact";
+    internal const string PredecessorReplacedCode = "goal_predecessor_replaced";
+    internal const string WrongStateCode = "goal_wrong_state";
+
+    /// <summary>The person's goals, oldest first, each with its record, its steps and its progress for the caller.</summary>
+    [HttpGet]
+    [RequireScope(Scope.ReportsRead)]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(GoalsResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<GoalsResponse>> GetGoals(CancellationToken ct)
+    {
+        var all = await goals.GetAllAsync(ct);
+        var views = await ViewsAsync(all, all, ct);
+        var mayWrite = HttpContext.HasScope(Scope.GoalsWrite);
+        var owner = mayWrite && await CallerIsOwnerAsync(ct);
+        return Ok(new GoalsResponse(views, CanSet: owner, CanPropose: mayWrite && !owner));
+    }
+
+    /// <summary>The consensus preset sets, each naming its source, and every period fact a goal may name. Reads no data.</summary>
+    [HttpGet("facts")]
+    [RequireScope(Scope.ReportsRead)]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(GoalFactsResponse), StatusCodes.Status200OK)]
+    public ActionResult<GoalFactsResponse> GetGoalFacts() => Ok(new GoalFactsResponse(catalogue.Presets, catalogue.Facts));
+
+    /// <summary>
+    /// Sets a goal, in force at once, when the caller is an owner; else proposes it, and it waits for an owner. Refused
+    /// with 409 while the fact has a goal in force: propose its next step instead.
+    /// </summary>
+    [HttpPost]
+    [RequireScope(Scope.GoalsWrite)]
+    [RemoteCommand(Invalidates = ["GetGoals"])]
+    [ProducesResponseType(typeof(GoalView), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public Task<IActionResult> CreateGoal([FromBody] GoalRequest request, CancellationToken ct) =>
+        CreateAsync(request.Dataset, request.Field, request, previousGoalId: null, ct);
+
+    /// <summary>
+    /// The next step of a goal in force, on its fact. An owner's is in force at once and moves the goal it follows to
+    /// reached, or to retired when it was never reached; anyone else's waits for an owner. Refused with 409 when the
+    /// goal is no longer in force.
+    /// </summary>
+    [HttpPost("{goalId:guid}/next-step")]
+    [RequireScope(Scope.GoalsWrite)]
+    [RemoteCommand(Invalidates = ["GetGoals"])]
+    [ProducesResponseType(typeof(GoalView), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ProposeNextStep(Guid goalId, [FromBody] GoalNextStepRequest request, CancellationToken ct)
+    {
+        if ((await goals.GetAllAsync(ct)).FirstOrDefault(g => g.Id == goalId) is not { } previous)
+            return NotFound();
+        return await CreateAsync(previous.Dataset, previous.Field, request, goalId, ct);
+    }
+
+    /// <summary>Puts a proposal in force. Owners only.</summary>
+    [HttpPost("{goalId:guid}/accept")]
+    [RequireScope(Scope.GoalsWrite)]
+    [RemoteCommand(Invalidates = ["GetGoals"])]
+    [ProducesResponseType(typeof(GoalView), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public Task<IActionResult> AcceptGoal(Guid goalId, CancellationToken ct) =>
+        AsOwnerAsync(subjectId => goals.AcceptAsync(goalId, subjectId, time.GetUtcNow().UtcDateTime, ct), ct);
+
+    /// <summary>Declines a proposal. Owners only.</summary>
+    [HttpPost("{goalId:guid}/decline")]
+    [RequireScope(Scope.GoalsWrite)]
+    [RemoteCommand(Invalidates = ["GetGoals"])]
+    [ProducesResponseType(typeof(GoalView), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public Task<IActionResult> DeclineGoal(Guid goalId, CancellationToken ct) =>
+        AsOwnerAsync(subjectId => goals.DeclineAsync(goalId, subjectId, time.GetUtcNow().UtcDateTime, ct), ct);
+
+    /// <summary>Retires a goal in force. Owners only.</summary>
+    [HttpPost("{goalId:guid}/retire")]
+    [RequireScope(Scope.GoalsWrite)]
+    [RemoteCommand(Invalidates = ["GetGoals"])]
+    [ProducesResponseType(typeof(GoalView), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public Task<IActionResult> RetireGoal(Guid goalId, CancellationToken ct) =>
+        AsOwnerAsync(subjectId => goals.RetireAsync(goalId, subjectId, time.GetUtcNow().UtcDateTime, ct), ct);
+
+    private async Task<IActionResult> CreateAsync(
+        string dataset, string field, IGoalTerms terms, Guid? previousGoalId, CancellationToken ct)
+    {
+        if (HttpContext.GetSubjectId() is not { } subjectId)
+            return Unauthorized();
+
+        var (days, comparison, value) = (terms.Days!.Value, terms.Comparison!.Value, terms.Value!.Value);
+        var errors = catalogue.Check(dataset, field, days, comparison, value);
+        if (errors.Count > 0)
+            return ValidationProblem(new ValidationProblemDetails(errors.ToDictionary(e => e.Key, e => e.Value)));
+
+        var draft = new GoalDraft(dataset, field, days, comparison, value, terms.DueOn, previousGoalId);
+        var write = await goals.CreateAsync(draft, subjectId, await CallerIsOwnerAsync(ct), time.GetUtcNow().UtcDateTime, ct);
+        return write.Change == GoalChange.Changed
+            ? StatusCode(StatusCodes.Status201Created, await ViewAsync(write.Goal!, ct))
+            : Refusal(write.Change);
+    }
+
+    private async Task<IActionResult> AsOwnerAsync(Func<Guid, Task<GoalWrite>> change, CancellationToken ct)
+    {
+        if (HttpContext.GetSubjectId() is not { } subjectId)
+            return Unauthorized();
+        if (!await CallerIsOwnerAsync(ct))
+        {
+            return this.ProblemWithCode(
+                OwnerOnlyCode, "Only an owner of this site can accept, decline or retire a goal.", StatusCodes.Status403Forbidden);
+        }
+
+        var write = await change(subjectId);
+        return write.Change == GoalChange.Changed ? Ok(await ViewAsync(write.Goal!, ct)) : Refusal(write.Change);
+    }
+
+    private IActionResult Refusal(GoalChange change) => change switch
+    {
+        GoalChange.ActiveForFact => this.ProblemWithCode(
+            ActiveForFactCode,
+            "This fact already has a goal in force. Propose the next step of that goal.",
+            StatusCodes.Status409Conflict),
+        GoalChange.PredecessorReplaced => this.ProblemWithCode(
+            PredecessorReplacedCode,
+            "The goal this step follows is no longer in force.",
+            StatusCodes.Status409Conflict),
+        GoalChange.WrongState => this.ProblemWithCode(
+            WrongStateCode,
+            "The goal is not in a state that allows this.",
+            StatusCodes.Status409Conflict),
+        GoalChange.OtherFact => ValidationProblem(new ValidationProblemDetails(new Dictionary<string, string[]>
+        {
+            ["field"] = ["A next step names the fact of the goal it follows."],
+        })),
+        _ => NotFound(),
+    };
+
+    /// <summary>A goal just written, as the caller reads it.</summary>
+    private async Task<GoalView> ViewAsync(Goal goal, CancellationToken ct) =>
+        (await ViewsAsync([goal], await goals.GetAllAsync(ct), ct))[0];
+
+    private Task<IReadOnlyList<GoalView>> ViewsAsync(IReadOnlyList<Goal> some, IReadOnlyList<Goal> all, CancellationToken ct) =>
+        judge.ViewAsync(
+            some, all, HttpContext.GetGrantedScopes(), HttpContext.IsCallerHistoryClamped(), HttpContext.RequestServices,
+            time.GetUtcNow(), ct);
+
+    /// <summary>
+    /// Whether the caller is an owner of the site: their membership whose end has not passed holds the Owner role, and
+    /// their credential holds <see cref="Scope.GoalsWrite"/>, so an owner's narrower app token is not an owner here.
+    /// </summary>
+    private async Task<bool> CallerIsOwnerAsync(CancellationToken ct) =>
+        HttpContext.HasScope(Scope.GoalsWrite)
+        && HttpContext.GetSubjectId() is { } subjectId
+        && await members.FindMemberAsync(tenant.TenantId, subjectId, ct) is { IsOwner: true } member
+        && !MembershipLiveness.HasEnded(member.AccessEndsAt, time.GetUtcNow().UtcDateTime);
+}

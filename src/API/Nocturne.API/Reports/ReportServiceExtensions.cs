@@ -1,3 +1,4 @@
+using Nocturne.API.Extensions;
 using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Services.Identity;
 
@@ -58,6 +59,11 @@ internal static class ReportServiceExtensions
         services.AddSingleton<FlagFactReads>();
         services.AddScoped<IViewerFlagRules, ViewerFlagRules>();
         services.AddScoped<IFlagRuleCatalogue, FlagRuleCatalogue>();
+        services.AddSingleton<Goals.GoalCatalogue>();
+        services.AddSingleton<Goals.IGoalCatalogue>(sp => sp.GetRequiredService<Goals.GoalCatalogue>());
+        services.AddSingleton<Goals.GoalJudge>();
+        services.AddSingleton<Goals.IGoalJudge>(sp => sp.GetRequiredService<Goals.GoalJudge>());
+        services.AddScheduledJob<Goals.GoalJudgingJob>();
         return services;
     }
 }

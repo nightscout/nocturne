@@ -274,6 +274,7 @@ public static class ServiceCollectionExtensions
 
         services.AddScoped<ILabHbA1cResultRepository, LabHbA1cResultRepository>();
         services.AddScoped<IReportSpecRepository, ReportSpecRepository>();
+        services.AddScoped<IGoalRepository, GoalRepository>();
 
         services.AddScoped<IApsSnapshotRepository, ApsSnapshotRepository>();
         services.AddScoped<IPumpSnapshotRepository, PumpSnapshotRepository>();

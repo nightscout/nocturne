@@ -124,6 +124,13 @@ public static class ColumnLengths
         public const int Field = 64;
     }
 
+    /// <summary>The string columns of a goal that a client sets.</summary>
+    public static class Goal
+    {
+        public const int Dataset = 64;
+        public const int Field = 64;
+    }
+
     /// <summary>The string columns of a do-not-disturb window.</summary>
     public static class DndWindow
     {

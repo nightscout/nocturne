@@ -31,4 +31,8 @@ public class RoleAccessLevelTests
     [InlineData("device.manage", RoleAccessLevel.Manage)]
     public void AnEditedClinician_IsJudgedByWhatItWasGiven(string added, RoleAccessLevel level) =>
         RoleAccessLevels.Of([.. RoleSeeds.Permissions[RoleSeeds.Clinician], added]).Should().Be(level);
+
+    [Fact]
+    public void ProposingGoals_IsReadOnly_SinceAnOwnerDecidesEachProposal() =>
+        RoleAccessLevels.Of([.. RoleSeeds.Permissions[RoleSeeds.Viewer], Scope.GoalsWrite]).Should().Be(RoleAccessLevel.ReadOnly);
 }

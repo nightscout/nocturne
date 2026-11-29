@@ -145,6 +145,7 @@ public class OAuthScopeEnumConformanceTests
             [OAuthScope.AlertsReadWrite] = Scope.AlertsReadWrite,
             [OAuthScope.AlertsAcknowledge] = Scope.AlertsAcknowledge,
             [OAuthScope.ReportsRead] = Scope.ReportsRead,
+            [OAuthScope.GoalsWrite] = Scope.GoalsWrite,
             [OAuthScope.IdentityRead] = Scope.IdentityRead,
             [OAuthScope.SharingReadWrite] = Scope.SharingReadWrite,
             [OAuthScope.HeartRateRead] = Scope.HeartRateRead,

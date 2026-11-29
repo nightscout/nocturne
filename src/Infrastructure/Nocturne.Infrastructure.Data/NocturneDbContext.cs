@@ -378,6 +378,12 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// <summary>Saved custom reports: a name and a report spec each.</summary>
     public DbSet<ReportSpecEntity> ReportSpecs { get; set; }
 
+    /// <summary>A person's goals, each a period fact compared with a value.</summary>
+    public DbSet<GoalEntity> Goals { get; set; }
+
+    /// <summary>The record of each goal: who set, proposed, agreed to, declined or retired it, and when it was reached.</summary>
+    public DbSet<GoalEventEntity> GoalEvents { get; set; }
+
     public DbSet<DeviceEventEntity> DeviceEvents { get; set; }
 
     public DbSet<BolusCalculationEntity> BolusCalculations { get; set; }
