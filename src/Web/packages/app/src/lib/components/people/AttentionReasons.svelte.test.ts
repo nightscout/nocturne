@@ -35,7 +35,7 @@ describe("AttentionReasons", () => {
     const flags = page.getByTestId("attention-flags");
     await expect.element(flags).toBeVisible();
     const item = flags.element();
-    expect(item.querySelector('[aria-hidden="true"].line-clamp-2')?.textContent?.trim()).toBe("Below 70 6.5%");
+    expect(item.querySelector('[aria-hidden="true"].line-clamp-2')?.textContent?.trim()).toBe("Below 70 6.5% (14 days)Hazard");
     expect(item.querySelector("svg.lucide-flag")?.getAttribute("class")).toContain("text-muted-foreground");
     expect(item.querySelector("svg.lucide-triangle-alert")).toBeNull();
     expect(item.className).not.toMatch(/severity/);
@@ -49,10 +49,10 @@ describe("AttentionReasons", () => {
 
     const item = page.getByTestId("attention-flags").element();
     expect(item.querySelector(".sr-only")?.textContent?.replace(/\s+/g, " ").trim()).toBe(
-      "Time below consensus range: 6.5% in the last 14 days. Rule: above 4%. Sensor worn 40% of the time. Team: Ward 4."
+      "Time below consensus range: 6.5% in the last 14 days. Rule: above 4%. Limited data: sensor worn 40% of the time. Team: Ward 4. Level: Warning."
     );
     expect(item.getAttribute("title")).toBe(
-      "Time below consensus range: 6.5% in the last 14 days. Rule: above 4%\nSensor worn 40% of the time\nTeam: Ward 4"
+      "Time below consensus range: 6.5% in the last 14 days. Rule: above 4%\nLimited data: sensor worn 40% of the time\nTeam: Ward 4\nLevel: Warning"
     );
   });
 
@@ -70,10 +70,47 @@ describe("AttentionReasons", () => {
 
     const summary = page.getByTestId("attention-flags").element().querySelector('[aria-hidden="true"].line-clamp-2')!;
     const phrases = [...summary.querySelectorAll(":scope > span.whitespace-nowrap")];
-    expect(phrases.map((phrase) => phrase.textContent?.trim())).toEqual(["TIR 43%", "Below 70 6.5%Yours"]);
+    expect(phrases.map((phrase) => phrase.textContent?.trim())).toEqual(["TIR 43% (14 days)", "Below 70 6.5% (14 days)Yours"]);
     expect(phrases[1].querySelector('[data-slot="badge"]')?.textContent?.trim()).toBe("Yours");
     expect(summary.textContent).toContain("·");
     expect(page.getByTestId("attention-flags").element().getAttribute("title")).not.toContain("(your rule");
+  });
+
+  it("marks a fact judged on limited data with the limited-data icon, and a warning with no level word", async () => {
+    render(AttentionReasons, {
+      props: { person: makePerson({ attention: [ruleAttention(makeRuleReason({ coverage: 40 }))] }) },
+    });
+
+    const item = page.getByTestId("attention-flags").element();
+    await expect.element(page.getByTestId("attention-flag-limited")).toBeInTheDocument();
+    expect(item.querySelector('[data-testid="attention-flag-limited"]')?.getAttribute("class")).toContain("lucide-circle-dashed");
+    expect(item.querySelector('[aria-hidden="true"].line-clamp-2')?.textContent).not.toMatch(/Warning|Hazard/);
+  });
+
+  it("shows no limited-data icon for a fact judged on enough data", async () => {
+    render(AttentionReasons, { props: { person: makePerson({ attention: [ruleAttention(makeRuleReason())] }) } });
+
+    await expect.element(page.getByTestId("attention-flags")).toBeVisible();
+    expect(page.getByTestId("attention-flag-limited").elements()).toHaveLength(0);
+  });
+
+  it("states one fact over two periods with each period, so the two figures do not read as one", async () => {
+    render(AttentionReasons, {
+      props: {
+        person: makePerson({
+          attention: [
+            ruleAttention(makeRuleReason({ value: 2, days: 1, source: FlagRuleSource.Team, team: ward })),
+            ruleAttention(makeRuleReason({ value: 6.2, source: FlagRuleSource.Team, team: ward })),
+          ],
+        }),
+      },
+    });
+
+    const summary = page.getByTestId("attention-flags").element().querySelector('[aria-hidden="true"].line-clamp-2')!;
+    expect([...summary.querySelectorAll(":scope > span.whitespace-nowrap")].map((phrase) => phrase.textContent?.trim())).toEqual([
+      "Below 70 2% (1 day)",
+      "Below 70 6.2% (14 days)",
+    ]);
   });
 
   it("states the no-data reason alone when a rule states the same fact", async () => {
@@ -141,6 +178,17 @@ describe("AttentionReasons", () => {
     await expect.element(team).toHaveTextContent("Team: Ward 4");
     expect(team.element().getAttribute("href")).toBe(`/settings/teams/${ward.id}`);
     expect(flag.element().querySelector("span.font-medium")).not.toBeNull();
+    expect(flag.element().querySelector('[data-slot="badge"]')).toBeNull();
+  });
+
+  it("states a hazard rule's level word beside its sentence in full", async () => {
+    render(AttentionReasons, {
+      props: { person: makePerson({ attention: [ruleAttention(makeRuleReason(), NotificationUrgency.Hazard)] }), detailed: true },
+    });
+
+    const flag = page.getByTestId("attention-flag");
+    await expect.element(flag).toBeVisible();
+    expect(flag.element().querySelector('[data-slot="badge"]')?.textContent?.trim()).toBe("Hazard");
   });
 
   it("names the team as text in full where it may not link, and no team for the viewer's own rule", async () => {

@@ -1,6 +1,7 @@
 import {
   FlagRuleComparison,
   FlagRuleSource,
+  NotificationUrgency,
   type FlagRule,
   type TenantOverviewRuleReason,
 } from "@nocturne/api-client";
@@ -102,9 +103,13 @@ export function factShortLabel(
   return shortLabelOf(dataset, field) ?? label;
 }
 
-/** A rule's reason as a short phrase, the fact's short name and the person's figure: `TIR 43%`. */
+/**
+ * A rule's reason as a short phrase: the fact's short name, the person's figure and, for a period fact, the period,
+ * so one fact over two periods never reads as two figures for one: `TIR 43% (14 days)`.
+ */
 export function ruleReasonShort(rule: TenantOverviewRuleReason): string {
-  return `${factShortLabel(rule.dataset, rule.field, rule.label ?? "")} ${factValue(rule.value ?? 0, rule.unit)}`;
+  const figure = `${factShortLabel(rule.dataset, rule.field, rule.label ?? "")} ${factValue(rule.value ?? 0, rule.unit)}`;
+  return rule.days == null ? figure : `${figure} (${periodText(rule.days)})`;
 }
 
 /** A rule as a chip: the fact's short name, the comparison as a sign, and the period, `TIR < 50% · 14 days`. */
@@ -132,15 +137,39 @@ export function ruleReasonDetails(rule: TenantOverviewRuleReason): string[] {
   if (rule.coverage != null) {
     // Coverage is stated only below the sufficiency mark, so it must never round up to read as the mark.
     const worn = Math.floor(rule.coverage).toLocaleString(formatLocale());
-    details.push(`Sensor worn ${worn}% of the time`);
+    details.push(`Limited data: sensor worn ${worn}% of the time`);
   }
   return details;
 }
 
-/** Everything a rule's reason states, one line each: its sentence, its details, and the team that holds the rule. */
-export function ruleReasonLines(rule: TenantOverviewRuleReason): string[] {
+/** The word for a rule's level; null for a rule with none. */
+export function ruleLevelWord(level: NotificationUrgency | null | undefined): string | null {
+  switch (level) {
+    case NotificationUrgency.Info:
+      return "Info";
+    case NotificationUrgency.Warn:
+      return "Warning";
+    case NotificationUrgency.Hazard:
+      return "Hazard";
+    case NotificationUrgency.Urgent:
+      return "Urgent";
+    default:
+      return null;
+  }
+}
+
+/**
+ * Everything a rule's reason states, one line each: its sentence, its details, the team that holds the rule, and
+ * the level its owner gave it.
+ */
+export function ruleReasonLines(
+  rule: TenantOverviewRuleReason,
+  level?: NotificationUrgency | null
+): string[] {
   const lines = [ruleReasonPhrase(rule), ...ruleReasonDetails(rule)];
   if (rule.team?.name) lines.push(`Team: ${rule.team.name}`);
+  const word = ruleLevelWord(level);
+  if (word) lines.push(`Level: ${word}`);
   return lines;
 }
 

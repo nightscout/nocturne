@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  FlagRuleComparison,
   FlagRuleSource,
   NotificationUrgency,
   TenantOverviewAttentionKind,
   type TenantOverviewAttention,
 } from "@nocturne/api-client";
 import { makeRuleReason, ruleAttention } from "./flag-rule-fixtures.js";
-import { flagFacts, flagReasons, isStrongLevel } from "./flag-reasons.js";
+import { flagFacts, flagReasons, isMarkedLevel, isStrongLevel } from "./flag-reasons.js";
 
 const ward = { id: "0193b6a0-0000-7000-8000-0000000000b1", name: "Ward 4" };
 const staleRule = ruleAttention(
@@ -41,15 +42,35 @@ describe("flag reasons", () => {
 });
 
 describe("flag facts", () => {
-  it("states one fact of one period once, with the highest level, as a team's when a team's rule met it", () => {
+  it("states the same rule held by two teams once, with the higher level, as a team's", () => {
     const facts = flagFacts([
-      { rule: makeRuleReason({ ruleValue: 4 }), level: NotificationUrgency.Info },
-      { rule: makeRuleReason({ ruleValue: 5, source: FlagRuleSource.Team, team: ward }), level: NotificationUrgency.Warn },
-      { rule: makeRuleReason({ ruleValue: 6 }), level: NotificationUrgency.Info },
+      { rule: makeRuleReason({ source: FlagRuleSource.Team, team: ward }), level: NotificationUrgency.Info },
+      {
+        rule: makeRuleReason({ source: FlagRuleSource.Team, team: { id: "0193b6a0-0000-7000-8000-0000000000b2", name: "Clinic" } }),
+        level: NotificationUrgency.Warn,
+      },
     ]);
 
     expect(facts).toHaveLength(1);
     expect(facts[0]).toMatchObject({ level: NotificationUrgency.Warn, yours: false });
+  });
+
+  it("keeps a personal rule apart from a team's rule of another value on the same fact, with its mark", () => {
+    const facts = flagFacts([
+      { rule: makeRuleReason({ ruleValue: 5, source: FlagRuleSource.Team, team: ward }), level: NotificationUrgency.Warn },
+      { rule: makeRuleReason({ ruleValue: 4 }), level: NotificationUrgency.Warn },
+    ]);
+
+    expect(facts.map((fact) => fact.yours)).toEqual([false, true]);
+  });
+
+  it("keeps rules of the other comparison apart", () => {
+    const facts = flagFacts([
+      { rule: makeRuleReason(), level: NotificationUrgency.Warn },
+      { rule: makeRuleReason({ comparison: FlagRuleComparison.Below }), level: NotificationUrgency.Warn },
+    ]);
+
+    expect(facts).toHaveLength(2);
   });
 
   it("marks a fact only the viewer's own rules met as theirs", () => {
@@ -64,19 +85,30 @@ describe("flag facts", () => {
     ]);
 
     expect(facts.map((fact) => fact.key)).toEqual([
-      "glucose_statistics.timeBelow.14",
-      "glucose_statistics.timeBelow.1",
-      "current_status.hoursSinceReading.now",
+      "glucose_statistics.timeBelow.14.Above.4",
+      "glucose_statistics.timeBelow.1.Above.4",
+      "current_status.hoursSinceReading.now.Above.4",
     ]);
   });
 
   it("keeps the first level when a later rule's is lower", () => {
     const facts = flagFacts([
       { rule: makeRuleReason(), level: NotificationUrgency.Hazard },
-      { rule: makeRuleReason({ ruleValue: 5 }), level: undefined },
+      { rule: makeRuleReason({ source: FlagRuleSource.Team, team: ward }), level: undefined },
     ]);
 
-    expect(facts[0].level).toBe(NotificationUrgency.Hazard);
+    expect(facts[0]).toMatchObject({ level: NotificationUrgency.Hazard, yours: false });
+  });
+});
+
+describe("marked levels", () => {
+  it.each([
+    [undefined, false],
+    [NotificationUrgency.Warn, false],
+    [NotificationUrgency.Hazard, true],
+    [NotificationUrgency.Urgent, true],
+  ])("shows the word of a %s rule: %s", (level, marked) => {
+    expect(isMarkedLevel(level)).toBe(marked);
   });
 });
 

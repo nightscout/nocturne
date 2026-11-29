@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { FlagRuleComparison, FlagRuleSource } from "@nocturne/api-client";
+import { FlagRuleComparison, FlagRuleSource, NotificationUrgency } from "@nocturne/api-client";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { makeRule, makeRuleReason } from "./flag-rule-fixtures.js";
 import {
   factShortLabel,
   ruleChipText,
+  ruleLevelWord,
   ruleReasonDetails,
   ruleReasonLines,
   ruleReasonPhrase,
@@ -104,18 +105,26 @@ describe("rule reason phrases", () => {
 
 describe("short rule reasons", () => {
   it.each([
-    ["timeInRangePercent", 43, "TIR 43%"],
-    ["timeBelow", 6.2, "Below 70 6.2%"],
-    ["timeVeryLow", 1.5, "Below 54 1.5%"],
-    ["timeAbove", 30, "Above 180 30%"],
-    ["timeVeryHigh", 12, "Above 250 12%"],
-    ["timeInOwnRange", 50, "In own range 50%"],
-    ["timeBelowOwnRange", 5, "Below own range 5%"],
-    ["timeAboveOwnRange", 40, "Above own range 40%"],
-    ["sensorWornPercent", 61, "Wear 61%"],
-    ["cv", 38, "Time below consensus range 38%"],
-  ])("names %s by its short name", (field, value, short) => {
-    expect(ruleReasonShort(makeRuleReason({ field, value }))).toBe(short);
+    ["timeInRangePercent", "Time in consensus range", 43, "TIR 43% (14 days)"],
+    ["timeBelow", "Time below consensus range", 6.2, "Below 70 6.2% (14 days)"],
+    ["timeVeryLow", "Time very low", 1.5, "Below 54 1.5% (14 days)"],
+    ["timeAbove", "Time above consensus range", 30, "Above 180 30% (14 days)"],
+    ["timeVeryHigh", "Time very high", 12, "Above 250 12% (14 days)"],
+    ["timeInOwnRange", "Time in own range", 50, "In own range 50% (14 days)"],
+    ["timeBelowOwnRange", "Time below own range", 5, "Below own range 5% (14 days)"],
+    ["timeAboveOwnRange", "Time above own range", 40, "Above own range 40% (14 days)"],
+    ["sensorWornPercent", "Sensor worn", 61, "Wear 61% (14 days)"],
+  ])("names %s by its short name, with the period", (field, label, value, short) => {
+    expect(ruleReasonShort(makeRuleReason({ field, label, value }))).toBe(short);
+  });
+
+  it("names a fact with no short name by its own label", () => {
+    expect(ruleReasonShort(makeRuleReason({ field: "cv", label: "CV", value: 38 }))).toBe("CV 38% (14 days)");
+  });
+
+  it("states one fact over two periods as two figures, each with its period", () => {
+    expect(ruleReasonShort(makeRuleReason({ value: 2, days: 1 }))).toBe("Below 70 2% (1 day)");
+    expect(ruleReasonShort(makeRuleReason({ value: 6.2, days: 14 }))).toBe("Below 70 6.2% (14 days)");
   });
 
   it.each([
@@ -133,8 +142,8 @@ describe("short rule reasons", () => {
   it("names a glucose edge and a glucose figure in the viewer's unit", () => {
     glucoseUnits.current = "mmol";
 
-    expect(ruleReasonShort(makeRuleReason({ value: 6.2 }))).toBe("Below 3.9 6.2%");
-    expect(ruleReasonShort(meanReason)).toBe("Mean 10 mmol/L");
+    expect(ruleReasonShort(makeRuleReason({ value: 6.2 }))).toBe("Below 3.9 6.2% (14 days)");
+    expect(ruleReasonShort(meanReason)).toBe("Mean 10 mmol/L (14 days)");
   });
 
   it("keeps a fact of another dataset by its own label", () => {
@@ -162,17 +171,18 @@ describe("rule chips", () => {
 });
 
 describe("rule reason lines", () => {
-  it("states the sentence, the details and the team, one line each", () => {
+  it("states the sentence, the details, the team and the level, one line each", () => {
     const reason = makeRuleReason({
       source: FlagRuleSource.Team,
       team: { id: "0193b6a0-0000-7000-8000-0000000000b1", name: "Ward 4" },
       coverage: 40,
     });
 
-    expect(ruleReasonLines(reason)).toEqual([
+    expect(ruleReasonLines(reason, NotificationUrgency.Hazard)).toEqual([
       "Time below consensus range: 6.5% in the last 14 days. Rule: above 4%",
-      "Sensor worn 40% of the time",
+      "Limited data: sensor worn 40% of the time",
       "Team: Ward 4",
+      "Level: Hazard",
     ]);
   });
 
@@ -180,6 +190,18 @@ describe("rule reason lines", () => {
     expect(ruleReasonLines(makeRuleReason())).toEqual([
       "Time below consensus range: 6.5% in the last 14 days. Your rule: above 4%",
     ]);
+  });
+});
+
+describe("rule level words", () => {
+  it.each([
+    [NotificationUrgency.Info, "Info"],
+    [NotificationUrgency.Warn, "Warning"],
+    [NotificationUrgency.Hazard, "Hazard"],
+    [NotificationUrgency.Urgent, "Urgent"],
+    [undefined, null],
+  ])("names the %s level %s", (level, word) => {
+    expect(ruleLevelWord(level)).toBe(word);
   });
 });
 
@@ -203,11 +225,11 @@ describe("rule reason details", () => {
   });
 
   it("states the sensor coverage of a judgement on too little data", () => {
-    expect(ruleReasonDetails(makeRuleReason({ coverage: 14.3 }))).toEqual(["Sensor worn 14% of the time"]);
+    expect(ruleReasonDetails(makeRuleReason({ coverage: 14.3 }))).toEqual(["Limited data: sensor worn 14% of the time"]);
   });
 
   it("never rounds a coverage below the mark up to the mark", () => {
-    expect(ruleReasonDetails(makeRuleReason({ coverage: 69.6 }))).toEqual(["Sensor worn 69% of the time"]);
+    expect(ruleReasonDetails(makeRuleReason({ coverage: 69.6 }))).toEqual(["Limited data: sensor worn 69% of the time"]);
   });
 
   it("states nothing more for a consensus figure on enough data", () => {

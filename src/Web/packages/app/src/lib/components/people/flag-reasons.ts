@@ -12,7 +12,7 @@ export interface FlagReason {
   level: NotificationUrgency | undefined;
 }
 
-/** One fact of a row's summary: every rule that met the same figure of one fact over one period. */
+/** One fact of a row's summary: every rule of the same fact, period, comparison and value, held by any owner. */
 export interface FlagFact {
   key: string;
   rule: TenantOverviewRuleReason;
@@ -48,13 +48,15 @@ export function flagReasons(attention: readonly TenantOverviewAttention[] | unde
 }
 
 /**
- * The facts of `reasons`, each once: two rules on one fact and period state one figure. A fact keeps the highest
- * level of its rules, and is the viewer's own only when no team's rule met it.
+ * The facts of `reasons`, each once: the same rule held by two teams states one figure, as the API already shows a
+ * personal rule a team holds the same only as the team's. Rules that differ in comparison or value stay apart, so a
+ * personal rule keeps its mark. A fact keeps the highest level of its rules, and is the viewer's own only when no
+ * team's rule met it.
  */
 export function flagFacts(reasons: readonly FlagReason[]): FlagFact[] {
   const facts = new Map<string, FlagFact>();
   for (const { rule, level } of reasons) {
-    const key = `${rule.dataset}.${rule.field}.${rule.days ?? "now"}`;
+    const key = `${rule.dataset}.${rule.field}.${rule.days ?? "now"}.${rule.comparison}.${rule.ruleValue}`;
     const yours = rule.source !== FlagRuleSource.Team;
     const held = facts.get(key);
     if (!held) {
@@ -65,6 +67,11 @@ export function flagFacts(reasons: readonly FlagReason[]): FlagFact[] {
     if (rank(level) > rank(held.level)) held.level = level;
   }
   return [...facts.values()];
+}
+
+/** A level whose word shows beside its fact, so it never reads the same as a warning. */
+export function isMarkedLevel(level: NotificationUrgency | undefined): boolean {
+  return rank(level) >= rank(NotificationUrgency.Hazard);
 }
 
 /** A rule level its fact is stated with more weight at. */

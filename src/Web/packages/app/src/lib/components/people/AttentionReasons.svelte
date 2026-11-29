@@ -10,13 +10,15 @@
     alertLevel,
     alertLevelPrefix,
   } from "#lib/components/status-pills/tracker-pill-style.svelte.js";
+  import CircleDashed from "@lucide/svelte/icons/circle-dashed";
   import Flag from "@lucide/svelte/icons/flag";
   import History from "@lucide/svelte/icons/history";
   import Info from "@lucide/svelte/icons/info";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { attentionPhrase } from "./attention-phrases.svelte.js";
-  import { flagFacts, flagReasons, isStrongLevel } from "./flag-reasons.js";
+  import { flagFacts, flagReasons, isMarkedLevel, isStrongLevel } from "./flag-reasons.js";
   import {
+    ruleLevelWord,
     ruleReasonDetails,
     ruleReasonLines,
     ruleReasonPhrase,
@@ -61,7 +63,7 @@
   const flags = $derived(flagReasons(person.attention));
   const facts = $derived(flagFacts(flags));
   const showFlags = $derived(flags.length > 0 && !(compact && live.length > 0));
-  const description = $derived(flags.map(({ rule }) => ruleReasonLines(rule)));
+  const description = $derived(flags.map(({ rule, level }) => ruleReasonLines(rule, level)));
 </script>
 
 {#if live.length > 0 || showFlags}
@@ -98,6 +100,9 @@
           <Flag class="mt-0.5 shrink-0 text-muted-foreground {iconClass}" aria-hidden="true" />
           <span class="min-w-0">
             <span class={isStrongLevel(level) ? "font-medium" : ""}>{ruleReasonPhrase(rule)}</span>
+            {#if isMarkedLevel(level)}
+              <Badge variant="outline" size={markSize} class="ml-1 align-middle">{ruleLevelWord(level)}</Badge>
+            {/if}
             {#each ruleReasonDetails(rule) as detail (detail)}
               <span class="block text-muted-foreground">{detail}</span>
             {/each}
@@ -135,10 +140,12 @@
               <span class="mx-1 text-muted-foreground">·</span><wbr />
             {/if}
             <span class="whitespace-nowrap {isStrongLevel(fact.level) ? 'font-medium' : ''}"
-              >{ruleReasonShort(fact.rule)}{#if fact.yours}<Badge
-                  variant="outline"
-                  size={markSize}
-                  class="ml-1 align-middle">Yours</Badge
+              >{ruleReasonShort(fact.rule)}{#if fact.rule.coverage != null}<CircleDashed
+                  class="ml-1 inline-block align-text-bottom text-muted-foreground {iconClass}"
+                  data-testid="attention-flag-limited"
+                />{/if}{#if isMarkedLevel(fact.level)}<Badge variant="outline" size={markSize} class="ml-1 align-middle"
+                  >{ruleLevelWord(fact.level)}</Badge
+                >{/if}{#if fact.yours}<Badge variant="outline" size={markSize} class="ml-1 align-middle">Yours</Badge
                 >{/if}</span
             >
           {/each}
