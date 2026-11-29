@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   })) as Food[],
   updateFood: vi.fn(),
   deleteFood: vi.fn(),
+  addFavorite: vi.fn(),
   toastError: vi.fn(),
 }));
 
@@ -26,7 +27,7 @@ vi.mock("#lib/api/generated/foods.generated.remote.js", () => ({
   getFavorites: vi.fn(() => mocks.query([])),
   createFood: vi.fn(),
   updateFood: mocks.updateFood,
-  addFavorite: vi.fn(),
+  addFavorite: mocks.addFavorite,
   removeFavorite: vi.fn(),
   getFoodAttributionCount: vi.fn(async () => ({ count: 0 })),
 }));
@@ -121,5 +122,45 @@ describe("the inline food editor", () => {
     finish();
     await expect.element(page.getByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
     expect(mocks.deleteFood).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the favourite star", () => {
+  const star = () => page.getByTestId("food-row").first().getByRole("button");
+
+  beforeEach(() => {
+    mocks.addFavorite.mockReset();
+    mocks.toastError.mockReset();
+  });
+
+  it("sends one call for a double click, and disables the star while it runs", async () => {
+    let finish: () => void = () => {};
+    mocks.addFavorite.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+    render(FoodPage);
+    await expect.element(star()).toBeVisible();
+
+    const button = star().element();
+    button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+    await expect.element(star()).toBeDisabled();
+    expect(mocks.addFavorite).toHaveBeenCalledTimes(1);
+
+    finish();
+    await expect.element(star()).toBeEnabled();
+    expect(mocks.addFavorite).toHaveBeenCalledTimes(1);
+  });
+
+  it("says so once when the call fails, and puts the star back", async () => {
+    mocks.addFavorite.mockRejectedValue(new Error("down"));
+    render(FoodPage);
+    await expect.element(star()).toBeVisible();
+
+    await star().click();
+
+    await vi.waitFor(() => expect(mocks.toastError).toHaveBeenCalledTimes(1));
+    expect(mocks.toastError).toHaveBeenCalledWith("Failed to update favorite");
+    await expect.element(star()).toBeEnabled();
+    await expect.element(star()).toHaveAttribute("aria-pressed", "false");
   });
 });

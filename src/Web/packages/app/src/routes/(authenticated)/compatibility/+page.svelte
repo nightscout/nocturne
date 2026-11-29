@@ -17,6 +17,8 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
+  import * as Card from "#lib/components/ui/card/index.js";
+  import { Label } from "#lib/components/ui/label/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import * as Table from "#lib/components/ui/table/index.js";
 
@@ -59,7 +61,7 @@
   // Polling interval (5 seconds)
   let pollInterval: ReturnType<typeof setInterval> | null = null;
 
-  // Filter state - initialized from derived fetchedData
+  // Filter inputs, seeded from the filters the server accepted
   let filterPath = $state("");
   let filterMethod = $state("");
   let filterMatch = $state("");
@@ -197,9 +199,11 @@
   </div>
 
   <!-- Configuration Card -->
-  <div class="bg-card rounded-lg shadow p-6">
-    <h2 class="text-xl font-semibold mb-4">Configuration</h2>
-    <div class="grid grid-cols-1 @lg:grid-cols-2 gap-4">
+  <Card.Root>
+    <Card.Header>
+      <Card.Title><h2 class="text-xl font-semibold">Configuration</h2></Card.Title>
+    </Card.Header>
+    <Card.Content class="grid grid-cols-1 @lg:grid-cols-2 gap-4">
       <div>
         <p class="text-sm text-muted-foreground">Nightscout URL</p>
         <p class="font-mono text-sm break-all">
@@ -210,107 +214,93 @@
         <p class="text-sm text-muted-foreground">Nocturne URL</p>
         <p class="font-mono text-sm break-all">{nocturneUrl || "Auto-detecting..."}</p>
       </div>
-    </div>
-  </div>
+    </Card.Content>
+  </Card.Root>
 
   <!-- Metrics Cards -->
   <div class="grid grid-cols-1 @xl:grid-cols-2 @5xl:grid-cols-4 gap-4">
-    <div class="bg-card rounded-lg shadow p-6">
-      <h3 class="text-sm text-muted-foreground mb-2">
-        Total requests
-      </h3>
+    <Card.Root size="sm">
+      <Card.Title variant="muted"><h3 class="text-sm font-normal">Total requests</h3></Card.Title>
       <p class="text-3xl font-bold">{activeMetrics.totalRequests || 0}</p>
-    </div>
-    <div class="bg-card rounded-lg shadow p-6">
-      <h3 class="text-sm text-muted-foreground mb-2">
-        Compatibility score
-      </h3>
+    </Card.Root>
+    <Card.Root size="sm">
+      <Card.Title variant="muted"><h3 class="text-sm font-normal">Compatibility score</h3></Card.Title>
       <p class="text-3xl font-bold">
         {(activeMetrics.compatibilityScore || 0).toFixed(1)}%
       </p>
-    </div>
-    <div class="bg-card rounded-lg shadow p-6">
-      <h3 class="text-sm text-muted-foreground mb-2">
-        Critical issues
-      </h3>
+    </Card.Root>
+    <Card.Root size="sm">
+      <Card.Title variant="muted"><h3 class="text-sm font-normal">Critical issues</h3></Card.Title>
       <p class="text-3xl font-bold text-destructive">
         {activeMetrics.criticalDifferences || 0}
       </p>
-    </div>
-    <div class="bg-card rounded-lg shadow p-6">
-      <h3 class="text-sm text-muted-foreground mb-2">
-        Avg response time
-      </h3>
+    </Card.Root>
+    <Card.Root size="sm">
+      <Card.Title variant="muted"><h3 class="text-sm font-normal">Avg response time</h3></Card.Title>
       <p class="text-3xl font-bold">
         {formatElapsedMs(activeMetrics.averageNocturneResponseTime || 0)}
       </p>
-    </div>
+    </Card.Root>
   </div>
 
   <!-- Filters -->
-  <div class="bg-card rounded-lg shadow p-6">
-    <h2 class="text-xl font-semibold mb-4">Filters</h2>
-    <div class="grid grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-4 gap-4">
-      <div>
-        <label for="filterPath" class="block text-sm font-medium mb-1">
-          Request path
-        </label>
-        <Input
-          type="text"
-          id="filterPath"
-          bind:value={filterPath}
-          placeholder="/api/v1/entries"
-        />
+  <Card.Root>
+    <Card.Header>
+      <Card.Title><h2 class="text-xl font-semibold">Filters</h2></Card.Title>
+    </Card.Header>
+    <Card.Content class="space-y-4">
+      <div class="grid grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-4 gap-4">
+        <div>
+          <Label for="filterPath" class="mb-1">Request path</Label>
+          <Input
+            type="text"
+            id="filterPath"
+            bind:value={filterPath}
+            placeholder="/api/v1/entries"
+          />
+        </div>
+        <div>
+          <Label for="filterMethod" class="mb-1">Method</Label>
+          <Select.Root type="single" bind:value={filterMethod}>
+            <Select.Trigger id="filterMethod" class="w-full">
+              {filterMethod || "All"}
+            </Select.Trigger>
+            <Select.Content>
+              <Select.Item value="" label="All" />
+              <Select.Item value="GET" label="GET" />
+              <Select.Item value="POST" label="POST" />
+              <Select.Item value="PUT" label="PUT" />
+              <Select.Item value="DELETE" label="DELETE" />
+            </Select.Content>
+          </Select.Root>
+        </div>
+        <div>
+          <Label for="filterMatch" class="mb-1">Match type</Label>
+          <Select.Root type="single" bind:value={filterMatch}>
+            <Select.Trigger id="filterMatch" class="w-full">
+              {matchOptions.find((o) => o.value === filterMatch)?.label ?? "All"}
+            </Select.Trigger>
+            <Select.Content>
+              {#each matchOptions as option (option.value)}
+                <Select.Item value={option.value} label={option.label} />
+              {/each}
+            </Select.Content>
+          </Select.Root>
+        </div>
+        <div class="flex items-end gap-2">
+          <Button onclick={applyFilters}>Apply</Button>
+          <Button variant="secondary" onclick={clearFilters}>Clear</Button>
+        </div>
       </div>
-      <div>
-        <label for="filterMethod" class="block text-sm font-medium mb-1">
-          Method
-        </label>
-        <Select.Root type="single" bind:value={filterMethod}>
-          <Select.Trigger id="filterMethod" class="w-full">
-            {filterMethod || "All"}
-          </Select.Trigger>
-          <Select.Content>
-            <Select.Item value="" label="All" />
-            <Select.Item value="GET" label="GET" />
-            <Select.Item value="POST" label="POST" />
-            <Select.Item value="PUT" label="PUT" />
-            <Select.Item value="DELETE" label="DELETE" />
-          </Select.Content>
-        </Select.Root>
-      </div>
-      <div>
-        <label for="filterMatch" class="block text-sm font-medium mb-1">
-          Match type
-        </label>
-        <Select.Root type="single" bind:value={filterMatch}>
-          <Select.Trigger id="filterMatch" class="w-full">
-            {matchOptions.find((o) => o.value === filterMatch)?.label ?? "All"}
-          </Select.Trigger>
-          <Select.Content>
-            {#each matchOptions as option (option.value)}
-              <Select.Item value={option.value} label={option.label} />
-            {/each}
-          </Select.Content>
-        </Select.Root>
-      </div>
-      <div class="flex items-end gap-2">
-        <Button onclick={applyFilters}>Apply</Button>
-        <Button variant="secondary" onclick={clearFilters}>Clear</Button>
-      </div>
-    </div>
-    <div class="mt-4">
-      <label class="flex items-center gap-2">
+      <Label variant="option">
         <Checkbox bind:checked={showCompatible} />
-        <span class="text-sm">
-          Show compatible requests (perfect & minor differences)
-        </span>
-      </label>
-    </div>
-  </div>
+        Show compatible requests (perfect & minor differences)
+      </Label>
+    </Card.Content>
+  </Card.Root>
 
   <!-- Analyses Table -->
-  <div class="bg-card rounded-lg shadow overflow-hidden">
+  <Card.Root size="flush">
     <div class="px-6 py-4 border-b">
       <h2 class="text-xl font-semibold">
         Recent requests ({filteredAnalyses.length}{showCompatible
@@ -334,11 +324,17 @@
         {#each filteredAnalyses as analysis (analysis.id)}
           {@const matchType = getMatchTypeDisplay(analysis.overallMatch)}
           {@const cellVariant = isCompatible(analysis.overallMatch) ? "muted" : "default"}
+          {@const href = resolve(`compatibility/${analysis.id}`)}
           <Table.Row
             class="cursor-pointer"
-            onclick={() => goto(resolve(`compatibility/${analysis.id}`))}
+            onclick={(e) => {
+              if (e.target instanceof Element && e.target.closest("a")) return;
+              goto(href);
+            }}
           >
-            <Table.Cell variant={cellVariant}>{formatDateTimeCompact(analysis.analysisTimestamp)}</Table.Cell>
+            <Table.Cell variant={cellVariant}>
+              <a {href} class="hover:underline">{formatDateTimeCompact(analysis.analysisTimestamp)}</a>
+            </Table.Cell>
             <Table.Cell variant={cellVariant} class="font-mono">{analysis.requestMethod}</Table.Cell>
             <Table.Cell variant={cellVariant} class="max-w-md truncate font-mono">{analysis.requestPath}</Table.Cell>
             <Table.Cell variant={cellVariant}>
@@ -397,5 +393,5 @@
         body="Make sure the compatibility proxy service is running and receiving traffic."
       />
     {/if}
-  </div>
+  </Card.Root>
 </div>

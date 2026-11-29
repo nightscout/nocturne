@@ -10,17 +10,19 @@
 	import { FOOD_COLUMNS } from './food-columns';
 	import { energyToDisplayUnits } from '@nocturne/ui/energy';
 	import { getEnergyUnit } from '#lib/stores/appearance-store.svelte.js';
+	import { useToastSubmission } from '#lib/forms/index.js';
 
 	interface Props {
 		food: Food;
 		expanded: boolean;
 		favorite: boolean;
 		ontoggle: () => void;
-		onfavorite: () => void;
+		onfavorite: () => Promise<unknown>;
 	}
 
 	const { food, expanded, favorite, ontoggle, onfavorite }: Props = $props();
 	const energyUnit = $derived(getEnergyUnit());
+	const favoriting = useToastSubmission('Failed to update favorite');
 </script>
 
 <div
@@ -35,7 +37,8 @@
 	<span class="star-cell">
 		<Toggle
 			pressed={favorite}
-			onPressedChange={() => onfavorite()}
+			onPressedChange={() => void favoriting.run(onfavorite)}
+			disabled={favoriting.busy}
 			variant="default"
 			size="icon-xs"
 			aria-label={favorite ? 'Remove from favorites' : 'Add to favorites'}

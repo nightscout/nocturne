@@ -6,13 +6,16 @@ let favoriteFoods: unknown[] = [];
 let recentFoods: unknown[] = [];
 let allFoods: unknown[] = [];
 
+const { addFavorite, toastError } = vi.hoisted(() => ({ addFavorite: vi.fn(), toastError: vi.fn() }));
+vi.mock("svelte-sonner", () => ({ toast: { error: toastError, success: vi.fn() } }));
+
 vi.mock("#lib/api/generated/foods.generated.remote.js", () => ({
   getFoods: () => Promise.resolve(allFoods),
   getFavorites: () => Promise.resolve(favoriteFoods),
   getRecentFoods: () => Promise.resolve(recentFoods),
   createFood: vi.fn(),
   updateFood: vi.fn(),
-  addFavorite: vi.fn(),
+  addFavorite,
   removeFavorite: vi.fn(),
 }));
 
@@ -32,6 +35,8 @@ describe("TreatmentFoodSelectorDialog", () => {
     favoriteFoods = [];
     recentFoods = [];
     allFoods = [];
+    addFavorite.mockReset();
+    toastError.mockReset();
   });
 
   it("opens with nothing selected and the add button disabled", async () => {
@@ -74,5 +79,44 @@ describe("TreatmentFoodSelectorDialog", () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit.mock.calls[0][0]).toMatchObject({ foodId: undefined, carbs: 40, note: "Birthday cake" });
     expect(onSubmit.mock.calls[0][1]).toBe("Birthday cake");
+  });
+
+  describe("the favourite star", () => {
+    async function selectToast() {
+      recentFoods = [toast];
+      allFoods = [toast];
+      renderDialog();
+      await page.getByRole("option", { name: /Toast/ }).click();
+    }
+
+    const starButton = () => document.querySelector<HTMLButtonElement>("#food-form button:has(.lucide-star)")!;
+
+    it("sends one call for a double click, and disables the star while it runs", async () => {
+      let finish: () => void = () => {};
+      addFavorite.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+      await selectToast();
+      await vi.waitFor(() => expect(starButton()).toBeTruthy());
+
+      starButton().click();
+      starButton().click();
+
+      await vi.waitFor(() => expect(starButton().disabled).toBe(true));
+      expect(addFavorite).toHaveBeenCalledTimes(1);
+
+      finish();
+      await vi.waitFor(() => expect(starButton().disabled).toBe(false));
+      expect(addFavorite).toHaveBeenCalledTimes(1);
+    });
+
+    it("says so once when the call fails", async () => {
+      addFavorite.mockRejectedValue(new Error("down"));
+      await selectToast();
+      await vi.waitFor(() => expect(starButton()).toBeTruthy());
+
+      starButton().click();
+
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+      expect(toastError).toHaveBeenCalledWith("Failed to update favorite");
+    });
   });
 });

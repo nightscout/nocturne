@@ -1140,6 +1140,19 @@ function mirrorColorScheme(): void {
   writePrefsCookie(readDevicePreferences() ?? {});
 }
 
+/**
+ * Rewrites the cookie with what this device holds in localStorage for the fields it lacks, so a
+ * device whose cookie predates a field renders it on the server too. A field the cookie holds
+ * wins, and units stay as the units cookie has them. Call after the cookie has been hydrated.
+ */
+function mirrorDevicePreferences(): void {
+  const device = readDevicePreferences();
+  const held = Object.fromEntries(
+    Object.entries(collectPreferences()).filter(([, value]) => value !== undefined)
+  );
+  writePrefsCookie({ ...device, ...held, glucoseUnits: device?.glucoseUnits });
+}
+
 function readCookie(name: string): string | null {
   return browser ? readCookieFrom(document.cookie, name) : null;
 }
@@ -1156,7 +1169,7 @@ if (browser) {
   // localStorage can hold units another tenant's cookie put there, which SSR never sees.
   if (!devicePreferences?.glucoseUnits) glucoseUnits.forget();
   if (devicePreferences) hydratePreferences(devicePreferences);
-  mirrorColorScheme();
+  mirrorDevicePreferences();
 
   // Cross-tab sync: mirror another tab's change into this tab's store.
   window.addEventListener("storage", (event) => {
