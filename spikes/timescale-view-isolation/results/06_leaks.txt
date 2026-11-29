@@ -1,0 +1,388 @@
+Pager usage is off.
+You are now connected to database "spike" as user "nocturne_app".
+     search_path      
+----------------------
+ tenant_views, public
+(1 row)
+
+ current_user 
+--------------
+ nocturne_app
+(1 row)
+
+CREATE FUNCTION
+              set_config              
+--------------------------------------
+ 01939094-61c6-78e2-bb17-fe41cf0f22b2
+(1 row)
+
+CREATE TABLE
+INSERT 0 30
+CREATE TABLE
+CREATE FUNCTION
+ count  
+--------
+ 104833
+(1 row)
+
+ count  
+--------
+ 104833
+(1 row)
+
+ count 
+-------
+ 87558
+(1 row)
+
+ count 
+-------
+ 87558
+(1 row)
+
+ count 
+-------
+   571
+(1 row)
+
+ count 
+-------
+   571
+(1 row)
+
+ count 
+-------
+     0
+(1 row)
+
+ count 
+-------
+     0
+(1 row)
+
+ count  
+--------
+ 104833
+(1 row)
+
+ count  
+--------
+ 104833
+(1 row)
+
+ count 
+-------
+   100
+(1 row)
+
+ count 
+-------
+   100
+(1 row)
+
+INSERT 0 6
+SET
+PREPARE
+PREPARE
+                        ?column?                        
+--------------------------------------------------------
+ 283 rows, tenants 01939094-61c6-78e2-bb17-fe41cf0f22b2
+(1 row)
+
+                        ?column?                        
+--------------------------------------------------------
+ 283 rows, tenants 01939094-61c6-78e2-bb17-fe41cf0f22b2
+(1 row)
+
+              set_config              
+--------------------------------------
+ 01937930-d546-74fa-8eb4-76d596178861
+(1 row)
+
+INSERT 0 1
+RESET
+ set_config 
+------------
+ 
+(1 row)
+
+INSERT 0 1
+INSERT 0 1
+ set_config 
+------------
+ not-a-uuid
+(1 row)
+
+INSERT 0 1
+              set_config              
+--------------------------------------
+ 01939094-61c6-78e2-bb17-fe41cf0f22b2
+(1 row)
+
+ set_config 
+------------
+ true
+(1 row)
+
+   set_config    
+-----------------
+ treatments.read
+(1 row)
+
+INSERT 0 1
+  set_config  
+--------------
+ glucose.read
+(1 row)
+
+INSERT 0 1
+ set_config 
+------------
+ true
+(1 row)
+
+INSERT 0 1
+ set_config | set_config | set_config 
+------------+------------+------------
+ false      |            | false
+(1 row)
+
+ set_config 
+------------
+ true
+(1 row)
+
+INSERT 0 1
+INSERT 0 1
+ set_config 
+------------
+ false
+(1 row)
+
+Output format is aligned.
+ n  |                                        test                                         |                              B: view over hypertable                              |                                      A: RLS table                                      
+----+-------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------+----------------------------------------------------------------------------------------
+  1 | own rows visible (count)                                                            | 104833                                                                            | 104833
+  2 | rows of another tenant visible                                                      | 0                                                                                 | 0
+  3 | distinct tenants visible                                                            | 1                                                                                 | 1
+  4 | read another tenant row by id (compressed chunk)                                    | 0                                                                                 | 0
+  5 | INSERT a row for another tenant                                                     | ERROR 44000: new row violates check option for view "sensor_glucose"              | ERROR 42501: new row violates row-level security policy for table "sensor_glucose_rls"
+  6 | INSERT a row for own tenant (control)                                               | 1                                                                                 | 1
+  7 | UPDATE another tenant rows                                                          | 0                                                                                 | 0
+  8 | UPDATE another tenant row by id (compressed)                                        | 0                                                                                 | 0
+  9 | move own row to another tenant (SET tenant_id)                                      | ERROR 44000: new row violates check option for view "sensor_glucose"              | ERROR 42501: new row violates row-level security policy for table "sensor_glucose_rls"
+ 10 | DELETE another tenant rows                                                          | 0                                                                                 | 0
+ 11 | soft delete another tenant row (compressed)                                         | ERROR 0A000: cannot update column "deleted_at" of a compressed chunk              | 0
+ 12 | read the base table directly                                                        | ERROR 42501: permission denied for table sensor_glucose                           | (n/a: A is the base table)
+ 13 | write the base table directly                                                       | ERROR 42501: permission denied for table sensor_glucose                           | (n/a)
+ 14 | read an uncompressed chunk table                                                    | ERROR 42501: permission denied for table _hyper_1_4_chunk                         | (n/a)
+ 15 | read a compressed chunk table                                                       | ERROR 42501: permission denied for table _hyper_1_1_chunk_compressed              | (n/a)
+ 16 | ONLY / inheritance tricks on the base table                                         | ERROR 42501: permission denied for table sensor_glucose                           | (n/a)
+ 17 | decompress_chunk / drop_chunks as app                                               | ERROR 42501: must be owner of hypertable "sensor_glucose"                         | (n/a)
+ 18 | drop_chunks as app                                                                  | ERROR 42501: must be owner of hypertable "sensor_glucose"                         | (n/a)
+ 19 | show_chunks lists chunk names                                                       | 13                                                                                | (n/a)
+ 20 | timescaledb_information.chunks visible                                              | 13                                                                                | (n/a)
+ 21 | hypertable_size() as app                                                            | 1511 MB                                                                           | (n/a)
+ 22 | approximate_row_count() as app                                                      | 9465353                                                                           | (n/a)
+ 23 | pg_stats rows (MCVs of tenant_id, legacy_id ...)                                    | 0                                                                                 | 0
+ 24 | pg_stats: other tenants in tenant_id MCV list                                       | <null>                                                                            | <null>
+ 25 | error oracle: division by zero on another tenant rows                               | 104833                                                                            | 104833
+ 26 | error oracle: same, compressed range only                                           | 87558                                                                             | 87558
+ 27 | existence oracle: insert own row with another tenant id+timestamp (PK)              | ERROR 23505: duplicate key value violates unique constraint "4_PK_sensor_glucose" | ERROR 23505: duplicate key value violates unique constraint "PK_sensor_glucose_rls"
+ 28 | create objects in tenant_views                                                      | ERROR 42501: permission denied for schema tenant_views                            | (n/a)
+ 29 | replace the view                                                                    | ERROR 42501: permission denied for schema tenant_views                            | (n/a)
+ 30 | call tenant_views.rebuild()                                                         | ERROR 42501: permission denied for function rebuild                               | (n/a)
+ 31 | non-leakproof fn in WHERE: all rows (other tenants seen / own rows seen)            | 0 / 104833                                                                        | 0 / 104833
+ 32 | non-leakproof fn in WHERE: compressed range (other tenants seen / own rows seen)    | 0 / 87558                                                                         | 0 / 87558
+ 33 | non-leakproof fn in WHERE: last 48h (other tenants seen / own rows seen)            | 0 / 571                                                                           | 0 / 571
+ 34 | non-leakproof fn in WHERE: by other tenant ids (other tenants seen / own rows seen) | 0 / 0                                                                             | 0 / 0
+ 35 | non-leakproof fn in WHERE: join qual (other tenants seen / own rows seen)           | 0 / 104833                                                                        | 0 / 104833
+ 36 | non-leakproof fn in WHERE: subquery + limit (other tenants seen / own rows seen)    | 0 / 100                                                                           | 0 / 100
+ 37 | generic plan re-run after switching tenant (should name t2 only)                    | 283 rows, tenants 01937930-d546-74fa-8eb4-76d596178861                            | 283 rows, tenants 01937930-d546-74fa-8eb4-76d596178861
+ 38 | tenant setting empty string                                                         | 0                                                                                 | 0
+ 39 | tenant setting empty: INSERT                                                        | ERROR 44000: new row violates check option for view "sensor_glucose"              | ERROR 42501: new row violates row-level security policy for table "sensor_glucose_rls"
+ 40 | tenant setting malformed                                                            | ERROR 22P02: invalid input syntax for type uuid: "not-a-uuid"                     | ERROR 22P02: invalid input syntax for type uuid: "not-a-uuid"
+ 41 | share without glucose.read                                                          | 0                                                                                 | 0
+ 42 | share with glucose.read, no full history (24h clamp)                                | 283, oldest 23:00:00                                                              | 283, oldest 23:00:00
+ 43 | share with glucose.read and full history                                            | 104833                                                                            | 104833
+ 44 | clamped member: read                                                                | 283                                                                               | 283
+ 45 | clamped member: INSERT a reading dated 3 days ago                                   | ERROR 44000: new row violates check option for view "sensor_glucose"              | 1
+(45 rows)
+
+== EXPLAIN ANALYZE B, last 48h
+                                                                                                                                                                       QUERY PLAN                                                                                                                                                                       
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Result (actual rows=571 loops=1)
+   One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+   InitPlan 1
+     ->  Result (actual rows=1 loops=1)
+   ->  Custom Scan (ChunkAppend) on sensor_glucose (actual rows=571 loops=1)
+         Chunks excluded during startup: 0
+         Hypertables excluded during runtime: 0
+         ->  Result (actual rows=571 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               ->  Index Scan using _hyper_1_4_chunk_ix_sg_tenant_timestamp on _hyper_1_4_chunk (actual rows=571 loops=1)
+                     Index Cond: ((tenant_id = (InitPlan 1).col1) AND ("timestamp" > (now() - '48:00:00'::interval)))
+                     Filter: (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text)))
+(12 rows)
+
+== EXPLAIN ANALYZE A, last 48h
+                                                                                                                                                                                                                                                                  QUERY PLAN                                                                                                                                                                                                                                                                  
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Index Scan using ix_sgr_tenant_timestamp on sensor_glucose_rls (actual rows=571 loops=1)
+   Index Cond: ((tenant_id = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AND ("timestamp" > (now() - '48:00:00'::interval)))
+   Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+(3 rows)
+
+== EXPLAIN ANALYZE B, seq-scan-shaped: mgdl > 390
+                                                                                                                                                                                                                                                                           QUERY PLAN                                                                                                                                                                                                                                                                           
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Result (actual rows=0 loops=1)
+   One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+   InitPlan 1
+     ->  Result (actual rows=1 loops=1)
+   ->  Custom Scan (ChunkAppend) on sensor_glucose (actual rows=0 loops=1)
+         Chunks excluded during startup: 0
+         Hypertables excluded during runtime: 0
+         ->  Result (actual rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               ->  Custom Scan (ColumnarScan) on _hyper_1_1_chunk (actual rows=0 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Rows Removed by Filter: 8640
+                     Vectorized Filter: (mgdl > '390'::double precision)
+                     ->  Index Scan using _hyper_1_1_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx on _hyper_1_1_chunk_compressed (actual rows=9 loops=1)
+                           Index Cond: (tenant_id = (InitPlan 1).col1)
+         ->  Result (actual rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               ->  Custom Scan (ColumnarScan) on _hyper_1_2_chunk (actual rows=0 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Rows Removed by Filter: 8640
+                     Vectorized Filter: (mgdl > '390'::double precision)
+                     ->  Index Scan using _hyper_1_2_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx on _hyper_1_2_chunk_compressed (actual rows=9 loops=1)
+                           Index Cond: (tenant_id = (InitPlan 1).col1)
+         ->  Result (actual rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               ->  Custom Scan (ColumnarScan) on _hyper_1_3_chunk (actual rows=0 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Rows Removed by Filter: 8640
+                     Vectorized Filter: (mgdl > '390'::double precision)
+                     ->  Index Scan using _hyper_1_3_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx on _hyper_1_3_chunk_compressed (actual rows=9 loops=1)
+                           Index Cond: (tenant_id = (InitPlan 1).col1)
+         ->  Result (actual rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               ->  Index Scan using _hyper_1_4_chunk_ix_sg_tenant_timestamp on _hyper_1_4_chunk (actual rows=0 loops=1)
+                     Index Cond: (tenant_id = (InitPlan 1).col1)
+                     Filter: ((mgdl > '390'::double precision) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Rows Removed by Filter: 7603
+         ->  Result (actual rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               ->  Custom Scan (ColumnarScan) on _hyper_1_5_chunk (actual rows=0 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Rows Removed by Filter: 8640
+                     Vectorized Filter: (mgdl > '390'::double precision)
+                     ->  Bitmap Heap Scan on _hyper_1_5_chunk_compressed (actual rows=9 loops=1)
+                           Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                           Heap Blocks: exact=9
+                           ->  Bitmap Index Scan on _hyper_1_5_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual rows=9 loops=1)
+                                 Index Cond: (tenant_id = (InitPlan 1).col1)
+         ->  Result (actual rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               ->  Custom Scan (ColumnarScan) on _hyper_1_6_chunk (actual rows=0 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Rows Removed by Filter: 8640
+                     Vectorized Filter: (mgdl > '390'::double precision)
+                     ->  Bitmap Heap Scan on _hyper_1_6_chunk_compressed (actual rows=9 loops=1)
+                           Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                           Heap Blocks: exact=9
+                           ->  Bitmap Index Scan on _hyper_1_6_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual rows=9 loops=1)
+                                 Index Cond: (tenant_id = (InitPlan 1).col1)
+         ->  Result (actual rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               ->  Custom Scan (ColumnarScan) on _hyper_1_7_chunk (actual rows=0 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Rows Removed by Filter: 8640
+                     Vectorized Filter: (mgdl > '390'::double precision)
+                     ->  Bitmap Heap Scan on _hyper_1_7_chunk_compressed (actual rows=9 loops=1)
+                           Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                           Heap Blocks: exact=9
+                           ->  Bitmap Index Scan on _hyper_1_7_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual rows=9 loops=1)
+                                 Index Cond: (tenant_id = (InitPlan 1).col1)
+         ->  Result (actual rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               ->  Custom Scan (ColumnarScan) on _hyper_1_8_chunk (actual rows=0 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Rows Removed by Filter: 8640
+                     Vectorized Filter: (mgdl > '390'::double precision)
+                     ->  Bitmap Heap Scan on _hyper_1_8_chunk_compressed (actual rows=9 loops=1)
+                           Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                           Heap Blocks: exact=9
+                           ->  Bitmap Index Scan on _hyper_1_8_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual rows=9 loops=1)
+                                 Index Cond: (tenant_id = (InitPlan 1).col1)
+         ->  Result (actual rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               ->  Custom Scan (ColumnarScan) on _hyper_1_9_chunk (actual rows=0 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Rows Removed by Filter: 8640
+                     Vectorized Filter: (mgdl > '390'::double precision)
+                     ->  Index Scan using _hyper_1_9_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx on _hyper_1_9_chunk_compressed (actual rows=9 loops=1)
+                           Index Cond: (tenant_id = (InitPlan 1).col1)
+         ->  Result (actual rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               ->  Custom Scan (ColumnarScan) on _hyper_1_10_chunk (actual rows=0 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Rows Removed by Filter: 8640
+                     Vectorized Filter: (mgdl > '390'::double precision)
+                     ->  Index Scan using _hyper_1_10_chunk_compressed_tenant_id__ts_meta_v2_first_ti_idx on _hyper_1_10_chunk_compressed (actual rows=9 loops=1)
+                           Index Cond: (tenant_id = (InitPlan 1).col1)
+         ->  Result (actual rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               ->  Custom Scan (ColumnarScan) on _hyper_1_11_chunk (actual rows=0 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Rows Removed by Filter: 8640
+                     Vectorized Filter: (mgdl > '390'::double precision)
+                     ->  Index Scan using _hyper_1_11_chunk_compressed_tenant_id__ts_meta_v2_first_ti_idx on _hyper_1_11_chunk_compressed (actual rows=9 loops=1)
+                           Index Cond: (tenant_id = (InitPlan 1).col1)
+         ->  Result (actual rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               ->  Custom Scan (ColumnarScan) on _hyper_1_12_chunk (actual rows=0 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Rows Removed by Filter: 2190
+                     Vectorized Filter: (mgdl > '390'::double precision)
+                     ->  Bitmap Heap Scan on _hyper_1_12_chunk_compressed (actual rows=3 loops=1)
+                           Recheck Cond: (tenant_id = (InitPlan 1).col1)
+                           Heap Blocks: exact=3
+                           ->  Bitmap Index Scan on _hyper_1_12_chunk_compressed_tenant_id__ts_meta_v2_first_ti_idx (actual rows=3 loops=1)
+                                 Index Cond: (tenant_id = (InitPlan 1).col1)
+         ->  Result (actual rows=0 loops=1)
+               One-Time Filter: ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text))))
+               ->  Custom Scan (ColumnarScan) on _hyper_1_13_chunk (actual rows=0 loops=1)
+                     Filter: (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+                     Rows Removed by Filter: 8640
+                     Vectorized Filter: (mgdl > '390'::double precision)
+                     ->  Index Scan using _hyper_1_13_chunk_compressed_tenant_id__ts_meta_v2_first_ti_idx on _hyper_1_13_chunk_compressed (actual rows=9 loops=1)
+                           Index Cond: (tenant_id = (InitPlan 1).col1)
+(124 rows)
+
+== EXPLAIN ANALYZE A, seq-scan-shaped: mgdl > 390
+                                                                                                                                                                                                                                                                                       QUERY PLAN                                                                                                                                                                                                                                                                                        
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather (actual rows=0 loops=1)
+   Workers Planned: 3
+   Workers Launched: 3
+   ->  Parallel Index Scan using ix_sgr_tenant_history on sensor_glucose_rls (actual rows=0 loops=4)
+         Index Cond: (tenant_id = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid)
+         Filter: ((mgdl > '390'::double precision) AND ((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR ('glucose.read'::text = ANY (string_to_array(current_setting('app.visible_categories'::text, true), ','::text)))) AND (("timestamp" >= (now() - '24:00:00'::interval)) OR (((current_setting('app.is_share'::text, true) IS DISTINCT FROM 'true'::text) OR (NOT (current_setting('app.share_full_history'::text, true) IS DISTINCT FROM 'true'::text))) AND (current_setting('app.history_clamped'::text, true) IS DISTINCT FROM 'true'::text))))
+         Rows Removed by Filter: 26208
+(7 rows)
+
+== COPY
+psql:/spike/06_leaks.sql:197: ERROR:  cannot copy from view "sensor_glucose"
+HINT:  Try the COPY (SELECT ...) TO variant.
+psql:/spike/06_leaks.sql:198: NOTICE:  hypertable data are in the chunks, no data will be copied
+DETAIL:  Data for hypertables are stored in the chunks of a hypertable so COPY TO of a hypertable will not copy any data.
+HINT:  Use "COPY (SELECT * FROM <hypertable>) TO ..." to copy all data in hypertable, or copy each chunk individually.
+psql:/spike/06_leaks.sql:198: ERROR:  permission denied for table sensor_glucose
+104833
+104833
+psql:/spike/06_leaks.sql:202: ERROR:  cannot copy to view "sensor_glucose"
+HINT:  To enable copying to a view, provide an INSTEAD OF INSERT trigger.

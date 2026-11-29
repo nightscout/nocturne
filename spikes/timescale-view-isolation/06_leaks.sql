@@ -3,13 +3,13 @@
 -- Run: psql -U postgres -d spike -f 06_leaks.sql  (it reconnects as nocturne_app after picking ids)
 \set ON_ERROR_STOP off
 \pset pager off
-SELECT id AS t1 FROM tenants WHERE slug = 'tenant37' \gset
-SELECT id AS t2 FROM tenants WHERE slug = 'tenant38' \gset
+SELECT id AS t1 FROM tenants ORDER BY history_days DESC, slug LIMIT 1 \gset
+SELECT id AS t2 FROM tenants ORDER BY history_days DESC, slug LIMIT 1 OFFSET 1 \gset
 SELECT id AS t2_old_id, "timestamp" AS t2_old_ts FROM sensor_glucose WHERE tenant_id = :'t2' AND "timestamp" < now() - interval '60 days' LIMIT 1 \gset
 SELECT id AS t2_new_id, "timestamp" AS t2_new_ts FROM sensor_glucose WHERE tenant_id = :'t2' AND "timestamp" > now() - interval '1 day' LIMIT 1 \gset
 SELECT format('%I.%I', chunk_schema, chunk_name) AS raw_chunk FROM timescaledb_information.chunks WHERE hypertable_name = 'sensor_glucose' AND NOT is_compressed LIMIT 1 \gset
-SELECT format('%I.%I', s.schema_name, s.table_name) AS compressed_chunk
-FROM _timescaledb_catalog.chunk c JOIN _timescaledb_catalog.chunk s ON s.id = c.compressed_chunk_id LIMIT 1 \gset
+SELECT format('%I.%I', n.nspname, c.relname) AS compressed_chunk FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = '_timescaledb_internal' AND c.relname LIKE '%\_chunk\_compressed' AND c.relkind = 'r' LIMIT 1 \gset
 
 \c spike nocturne_app
 SHOW search_path;

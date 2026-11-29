@@ -11,6 +11,9 @@ GRANT USAGE ON SCHEMA tenant_views TO nocturne_app;
 -- Rebuilds tenant_views.<table> from the table's current columns. The WHERE is the two RLS policies
 -- the table can no longer carry: tenant_isolation and ShareRlsPolicy's share_category_read for a table
 -- with a governing scope and a recency column. CASCADED CHECK OPTION stands in for WITH CHECK.
+-- The tenant is read in a scalar subquery so the planner makes it an InitPlan: Timescale pushes a
+-- Const, Param or InitPlan into the compressed chunks' segment index, but not a stable function call
+-- (11_pushdown.sql: 131 ms vs 0.4 ms for a 30-day compressed range).
 CREATE OR REPLACE FUNCTION tenant_views.rebuild(tbl text, governing_scope text, recency_column text)
 RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog AS $fn$
 DECLARE
@@ -24,7 +27,7 @@ BEGIN
     EXECUTE format($v$
         CREATE VIEW tenant_views.%1$I WITH (security_barrier) AS
         SELECT %2$s FROM public.%1$I
-        WHERE tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+        WHERE tenant_id = (SELECT NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)
           AND (current_setting('app.is_share', true) IS DISTINCT FROM 'true'
                OR %3$L = ANY(string_to_array(current_setting('app.visible_categories', true), ',')))
           AND (%4$I >= now() - interval '24 hours'

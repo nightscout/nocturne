@@ -1,0 +1,119 @@
+Pager usage is off.
+              set_config              
+--------------------------------------
+ 01939094-61c6-78e2-bb17-fe41cf0f22b2
+(1 row)
+
+== 1. base table, tenant as a constant
+                                                                                                                  QUERY PLAN                                                                                                                   
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Finalize Aggregate (actual rows=1 loops=1)
+   ->  Custom Scan (ChunkAppend) on sensor_glucose (actual rows=2 loops=1)
+         Chunks excluded during startup: 3
+         ->  Custom Scan (VectorAgg) (actual rows=1 loops=1)
+               ->  Custom Scan (ColumnarScan) on _hyper_1_6_chunk (actual rows=7608 loops=1)
+                     Vectorized Filter: (("timestamp" >= (now() - '120 days'::interval)) AND ("timestamp" < (now() - '90 days'::interval)))
+                     Rows Removed by Filter: 32
+                     ->  Index Scan using _hyper_1_6_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx on _hyper_1_6_chunk_compressed (actual rows=8 loops=1)
+                           Index Cond: ((tenant_id = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid) AND (_ts_meta_v2_first_timestamp >= (now() - '120 days'::interval)) AND (_ts_meta_v2_last_timestamp < (now() - '90 days'::interval)))
+         ->  Custom Scan (VectorAgg) (actual rows=1 loops=1)
+               ->  Custom Scan (ColumnarScan) on _hyper_1_7_chunk (actual rows=1032 loops=1)
+                     Vectorized Filter: (("timestamp" >= (now() - '120 days'::interval)) AND ("timestamp" < (now() - '90 days'::interval)))
+                     Rows Removed by Filter: 968
+                     ->  Bitmap Heap Scan on _hyper_1_7_chunk_compressed (actual rows=2 loops=1)
+                           Recheck Cond: ((tenant_id = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid) AND (_ts_meta_v2_first_timestamp >= (now() - '120 days'::interval)) AND (_ts_meta_v2_last_timestamp < (now() - '90 days'::interval)))
+                           Heap Blocks: exact=2
+                           ->  Bitmap Index Scan on _hyper_1_7_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual rows=2 loops=1)
+                                 Index Cond: ((tenant_id = '01939094-61c6-78e2-bb17-fe41cf0f22b2'::uuid) AND (_ts_meta_v2_first_timestamp >= (now() - '120 days'::interval)) AND (_ts_meta_v2_last_timestamp < (now() - '90 days'::interval)))
+ Planning Time: 35.439 ms
+ Execution Time: 1.171 ms
+(20 rows)
+
+== 2. base table, tenant from the GUC expression the policies use
+                                                                                      QUERY PLAN                                                                                      
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Finalize Aggregate (actual rows=1 loops=1)
+   ->  Gather (actual rows=6 loops=1)
+         Workers Planned: 3
+         Workers Launched: 3
+         ->  Parallel Custom Scan (ChunkAppend) on sensor_glucose (actual rows=2 loops=4)
+               Chunks excluded during startup: 3
+               ->  Partial Aggregate (actual rows=1 loops=4)
+                     ->  Custom Scan (ColumnarScan) on _hyper_1_6_chunk (actual rows=1902 loops=4)
+                           Filter: (tenant_id = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid)
+                           Rows Removed by Filter: 243817
+                           Vectorized Filter: (("timestamp" >= (now() - '120 days'::interval)) AND ("timestamp" < (now() - '90 days'::interval)))
+                           ->  Parallel Bitmap Heap Scan on _hyper_1_6_chunk_compressed (actual rows=259 loops=4)
+                                 Recheck Cond: ((_ts_meta_v2_first_timestamp >= (now() - '120 days'::interval)) AND (_ts_meta_v2_last_timestamp < (now() - '90 days'::interval)))
+                                 Heap Blocks: exact=307
+                                 ->  Bitmap Index Scan on _hyper_1_6_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual rows=1035 loops=1)
+                                       Index Cond: ((_ts_meta_v2_first_timestamp >= (now() - '120 days'::interval)) AND (_ts_meta_v2_last_timestamp < (now() - '90 days'::interval)))
+               ->  Partial Aggregate (actual rows=1 loops=2)
+                     ->  Custom Scan (ColumnarScan) on _hyper_1_7_chunk (actual rows=516 loops=2)
+                           Filter: (tenant_id = (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid)
+                           Rows Removed by Filter: 121041
+                           Vectorized Filter: (("timestamp" >= (now() - '120 days'::interval)) AND ("timestamp" < (now() - '90 days'::interval)))
+                           ->  Parallel Bitmap Heap Scan on _hyper_1_7_chunk_compressed (actual rows=122 loops=2)
+                                 Recheck Cond: ((_ts_meta_v2_first_timestamp >= (now() - '120 days'::interval)) AND (_ts_meta_v2_last_timestamp < (now() - '90 days'::interval)))
+                                 ->  Bitmap Index Scan on _hyper_1_7_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual rows=245 loops=1)
+                                       Index Cond: ((_ts_meta_v2_first_timestamp >= (now() - '120 days'::interval)) AND (_ts_meta_v2_last_timestamp < (now() - '90 days'::interval)))
+ Planning Time: 2.538 ms
+ Execution Time: 131.369 ms
+(27 rows)
+
+== 3. base table, tenant from a parameter (generic plan)
+SET
+PREPARE
+                                                                                             QUERY PLAN                                                                                              
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Finalize Aggregate (actual rows=1 loops=1)
+   ->  Custom Scan (ChunkAppend) on sensor_glucose (actual rows=2 loops=1)
+         Chunks excluded during startup: 3
+         ->  Custom Scan (VectorAgg) (actual rows=1 loops=1)
+               ->  Custom Scan (ColumnarScan) on _hyper_1_6_chunk (actual rows=7608 loops=1)
+                     Vectorized Filter: (("timestamp" >= (now() - '120 days'::interval)) AND ("timestamp" < (now() - '90 days'::interval)))
+                     Rows Removed by Filter: 32
+                     ->  Bitmap Heap Scan on _hyper_1_6_chunk_compressed (actual rows=8 loops=1)
+                           Recheck Cond: ((tenant_id = $1) AND (_ts_meta_v2_first_timestamp >= (now() - '120 days'::interval)) AND (_ts_meta_v2_last_timestamp < (now() - '90 days'::interval)))
+                           Heap Blocks: exact=8
+                           ->  Bitmap Index Scan on _hyper_1_6_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual rows=8 loops=1)
+                                 Index Cond: ((tenant_id = $1) AND (_ts_meta_v2_first_timestamp >= (now() - '120 days'::interval)) AND (_ts_meta_v2_last_timestamp < (now() - '90 days'::interval)))
+         ->  Custom Scan (VectorAgg) (actual rows=1 loops=1)
+               ->  Custom Scan (ColumnarScan) on _hyper_1_7_chunk (actual rows=1032 loops=1)
+                     Vectorized Filter: (("timestamp" >= (now() - '120 days'::interval)) AND ("timestamp" < (now() - '90 days'::interval)))
+                     Rows Removed by Filter: 968
+                     ->  Index Scan using _hyper_1_7_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx on _hyper_1_7_chunk_compressed (actual rows=2 loops=1)
+                           Index Cond: ((tenant_id = $1) AND (_ts_meta_v2_first_timestamp >= (now() - '120 days'::interval)) AND (_ts_meta_v2_last_timestamp < (now() - '90 days'::interval)))
+ Planning Time: 1.599 ms
+ Execution Time: 0.458 ms
+(20 rows)
+
+RESET
+== 4. base table, tenant from a scalar subquery over the GUC (an InitPlan)
+                                                                                                     QUERY PLAN                                                                                                     
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Finalize Aggregate (actual rows=1 loops=1)
+   InitPlan 1
+     ->  Result (actual rows=1 loops=1)
+   ->  Custom Scan (ChunkAppend) on sensor_glucose (actual rows=2 loops=1)
+         Chunks excluded during startup: 3
+         Hypertables excluded during runtime: 0
+         ->  Custom Scan (VectorAgg) (actual rows=1 loops=1)
+               ->  Custom Scan (ColumnarScan) on _hyper_1_6_chunk (actual rows=7608 loops=1)
+                     Vectorized Filter: (("timestamp" >= (now() - '120 days'::interval)) AND ("timestamp" < (now() - '90 days'::interval)))
+                     Rows Removed by Filter: 32
+                     ->  Bitmap Heap Scan on _hyper_1_6_chunk_compressed (actual rows=8 loops=1)
+                           Recheck Cond: ((tenant_id = (InitPlan 1).col1) AND (_ts_meta_v2_first_timestamp >= (now() - '120 days'::interval)) AND (_ts_meta_v2_last_timestamp < (now() - '90 days'::interval)))
+                           Heap Blocks: exact=8
+                           ->  Bitmap Index Scan on _hyper_1_6_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx (actual rows=8 loops=1)
+                                 Index Cond: ((tenant_id = (InitPlan 1).col1) AND (_ts_meta_v2_first_timestamp >= (now() - '120 days'::interval)) AND (_ts_meta_v2_last_timestamp < (now() - '90 days'::interval)))
+         ->  Custom Scan (VectorAgg) (actual rows=1 loops=1)
+               ->  Custom Scan (ColumnarScan) on _hyper_1_7_chunk (actual rows=1032 loops=1)
+                     Vectorized Filter: (("timestamp" >= (now() - '120 days'::interval)) AND ("timestamp" < (now() - '90 days'::interval)))
+                     Rows Removed by Filter: 968
+                     ->  Index Scan using _hyper_1_7_chunk_compressed_tenant_id__ts_meta_v2_first_tim_idx on _hyper_1_7_chunk_compressed (actual rows=2 loops=1)
+                           Index Cond: ((tenant_id = (InitPlan 1).col1) AND (_ts_meta_v2_first_timestamp >= (now() - '120 days'::interval)) AND (_ts_meta_v2_last_timestamp < (now() - '90 days'::interval)))
+ Planning Time: 1.323 ms
+ Execution Time: 0.383 ms
+(23 rows)
+
