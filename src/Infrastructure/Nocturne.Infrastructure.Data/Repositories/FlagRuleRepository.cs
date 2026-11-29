@@ -161,9 +161,10 @@ public sealed class FlagRuleRepository(INocturneDbContextFactory contexts) : IFl
 
     /// <summary>
     /// Brings the rules of <paramref name="teamId"/>, a team the instance keeps itself, into line with
-    /// <paramref name="rules"/> on <paramref name="unit"/>, which must have no subject pinned and a transaction open: a
-    /// held rule that is not one of them is deleted, and each that is not held is added, each with its row in the team's
-    /// history. A second run writes nothing. Returns how many rules it added and deleted.
+    /// <paramref name="rules"/> on <paramref name="unit"/>, which must have no subject pinned and a transaction open:
+    /// the oldest held rule that matches each of them is kept, every other held rule (a duplicate too) is deleted, and
+    /// each that is not held is added, each with its row in the team's history. A second run writes nothing. Returns
+    /// how many rules it added and deleted.
     /// </summary>
     /// <remarks>
     /// No manager is asked, since the instance made the team, so its callers are pinned by
@@ -182,8 +183,16 @@ public sealed class FlagRuleRepository(INocturneDbContextFactory contexts) : IFl
         await db.LockForTransactionAsync(TeamLimitLockClass, teamId, ct);
 
         var held = await OldestFirst(db.FlagRules.Where(r => r.TeamId == teamId)).ToListAsync(ct);
-        var stale = held.Where(row => !rules.Any(rule => Matches(row, rule))).ToList();
-        var missing = rules.Where(rule => !held.Any(row => Matches(row, rule))).ToList();
+        var kept = new HashSet<FlagRuleEntity>();
+        var missing = new List<FlagRuleDraft>();
+        foreach (var rule in rules)
+        {
+            if (held.FirstOrDefault(row => !kept.Contains(row) && Matches(row, rule)) is { } match)
+                kept.Add(match);
+            else
+                missing.Add(rule);
+        }
+        var stale = held.Where(row => !kept.Contains(row)).ToList();
         foreach (var row in stale)
         {
             TeamAudit.StageFlagRuleDeleted(db, teamId, row);

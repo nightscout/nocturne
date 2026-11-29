@@ -181,6 +181,10 @@ public class AddProvisionedTeamFlagRulesTests(AddProvisionedTeamFlagRulesFixture
 
         (await RowsAsync(staff, $"UPDATE flag_rules SET value = 9 WHERE team_id = '{team}'")).Should().Be(0);
         (await RowsAsync(staff, $"DELETE FROM flag_rules WHERE team_id = '{team}'")).Should().Be(0);
+        (await RowsAsync(staff, $"UPDATE flag_rules SET value = 9 WHERE team_id = '{team}'", provisioned: team)).Should()
+            .Be(0, "the provisioning condition holds only with no subject pinned");
+        (await RowsAsync(staff, $"DELETE FROM flag_rules WHERE team_id = '{team}'", provisioned: team)).Should()
+            .Be(0, "the provisioning condition holds only with no subject pinned");
         (await RowsAsync(manager, $"DELETE FROM flag_rules WHERE team_id = '{team}'")).Should().Be(1);
     }
 
@@ -212,13 +216,19 @@ public class AddProvisionedTeamFlagRulesTests(AddProvisionedTeamFlagRulesFixture
         await tx.CommitAsync();
     }
 
-    /// <summary>Runs <paramref name="sql"/> as the runtime role pinned to <paramref name="subject"/>; the rows it touched.</summary>
-    private async Task<int> RowsAsync(Guid subject, string sql)
+    /// <summary>
+    /// Runs <paramref name="sql"/> as the runtime role pinned to <paramref name="subject"/>, with the provisioning
+    /// setting naming <paramref name="provisioned"/> when given; the rows it touched.
+    /// </summary>
+    private async Task<int> RowsAsync(Guid subject, string sql, Guid? provisioned = null)
     {
         await using var conn = new NpgsqlConnection(fixture.App);
         await conn.OpenAsync();
         await using var tx = await conn.BeginTransactionAsync();
-        await RunAsync(conn, tx, $"SELECT set_config('app.current_subject_id', '{subject}', true)");
+        await RunAsync(conn, tx, $"""
+            SELECT set_config('app.current_subject_id', '{subject}', true),
+                   set_config('app.provisioned_team_id', '{provisioned?.ToString() ?? string.Empty}', true)
+            """);
         var rows = await RunAsync(conn, tx, sql);
         await tx.CommitAsync();
         return rows;
