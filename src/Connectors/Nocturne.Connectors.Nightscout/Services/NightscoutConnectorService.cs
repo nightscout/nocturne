@@ -120,7 +120,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         // reported as one. DNS, a refused connection, dropped packets and a client timeout all land
         // here. OutboundRefusedException carries its own wording and names more than "unreachable"
         // can. A cancellation the caller asked for is the run being withdrawn, not a failure.
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
         {
             TrackFailedAuthentication(ex switch
             {
