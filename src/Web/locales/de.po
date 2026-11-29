@@ -1882,7 +1882,7 @@ msgstr "An diesem Tag abgeschlossen"
 msgid "Due on this day"
 msgstr "An diesem Tag fällig"
 
-#. 0: formatTrackerAge(event.instance.ageHours)
+#. 0: formatAge(event.instance.ageHours)
 #: src/lib/components/calendar/TrackerPopoverContent.svelte
 msgid "Age: {0}"
 msgstr "Alter: {0}"
@@ -11781,7 +11781,9 @@ msgstr "Authenticator hinzufügen"
 msgid "Each code can only be used once."
 msgstr "Jeder Code kann nur einmal verwendet werden."
 
+#. 0: left
 #. 0: remainingRecoveryCodes
+#: src/lib/components/layout/GuestBanner.svelte
 #: src/routes/(authenticated)/settings/account/+page.svelte
 msgid "{0} remaining"
 msgstr "Noch {0} übrig"
@@ -15981,28 +15983,20 @@ msgstr "Injektion mit langwirksamem Insulin konnte nicht gespeichert werden"
 msgid "Resetting soon"
 msgstr "Wird bald zurückgesetzt"
 
-#. 0: hours; 1: minutes
-#: src/lib/components/layout/DemoBanner.svelte
-msgid "Resets in {0}h {1}m"
-msgstr "Zurücksetzung in {0}h {1}m"
+#~ msgid "Resets in {0}h {1}m"
+#~ msgstr "Zurücksetzung in {0}h {1}m"
 
-#. 0: minutes
-#: src/lib/components/layout/DemoBanner.svelte
-msgid "Resets in {0}m"
-msgstr "Zurücksetzung in {0}m"
+#~ msgid "Resets in {0}m"
+#~ msgstr "Zurücksetzung in {0}m"
 
 #~ msgid "Demo instance with synthetic data"
 #~ msgstr "Demo-Instanz mit synthetischen Daten"
 
-#. 0: hours; 1: minutes
-#: src/lib/components/layout/GuestBanner.svelte
-msgid "{0}h {1}m remaining"
-msgstr "Noch {0}h {1}m"
+#~ msgid "{0}h {1}m remaining"
+#~ msgstr "Noch {0}h {1}m"
 
-#. 0: minutes
-#: src/lib/components/layout/GuestBanner.svelte
-msgid "{0}m remaining"
-msgstr "Noch {0}m"
+#~ msgid "{0}m remaining"
+#~ msgstr "Noch {0}m"
 
 #: src/lib/components/layout/NotificationItem.svelte
 msgid "Unread"
@@ -53568,4 +53562,9 @@ msgstr ""
 
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 msgid "Send the alert again while it is active and no one acknowledges it, and make it stronger as it continues."
+msgstr ""
+
+#. 0: left
+#: src/lib/components/layout/DemoBanner.svelte
+msgid "Resets in {0}"
 msgstr ""

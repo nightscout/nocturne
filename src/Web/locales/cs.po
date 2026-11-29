@@ -1882,7 +1882,7 @@ msgstr "Dokončeno v tento den"
 msgid "Due on this day"
 msgstr "Termín v tento den"
 
-#. 0: formatTrackerAge(event.instance.ageHours)
+#. 0: formatAge(event.instance.ageHours)
 #: src/lib/components/calendar/TrackerPopoverContent.svelte
 msgid "Age: {0}"
 msgstr "Stáří: {0}"
@@ -11781,7 +11781,9 @@ msgstr "Přidat autentizační aplikaci"
 msgid "Each code can only be used once."
 msgstr "Každý kód lze použít pouze jednou."
 
+#. 0: left
 #. 0: remainingRecoveryCodes
+#: src/lib/components/layout/GuestBanner.svelte
 #: src/routes/(authenticated)/settings/account/+page.svelte
 msgid "{0} remaining"
 msgstr "zbývá {0}"
@@ -15981,28 +15983,20 @@ msgstr "Bazální injekci se nepodařilo uložit"
 msgid "Resetting soon"
 msgstr "Brzy se obnoví"
 
-#. 0: hours; 1: minutes
-#: src/lib/components/layout/DemoBanner.svelte
-msgid "Resets in {0}h {1}m"
-msgstr "Obnoví se za {0} h {1} min"
+#~ msgid "Resets in {0}h {1}m"
+#~ msgstr "Obnoví se za {0} h {1} min"
 
-#. 0: minutes
-#: src/lib/components/layout/DemoBanner.svelte
-msgid "Resets in {0}m"
-msgstr "Obnoví se za {0} min"
+#~ msgid "Resets in {0}m"
+#~ msgstr "Obnoví se za {0} min"
 
 #~ msgid "Demo instance with synthetic data"
 #~ msgstr "Demo instance se syntetickými daty"
 
-#. 0: hours; 1: minutes
-#: src/lib/components/layout/GuestBanner.svelte
-msgid "{0}h {1}m remaining"
-msgstr "zbývá {0} h {1} min"
+#~ msgid "{0}h {1}m remaining"
+#~ msgstr "zbývá {0} h {1} min"
 
-#. 0: minutes
-#: src/lib/components/layout/GuestBanner.svelte
-msgid "{0}m remaining"
-msgstr "zbývá {0} min"
+#~ msgid "{0}m remaining"
+#~ msgstr "zbývá {0} min"
 
 #: src/lib/components/layout/NotificationItem.svelte
 msgid "Unread"
@@ -53568,4 +53562,9 @@ msgstr ""
 
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 msgid "Send the alert again while it is active and no one acknowledges it, and make it stronger as it continues."
+msgstr ""
+
+#. 0: left
+#: src/lib/components/layout/DemoBanner.svelte
+msgid "Resets in {0}"
 msgstr ""
