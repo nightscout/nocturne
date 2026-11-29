@@ -501,7 +501,6 @@ public class ClockFacesControllerTests
     public static TheoryData<Exception> HeartbeatFailures => new()
     {
         new NpgsqlException("refused"),
-        new InvalidOperationException("transient failure"),
     };
 
     [Theory]

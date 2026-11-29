@@ -87,10 +87,10 @@ the screens that have the clock open:
 | Last seen ... | No screen has had the clock page open for a few minutes. The time is the last time that a screen had it open. |
 | Not opened yet | No screen has opened the clock. |
 
-Some changes to a screen do not show as "Screen asleep":
+A locked phone or tablet usually stops the clock page. The status shows "Screen
+asleep", or sometimes "On now", for a few minutes. Then it shows "Last seen".
 
-- A locked phone or tablet usually stops the clock page. After a few minutes, the status changes to "Last seen".
-- The clock cannot detect a desktop monitor that turns off. The status stays "On now".
+The clock cannot detect a desktop monitor that turns off. The status stays "On now".
 
 If two screens have the clock open, the status shows the screen that sent its status last.
 

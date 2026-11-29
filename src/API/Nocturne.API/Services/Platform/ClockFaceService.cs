@@ -105,13 +105,12 @@ public class ClockFaceService : IClockFaceService
         {
             LogHeartbeatFailed(ex);
         }
-        catch (InvalidOperationException ex)
-        {
-            LogHeartbeatFailed(ex);
-        }
     }
 
-    /// <remarks>EF wraps a transient failure in <see cref="InvalidOperationException"/> when the context has no retrying strategy.</remarks>
+    /// <remarks>
+    /// Only the database's own refusals: the runtime context always retries, so a transient failure
+    /// arrives as <see cref="RetryLimitExceededException"/>. Anything else is a bug and surfaces.
+    /// </remarks>
     private void LogHeartbeatFailed(Exception ex) =>
         _logger.LogWarning(ex, "Could not record a clock face heartbeat");
 

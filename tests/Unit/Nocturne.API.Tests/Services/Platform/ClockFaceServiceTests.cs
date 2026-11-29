@@ -130,18 +130,6 @@ public class ClockFaceServiceTests
     }
 
     [Fact]
-    public async Task A_heartbeat_ef_refuses_is_logged_not_thrown()
-    {
-        var logger = new Mock<ILogger<ClockFaceService>>();
-
-        await ServiceOver(new FailingContexts(new InvalidOperationException("transient failure")), logger.Object)
-            .Invoking(s => s.RecordHeartbeatAsync(new ClockFace { Id = Guid.NewGuid() }, visible: true))
-            .Should().NotThrowAsync();
-
-        VerifyLoggedOnce<InvalidOperationException>(logger);
-    }
-
-    [Fact]
     public async Task A_cancelled_heartbeat_is_not_swallowed()
     {
         var logger = new Mock<ILogger<ClockFaceService>>();
