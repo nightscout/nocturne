@@ -757,13 +757,27 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     ];
 
     /// <summary>
+    /// Correlated tables left without a <c>correlation_id</c> index because no hot read enters on
+    /// it: on production the index went unscanned on each while it held hundreds of megabytes on
+    /// the two largest record tables. The reads that do filter by correlation here are rare (the
+    /// v4 correlation endpoint, adoption of a legacy id by correlation, write-back's sent-row
+    /// lookup) and every one is tenant-scoped, so it falls back to a tenant-leading index.
+    /// </summary>
+    internal static readonly Type[] V4CorrelationUnindexedEntities =
+    [
+        typeof(SensorGlucoseEntity),
+        typeof(TempBasalEntity),
+        typeof(NoteEntity),
+    ];
+
+    /// <summary>
     /// Tables looked up by the decomposition correlation, adding
     /// <see cref="DeviceStatusExtrasEntity"/> — which carries the correlation but no legacy id
     /// (see its <see cref="DeviceStatusExtrasEntity.CorrelationId"/>), so it cannot ride the
-    /// <see cref="V4LegacyIdRecordEntities"/> list.
+    /// <see cref="V4LegacyIdRecordEntities"/> list — less <see cref="V4CorrelationUnindexedEntities"/>.
     /// </summary>
     internal static readonly Type[] V4CorrelationIndexedEntities =
-        [.. V4LegacyIdRecordEntities, typeof(DeviceStatusExtrasEntity)];
+        [.. V4LegacyIdRecordEntities.Except(V4CorrelationUnindexedEntities), typeof(DeviceStatusExtrasEntity)];
 
     /// <summary>
     /// Tables a v3 history endpoint pages through <see cref="HistoryPage"/> on <c>sys_updated_at</c>:
