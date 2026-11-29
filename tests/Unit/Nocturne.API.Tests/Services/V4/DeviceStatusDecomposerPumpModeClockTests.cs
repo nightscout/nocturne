@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Reflection;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -42,6 +43,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     private readonly PumpSnapshotRepository _pumps;
     private readonly DeviceStatusDecomposer _decomposer;
     private readonly List<(int Following, IReadOnlyList<StateSpan> Read)> _pumpModeReads = [];
+    private readonly List<string> _spanCalls = [];
 
     public DeviceStatusDecomposerPumpModeClockTests()
     {
@@ -52,7 +54,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         _pumps = new PumpSnapshotRepository(contexts, _audit, NullLogger<PumpSnapshotRepository>.Instance);
         _decomposer = DeviceStatusDecomposerDoubles.Stored(
             contexts, _audit,
-            stateSpans: RecordingSpans.Over(new StateSpanService(_spans, NullLogger<StateSpanService>.Instance), _pumpModeReads),
+            stateSpans: RecordingSpans.Over(new StateSpanService(_spans, NullLogger<StateSpanService>.Instance), _pumpModeReads, _spanCalls),
             time: _clock);
     }
 
@@ -788,7 +790,8 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
 
     /// <summary>
     /// A mode span that starts after a transition but within the clock bound belongs to a later one,
-    /// which the older transition does not end.
+    /// which the older transition does not end. The mode the older transition opens before it is on its
+    /// line, so the store ends it where the later one starts.
     /// </summary>
     [Fact]
     public async Task AnOutOfOrderPumpModeTransition_DoesNotEndALaterModeWithinTheBound()
@@ -800,6 +803,195 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
 
         (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode))
             .Should().ContainSingle(s => s.OriginalId == "auto-later").Which.EndTimestamp.Should().BeNull();
+        (await ModeSpansAsync()).Should().ContainSingle(s => s.State == "Manual")
+            .Which.Should().Be(("Manual", T, (DateTime?)T.AddMinutes(2)));
+    }
+
+    /// <summary>
+    /// A pump clock set an hour back as it switches to Automatic, and a Manual status sent before that
+    /// switch arrives three hours late, its pump time after Automatic started. Automatic is the newer mode,
+    /// so the late status opens no Manual span, which the store would end Automatic at.
+    /// </summary>
+    [Fact]
+    public async Task AnOlderModeArrivingLate_AfterTheStartOfANewerModeOfItsLine_OpensNothing()
+    {
+        await FoldAsync(T, Mode("auto", T, PumpModeState.Automatic, clock: T.AddHours(-1)));
+
+        var late = await FoldAsync(T.AddHours(3), Mode("manual-late", T.AddMinutes(-30), PumpModeState.Manual, clock: T.AddMinutes(-30)));
+
+        WritesNoSpan(late);
+        (await ModeSpansAsync()).Should().BeEquivalentTo([("Automatic", T.AddHours(-1), (DateTime?)null)]);
+    }
+
+    /// <summary>
+    /// The late Manual status of <see cref="AnOlderModeArrivingLate_AfterTheStartOfANewerModeOfItsLine_OpensNothing"/>
+    /// sent again, or replayed as the refold job replays it, after later switches have ended the newer
+    /// Automatic span. It still falls inside that span, so it opens nothing, as it did the first time.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnOlderModeArrivingLate_FoldedAgainAfterTheNewerModeEnded_OpensNothing(bool replayed)
+    {
+        await FoldAsync(T, Mode("auto", T, PumpModeState.Automatic, clock: T.AddHours(-1)));
+        await FoldAsync(T.AddHours(3), Mode("manual-late", T.AddMinutes(-30), PumpModeState.Manual, clock: T.AddMinutes(-30)));
+        await FoldAsync(T.AddHours(4), Mode("manual", T.AddHours(4), PumpModeState.Manual, clock: T.AddHours(4)));
+        await FoldAsync(T.AddHours(5), Mode("auto-again", T.AddHours(5), PumpModeState.Automatic, clock: T.AddHours(5)));
+        List<(string?, DateTime, DateTime?)> expected =
+        [
+            ("Automatic", T.AddHours(-1), T.AddHours(4)),
+            ("Manual", T.AddHours(4), T.AddHours(5)),
+            ("Automatic", T.AddHours(5), null),
+        ];
+        (await ModeSpansAsync()).Should().BeEquivalentTo(expected);
+
+        if (replayed)
+        {
+            _clock.AdjustTime(new DateTimeOffset(T.AddHours(6)));
+            var late = await _context.PumpSnapshots.AsNoTracking()
+                .Where(p => p.Timestamp == T.AddMinutes(-30)).Select(p => p.Id).ToListAsync();
+            await _decomposer.ReplayPumpModesAsync(late);
+        }
+        else
+        {
+            WritesNoSpan(await FoldAsync(
+                T.AddHours(6), Mode("manual-late", T.AddMinutes(-30), PumpModeState.Manual, clock: T.AddMinutes(-30))));
+        }
+
+        (await ModeSpansAsync()).Should().BeEquivalentTo(expected);
+    }
+
+    /// <summary>
+    /// A switch to Manual dated two hours ahead ends Automatic when it arrived, whether or not another source
+    /// stored a Manual span dated a day ahead that the store ended Automatic at. The switch ends that span at
+    /// its own start, which releases Automatic to the switch.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASwitchToManualDatedAhead_EndsAutomaticWhenItArrived_WithOrWithoutAnAheadManualSpan(bool aheadSpan)
+    {
+        await FoldAsync(T, Mode("auto", T, PumpModeState.Automatic));
+        if (aheadSpan)
+            await StoreSpanAsync(T.AddMinutes(30), "manual-ahead", PumpModeState.Manual, DayAhead);
+
+        await FoldAsync(T.AddHours(1), Mode("manual", T.AddHours(1), PumpModeState.Manual, clock: T.AddHours(3)));
+
+        List<(string?, DateTime, DateTime?)> expected =
+        [
+            ("Automatic", T, T.AddHours(1)),
+            ("Manual", T.AddHours(3), null),
+        ];
+        if (aheadSpan)
+            expected.Add(("Manual", DayAhead, DayAhead));
+        (await ModeSpansAsync()).Should().BeEquivalentTo(expected);
+    }
+
+    /// <summary>
+    /// A status folded again long after the history that followed it reads the stored spans once, however
+    /// many spans the store holds between it and the open one.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStatusFoldedAgainBeforeALongHistory_ReadsTheGuardedSpansOnce(bool replayed)
+    {
+        for (var i = 0; i < 30; i++)
+        {
+            var at = T.AddHours(i);
+            await FoldAsync(at, Mode($"switch-{i}", at, i % 2 == 0 ? PumpModeState.Automatic : PumpModeState.Manual));
+        }
+        var before = await ModeSpansAsync();
+        _clock.AdjustTime(new DateTimeOffset(T.AddHours(31)));
+        _spanCalls.Clear();
+
+        if (replayed)
+        {
+            var second = await _context.PumpSnapshots.AsNoTracking()
+                .Where(p => p.Timestamp == T.AddHours(1)).Select(p => p.Id).ToListAsync();
+            await _decomposer.ReplayPumpModesAsync(second);
+        }
+        else
+        {
+            await FoldAsync(T.AddHours(31), Mode("switch-1", T.AddHours(1), PumpModeState.Manual));
+        }
+
+        _spanCalls.Count(c => c == nameof(IStateSpanService.GetStateSpansKeyedOrEndingAsync)).Should().Be(1);
+        (await ModeSpansAsync()).Should().BeEquivalentTo(before);
+    }
+
+    /// <summary>
+    /// Another source stores a Manual span dated a day ahead, which the store ends Automatic at, then an
+    /// Automatic span two hours after it, which the store ends that Manual at. A switch to Manual dated two
+    /// hours ahead ends both ahead spans at their own starts, which releases the chain back to the real
+    /// Automatic, and that ends when the switch arrived.
+    /// </summary>
+    [Fact]
+    public async Task ASwitchToManualDatedAhead_ReleasesTwoStackedAheadSpans_AndEndsAutomaticWhenItArrived()
+    {
+        const int stacked = 2;
+        await FoldAsync(T, Mode("auto", T, PumpModeState.Automatic));
+        var ahead = Enumerable.Range(0, stacked)
+            .Select(i => (State: i % 2 == 0 ? PumpModeState.Manual : PumpModeState.Automatic, Start: DayAhead.AddHours(2 * i)))
+            .ToList();
+        for (var i = 0; i < stacked; i++)
+            await StoreSpanAsync(T.AddMinutes(30 + 10 * i), $"ahead-{i}", ahead[i].State, ahead[i].Start);
+
+        await FoldAsync(T.AddHours(1), Mode("manual", T.AddHours(1), PumpModeState.Manual, clock: T.AddHours(3)));
+
+        (await ModeSpansAsync()).Should().BeEquivalentTo(
+        [
+            ("Automatic", T, (DateTime?)T.AddHours(1)),
+            ("Manual", T.AddHours(3), (DateTime?)null),
+            .. ahead.Select(a => ((string?)a.State.ToString(), a.Start, (DateTime?)a.Start)),
+        ]);
+    }
+
+    /// <summary>
+    /// A switch to Manual ends an open span of any loop mode, as another source wrote one, where the fold
+    /// ends the mode it leaves: here when the switch dated ahead arrived, not where Manual starts.
+    /// </summary>
+    [Fact]
+    public async Task ASwitchToManual_EndsAnOpenModeOfItsLineThatAnotherSourceWrote()
+    {
+        await StoreSpanAsync(T.AddHours(-1), "limited", PumpModeState.Limited, T.AddHours(-1));
+
+        await FoldAsync(T, Mode("manual", T, PumpModeState.Manual, clock: T.AddHours(1)));
+
+        (await ModeSpansAsync()).Should().BeEquivalentTo(
+        [
+            ("Limited", T.AddHours(-1), (DateTime?)T),
+            ("Manual", T.AddHours(1), (DateTime?)null),
+        ]);
+    }
+
+    /// <summary>
+    /// A loop mode then Manual leave one history whether the fold writes the two modes or another source
+    /// writes their spans and the store ends the first. The fold writes only Automatic and Manual; a Limited
+    /// span another source wrote follows the same line through the store.
+    /// </summary>
+    [Theory]
+    [InlineData(true, PumpModeState.Automatic)]
+    [InlineData(false, PumpModeState.Automatic)]
+    [InlineData(false, PumpModeState.Limited)]
+    public async Task ALoopModeThenManual_TheFoldAndTheStoreLeaveOneHistory(bool folded, PumpModeState first)
+    {
+        if (folded)
+        {
+            await FoldAsync(T.AddHours(-1), Mode("first", T.AddHours(-1), first));
+            await FoldAsync(T, Mode("manual", T, PumpModeState.Manual));
+        }
+        else
+        {
+            await StoreSpanAsync(T.AddHours(-1), "first", first, T.AddHours(-1));
+            await StoreSpanAsync(T, "manual", PumpModeState.Manual, T);
+        }
+
+        (await ModeSpansAsync()).Should().BeEquivalentTo(
+        [
+            (first.ToString(), T.AddHours(-1), (DateTime?)T),
+            ("Manual", T, (DateTime?)null),
+        ]);
     }
 
     /// <summary>
@@ -1047,19 +1239,22 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     {
         private IStateSpanService _inner = null!;
         private List<(int Following, IReadOnlyList<StateSpan> Read)> _reads = null!;
+        private List<string> _calls = null!;
 
         public static IStateSpanService Over(
-            IStateSpanService inner, List<(int Following, IReadOnlyList<StateSpan> Read)> reads)
+            IStateSpanService inner, List<(int Following, IReadOnlyList<StateSpan> Read)> reads, List<string> calls)
         {
             var proxy = Create<IStateSpanService, RecordingSpans>();
             var recording = (RecordingSpans)(object)proxy;
             recording._inner = inner;
             recording._reads = reads;
+            recording._calls = calls;
             return proxy;
         }
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
+            _calls.Add(targetMethod!.Name);
             var result = targetMethod!.Invoke(_inner, args);
             return targetMethod.Name == nameof(IStateSpanService.GetStateSpansAroundAsync)
                 && args![0] is StateSpanCategory.PumpMode

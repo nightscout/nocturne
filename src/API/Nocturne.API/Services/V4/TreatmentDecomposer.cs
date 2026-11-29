@@ -2355,7 +2355,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         void EndOvertaken(PumpModeSpanClock.Transition transition, BatchTreatment batched)
         {
             DateTime? Overtaken(StateSpan s) => PumpModeSpanClock.OvertakenEnd(s, transition);
-            foreach (var open in PumpModeSpanClock.OpenAfterRelease(pumpModes, suspended, Overtaken, EndOf))
+            foreach (var open in PumpModeSpanClock.OpenAfterRelease(pumpModes, s => s == suspended, Overtaken, EndOf))
             {
                 if (Overtaken(open) is { } end)
                     End(open, end, batched);
