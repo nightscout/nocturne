@@ -15,6 +15,7 @@ export function makeGoal(overrides: Partial<GoalView> = {}): GoalView {
     record: [],
     steps: [],
     canAccept: false,
+    label: "Time in consensus range",
     ...overrides,
   };
 }
