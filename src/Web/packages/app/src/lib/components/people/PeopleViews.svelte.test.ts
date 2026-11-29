@@ -200,6 +200,7 @@ vi.mock("#lib/api/generated/flagRules.generated.remote.js", async () => {
         state.facts = "ready";
       },
     }),
+    previewFlagRule: () => ({ current: { flagged: 0, checked: 0, pending: 0, cannotCheck: 0 }, error: undefined, refresh: async () => {} }),
   };
 });
 

@@ -1,8 +1,16 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { FlagRuleComparison, FlagRuleSource } from "@nocturne/api-client";
+import { FlagRuleComparison, FlagRuleSource, NotificationUrgency } from "@nocturne/api-client";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { makeRule, makeRuleReason } from "./flag-rule-fixtures.js";
-import { ruleReasonDetails, ruleReasonPhrase, ruleSentence } from "./flag-rule-text.svelte.js";
+import {
+  cannotCheckSentence,
+  previewPendingSentence,
+  previewSentence,
+  ruleLevelLabel,
+  ruleReasonDetails,
+  ruleReasonPhrase,
+  ruleSentence,
+} from "./flag-rule-text.svelte.js";
 
 const meanReason = makeRuleReason({
   field: "mean",
@@ -137,5 +145,35 @@ describe("rule sentences", () => {
     expect(
       ruleSentence(makeRule({ field: "mean", comparison: FlagRuleComparison.Below, value: 72 }), "Mean glucose", "mg/dL")
     ).toBe("Mean glucose in the last 14 days is below 4 mmol/L");
+  });
+});
+
+describe("rule levels and previews", () => {
+  it("names each level as a word", () => {
+    expect(ruleLevelLabel(NotificationUrgency.Info)).toBe("Information");
+    expect(ruleLevelLabel(NotificationUrgency.Warn)).toBe("Warning");
+    expect(ruleLevelLabel(NotificationUrgency.Hazard)).toBe("Hazard");
+    expect(ruleLevelLabel(NotificationUrgency.Urgent)).toBe("Urgent");
+    expect(ruleLevelLabel(undefined)).toBe("Warning");
+  });
+
+  it("counts the people a draft flags, and says nothing until one person is checked", () => {
+    expect(previewSentence({ flagged: 9, checked: 11, pending: 0, cannotCheck: 0 })).toBe(
+      "This rule flags 9 of 11 people."
+    );
+    expect(previewSentence({ flagged: 0, checked: 1, pending: 0, cannotCheck: 0 })).toBe(
+      "This rule flags 0 of 1 person."
+    );
+    expect(previewSentence({ flagged: 0, checked: 0, pending: 2, cannotCheck: 0 })).toBeNull();
+  });
+
+  it("says whose data is still loading", () => {
+    expect(previewPendingSentence(1)).toBe("The data of 1 more person is loading.");
+    expect(previewPendingSentence(3)).toBe("The data of 3 more people is loading.");
+  });
+
+  it("says who a rule cannot be checked for, of a team's people or the viewer's", () => {
+    expect(cannotCheckSentence(2, true)).toBe("Cannot be checked for 2 of the people this team follows that you can see.");
+    expect(cannotCheckSentence(2, false)).toBe("Cannot be checked for 2 of the people you follow.");
   });
 });

@@ -1,7 +1,9 @@
 import {
   FlagRuleComparison,
   FlagRuleSource,
+  NotificationUrgency,
   type FlagRule,
+  type FlagRulePreview,
   type TenantOverviewRuleReason,
 } from "@nocturne/api-client";
 import { bg, bgLabel, bgRange, formatLocale } from "#lib/utils/formatting.js";
@@ -79,4 +81,36 @@ export function ruleSentence(
   return below
     ? `${label} in the last ${period} is below ${value}`
     : `${label} in the last ${period} is above ${value}`;
+}
+
+/** A rule's level as a word. */
+export function ruleLevelLabel(level: NotificationUrgency | undefined): string {
+  switch (level) {
+    case NotificationUrgency.Info:
+      return "Information";
+    case NotificationUrgency.Hazard:
+      return "Hazard";
+    case NotificationUrgency.Urgent:
+      return "Urgent";
+    default:
+      return "Warning";
+  }
+}
+
+/** How many people a draft rule flags now, of how many it was checked for. Null until one person is checked. */
+export function previewSentence(preview: FlagRulePreview): string | null {
+  if (preview.checked === 0) return null;
+  return `This rule flags ${preview.flagged} of ${plural(preview.checked, ["# person", "# people"])}.`;
+}
+
+/** The people whose figure is not read yet, which a later count includes. */
+export function previewPendingSentence(pending: number): string {
+  return `The data of ${plural(pending, ["# more person", "# more people"])} is loading.`;
+}
+
+/** How many of the people a rule applies to it cannot be checked for. `team`: a team's rule. */
+export function cannotCheckSentence(count: number, team: boolean): string {
+  return team
+    ? `Cannot be checked for ${count} of the people this team follows that you can see.`
+    : `Cannot be checked for ${count} of the people you follow.`;
 }
