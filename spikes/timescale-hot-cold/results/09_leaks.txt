@@ -1,0 +1,29 @@
+                              test                              |                                              union_view                                               |                                today_table                                
+----------------------------------------------------------------+-------------------------------------------------------------------------------------------------------+---------------------------------------------------------------------------
+ own rows visible                                               | 110304                                                                                                | 110304
+ rows WHERE tenant_id = other                                   | 0                                                                                                     | 0
+ distinct tenants visible                                       | 1                                                                                                     | 1
+ other tenant's cold row by id                                  | 0                                                                                                     | 0
+ INSERT a row for another tenant                                | ERROR 42501: new row violates row-level security policy for table "sensor                             | ERROR 42501: new row violates row-level security policy for table "sensor
+ INSERT own row dated in the cold range                         | 1                                                                                                     | 1
+ UPDATE other tenant's cold row by id                           | 0                                                                                                     | 0
+ DELETE other tenant's rows                                     | 0                                                                                                     | 0
+ own hot row SET tenant_id = other                              | ERROR 42501: new row violates row-level security policy for table "sensor                             | ERROR 42501: new row violates row-level security policy for table "sensor
+ own cold row SET tenant_id = other                             | ERROR 42501: new row violates row-level security policy (cold tier)                                   | ERROR 42501: new row violates row-level security policy for table "sensor
+ own cold row: move time + SET tenant_id = other                | ERROR 42501: new row violates row-level security policy (cold tier)                                   | (same as above)
+ read cold.sensor_glucose directly                              | ERROR 42501: permission denied for schema cold                                                        | (n/a)
+ read a cold chunk directly                                     | ERROR 42501: permission denied for table _hyper_1_3_chunk                                             | (n/a)
+ call the trigger function / rebuild / move / compress          | ERROR 42501: permission denied for schema tiering | ERROR 42501: permission denied for schema tiering | (n/a)
+ CALL tiering.move                                              | ERROR 42501: permission denied for schema tiering                                                     | (n/a)
+ replace the view                                               | ERROR 42501: permission denied for schema tenant_views                                                | (n/a)
+ leaky fn, all rows: other-tenant rows it saw                   | 0 (of 110304 calls)                                                                                   | 
+ leaky fn, cold range, no index scans: other-tenant rows it saw | 0 (of 90149 calls)                                                                                    | 
+ leaky fn on other tenant's cold id: rows it saw                | 0                                                                                                     | 
+ tenant GUC empty: rows                                         | 0                                                                                                     | 0
+ tenant GUC empty: INSERT                                       | ERROR 42501: new row violates row-level security policy for table "sensor                             | ERROR 42501: new row violates row-level security policy for table "sensor
+ share without glucose.read                                     | 0                                                                                                     | 0
+ share with glucose.read, 24 h clamp: rows older than 2 days    | 0                                                                                                     | 0
+ share with full history: rows older than 2 days                | 106853                                                                                                | 106853
+ clamped member: rows older than 2 days                         | 0                                                                                                     | 0
+(25 rows)
+
