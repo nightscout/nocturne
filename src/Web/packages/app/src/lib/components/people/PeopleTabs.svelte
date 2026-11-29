@@ -91,6 +91,16 @@
     return group ? groupLabel(group) : "Everyone";
   });
 
+  const saveReason = $derived(
+    saveAsNew === "nothing"
+      ? "First add a search, a filter or a sort, or select Review."
+      : saveAsNew === "limit"
+        ? `You have ${viewLimit} views, the maximum. Delete a view to save a new view.`
+        : saveAsNew === "demo"
+          ? "You cannot save views in the demo."
+          : undefined
+  );
+
   function groupLabel(group: StaffGroup) {
     return group.sharesName ? `${group.name}, ${group.teamName}` : (group.name ?? "");
   }
@@ -114,10 +124,6 @@
       {/if}
     </span>
   {/if}
-{/snippet}
-
-{#snippet reason(text: string)}
-  <span class="block text-xs text-muted-foreground" data-testid="people-views-reason">{text}</span>
 {/snippet}
 
 {#snippet viewsMenu(listViews: boolean)}
@@ -166,40 +172,22 @@
             {/each}
           </DropdownMenu.RadioGroup>
         {:else}
-          <DropdownMenu.Label class="font-normal text-muted-foreground">You have no views.</DropdownMenu.Label>
+          <p class="px-2 py-1.5 text-sm text-muted-foreground">You have no views.</p>
         {/if}
         <DropdownMenu.Separator />
       {/if}
-      <DropdownMenu.Item
-        disabled={saveAsNew !== "ready"}
-        onSelect={onSaveAsNew}
-        class="items-start data-[disabled]:opacity-100"
-      >
-        <BookmarkPlus aria-hidden="true" class="mt-0.5" />
-        <span class={[saveAsNew !== "ready" && "text-muted-foreground"]}>
-          Save as new view
-          {#if saveAsNew === "nothing"}
-            {@render reason("First add a search, a filter or a sort, or select Review.")}
-          {:else if saveAsNew === "limit"}
-            {@render reason(`You have ${viewLimit} views, the maximum. Delete a view to save a new view.`)}
-          {:else if saveAsNew === "demo"}
-            {@render reason("You cannot save views in the demo.")}
-          {/if}
-        </span>
+      <DropdownMenu.Item disabled={saveAsNew !== "ready"} reason={saveReason} onSelect={onSaveAsNew}>
+        <BookmarkPlus aria-hidden="true" />
+        Save as new view
       </DropdownMenu.Item>
       {#if listedViews.length > 0}
         <DropdownMenu.Item
           disabled={!canManageViews}
+          reason={canManageViews ? undefined : "You cannot change views in the demo."}
           onSelect={onManageViews}
-          class="items-start data-[disabled]:opacity-100"
         >
-          <Settings2 aria-hidden="true" class="mt-0.5" />
-          <span class={[!canManageViews && "text-muted-foreground"]}>
-            Manage views
-            {#if !canManageViews}
-              {@render reason("You cannot change views in the demo.")}
-            {/if}
-          </span>
+          <Settings2 aria-hidden="true" />
+          Manage views
         </DropdownMenu.Item>
       {/if}
     </DropdownMenu.Content>

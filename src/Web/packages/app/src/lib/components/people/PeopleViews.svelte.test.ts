@@ -980,7 +980,7 @@ describe("saving", () => {
     await page.getByRole("button", { name: "Add filter" }).click();
     await openViewsMenu();
     expect(menuItem(/^Save as new view/).element().getAttribute("aria-disabled")).not.toBe("true");
-    expect(page.getByTestId("people-views-reason").elements()).toHaveLength(0);
+    expect(page.getByRole("menu").getByText(/You (have|cannot)|First add/).elements()).toHaveLength(0);
   });
 
   it("saves the search, filters, sort and lens as a new view and opens it, its address holding only the view", async () => {
@@ -1047,9 +1047,10 @@ describe("saving", () => {
 
     await openViewsMenu();
     await expect.element(menuItem(/^Save as new view/)).toHaveAttribute("aria-disabled", "true");
-    await expect.element(page.getByTestId("people-views-reason")).toHaveTextContent(
+    await expect.element(page.getByRole("menu").getByText(/You (have|cannot)|First add/)).toHaveTextContent(
       "You have 2 views, the maximum. Delete a view to save a new view."
     );
+    expect(getComputedStyle(menuItem(/^Save as new view/).element()).opacity).toBe("1");
   });
 
   it("offers Save view on a view only with unsaved changes, and saves them over it", async () => {
@@ -1171,7 +1172,7 @@ describe("a demo subject", () => {
     await openViewsMenu();
     expect(menuItem(/^Save as new view/).element().getAttribute("aria-disabled")).not.toBe("true");
     expect(menuItem(/^Manage views/).element().getAttribute("aria-disabled")).not.toBe("true");
-    expect(page.getByTestId("people-views-reason").elements()).toHaveLength(0);
+    expect(page.getByRole("menu").getByText(/You (have|cannot)|First add/).elements()).toHaveLength(0);
   });
 
   it("disables saving and managing views, and says why, where the demo refuses the staff writes", async () => {
