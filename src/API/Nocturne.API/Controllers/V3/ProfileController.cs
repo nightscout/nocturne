@@ -102,7 +102,7 @@ public class ProfileController : BaseV3Controller<Profile>
         catch (ArgumentException ex)
         {
             _logger.LogWarning(ex, "Invalid V3 profile request parameters");
-            return CreateV3ErrorResponse(400, "Invalid request parameters", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid request parameters");
         }
     }
 
@@ -246,7 +246,7 @@ public class ProfileController : BaseV3Controller<Profile>
         catch (ArgumentException ex)
         {
             _logger.LogWarning(ex, "Invalid V3 profile create request");
-            return CreateV3ErrorResponse(400, "Invalid request data", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid request data");
         }
     }
 
@@ -316,7 +316,7 @@ public class ProfileController : BaseV3Controller<Profile>
         catch (ArgumentException ex)
         {
             _logger.LogWarning(ex, "Invalid V3 profile update request for ID {Id}", id);
-            return CreateV3ErrorResponse(400, "Invalid request data", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid request data");
         }
     }
 

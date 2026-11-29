@@ -100,7 +100,7 @@ public class SettingsController : BaseV3Controller<Settings>
         catch (ArgumentException ex)
         {
             _logger.LogWarning(ex, "Invalid V3 settings request parameters");
-            return CreateV3ErrorResponse(400, "Invalid request parameters", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid request parameters");
         }
     }
 
@@ -191,7 +191,10 @@ public class SettingsController : BaseV3Controller<Settings>
             // Process each settings record (validation, etc.)
             foreach (var settings in settingsRecords)
             {
-                ProcessSettingsForCreation(settings);
+                if (ProcessSettingsForCreation(settings) is { } refused)
+                {
+                    return refused;
+                }
             }
 
             // Create settings records with deduplication support
@@ -210,7 +213,7 @@ public class SettingsController : BaseV3Controller<Settings>
         catch (ArgumentException ex)
         {
             _logger.LogWarning(ex, "Invalid V3 settings create request");
-            return CreateV3ErrorResponse(400, "Invalid request data", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid request data");
         }
     }
 
@@ -259,7 +262,7 @@ public class SettingsController : BaseV3Controller<Settings>
         catch (JsonException ex)
         {
             _logger.LogWarning(ex, "Invalid JSON in V3 settings update request for ID {Id}", id);
-            return CreateV3ErrorResponse(400, "Invalid request data", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid request data");
         }
 
         if (settings == null)
@@ -385,7 +388,8 @@ public class SettingsController : BaseV3Controller<Settings>
     /// Follows the legacy API v3 behavior exactly
     /// </summary>
     /// <param name="settings">Settings record to process</param>
-    private void ProcessSettingsForCreation(Settings settings)
+    /// <returns>The 400 to answer when the record has no key; null otherwise</returns>
+    private ActionResult? ProcessSettingsForCreation(Settings settings)
     {
         // Legacy API v3 behavior: Settings don't have date fallback fields
         // Unlike other collections, settings collection in legacy API doesn't use fallbackGetDate
@@ -412,11 +416,12 @@ public class SettingsController : BaseV3Controller<Settings>
         // Validate required fields
         if (string.IsNullOrEmpty(settings.Key))
         {
-            throw new ArgumentException("Settings key is required");
+            return CreateV3ErrorResponse(400, "Invalid request data", "Settings key is required");
         }
 
         // Ensure key is unique-friendly (no spaces, special chars)
         settings.Key = settings.Key.Trim();
+        return null;
     }
 
     /// <summary>

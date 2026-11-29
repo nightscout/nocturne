@@ -112,7 +112,7 @@ public class FoodController : BaseV3Controller<Food>
         catch (ArgumentException ex)
         {
             _logger.LogWarning(ex, "Invalid V3 food request parameters");
-            return CreateV3ErrorResponse(400, "Invalid request parameters", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid request parameters");
         }
     }
 
@@ -411,7 +411,10 @@ public class FoodController : BaseV3Controller<Food>
             // Process each food record (date parsing, validation, etc.)
             foreach (var food in foodRecords)
             {
-                ProcessFoodForCreation(food);
+                if (ProcessFoodForCreation(food) is { } refused)
+                {
+                    return refused;
+                }
             }
 
             var createdRecords = await _foodService.CreateFoodAsync(
@@ -433,7 +436,7 @@ public class FoodController : BaseV3Controller<Food>
             var created = createdRecords.FirstOrDefault();
             if (created == null)
             {
-                return CreateV3ErrorResponse(500, "Failed to create food", "Food creation failed");
+                return CreateV3ErrorResponse(500, "Failed to create food");
             }
 
             return V3Created(nameof(GetFoodById), created.Id);
@@ -441,7 +444,7 @@ public class FoodController : BaseV3Controller<Food>
         catch (ArgumentException ex)
         {
             _logger.LogWarning(ex, "Invalid V3 food create request");
-            return CreateV3ErrorResponse(400, "Invalid request data", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid request data");
         }
     }
 
@@ -498,7 +501,10 @@ public class FoodController : BaseV3Controller<Food>
             if (food.IsValid == false)
                 return IsValidImmutable();
 
-            ProcessFoodForCreation(food);
+            if (ProcessFoodForCreation(food) is { } refused)
+            {
+                return refused;
+            }
 
             var updatedFood = await _foodService.UpdateFoodAsync(id, food, FoodWriteMode.Legacy, cancellationToken);
 
@@ -518,12 +524,12 @@ public class FoodController : BaseV3Controller<Food>
         catch (JsonException ex)
         {
             _logger.LogWarning(ex, "Invalid JSON in V3 food update request for ID {Id}", id);
-            return CreateV3ErrorResponse(400, "Invalid request data", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid request data");
         }
         catch (ArgumentException ex)
         {
             _logger.LogWarning(ex, "Invalid V3 food update request for ID {Id}", id);
-            return CreateV3ErrorResponse(400, "Invalid request data", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid request data");
         }
     }
 
@@ -602,7 +608,8 @@ public class FoodController : BaseV3Controller<Food>
     /// Follows the legacy API v3 behavior exactly
     /// </summary>
     /// <param name="food">Food record to process</param>
-    private void ProcessFoodForCreation(Food food)
+    /// <returns>The 400 to answer when the record has no name; null otherwise</returns>
+    private ActionResult? ProcessFoodForCreation(Food food)
     {
         // Generate identifier if not present (legacy behavior)
         if (string.IsNullOrEmpty(food.Id))
@@ -617,10 +624,9 @@ public class FoodController : BaseV3Controller<Food>
         }
 
         // Ensure food name is present
-        if (string.IsNullOrEmpty(food.Name))
-        {
-            throw new ArgumentException("Food name is required");
-        }
+        return string.IsNullOrEmpty(food.Name)
+            ? CreateV3ErrorResponse(400, "Invalid request data", "Food name is required")
+            : null;
     }
 
     /// <summary>
