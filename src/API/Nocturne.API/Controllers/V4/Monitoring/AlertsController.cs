@@ -140,6 +140,7 @@ public class AlertsController : ControllerBase
                 .Where(i => i.ResolvedAt == null)
                 .Select(i => AlertSnooze.ActiveUntil(i.SnoozedUntil, now))
                 .Max(),
+            SilencedAt = e.SilencedAt,
             ActiveInstances = e.Instances
                 .Where(i => i.ResolvedAt == null)
                 .Select(i => new ActiveInstanceResponse
@@ -548,6 +549,12 @@ public class ActiveExcursionResponse
     /// when none is snoozed.
     /// </summary>
     public DateTime? SnoozedUntil { get; set; }
+
+    /// <summary>
+    /// Since when nothing is sent for it while a rule that supersedes its rule is open, or null when
+    /// it is not silent (docs/alerts/engine-semantics.md §6.5.6).
+    /// </summary>
+    public DateTime? SilencedAt { get; set; }
 
     public List<ActiveInstanceResponse> ActiveInstances { get; set; } = [];
 

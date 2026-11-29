@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::clock_anomaly::ClockAnchor;
 use crate::eval::elapsed::{Elapsed, Measure};
 use crate::lifecycle::{self, ActOutcome, Action, Lifecycle, Open};
+use crate::supersession::Supersession;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -114,6 +115,9 @@ pub struct Transition {
     /// The excursion involved, as its rule's 1-based ordinal for it.
     pub excursion: Option<u32>,
     pub close_reason: Option<CloseReason>,
+    /// An opening while the rule is silent (engine-semantics.md §6.5.6),
+    /// which is settled without sending.
+    pub silent: bool,
 }
 
 impl Transition {
@@ -122,12 +126,13 @@ impl Transition {
             kind: TransitionType::None,
             excursion: None,
             close_reason: None,
+            silent: false,
         }
     }
 
-    /// `{type, excursion_ordinal?, close_reason?}`; the ordinal names the
-    /// excursion the transition involved, which a close has already cleared
-    /// from the state.
+    /// `{type, excursion_ordinal?, close_reason?, silent?}`; the ordinal names
+    /// the excursion the transition involved, which a close has already
+    /// cleared from the state.
     #[must_use]
     pub fn to_json(self) -> Value {
         let mut o = Map::new();
@@ -137,6 +142,9 @@ impl Transition {
         }
         if let Some(reason) = self.close_reason {
             o.insert("close_reason".into(), reason.wire().into());
+        }
+        if self.silent {
+            o.insert("silent".into(), true.into());
         }
         Value::Object(o)
     }
@@ -488,6 +496,7 @@ impl ExcursionTracker {
             kind: TransitionType::ExcursionClosed,
             excursion: Some(excursion),
             close_reason: Some(reason),
+            silent: false,
         }
     }
 
@@ -497,10 +506,30 @@ impl ExcursionTracker {
     /// rule with no excursion open refuses it.
     pub fn act(&mut self, rule_id: Uuid, action: &Action, now: DateTime<Utc>) -> ActOutcome {
         let Some(state) = self.states.get_mut(&rule_id) else {
-            return lifecycle::act(&mut Lifecycle::default(), None, action, now);
+            return lifecycle::act(&mut Lifecycle::default(), None, rule_id, action, now);
         };
         let open = state.open();
-        lifecycle::act(&mut state.lifecycle, open, action, now)
+        lifecycle::act(&mut state.lifecycle, open, rule_id, action, now)
+    }
+
+    /// Marks `transition` silent when it opened the rule's excursion while
+    /// `supersession` silences the rule, and starts that excursion's
+    /// lifecycle silenced from `now` (engine-semantics.md §6.5.6).
+    pub fn silence_opening(
+        &mut self,
+        rule_id: Uuid,
+        mut transition: Transition,
+        supersession: &Supersession,
+        now: DateTime<Utc>,
+    ) -> Transition {
+        if transition.kind != TransitionType::ExcursionOpened || !supersession.silent(rule_id) {
+            return transition;
+        }
+        if let Some(state) = self.states.get_mut(&rule_id) {
+            state.lifecycle.silenced_since = Some(now);
+            transition.silent = true;
+        }
+        transition
     }
 }
 
@@ -548,6 +577,7 @@ fn open_excursion(state: &mut TrackerState) -> Transition {
         kind: TransitionType::ExcursionOpened,
         excursion: Some(ordinal),
         close_reason: None,
+        silent: false,
     }
 }
 
@@ -557,6 +587,7 @@ fn handle_active(state: &mut TrackerState, condition_met: bool, now: DateTime<Ut
             kind: TransitionType::ExcursionContinues,
             excursion: state.active_excursion,
             close_reason: None,
+            silent: false,
         };
     }
     state.state = TrackerStateKind::Hysteresis;
@@ -565,6 +596,7 @@ fn handle_active(state: &mut TrackerState, condition_met: bool, now: DateTime<Ut
         kind: TransitionType::HysteresisStarted,
         excursion: state.active_excursion,
         close_reason: None,
+        silent: false,
     }
 }
 
@@ -580,6 +612,7 @@ fn handle_hysteresis(
             kind: TransitionType::HysteresisResumed,
             excursion: state.active_excursion,
             close_reason: None,
+            silent: false,
         };
     }
 
@@ -613,6 +646,7 @@ fn close_from_hysteresis(state: &mut TrackerState) -> Transition {
         kind: TransitionType::ExcursionClosed,
         excursion,
         close_reason: Some(reason),
+        silent: false,
     }
 }
 

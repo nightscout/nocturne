@@ -125,10 +125,13 @@ public interface IAlertRepository
     /// <paramref name="renotifyAt"/>, the same write records it as the start of the instance's
     /// latest send (<c>renotified_at</c>) and holds the excursion's opening owed, taken up then,
     /// unless it already owes work, so a resume that dies after it is finished by the sweep
-    /// (<see cref="IAlertSnoozeService.ResumeAsync"/>).
+    /// (<see cref="IAlertSnoozeService.ResumeAsync"/>). That write also ends the excursion's silence,
+    /// and only while the excursion still holds <paramref name="silencedAt"/>, the silence the lapse
+    /// read (null for none): a silence stored since then loses it, and the snooze stays lapsed for the
+    /// next resume to decide.
     /// </summary>
-    Task<LapsedSnoozeEnd> EndLapsedSnoozeAsync(
-        Guid instanceId, DateTime lapsedUntil, DateTime? renotifyAt, CancellationToken ct);
+    Task<QuietEnd> EndLapsedSnoozeAsync(
+        Guid instanceId, DateTime lapsedUntil, DateTime? silencedAt, DateTime? renotifyAt, CancellationToken ct);
 
     /// <summary>
     /// Extends the snooze of <paramref name="instanceId"/> to <paramref name="snoozedUntil"/>, counted
@@ -138,6 +141,39 @@ public interface IAlertRepository
     /// </summary>
     Task<bool> ExtendLapsedSnoozeAsync(
         Guid instanceId, DateTime lapsedUntil, DateTime snoozedUntil, int snoozeCount, CancellationToken ct);
+
+    /// <summary>
+    /// The tenant's stored <c>supersedes</c> relation and the rules with an excursion of their
+    /// condition open, a test fire aside (docs/alerts/engine-semantics.md §6.5.6).
+    /// </summary>
+    Task<AlertSupersession> GetSupersessionAsync(CancellationToken ct);
+
+    /// <summary>
+    /// The open excursions of a condition, a test fire aside, of the rules in
+    /// <paramref name="ruleIds"/>, and every one that is silent, with what a supersession action
+    /// reads: the rows the engine may find silent, or no longer silent.
+    /// </summary>
+    Task<IReadOnlyList<SupersessionCandidate>> GetSupersessionCandidatesAsync(
+        IReadOnlySet<Guid> ruleIds, CancellationToken ct);
+
+    /// <summary>
+    /// Records that the open excursion <paramref name="excursionId"/> is silent from
+    /// <paramref name="silencedAt"/> while it is open and not silent already. False otherwise.
+    /// </summary>
+    Task<bool> SilenceExcursionAsync(Guid excursionId, DateTime silencedAt, CancellationToken ct);
+
+    /// <summary>
+    /// Ends the silence of <paramref name="excursionId"/> while it still holds the value
+    /// <paramref name="silencedSince"/> the engine read, so of two releases of one silence only one
+    /// ends it. With <paramref name="renotifyAt"/>, the same write records it as the start of the
+    /// latest send of the excursion's unresolved instances (<c>renotified_at</c>) and holds its
+    /// opening owed, as <see cref="EndLapsedSnoozeAsync"/> does, and only while the excursion still
+    /// holds <paramref name="hysteresisStartedAt"/>, the hysteresis state the engine read: a release
+    /// that an entry into hysteresis overtook keeps the silence for the resume to release
+    /// (docs/alerts/engine-semantics.md §6.5.6).
+    /// </summary>
+    Task<QuietEnd> EndSilenceAsync(
+        Guid excursionId, DateTime silencedSince, DateTime? hysteresisStartedAt, DateTime? renotifyAt, CancellationToken ct);
 
     /// <param name="excursionId">The <see cref="AlertExcursion"/> identifier.</param>
     /// <returns>A read-only list of alert instances for the excursion.</returns>
@@ -311,6 +347,21 @@ public interface IAlertRepository
     /// </returns>
     Task<IReadOnlyDictionary<Guid, ActiveAlertSnapshot>> GetActiveAlertSnapshotsAsync(CancellationToken ct);
 }
+
+/// <summary>
+/// An open excursion a supersession action is applied to, with the lifecycle fields of its rows
+/// (docs/alerts/engine-semantics.md §6.5): the excursion's, and its unresolved instance's when it
+/// has one.
+/// </summary>
+public record SupersessionCandidate(
+    Guid ExcursionId,
+    Guid AlertRuleId,
+    DateTime? HysteresisStartedAt,
+    DateTime? AcknowledgedAt,
+    DateTime? SilencedAt,
+    Guid? InstanceId,
+    DateTime? SnoozedUntil,
+    int SnoozeCount);
 
 /// <summary>
 /// An excursion's opening or close whose work the host still owes: which transition

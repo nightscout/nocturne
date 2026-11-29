@@ -74,6 +74,65 @@ public class AlertRuleRepositoryTests
     }
 
     [Fact]
+    public async Task ARulesPresetIsLinkedToTheRulesItSupersedesCreatedBeforeIt()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+
+        var low = await repo.CreateAsync(new NewAlertRule(Low(), [], Preset: "low"), CancellationToken.None);
+        var soon = await repo.CreateAsync(new NewAlertRule(Low(), [], Preset: "urgent_low_soon"), CancellationToken.None);
+        var urgent = await repo.CreateAsync(new NewAlertRule(Low(), [], Preset: "urgent_low"), CancellationToken.None);
+
+        await using var check = Db();
+        (await check.AlertRules.SingleAsync(r => r.Id == urgent)).Supersedes.Should().BeEquivalentTo([low, soon]);
+        (await check.AlertRules.SingleAsync(r => r.Id == low)).Supersedes.Should().BeNullOrEmpty();
+        (await check.AlertRules.SingleAsync(r => r.Id == low)).Preset.Should().Be("low");
+    }
+
+    [Fact]
+    public async Task ARulesPresetIsLinkedToTheRuleThatSupersedesItCreatedBeforeIt()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+
+        var urgent = await repo.CreateAsync(new NewAlertRule(Low(), [], Preset: "urgent_low"), CancellationToken.None);
+        var low = await repo.CreateAsync(new NewAlertRule(Low(), [], Preset: "low"), CancellationToken.None);
+        var high = await repo.CreateAsync(new NewAlertRule(Low(), [], Preset: "high"), CancellationToken.None);
+
+        await using var check = Db();
+        (await check.AlertRules.SingleAsync(r => r.Id == urgent)).Supersedes.Should().Equal(low);
+        (await check.AlertRules.SingleAsync(r => r.Id == high)).Supersedes.Should().BeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task ARuleWithoutAPresetIsNotLinked()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+
+        var urgent = await repo.CreateAsync(new NewAlertRule(Low(), [], Preset: "urgent_low"), CancellationToken.None);
+        await repo.CreateAsync(new NewAlertRule(Low(), []), CancellationToken.None);
+
+        await using var check = Db();
+        (await check.AlertRules.SingleAsync(r => r.Id == urgent)).Supersedes.Should().BeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task APresetLinkThatWouldCloseACycleIsLeftOut()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+
+        var urgent = await repo.CreateAsync(new NewAlertRule(Low(), [], Preset: "urgent_low"), CancellationToken.None);
+        var low = await repo.CreateAsync(
+            new NewAlertRule(Low() with { Supersedes = [urgent] }, [], Preset: "low"), CancellationToken.None);
+
+        await using var check = Db();
+        (await check.AlertRules.SingleAsync(r => r.Id == urgent)).Supersedes.Should().BeNullOrEmpty();
+        (await check.AlertRules.SingleAsync(r => r.Id == low)).Supersedes.Should().Equal(urgent);
+    }
+
+    [Fact]
     public async Task UpdateSetsTheWriteAndStampsUpdatedLeavingTagsAndChannels()
     {
         await using var db = Db();

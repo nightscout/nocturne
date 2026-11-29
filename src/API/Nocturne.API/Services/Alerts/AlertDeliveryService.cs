@@ -23,7 +23,8 @@ namespace Nocturne.API.Services.Alerts;
 /// DND suppression is the caller's responsibility — by the time DispatchAsync is called we
 /// already know the rule should reach the user. Snooze is enforced here instead, because it
 /// belongs to the instance rather than the rule: <see cref="DispatchAsync"/> sends nothing, on
-/// any channel, for an instance under <see cref="AlertSnooze"/>. Real-time
+/// any channel, for an instance under <see cref="AlertSnooze"/>, or whose excursion is silent
+/// (docs/alerts/engine-semantics.md §6.5.6). Real-time
 /// <see cref="ISignalRBroadcastService"/> notifications and the <see cref="IEngineAlarmRelay"/> alarm
 /// are sent alongside channel deliveries, whatever the channels.
 /// </remarks>
@@ -78,7 +79,7 @@ internal sealed class AlertDeliveryService(
         var instance = await db.AlertInstances
             .AsNoTracking()
             .Where(i => i.Id == alertInstanceId)
-            .Select(i => new { i.SnoozedUntil, i.ResolvedAt, i.RenotifiedAt })
+            .Select(i => new { i.SnoozedUntil, i.ResolvedAt, i.RenotifiedAt, Silenced = i.AlertExcursion!.SilencedAt != null })
             .FirstOrDefaultAsync(ct);
         if (owedOnly && instance?.ResolvedAt is not null)
         {
@@ -93,6 +94,14 @@ internal sealed class AlertDeliveryService(
             logger.LogInformation(
                 "Alert instance {InstanceId} is snoozed until {SnoozedUntil}; dispatch skipped",
                 alertInstanceId, snoozedUntil);
+            return;
+        }
+
+        if (instance?.Silenced == true)
+        {
+            logger.LogInformation(
+                "Alert instance {InstanceId} is silent while a rule that supersedes it is open; dispatch skipped",
+                alertInstanceId);
             return;
         }
 

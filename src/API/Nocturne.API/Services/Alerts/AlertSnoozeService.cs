@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Alerts.Conditions;
+using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
@@ -27,12 +28,9 @@ internal sealed class AlertSnoozeService(
     INocturneDbContextFactory contextFactory,
     ITenantAccessor tenantAccessor,
     IAlertRepository repository,
-    IAlertRuleRepository ruleRepository,
-    IAlertDeliveryService deliveryService,
-    ISensorContextEnricher contextEnricher,
-    ICanonicalGlucoseService canonicalGlucose,
     ISignalRBroadcastService broadcastService,
     IEngineAlarmRelay alarmRelay,
+    AlertRenotifier renotifier,
     IExcursionResolutionHandler resolutionHandler,
     ExcursionLifecycle lifecycle,
     TimeProvider timeProvider,
@@ -99,7 +97,6 @@ internal sealed class AlertSnoozeService(
 
     public async Task<bool> ResumeAsync(Guid instanceId, CancellationToken ct)
     {
-        var tenantId = tenantAccessor.TenantId;
         var now = timeProvider.GetUtcNow().UtcDateTime;
 
         AlertInstanceEntity? instance;
@@ -120,20 +117,23 @@ internal sealed class AlertSnoozeService(
         var ruleEntity = excursion?.AlertRule;
         if (excursion is null || ruleEntity is null)
         {
-            await repository.EndLapsedSnoozeAsync(instance.Id, lapsed, renotifyAt: null, ct);
+            await repository.EndLapsedSnoozeAsync(instance.Id, lapsed, silencedAt: null, renotifyAt: null, ct);
             return false;
         }
 
         // The caller has decided against extending the snooze, so the lapse is decided under the
-        // default policy, which never extends: what is left is whether the alert still stands.
+        // default policy, which never extends: what is left is whether the alert still stands and
+        // is not silent.
         var lapse = lifecycle.Act(
             TrackerOf(instance, now),
             new RustLifecycleAction
             {
                 Type = RustLifecycleActionType.SnoozeLapsed,
                 ConditionType = AlertConditionTypeNames.ToWireString(AlertRuleMapper.Readable(ruleEntity.ConditionType)),
+                Supersession = RustEnvelopeMapper.BuildSupersession(await repository.GetSupersessionAsync(ct)),
             },
-            now);
+            now,
+            ruleEntity.Id);
         if (lapse.Transition!.Type == RustLifecycleOutcome.None)
             return false;
 
@@ -141,70 +141,21 @@ internal sealed class AlertSnoozeService(
             || !ruleEntity.IsEnabled
             || !AlertRuleMapper.IsReadable(ruleEntity))
         {
-            await repository.EndLapsedSnoozeAsync(instance.Id, lapsed, renotifyAt: null, ct);
+            await repository.EndLapsedSnoozeAsync(instance.Id, lapsed, silencedAt: null, renotifyAt: null, ct);
+            if (lapse.Tracker?.SilencedSince is { } silencedSince && excursion.SilencedAt is null)
+                await repository.SilenceExcursionAsync(excursion.Id, silencedSince, ct);
             return false;
         }
-
-        // Same freshness bar as the sweep's snooze context: a stale value would describe a patient
-        // who may have moved on, so the re-notification carries no reading instead.
-        var latest = (await AlertReadings.SelectAsync(canonicalGlucose, now, ct)).Selected;
-        var fresh = latest is not null && now - latest.Timestamp <= AlertRuleGlucoseFreshness.Default
-            ? latest
-            : null;
-        var trend = fresh is null ? default : await ReadingTrend.ForAsync(fresh, canonicalGlucose, ct);
-        var baseContext = new SensorContext
-        {
-            LatestValue = fresh?.Mgdl.ToDecimal(),
-            LatestTimestamp = fresh?.Timestamp,
-            TrendRate = trend.Rate,
-            TrendBucket = trend.Bucket,
-            LastReadingAt = latest?.Timestamp,
-            LatestSource = fresh is null ? null : ReadingSource.Of(fresh),
-        };
 
         var rule = AlertRuleMapper.ToSnapshot(ruleEntity);
-
-        // The enricher is only consulted for the active DND scopes. If the store cannot be read the
-        // alert is delivered: missing a still-standing alert is the worse error.
-        var context = baseContext;
-        try
-        {
-            context = await contextEnricher.EnrichAsync(baseContext, [rule], ct);
-        }
-        catch (Exception ex) when (StoreFailure.Is(ex))
-        {
-            logger.LogError(ex,
-                "Failed to enrich context for snooze resume of instance {InstanceId}; delivering without DND check",
-                instanceId);
-        }
-
-        if (DndSuppressionGate.SuppressingScope(rule, context.ActiveDndScopes) is { } scope)
-        {
-            logger.LogInformation(
-                "Snooze on alert instance {InstanceId} lapsed while DND (scope {Scope}) covers rule {RuleName}; not re-notifying",
-                instanceId, scope, rule.Name);
-            await repository.EndLapsedSnoozeAsync(instance.Id, lapsed, renotifyAt: null, ct);
+        var sent = await renotifier.RenotifyAsync(
+            rule, excursion.Id, instance.Id, now,
+            renotifyAt => repository.EndLapsedSnoozeAsync(instance.Id, lapsed, excursion.SilencedAt, renotifyAt, ct),
+            ct);
+        if (sent == Renotification.EndedWhileSending)
+            await resolutionHandler.CloseAgainIfEndedAsync(excursion.Id, tenantAccessor.TenantId, ct);
+        if (sent == Renotification.NotSent)
             return false;
-        }
-
-        var inputs = await RuleSendInputs.ReadAsync(rule.Id, tenantId, repository, ruleRepository, ct);
-        var payload = AlertPayloads.Build(
-            rule, baseContext, tenantId, excursion.Id, instance.Id, inputs.Tenant, inputs.ActiveExcursionCount, now);
-
-        var end = await repository.EndLapsedSnoozeAsync(instance.Id, lapsed, now, ct);
-        if (end == LapsedSnoozeEnd.Lost)
-        {
-            logger.LogInformation(
-                "The lapsed snooze on alert instance {InstanceId} was ended or replaced by another run or a new snooze; not re-notifying",
-                instanceId);
-            return false;
-        }
-
-        await deliveryService.RenotifyAsync(instance.Id, inputs.Channels, payload, ct);
-        await resolutionHandler.CloseAgainIfEndedAsync(excursion.Id, tenantId, ct);
-        if (end == LapsedSnoozeEnd.EndedHoldingOpening)
-            await repository.SettleTransitionAsync(excursion.Id, ExcursionTransitionType.ExcursionOpened, now, ct);
-
         logger.LogInformation(
             "Snooze on alert instance {InstanceId} lapsed with rule {RuleName} still firing; re-notified",
             instanceId, rule.Name);
@@ -222,5 +173,6 @@ internal sealed class AlertSnoozeService(
             instance.AlertExcursion?.AcknowledgedAt,
             instance.SnoozedUntil,
             instance.SnoozeCount,
-            now);
+            now,
+            instance.AlertExcursion?.SilencedAt);
 }

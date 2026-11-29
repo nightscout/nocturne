@@ -72,7 +72,8 @@ internal sealed class RustBackedAlertEngine(
                 RustEnvelopeMapper.BuildTimers(timers.FirstTrue),
                 RustEnvelopeMapper.BuildTracker(trackerState),
                 options.IncludeLeafValues,
-                RustEnvelopeMapper.BuildTimers(timers.NotTrue));
+                RustEnvelopeMapper.BuildTimers(timers.NotTrue),
+                RustEnvelopeMapper.BuildSupersession(options.Supersession));
             return (response, RustAlertEngine.GetRuleResult(response, options.IncludeLeafValues));
         });
 
@@ -93,7 +94,8 @@ internal sealed class RustBackedAlertEngine(
         var decision = new TrackerDecision(
             RustEnvelopeMapper.TransitionFromWire(result.Transition!.Value),
             result.CloseReason is { } reason ? RustEnvelopeMapper.CloseReasonFromWire(reason) : null,
-            RustEnvelopeMapper.PostStateFromWire(response.Tracker!, heldFacts));
+            RustEnvelopeMapper.PostStateFromWire(response.Tracker!, heldFacts),
+            result.Silent);
         // The engine decided on the row read under the lease, which an edit can have changed
         // since the snapshot was loaded.
         var (transition, autoResolveTransition) = await ExcursionTransitionWriter.ApplyAsync(

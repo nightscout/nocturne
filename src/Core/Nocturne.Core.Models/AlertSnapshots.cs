@@ -10,7 +10,7 @@ public record AlertRuleSnapshot(Guid Id, Guid TenantId, string Name, AlertCondit
     string ConditionParams, AlertRuleSeverity Severity, string ClientConfiguration, int SortOrder,
     bool AutoResolveEnabled, string? AutoResolveParams, bool AllowThroughDnd = false,
     RuleScopeClass ScopeClass = RuleScopeClass.Undirected, string OnUnknown = AlertRuleOnUnknown.Hold,
-    int? GlucoseFreshnessMinutes = null, DateTime? EnabledAt = null);
+    int? GlucoseFreshnessMinutes = null, DateTime? EnabledAt = null, IReadOnlyList<Guid>? Supersedes = null);
 
 /// <summary>
 /// Immutable snapshot of a single delivery channel attached to an <see cref="AlertRule"/>.
@@ -132,7 +132,7 @@ public record AlertInstanceSnapshot(Guid Id, Guid TenantId, Guid AlertExcursionI
     DateTime? SnoozedUntil, int SnoozeCount);
 
 /// <summary>The instance an excursion's opening raised, and whether Do Not Disturb silenced it.</summary>
-public record OpenedInstance(Guid Id, bool Suppressed);
+public record OpenedInstance(Guid Id, bool Suppressed, bool Silenced = false);
 
 /// <summary>
 /// Snapshot of an <see cref="AlertExcursion"/> in the hysteresis cooldown period, used to check if cooldown has elapsed.

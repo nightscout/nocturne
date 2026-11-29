@@ -1022,6 +1022,7 @@ export function buildBody(state: RuleEditorState) {
 		glucoseFreshnessMinutes: state.glucoseFreshnessMinutes,
 		clearGlucoseFreshness: state.clearGlucoseFreshness || undefined,
 		channels: state.channels.map(toChannelRequest),
+		supersedes: state.supersedes,
 	};
 }
 
@@ -1265,6 +1266,8 @@ export interface RuleEditorState {
 	clearGlucoseFreshness: boolean;
 	/** Whether the rule has a bound of its own stored, so that emptying the field has one to clear. */
 	hasStoredFreshnessBound: boolean;
+	/** The rules this one silences while it is open. */
+	supersedes: string[];
 }
 
 export function defaultClientConfig(): ClientConfiguration {
@@ -1322,6 +1325,7 @@ function defaultState(): RuleEditorState {
 		allowThroughDnd: false,
 		clearGlucoseFreshness: false,
 		hasStoredFreshnessBound: false,
+		supersedes: [],
 	};
 }
 
@@ -1443,5 +1447,6 @@ export function parseRule(r: AlertRuleResponse | null): RuleEditorState {
 		glucoseFreshnessMinutes: r.glucoseFreshnessMinutes ?? undefined,
 		clearGlucoseFreshness: false,
 		hasStoredFreshnessBound: r.glucoseFreshnessMinutes != null,
+		supersedes: r.supersedes ?? [],
 	};
 }

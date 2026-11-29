@@ -21,6 +21,7 @@ use crate::leaf_identity::collect_leaves_with_polarity;
 use crate::model::{ConditionKind, Node, ParseResult, parse_payload};
 use crate::next_change::next_change_at;
 use crate::paths::AUTO_RESOLVE_ROOT;
+use crate::supersession::Supersession;
 use crate::sustained::{TimerOp, TimerStore};
 use crate::truth::Truth;
 use crate::unknown::UnknownFacts;
@@ -63,6 +64,9 @@ pub struct Rule {
     pub glucose_freshness: TimeDelta,
     /// When the rule was last enabled (engine-semantics.md §3).
     pub enabled_at: Option<DateTime<Utc>>,
+    /// The rules this one silences while it is open (engine-semantics.md
+    /// §6.5.6).
+    pub supersedes: Vec<Uuid>,
 }
 
 impl Rule {
@@ -111,6 +115,8 @@ pub struct WireRule {
     pub glucose_freshness_minutes: Option<i64>,
     #[serde(default)]
     pub enabled_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub supersedes: Vec<Uuid>,
 }
 
 /// Only the `condition_type`, `on_unknown`, `glucose_freshness_minutes` and
@@ -152,16 +158,19 @@ impl TryFrom<WireRule> for Rule {
             on_unknown,
             glucose_freshness,
             enabled_at,
+            supersedes: w.supersedes,
         })
     }
 }
 
 /// Evaluation state carried across ticks: sustained timers and the excursion
-/// tracker.
+/// tracker, and the supersession an opening reads (engine-semantics.md
+/// §6.5.6), which is empty until the host sets it.
 #[derive(Debug, Default)]
 pub struct EngineState {
     pub timers: TimerStore,
     pub tracker: ExcursionTracker,
+    pub supersession: Supersession,
 }
 
 impl EngineState {
@@ -267,6 +276,9 @@ impl RuleOutcome {
         o.insert("transition".into(), e.transition.kind.wire().into());
         if let Some(reason) = e.transition.close_reason {
             o.insert("close_reason".into(), reason.wire().into());
+        }
+        if e.transition.silent {
+            o.insert("silent".into(), true.into());
         }
         if e.held_too_long {
             o.insert("held_too_long".into(), true.into());
@@ -408,6 +420,9 @@ pub fn evaluate_parsed_rule(
             (held.transition, held.held_too_long)
         }
     };
+    let transition = state
+        .tracker
+        .silence_opening(rule.id, transition, &state.supersession, now);
     let auto_resolved = !awaiting
         && rule.auto_resolve_enabled
         && try_auto_resolve(rule, ctx, now, state, &mut clock_anomaly);

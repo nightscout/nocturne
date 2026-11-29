@@ -188,6 +188,15 @@ describe("AlertBanner", () => {
 		expect(page.getByRole("button", { name: /Snooze for/ }).elements()).toHaveLength(0);
 	});
 
+	it("keeps a silent alert listed and marks it", async () => {
+		pageState.data = { hasAccount: true, effectivePermissions: ["alerts.readwrite", "alerts.acknowledge"] };
+		activeAlerts = [{ ...firing, activeInstances: [{ id: "i" }], silencedAt: new Date().toISOString() }];
+
+		render(AlertBanner);
+
+		await expect.element(page.getByTestId("alert-silent")).toBeVisible();
+	});
+
 	it("drops an alert once the server closes it", async () => {
 		pageState.data = { hasAccount: true, effectivePermissions: ["alerts.readwrite"] };
 		activeAlerts = [firing];

@@ -55,6 +55,14 @@ public class AlertExcursionEntity : ITenantScoped, IAuditable
     public string? AcknowledgedBy { get; set; }
 
     /// <summary>
+    /// Since when the engine has found the open excursion silent: another rule that supersedes its
+    /// rule is open (docs/alerts/engine-semantics.md §6.5.6). Nothing is sent for it while set. A
+    /// release clears it only while it still holds the value the engine read.
+    /// </summary>
+    [Column("silenced_at")]
+    public DateTime? SilencedAt { get; set; }
+
+    /// <summary>
     /// When hysteresis countdown began (condition cleared but waiting for hysteresis window).
     /// </summary>
     [Column("hysteresis_started_at")]

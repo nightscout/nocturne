@@ -135,6 +135,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
     public virtual async Task<AlertExcursion> CreateExcursionAsync(
         Guid alertRuleId,
         DateTime startedAt,
+        DateTime? silencedAt,
         CancellationToken ct = default)
     {
         var excursion = new AlertExcursionEntity
@@ -143,6 +144,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
             AlertRuleId = alertRuleId,
             StartedAt = startedAt,
             OpenedOwedAt = startedAt,
+            SilencedAt = silencedAt,
         };
 
         await using var lease = await OpenAsync(ct);

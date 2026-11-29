@@ -168,6 +168,24 @@ describe("a limit from a fact", () => {
 	});
 });
 
+describe("supersedes", () => {
+	it("keeps the stored rules a rule supersedes and saves them as they are", () => {
+		const state = parseRule({
+			name: "Urgent low",
+			conditionType: AlertConditionType.Threshold,
+			conditionParams: { operator: "<", value: 55 },
+			supersedes: ["low-rule"],
+		});
+
+		expect(state.supersedes).toEqual(["low-rule"]);
+		expect(buildBody(state).supersedes).toEqual(["low-rule"]);
+	});
+
+	it("starts a new rule with none", () => {
+		expect(buildBody(parseRule(null)).supersedes).toEqual([]);
+	});
+});
+
 describe("parseRule", () => {
 	it("returns default state when passed null", () => {
 		const state = parseRule(null);

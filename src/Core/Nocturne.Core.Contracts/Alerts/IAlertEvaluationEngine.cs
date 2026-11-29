@@ -16,6 +16,12 @@ public sealed record AlertEngineOptions
     /// </summary>
     public bool IncludeLeafValues { get; init; }
 
+    /// <summary>
+    /// The relation and the open set an opening reads, so that the engine opens a silent alert
+    /// silent (docs/alerts/engine-semantics.md §6.5.6); null finds no rule silent.
+    /// </summary>
+    public AlertSupersession? Supersession { get; init; }
+
     /// <summary>Default options: no leaf log.</summary>
     public static readonly AlertEngineOptions Default = new();
 }

@@ -140,7 +140,8 @@ preserves sub-second precision when present.
     "auto_resolve_enabled": false,          // default false
     "auto_resolve_params": { "type": "…" }, // full ConditionNode or null
     "on_unknown": "hold",                   // hold|met|not_met; default hold; any other word is an envelope error
-    "glucose_freshness_minutes": 11         // a whole number from 1 to 1440; absent or null is 11 (semantics §3); any other value is an envelope error
+    "glucose_freshness_minutes": 11,        // a whole number from 1 to 1440; absent or null is 11 (semantics §3); any other value is an envelope error
+    "supersedes": []                        // optional; the rules it silences while open (semantics §6.5.6); replay reads it, evaluate reads `supersession` below
   },
   "context": { /* ScenarioContext corpus shape */ },
   "now": "2026-01-05T12:00:00Z",            // the evaluation instant
@@ -157,11 +158,28 @@ preserves sub-second precision when present.
     "hysteresis_started_at": null,          // set only in hysteresis; absent there = adopt updated_at once
     "awaiting_rearm": true,                 // present only when true; absent = armed (§6.3)
     "last_excursion_ordinal": 3,            // the rule's last opened excursion; absent = the active ordinal, or 0
-    "held_since": "2026-01-05T11:00:00Z"    // present only while held (§6.4); absent = not held, so a hold counts from the next held evaluation
+    "held_since": "2026-01-05T11:00:00Z",   // present only while held (§6.4); absent = not held, so a hold counts from the next held evaluation
+    "silenced_since": "2026-01-05T11:50:00Z" // present only while the open excursion is silent (§6.5.6)
   },
-  "include_leaves": true                    // optional; default false
+  "include_leaves": true,                   // optional; default false
+  "supersession": {                         // optional; absent or null = no rule is silent (semantics §6.5.6)
+    "supersedes": {                         // every rule's stored `supersedes`, keyed by the rule that declares it
+      "00000000-0000-0000-0000-000000000009": ["00000000-0000-0000-0000-000000000001"]
+    },
+    "open": ["00000000-0000-0000-0000-000000000009"] // the rules with an excursion open
+  }
 }
 ```
+
+`supersession` is data, never a decision: the engine reads the rule as silent
+when another rule in `open` reaches it through `supersedes`, directly or
+through rules that are not open. An excursion that opens while the rule is
+silent opens all the same, with `"silent": true` on the result and
+`silenced_since` on the tracker, and the host settles its opening without
+sending it. Send the relation and the open set as stored. A host that evaluates
+a batch evaluates a rule after the rules that supersede it and adds an opening
+in the batch to `open`, so the openings it silences on the same reading open
+silent.
 
 `include_leaves: true` adds the leaf log, `result.leaves`: every leaf of the
 body evaluated alone, which costs an evaluation per leaf on every call. It is
@@ -181,7 +199,7 @@ Unknown fields (e.g. the scenario `name`) are ignored, so a corpus
   "result": { /* ExpectedRuleResult corpus shape:
                  rule_id, skipped?, root, unknown?, unknown_facts?,
                  leaves[{leaf_id, value, unknown?}], transition,
-                 close_reason?, held_too_long?,
+                 close_reason?, silent?, held_too_long?,
                  tracker {state, excursion?,
                           hysteresis_started_at?, awaiting_rearm?,
                           held_since?},
@@ -196,7 +214,8 @@ Unknown fields (e.g. the scenario `name`) are ignored, so a corpus
     "hysteresis_started_at": "…",                     // present only while in hysteresis
     "awaiting_rearm": true,                            // present only when true
     "last_excursion_ordinal": 3,                       // present once the rule has opened one
-    "held_since": "…"                                  // present only while held
+    "held_since": "…",                                 // present only while held
+    "silenced_since": "…"                              // present only while silent (§6.5.6)
   }
 }
 ```
@@ -372,7 +391,8 @@ so `schema_version` stays 1.
 - **`tracker`** fields (`state`,
   `active_excursion_ordinal`, `updated_at`, `hysteresis_started_at`,
   `awaiting_rearm`, `last_excursion_ordinal`, `held_since`, and the open
-  excursion's `acknowledged_at`, `snoozed_until` and `snooze_count`) are the rule's
+  excursion's `acknowledged_at`, `snoozed_until`, `snooze_count` and
+  `silenced_since`) are the rule's
   alone: persist the response object and send it back on the rule's next
   evaluation. They are absent until the rule's first non-skipped evaluation.
   Dropping `held_since` starts the hold over, so its bound comes later. The
@@ -383,10 +403,12 @@ so `schema_version` stays 1.
   window forward on each evaluation. `awaiting_rearm` holds an auto-resolved
   rule off while both its condition and its auto-resolve tree hold; dropping
   it lets the next evaluation re-open and re-dispatch. `acknowledged_at`,
-  `snoozed_until` and `snooze_count` are present only while an excursion is
-  open; an open or a close clears them, and only `nocturne_alerts_tracker_act`
-  sets them (see "Lifecycle"). Dropping them unacknowledges and unsnoozes the
-  excursion and resets its snooze count.
+  `snoozed_until`, `snooze_count` and `silenced_since` are present only while
+  an excursion is open. A close clears them, and an open clears them except
+  for the `silenced_since` of a silent opening. Otherwise only
+  `nocturne_alerts_tracker_act` sets them (see "Lifecycle"). Dropping them
+  unacknowledges and unsnoozes the excursion, resets its snooze count, and
+  loses the re-notification a release owes.
 - **Excursion identity is per rule.** A rule numbers its excursions 1, 2, ...
   in the order it opens them; `last_excursion_ordinal` is the last it opened
   and `active_excursion_ordinal` the one open now. An excursion is identified
@@ -836,7 +858,9 @@ the rule has never been evaluated):
 // nocturne_alerts_tracker_process: one evaluation's truth
 { "schema_version": 1, "tracker": { /* … */ }, "now": "…",
   "condition_met": true,
-  "auto_resolve_met": true }                 // optional, default false; see below
+  "auto_resolve_met": true,                  // optional, default false; see below
+  "rule_id": "…",                            // optional; required with supersession
+  "supersession": { /* … */ } }              // optional; as for evaluate, so an opening can be silent
 
 // nocturne_alerts_tracker_force_close: from any state holding an excursion (§6.2)
 { "schema_version": 1, "tracker": { /* … */ }, "now": "…",
@@ -888,6 +912,12 @@ else changes those fields.
 { "schema_version": 1, "tracker": { /* … */ }, "now": "…",
   "action": { "type": "acknowledge" } }
 
+// supersession: records a silence that began, decides one that ended (§6.5.6)
+{ "schema_version": 1, "tracker": { /* … */ }, "now": "…",
+  "rule_id": "…",                                      // required by an action that reads a supersession
+  "action": { "type": "supersession",
+              "supersession": { "supersedes": { /* … */ }, "open": [ /* … */ ] } } }
+
 // snooze: refused at the policy's maxCount
 { "schema_version": 1, "tracker": { /* … */ }, "now": "…",
   "action": { "type": "snooze", "minutes": 15,
@@ -900,7 +930,8 @@ else changes those fields.
               "condition_type": "threshold",
               "condition_params": { "schema_version": 2, "operator": "<", "value": 70 },
               "readings": [ { "at": "…", "mgdl": 62 } ],   // since now - snooze_trend_history; any order, duplicates allowed
-              "conditions": "met" } }                      // met | not_met | unknown; only once asked
+              "conditions": "met",                         // met | not_met | unknown; only once asked
+              "supersession": { /* … */ } } }              // optional, with rule_id; a lapse while silent ends quietly
 ```
 
 Response:
@@ -921,8 +952,10 @@ Response:
 | `acknowledged` | | stores `acknowledged_at` |
 | `snoozed` | | stores `snoozed_until` and `snooze_count` |
 | `snooze_extended` | `lapse` | stores them, only while its stored snooze is still the one that lapsed |
-| `snooze_ended` | `lapse`, `quiet` (`hysteresis` or `acknowledged`) | clears its stored snooze; sends nothing |
-| `renotify` | `lapse` | clears its stored snooze and re-notifies (below) |
+| `snooze_ended` | `lapse`, `quiet` (`hysteresis`, `acknowledged` or `superseded`) | clears its stored snooze, and with `superseded` stores `silenced_since`; sends nothing |
+| `renotify` | `lapse`, or `released: true` | clears its stored snooze, or its stored silence, and re-notifies (below) |
+| `silenced` | | stores `silenced_since`; sends nothing |
+| `silence_ended` | `quiet` (`acknowledged` or `snoozed`) | clears its stored silence; sends nothing |
 | `conditions_needed` | | evaluates the rule's snooze conditions, then sends the same lapse with `conditions` |
 | `refused` | `refusal` (`no_open_excursion` or `snooze_limit`) | changes nothing; a lapsed snooze it stored with no open excursion ends silently |
 
@@ -951,12 +984,20 @@ Host contract:
 - **A lapse is decided once.** Write an extension, or end a snooze, only while
   the stored snooze still holds the `snoozed_until` the lapse was decided
   from, so of two workers deciding one lapse one wins.
-- **A re-notification is owed before it is sent.** End the snooze and record
-  the re-notification as owed in one write, send after it, and finish an owed
-  one on start and periodically, as for an opening (see "Acting on
-  transitions"). Do Not Disturb, a disabled or unreadable rule and the payload
-  stay with the host: they gate the send, and a send they stop ends the snooze
-  without notifying.
+- **A re-notification is owed before it is sent.** End the snooze, or the
+  silence, and record the re-notification as owed in one write, send after it,
+  and finish an owed one on start and periodically, as for an opening (see
+  "Acting on transitions"). Do Not Disturb, a disabled or unreadable rule and
+  the payload stay with the host: they gate the send, and a send they stop ends
+  the snooze or the silence without notifying. A lapse that re-notifies also
+  clears `silenced_since`, so no release follows it.
+- **Check silence when it can change.** Send the `supersession` action for each
+  open excursion a rule reaches when that rule opens or closes, and when a
+  silenced excursion resumes from hysteresis, so a release re-notifies at once
+  (a release in hysteresis waits for the resume), and periodically for every open excursion of a rule
+  another rule supersedes, so an edited relation or a lost check is caught.
+  Write a release only while the stored silence is still the one the action
+  read.
 
 `nocturne_alerts_snooze_policy` reads a rule's snooze policy as the lapse
 does, for a host that validates or shows it:
@@ -1000,7 +1041,8 @@ Request:
 ```
 
 - **Order.** Rules are evaluated so that every rule runs after the rules its
-  `alert_state` leaves reference; a reference cycle keeps the given order.
+  `alert_state` leaves reference, and after the rules that supersede it where
+  that closes no cycle; a cycle of references keeps the given order.
 - **Ticks.** A `reading` tick evaluates every rule, as live evaluates every
   rule per reading. A sample (`"reading": false`) is a sweep: each elapsed
   hysteresis window closes, then the wall-clock rules and the rules that read
@@ -1023,6 +1065,9 @@ Request:
   on that tick, or on a step before the next tick, is recorded for as
   `suppressed_by_dnd` instead of `fired` (the host resolves Do Not Disturb).
   The excursion opens either way.
+- **Supersession.** The rules' own `supersedes` is the relation, and the
+  replay's open excursions are the open set (§6.5.6). An excursion that opens
+  while its rule is silent is recorded as `superseded`, before Do Not Disturb.
 - A rule whose body cannot be evaluated (§1.4), or whose `condition_params`
   is neither an object nor null, is skipped on every tick, not an error.
 
@@ -1048,8 +1093,8 @@ Response:
 }
 ```
 
-`kind` is the tracker's transition: `fired` or `suppressed_by_dnd` (an
-excursion opened), `hysteresis_started`, `hysteresis_resumed`, `closed` (its
+`kind` is the tracker's transition: `fired`, `suppressed_by_dnd` or
+`superseded` (an excursion opened), `hysteresis_started`, `hysteresis_resumed`, `closed` (its
 hysteresis window ran out) or `auto_resolved`. An instant between ticks is on
 the engine's 100 ns grid, so it can carry a fraction in nanoseconds
 (`12:20:00.000000100Z`). The leaf log holds, per leaf id, the first observation
@@ -1221,8 +1266,8 @@ The optional `wasm` cargo feature adds a [wasm-bindgen](https://rustwasm.github.
 surface (`src/wasm_api.rs`) for the docs portal's alert simulator, which runs
 this engine against fixture traces instead of a copy of its semantics. It
 exports `replay`, `validate` and `version`, and `tracker_act`, the contract
-every host's acknowledgement and snooze go through, with the same envelopes and
-handlers as their C counterparts:
+every host's acknowledgement, snooze and supersession go through, with the same
+envelopes and handlers as their C counterparts:
 
 ```js
 import init, { replay, validate } from "./nocturne_alerts.js";

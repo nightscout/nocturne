@@ -81,6 +81,11 @@
             <BellOff class="size-4" />
             Snoozed
           </span>
+        {:else if alert.silencedAt}
+          <span class="inline-flex items-center gap-1 text-sm text-white/70" data-testid="clock-alert-silent">
+            <BellOff class="size-4" />
+            Silent
+          </span>
         {/if}
       </div>
     {/each}

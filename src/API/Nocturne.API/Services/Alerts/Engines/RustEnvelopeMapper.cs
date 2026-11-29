@@ -68,6 +68,15 @@ internal static class RustEnvelopeMapper
         EnabledAt = rule.EnabledAt,
     };
 
+    public static RustSupersession? BuildSupersession(AlertSupersession? supersession) =>
+        supersession is null
+            ? null
+            : new RustSupersession
+            {
+                Supersedes = supersession.Supersedes.ToDictionary(r => r.Key, r => r.Value.ToList()),
+                Open = [.. supersession.Open],
+            };
+
     /// <summary>
     /// Maps persisted tracker state into the envelope's tracker object. The stored GUID
     /// collapses to the sentinel ordinal; the caller re-associates GUIDs from the

@@ -3,6 +3,7 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -50,6 +51,21 @@ public class AlertRuleRepository : IAlertRuleRepository
 
     private DateTime Now => _time.GetUtcNow().UtcDateTime;
 
+    private const int RelationLockClass = 0x4E41_5252;
+
+    /// <summary>
+    /// Holds the tenant's lock on the relations between its rules (<c>alert_state</c> references and
+    /// <c>supersedes</c>) to the unit's commit. A writer takes it before it reads the relations it checks
+    /// a write against, so two saves cannot each pass a check the other's write breaks, such as each
+    /// adding one half of a cycle.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The repository has no unit, or no transaction is open on it.</exception>
+    public Task LockRelationsAsync(CancellationToken ct)
+    {
+        var unit = _unit ?? throw new InvalidOperationException("The relation lock is held by a unit's transaction.");
+        return unit.Context.LockForTransactionAsync(RelationLockClass, unit.Context.TenantId, ct);
+    }
+
     /// <inheritdoc/>
     public virtual async Task<Guid> CreateAsync(NewAlertRule rule, CancellationToken ct)
     {
@@ -57,9 +73,45 @@ public class AlertRuleRepository : IAlertRuleRepository
         var db = lease.Context;
 
         var entity = NewEntity(db.TenantId, rule, Now);
+        await LinkPresetAsync(db, entity, ct);
         db.AlertRules.Add(entity);
         await SaveAsync(db, ct);
         return entity.Id;
+    }
+
+    /// <summary>
+    /// Links <paramref name="created"/> with the tenant's rules of the presets its preset supersedes
+    /// or is superseded by (<see cref="AlertPreset.Supersedes"/>), whichever was created first. A link
+    /// that would close a cycle with a relation the caller gave is left out.
+    /// </summary>
+    private static async Task LinkPresetAsync(NocturneDbContext db, AlertRuleEntity created, CancellationToken ct)
+    {
+        if (created.Preset is not { } preset)
+            return;
+
+        var stored = await db.AlertRules.Where(r => r.Id != created.Id).ToListAsync(ct);
+        var staged = db.ChangeTracker.Entries<AlertRuleEntity>()
+            .Where(e => e.State == EntityState.Added && e.Entity.Id != created.Id)
+            .Select(e => e.Entity);
+        var others = stored.Concat(staged).ToList();
+        var relation = others.Append(created).ToDictionary(r => r.Id, r => r.Supersedes ?? []);
+        void Link(AlertRuleEntity higher, AlertRuleEntity lower)
+        {
+            if (relation[higher.Id].Contains(lower.Id)
+                || RuleGraph.Reaches([lower.Id], higher.Id, id => relation.GetValueOrDefault(id) ?? []))
+                return;
+            List<Guid> linked = [.. relation[higher.Id], lower.Id];
+            higher.Supersedes = linked;
+            relation[higher.Id] = linked;
+        }
+
+        foreach (var other in others.Where(r => r.Preset is not null))
+        {
+            if (AlertPresets.Supersedes(preset, other.Preset!))
+                Link(created, other);
+            if (AlertPresets.Supersedes(other.Preset!, preset))
+                Link(other, created);
+        }
     }
 
     /// <inheritdoc/>
@@ -364,6 +416,7 @@ public class AlertRuleRepository : IAlertRuleRepository
             TenantId = tenantId,
             ManagedBy = rule.ManagedBy,
             StarterKind = rule.StarterKind,
+            Preset = rule.Preset,
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -403,6 +456,8 @@ public class AlertRuleRepository : IAlertRuleRepository
         entity.ReviewReason = rule.ReviewReasonToStore;
         entity.OnUnknown = rule.OnUnknown;
         entity.GlucoseFreshnessMinutes = rule.GlucoseFreshnessMinutes;
+        if (rule.Supersedes is { } supersedes)
+            entity.Supersedes = [.. supersedes.Distinct()];
     }
 
     private static AlertRuleChannelEntity NewChannel(

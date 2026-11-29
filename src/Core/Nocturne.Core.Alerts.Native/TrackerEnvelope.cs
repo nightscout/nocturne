@@ -23,6 +23,13 @@ public sealed record RustTrackerProcessRequest
     /// </summary>
     [JsonPropertyName("auto_resolve_met")]
     public bool AutoResolveMet { get; init; }
+
+    /// <summary>The tracker's rule; required with <see cref="Supersession"/>.</summary>
+    [JsonPropertyName("rule_id")]
+    public Guid? RuleId { get; init; }
+
+    /// <summary>The relation and the open set an opening reads; null, the rule is not silent.</summary>
+    public RustSupersession? Supersession { get; init; }
 }
 
 /// <summary>Request envelope for <c>nocturne_alerts_tracker_force_close</c>.</summary>
@@ -83,6 +90,10 @@ public sealed record RustTrackerTransition
     /// <summary>Present exactly when <see cref="Type"/> is <see cref="RustTransition.Closed"/>.</summary>
     [JsonPropertyName("close_reason")]
     public RustCloseReason? CloseReason { get; init; }
+
+    /// <summary>An opening while the rule is silent; the wire carries it only when true.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Silent { get; init; }
 }
 
 /// <summary>
@@ -99,6 +110,10 @@ public sealed record RustTrackerActRequest
     public required DateTime Now { get; init; }
 
     public required RustLifecycleAction Action { get; init; }
+
+    /// <summary>The tracker's rule; required by an action that reads a supersession.</summary>
+    [JsonPropertyName("rule_id")]
+    public Guid? RuleId { get; init; }
 }
 
 /// <summary>A lifecycle action; the fields beyond <see cref="Type"/> are the ones its type reads.</summary>
@@ -129,6 +144,12 @@ public sealed record RustLifecycleAction
 
     /// <summary>A lapse's snooze conditions, once evaluated; absent until the engine asks for them.</summary>
     public RustSnoozeConditionsResult? Conditions { get; init; }
+
+    /// <summary>
+    /// A supersession action's relation and open set, or a lapse's, which ends quietly while the
+    /// rule is silent.
+    /// </summary>
+    public RustSupersession? Supersession { get; init; }
 }
 
 /// <summary>One canonical reading; a <see cref="Mgdl"/> that is null or not above zero has no glucose value.</summary>
@@ -140,6 +161,7 @@ public enum RustLifecycleActionType
     [JsonStringEnumMemberName("acknowledge")] Acknowledge,
     [JsonStringEnumMemberName("snooze")] Snooze,
     [JsonStringEnumMemberName("snooze_lapsed")] SnoozeLapsed,
+    [JsonStringEnumMemberName("supersession")] Supersession,
 }
 
 [JsonConverter(typeof(StrictStringEnumConverter<RustSnoozeConditionsResult>))]
@@ -189,11 +211,18 @@ public sealed record RustLifecycleTransition
     /// <summary>
     /// Why a lapse extended the snooze or not; present exactly on
     /// <see cref="RustLifecycleOutcome.SnoozeExtended"/>, <see cref="RustLifecycleOutcome.SnoozeEnded"/>
-    /// and <see cref="RustLifecycleOutcome.Renotify"/>.
+    /// and the <see cref="RustLifecycleOutcome.Renotify"/> of a lapse.
     /// </summary>
     public string? Lapse { get; init; }
 
-    /// <summary>Why an ended snooze sends nothing; present exactly on <see cref="RustLifecycleOutcome.SnoozeEnded"/>.</summary>
+    /// <summary>A <see cref="RustLifecycleOutcome.Renotify"/> that follows the end of a silence.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Released { get; init; }
+
+    /// <summary>
+    /// Why an ended snooze or silence sends nothing; present exactly on
+    /// <see cref="RustLifecycleOutcome.SnoozeEnded"/> and <see cref="RustLifecycleOutcome.SilenceEnded"/>.
+    /// </summary>
     public string? Quiet { get; init; }
 
     /// <summary>Present exactly on <see cref="RustLifecycleOutcome.Refused"/>.</summary>
@@ -209,6 +238,8 @@ public enum RustLifecycleOutcome
     [JsonStringEnumMemberName("snooze_extended")] SnoozeExtended,
     [JsonStringEnumMemberName("snooze_ended")] SnoozeEnded,
     [JsonStringEnumMemberName("renotify")] Renotify,
+    [JsonStringEnumMemberName("silenced")] Silenced,
+    [JsonStringEnumMemberName("silence_ended")] SilenceEnded,
     [JsonStringEnumMemberName("conditions_needed")] ConditionsNeeded,
     [JsonStringEnumMemberName("refused")] Refused,
 }

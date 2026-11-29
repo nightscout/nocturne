@@ -337,6 +337,7 @@ describe("new alert wizard", () => {
     await expect.poll(() => calls.created).toHaveLength(1);
     expect(calls.created[0]).toMatchObject({
       name: "Low: below 70 mg/dL",
+      preset: "low",
       severity: "warning",
       conditionType: "threshold",
       conditionParams: { schema_version: 2, operator: "<", value: 70 },

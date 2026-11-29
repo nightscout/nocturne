@@ -1838,14 +1838,76 @@ the write leaves the snooze lapsed for the next sweep, which decides it again; s
 an extension write that fails, and one that keeps failing keeps the snooze lapsed and is counted as
 an engine error.
 
-#### 6.5.6 `supersedes` (not yet implemented)
+#### 6.5.6 `supersedes`
 
-`supersedes` is declared on the higher rule. A rule is silent while any open rule supersedes it,
-directly or transitively. A lower alert that opens while a higher is open opens silently (its
-opening is settled without sending). When the higher closes and the lower is still open, the lower
-sends a re-notification at once, unless the lower is acknowledged or snoozed. Silence covers the
-whole lower rule even when it has channels the higher lacks. Acknowledgement and snooze do not
-carry from the higher excursion to the lower one; acknowledge-all covers both.
+`supersedes` is declared on the higher rule, as a list of rule ids. A rule is **silent** while any
+open rule supersedes it, directly or transitively: the rule is reached from an open rule along
+`supersedes`, and the rules in between need not be open. The host never decides silence. It sends
+the data, `supersession`: every rule's stored `supersedes`, keyed by the rule that declares it, and
+`open`, the rules with an excursion open (active or in hysteresis). The engine reads a rule that no
+open rule reaches as not silent.
+
+Validation keeps cycles out of the store, and the engine does not rely on it. A rule is silent only
+when an open rule reaches it and it does not reach that open rule back: the rules of one cycle (one
+strongly connected component of the relation) never silence each other, whether one of them is
+open or all are. An open rule outside the cycle that reaches it silences every rule in it. A host
+serialises the check and the write of a rule's relations per tenant (`supersedes` and the
+`alert_state` references of §3 under one lock), so two saves cannot each add one half of a cycle.
+
+The tracker carries one more lifecycle field, `silenced_since`: since when the engine has found the
+open excursion silent, present only while it is. A close clears it as it clears the fields of
+§6.5.1.
+
+**Opening.** `evaluate` and `tracker_process` take an optional `supersession` (with the tracker's
+`rule_id` for `tracker_process`). An excursion that opens while its rule is silent opens all the
+same, with `silent: true` on the result and `silenced_since = now`: it has its instance and is in
+the active lists, and the host settles its opening without sending it. Any other opening clears
+`silenced_since`. A host that evaluates a batch evaluates a rule after every rule that reaches it
+through `supersedes` and adds an opening in the batch to `open`, so the openings it silences on the
+same reading open silent.
+
+**The `supersession` action.** `tracker_act` with `supersession` and the tracker's `rule_id`
+decides the silence of an open excursion against the current open set:
+
+| Silent now | `silenced_since` | Outcome |
+|---|---|---|
+| yes | absent | `silenced`, recording `now` |
+| no | present, in hysteresis | `none`, keeping `silenced_since` |
+| no | present, active | cleared, then the first that applies: `silence_ended` with `quiet` `acknowledged` when acknowledged, `snoozed` when snoozed (lapsed or not), else `renotify` with `released: true` |
+| otherwise | | `none` |
+
+A release in hysteresis waits for the excursion to leave it. If the excursion resumes, the same
+action on it is the release above, once. If it closes, the close clears `silenced_since` and
+nothing is sent.
+
+A snooze in force when the silence ends leaves the re-notification to its lapse, so the alert is
+not sent twice. A `snooze_lapsed` may carry the same `supersession`: a lapse that would re-notify
+while the rule is silent is `snooze_ended` with `quiet` `superseded` and records
+`silenced_since`, so its release re-notifies; a lapse that re-notifies clears `silenced_since`.
+
+**Host.** While an alert is silent nothing is sent for it: its opening is settled without a send,
+a lapse ends quietly, its pending deliveries expire and its alarm clears. It stays in the active
+lists, marked silent. A host runs the `supersession` action for each open excursion of a rule that
+another rule supersedes, and for each that is silent, whenever the open set may have changed or a
+held release may be due: after an opening of a rule that declares `supersedes`, after an evaluation
+pass that closed an excursion or resumed one from hysteresis, after a rule is retired, and last in
+every sweep, so a check a run did not finish and a relation an edit changed are acted on. `silenced`
+and `silence_ended` are written only while the excursion still holds the silence the decision read,
+so of two runs one acts. A release's `renotify` is owed work as a lapse's is (§6.5.5): the write that
+clears `silenced_since` records the re-notification and holds the opening owed, and the same gates
+stop the send. A lapse's `renotify` likewise ends the snooze only while the excursion still holds the
+`silenced_since` the lapse read, absent included: a lapse that a silence overtook sends nothing and
+leaves the snooze lapsed for the next resume to decide.
+
+A check reads the open set and then writes, so a silence it stores can land after the higher rule
+closed, when that close's own check has already run. The next sweep releases it: such an alert stays
+silent for at most one sweep interval (30 seconds) after the rule that silenced it closed.
+
+Silence covers the whole lower rule even when it has channels the higher lacks. Acknowledgement
+and snooze do not carry from the higher excursion to the lower one; acknowledge-all covers both.
+
+Preset linking runs each time a rule is created from a preset, and links by the stored `preset`
+marker of the tenant's rules, even when the user has edited such a rule or removed its link since.
 
 #### 6.5.7 `renotify` and escalation (not yet implemented)
 
@@ -2080,9 +2142,11 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
 **Driver**, given the rules in any order:
 
 - **Order.** Rules are topologically sorted by `alert_state` references (parents first).
-  References are read from the `alert_state` leaves of a body that can be evaluated, and
-  only to rules in the set. A cycle keeps the given order for every rule. Two rules
-  with one id are an error.
+  References are read from the `alert_state` leaves of a body that can be evaluated, and only to
+  rules in the set. A cycle of references keeps the given order for every rule. Then each
+  `supersedes` edge puts the higher rule first, tried rule by rule in the given order, unless the
+  higher rule already comes after through the edges kept so far: an escalation that references the
+  rule it supersedes runs after it. Two rules with one id are an error.
 - **State.** One fresh timer store and one fresh tracker for the whole call; nothing is read from
   or written to persistent state. The tracker reads each rule's
   `on_unknown` (§6.4) and re-arm (§6.3), and the leaves its `glucose_freshness_minutes` (§3), as
@@ -2099,22 +2163,24 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
 - **Active alerts.** One map for the whole call replaces each tick context's
   `ActiveAlerts`. A rule enters it as `ActiveAlertSnapshot("firing", instant, null)` when an
   excursion opens and leaves it when the excursion closes, by hysteresis or auto-resolve, so a
-  parent's change is visible to rules later in the order at the same instant.
+  parent's change is visible to rules later in the order at the same instant. The open set of
+  §6.5.6 follows the same openings and closes, with the relation read from each rule's
+  `supersedes`.
 - **Each evaluation** is §7 steps 1 to 6, so a clear margin (§3) is read open or closed from the
   replayed tracker, as live reads it from the stored one. A rule whose body cannot be evaluated (§1.4), or whose
   `condition_params` is not a payload, is **skipped**: no leaf log, no tracker call. Its
   `alert_state` children never see it fire. The leaf log force-evaluates every leaf alone at the
   root path and records each leaf's first observation and every flip, unknown included
   (`LeafTransitionPoint(atMs, value)`, unix ms, with `unknown` beside `value`).
-- **Events** are the tracker's transitions: `opened` is `fired`, or `suppressed_by_dnd` when the
-  host named the rule for the latest tick; `hysteresis_started`; `hysteresis_resumed`; a close by
+- **Events** are the tracker's transitions: `opened` is `superseded` when it was silent (§6.5.6),
+  else `suppressed_by_dnd` when the host named the rule for the latest tick, else `fired`; `hysteresis_started`; `hysteresis_resumed`; a close by
   hysteresis is `closed`; a close by auto-resolve is `auto_resolved`. `continues` and `none` are
   no event.
 - **Output**: the evaluation order; events by instant then evaluation order; the leaf log per
   rule in evaluation order; and, on request, every evaluation instant with each rule evaluated
   there: its `met` (with `unknown` beside it when unknown) and `firing`, whether an excursion is
-  open after it, or `skipped` on a tick. The backend's API keeps `fired`, `suppressed_by_dnd` and
-  `auto_resolved`, so it reports one fire per excursion.
+  open after it, or `skipped` on a tick. The backend's API keeps `fired`, `suppressed_by_dnd`,
+  `superseded` and `auto_resolved`, so it reports one fire per excursion.
 
 **Host side** (`AlertReplayService`; out of the driver's scope):
 
@@ -2215,9 +2281,13 @@ these, each by at most its 30 s sweep:
   facts come from the newest canonical reading only when it is at most the default glucose
   freshness old. `evaluate_node` flags an unknown value, and the host sends the result as
   `unknown`, which ends the snooze.
-- Gating a lapse's re-notification (§6.5.5): Do Not Disturb, the rule disabled or unreadable, and
-  the payload.
-- Rule CRUD, host-specific validation (channels, tracker and alert references), `RuleReferenceResolver.FilterEvaluable`, topo-sort inputs; the condition-tree check itself is the crate's `validate` (§1.4)
+- Gating a lapse's or a release's re-notification (§6.5.5, §6.5.6): Do Not Disturb, the rule
+  disabled or unreadable, and the payload.
+- Around silence (§6.5.6), which is the crate's: reading the stored relation and the open set,
+  ordering a batch, running the `supersession` action when the open set may have changed, and
+  keeping a silent alert from every delivery surface.
+- Rule CRUD, host-specific validation (channels, tracker and alert references, and `supersedes`:
+  the tenant's own rules, not the rule itself, no cycle), `RuleReferenceResolver.FilterEvaluable`, topo-sort inputs; the condition-tree check itself is the crate's `validate` (§1.4)
 
 ## 10. Known anomalies index
 

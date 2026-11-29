@@ -532,7 +532,7 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
             .Setup(t => t.ForceCloseAsync(run.RuleId, ExcursionCloseReason.RuleDisabled, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ExcursionTransition(ExcursionTransitionType.None));
 
-        await new AlertRuleRetirement(tracker.Object, run.Resolution.Object, run.Process())
+        await new AlertRuleRetirement(tracker.Object, run.Resolution.Object, run.Process(), Mock.Of<IAlertSupersessionCheck>())
             .CloseAsync([run.RuleId], run.Tenant, CancellationToken.None);
 
         run.VerifyResolved(notice, ExcursionCloseReason.RuleDisabled);
@@ -551,7 +551,7 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
             .ReturnsAsync(new ExcursionTransition(ExcursionTransitionType.None));
 
         await run.Process(log).CheckAsync(Enabled(run.Rule(Broken)), CancellationToken.None);
-        await new AlertRuleRetirement(tracker.Object, run.Resolution.Object, run.Process(log))
+        await new AlertRuleRetirement(tracker.Object, run.Resolution.Object, run.Process(log), Mock.Of<IAlertSupersessionCheck>())
             .CloseAsync([run.RuleId], run.Tenant, CancellationToken.None);
         await run.Process(log).CheckAsync(Enabled(run.Rule(Broken)), CancellationToken.None);
 

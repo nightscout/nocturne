@@ -571,6 +571,58 @@ fn act_changes_only_the_lifecycle_and_a_refusal_is_not_an_error() {
 }
 
 #[test]
+fn a_supersession_is_read_only_for_a_named_rule() {
+    let lower = "00000000-0000-0000-0000-000000000002";
+    let supersession = json!({
+        "supersedes": { "00000000-0000-0000-0000-000000000001": [lower] },
+        "open": ["00000000-0000-0000-0000-000000000001"],
+    });
+    let opened = process_at(&Value::Null, true, "2026-01-05T12:00:00Z");
+    let check = json!({ "type": "supersession", "supersession": supersession });
+    assert_error(
+        &act(&json!({
+            "schema_version": 1,
+            "tracker": opened["tracker"],
+            "action": check,
+            "now": "2026-01-05T12:01:00Z",
+        })),
+        "a supersession needs rule_id",
+    );
+    assert_error(
+        &process(&json!({
+            "schema_version": 1,
+            "condition_met": true,
+            "supersession": supersession,
+            "now": "2026-01-05T12:00:00Z",
+        })),
+        "a supersession needs rule_id",
+    );
+    assert_error(
+        &act(&json!({
+            "schema_version": 1,
+            "tracker": opened["tracker"],
+            "rule_id": lower,
+            "action": { "type": "supersession" },
+            "now": "2026-01-05T12:01:00Z",
+        })),
+        "a supersession action needs supersession",
+    );
+
+    let silenced = act(&json!({
+        "schema_version": 1,
+        "tracker": opened["tracker"],
+        "rule_id": lower,
+        "action": check,
+        "now": "2026-01-05T12:01:00Z",
+    }));
+    assert_eq!(silenced["transition"], json!({ "type": "silenced" }));
+    assert_eq!(
+        silenced["tracker"]["silenced_since"],
+        json!("2026-01-05T12:01:00Z")
+    );
+}
+
+#[test]
 fn the_lifecycle_rides_the_tracker_while_open_and_is_dropped_once_closed() {
     let opened = process_at(&Value::Null, true, "2026-01-05T12:00:00Z");
     let snoozed = act_at(
@@ -748,7 +800,13 @@ fn the_lifecycle_corpus_round_trips_through_the_c_abi() {
             }
             projected.insert("transition".into(), response["transition"].clone());
             let mut t = Map::new();
-            for key in ["state", "acknowledged_at", "snoozed_until", "snooze_count"] {
+            for key in [
+                "state",
+                "acknowledged_at",
+                "snoozed_until",
+                "snooze_count",
+                "silenced_since",
+            ] {
                 if let Some(v) = response["tracker"].get(key) {
                     t.insert(key.into(), v.clone());
                 }

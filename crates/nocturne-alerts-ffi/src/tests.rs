@@ -262,6 +262,8 @@ pub(crate) struct ScenarioFile {
 pub(crate) struct ScenarioTick {
     pub(crate) at: String,
     pub(crate) context: Value,
+    #[serde(default)]
+    pub(crate) supersession: Value,
 }
 
 fn corpus_dir() -> PathBuf {
@@ -334,6 +336,7 @@ fn run_scenario(scenario: &ScenarioFile, evaluate: impl Fn(&Value) -> Value) -> 
                         "not_true": not_true.get(&rule_id).cloned().unwrap_or_else(|| json!({})),
                         "tracker": tracker,
                         "include_leaves": true,
+                        "supersession": tick.supersession,
                     });
 
                     let response = evaluate(&request);
