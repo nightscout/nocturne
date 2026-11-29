@@ -126,11 +126,11 @@ public class FlagRulesController(
     /// passed. Nothing is saved. A person whose figure is not read yet is counted as pending and read in the background,
     /// so a later call counts them.
     /// </summary>
+    /// <param name="comparison">Below or above.</param>
+    /// <param name="value">In the fact's unit: a glucose value in mg/dL.</param>
     /// <param name="dataset">The dataset of the fact, as the facts list names it.</param>
     /// <param name="field">The fact.</param>
     /// <param name="days">The last N days a period fact covers; leave out for a fact as it is now.</param>
-    /// <param name="comparison">Below or above.</param>
-    /// <param name="value">In the fact's unit: a glucose value in mg/dL.</param>
     /// <param name="teamId">The team whose rule it would be; leave out for the caller's own.</param>
     /// <param name="ct">Cancels the operation.</param>
     [HttpGet("preview")]
@@ -140,11 +140,11 @@ public class FlagRulesController(
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> PreviewFlagRule(
+        [FromQuery, Required] FlagRuleComparison comparison,
+        [FromQuery, Required] double value,
         [FromQuery, Required] string dataset,
         [FromQuery, Required] string field,
         [FromQuery] int? days,
-        [FromQuery, Required] FlagRuleComparison comparison,
-        [FromQuery, Required] double value,
         [FromQuery] Guid? teamId,
         CancellationToken ct)
     {

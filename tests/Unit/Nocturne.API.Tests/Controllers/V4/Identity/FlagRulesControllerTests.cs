@@ -163,7 +163,7 @@ public class FlagRulesControllerTests
 
         (await controller.GetFlagRules(CancellationToken.None)).Should().BeOfType<UnauthorizedResult>();
         (await controller.CreateFlagRule(Request, CancellationToken.None)).Should().BeOfType<UnauthorizedResult>();
-        (await controller.PreviewFlagRule("glucose_statistics", "timeBelow", 14, FlagRuleComparison.Above, 4, null,
+        (await controller.PreviewFlagRule(FlagRuleComparison.Above, 4, "glucose_statistics", "timeBelow", 14, null,
             CancellationToken.None)).Should().BeOfType<UnauthorizedResult>();
         _rules.VerifyNoOtherCalls();
     }
@@ -296,7 +296,7 @@ public class FlagRulesControllerTests
             .ReturnsAsync(new FactFilterCount(2, 1));
 
         var result = await Controller(limitTo24Hours: true)
-            .PreviewFlagRule("glucose_statistics", "timeBelow", 14, FlagRuleComparison.Above, 4, null, CancellationToken.None);
+            .PreviewFlagRule(FlagRuleComparison.Above, 4, "glucose_statistics", "timeBelow", 14, null, CancellationToken.None);
 
         result.Should().BeOfType<OkObjectResult>().Which.Value.Should().Be(new FlagRulePreview(2, 3, 1, 1));
         judged.Should().BeEquivalentTo(new { Kind = PeopleFilterKind.Fact, Dataset = "glucose_statistics", Field = "timeBelow",
@@ -314,7 +314,7 @@ public class FlagRulesControllerTests
             It.IsAny<FlagRuleComparison>(), It.IsAny<double>(), people, false)).Returns(2);
 
         var result = await Controller()
-            .PreviewFlagRule("glucose_statistics", "timeBelow", 14, FlagRuleComparison.Above, 4, null, CancellationToken.None);
+            .PreviewFlagRule(FlagRuleComparison.Above, 4, "glucose_statistics", "timeBelow", 14, null, CancellationToken.None);
 
         result.Should().BeOfType<OkObjectResult>().Which.Value.Should().Be(new FlagRulePreview(0, 0, 0, 2));
         _overview.Verify(o => o.CountFactMatchesAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<GlucoseReadTenant>>(),
@@ -338,7 +338,7 @@ public class FlagRulesControllerTests
             .ReturnsAsync(new FactFilterCount(1, 0));
 
         var result = await Controller()
-            .PreviewFlagRule("glucose_statistics", "timeBelow", 14, FlagRuleComparison.Above, 4, _teamId, CancellationToken.None);
+            .PreviewFlagRule(FlagRuleComparison.Above, 4, "glucose_statistics", "timeBelow", 14, _teamId, CancellationToken.None);
 
         result.Should().BeOfType<OkObjectResult>().Which.Value.Should().Be(new FlagRulePreview(1, 1, 0, 0));
         counted.Should().Equal(followed);
@@ -350,12 +350,12 @@ public class FlagRulesControllerTests
         _teams.Setup(t => t.GetTeamsAndTheirPeopleAsync(_subjectId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
-        (await Controller().PreviewFlagRule("glucose_statistics", "timeBelow", 14, FlagRuleComparison.Above, 4, _teamId,
+        (await Controller().PreviewFlagRule(FlagRuleComparison.Above, 4, "glucose_statistics", "timeBelow", 14, _teamId,
             CancellationToken.None)).Should().BeOfType<NotFoundResult>();
 
         _catalogue.Setup(c => c.Check(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<FlagRuleComparison>(), It.IsAny<double>()))
             .Returns(new Dictionary<string, string[]> { ["field"] = ["Not a fact."] });
-        var refused = await Controller().PreviewFlagRule("glucose_statistics", "nope", 14, FlagRuleComparison.Above, 4, null,
+        var refused = await Controller().PreviewFlagRule(FlagRuleComparison.Above, 4, "glucose_statistics", "nope", 14, null,
             CancellationToken.None);
         refused.Should().BeAssignableTo<ObjectResult>().Which.Value.Should().BeOfType<ValidationProblemDetails>()
             .Which.Errors.Keys.Should().Equal("field");
