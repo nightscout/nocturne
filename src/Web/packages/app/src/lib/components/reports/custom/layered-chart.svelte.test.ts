@@ -70,6 +70,50 @@ describe("a layered chart on the page", () => {
     expect(svg.textContent).toContain("11 Oct");
   });
 
+  it("with a horizon, runs the axis on past the range, marks now, shades the time after it and runs the open step on", async () => {
+    const now = goalFrom + 30 * day;
+    render(LayeredChart, {
+      panel: panelOf(goalStepsPanel),
+      format,
+      horizon: { now, until: now + 30 * day, nowLabel: "Today", mark: { at: now + 30 * day, label: "Due 30 Nov" } },
+    });
+
+    const svg = page.getByTestId("report-layered-chart").element();
+    await expect.poll(() => svg.querySelectorAll('[data-testid="report-layer-step"]').length).toBe(2);
+    const plot = svg.querySelector('[data-testid="report-horizon"]')!;
+    const rule = svg.querySelector('[data-testid="report-horizon-now"]')!;
+    const shadedFrom = Number(plot.getAttribute("x"));
+    expect(shadedFrom).toBeGreaterThan(0);
+    expect(Number(rule.getAttribute("x1"))).toBeCloseTo(shadedFrom, 3);
+    // The range is half of the axis, so the step still in force ends well to the right of now.
+    const open = [...svg.querySelectorAll('[data-testid="report-layer-step"]')].at(-1)!;
+    expect(Number(open.getAttribute("x2"))).toBeGreaterThan(shadedFrom * 1.5);
+    expect(svg.querySelector('[data-testid="report-horizon-now-label"]')!.textContent).toBe("Today");
+    expect(svg.querySelector('[data-testid="report-horizon-mark-label"]')!.textContent).toBe("Due 30 Nov");
+    expect(Number(svg.querySelector('[data-testid="report-horizon-mark"]')!.getAttribute("x1"))).toBeGreaterThan(shadedFrom * 1.5);
+  });
+
+  it("names no time at or before now", async () => {
+    const now = goalFrom + 30 * day;
+    render(LayeredChart, {
+      panel: panelOf(goalStepsPanel),
+      format,
+      horizon: { now, until: now + 30 * day, nowLabel: "Today", mark: { at: now - day, label: "Due 30 Oct" } },
+    });
+
+    const svg = page.getByTestId("report-layered-chart").element();
+    await expect.poll(() => svg.querySelector('[data-testid="report-horizon-now"]')).not.toBeNull();
+    expect(svg.querySelector('[data-testid="report-horizon-mark"]')).toBeNull();
+  });
+
+  it("draws no horizon without one", async () => {
+    render(LayeredChart, { panel: panelOf(goalStepsPanel), format });
+
+    const svg = page.getByTestId("report-layered-chart").element();
+    await expect.poll(() => svg.querySelectorAll('[data-testid="report-layer-step"]').length).toBe(2);
+    expect(svg.querySelector('[data-testid="report-horizon"]')).toBeNull();
+  });
+
   it("draws every track, the marks of each layer and the axes of both sides, with a key of the layers", async () => {
     render(LayeredChart, { panel: panelOf(glucoseChartPanel), format });
 

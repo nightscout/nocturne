@@ -9,7 +9,7 @@
   keyboard.
 -->
 <script lang="ts">
-  import { Axis, getChartContext, Group, Line, Text } from "layerchart";
+  import { Axis, getChartContext, Group, Line, Rect, Text } from "layerchart";
   import { scaleLinear, scaleTime } from "d3-scale";
   import { untrack } from "svelte";
   import type { ChartLabels } from "../../labels.js";
@@ -32,6 +32,7 @@
     trackBands,
     xExtent,
     xFieldOf,
+    type ChartHorizon,
     type PlotFocus,
     type SharedSides,
     type SideScale,
@@ -67,6 +68,8 @@
     valueExtents?: Record<string, SharedSides>;
     /** The paint of a texture's ink laid over a mark's own fill; none where the layer cannot draw one (a canvas). */
     texture?: (key: TextureKey) => string | undefined;
+    /** Time after the data that the axis shows: `now` is marked and the time after it shaded. */
+    horizon?: ChartHorizon;
   }
 
   let {
@@ -82,6 +85,7 @@
     valueExtents,
     texture,
     onfocus,
+    horizon,
   }: Props = $props();
 
   const chart = getChartContext();
@@ -201,12 +205,29 @@
     return drawnLayers(panel.tracks[t]).some((l) => (l.side === "right") === right && l.fields.some((f) => f.glucoseScale));
   }
 
+  /** Where the horizon's `now` is on the first run's axis, when that run is along time and `now` is inside the plot. */
+  const nowX = $derived.by(() => {
+    if (!horizon || groups.length === 0 || groups[0].kind !== "time") return null;
+    const px = pixelOf(0, horizon.now);
+    return Number.isFinite(px) && px >= 0 && px < chart.width ? px : null;
+  });
+
+  /** Where the horizon's named time is, when it is after `now` and inside the plot. */
+  const markX = $derived.by(() => {
+    if (!horizon?.mark || nowX === null || horizon.mark.at <= horizon.now) return null;
+    const px = pixelOf(0, horizon.mark.at);
+    return Number.isFinite(px) && px <= chart.width ? px : null;
+  });
+
   const LIMITS = [
     "color-mix(in srgb, var(--glucose-low) 60%, var(--background))",
     "color-mix(in srgb, var(--glucose-high) 60%, var(--background))",
   ];
 </script>
 
+{#if horizon && nowX !== null}
+  <Rect x={nowX} y={0} width={chart.width - nowX} height={chart.height} class="fill-muted/70" data-testid="report-horizon" />
+{/if}
 {#each panel.tracks as track, t (track.id)}
   {@const band = bands[t]}
   {@const sides = scales[t]}
@@ -281,6 +302,23 @@
       <Text x={chart.width} y={axisY(g) - 4} value={words} textAnchor="end" fontSize={11} {...text.muted} />
     {/if}
   {/each}
+{/if}
+{#if horizon && nowX !== null}
+  <Line x1={nowX} x2={nowX} y1={0} y2={chart.height} class="stroke-muted-foreground" data-testid="report-horizon-now" />
+  <Text x={nowX} y={-8} value={horizon.nowLabel} textAnchor="middle" fontSize={11} {...text.muted} data-testid="report-horizon-now-label" />
+  {#if horizon.mark && markX !== null}
+    {@const end = chart.width - markX < 48}
+    <Line x1={markX} x2={markX} y1={0} y2={chart.height} class="stroke-muted-foreground" dashArray="2 3" data-testid="report-horizon-mark" />
+    <Text
+      x={end ? chart.width : markX}
+      y={-8}
+      value={horizon.mark.label}
+      textAnchor={end ? "end" : "middle"}
+      fontSize={11}
+      {...text.strong}
+      data-testid="report-horizon-mark-label"
+    />
+  {/if}
 {/if}
 {#if hover && pointed}
   {@const span = groupSpan(groups, bands, pointed.group)}

@@ -173,6 +173,42 @@ export function xExtent(panel: Pick<ReportPanel, "tracks" | "window" | "xKind">)
   return [min, max];
 }
 
+/**
+ * Time after the panel's own range that a host shows on a time axis: nothing is measured there, so the axis runs on
+ * to `until`, `now` is marked with the host's word and the time after it is shaded.
+ */
+export interface ChartHorizon {
+  /** The instant the panel's data ends at, in Unix milliseconds. */
+  now: number;
+  /** Where the axis ends, in Unix milliseconds; a horizon that ends at or before the panel's range changes nothing. */
+  until: number;
+  /** The word at the mark of `now`. */
+  nowLabel: string;
+  /** A time after `now` the host names, such as a due date: a dashed rule there, with the host's words. */
+  mark?: { at: number; label: string };
+}
+
+/**
+ * The panel with its time axis run on to the horizon's end. A step that ends where the panel's range ends is still
+ * in force, so it runs on too.
+ */
+export function withHorizon(panel: ReportPanel, horizon: ChartHorizon | undefined): ReportPanel {
+  if (!horizon || (panel.xKind ?? "time") !== "time" || horizon.until <= panel.window.to) return panel;
+  const end = panel.window.to;
+  return {
+    ...panel,
+    window: { ...panel.window, to: horizon.until },
+    tracks: panel.tracks.map((track) => ({
+      ...track,
+      layers: track.layers.map((layer) => {
+        const field = layer.bindings.end;
+        if (layer.mark !== "steps" || !field) return layer;
+        return { ...layer, rows: layer.rows.map((row) => (row[field] === end ? { ...row, [field]: horizon.until } : row)) };
+      }),
+    })),
+  };
+}
+
 /** The least distance between two distinct values: the width of a slot that starts at each. */
 function smallestStep(xs: readonly number[]): number {
   const sorted = [...new Set(xs)].sort((a, b) => a - b);

@@ -12,7 +12,7 @@
   import ComparisonChart from "./ComparisonChart.svelte";
   import DataTable from "./DataTable.svelte";
   import LayeredChart from "./LayeredChart.svelte";
-  import { panelRuns, sharedValueExtents, type SharedSides } from "./layered/layered-layout.js";
+  import { panelRuns, sharedValueExtents, type ChartHorizon, type SharedSides } from "./layered/layered-layout.js";
   import StatTiles from "./StatTiles.svelte";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import type { ReportViewLabels } from "./report-view-labels.js";
@@ -44,6 +44,10 @@
      * panels in its own language, such as the groups of small multiples.
      */
     heading?: Snippet<[ReportPanel]>;
+    /** Draw each chart in the server's render too. */
+    ssr?: boolean;
+    /** Time after the report's range that each chart along time shows. */
+    horizon?: ChartHorizon;
   }
 
   let {
@@ -59,6 +63,8 @@
     legend = true,
     facts: showFacts = true,
     heading,
+    ssr = false,
+    horizon,
   }: Props = $props();
 
   /** The report's zone when this browser knows it, so times match the summaries; else the browser's own. */
@@ -182,6 +188,8 @@
           {valueExtents}
           emptyText={labels.noData}
           keysHint={labels.plotKeys}
+          {ssr}
+          {horizon}
         />
       {:else if panel.kind === "comparison"}
         <ComparisonChart {panel} format={zoned} emptyText={labels.noData} />
