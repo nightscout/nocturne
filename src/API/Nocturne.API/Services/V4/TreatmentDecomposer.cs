@@ -2810,7 +2810,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         await using var db = await _contexts.CreateAsync(ct);
         // origin is accepted for interface uniformity; the v4-native delete broadcast is deferred to the glucose-unification follow-up (deletes here bypass the repository chokepoint).
         var findQuery = Core.Models.Queries.FindQuery.Parse(find);
-        var (fromMills, toMills) = (findQuery.FromMills, findQuery.ToMills);
 
         if (findQuery.IsEmpty)
         {
@@ -2828,18 +2827,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             return 0;
         }
 
-        if (!fromMills.HasValue && !toMills.HasValue)
+        if (!findQuery.TryGetTimeWindow(out var from, out var to))
+            return 0;
+
+        if (from is null && to is null)
         {
             Logger.LogWarning("BulkDelete refused: the find has no parseable time range");
             return 0;
         }
-
-        DateTime? from = fromMills.HasValue
-            ? fromMills.Value.ToUtcDateTime()
-            : null;
-        DateTime? to = toMills.HasValue
-            ? toMills.Value.ToUtcDateTime()
-            : null;
 
         var scope = $"timestamp={from:O}..{to:O}";
 

@@ -410,10 +410,9 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
 
     /// <inheritdoc />
     public async Task<long> CountProjectedTreatmentsAsync(
-        long? fromMills, long? toMills, CancellationToken ct = default)
+        DateTime? from, DateTime? to, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var (from, to) = (fromMills?.ToUtcDateTime(), toMills?.ToUtcDateTime());
         long count = 0;
         foreach (var table in LegacyTreatmentTables.All)
             count += await table.CountAsync(_repositories, db, from, to, _logger, ct);

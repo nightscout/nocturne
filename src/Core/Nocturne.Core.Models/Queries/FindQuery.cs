@@ -87,6 +87,29 @@ public sealed class FindQuery
     public long? ToMills { get; }
 
     /// <summary>
+    /// The find's time window as instants, or false when no instant falls in it. A bound beyond the
+    /// range <see cref="DateTime"/> holds is no bound, since a store compares it against every stored
+    /// time as MongoDB does; a window that ends before it starts, starts after the latest instant or
+    /// ends before the earliest holds nothing. <paramref name="toPadding"/> extends the upper end for a
+    /// store whose times carry more precision than the whole millisecond a bound is.
+    /// </summary>
+    public bool TryGetTimeWindow(out DateTime? from, out DateTime? to, TimeSpan toPadding = default)
+    {
+        from = null;
+        to = null;
+        var earliest = DateTimeOffset.MinValue.ToUnixTimeMilliseconds();
+        var latest = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
+        if (FromMills > latest || ToMills < earliest || FromMills > ToMills)
+            return false;
+
+        if (FromMills > earliest)
+            from = FromMills.Value.ToUtcDateTime();
+        if (ToMills < latest)
+            to = ToMills.Value.ToUtcDateTime() + toPadding;
+        return true;
+    }
+
+    /// <summary>
     /// The modification stamp, in Unix milliseconds, a modified-since read resumes after, when the
     /// query is nothing but lower bounds on <c>srvModified</c>: <c>$gt</c> v is after v, and
     /// <c>$gte</c> v is after v - 1. Any other condition leaves it null, since the read pages by stamp
@@ -922,6 +945,15 @@ public sealed class FindQuery
         if (long.TryParse(cond.StringValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var numeric))
         {
             mills = numeric;
+            return true;
+        }
+
+        if (double.TryParse(cond.StringValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var beyondLong)
+            && double.IsFinite(beyondLong)
+            && Math.Abs(beyondLong) >= long.MaxValue
+            && beyondLong == Math.Floor(beyondLong))
+        {
+            mills = beyondLong > 0 ? long.MaxValue : long.MinValue;
             return true;
         }
 

@@ -478,7 +478,6 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     public async Task<long> BulkDeleteAsync(string? find, WriteOrigin origin, CancellationToken ct = default)
     {
         var findQuery = Core.Models.Queries.FindQuery.Parse(find);
-        var (fromMills, toMills) = (findQuery.FromMills, findQuery.ToMills);
 
         if (findQuery.IsEmpty)
         {
@@ -502,21 +501,17 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             return 0;
         }
 
+        if (!findQuery.TryGetTimeWindow(out var from, out var to))
+            return 0;
+
         // NIGHTSCOUT-COMPAT: Legacy Nightscout allowed arbitrary MongoDB find queries for
         // bulk delete. If the caller passed a find but we couldn't extract any time bounds or
         // a type filter, refuse to delete, otherwise we'd wipe all records.
-        if (!fromMills.HasValue && !toMills.HasValue && typeFilter is null)
+        if (from is null && to is null && typeFilter is null)
         {
             Logger.LogWarning("BulkDelete refused: the find has no parseable time range or type");
             return 0;
         }
-
-        DateTime? from = fromMills.HasValue
-            ? fromMills.Value.ToUtcDateTime()
-            : null;
-        DateTime? to = toMills.HasValue
-            ? toMills.Value.ToUtcDateTime()
-            : null;
 
         var sgDeleted = typeFilter is null or "sgv"
             ? await _sensorGlucoseRepository.DeleteByTimeRangeAsync(from, to, origin, ct) : 0;

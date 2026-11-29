@@ -184,9 +184,15 @@ public abstract class BaseV3Controller<T> : ControllerBase
         if (string.IsNullOrEmpty(rawValue))
             return null;
 
+        // A whole number stays whole: a double this large serialises as 1E+17, which is no instant.
+        if (long.TryParse(rawValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var wholeValue))
+            return wholeValue;
+
         // Try to parse as number
         if (double.TryParse(rawValue, out var numValue))
-            return numValue;
+            return double.IsFinite(numValue)
+                ? numValue
+                : throw new V3InvalidRequestException("Invalid request parameters");
 
         // Parse boolean strings
         if (rawValue.Equals("true", StringComparison.OrdinalIgnoreCase))
@@ -419,7 +425,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
 
         return DateTimeOffset.TryParse(
             createdAt,
-            System.Globalization.CultureInfo.InvariantCulture,
+            CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.AssumeUniversal,
             out var parsed
         )

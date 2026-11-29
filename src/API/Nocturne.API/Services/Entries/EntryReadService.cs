@@ -83,7 +83,8 @@ internal class EntryReadService : IEntryStore
         if (ModifiedSearch.CursorFor(find, sort, descending) is { } after)
             return await QueryModifiedAfterAsync(query, after, descending, ct);
 
-        var (from, to) = ResolveTimeRange(query, find);
+        if (ResolveTimeRange(query, find) is not var (from, to))
+            return [];
 
         // A find[type]=x equality routes like an explicit type so the fetch stays single-repo
         var type = !string.IsNullOrEmpty(query.Type) ? query.Type : find.GetEqualityValue("type");
@@ -316,7 +317,8 @@ internal class EntryReadService : IEntryStore
     public async Task<long> CountAsync(string? find = null, string? type = null, CancellationToken ct = default)
     {
         var findQuery = FindQuery.Parse(find);
-        var (from, to) = ResolveTimeRange(new EntryQuery { Find = find }, findQuery);
+        if (ResolveTimeRange(new EntryQuery { Find = find }, findQuery) is not var (from, to))
+            return 0;
         var effectiveType = !string.IsNullOrEmpty(type) ? type : findQuery.GetEqualityValue("type");
 
         if (findQuery.HasFieldFiltersExcept("type"))
@@ -827,17 +829,11 @@ internal class EntryReadService : IEntryStore
             : results;
     }
 
-    private static (DateTime? From, DateTime? To) ResolveTimeRange(EntryQuery query, FindQuery find)
+    /// <summary>The window the query reads, or null when no instant falls in the find's bounds.</summary>
+    private static (DateTime? From, DateTime? To)? ResolveTimeRange(EntryQuery query, FindQuery find)
     {
-        DateTime? from = null;
-        DateTime? to = null;
-
-        // Time range from the parsed find query
-        var (fromMills, toMills) = (find.FromMills, find.ToMills);
-        if (fromMills.HasValue)
-            from = fromMills.Value.ToUtcDateTime();
-        if (toMills.HasValue)
-            to = toMills.Value.ToUtcDateTime();
+        if (!find.TryGetTimeWindow(out var from, out var to))
+            return null;
 
         // DateString takes priority over Find-based time range. Both cannot be combined because
         // the V4 repos accept a single from/to window; DateString wins when both are present.

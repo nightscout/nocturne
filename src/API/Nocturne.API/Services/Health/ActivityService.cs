@@ -125,7 +125,8 @@ public class ActivityService : IActivityService
             );
 
             var query = FindQuery.Parse(find);
-            (from, to) = Window(query, from, to);
+            if (!TryWindow(query, ref from, ref to))
+                return [];
 
             // Over-fetch from each source so we can merge and re-paginate. Clamped into range: a
             // large skip overflows the sum, and a non-positive fetch count faults every source
@@ -580,7 +581,9 @@ public class ActivityService : IActivityService
                 LogText.Sanitize(find));
 
             var query = FindQuery.Parse(find);
-            (from, to) = Window(query, from, to);
+            if (!TryWindow(query, ref from, ref to))
+                return categories.Where(CountableCategories.Contains).ToDictionary(c => c, _ => 0L, StringComparer.Ordinal);
+
             var structured = !query.IsEmpty || from is not null || to is not null;
 
             var fetchCount = query.HasFieldFilters ? MaxFilteredFetch : int.MaxValue;
@@ -654,15 +657,16 @@ public class ActivityService : IActivityService
 
     /// <summary>
     /// The window a read covers: the find's <c>created_at</c> bounds and the explicit ones, whichever
-    /// is narrower on each side.
+    /// is narrower on each side. False when no instant falls in it.
     /// </summary>
-    private static (DateTime? From, DateTime? To) Window(FindQuery query, DateTime? from, DateTime? to)
+    private static bool TryWindow(FindQuery query, ref DateTime? from, ref DateTime? to)
     {
-        var findFrom = query.FromMills?.ToUtcDateTime();
-        var findTo = query.ToMills?.ToUtcDateTime();
-        return (
-            TimeBounds.Later(from, findFrom),
-            TimeBounds.Earlier(to, findTo));
+        if (!query.TryGetTimeWindow(out var findFrom, out var findTo))
+            return false;
+
+        from = TimeBounds.Later(from, findFrom);
+        to = TimeBounds.Earlier(to, findTo);
+        return true;
     }
 
     /// <summary>Every activity is bounded by its start, though the sleep read bounds by overlap.</summary>

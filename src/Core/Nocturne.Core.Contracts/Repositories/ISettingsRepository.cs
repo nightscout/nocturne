@@ -40,6 +40,7 @@ public interface ISettingsRepository
     /// </summary>
     /// <param name="settings">The settings entries to create</param>
     /// <returns>Collection of created settings entries</returns>
+    /// <exception cref="ReservedSettingsRowException">A key or id names a row Nocturne owns</exception>
     Task<IEnumerable<Settings>> CreateSettingsAsync(
         IEnumerable<Settings> settings,
         CancellationToken cancellationToken = default
@@ -53,6 +54,7 @@ public interface ISettingsRepository
     /// <param name="id">A legacy id, row GUID, or key; a new document takes it as its key</param>
     /// <param name="settings">The whole document, with <c>srvModified</c> set</param>
     /// <returns>True when the document was inserted, false when it replaced a stored one</returns>
+    /// <exception cref="ReservedSettingsRowException">A key or id names a row Nocturne owns</exception>
     Task<bool> PutSettingsAsync(
         string id,
         Settings settings,
@@ -61,6 +63,7 @@ public interface ISettingsRepository
 
     /// <param name="settings">The updated settings data</param>
     /// <returns>The updated settings entry, or null if not found</returns>
+    /// <exception cref="ReservedSettingsRowException">A key or id names a row Nocturne owns</exception>
     Task<Settings?> UpdateSettingsAsync(
         string id,
         Settings settings,

@@ -59,49 +59,41 @@ public class SettingsController : BaseV3Controller<Settings>
     [ErrorEnvelope]
     public async Task<ActionResult> GetSettings(CancellationToken cancellationToken = default)
     {
-        try
+        // CHECKME: Legacy API v3 requires api:settings:admin permission for settings access
+        // This is different from other collections which use api:{collection}:read
+        // We should validate admin permissions here when authentication is implemented
+
+        var parameters = ParseV3QueryParameters();
+
+        // Convert V3 parameters to backend query for compatibility
+        var findQuery = ConvertV3FilterToV1Find(parameters.Filter);
+
+        // Get settings using existing backend with V3 parameters
+        var settings = await _settings.GetSettingsWithAdvancedFilterAsync(
+            count: parameters.Limit,
+            skip: parameters.Offset,
+            findQuery: findQuery,
+            reverseResults: parameters.Sort.Descending,
+            cancellationToken: cancellationToken
+        );
+
+        var settingsList = settings.ToList();
+
+        var lastModified = GetLastModified(settingsList.Cast<object>());
+
+        if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
         {
-            // CHECKME: Legacy API v3 requires api:settings:admin permission for settings access
-            // This is different from other collections which use api:{collection}:read
-            // We should validate admin permissions here when authentication is implemented
-
-            var parameters = ParseV3QueryParameters();
-
-            // Convert V3 parameters to backend query for compatibility
-            var findQuery = ConvertV3FilterToV1Find(parameters.Filter);
-
-            // Get settings using existing backend with V3 parameters
-            var settings = await _settings.GetSettingsWithAdvancedFilterAsync(
-                count: parameters.Limit,
-                skip: parameters.Offset,
-                findQuery: findQuery,
-                reverseResults: parameters.Sort.Descending,
-                cancellationToken: cancellationToken
-            );
-
-            var settingsList = settings.ToList();
-
-            var lastModified = GetLastModified(settingsList.Cast<object>());
-
-            if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
-            {
-                return StatusCode(304);
-            }
-
-            _logger.LogDebug(
-                "Successfully returned {Count} settings with V3 format",
-                settingsList.Count
-            );
-
-            // CreateV3CollectionResponse returns the {status, result} envelope IActionResult;
-            // wrapping it in Ok(...) again would serialize the ActionResult object itself.
-            return (ActionResult)CreateV3CollectionResponse(settingsList, parameters);
+            return StatusCode(304);
         }
-        catch (ArgumentException ex)
-        {
-            _logger.LogWarning(ex, "Invalid V3 settings request parameters");
-            return CreateV3ErrorResponse(400, "Invalid request parameters");
-        }
+
+        _logger.LogDebug(
+            "Successfully returned {Count} settings with V3 format",
+            settingsList.Count
+        );
+
+        // CreateV3CollectionResponse returns the {status, result} envelope IActionResult;
+        // wrapping it in Ok(...) again would serialize the ActionResult object itself.
+        return (ActionResult)CreateV3CollectionResponse(settingsList, parameters);
     }
 
     /// <summary>
@@ -173,48 +165,49 @@ public class SettingsController : BaseV3Controller<Settings>
         CancellationToken cancellationToken = default
     )
     {
+        // CHECKME: Should validate admin permissions here
+
+        var settingsRecords = ParseCreateRequestFromJsonElement(settingsData);
+
+        if (!settingsRecords.Any())
+        {
+            return CreateV3ErrorResponse(
+                400,
+                "Invalid request body",
+                "Request body must contain valid settings data"
+            );
+        }
+
+        // Process each settings record (validation, etc.)
+        foreach (var settings in settingsRecords)
+        {
+            if (ProcessSettingsForCreation(settings) is { } refused)
+            {
+                return refused;
+            }
+        }
+
+        // Create settings records with deduplication support
+        IEnumerable<Settings> createdRecords;
         try
         {
-            // CHECKME: Should validate admin permissions here
-
-            var settingsRecords = ParseCreateRequestFromJsonElement(settingsData);
-
-            if (!settingsRecords.Any())
-            {
-                return CreateV3ErrorResponse(
-                    400,
-                    "Invalid request body",
-                    "Request body must contain valid settings data"
-                );
-            }
-
-            // Process each settings record (validation, etc.)
-            foreach (var settings in settingsRecords)
-            {
-                if (ProcessSettingsForCreation(settings) is { } refused)
-                {
-                    return refused;
-                }
-            }
-
-            // Create settings records with deduplication support
-            var createdRecords = await _settings.CreateSettingsAsync(
+            createdRecords = await _settings.CreateSettingsAsync(
                 settingsRecords,
                 cancellationToken
             );
-
-            _logger.LogDebug(
-                "Successfully created {Count} settings records",
-                createdRecords.Count()
-            );
-
-            return StatusCode(201, createdRecords.ToArray());
         }
-        catch (ArgumentException ex)
+        catch (ReservedSettingsRowException ex)
         {
             _logger.LogWarning(ex, "Invalid V3 settings create request");
             return CreateV3ErrorResponse(400, "Invalid request data");
         }
+
+        _logger.LogDebug(
+            "Successfully created {Count} settings records",
+            createdRecords.Count()
+        );
+
+        return StatusCode(201, createdRecords.ToArray());
     }
 
     /// <summary>
@@ -379,7 +372,7 @@ public class SettingsController : BaseV3Controller<Settings>
         catch (JsonException ex)
         {
             _logger.LogWarning(ex, "Failed to parse settings data from JsonElement");
-            throw new ArgumentException("Invalid settings data format", ex);
+            throw new V3InvalidRequestException("Invalid request data");
         }
     }
 

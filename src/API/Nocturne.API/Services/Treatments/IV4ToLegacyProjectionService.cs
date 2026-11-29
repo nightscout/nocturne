@@ -96,8 +96,8 @@ internal interface IV4ToLegacyProjectionService
     /// The treatments served over the window, bounds inclusive: those that start inside it.
     /// </summary>
     Task<long> CountProjectedTreatmentsAsync(
-        long? fromMills,
-        long? toMills,
+        DateTime? from,
+        DateTime? to,
         CancellationToken ct = default
     );
 }

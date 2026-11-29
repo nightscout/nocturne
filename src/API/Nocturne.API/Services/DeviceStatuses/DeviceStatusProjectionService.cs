@@ -112,7 +112,7 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
         if (ModifiedSearch.CursorFor(find, sort, descending) is { } after)
             return await GetModifiedAfterAsync(find, count, skip, after, sort, descending, ct);
 
-        if (!TryGetStoreWindow(find, out var from, out var to))
+        if (!find.TryGetTimeWindow(out var from, out var to, UpperBoundPadding))
             return [];
 
         if (find.GetEqualityValues("_id") is { Count: <= MaxIdLookups } ids)
@@ -154,7 +154,7 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
     /// <inheritdoc />
     public async Task<long> CountMatchingAsync(FindQuery find, CancellationToken ct)
     {
-        if (!TryGetStoreWindow(find, out var from, out var to))
+        if (!find.TryGetTimeWindow(out var from, out var to, UpperBoundPadding))
             return 0;
 
         var device = StoreDevice(find);
@@ -197,26 +197,11 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
         find.HasFieldFiltersExcept(storeDevice is null ? null : "device", StringComparison.Ordinal);
 
     /// <summary>
-    /// The store's inclusive window for the find's bounds, or false when no instant falls in it. A
-    /// bound is a whole millisecond and a stored time can carry more, so the upper end runs to the
+    /// A bound is a whole millisecond and a stored time can carry more, so the upper end runs to the
     /// last microsecond, the store's precision, of its millisecond.
     /// </summary>
-    private static bool TryGetStoreWindow(FindQuery find, out DateTime? from, out DateTime? to)
-    {
-        from = null;
-        to = null;
-        var earliest = DateTimeOffset.MinValue.ToUnixTimeMilliseconds();
-        var latest = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
-        if (find.FromMills > latest || find.ToMills < earliest || find.FromMills > find.ToMills)
-            return false;
-
-        if (find.FromMills > earliest)
-            from = find.FromMills.Value.ToUtcDateTime();
-        if (find.ToMills < latest)
-            to = find.ToMills.Value.ToUtcDateTime()
-                .AddTicks(TimeSpan.TicksPerMillisecond - TimeSpan.TicksPerMicrosecond);
-        return true;
-    }
+    private static readonly TimeSpan UpperBoundPadding =
+        TimeSpan.FromTicks(TimeSpan.TicksPerMillisecond - TimeSpan.TicksPerMicrosecond);
 
     /// <inheritdoc />
     public async Task<DeviceStatus?> GetByIdAsync(string id, CancellationToken ct)

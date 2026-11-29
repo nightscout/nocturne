@@ -114,6 +114,29 @@ public class ActivityServiceFindTests
             true, false, It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Theory]
+    [InlineData("find[created_at][$gte]=99999999999999999")]
+    [InlineData("find[created_at][$lte]=-99999999999999")]
+    public async Task AnEmptyWindow_ReadsAndCountsNothingWithoutCallingASource(string find)
+    {
+        _stored = [Run("d1", Day1)];
+
+        var result = await _service.GetActivitiesAsync(find: find, count: 10);
+        var counts = await _service.CountActivitiesByCategoryAsync(
+            new HashSet<string>
+            {
+                Nocturne.Core.Models.Authorization.Scope.TreatmentsRead,
+                Nocturne.Core.Models.Authorization.Scope.HeartRateRead,
+            }, find);
+
+        result.Should().BeEmpty();
+        counts.Should().NotBeEmpty().And.OnlyContain(c => c.Value == 0);
+        _stateSpans.VerifyNoOtherCalls();
+        _heartRates.VerifyNoOtherCalls();
+        _stepCounts.VerifyNoOtherCalls();
+        _sleep.VerifyNoOtherCalls();
+    }
+
     [Fact]
     public async Task FieldFilter_NarrowsTheMergedResultBeyondThePage()
     {
