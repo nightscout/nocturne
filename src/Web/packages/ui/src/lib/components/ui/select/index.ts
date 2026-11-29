@@ -1,6 +1,7 @@
 import { Select as SelectPrimitive } from "bits-ui";
 
 import Group from "./select-group.svelte";
+import GroupHeading from "./select-group-heading.svelte";
 import Label from "./select-label.svelte";
 import Item from "./select-item.svelte";
 import Content from "./select-content.svelte";
@@ -14,6 +15,7 @@ const Root = SelectPrimitive.Root;
 export {
 	Root,
 	Group,
+	GroupHeading,
 	Label,
 	Item,
 	Content,
@@ -24,6 +26,7 @@ export {
 	//
 	Root as Select,
 	Group as SelectGroup,
+	GroupHeading as SelectGroupHeading,
 	Label as SelectLabel,
 	Item as SelectItem,
 	Content as SelectContent,
