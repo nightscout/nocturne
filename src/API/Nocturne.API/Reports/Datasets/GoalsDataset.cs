@@ -110,7 +110,13 @@ internal sealed class GoalsDataset : IReportDataset
 
     public TimeSpan DefaultRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
 
-    public TimeSpan MaxRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
+    /// <summary>
+    /// The longest range a goals layer reads: the range of <c>rolling_figures</c>, so one chart panel holds a goal's steps
+    /// over its rolling figure. The dataset reads the goals alone, no time series.
+    /// </summary>
+    internal const int MaxRangeDays = 183;
+
+    public TimeSpan MaxRange => TimeSpan.FromDays(MaxRangeDays);
 
     public int PointBudget => 500;
 

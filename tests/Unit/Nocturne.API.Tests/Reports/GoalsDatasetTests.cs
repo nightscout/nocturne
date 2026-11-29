@@ -171,6 +171,16 @@ public class GoalsDatasetTests
     }
 
     [Fact]
+    public void A_goals_panel_covers_up_to_183_days()
+    {
+        static string Days(int days) => $$"""{ "from": "2026-01-01T00:00:00Z", "to": "{{new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero).AddDays(days):O}}" }""";
+
+        Errors(StepsSpec(range: Days(183))).Should().BeEmpty();
+        Errors(StepsSpec(range: Days(184))).Should().ContainSingle()
+            .Which.Message.Should().StartWith("Goals covers at most 183 days; this range is 184 days.");
+    }
+
+    [Fact]
     public void A_steps_layer_draws_the_first_fact_by_default_on_its_unit()
     {
         var layer = Spec(StepsSpec()).Panels[0].Tracks![0].Layers[0];
