@@ -96,9 +96,17 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
   /** Begin polling. No-op during SSR. */
   async start(): Promise<void> {
     if (typeof window === "undefined") return;
+    document.addEventListener("visibilitychange", this.onVisibilityChange);
     await this.poll();
     this.pollTimer = setInterval(() => this.poll(), POLL_INTERVAL_MS);
   }
+
+  /**
+   * The glucose poll is also the face's heartbeat, so the owner sees at once when the page goes to
+   * another tab or the background, or comes back. A locked phone or tablet usually stops the page,
+   * so its last poll is the hidden one sent here; a monitor that turns off sends nothing.
+   */
+  private readonly onVisibilityChange = () => void this.poll();
 
   /** Poll the face's firing alarms while `enabled`, as its owner set it. No-op during SSR. */
   watchAlerts(enabled: boolean): void {
@@ -132,6 +140,9 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
 
   /** Stop polling. */
   stop(): void {
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    }
     if (this.pollTimer) clearInterval(this.pollTimer);
     this.pollTimer = null;
     if (this.alertTimer) clearInterval(this.alertTimer);
@@ -194,7 +205,8 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
 
   private async poll(): Promise<void> {
     try {
-      const data = await clockFacesClient().getGlucose(this.clockId);
+      const visible = document.visibilityState === "visible";
+      const data = await clockFacesClient().getGlucose(this.clockId, visible);
       this.readings = data ?? [];
     } catch (err) {
       // A transient failure shouldn't blank the clock; keep the last good readings.

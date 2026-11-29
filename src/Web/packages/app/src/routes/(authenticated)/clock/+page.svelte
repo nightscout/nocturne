@@ -22,8 +22,14 @@
     remove as removeClockFace,
   } from "#lib/api/generated/clockFaces.generated.remote.js";
   import ClockFacePreview from "#lib/components/clock/ClockFacePreview.svelte";
+  import ClockScreenBadge from "#lib/components/clock/ClockScreenBadge.svelte";
 
   const clockFacesQuery = listClockFaces();
+  // Each face's screen status changes without any action on this page.
+  $effect(() => {
+    const interval = setInterval(() => void clockFacesQuery.refresh(), 60_000);
+    return () => clearInterval(interval);
+  });
   const canManage = $derived(
     satisfiesScope(page.data.effectivePermissions ?? [], "sharing.manage"),
   );
@@ -161,6 +167,7 @@
                         Created {formatNumericDate(new Date(face.createdAt))}
                       {/if}
                     </Card.Description>
+                    <ClockScreenBadge screen={face.screen} class="mt-2" />
                   </div>
                   {#if canManage}
                     <Button

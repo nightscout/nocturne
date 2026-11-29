@@ -22,8 +22,22 @@ async function storeOf(readings: unknown[]) {
   return store;
 }
 
+/** A page whose visibility the test sets, as the Page Visibility API reports it. */
+class FakeDocument extends EventTarget {
+  visibilityState: DocumentVisibilityState = "visible";
+
+  show(state: DocumentVisibilityState) {
+    this.visibilityState = state;
+    this.dispatchEvent(new Event("visibilitychange"));
+  }
+}
+
+let page: FakeDocument;
+
 beforeEach(() => {
   vi.stubGlobal("window", globalThis);
+  page = new FakeDocument();
+  vi.stubGlobal("document", page);
   getGlucose.mockReset();
   getClockAlerts.mockReset();
   getClockFaceData.mockReset();
@@ -158,5 +172,33 @@ describe("PublicClockStore", () => {
     expect(store.chart).toBeNull();
     store.stop();
     vi.useRealTimers();
+  });
+
+  it("tells the glucose poll whether the page is showing", async () => {
+    getGlucose.mockResolvedValue([]);
+    page.visibilityState = "hidden";
+
+    await storeOf([]);
+
+    expect(getGlucose).toHaveBeenCalledWith("clock-id", false);
+  });
+
+  it("polls at once when the page is shown or hidden", async () => {
+    getGlucose.mockResolvedValue([]);
+    const store = new PublicClockStore("clock-id");
+    await store.start();
+    expect(getGlucose).toHaveBeenLastCalledWith("clock-id", true);
+
+    page.show("hidden");
+    await vi.waitFor(() => expect(getGlucose).toHaveBeenCalledTimes(2));
+    expect(getGlucose).toHaveBeenLastCalledWith("clock-id", false);
+
+    page.show("visible");
+    await vi.waitFor(() => expect(getGlucose).toHaveBeenCalledTimes(3));
+    expect(getGlucose).toHaveBeenLastCalledWith("clock-id", true);
+
+    store.stop();
+    page.show("hidden");
+    expect(getGlucose).toHaveBeenCalledTimes(3);
   });
 });

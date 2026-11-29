@@ -11,9 +11,13 @@
   import Copy from "@lucide/svelte/icons/copy";
   import Undo2 from "@lucide/svelte/icons/undo-2";
   import Redo2 from "@lucide/svelte/icons/redo-2";
+  import type { ClockScreenStatus } from "#lib/api/index.js";
+  import ClockScreenBadge from "#lib/components/clock/ClockScreenBadge.svelte";
 
   interface Props {
     clockName: string;
+    /** What the screens showing this face last reported. */
+    screen?: ClockScreenStatus;
     saving: boolean;
     /** See `SubmitButton`'s `saved`. */
     saved: number;
@@ -30,6 +34,7 @@
 
   let {
     clockName,
+    screen,
     saving,
     saved,
     canUndo,
@@ -48,10 +53,13 @@
 <header
   class="sticky top-(--app-sticky-top,0px) z-30 transition-all duration-300 flex flex-wrap items-center justify-between gap-2 border-b bg-background/95 px-4 py-3 backdrop-blur"
 >
-  <Button variant="ghost" href="/clock">
-    <ArrowLeft class="size-4" />
-    Back
-  </Button>
+  <div class="flex items-center gap-3">
+    <Button variant="ghost" href="/clock">
+      <ArrowLeft class="size-4" />
+      Back
+    </Button>
+    <ClockScreenBadge {screen} />
+  </div>
   <Input
     type="text"
     value={clockName}

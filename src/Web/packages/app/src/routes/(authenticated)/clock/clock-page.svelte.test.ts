@@ -3,8 +3,9 @@ import { render } from "vitest-browser-svelte";
 import { page as browserPage } from "vitest/browser";
 import { page } from "$app/state";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { ClockScreenState } from "@nocturne/api-client";
 
-let faces: { id: string; name: string }[] = [];
+let faces: { id: string; name: string; screen?: { state: ClockScreenState } }[] = [];
 
 vi.mock("#lib/api/generated/clockFaces.generated.remote.js", () => ({
   list: () => remoteQuery(() => faces),
@@ -50,5 +51,16 @@ describe("clock page", () => {
     page.data.effectivePermissions = ["sharing.manage"];
     render(ClockPage);
     await expect.element(browserPage.getByRole("button", { name: "Create Clock Face" })).toBeVisible();
+  });
+
+  it("shows whether a screen is showing each face", async () => {
+    faces = [
+      { id: "face-1", name: "Bedside", screen: { state: ClockScreenState.Asleep } },
+      { id: "face-2", name: "Kitchen", screen: { state: ClockScreenState.Never } },
+    ];
+    render(ClockPage);
+
+    await expect.element(browserPage.getByText("Screen asleep")).toBeVisible();
+    await expect.element(browserPage.getByText("Not opened yet")).toBeVisible();
   });
 });

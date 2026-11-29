@@ -1,5 +1,7 @@
+using System.Data.Common;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Platform;
@@ -54,21 +56,84 @@ public class ClockFaceService : IClockFaceService
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// One conditional statement, never a tracked save: a save would stamp <c>updated_at</c> and write
+    /// a mutation audit row on every heartbeat. The face's times as <see cref="GetByIdAsync"/> read them
+    /// skip the statement when <see cref="ClockScreenStatus.HeartbeatDue"/> says nothing would change,
+    /// and its WHERE repeats the test against the row, so a poll that raced another matches nothing.
+    /// </remarks>
+    public async Task RecordHeartbeatAsync(ClockFace face, bool visible, CancellationToken cancellationToken = default)
+    {
+        var now = _time.GetUtcNow().UtcDateTime;
+        if (!ClockScreenStatus.HeartbeatDue(face.LastSeenAt, face.LastVisibleAt, visible, now))
+        {
+            return;
+        }
+
+        var id = face.Id;
+        var stale = now - ClockScreenStatus.HeartbeatInterval;
+        var settled = now - ClockScreenStatus.StateChangeFloor;
+        try
+        {
+            await using var db = await _contexts.CreateAsync(cancellationToken);
+            if (visible)
+            {
+                await db.ClockFaces
+                    .Where(cf => cf.Id == id
+                        && (cf.LastSeenAt == null
+                            || (cf.LastVisibleAt != null && cf.LastVisibleAt >= cf.LastSeenAt && cf.LastVisibleAt < stale)
+                            || ((cf.LastVisibleAt == null || cf.LastVisibleAt < cf.LastSeenAt) && cf.LastSeenAt <= settled)))
+                    .ExecuteUpdateAsync(
+                        set => set.SetProperty(cf => cf.LastSeenAt, now).SetProperty(cf => cf.LastVisibleAt, now),
+                        cancellationToken);
+            }
+            else
+            {
+                await db.ClockFaces
+                    .Where(cf => cf.Id == id
+                        && (cf.LastSeenAt == null
+                            || ((cf.LastVisibleAt == null || cf.LastVisibleAt < cf.LastSeenAt) && cf.LastSeenAt < stale)
+                            || (cf.LastVisibleAt != null && cf.LastVisibleAt >= cf.LastSeenAt && cf.LastVisibleAt <= settled)))
+                    .ExecuteUpdateAsync(set => set.SetProperty(cf => cf.LastSeenAt, now), cancellationToken);
+            }
+        }
+        catch (DbException ex)
+        {
+            LogHeartbeatFailed(ex);
+        }
+        catch (RetryLimitExceededException ex)
+        {
+            LogHeartbeatFailed(ex);
+        }
+    }
+
+    /// <remarks>
+    /// Only the database's own refusals: the runtime context always retries, so a transient failure
+    /// arrives as <see cref="RetryLimitExceededException"/>. Anything else is a bug and surfaces.
+    /// </remarks>
+    private void LogHeartbeatFailed(Exception ex) =>
+        _logger.LogWarning(ex, "Could not record a clock face heartbeat");
+
+    /// <inheritdoc />
     public async Task<IEnumerable<ClockFaceListItem>> GetByUserAsync(string userId, CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        return await db.ClockFaces
+        var rows = await db.ClockFaces
             .AsNoTracking()
             .Where(cf => cf.UserId == userId)
             .OrderByDescending(cf => cf.UpdatedAt ?? cf.CreatedAt)
-            .Select(cf => new ClockFaceListItem
-            {
-                Id = cf.Id,
-                Name = cf.Name,
-                CreatedAt = cf.CreatedAt,
-                UpdatedAt = cf.UpdatedAt
-            })
+            .Select(cf => new { cf.Id, cf.Name, cf.CreatedAt, cf.UpdatedAt, cf.LastSeenAt, cf.LastVisibleAt })
             .ToListAsync(cancellationToken);
+
+        var now = _time.GetUtcNow().UtcDateTime;
+        return rows.Select(cf => new ClockFaceListItem
+        {
+            Id = cf.Id,
+            Name = cf.Name,
+            CreatedAt = cf.CreatedAt,
+            UpdatedAt = cf.UpdatedAt,
+            Screen = ClockScreenStatus.At(cf.LastSeenAt, cf.LastVisibleAt, now),
+        }).ToList();
     }
 
     /// <inheritdoc />
@@ -157,7 +222,9 @@ public class ClockFaceService : IClockFaceService
             Name = entity.Name,
             Config = config,
             CreatedAt = entity.CreatedAt,
-            UpdatedAt = entity.UpdatedAt
+            UpdatedAt = entity.UpdatedAt,
+            LastSeenAt = entity.LastSeenAt,
+            LastVisibleAt = entity.LastVisibleAt,
         };
     }
 }

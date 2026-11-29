@@ -75,6 +75,28 @@ it records that the alarm was seen at this clock, under the clock's name. It
 does not acknowledge or silence anything. Anyone holding the clock's link can
 press it, so it tells you the alarm was seen at that screen, not who saw it.
 
+## Is a screen showing it?
+
+Each clock in the **Clock** section, and the editor's toolbar, shows the status of
+the screens that have the clock open:
+
+| Status | What it means |
+| --- | --- |
+| On now | A screen shows the clock page now. |
+| Screen asleep | The clock page is open, but it is hidden. For example, a different tab is in front, or the browser app is in the background. |
+| Last seen ... | No screen has had the clock page open for a few minutes. The time is the last time that a screen had it open. |
+| Not opened yet | No screen has opened the clock. |
+
+A locked phone or tablet usually stops the clock page. The status shows "Screen
+asleep", or sometimes "On now", for a few minutes. Then it shows "Last seen".
+
+The clock cannot detect a desktop monitor that turns off. The status stays "On now".
+
+If two screens have the clock open, the status shows the screen that sent its status last.
+
+The link gives access to the clock. Thus, a person who has the link can open the
+clock and make the status show "On now".
+
 ## The link
 
 That link is **public**: anyone you give it to can open it with no sign-in, on any

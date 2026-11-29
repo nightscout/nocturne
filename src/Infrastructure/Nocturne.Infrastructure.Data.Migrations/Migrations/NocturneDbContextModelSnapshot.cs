@@ -1311,6 +1311,14 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+                    b.Property<DateTime?>("LastSeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_seen_at");
+
+                    b.Property<DateTime?>("LastVisibleAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_visible_at");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(255)
