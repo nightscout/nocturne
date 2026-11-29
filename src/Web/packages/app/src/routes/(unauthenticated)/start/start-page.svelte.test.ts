@@ -22,7 +22,6 @@ vi.mock("water-ui", async (importOriginal) => ({
   ConfirmationBackground: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
   hostSurface: () => "light",
   watchSurface: () => () => {},
-  prefersReducedMotion: () => false,
   getEngineHost: () => ({ ready: true, booting: null }),
 }));
 

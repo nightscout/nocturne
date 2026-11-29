@@ -2,9 +2,8 @@
   import type { GlucoseTileVariant } from "@nocturne/ui/glucose";
   import { unwashed, washSeeds, type PriorFill } from "./glucose-tile-wash-state.svelte";
   import { washInterior } from '#lib/watercolour-wash.js';
-  import { prefersReducedMotion } from "svelte/motion";
   import { Artwork } from "water-ui";
-  import { illustrations } from "#lib/stores/illustrations.svelte.js";
+  import { artworkMotionReduced } from "#lib/stores/illustrations.svelte.js";
   import GlucoseTileBloom from "./GlucoseTileBloom.svelte";
   import type { PlayerState } from "water-ui";
   import { untrack } from "svelte";
@@ -20,7 +19,7 @@
   const washSeed = $derived((mills ?? 0) % 2_147_483_647);
   // Reduced motion and the Still preference keep one settled wash per range: a stroke per reading
   // that fades is animation they opted out of.
-  const washPerReading = $derived(illustrations.current === "animated" && !prefersReducedMotion.current);
+  const washPerReading = $derived(!artworkMotionReduced());
   // A bloom is a scene with no still, so it boots the engine as it mounts; inside the
   // first-interaction window a reading that changes range takes the grey wash instead.
   const engineWindow = deferredWatercolour();

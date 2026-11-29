@@ -563,28 +563,25 @@ export const hiddenLegacyFallbacks = new SyncedPref<LegacyConsumableKind[]>(
 // Color Theme Management (Nocturne/Trio)
 // ==========================================
 
-/** All theme CSS classes that can be applied to the document root */
-const THEME_CLASSES = ["trio-theme", "aaps-theme", "classic-theme", "nightscout-theme"] as const;
+/** The class each colour theme puts on the document root; the default theme puts none. */
+export const THEME_ROOT_CLASS: Record<ColorTheme, string | null> = {
+  nocturne: null,
+  trio: "trio-theme",
+  aaps: "aaps-theme",
+  classic: "classic-theme",
+  nightscout: "nightscout-theme",
+};
 
 /**
- * Apply color theme class to document
+ * Apply color theme class to document. A class already right is left alone, so hydrating over
+ * server-rendered markup changes nothing.
  */
 function applyColorTheme(theme: ColorTheme): void {
   if (!browser) return;
 
   const root = document.documentElement;
-  root.classList.remove(...THEME_CLASSES);
-
-  if (theme === "trio") root.classList.add("trio-theme");
-  else if (theme === "aaps") root.classList.add("aaps-theme");
-  else if (theme === "classic") root.classList.add("classic-theme");
-  else if (theme === "nightscout") root.classList.add("nightscout-theme");
-
-  // Classic theme uses minimal border radius (2015 utilitarian aesthetic)
-  if (theme === "classic") {
-    root.style.setProperty("--radius", "0.25rem");
-  } else {
-    root.style.removeProperty("--radius");
+  for (const [name, className] of Object.entries(THEME_ROOT_CLASS)) {
+    if (className) root.classList.toggle(className, name === theme);
   }
 }
 
@@ -620,21 +617,10 @@ export function getColorTheme(): ColorTheme {
   return colorTheme.current;
 }
 
-/**
- * Initialize color theme on app load
- */
-export function initColorTheme(): void {
-  if (!browser) return;
+/** Put the current theme's and range palette's classes on the document root. */
+function applyRootClasses(): void {
   applyColorTheme(colorTheme.current);
   applyGlucoseRangePalette(glucoseRangePalette.current);
-}
-
-// Apply theme on module load in browser
-if (browser) {
-  // Use setTimeout to ensure DOM is ready
-  setTimeout(() => {
-    applyColorTheme(colorTheme.current);
-  }, 0);
 }
 
 // ==========================================
@@ -943,10 +929,7 @@ export function applyPreferences(
 
   hydratePreferences(prefs);
 
-  if (browser) {
-    applyColorTheme(colorTheme.current);
-    applyGlucoseRangePalette(glucoseRangePalette.current);
-  }
+  applyRootClasses();
   if (options.refreshCookie) writePrefsCookie(collectPreferences());
 }
 
@@ -962,8 +945,7 @@ export function applyTenantPresentation(prefs: UserDisplayPreferences | null | u
   // the tenant's values.
   if (prefs) hydrateResolvedEnergyUnit(prefs);
   for (const pref of syncedRegistry.values()) pref.fallBackTo(prefs ?? {});
-  applyColorTheme(colorTheme.current);
-  applyGlucoseRangePalette(glucoseRangePalette.current);
+  applyRootClasses();
 }
 
 /**
@@ -1032,8 +1014,7 @@ export function presentOwnerPreferences(prefs: UserDisplayPreferences | null | u
 
   if (prefs) hydrateResolvedEnergyUnit(prefs);
   for (const pref of syncedRegistry.values()) pref.presentFrom(prefs ?? {});
-  applyColorTheme(colorTheme.current);
-  applyGlucoseRangePalette(glucoseRangePalette.current);
+  applyRootClasses();
 }
 
 /** True if any synced preference has a stored value on this device (legacy localStorage / prior sync). */
@@ -1174,10 +1155,7 @@ if (browser) {
   const devicePreferences = readDevicePreferences();
   // localStorage can hold units another tenant's cookie put there, which SSR never sees.
   if (!devicePreferences?.glucoseUnits) glucoseUnits.forget();
-  if (devicePreferences) {
-    hydratePreferences(devicePreferences);
-    applyColorTheme(colorTheme.current);
-  }
+  if (devicePreferences) hydratePreferences(devicePreferences);
   mirrorColorScheme();
 
   // Cross-tab sync: mirror another tab's change into this tab's store.

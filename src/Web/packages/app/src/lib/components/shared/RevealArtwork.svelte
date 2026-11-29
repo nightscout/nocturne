@@ -1,12 +1,7 @@
 <script lang="ts">
   import type { ComponentProps } from "svelte";
-  import {
-    Artwork,
-    getEngineHost,
-    getPresentation,
-    prefersReducedMotion,
-    WARM_IDLE_TIMEOUT_MS,
-  } from "water-ui";
+  import { prefersReducedMotion } from "svelte/motion";
+  import { Artwork, getEngineHost, getPresentation, WARM_IDLE_TIMEOUT_MS } from "water-ui";
   import { watercolourWanted } from "#lib/stores/illustrations.svelte.js";
   import { whenIdle } from "#lib/utils/when-idle.js";
 
@@ -31,7 +26,7 @@
   $effect(() => {
     if (settled) return;
     const engine = getEngineHost();
-    const reducedMotion = artworkProps.motion !== "full" && prefersReducedMotion();
+    const reducedMotion = artworkProps.motion !== "full" && prefersReducedMotion.current;
     const modeChosen = (artworkProps.mode ?? "auto") !== "auto";
     if (
       !watercolourWanted() ||
