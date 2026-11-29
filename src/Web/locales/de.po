@@ -29307,8 +29307,9 @@ msgstr "Wir konnten den Code nicht überprüfen. Versuche es erneut."
 msgid "Could not sign you in just now. Try again."
 msgstr "Die Anmeldung ist gerade fehlgeschlagen. Versuche es erneut."
 
-#~ msgid "Could not sign you in. Try again."
-#~ msgstr ""
+#: src/lib/forms/submit-messages.svelte.ts
+msgid "Could not sign you in. Try again."
+msgstr ""
 
 #: src/lib/components/auth/RecoveryCodes.svelte
 msgid "The codes were not copied. Your browser blocked clipboard access. Download them, or write them down and confirm below."
@@ -33155,13 +33156,11 @@ msgstr "<0/> Auf Daten zugreifen"
 msgid "Recovery codes"
 msgstr "Wiederherstellungscodes"
 
-#: src/lib/components/auth/login-dialog.svelte
-msgid "Sign in required"
-msgstr "Anmeldung erforderlich"
+#~ msgid "Sign in required"
+#~ msgstr "Anmeldung erforderlich"
 
-#: src/lib/components/auth/login-dialog.svelte
-msgid "Sign in to continue"
-msgstr "Melde dich an, um fortzufahren"
+#~ msgid "Sign in to continue"
+#~ msgstr "Melde dich an, um fortzufahren"
 
 #: src/lib/components/calendar/CalendarDayCell.svelte
 msgid "Very high:"

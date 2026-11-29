@@ -29307,8 +29307,9 @@ msgstr ""
 msgid "Could not sign you in just now. Try again."
 msgstr ""
 
-#~ msgid "Could not sign you in. Try again."
-#~ msgstr ""
+#: src/lib/forms/submit-messages.svelte.ts
+msgid "Could not sign you in. Try again."
+msgstr ""
 
 #: src/lib/components/auth/RecoveryCodes.svelte
 msgid "The codes were not copied. Your browser blocked clipboard access. Download them, or write them down and confirm below."
@@ -33155,13 +33156,11 @@ msgstr ""
 msgid "Recovery codes"
 msgstr ""
 
-#: src/lib/components/auth/login-dialog.svelte
-msgid "Sign in required"
-msgstr ""
+#~ msgid "Sign in required"
+#~ msgstr ""
 
-#: src/lib/components/auth/login-dialog.svelte
-msgid "Sign in to continue"
-msgstr ""
+#~ msgid "Sign in to continue"
+#~ msgstr ""
 
 #: src/lib/components/calendar/CalendarDayCell.svelte
 msgid "Very high:"

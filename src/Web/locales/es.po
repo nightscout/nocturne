@@ -29969,8 +29969,9 @@ msgstr "No hemos podido comprobar ese código. Inténtalo de nuevo."
 msgid "Could not sign you in just now. Try again."
 msgstr "No hemos podido iniciar tu sesión en este momento. Inténtalo de nuevo."
 
-#~ msgid "Could not sign you in. Try again."
-#~ msgstr "No hemos podido iniciar tu sesión. Inténtalo de nuevo."
+#: src/lib/forms/submit-messages.svelte.ts
+msgid "Could not sign you in. Try again."
+msgstr "No hemos podido iniciar tu sesión. Inténtalo de nuevo."
 
 #: src/lib/components/auth/RecoveryCodes.svelte
 msgid "The codes were not copied. Your browser blocked clipboard access. Download them, or write them down and confirm below."
@@ -33930,13 +33931,11 @@ msgstr "<0/> Datos de acceso"
 msgid "Recovery codes"
 msgstr "Códigos de recuperación"
 
-#: src/lib/components/auth/login-dialog.svelte
-msgid "Sign in required"
-msgstr "Es necesario iniciar sesión"
+#~ msgid "Sign in required"
+#~ msgstr "Es necesario iniciar sesión"
 
-#: src/lib/components/auth/login-dialog.svelte
-msgid "Sign in to continue"
-msgstr "Inicia sesión para continuar"
+#~ msgid "Sign in to continue"
+#~ msgstr "Inicia sesión para continuar"
 
 #: src/lib/components/calendar/CalendarDayCell.svelte
 msgid "Very high:"
