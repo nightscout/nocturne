@@ -45,14 +45,14 @@
   /** Each rule once: a personal rule a team holds the same shows as the team's, as the flags under a name do. */
   const chips = $derived.by(() => {
     const facts = factsQuery.current?.facts ?? [];
-    const shown = new Map<string, Chip>();
+    const shown: Chip[] = [];
     const add = (summary: FlagRuleSummary, team: TenantOverviewRuleTeam | null) => {
       const rule = summary.rule;
       const key = `${rule.dataset}.${rule.field}.${rule.days ?? "now"}.${rule.comparison}.${rule.value}`;
-      if (shown.has(key)) return;
+      if (shown.some((chip) => chip.key === key)) return;
       const fact = findFact(facts, rule.dataset, rule.field);
       const label = fact?.field.label ?? rule.field ?? "";
-      shown.set(key, {
+      shown.push({
         key,
         text: ruleChipText(rule, label, fact?.field.unit),
         sentence: ruleSentence(rule, label, fact?.field.unit),
@@ -62,7 +62,7 @@
     };
     for (const { team, query } of ofTeams) for (const summary of query.current?.rules ?? []) add(summary, team);
     for (const summary of personal.current?.rules ?? []) add(summary, null);
-    return [...shown.values()];
+    return shown;
   });
 
   let open = $state(false);
@@ -102,7 +102,7 @@
       </p>
     {:else}
       <Button
-        variant="ghost"
+        variant="subtle"
         size="sm"
         class="@2xl:hidden"
         aria-expanded={open}
@@ -120,7 +120,7 @@
         {#each chips as chip (chip.key)}
           {@const cannotCheck = cannotCheckText(chip)}
           <li>
-            <Badge variant="outline" class="font-normal" title={titleOf(chip)} data-testid="people-rule-chip">
+            <Badge variant="outline" title={titleOf(chip)} data-testid="people-rule-chip">
               {chip.text}
               {#if !chip.team}
                 <span class="text-muted-foreground">· Yours</span>
@@ -134,9 +134,9 @@
       </ul>
     {/if}
     <Button
-      variant="ghost"
+      variant="ghost-muted"
       size="sm"
-      class="ml-auto text-muted-foreground"
+      class="ml-auto"
       href={resolve("/(authenticated)/people/rules")}
     >
       <Settings2 class="size-4" aria-hidden="true" />

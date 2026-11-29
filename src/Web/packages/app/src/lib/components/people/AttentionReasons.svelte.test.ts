@@ -69,7 +69,10 @@ describe("AttentionReasons", () => {
     });
 
     const summary = page.getByTestId("attention-flags").element().querySelector('[aria-hidden="true"].line-clamp-2')!;
-    expect(summary.textContent?.replace(/\s+/g, " ").trim()).toBe("TIR 43% · Below 70 6.5% Yours");
+    const phrases = [...summary.querySelectorAll(":scope > span.whitespace-nowrap")];
+    expect(phrases.map((phrase) => phrase.textContent?.trim())).toEqual(["TIR 43%", "Below 70 6.5%Yours"]);
+    expect(phrases[1].querySelector('[data-slot="badge"]')?.textContent?.trim()).toBe("Yours");
+    expect(summary.textContent).toContain("·");
     expect(page.getByTestId("attention-flags").element().getAttribute("title")).not.toContain("(your rule");
   });
 

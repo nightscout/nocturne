@@ -99,20 +99,19 @@
           <span class="min-w-0">
             <span class={isStrongLevel(level) ? "font-medium" : ""}>{ruleReasonPhrase(rule)}</span>
             {#each ruleReasonDetails(rule) as detail (detail)}
-              <span class="text-muted-foreground">{" · "}{detail}</span>
+              <span class="block text-muted-foreground">{detail}</span>
             {/each}
             {#if rule.team?.id && linkTeams}
-              <span class="text-muted-foreground">{" · "}</span>
               <a
-                class="text-muted-foreground underline underline-offset-4"
+                class="block w-fit text-muted-foreground underline underline-offset-4"
                 href={resolve("/(authenticated)/settings/teams/[teamId]", { teamId: rule.team.id })}
                 data-testid="attention-rule-team"
               >
                 Team: {rule.team.name}
               </a>
             {:else if rule.team?.id}
-              <span class="text-muted-foreground" data-testid="attention-rule-team">
-                {" · "}Team: {rule.team.name}
+              <span class="block text-muted-foreground" data-testid="attention-rule-team">
+                Team: {rule.team.name}
               </span>
             {/if}
           </span>
@@ -133,12 +132,13 @@
         <span aria-hidden="true" class="min-w-0 {compact ? 'truncate' : 'line-clamp-2'}">
           {#each facts as fact, index (fact.key)}
             {#if index > 0}
-              <span class="text-muted-foreground">{" · "}</span>
+              <span class="mx-1 text-muted-foreground">·</span><wbr />
             {/if}
             <span class="whitespace-nowrap {isStrongLevel(fact.level) ? 'font-medium' : ''}"
-              >{ruleReasonShort(fact.rule)}{#if fact.yours}
-                {" "}<Badge variant="outline" size={markSize} class="align-middle font-normal text-muted-foreground"
-                  >Yours</Badge
+              >{ruleReasonShort(fact.rule)}{#if fact.yours}<Badge
+                  variant="outline"
+                  size={markSize}
+                  class="ml-1 align-middle">Yours</Badge
                 >{/if}</span
             >
           {/each}
