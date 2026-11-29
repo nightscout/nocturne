@@ -63,14 +63,14 @@ internal sealed class GlucoseStatisticsDataset : IReportDataset
             "Percent of the covered time with glucose below the consensus target range (low and very low).", Color: ChartColor.GlucoseLow)
             { FlagFact = Consensus(FlagFactBandKind.Below, null, Targets.TargetLow) },
         new("timeVeryLow", "Time very low", ReportFieldKind.Percent, "%",
-            $"Percent of the covered time with glucose below {Limits.VeryLow:0} mg/dL, the consensus very low limit.",
+            "Percent of the covered time with glucose below the consensus very low limit.",
             Color: ChartColor.GlucoseVeryLow)
             { FlagFact = Consensus(FlagFactBandKind.VeryLow, null, Limits.VeryLow) },
         new("timeAbove", "Time above consensus range", ReportFieldKind.Percent, "%",
             "Percent of the covered time with glucose above the consensus target range (high and very high).", Color: ChartColor.GlucoseHigh)
             { FlagFact = Consensus(FlagFactBandKind.Above, Targets.TargetHigh, null) },
         new("timeVeryHigh", "Time very high", ReportFieldKind.Percent, "%",
-            $"Percent of the covered time with glucose above {Limits.VeryHigh:0} mg/dL, the consensus very high limit.",
+            "Percent of the covered time with glucose above the consensus very high limit.",
             Color: ChartColor.GlucoseVeryHigh)
             { FlagFact = Consensus(FlagFactBandKind.VeryHigh, Limits.VeryHigh, null) },
         new("mean", "Mean glucose", ReportFieldKind.Number, ReportField.GlucoseUnit, "The mean glucose, in the display unit.")
