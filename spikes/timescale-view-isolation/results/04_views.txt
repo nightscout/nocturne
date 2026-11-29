@@ -1,0 +1,15 @@
+SET
+CREATE SCHEMA
+REVOKE
+GRANT
+CREATE FUNCTION
+REVOKE
+psql:/spike/04_views.sql:41: NOTICE:  view "sensor_glucose" does not exist, skipping
+ rebuild 
+---------
+ 
+(1 row)
+
+RESET
+ALTER ROLE
+DONE

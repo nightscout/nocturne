@@ -40,6 +40,6 @@ SELECT pg_size_pretty(hypertable_size('public.sensor_glucose')) AS uncompressed_
 -- What a compress_after => 7 days policy would have done by now.
 SELECT count(compress_chunk(c)) AS chunks_compressed
 FROM show_chunks('public.sensor_glucose', older_than => now() - interval '7 days') c;
-SELECT add_columnstore_policy('public.sensor_glucose', after => interval '7 days');
+CALL add_columnstore_policy('public.sensor_glucose', after => interval '7 days');
 RESET ROLE;
 VACUUM ANALYZE public.sensor_glucose;

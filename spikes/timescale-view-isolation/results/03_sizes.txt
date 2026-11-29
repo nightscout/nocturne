@@ -1,0 +1,7 @@
+A total 5828 MB (heap 2368 MB, idx 3460 MB)
+B total 1331 MB
+B chunks 13, compressed 12
+compressed chunks: before 5176 MB after 538 MB ratio 9.6x; heap-only before 2049 MB after 537 MB
+uncompressed chunks size 792 MB
+rows B 9465285
+t|{security_barrier=true,check_option=cascaded}

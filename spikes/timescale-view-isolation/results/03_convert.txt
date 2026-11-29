@@ -1,0 +1,78 @@
+Timing is on.
+SET
+Time: 3.540 ms
+psql:/spike/03_convert.sql:9: WARNING:  column type "character varying" used for "device" does not follow best practices
+HINT:  Use datatype TEXT instead.
+psql:/spike/03_convert.sql:9: WARNING:  column type "character varying" used for "app" does not follow best practices
+HINT:  Use datatype TEXT instead.
+psql:/spike/03_convert.sql:9: WARNING:  column type "character varying" used for "data_source" does not follow best practices
+HINT:  Use datatype TEXT instead.
+psql:/spike/03_convert.sql:9: WARNING:  column type "character varying" used for "legacy_id" does not follow best practices
+HINT:  Use datatype TEXT instead.
+psql:/spike/03_convert.sql:9: WARNING:  column type "character varying" used for "direction" does not follow best practices
+HINT:  Use datatype TEXT instead.
+psql:/spike/03_convert.sql:9: WARNING:  column type "character varying" used for "glucose_processing" does not follow best practices
+HINT:  Use datatype TEXT instead.
+psql:/spike/03_convert.sql:9: WARNING:  column type "character varying" used for "sync_identifier" does not follow best practices
+HINT:  Use datatype TEXT instead.
+ create_hypertable 
+-------------------
+ (1,t)
+(1 row)
+
+Time: 10.815 ms
+ALTER TABLE
+Time: 2.105 ms
+RESET
+Time: 0.121 ms
+INSERT 0 9465285
+Time: 524775.229 ms (08:44.775)
+SET
+Time: 0.502 ms
+ALTER TABLE
+Time: 6999.611 ms (00:07.000)
+CREATE INDEX
+Time: 2012.508 ms (00:02.013)
+CREATE INDEX
+Time: 1422.017 ms (00:01.422)
+CREATE INDEX
+Time: 4130.636 ms (00:04.131)
+CREATE INDEX
+Time: 4928.781 ms (00:04.929)
+CREATE INDEX
+Time: 1244.168 ms (00:01.244)
+CREATE INDEX
+Time: 736.721 ms
+CREATE INDEX
+Time: 5432.913 ms (00:05.433)
+CREATE INDEX
+Time: 9621.663 ms (00:09.622)
+CREATE INDEX
+Time: 637.883 ms
+CREATE INDEX
+Time: 8242.626 ms (00:08.243)
+CREATE INDEX
+Time: 5651.268 ms (00:05.651)
+CREATE INDEX
+Time: 6011.170 ms (00:06.011)
+CREATE INDEX
+Time: 5779.175 ms (00:05.779)
+ANALYZE
+Time: 5109.386 ms (00:05.109)
+ uncompressed_total 
+--------------------
+ 5967 MB
+(1 row)
+
+Time: 29.851 ms
+ chunks_compressed 
+-------------------
+                12
+(1 row)
+
+Time: 47861.480 ms (00:47.861)
+psql:/spike/03_convert.sql:43: ERROR:  add_columnstore_policy(unknown, after => interval) is a procedure
+LINE 1: SELECT add_columnstore_policy('public.sensor_glucose', after...
+               ^
+HINT:  To call a procedure, use CALL.
+Time: 3.280 ms
