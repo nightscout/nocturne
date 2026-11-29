@@ -225,8 +225,8 @@ internal sealed class PeriodComparisonDataset : IReportDataset
     /// <summary>From the earlier period's first day to the later period's last, whichever order A and B are in.</summary>
     internal static ReportWindow WindowOf(Period a, Period b, TimeZoneInfo zone)
     {
-        var from = a.From < b.From ? a.From : b.From;
-        var to = a.To > b.To ? a.To : b.To;
+        var from = TimeBounds.Earlier(a.From, b.From);
+        var to = TimeBounds.Later(a.To, b.To);
         return new ReportWindow(Start(from, zone).ToUnixTimeMilliseconds(), Start(to.AddDays(1), zone).ToUnixTimeMilliseconds());
     }
 

@@ -84,7 +84,7 @@ public sealed class MealReadService : IMealReadService
 
         var earliestCarb = carbIntakes.Min(c => c.Timestamp);
         var timestamp = boluses.Length > 0
-            ? (boluses.Min(b => b.Timestamp) < earliestCarb ? boluses.Min(b => b.Timestamp) : earliestCarb)
+            ? TimeBounds.Earlier(boluses.Min(b => b.Timestamp), earliestCarb)
             : earliestCarb;
 
         return new MealEvent

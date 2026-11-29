@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Options;
 using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Jobs;
@@ -101,9 +102,9 @@ public sealed class JobScheduler : BackgroundService
     /// </summary>
     internal static TimeSpan Backoff(int attempts, TimeSpan cap)
     {
-        var limit = cap < IScheduledJob.DefaultMaxBackoff ? cap : IScheduledJob.DefaultMaxBackoff;
+        var limit = TimeBounds.Shorter(cap, IScheduledJob.DefaultMaxBackoff);
         var wait = FirstBackoff * Math.Pow(2, Math.Clamp(attempts - 1, 0, 30));
-        return wait < limit ? wait : limit;
+        return TimeBounds.Shorter(wait, limit);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

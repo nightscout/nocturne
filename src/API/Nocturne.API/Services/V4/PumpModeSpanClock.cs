@@ -161,7 +161,7 @@ internal static class PumpModeSpanClock
     }
 
     private static DateTime NoEarlierThanStart(StateSpan open, DateTime end) =>
-        end > open.StartTimestamp ? end : open.StartTimestamp;
+        TimeBounds.Later(end, open.StartTimestamp);
 
     /// <summary>
     /// When a transition took effect, apart from the pump's time: when its source dated it, and no later than
@@ -169,7 +169,7 @@ internal static class PumpModeSpanClock
     /// </summary>
     private static DateTime? TookEffect(Transition transition) =>
         Stamped(transition.ArrivedAt) is { } arrived
-            ? Sent(transition) is { } sent && sent < arrived ? sent : arrived
+            ? TimeBounds.Earlier(arrived, Sent(transition))
             : null;
 
     /// <summary>

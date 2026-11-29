@@ -133,7 +133,7 @@ public class MyLifeConnectorService(
             var treatmentSince = ResumeFrom(
                 request, () => request.Resume.Point(ResumeFamily.Treatments) ?? floor) ?? floor;
 
-            var overallSince = glucoseSince < treatmentSince ? glucoseSince : treatmentSince;
+            var overallSince = TimeBounds.Earlier(glucoseSince, treatmentSince);
             var now = Clock.GetUtcNow().UtcDateTime;
             var until = request.To ?? now;
 
