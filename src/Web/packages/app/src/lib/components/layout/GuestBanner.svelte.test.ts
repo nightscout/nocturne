@@ -12,10 +12,10 @@ describe("GuestBanner", () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     const expiresAt = new Date(Date.now() + 2 * 60 * 60_000 + 15_000).toISOString();
     render(GuestBanner, { props: { expiresAt } });
-    await expect.element(page.getByText("2h 0m remaining")).toBeVisible();
+    await expect.element(page.getByText("2h remaining", { exact: true })).toBeVisible();
 
     await vi.advanceTimersByTimeAsync(59_000);
-    await expect.element(page.getByText("2h 0m remaining")).toBeVisible();
+    await expect.element(page.getByText("2h remaining", { exact: true })).toBeVisible();
 
     await vi.advanceTimersByTimeAsync(1_000);
     await expect.element(page.getByText("1h 59m remaining")).toBeVisible();
@@ -36,7 +36,7 @@ describe("GuestBanner", () => {
     const screen = render(GuestBanner, {
       props: { expiresAt: new Date(Date.now() + 3_600_000).toISOString() },
     });
-    await expect.element(page.getByText("1h 0m remaining")).toBeVisible();
+    await expect.element(page.getByText("1h remaining", { exact: true })).toBeVisible();
     expect(vi.getTimerCount()).toBe(1);
 
     await screen.unmount();

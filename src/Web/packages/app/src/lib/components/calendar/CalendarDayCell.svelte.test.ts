@@ -26,7 +26,6 @@ function renderCell(
 		getTrackerLevel: () => "none",
 		getTrackerTone: () => "none",
 		formatTrackerStartTime: () => null,
-		formatTrackerAge: () => "",
 		openCompletionDialog: noop,
 	});
 }

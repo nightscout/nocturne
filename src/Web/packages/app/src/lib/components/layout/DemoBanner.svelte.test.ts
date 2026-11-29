@@ -29,7 +29,7 @@ describe("DemoBanner", () => {
         "href",
         "/api/v4/demo/session?as=clinic&redirect=/people"
       );
-    await expect.element(page.getByText("Resets in 2h 0m")).toBeVisible();
+    await expect.element(page.getByText("Resets in 2h", { exact: true })).toBeVisible();
   });
 
   it("names the clinic persona and links to the personal view through the session endpoint", async () => {
@@ -123,7 +123,7 @@ describe("DemoBanner countdown", () => {
   it("holds no timer once it is gone", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     const screen = render(DemoBanner, { props: props(new Date(Date.now() + 3_600_000).toISOString()) });
-    await expect.element(page.getByText("Resets in 1h 0m")).toBeVisible();
+    await expect.element(page.getByText("Resets in 1h", { exact: true })).toBeVisible();
     expect(vi.getTimerCount()).toBe(1);
 
     await screen.unmount();
