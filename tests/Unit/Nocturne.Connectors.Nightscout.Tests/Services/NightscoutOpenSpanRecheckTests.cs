@@ -501,18 +501,13 @@ public class NightscoutOpenSpanRecheckTests
         harness.Upstream.Add(Override2, DaysAgo.AddHours(1), Indefinite);
         harness.Open.Add(new StoredTreatmentKey(Override1, DaysAgo.UtcDateTime));
         harness.Open.Add(new StoredTreatmentKey(Override2, DaysAgo.AddHours(1).UtcDateTime));
-        Func<string, bool> rangeRead = query =>
-            query.Contains("[$gte]=2026-02-22T21:30", StringComparison.Ordinal)
-            && !query.Contains("find[_id]", StringComparison.Ordinal)
-            && !query.Contains("find[id]", StringComparison.Ordinal)
-            && !query.Contains("find[identifier]", StringComparison.Ordinal);
-        harness.Upstream.FailsWithBadGateway = rangeRead;
+        harness.Upstream.FailsWithBadGateway = RangeReadAroundOverride1;
 
         var result = await harness.SyncAsync();
 
         result.Success.Should().BeTrue();
         harness.Upstream.IdReads.Should().Contain(q => q.Contains($"find[_id]={Override2}"), "the canary is found first");
-        harness.Upstream.Reads.Should().Contain(uri => rangeRead(Uri.UnescapeDataString(uri.Query)),
+        harness.Upstream.Reads.Should().Contain(uri => RangeReadAroundOverride1(Uri.UnescapeDataString(uri.Query)),
             "the range read is made");
         harness.Deleted.Should().BeEmpty();
 
@@ -523,6 +518,122 @@ public class NightscoutOpenSpanRecheckTests
 
         harness.Upstream.IdReads.Skip(firstSync).First().Should()
             .Contain($"={Override1}").And.Contain($"={Override2}", "neither span was marked");
+    }
+
+    private static bool RangeReadAroundOverride1(string query) =>
+        query.Contains("[$gte]=2026-02-22T21:30", StringComparison.Ordinal)
+        && !query.Contains("find[_id]", StringComparison.Ordinal)
+        && !query.Contains("find[id]", StringComparison.Ordinal)
+        && !query.Contains("find[identifier]", StringComparison.Ordinal);
+
+    private static bool BatchReadByIds(string query) =>
+        query.Contains("find[_id][$in]", StringComparison.Ordinal);
+
+    private static Harness OneMissingBesideAFoundOverride()
+    {
+        var harness = new Harness("15.0.8");
+        harness.Upstream.Add(Override2, DaysAgo.AddHours(1), Indefinite);
+        harness.Open.Add(new StoredTreatmentKey(Override1, DaysAgo.UtcDateTime));
+        harness.Open.Add(new StoredTreatmentKey(Override2, DaysAgo.AddHours(1).UtcDateTime));
+        return harness;
+    }
+
+    private static Harness OpenOverrideWithAFailingBatchRead(Exception faultBetweenAttempts)
+    {
+        var harness = new Harness("15.0.8") { FaultBetweenAttempts = faultBetweenAttempts };
+        harness.Upstream.FailsWithBadGateway = BatchReadByIds;
+        harness.Open.Add(new StoredTreatmentKey(Override1, DaysAgo.UtcDateTime));
+        harness.State.Vendor[PositionKey] = System.Text.Json.JsonSerializer.SerializeToNode(new StoredTreatmentKey("x", DaysAgo.UtcDateTime.AddDays(-1)))!;
+        return harness;
+    }
+
+    private static Harness OneMissingWithAFailingRangeRead(Exception faultBetweenAttempts)
+    {
+        var harness = OneMissingBesideAFoundOverride();
+        harness.FaultBetweenAttempts = faultBetweenAttempts;
+        harness.Upstream.FailsWithBadGateway = RangeReadAroundOverride1;
+        return harness;
+    }
+
+    public static TheoryData<Exception> SourceFaultsOtherThanHttp() =>
+        [new InvalidDataException("The payload will not read."), new System.Text.Json.JsonException("Bad JSON.")];
+
+    [Theory]
+    [MemberData(nameof(SourceFaultsOtherThanHttp))]
+    public async Task A_source_failure_in_the_first_read_is_skipped_until_next_sync(Exception fault)
+    {
+        var harness = OpenOverrideWithAFailingBatchRead(fault);
+
+        var result = await harness.SyncAsync();
+
+        result.Success.Should().BeTrue();
+        harness.Published.Should().BeEmpty();
+        harness.Deleted.Should().BeEmpty();
+        harness.State.Vendor[PositionKey]!["LegacyId"]!.GetValue<string>().Should().Be("x");
+    }
+
+    [Fact]
+    public async Task A_defect_in_the_first_read_fails_the_treatments_type()
+    {
+        var harness = OpenOverrideWithAFailingBatchRead(new NullReferenceException("A defect."));
+
+        var result = await harness.SyncAsync();
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should().Contain("Failed to sync Treatments");
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_timeout_in_the_first_read_is_skipped_until_next_sync()
+    {
+        var harness = new Harness("15.0.8");
+        harness.Upstream.TimesOut = BatchReadByIds;
+        harness.Open.Add(new StoredTreatmentKey(Override1, DaysAgo.UtcDateTime));
+
+        var result = await harness.SyncAsync();
+
+        result.Success.Should().BeTrue();
+        harness.Upstream.IdReads.Should().NotBeEmpty("the read was made and ran out of time");
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(SourceFaultsOtherThanHttp))]
+    public async Task A_source_failure_in_the_confirm_step_deletes_nothing_and_does_not_fail_the_sync(Exception fault)
+    {
+        var harness = OneMissingWithAFailingRangeRead(fault);
+
+        var result = await harness.SyncAsync();
+
+        result.Success.Should().BeTrue();
+        harness.Upstream.Reads.Should().Contain(uri => RangeReadAroundOverride1(Uri.UnescapeDataString(uri.Query)));
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_defect_in_the_confirm_step_fails_the_treatments_type()
+    {
+        var harness = OneMissingWithAFailingRangeRead(new NullReferenceException("A defect."));
+
+        var result = await harness.SyncAsync();
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should().Contain("Failed to sync Treatments");
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_timeout_in_the_confirm_step_deletes_nothing_and_does_not_fail_the_sync()
+    {
+        var harness = OneMissingBesideAFoundOverride();
+        harness.Upstream.TimesOut = RangeReadAroundOverride1;
+
+        var result = await harness.SyncAsync();
+
+        result.Success.Should().BeTrue();
+        harness.Upstream.Reads.Should().Contain(uri => RangeReadAroundOverride1(Uri.UnescapeDataString(uri.Query)));
+        harness.Deleted.Should().BeEmpty();
     }
 
     private sealed class Harness(string version)
@@ -545,6 +656,12 @@ public class NightscoutOpenSpanRecheckTests
         public HashSet<string> Stored { get; set; } = [];
 
         public bool FailPublish { get; set; }
+
+        /// <summary>
+        /// Raised by the delay between attempts of a failing read. A fault raised inside a request is
+        /// turned into a failed fetch by the retry loop, so this is how one reaches the recheck unchanged.
+        /// </summary>
+        public Exception? FaultBetweenAttempts { get; set; }
 
         /// <summary>The position each query for open spans started after.</summary>
         public List<StoredTreatmentKey?> Asked { get; } = [];
@@ -620,11 +737,16 @@ public class NightscoutOpenSpanRecheckTests
             var registration = new Mock<IConnectorRegistration<NightscoutConnectorConfiguration>>();
             registration.Setup(r => r.Defaults).Returns(new NightscoutConnectorConfiguration());
 
+            var retryDelay = new Mock<IRetryDelayStrategy>();
+            retryDelay
+                .Setup(d => d.ApplyRetryDelayAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .Returns(() => FaultBetweenAttempts is { } fault ? Task.FromException(fault) : Task.CompletedTask);
+
             return new NightscoutConnectorService(
                 new HttpClient(Upstream),
                 Mock.Of<IConnectorServerResolver<NightscoutConnectorConfiguration>>(),
                 NullLogger<NightscoutConnectorService>.Instance,
-                Mock.Of<IRetryDelayStrategy>(),
+                retryDelay.Object,
                 registration.Object,
                 _lookups,
                 SettableTenantAccessor.Resolved(),

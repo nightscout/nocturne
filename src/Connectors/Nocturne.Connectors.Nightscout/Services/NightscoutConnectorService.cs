@@ -869,7 +869,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 }
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
         {
             _logger.LogWarning(ex,
                 "[{ConnectorSource}] Looking {Collection} up by id failed; deleting none", ConnectorSource, collection);

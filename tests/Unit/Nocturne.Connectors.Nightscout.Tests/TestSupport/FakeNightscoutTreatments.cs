@@ -80,6 +80,9 @@ internal sealed class FakeNightscoutTreatments(string version) : HttpMessageHand
     /// <summary>Finds whose unescaped query this matches answer 502, as a proxy in front of a failing source.</summary>
     public Func<string, bool>? FailsWithBadGateway { get; set; }
 
+    /// <summary>Finds whose unescaped query this matches never answer, as a request that ran out of time.</summary>
+    public Func<string, bool>? TimesOut { get; set; }
+
     /// <summary>The method of every write the upstream was sent, in order.</summary>
     public List<HttpMethod> Writes { get; } = [];
 
@@ -94,6 +97,8 @@ internal sealed class FakeNightscoutTreatments(string version) : HttpMessageHand
             var query = Uri.UnescapeDataString(request.RequestUri!.Query.TrimStart('?'));
             if (IdReadAnswer is { } answer && NamesAnId(query))
                 return Json(answer, new JsonObject());
+            if (TimesOut?.Invoke(query) == true)
+                throw new TaskCanceledException("The request timed out.");
             if (FailsWithBadGateway?.Invoke(query) == true)
                 return Json(HttpStatusCode.BadGateway, new JsonObject());
             if (FindsNothing?.Invoke(query) == true)
