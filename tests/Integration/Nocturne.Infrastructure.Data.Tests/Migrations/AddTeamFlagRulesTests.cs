@@ -148,7 +148,8 @@ public class AddTeamFlagRulesTests(AddTeamFlagRulesFixture fixture) : IClassFixt
              WHERE c.relname = 'flag_rules' ORDER BY p.polname
             """, r => r.GetString(0));
 
-        policies.Should().Equal("manager_delete:d:false", "manager_update:w:false", "subject_pin:*:true", "team_pin:*:true");
+        policies.Should().Equal(
+            "instance_provision:*:true", "manager_delete:d:false", "manager_update:w:false", "subject_pin:*:true", "team_pin:*:true");
     }
 
     [Fact]
