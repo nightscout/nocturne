@@ -127,14 +127,29 @@ public interface IAlertRepository
     /// unless it already owes work, so a resume that dies after it is finished by the sweep
     /// (<see cref="IAlertSnoozeService.ResumeAsync"/>). That write also ends the excursion's silence,
     /// and only while the excursion still holds <paramref name="silencedAt"/>, the silence the lapse
-    /// read (null for none): a silence stored since then loses it, and the snooze stays lapsed for the
-    /// next resume to decide. The re-notification is recorded at <paramref name="level"/>, the
-    /// escalation level the engine gave it, and the excursion's repeat clock moves to
-    /// <paramref name="renotifyFrom"/>, the engine's, when it has one (docs/alerts/engine-semantics.md §6.5.7).
+    /// read (null for none), and is still open, unacknowledged and out of hysteresis with the instance
+    /// unresolved, the state a lapse re-notifies from: a silence, acknowledgement, hysteresis or close
+    /// stored since loses it, and the snooze stays lapsed for the next resume to decide. The
+    /// re-notification is recorded at <paramref name="level"/>, the escalation level the engine gave
+    /// it, and the excursion's repeat clock moves to <paramref name="renotifyFrom"/>, the engine's,
+    /// when it has one (docs/alerts/engine-semantics.md §6.5.7).
     /// </summary>
     Task<QuietEnd> EndLapsedSnoozeAsync(
         Guid instanceId, DateTime lapsedUntil, DateTime? silencedAt, DateTime? renotifyAt, int level,
         DateTime? renotifyFrom, CancellationToken ct);
+
+    /// <summary>
+    /// Stores the snooze the engine decided on <paramref name="instanceId"/>, until
+    /// <paramref name="snoozedUntil"/> and counted as <paramref name="snoozeCount"/>, while it still
+    /// holds <paramref name="readUntil"/> and <paramref name="readCount"/>, the snooze the decision
+    /// read, and is still open (unresolved, its excursion not ended), so of two snoozes decided from one
+    /// read only one is stored, the rule's cap holds and a closed alarm is not snoozed. The snooze is on
+    /// the alarm's timeline at <paramref name="snoozedAt"/> as <paramref name="actor"/>. False when the
+    /// instance no longer holds what was read; nothing changes.
+    /// </summary>
+    Task<bool> RecordSnoozeAsync(
+        Guid instanceId, DateTime? readUntil, int readCount, DateTime snoozedUntil, int snoozeCount, AlertActor actor,
+        DateTime snoozedAt, CancellationToken ct);
 
     /// <summary>
     /// Extends the snooze of <paramref name="instanceId"/> to <paramref name="snoozedUntil"/>, counted

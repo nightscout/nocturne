@@ -1037,6 +1037,88 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
     }
 
     [Fact]
+    public async Task A_lapse_that_an_acknowledgement_overtook_sends_nothing_and_stays_lapsed()
+    {
+        var (tenant, excursion, instance) = await OpenedAndLapsedAsync();
+        var resuming = tenant.Hooked();
+        resuming.BeforeEndLapsedSnooze = async () =>
+        {
+            resuming.BeforeEndLapsedSnooze = null;
+            await tenant.RealAcknowledgements().AcknowledgeExcursionAsync(
+                tenant.Id, excursion, "user:caregiver", AlertAcknowledgementAuthority.System, broadcast: false,
+                CancellationToken.None);
+        };
+
+        (await ResumeAsync(tenant.Process(resuming), instance)).Should().BeFalse();
+
+        await ShouldHaveLeftTheLapseUnendedAndUnsentAsync(tenant, excursion);
+    }
+
+    [Fact]
+    public async Task A_lapse_that_hysteresis_overtook_sends_nothing_and_stays_lapsed()
+    {
+        var (tenant, excursion, instance) = await OpenedAndLapsedAsync();
+        var resuming = tenant.Hooked();
+        resuming.BeforeEndLapsedSnooze = async () =>
+        {
+            resuming.BeforeEndLapsedSnooze = null;
+            await tenant.Tracker().SetHysteresisStartedAsync(excursion, tenant.Time.GetUtcNow().UtcDateTime);
+        };
+
+        (await ResumeAsync(tenant.Process(resuming), instance)).Should().BeFalse();
+
+        await ShouldHaveLeftTheLapseUnendedAndUnsentAsync(tenant, excursion);
+    }
+
+    [Fact]
+    public async Task A_lapse_whose_excursion_closed_since_its_read_sends_nothing_and_stays_lapsed()
+    {
+        var (tenant, excursion, instance) = await OpenedAndLapsedAsync();
+        var resuming = tenant.Hooked();
+        resuming.BeforeEndLapsedSnooze = async () =>
+        {
+            resuming.BeforeEndLapsedSnooze = null;
+            await tenant.EndAsync(excursion);
+        };
+
+        (await ResumeAsync(tenant.Process(resuming), instance)).Should().BeFalse();
+
+        await ShouldHaveLeftTheLapseUnendedAndUnsentAsync(tenant, excursion);
+    }
+
+    [Fact]
+    public async Task A_lapse_whose_instance_resolved_since_its_read_sends_nothing_and_stays_lapsed()
+    {
+        var (tenant, excursion, instance) = await OpenedAndLapsedAsync();
+        var resuming = tenant.Hooked();
+        resuming.BeforeEndLapsedSnooze = async () =>
+        {
+            resuming.BeforeEndLapsedSnooze = null;
+            await tenant.Repository().ResolveInstancesForExcursionAsync(
+                excursion, tenant.Time.GetUtcNow().UtcDateTime, "recovered", CancellationToken.None);
+        };
+
+        (await ResumeAsync(tenant.Process(resuming), instance)).Should().BeFalse();
+
+        await ShouldHaveLeftTheLapseUnendedAndUnsentAsync(tenant, excursion);
+    }
+
+    /// <summary>
+    /// Only the opening was sent, the snooze still holds its lapse for the next resume to decide, its
+    /// end is not on the timeline, and no opening is owed.
+    /// </summary>
+    private async Task ShouldHaveLeftTheLapseUnendedAndUnsentAsync(Tenant tenant, Guid excursion)
+    {
+        tenant.Sends.Should().Be(1);
+        (await tenant.InstancesAsync(excursion)).Single().SnoozedUntil.Should().Be(Lapse);
+        (await tenant.OwedAsync(excursion)).Should().Be((null, null));
+        await using var db = Context(tenant.Id);
+        (await db.AlertExcursionEvents.AsNoTracking()
+                .AnyAsync(e => e.AlertExcursionId == excursion && e.Kind == AlertExcursionEventKind.SnoozeEnded))
+            .Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_close_owed_again_while_its_first_run_settled_stays_owed()
     {
         var tenant = await SeedAsync();

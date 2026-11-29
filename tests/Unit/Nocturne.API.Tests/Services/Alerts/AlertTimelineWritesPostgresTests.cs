@@ -16,6 +16,8 @@ using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
@@ -55,10 +57,11 @@ public class AlertTimelineWritesPostgresTests(AlertTimelineWritesPostgresTests.D
         NullLogger<AlertAcknowledgementService>.Instance,
         _time);
 
-    private AlertSnoozeService Snoozes(Guid tenant, TestAuditActor actor) => new(
+    /// <param name="beforeClaim">Runs once, as the snooze is about to claim the row it read.</param>
+    private AlertSnoozeService Snoozes(Guid tenant, TestAuditActor actor, Func<Task>? beforeClaim = null) => new(
         new SuppliedContextFactory(() => Context(tenant, actor)),
         SettableTenantAccessor.Resolved(tenant),
-        Mock.Of<IAlertRepository>(),
+        new BeforeSnoozeClaim(new SuppliedContextFactory(() => Context(tenant, actor)), beforeClaim),
         Mock.Of<ISignalRBroadcastService>(),
         Mock.Of<IEngineAlarmRelay>(),
         new AlertRenotifier(
@@ -131,6 +134,38 @@ public class AlertTimelineWritesPostgresTests(AlertTimelineWritesPostgresTests.D
     {
         await using var db = Context(tenant);
         return await db.AlertExcursionEvents.AsNoTracking().ToListAsync();
+    }
+
+    private async Task SnoozeAsync(Guid tenant, Guid instance, DateTime? until, int count)
+    {
+        await using var db = Context(tenant);
+        var row = await db.AlertInstances.SingleAsync(i => i.Id == instance);
+        (row.SnoozedUntil, row.SnoozeCount) = (until, count);
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<(DateTime? Until, int Count)> SnoozeOfAsync(Guid tenant, Guid instance)
+    {
+        await using var db = Context(tenant);
+        var row = await db.AlertInstances.AsNoTracking().SingleAsync(i => i.Id == instance);
+        return (row.SnoozedUntil, row.SnoozeCount);
+    }
+
+    /// <summary>Runs <paramref name="interleave"/>, when given, once, before its first snooze claim.</summary>
+    private sealed class BeforeSnoozeClaim(INocturneDbContextFactory contexts, Func<Task>? interleave)
+        : AlertRepository(contexts)
+    {
+        private Func<Task>? _pending = interleave;
+
+        public override async Task<bool> RecordSnoozeAsync(
+            Guid instanceId, DateTime? readUntil, int readCount, DateTime snoozedUntil, int snoozeCount, AlertActor actor,
+            DateTime snoozedAt, CancellationToken ct)
+        {
+            if (Interlocked.Exchange(ref _pending, null) is { } run)
+                await run();
+            return await base.RecordSnoozeAsync(
+                instanceId, readUntil, readCount, snoozedUntil, snoozeCount, actor, snoozedAt, ct);
+        }
     }
 
     /// <summary>Runs <paramref name="interleave"/> once, as the save it is attached to is about to run.</summary>
@@ -228,5 +263,157 @@ public class AlertTimelineWritesPostgresTests(AlertTimelineWritesPostgresTests.D
         (await db.AlertInstances.AsNoTracking().SingleAsync(i => i.Id == instance)).SnoozedUntil.Should().Be(Now.AddMinutes(15));
         (await EventsAsync(tenant)).Should().ContainSingle().Which.Should().Match<AlertExcursionEventEntity>(e =>
             e.Kind == AlertExcursionEventKind.Snoozed && e.ActorId == alex && e.SnoozedUntil == Now.AddMinutes(15));
+    }
+
+    [Fact]
+    public async Task Of_two_snoozes_decided_from_one_read_one_below_the_cap_only_one_is_stored()
+    {
+        var (tenant, _, instance) = await SeedFiringAsync();
+        var cap = Lifecycles.DefaultPolicy.MaxCount;
+        await SnoozeAsync(tenant, instance, until: null, count: cap - 1);
+        var repository = new AlertRepository(new SuppliedContextFactory(() => Context(tenant)));
+        Task<bool> Snooze(int minutes, Guid member) => repository.RecordSnoozeAsync(
+            instance, readUntil: null, readCount: cap - 1, Now.AddMinutes(minutes), cap,
+            new AlertActor(AlertActorKind.Member, member), Now, CancellationToken.None);
+
+        var stored = await Task.WhenAll(Snooze(15, Guid.NewGuid()), Snooze(30, Guid.NewGuid()));
+
+        stored.Should().ContainSingle(s => s);
+        var (until, count) = await SnoozeOfAsync(tenant, instance);
+        count.Should().Be(cap, "the snooze that lost its claim does not pass the cap");
+        until.Should().Be(stored[0] ? Now.AddMinutes(15) : Now.AddMinutes(30));
+        (await EventsAsync(tenant)).Should().ContainSingle().Which.Should().Match<AlertExcursionEventEntity>(e =>
+            e.Kind == AlertExcursionEventKind.Snoozed && e.SnoozedUntil == until);
+    }
+
+    [Fact]
+    public async Task A_snooze_that_a_sweep_extension_overtook_is_decided_again_from_the_extended_snooze()
+    {
+        var (tenant, _, instance) = await SeedFiringAsync();
+        var lapsed = Now.AddMinutes(-1);
+        await SnoozeAsync(tenant, instance, lapsed, count: 0);
+        var alex = Guid.NewGuid();
+        var sweep = new AlertRepository(new SuppliedContextFactory(() => Context(tenant)));
+
+        var outcome = await Snoozes(tenant, Member(alex, "Alex"), beforeClaim: async () =>
+                (await sweep.ExtendLapsedSnoozeAsync(instance, lapsed, Now.AddMinutes(10), 1, Now, CancellationToken.None))
+                    .Should().BeTrue())
+            .SnoozeAsync(instance, 15, actingFor: null, at: null, CancellationToken.None);
+
+        outcome.Should().Be(new SnoozeOutcome(SnoozeResult.Snoozed, Now.AddMinutes(15)));
+        (await SnoozeOfAsync(tenant, instance)).Should().Be(((DateTime?)Now.AddMinutes(15), 2),
+            "the snooze counts on top of the extension it lost to");
+        (await EventsAsync(tenant)).Select(e => (e.Kind, e.ActorId)).Should().BeEquivalentTo(new[]
+        {
+            (AlertExcursionEventKind.SnoozeExtended, (Guid?)null),
+            (AlertExcursionEventKind.Snoozed, (Guid?)alex),
+        });
+    }
+
+    [Fact]
+    public async Task A_snooze_that_another_snooze_overtook_at_one_below_the_cap_is_refused_on_its_retry()
+    {
+        var (tenant, _, instance) = await SeedFiringAsync();
+        var cap = Lifecycles.DefaultPolicy.MaxCount;
+        await SnoozeAsync(tenant, instance, until: null, count: cap - 1);
+        var sam = Guid.NewGuid();
+
+        var outcome = await Snoozes(tenant, Member(Guid.NewGuid(), "Alex"), beforeClaim: async () =>
+                (await Snoozes(tenant, Member(sam, "Sam")).SnoozeAsync(instance, 30, actingFor: null, at: null, CancellationToken.None))
+                    .Result.Should().Be(SnoozeResult.Snoozed))
+            .SnoozeAsync(instance, 15, actingFor: null, at: null, CancellationToken.None);
+
+        outcome.Result.Should().Be(SnoozeResult.LimitReached);
+        (await SnoozeOfAsync(tenant, instance)).Should().Be(((DateTime?)Now.AddMinutes(30), cap));
+        (await EventsAsync(tenant)).Should().ContainSingle().Which.ActorId.Should().Be(sam);
+    }
+
+    [Fact]
+    public async Task Of_two_snoozes_decided_from_one_read_that_write_the_same_end_only_one_is_counted()
+    {
+        var (tenant, _, instance) = await SeedFiringAsync();
+        var until = Now.AddMinutes(15);
+        await SnoozeAsync(tenant, instance, until, count: 1);
+        var repository = new AlertRepository(new SuppliedContextFactory(() => Context(tenant)));
+        Task<bool> Snooze() => repository.RecordSnoozeAsync(
+            instance, readUntil: until, readCount: 1, until, snoozeCount: 2,
+            new AlertActor(AlertActorKind.Member, Guid.NewGuid()), Now, CancellationToken.None);
+
+        (await Snooze()).Should().BeTrue();
+        (await Snooze()).Should().BeFalse("the count it read is no longer the stored one");
+
+        (await SnoozeOfAsync(tenant, instance)).Should().Be(((DateTime?)until, 2));
+        (await EventsAsync(tenant)).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_snooze_whose_alarm_closed_since_its_read_is_not_stored_and_answers_not_active(bool endsExcursion)
+    {
+        var (tenant, excursion, instance) = await SeedFiringAsync();
+
+        var outcome = await Snoozes(tenant, Member(Guid.NewGuid(), "Alex"), beforeClaim: async () =>
+            {
+                if (endsExcursion)
+                {
+                    await using var db = Context(tenant);
+                    var row = await db.AlertExcursions.SingleAsync(e => e.Id == excursion);
+                    row.EndedAt = Now;
+                    await db.SaveChangesAsync();
+                }
+                else
+                {
+                    await new AlertRepository(new SuppliedContextFactory(() => Context(tenant)))
+                        .ResolveInstancesForExcursionAsync(excursion, Now, "recovered", CancellationToken.None);
+                }
+            })
+            .SnoozeAsync(instance, 15, actingFor: null, at: null, CancellationToken.None);
+
+        outcome.Result.Should().Be(SnoozeResult.NotActive);
+        (await SnoozeOfAsync(tenant, instance)).Should().Be(((DateTime?)null, 0));
+        (await EventsAsync(tenant)).Should().BeEmpty();
+    }
+
+    /// <summary>A repository whose first commit lands but reports failure, retried as a dropped connection is.</summary>
+    private (AlertRepository Repository, FirstTransactionFault Fault) LosingItsFirstCommitAcknowledgement(Guid tenant)
+    {
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit);
+        var repository = new AlertRepository(new SuppliedContextFactory(() => TestContexts.Context(
+            database.AppConnectionString, tenant, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d)))));
+        return (repository, fault);
+    }
+
+    [Fact]
+    public async Task A_snooze_whose_commit_reports_failure_but_landed_is_stored_once()
+    {
+        var (tenant, _, instance) = await SeedFiringAsync();
+        var (repository, fault) = LosingItsFirstCommitAcknowledgement(tenant);
+
+        var stored = await repository.RecordSnoozeAsync(
+            instance, readUntil: null, readCount: 0, Now.AddMinutes(15), snoozeCount: 1,
+            new AlertActor(AlertActorKind.Member, Guid.NewGuid()), Now, CancellationToken.None);
+
+        fault.Fired.Should().BeTrue();
+        stored.Should().BeTrue();
+        (await SnoozeOfAsync(tenant, instance)).Should().Be(((DateTime?)Now.AddMinutes(15), 1));
+        (await EventsAsync(tenant)).Should().ContainSingle(e => e.Kind == AlertExcursionEventKind.Snoozed);
+    }
+
+    [Fact]
+    public async Task A_sweep_extension_whose_commit_reports_failure_but_landed_is_stored_once()
+    {
+        var (tenant, _, instance) = await SeedFiringAsync();
+        var lapsed = Now.AddMinutes(-1);
+        await SnoozeAsync(tenant, instance, lapsed, count: 0);
+        var (repository, fault) = LosingItsFirstCommitAcknowledgement(tenant);
+
+        var stored = await repository.ExtendLapsedSnoozeAsync(
+            instance, lapsed, Now.AddMinutes(10), 1, Now, CancellationToken.None);
+
+        fault.Fired.Should().BeTrue();
+        stored.Should().BeTrue();
+        (await SnoozeOfAsync(tenant, instance)).Should().Be(((DateTime?)Now.AddMinutes(10), 1));
+        (await EventsAsync(tenant)).Should().ContainSingle(e => e.Kind == AlertExcursionEventKind.SnoozeExtended);
     }
 }

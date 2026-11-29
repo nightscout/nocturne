@@ -11,8 +11,7 @@ namespace Nocturne.API.Services.Alerts;
 /// (<c>alert_excursions.acknowledged_at</c>, <c>silenced_at</c> and <c>renotify_from</c>,
 /// <c>alert_instances.snoozed_until</c>, <c>snooze_count</c>, <c>renotified_at</c> and
 /// <c>renotify_count</c>), sends their rows' values in as the wire tracker, and writes back only the
-/// post-state an action returned, through <see cref="Store(RustTrackerActResponse, AlertExcursionEntity, string)"/>,
-/// <see cref="Store(RustTrackerActResponse, AlertInstanceEntity)"/>, or the lapse and silence writes of
+/// post-state an action returned, through <see cref="Store"/> or the snooze, lapse and silence writes of
 /// <c>IAlertRepository</c>.
 /// </summary>
 /// <param name="errors">Where its failures are counted.</param>
@@ -100,14 +99,6 @@ internal sealed class ExcursionLifecycle(AlertEngineErrors errors)
             return;
         excursion.AcknowledgedAt = post.AcknowledgedAt;
         excursion.AcknowledgedBy = acknowledgedBy;
-    }
-
-    /// <summary>Writes a snooze the engine recorded.</summary>
-    public static void Store(RustTrackerActResponse response, AlertInstanceEntity instance)
-    {
-        var post = response.Tracker!;
-        instance.SnoozedUntil = post.SnoozedUntil;
-        instance.SnoozeCount = post.SnoozeCount;
     }
 
     private static DateTime Utc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);
