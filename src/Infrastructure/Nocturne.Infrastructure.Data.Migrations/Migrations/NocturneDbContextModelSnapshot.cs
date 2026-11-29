@@ -9834,9 +9834,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CorrelationId")
-                        .HasDatabaseName("ix_notes_correlation_id");
-
                     b.HasIndex("Timestamp")
                         .IsDescending()
                         .HasDatabaseName("ix_notes_timestamp");
@@ -10873,9 +10870,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CorrelationId")
-                        .HasDatabaseName("ix_sensor_glucose_correlation_id");
-
                     b.HasIndex("PatientDeviceId")
                         .HasDatabaseName("ix_sensor_glucose_patient_device_id")
                         .HasFilter("patient_device_id IS NOT NULL");
@@ -11339,9 +11333,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasIndex("ApsSnapshotId")
                         .HasDatabaseName("ix_temp_basals_aps_snapshot_id")
                         .HasFilter("aps_snapshot_id IS NOT NULL");
-
-                    b.HasIndex("CorrelationId")
-                        .HasDatabaseName("ix_temp_basals_correlation_id");
 
                     b.HasIndex("DeviceId")
                         .HasDatabaseName("ix_temp_basals_device_id")
