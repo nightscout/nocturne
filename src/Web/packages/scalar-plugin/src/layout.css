@@ -14,10 +14,11 @@
 
 /*
  * Scalar lets inline code break between any two characters, so a table squeezes a column of
- * paths to break them mid-word. Keep each path whole where the layout has room for it.
+ * paths to break them mid-word. Keep each path whole where the table has the full width: the
+ * query reads the container, so a two-column section's narrower column could still overflow.
  */
 @container references-container (width > 900px) {
-  .markdown table code {
+  .section-columns:has(> .section-column:empty) .markdown table code {
     word-break: normal;
   }
 }
