@@ -109,7 +109,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         catch (ArgumentException ex)
         {
             _logger.LogWarning(ex, "Invalid V3 treatments request parameters");
-            return CreateV3ErrorResponse(400, "Invalid request parameters", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid request parameters");
         }
     }
 
@@ -168,7 +168,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     /// </remarks>
     /// <response code="201">Treatment created successfully.</response>
     /// <response code="200">Duplicate treatment detected (deduplication response for AAPS).</response>
-    /// <response code="400">Invalid treatment data.</response>
+    /// <response code="400">Invalid treatment data, or a value the store can never keep; the refusal is kept in the rejected uploads.</response>
     /// <response code="500">Internal server error.</response>
     [HttpPost]
     [Authorize]
@@ -190,11 +190,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         {
             if (treatment == null)
             {
-                return CreateV3ErrorResponse(
-                    400,
-                    "Treatment data is required",
-                    "Request body cannot be null"
-                );
+                return CreateV3ErrorResponse(400, "Treatment data is required");
             }
 
             // Check for duplicate treatment (AAPS expects isDeduplication response)
@@ -224,7 +220,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             );
 
             if (created.Rejected is [{ Reason: var reason }])
-                return CreateV3ErrorResponse(400, "Treatment cannot be stored", reason);
+                return TreatmentRefused(reason);
 
             if (existingTreatment != null)
                 return V3Deduplicated(existingTreatment.Id, srvModified: null);
@@ -238,7 +234,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         catch (ArgumentException ex)
         {
             _logger.LogWarning(ex, "Invalid V3 treatment data");
-            return CreateV3ErrorResponse(400, "Invalid treatment data", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid treatment data");
         }
     }
 
@@ -309,7 +305,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         catch (ArgumentException ex)
         {
             _logger.LogWarning(ex, "Invalid V3 bulk treatment data");
-            return CreateV3ErrorResponse(400, "Invalid treatments data", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid treatments data");
         }
     }
 
@@ -320,6 +316,10 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     /// <param name="treatment">Updated treatment data</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
+    /// <response code="200">Treatment replaced.</response>
+    /// <response code="400">The treatment is invalid, or holds a value the store can never keep; the refusal is kept in the rejected uploads.</response>
+    /// <response code="404">Treatment not found.</response>
+    /// <response code="500">Internal server error.</response>
     [HttpPut("{id}")]
     [Authorize]
     [RequireScope(Scope.TreatmentsReadWrite)]
@@ -341,11 +341,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         {
             if (treatment == null)
             {
-                return CreateV3ErrorResponse(
-                    400,
-                    "Treatment data is required",
-                    "Request body cannot be null"
-                );
+                return CreateV3ErrorResponse(400, "Treatment data is required");
             }
 
             if (treatment.IsValid == false)
@@ -377,10 +373,14 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
             return V3Replaced();
         }
+        catch (TreatmentRefusedException ex)
+        {
+            return TreatmentRefused(ex.Message);
+        }
         catch (ArgumentException ex)
         {
             _logger.LogWarning(ex, "Invalid V3 treatment update data for {Id}", id);
-            return CreateV3ErrorResponse(400, "Invalid treatment data", ex.Message);
+            return CreateV3ErrorResponse(400, "Invalid treatment data");
         }
     }
 
@@ -465,7 +465,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     /// semantics. This is critical for AAPS which uses PATCH to update Temp Basal end times and durations.
     /// </remarks>
     /// <response code="200">Treatment patched successfully.</response>
-    /// <response code="400">The patch sets <c>isValid: false</c>.</response>
+    /// <response code="400">The patch sets <c>isValid: false</c>, or leaves a value the store can never keep; the refusal is kept in the rejected uploads.</response>
     /// <response code="404">Treatment not found.</response>
     /// <response code="500">Internal server error.</response>
     [HttpPatch("{id}")]
@@ -488,11 +488,15 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         if (PatchSetsInvalid(patchData))
             return IsValidImmutable();
 
-        var result = await _treatmentService.PatchTreatmentAsync(
-            id,
-            patchData,
-            cancellationToken
-        );
+        Treatment? result;
+        try
+        {
+            result = await _treatmentService.PatchTreatmentAsync(id, patchData, cancellationToken);
+        }
+        catch (TreatmentRefusedException ex)
+        {
+            return TreatmentRefused(ex.Message);
+        }
 
         if (result == null)
         {
@@ -510,6 +514,8 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
     #region Helper Methods
 
+    private ActionResult TreatmentRefused(string reason) =>
+        CreateV3ErrorResponse(400, reason);
 
     private DateTimeOffset GetLastModified(List<Treatment> treatments)
     {

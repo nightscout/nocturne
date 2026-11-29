@@ -8,7 +8,6 @@ using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Auth;
-using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -28,7 +27,6 @@ public sealed class AccessRequestControllerTests : IDisposable
 {
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _dbContext;
-    private readonly Mock<IInAppNotificationService> _notifications = new();
     private readonly Mock<IAccessRequestService> _accessRequests = new();
     private readonly Mock<ISubjectDeletion> _subjectDeletion = new();
     private readonly AccessRequestController _controller;
@@ -45,12 +43,10 @@ public sealed class AccessRequestControllerTests : IDisposable
             .ReturnsAsync(new SubjectDeletionOutcome(new SubjectChange.Changed(), []));
 
         _controller = new AccessRequestController(
-            new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
             new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
             _subjectDeletion.Object,
             _accessRequests.Object,
             SettableTenantAccessor.Resolved(_tenantId),
-            _notifications.Object,
             NullLogger<AccessRequestController>.Instance)
         {
             ControllerContext = new ControllerContext
@@ -155,20 +151,6 @@ public sealed class AccessRequestControllerTests : IDisposable
             .ReturnsAsync(result);
 
     [Fact]
-    public async Task Deny_archivesForTheStandingOwnerOnly()
-    {
-        var owner = await SeedOwnerAsync();
-        var system = await SeedOwnerAsync(isSystemSubject: true);
-        var requestorId = await SeedPendingRequestAsync();
-
-        var result = await _controller.Deny(requestorId, CancellationToken.None);
-
-        Assert.IsType<OkResult>(result);
-        ArchivedFor(owner, NotificationArchiveReason.Dismissed, Times.Once());
-        ArchivedFor(system, NotificationArchiveReason.Dismissed, Times.Never());
-    }
-
-    [Fact]
     public async Task Deny_deletesTheSubjectThroughTheSubjectDeletionThatStopsWhatTheyMade()
     {
         var requestorId = await SeedPendingRequestAsync();
@@ -194,19 +176,6 @@ public sealed class AccessRequestControllerTests : IDisposable
         problem.StatusCode.Should().Be(StatusCodes.Status409Conflict);
         problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Contain("test").And.Contain("other");
     }
-
-    private void ArchivedFor(Guid subjectId, NotificationArchiveReason reason, Times times) =>
-        _notifications.Verify(
-            s => s.ArchiveBySourceAsync(
-                subjectId.ToString(), "passkey.anonymous_login_request", It.IsAny<string>(),
-                reason, It.IsAny<CancellationToken>()),
-            times);
-
-    private Task<Guid> SeedOwnerAsync(
-        bool isActive = true, bool isSystemSubject = false) =>
-        TestDatabaseSeeder.SeedMemberAsync(
-            _dbContext, _tenantId,
-            isActive: isActive, isSystemSubject: isSystemSubject);
 
     private async Task<Guid> SeedPendingRequestAsync()
     {

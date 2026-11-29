@@ -21,6 +21,7 @@
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { resolve } from "$app/paths";
   import { bgDelta, bgLabel } from "#lib/utils/formatting.js";
+  import { formatMinutesDuration } from "#lib/utils/duration.js";
   import FigureStrip, { type Figure } from "#lib/components/reports/FigureStrip.svelte";
   import SleepCompositionChart from "#lib/components/reports/sleep/SleepCompositionChart.svelte";
   import SleepWeeklyBreakdown from "#lib/components/reports/sleep/SleepWeeklyBreakdown.svelte";
@@ -117,11 +118,6 @@
   const sleepNights = $derived(trendsResource.current?.nights ?? []);
   const sleepWeeks = $derived(trendsResource.current?.weeks ?? []);
 
-  function formatHoursMinutes(hours: number): string {
-    const totalMinutes = Math.round(hours * 60);
-    return `${Math.floor(totalMinutes / 60)}h ${totalMinutes % 60}m`;
-  }
-
   const hasActogramSleep = $derived(sleepPoints.length > 0);
   const hasTrendsNights = $derived((sleepSummary?.nightCount ?? 0) > 0);
   const fullyEmpty = $derived(!hasTrendsNights && !hasActogramSleep);
@@ -173,7 +169,7 @@
     if (hasTrendsNights) {
       figures.push({
         label: "Average sleep",
-        value: formatHoursMinutes((s?.meanAsleepMinutes ?? 0) / 60),
+        value: formatMinutesDuration(s?.meanAsleepMinutes ?? 0),
         // @wc-include
         note: "per night",
       });

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 
 namespace Nocturne.Connectors.Core.Tests;
 
@@ -25,5 +26,18 @@ internal static class RepositoryTree
 
         throw new DirectoryNotFoundException(
             $"No src/Connectors directory above {AppContext.BaseDirectory}.");
+    }
+
+    /// <summary>
+    ///     The connector source files matching <paramref name="pattern"/>, without build output.
+    /// </summary>
+    public static List<string> ConnectorSources(string pattern = "*.cs")
+    {
+        var separator = Path.DirectorySeparatorChar;
+
+        return [.. Directory.EnumerateFiles(
+                Path.Combine(Root(), "src", "Connectors"), pattern, SearchOption.AllDirectories)
+            .Where(file => !file.Contains($"{separator}obj{separator}")
+                           && !file.Contains($"{separator}bin{separator}"))];
     }
 }

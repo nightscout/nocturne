@@ -4,7 +4,6 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
-using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -32,12 +31,10 @@ namespace Nocturne.API.Controllers.V4.PlatformAdmin;
 [Authorize(Roles = "platform_admin")]
 [AllowDuringSetup]
 public class AccessRequestController(
-    ITenantMembershipRepository members,
     ISubjectRepository subjects,
     ISubjectDeletion subjectDeletion,
     IAccessRequestService accessRequests,
     ITenantAccessor tenantAccessor,
-    IInAppNotificationService notificationService,
     ILogger<AccessRequestController> logger) : ControllerBase
 {
     [HttpGet]
@@ -127,22 +124,6 @@ public class AccessRequestController(
         };
         if (refusal is not null)
             return Problem(detail: refusal, statusCode: StatusCodes.Status409Conflict, title: "Conflict");
-
-        var denyTenantContext = tenantAccessor.Context;
-        if (denyTenantContext != null)
-        {
-            var ownerIds = await members.GetOwnerSubjectIdsAsync(denyTenantContext.TenantId, ct);
-
-            foreach (var ownerId in ownerIds)
-            {
-                await notificationService.ArchiveBySourceAsync(
-                    ownerId.ToString(),
-                    InAppNotificationType.PasskeyAnonymousLoginRequest.ToWireString(),
-                    subjectId.ToString(),
-                    NotificationArchiveReason.Dismissed,
-                    ct);
-            }
-        }
 
         logger.LogInformation(
             "Access request denied: subject {SubjectId} ({Name}) deleted",

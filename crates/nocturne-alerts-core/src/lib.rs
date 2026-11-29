@@ -28,6 +28,7 @@ pub mod migrate;
 pub mod model;
 pub mod next_change;
 pub mod paths;
+pub mod renotify;
 pub mod replay;
 pub mod supersession;
 pub mod sustained;

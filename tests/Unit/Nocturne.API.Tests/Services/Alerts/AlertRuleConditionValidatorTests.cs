@@ -20,7 +20,7 @@ public class AlertRuleConditionValidatorTests
         var issues = new AlertRuleConditionValidator().Validate(
             AlertConditionType.Composite,
             """{"schema_version":2,"operator":"and","conditions":[{"type":"threshold","threshold":{"value":70}}]}""",
-            false, null, null);
+            false, null, null, null);
 
         issues.Should().Equal(new RustValidationIssue("condition", "composite[0].threshold", "field_missing", "operator"));
     }
@@ -30,20 +30,20 @@ public class AlertRuleConditionValidatorTests
     {
         const string autoResolve = """{"schema_version":2,"type":"composite","composite":{"conditions":[{"type":"trend","trend":{}}]}}""";
 
-        new AlertRuleConditionValidator().Validate(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""", true, autoResolve, null)
+        new AlertRuleConditionValidator().Validate(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""", true, autoResolve, null, null)
             .Should().Equal(
                 new RustValidationIssue("auto_resolve", "auto_resolve", "field_missing", "operator"),
                 new RustValidationIssue("auto_resolve", "auto_resolve[0].trend", "field_missing", "bucket"));
-        new AlertRuleConditionValidator().Validate(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""", false, autoResolve, null)
+        new AlertRuleConditionValidator().Validate(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""", false, autoResolve, null, null)
             .Should().BeEmpty();
     }
 
     [NativeFact]
     public void Rejects_smart_snooze_conditions_only_when_smart_snooze_is_on()
     {
-        new AlertRuleConditionValidator().Validate(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""", false, null, SmartSnoozeOn)
+        new AlertRuleConditionValidator().Validate(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""", false, null, SmartSnoozeOn, null)
             .Should().Equal(new RustValidationIssue("snooze", "snooze[0].threshold", "field_missing", "operator"));
-        new AlertRuleConditionValidator().Validate(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""", false, null, SmartSnoozeOff)
+        new AlertRuleConditionValidator().Validate(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""", false, null, SmartSnoozeOff, null)
             .Should().BeEmpty();
     }
 
@@ -56,7 +56,7 @@ public class AlertRuleConditionValidatorTests
     public void Rejects_smart_snooze_conditions_the_sweep_cannot_read(string clientConfiguration, bool rejected)
     {
         var issues = new AlertRuleConditionValidator().Validate(
-            AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""", false, null, clientConfiguration);
+            AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""", false, null, clientConfiguration, null);
 
         if (rejected)
             issues.Should().Equal(new RustValidationIssue("snooze", "snooze", "invalid_field", "conditions"));
@@ -70,7 +70,7 @@ public class AlertRuleConditionValidatorTests
     [InlineData("{", "not_an_object", null)]
     public void Rejects_a_body_that_does_not_read(string body, string reason, string? field)
     {
-        new AlertRuleConditionValidator().Validate(AlertConditionType.Threshold, body, false, null, null)
+        new AlertRuleConditionValidator().Validate(AlertConditionType.Threshold, body, false, null, null, null)
             .Should().Equal(new RustValidationIssue("condition", "threshold", reason, field));
     }
 
@@ -79,7 +79,7 @@ public class AlertRuleConditionValidatorTests
     public void Rejects_an_unresolvable_timezone()
     {
         new AlertRuleConditionValidator().Validate(
-                AlertConditionType.TimeOfDay, """{"schema_version":2,"from":"22:00","to":"06:00","timezone":"Etc/Unknown"}""", false, null, null)
+                AlertConditionType.TimeOfDay, """{"schema_version":2,"from":"22:00","to":"06:00","timezone":"Etc/Unknown"}""", false, null, null, null)
             .Should().Equal(new RustValidationIssue("condition", "time_of_day", "invalid_field", "timezone"));
     }
 
@@ -116,7 +116,7 @@ public class AlertRuleConditionValidatorTests
         AlertConditionType type, string body, bool autoResolveEnabled, string? autoResolve, string? clientConfiguration,
         RustValidationIssue expected)
     {
-        new AlertRuleConditionValidator().Validate(type, body, autoResolveEnabled, autoResolve, clientConfiguration)
+        new AlertRuleConditionValidator().Validate(type, body, autoResolveEnabled, autoResolve, clientConfiguration, null)
             .Should().Equal(expected);
     }
 }

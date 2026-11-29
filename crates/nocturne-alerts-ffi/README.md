@@ -141,7 +141,11 @@ preserves sub-second precision when present.
     "auto_resolve_params": { "type": "…" }, // full ConditionNode or null
     "on_unknown": "hold",                   // hold|met|not_met; default hold; any other word is an envelope error
     "glucose_freshness_minutes": 11,        // a whole number from 1 to 1440; absent or null is 11 (semantics §3); any other value is an envelope error
-    "supersedes": []                        // optional; the rules it silences while open (semantics §6.5.6); replay reads it, evaluate reads `supersession` below
+    "supersedes": [],                       // optional; the rules it silences while open (semantics §6.5.6); replay reads it, evaluate reads `supersession` below
+    "renotify": {                           // optional; absent or null = no repeat (semantics §6.5.7); any problem is an envelope error
+      "interval_minutes": 15,               // a whole number from 1 to 1440
+      "steps": [{ "after": 2, "level": 1 }] // optional; at most 9, `after` from 1 and `level` from 1 to 9, both strictly increasing
+    }
   },
   "context": { /* ScenarioContext corpus shape */ },
   "now": "2026-01-05T12:00:00Z",            // the evaluation instant
@@ -159,7 +163,9 @@ preserves sub-second precision when present.
     "awaiting_rearm": true,                 // present only when true; absent = armed (§6.3)
     "last_excursion_ordinal": 3,            // the rule's last opened excursion; absent = the active ordinal, or 0
     "held_since": "2026-01-05T11:00:00Z",   // present only while held (§6.4); absent = not held, so a hold counts from the next held evaluation
-    "silenced_since": "2026-01-05T11:50:00Z" // present only while the open excursion is silent (§6.5.6)
+    "silenced_since": "2026-01-05T11:50:00Z", // present only while the open excursion is silent (§6.5.6)
+    "renotify_count": 2,                     // interval repeats of the open excursion; absent = 0 (§6.5.7)
+    "renotify_from": "2026-01-05T11:45:00Z"  // where the repeat interval runs from; absent = no clock
   },
   "include_leaves": true,                   // optional; default false
   "supersession": {                         // optional; absent or null = no rule is silent (semantics §6.5.6)
@@ -203,7 +209,7 @@ Unknown fields (e.g. the scenario `name`) are ignored, so a corpus
                  tracker {state, excursion?,
                           hysteresis_started_at?, awaiting_rearm?,
                           held_since?},
-                 auto_resolved?, timer_ops[], next_change_at?,
+                 auto_resolved?, renotify?, timer_ops[], next_change_at?,
                  clock_anomaly?, met_by? */ },
   "timers": { "sustained": "2026-01-05T12:00:00Z" },  // full post-state; persist verbatim
   "not_true": {},                                     // full post-state; persist verbatim
@@ -215,10 +221,23 @@ Unknown fields (e.g. the scenario `name`) are ignored, so a corpus
     "awaiting_rearm": true,                            // present only when true
     "last_excursion_ordinal": 3,                       // present once the rule has opened one
     "held_since": "…",                                 // present only while held
-    "silenced_since": "…"                              // present only while silent (§6.5.6)
+    "silenced_since": "…",                             // present only while silent (§6.5.6)
+    "renotify_count": 1,                               // present once the open excursion has repeated (§6.5.7)
+    "renotify_from": "…"                               // present while the open excursion has a repeat clock
   }
 }
 ```
+
+`result.renotify` is the interval repeat this evaluation found due, in the
+shape of the `renotify` lifecycle transition (see "Lifecycle"): `{"type":
+"renotify", "interval": true, "count": 3, "level": 2}`. The engine runs the
+repeat decision on every evaluation of a rule with `renotify`, after the
+transition and auto-resolve: an excursion that is open and active, not
+acknowledged, snoozed or silent, and whose interval has passed since
+`renotify_from`, repeats once. The host sends it, at its level, and persists the
+returned tracker, which counts it and moves `renotify_from` to `now`. An opening
+that is not silent starts the clock at `now`; a resume from hysteresis moves it
+to `now`.
 
 A root or leaf that is unknown (`docs/alerts/engine-semantics.md` §2.4) reads
 `false` with `"unknown": true` beside it; the flag is absent otherwise, so a
@@ -320,7 +339,8 @@ context. A rule with `value` reads as it always has. Additive, so `schema_versio
 `result.next_change_at` (RFC 3339, on the 100 ns tick grid) is the earliest
 instant strictly after `now` at which an evaluation from the returned `timers`,
 `not_true` and `tracker` can do anything other than repeat this result's `root` and
-`leaves` with no transition but `continues` and no auto-resolve, if the context
+`leaves` with no transition but `continues`, no auto-resolve and no interval
+repeat, if the context
 stays as sent and only `now` advances (`docs/alerts/engine-semantics.md` §5.3).
 It is absent when no such instant exists, or when it would fall after
 9999-12-31T23:59:59.9999999Z. It is a lower bound: re-evaluating at
@@ -391,8 +411,8 @@ so `schema_version` stays 1.
 - **`tracker`** fields (`state`,
   `active_excursion_ordinal`, `updated_at`, `hysteresis_started_at`,
   `awaiting_rearm`, `last_excursion_ordinal`, `held_since`, and the open
-  excursion's `acknowledged_at`, `snoozed_until`, `snooze_count` and
-  `silenced_since`) are the rule's
+  excursion's `acknowledged_at`, `snoozed_until`, `snooze_count`,
+  `silenced_since`, `renotify_count` and `renotify_from`) are the rule's
   alone: persist the response object and send it back on the rule's next
   evaluation. They are absent until the rule's first non-skipped evaluation.
   Dropping `held_since` starts the hold over, so its bound comes later. The
@@ -403,12 +423,15 @@ so `schema_version` stays 1.
   window forward on each evaluation. `awaiting_rearm` holds an auto-resolved
   rule off while both its condition and its auto-resolve tree hold; dropping
   it lets the next evaluation re-open and re-dispatch. `acknowledged_at`,
-  `snoozed_until`, `snooze_count` and `silenced_since` are present only while
-  an excursion is open. A close clears them, and an open clears them except
-  for the `silenced_since` of a silent opening. Otherwise only
-  `nocturne_alerts_tracker_act` sets them (see "Lifecycle"). Dropping them
-  unacknowledges and unsnoozes the excursion, resets its snooze count, and
-  loses the re-notification a release owes.
+  `snoozed_until`, `snooze_count`, `silenced_since`, `renotify_count` and
+  `renotify_from` are present only while an excursion is open. A close clears
+  them, and an open clears them except for the `silenced_since` of a silent
+  opening and the `renotify_from` an opening that is not silent starts. A
+  resume moves `renotify_from`, and an evaluation's interval repeat counts.
+  Otherwise only `nocturne_alerts_tracker_act` sets them (see "Lifecycle").
+  Dropping them unacknowledges and unsnoozes the excursion, resets its snooze
+  count and its escalation, stops its repeats, and loses the re-notification a
+  release owes.
 - **Excursion identity is per rule.** A rule numbers its excursions 1, 2, ...
   in the order it opens them; `last_excursion_ordinal` is the last it opened
   and `active_excursion_ordinal` the one open now. An excursion is identified
@@ -763,7 +786,8 @@ Request:
   "condition_type": "composite",                     // wire name, checked exactly
   "condition_params": { "operator": "and", "conditions": [ /* … */ ] },
   "auto_resolve_params": { "type": "threshold", /* … */ },  // optional; null/absent = not checked
-  "snooze_conditions": [ /* ConditionNode, … */ ]    // optional; checked as composite{and}
+  "snooze_conditions": [ /* ConditionNode, … */ ],   // optional; checked as composite{and}
+  "renotify": { "interval_minutes": 15, "steps": [] } // optional; null/absent = not checked (semantics §6.5.7)
 }
 ```
 
@@ -791,10 +815,15 @@ Response:
 }
 ```
 
-`scope` is `condition`, `auto_resolve` or `snooze`; `path` is the offending
-node's condition path under that scope's root (a null slot's path ends in
-`.`); `reason` is a stable code from §1.4 and `field` the payload field it is
-on, when there is one. Neither ever carries a payload value. Issues are listed
+`scope` is `condition`, `auto_resolve`, `snooze` or `renotify`; `path` is the
+offending node's condition path under that scope's root (a null slot's path
+ends in `.`); `reason` is a stable code from §1.4 and `field` the payload field
+it is on, when there is one. A `renotify` problem is at `renotify` or
+`renotify.steps[<i>]`, with `not_an_object`, `unknown_field`, `field_missing`,
+`invalid_field` (not a whole number, or `steps` not a list), `out_of_range` (an
+`interval_minutes` outside 1 to 1440, an `after` below 1, a `level` outside 1
+to 9), `not_increasing` (an `after` or `level` not above the step before) or
+`too_many` (more than 9 steps). The evaluate envelope refuses the same problems. Neither ever carries a payload value. Issues are listed
 in pre-order. A rule with issues is `ok: true`; only an unusable envelope is the
 error envelope.
 
@@ -860,7 +889,8 @@ the rule has never been evaluated):
   "condition_met": true,
   "auto_resolve_met": true,                  // optional, default false; see below
   "rule_id": "…",                            // optional; required with supersession
-  "supersession": { /* … */ } }              // optional; as for evaluate, so an opening can be silent
+  "supersession": { /* … */ },               // optional; as for evaluate, so an opening can be silent
+  "renotify": { /* … */ } }                  // optional; the rule's, as for evaluate, so an opening starts its repeat clock
 
 // nocturne_alerts_tracker_force_close: from any state holding an excursion (§6.2)
 { "schema_version": 1, "tracker": { /* … */ }, "now": "…",
@@ -923,6 +953,11 @@ else changes those fields.
   "action": { "type": "snooze", "minutes": 15,
               "client_configuration": "{\"snooze\":{\"maxCount\":3}}" } }  // stored text or an object; absent is the default policy
 
+// repeat: whether an interval repeat is due (§6.5.7)
+{ "schema_version": 1, "tracker": { /* … */ }, "now": "…",
+  "renotify": { "interval_minutes": 15, "steps": [{ "after": 2, "level": 1 }] },
+  "action": { "type": "repeat" } }
+
 // snooze_lapsed: extend or end a lapsed snooze
 { "schema_version": 1, "tracker": { /* … */ }, "now": "…",
   "action": { "type": "snooze_lapsed",
@@ -940,7 +975,7 @@ Response:
 {
   "schema_version": 1,
   "ok": true,
-  "transition": { "type": "renotify", "lapse": "trend-not-recovering" },
+  "transition": { "type": "renotify", "lapse": "trend-not-recovering", "count": 2, "level": 1 },
   "malformed_policy": true,   // only when some policy field took its default
   "tracker": { /* full post-state; persist its lifecycle fields */ }
 }
@@ -953,11 +988,21 @@ Response:
 | `snoozed` | | stores `snoozed_until` and `snooze_count` |
 | `snooze_extended` | `lapse` | stores them, only while its stored snooze is still the one that lapsed |
 | `snooze_ended` | `lapse`, `quiet` (`hysteresis`, `acknowledged` or `superseded`) | clears its stored snooze, and with `superseded` stores `silenced_since`; sends nothing |
-| `renotify` | `lapse`, or `released: true` | clears its stored snooze, or its stored silence, and re-notifies (below) |
+| `renotify` | `lapse`, `released: true` or `interval: true`; `count` and `level` above 0 | clears its stored snooze, or its stored silence, or stores the count, and re-notifies at `level` (below) |
 | `silenced` | | stores `silenced_since`; sends nothing |
 | `silence_ended` | `quiet` (`acknowledged` or `snoozed`) | clears its stored silence; sends nothing |
 | `conditions_needed` | | evaluates the rule's snooze conditions, then sends the same lapse with `conditions` |
 | `refused` | `refusal` (`no_open_excursion` or `snooze_limit`) | changes nothing; a lapsed snooze it stored with no open excursion ends silently |
+
+Every action takes the rule's `renotify` beside `rule_id`, as for evaluate. A
+re-notification carries what it follows (`lapse`, `released: true` or
+`interval: true`), `count`, the excursion's interval repeats so far, and
+`level`, the escalation level the count has reached through the steps, each
+written only above 0. Only an interval repeat counts: a lapse and a release
+re-notify at the current level. Each re-notification moves `renotify_from` to
+`now` when the request carries `renotify`. `repeat` is `none` without
+`renotify`, and while the excursion is in hysteresis, acknowledged, snoozed
+(lapsed or not) or silent, or has no `renotify_from`.
 
 A refusal is `ok: true`. `lapse` names why a lapse extended or ended:
 `smart-snooze-off`, `max-count`, `conditions-unreadable`, `conditions-met`,
@@ -990,7 +1035,17 @@ Host contract:
   "Acting on transitions"). Do Not Disturb, a disabled or unreadable rule and
   the payload stay with the host: they gate the send, and a send they stop ends
   the snooze or the silence without notifying. A lapse that re-notifies also
-  clears `silenced_since`, so no release follows it.
+  clears `silenced_since`, so no release follows it. An interval repeat is
+  recorded in the write that stores its count, only while the stored count and
+  clock are the ones the action read.
+- **Deliver by level.** A re-notification at level L goes to every channel the
+  host assigns to a level at or below L, not only those new at L; the opening
+  is level 0. How a level is delivered is the host's: the backend gives each
+  channel a `from_level`, and a phone host maps a level to its volume or a
+  critical override.
+- **Ask for repeats when they can fall.** Send `repeat` for each open excursion
+  of a rule with `renotify` at least as often as the interval, or at the
+  evaluation's `next_change_at`, which holds the next repeat.
 - **Check silence when it can change.** Send the `supersession` action for each
   open excursion a rule reaches when that rule opens or closes, and when a
   silenced excursion resumes from hysteresis, so a release re-notifies at once

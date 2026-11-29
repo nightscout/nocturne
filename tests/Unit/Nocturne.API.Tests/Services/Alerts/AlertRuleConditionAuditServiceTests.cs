@@ -37,8 +37,8 @@ public class AlertRuleConditionAuditServiceTests
     public AlertRuleConditionAuditServiceTests()
     {
         _validator
-            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>()))
-            .Returns((AlertConditionType _, string body, bool _, string? _, string? _) => body == Rejected
+            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
+            .Returns((AlertConditionType _, string body, bool _, string? _, string? _, AlertRenotify? _) => body == Rejected
                 ? [new RustValidationIssue("condition", "composite", "list_empty", "conditions")]
                 : []);
     }
@@ -146,7 +146,7 @@ public class AlertRuleConditionAuditServiceTests
         }
         var calls = 0;
         _validator
-            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), Rejected, It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>()))
+            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), Rejected, It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns(() => ++calls == 1
                 ? throw new InvalidOperationException("boom")
                 : [new RustValidationIssue("condition", "composite", "list_empty", "conditions")]);
@@ -162,7 +162,7 @@ public class AlertRuleConditionAuditServiceTests
     {
         await SeedAsync();
         _validator
-            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>()))
+            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Throws(new InvalidOperationException("boom"));
 
         await RunAsync();

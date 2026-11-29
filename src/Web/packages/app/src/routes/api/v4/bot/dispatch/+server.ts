@@ -4,7 +4,7 @@ import { buildScopedBotApiClient } from "#lib/server/bot/api-client.js";
 import { isTrustedInstanceRequest } from "#lib/server/instance-key.js";
 import { parseAlertDispatchEvent } from "@nocturne/bot/parse-dispatch";
 
-export const POST: RequestHandler = async ({ request, fetch }) => {
+export const POST: RequestHandler = async ({ request }) => {
 	// This is a public HTTP endpoint: the gateway routes /api/** here and
 	// hooks.server.ts keeps /api/v4/bot out of the credential-scoping proxy and the
 	// status probe (isWebAppApiPath). Dispatching posts an alert to a chat platform and
@@ -40,9 +40,10 @@ export const POST: RequestHandler = async ({ request, fetch }) => {
 			});
 		}
 
+		// Global fetch: see buildBotApiClient.
 		const botApiClient = buildScopedBotApiClient(fetch, event.tenantSlug);
-		await handleBotDispatch(event, botApiClient);
-		return new Response(null, { status: 204 });
+		void handleBotDispatch(event, botApiClient);
+		return new Response(null, { status: 202 });
 	} catch (err) {
 		console.error("Bot dispatch failed:", err);
 		return new Response(JSON.stringify({ error: "Dispatch failed" }), {

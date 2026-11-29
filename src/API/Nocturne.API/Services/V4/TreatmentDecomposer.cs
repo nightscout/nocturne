@@ -596,12 +596,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// A Temp Basal with no duration ends where it starts: Nightscout reads one as a cancel, which
     /// ends the temp before it and delivers nothing.
     /// </summary>
-    internal static V4Models.TempBasal MapToTempBasal(Treatment treatment, Guid? correlationId)
+    internal static V4Models.TempBasal MapToTempBasal(
+        Treatment treatment, Guid? correlationId, V4Models.TempBasal? stored = null)
     {
         var startTimestamp = treatment.Mills.ToUtcDateTime();
         var durationMs = (treatment.DurationInMilliseconds ?? (long?)((treatment.Duration ?? 0) * 60 * 1000)) ?? 0;
         var percent = treatment.Absolute is null ? treatment.Percent : null;
-        var (origin, evidence) = MapTempBasalOrigin(treatment);
+        var (origin, evidence) = MapTempBasalOrigin(treatment, stored);
 
         return new V4Models.TempBasal
         {
@@ -632,12 +633,23 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         };
     }
 
-    private static (V4Models.TempBasalOrigin, V4Models.TempBasalOriginEvidence) MapTempBasalOrigin(Treatment treatment)
+    private static (V4Models.TempBasalOrigin, V4Models.TempBasalOriginEvidence) MapTempBasalOrigin(
+        Treatment treatment, V4Models.TempBasal? stored)
     {
         const V4Models.TempBasalOriginEvidence reported = V4Models.TempBasalOriginEvidence.Reported;
 
-        if (string.Equals(treatment.Reason, "suspend", StringComparison.OrdinalIgnoreCase))
-            return (V4Models.TempBasalOrigin.Suspended, reported);
+        if (TempBasalUploadedFields.IsSuspendReason(treatment.Reason))
+        {
+            // A suspend reason the stored row kept comes back with every re-send and edit, so only an origin
+            // an edit names against it is a statement.
+            return stored is not null
+                && TempBasalUploadedFields.KeptSuspendReason(stored)
+                && TryEchoedOrigin(treatment, out var named, out var namedEvidence)
+                && named != stored.Origin
+                && IsReportedEvidence(namedEvidence)
+                    ? (named, reported)
+                    : (V4Models.TempBasalOrigin.Suspended, reported);
+        }
 
         if (treatment.Automatic is { } automatic)
             return (automatic ? V4Models.TempBasalOrigin.Algorithm : V4Models.TempBasalOrigin.Manual, reported);
@@ -645,8 +657,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         // An edit echoes the stored origin back next to the field it changes. An echoed default is
         // not a statement, or the edit would lock it in.
         if (TryEchoedOrigin(treatment, out var origin, out var echoedEvidence)
-            && (echoedEvidence is null
-                || string.Equals(echoedEvidence, nameof(V4Models.TempBasalOriginEvidence.Reported), StringComparison.OrdinalIgnoreCase)))
+            && IsReportedEvidence(echoedEvidence))
             return (origin, reported);
 
         if (treatment.BolusType is "PUMP_SUSPEND" or "EMULATED_PUMP_SUSPEND")
@@ -655,6 +666,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return (V4Models.TempBasalOriginProvenance.UploaderDefault(treatment.EnteredBy, UploadedAppFields.AppOf(treatment)),
             V4Models.TempBasalOriginEvidence.Uploader);
     }
+
+    private static bool IsReportedEvidence(string? evidence) =>
+        evidence is null
+        || string.Equals(evidence, nameof(V4Models.TempBasalOriginEvidence.Reported), StringComparison.OrdinalIgnoreCase);
 
     private static bool TryEchoedOrigin(Treatment treatment, out V4Models.TempBasalOrigin origin, out string? evidence)
     {
@@ -677,12 +692,47 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>
     /// What an edit echoes back of the stored row, settled for a PUT, a PATCH and a batch alike: the rate
-    /// the edit did not change, and the origin as <see cref="SettleEchoedTempBasalOrigin"/> reads it.
+    /// the edit did not change, the scheduled rate and device it does not state, and the origin as
+    /// <see cref="SettleEchoedTempBasalOrigin"/> reads it. An origin an edit reports in place of the
+    /// stored one restates the kept <c>reason</c> and <c>automatic</c> flag to agree with it.
     /// </summary>
     internal static void SettleAgainstStored(V4Models.TempBasal model, Treatment treatment, V4Models.TempBasal? stored)
     {
         RelativeTempBasalRates.ForgetEchoedRate(model, stored);
+        KeepStoredScheduledRate(model, stored);
+        KeepStoredDevice(model, treatment, stored);
         SettleEchoedTempBasalOrigin(model, treatment, stored);
+        if (stored is not null
+            && model.OriginEvidence is V4Models.TempBasalOriginEvidence.Reported
+            && model.Origin != stored.Origin)
+            model.AdditionalProperties = TempBasalUploadedFields.Restate(model.AdditionalProperties, model.Origin);
+    }
+
+    /// <summary>
+    /// An absolute temp basal carries no scheduled rate, which only a percent states, so an edit that keeps
+    /// the start keeps the stored one. A moved start is in force under another schedule.
+    /// </summary>
+    private static void KeepStoredScheduledRate(V4Models.TempBasal model, V4Models.TempBasal? stored)
+    {
+        if (stored is { ScheduledRate: { } scheduled }
+            && model is { Percent: null, ScheduledRate: null }
+            && model.StartMills == stored.StartMills)
+            model.ScheduledRate = scheduled;
+    }
+
+    /// <summary>
+    /// A V4 client's row serves its app as <c>enteredBy</c>, which <see cref="UploadedDevice"/> reads before the
+    /// <c>device</c> beside it, so an edit that echoes both names the app. It names a device only by sending
+    /// a different <c>enteredBy</c> or a <c>device</c>. An uploader's row stores the <c>enteredBy</c> it served as
+    /// its device, so its re-upload is no echo.
+    /// </summary>
+    private static void KeepStoredDevice(V4Models.TempBasal model, Treatment treatment, V4Models.TempBasal? stored)
+    {
+        if (stored is not null
+            && treatment.EnteredBy is { Length: > 0 } enteredBy
+            && enteredBy == TempBasalUploadedFields.ServedEnteredBy(stored)
+            && stored.Device != enteredBy)
+            model.Device = UploadedAppFields.DeviceOf(treatment) ?? stored.Device;
     }
 
     /// <summary>
@@ -1994,8 +2044,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         V4Models.TempBasal? tempBasal = null;
         if (c.WritesTempBasal)
         {
-            tempBasal = Attributed(Mapped(() => MapToTempBasal(treatment, correlationId)), stored.TempBasals, (m, d) => m.DeviceId = d);
-            SettleAgainstStored(tempBasal, treatment, StoredUnder(stored.TempBasals, id));
+            var storedTempBasal = StoredUnder(stored.TempBasals, id);
+            tempBasal = Attributed(Mapped(() => MapToTempBasal(treatment, correlationId, storedTempBasal)), stored.TempBasals, (m, d) => m.DeviceId = d);
+            SettleAgainstStored(tempBasal, treatment, storedTempBasal);
         }
 
         var activation = c.IsProfileSwitch
@@ -2304,7 +2355,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         void EndOvertaken(PumpModeSpanClock.Transition transition, BatchTreatment batched)
         {
             DateTime? Overtaken(StateSpan s) => PumpModeSpanClock.OvertakenEnd(s, transition);
-            foreach (var open in PumpModeSpanClock.OpenAfterRelease(pumpModes, suspended, Overtaken, EndOf))
+            foreach (var open in PumpModeSpanClock.OpenAfterRelease(pumpModes, s => s == suspended, Overtaken, EndOf))
             {
                 if (Overtaken(open) is { } end)
                     End(open, end, batched);

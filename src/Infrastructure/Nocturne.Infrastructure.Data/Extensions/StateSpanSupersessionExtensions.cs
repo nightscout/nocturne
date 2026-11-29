@@ -116,7 +116,7 @@ internal static class StateSpanSupersessionExtensions
                 if (cause is ReleaseCause.Deleted or ReleaseCause.Purged)
                 {
                     var lines = reopened
-                        .Where(r => StateSpanSuccession.SameStateOnly(r.Superseder.Category))
+                        .Where(r => StateSpanSuccession.LineScoped(r.Superseder.Category))
                         .ToList();
                     var chain = await SupersederChainsAsync(ctx, lines.Select(r => r.Superseder), removed, token);
                     endsBy = lines.ToDictionary(
@@ -155,7 +155,7 @@ internal static class StateSpanSupersessionExtensions
     /// <summary>
     /// Ends at its first live successor each open or superseded span whose first successor
     /// <paramref name="arrivedIds"/> may now be: those starting before an arrived span of their
-    /// category (in PumpMode, of their state) that are open or ended after its start, and, unless
+    /// category (in PumpMode, of their line) that are open or ended after its start, and, unless
     /// <paramref name="asGiven"/>, the arrived spans themselves.
     /// </summary>
     /// <param name="ctx">The context the spans arrived through.</param>

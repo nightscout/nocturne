@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "name": "renotify-acknowledge-stops-repeats",
+  "description": "an acknowledgement stops the repeats and the escalation of the excursion",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "condition_met": true,
+      "renotify": {
+        "interval_minutes": 10,
+        "steps": [
+          {
+            "after": 1,
+            "level": 1
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:10:00Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 10,
+        "steps": [
+          {
+            "after": 1,
+            "level": 1
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:12:00Z",
+      "action": {
+        "type": "acknowledge"
+      },
+      "renotify": {
+        "interval_minutes": 10,
+        "steps": [
+          {
+            "after": 1,
+            "level": 1
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:20:00Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 10,
+        "steps": [
+          {
+            "after": 1,
+            "level": 1
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:40:00Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 10,
+        "steps": [
+          {
+            "after": 1,
+            "level": 1
+          }
+        ]
+      }
+    }
+  ]
+}

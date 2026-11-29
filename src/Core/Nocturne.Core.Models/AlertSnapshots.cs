@@ -10,7 +10,8 @@ public record AlertRuleSnapshot(Guid Id, Guid TenantId, string Name, AlertCondit
     string ConditionParams, AlertRuleSeverity Severity, string ClientConfiguration, int SortOrder,
     bool AutoResolveEnabled, string? AutoResolveParams, bool AllowThroughDnd = false,
     RuleScopeClass ScopeClass = RuleScopeClass.Undirected, string OnUnknown = AlertRuleOnUnknown.Hold,
-    int? GlucoseFreshnessMinutes = null, DateTime? EnabledAt = null, IReadOnlyList<Guid>? Supersedes = null);
+    int? GlucoseFreshnessMinutes = null, DateTime? EnabledAt = null, IReadOnlyList<Guid>? Supersedes = null,
+    AlertRenotify? Renotify = null);
 
 /// <summary>
 /// Immutable snapshot of a single delivery channel attached to an <see cref="AlertRule"/>.
@@ -33,6 +34,10 @@ public record AlertRuleSnapshot(Guid Id, Guid TenantId, string Name, AlertCondit
 /// The member a direct message's linked chat account belonged to when the channel was saved, so the
 /// channel can still name them once the link is gone.
 /// </param>
+/// <param name="FromLevel">
+/// The lowest escalation level a send goes to the channel at (<see cref="AlertRenotify"/>): 0 for
+/// every send, the opening included.
+/// </param>
 public record AlertRuleChannelSnapshot(
     Guid Id,
     Guid AlertRuleId,
@@ -44,7 +49,8 @@ public record AlertRuleChannelSnapshot(
     string? Secret = null,
     Guid? AddedBySubjectId = null,
     DateTime? StopsAt = null,
-    Guid? RecipientSubjectId = null);
+    Guid? RecipientSubjectId = null,
+    int FromLevel = 0);
 
 /// <summary>
 /// A channel that carries a signing secret, with the name of the rule it belongs to.

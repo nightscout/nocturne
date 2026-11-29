@@ -101,7 +101,7 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         {
             Validator
                 .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(),
-                    It.IsAny<string?>(), It.IsAny<string?>()))
+                    It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
                 .Returns([]);
             BodyCannotBeEvaluated(Broken);
             BodyCannotBeEvaluated(OtherBroken);
@@ -128,19 +128,25 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         public void BodyCannotBeEvaluated(string body) =>
             Validator
                 .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), body, It.IsAny<bool>(),
-                    It.IsAny<string?>(), It.IsAny<string?>()))
+                    It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
                 .Returns([BodyIssue]);
 
         public void AutoResolveCannotBeEvaluated(string autoResolve) =>
             Validator
                 .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), true,
-                    autoResolve, It.IsAny<string?>()))
+                    autoResolve, It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
                 .Returns([AutoResolveIssue]);
+
+        public void RepeatCannotBeEvaluated(AlertRenotify renotify) =>
+            Validator
+                .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(),
+                    It.IsAny<string?>(), It.IsAny<string?>(), renotify))
+                .Returns([new RustValidationIssue("renotify", "renotify", "out_of_range", "interval_minutes")]);
 
         public void SnoozeCannotBeEvaluated(string clientConfiguration) =>
             Validator
                 .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(),
-                    It.IsAny<string?>(), clientConfiguration))
+                    It.IsAny<string?>(), clientConfiguration, It.IsAny<AlertRenotify?>()))
                 .Returns([SnoozeIssue]);
 
         public async Task ResolveInstancesAsync(ExcursionTransition transition, CancellationToken ct)
@@ -396,6 +402,32 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
     }
 
     [Fact]
+    public async Task A_rule_whose_repeat_policy_is_refused_is_told_once_that_its_repeat_cannot_run_and_again_after_an_edit()
+    {
+        var run = await SeedAsync();
+        var refused = new AlertRenotify(0);
+        var refusedOtherwise = new AlertRenotify(2000);
+        run.RepeatCannotBeEvaluated(refused);
+        run.RepeatCannotBeEvaluated(refusedOtherwise);
+        var process = run.Process();
+
+        await process.CheckAsync(Enabled(run.Rule(Valid) with { Renotify = refused }), CancellationToken.None);
+        await process.CheckAsync(Enabled(run.Rule(Valid) with { Renotify = refused }), CancellationToken.None);
+        var first = (await run.StandingAsync()).Single();
+        await process.CheckAsync(Enabled(run.Rule(Valid) with { Renotify = refusedOtherwise }), CancellationToken.None);
+
+        run.Delivery.Verify(d => d.DispatchAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
+            It.Is<AlertPayload>(p => p.Kind == AlertPayloadKind.RepeatUnevaluable && p.Severity == AlertRuleSeverity.Info),
+            It.IsAny<CancellationToken>()), Times.Exactly(2));
+        run.VerifyResolved(first, ExcursionCloseReason.Manual);
+        var standing = (await run.StandingAsync()).Should().ContainSingle().Which;
+        (await run.ExcursionsAsync()).Single(e => e.Id == standing).UnevaluableConditionVersion.Should().Be(
+            UnevaluableRuleNotice.PartsVersionOf(
+                run.Rule(Valid) with { Renotify = refusedOtherwise },
+                [new RustValidationIssue("renotify", "renotify", "out_of_range", "interval_minutes")]));
+    }
+
+    [Fact]
     public async Task An_edit_that_fixes_only_the_auto_resolve_resolves_its_notice()
     {
         var run = await SeedAsync();
@@ -438,7 +470,7 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         await process.CheckAsync(Enabled(run.AutoResolving(Valid, SchemaOneAutoResolve)), CancellationToken.None);
         var partly = (await run.StandingAsync()).Single();
         run.Validator
-            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), Broken, true, SchemaOneAutoResolve, It.IsAny<string?>()))
+            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), Broken, true, SchemaOneAutoResolve, It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([BodyIssue, AutoResolveIssue]);
 
         await process.CheckAsync(Enabled(run.AutoResolving(Broken, SchemaOneAutoResolve)), CancellationToken.None);
@@ -455,7 +487,7 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         var run = await SeedAsync();
         run.AutoResolveCannotBeEvaluated(SchemaOneAutoResolve);
         run.Validator
-            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), Valid, true, SchemaOneAutoResolve, SchemaOneSnooze))
+            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), Valid, true, SchemaOneAutoResolve, SchemaOneSnooze, It.IsAny<AlertRenotify?>()))
             .Returns([AutoResolveIssue, SnoozeIssue]);
         var process = run.Process();
         var both = run.AutoResolving(Valid, SchemaOneAutoResolve) with { ClientConfiguration = SchemaOneSnooze };
@@ -668,7 +700,7 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         var run = await SeedAsync();
         run.Validator
             .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), Valid, It.IsAny<bool>(),
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([new RustValidationIssue(scope, scope, "field_missing", "value")]);
 
         await run.Process().CheckAsync(Enabled(run.Rule(Valid)), CancellationToken.None);
@@ -709,7 +741,7 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         const string throwsOnCheck = """{"schema_version": 2, "threshold": 1}""";
         run.Validator
             .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), throwsOnCheck, It.IsAny<bool>(),
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Throws(new RustAlertEngineException("validator failed"));
         var failsDelivery = run.FailsDelivery;
         run.Delivery

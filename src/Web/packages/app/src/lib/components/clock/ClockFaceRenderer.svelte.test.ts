@@ -1,5 +1,6 @@
 import { render } from "vitest-browser-svelte";
-import { describe, it, expect, vi } from "vitest";
+import { tick } from "svelte";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   NotificationUrgency,
   TrackerCategory,
@@ -296,5 +297,43 @@ describe("ClockFaceRenderer", () => {
     await vi.waitFor(() => {
       expect(container.querySelector("[data-testid='clock-face-rows'] svg path")).not.toBeNull();
     });
+  });
+});
+
+describe("ClockFaceRenderer time", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const timeFace: ClockFaceConfig = {
+    rows: [{ elements: [{ type: "time", size: 20 }] }],
+    settings: { timeFormat: "24" },
+  };
+  const rowsText = (container: Element) =>
+    container.querySelector("[data-testid='clock-face-rows']")?.textContent?.trim();
+
+  it("moves the time on every second", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(new Date(2026, 10, 30, 9, 59, 58));
+    const { container } = render(Harness, { config: timeFace, glucose: reading });
+    expect(rowsText(container)).toBe("09:59");
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    await tick();
+    expect(rowsText(container)).toBe("09:59");
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    await tick();
+    expect(rowsText(container)).toBe("10:00");
+  });
+
+  it("holds no timer once it is gone", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    const screen = render(Harness, { config: timeFace, glucose: reading });
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+    await screen.unmount();
+
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

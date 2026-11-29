@@ -1882,7 +1882,7 @@ msgstr "Dokončeno v tento den"
 msgid "Due on this day"
 msgstr "Termín v tento den"
 
-#. 0: formatTrackerAge(event.instance.ageHours)
+#. 0: formatAge(event.instance.ageHours)
 #: src/lib/components/calendar/TrackerPopoverContent.svelte
 msgid "Age: {0}"
 msgstr "Stáří: {0}"
@@ -8209,11 +8209,11 @@ msgstr "Střední GI"
 msgid "High GI"
 msgstr "Vysoký GI"
 
-#: src/routes/(authenticated)/food/FoodRow.svelte
+#: src/lib/components/food/FavoriteStar.svelte
 msgid "Remove from favorites"
 msgstr "Odebrat z oblíbených"
 
-#: src/routes/(authenticated)/food/FoodRow.svelte
+#: src/lib/components/food/FavoriteStar.svelte
 msgid "Add to favorites"
 msgstr "Přidat do oblíbených"
 
@@ -11781,7 +11781,9 @@ msgstr "Přidat autentizační aplikaci"
 msgid "Each code can only be used once."
 msgstr "Každý kód lze použít pouze jednou."
 
+#. 0: left
 #. 0: remainingRecoveryCodes
+#: src/lib/components/layout/GuestBanner.svelte
 #: src/routes/(authenticated)/settings/account/+page.svelte
 msgid "{0} remaining"
 msgstr "zbývá {0}"
@@ -15981,28 +15983,20 @@ msgstr "Bazální injekci se nepodařilo uložit"
 msgid "Resetting soon"
 msgstr "Brzy se obnoví"
 
-#. 0: hours; 1: minutes
-#: src/lib/components/layout/DemoBanner.svelte
-msgid "Resets in {0}h {1}m"
-msgstr "Obnoví se za {0} h {1} min"
+#~ msgid "Resets in {0}h {1}m"
+#~ msgstr "Obnoví se za {0} h {1} min"
 
-#. 0: minutes
-#: src/lib/components/layout/DemoBanner.svelte
-msgid "Resets in {0}m"
-msgstr "Obnoví se za {0} min"
+#~ msgid "Resets in {0}m"
+#~ msgstr "Obnoví se za {0} min"
 
 #~ msgid "Demo instance with synthetic data"
 #~ msgstr "Demo instance se syntetickými daty"
 
-#. 0: hours; 1: minutes
-#: src/lib/components/layout/GuestBanner.svelte
-msgid "{0}h {1}m remaining"
-msgstr "zbývá {0} h {1} min"
+#~ msgid "{0}h {1}m remaining"
+#~ msgstr "zbývá {0} h {1} min"
 
-#. 0: minutes
-#: src/lib/components/layout/GuestBanner.svelte
-msgid "{0}m remaining"
-msgstr "zbývá {0} min"
+#~ msgid "{0}m remaining"
+#~ msgstr "zbývá {0} min"
 
 #: src/lib/components/layout/NotificationItem.svelte
 msgid "Unread"
@@ -29302,13 +29296,12 @@ msgstr ""
 msgid "We could not check that code. Try again."
 msgstr ""
 
-#: src/lib/components/auth/LoginForm.svelte
-#: src/lib/components/auth/LoginForm.svelte
-msgid "Could not sign you in just now. Try again."
-msgstr ""
-
-#~ msgid "Could not sign you in. Try again."
+#~ msgid "Could not sign you in just now. Try again."
 #~ msgstr ""
+
+#: src/lib/forms/submit-messages.svelte.ts
+msgid "Could not sign you in. Try again."
+msgstr ""
 
 #: src/lib/components/auth/RecoveryCodes.svelte
 msgid "The codes were not copied. Your browser blocked clipboard access. Download them, or write them down and confirm below."
@@ -33155,13 +33148,11 @@ msgstr ""
 msgid "Recovery codes"
 msgstr ""
 
-#: src/lib/components/auth/login-dialog.svelte
-msgid "Sign in required"
-msgstr ""
+#~ msgid "Sign in required"
+#~ msgstr ""
 
-#: src/lib/components/auth/login-dialog.svelte
-msgid "Sign in to continue"
-msgstr ""
+#~ msgid "Sign in to continue"
+#~ msgstr ""
 
 #: src/lib/components/calendar/CalendarDayCell.svelte
 msgid "Very high:"
@@ -49187,13 +49178,11 @@ msgstr ""
 msgid "Each value must be greater than zero."
 msgstr ""
 
-#: src/lib/test-stubs/LoginForm.test-stub.svelte
-msgid "Start sign-in"
-msgstr ""
+#~ msgid "Start sign-in"
+#~ msgstr ""
 
-#: src/lib/test-stubs/LoginForm.test-stub.svelte
-msgid "Fail sign-in"
-msgstr ""
+#~ msgid "Fail sign-in"
+#~ msgstr ""
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 msgid "Stats"
@@ -53433,4 +53422,149 @@ msgstr ""
 
 #: src/routes/(authenticated)/compatibility/+page.svelte
 msgid "<0/> Show compatible requests (perfect & minor differences)"
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "An alert can have 9 steps at most."
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "The last step uses level 9, the highest level."
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Use a whole number from 1 to 1440."
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Use a whole number, 1 or more."
+msgstr ""
+
+#. 0: floor - 1
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Use a whole number more than {0}."
+msgstr ""
+
+#. 0: levelFloor(i) - 1
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Use a level higher than level {0}."
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Level 0 (every alert)"
+msgstr ""
+
+#. 0: level
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Level {0}"
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Send the alert again until someone acknowledges it"
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "A whole number from 1 to 1440. A snooze stops the alert from repeating until the snooze ends."
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Minutes between alerts"
+msgstr ""
+
+#. 0: i + 1
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Remove step {0}"
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "After the alert repeats"
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "times, use"
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Each step starts after more repeats, and uses a higher level, than the step before it."
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Levels"
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "A level tells a channel or a phone how strongly to show the alert. Each step sets a higher level after the alert repeats a number of times."
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "<0/> Add a step"
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "The first alert goes to no channel. Set one channel to level 0."
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "One channel must get the first alert, so the only channel at level 0 stays at level 0."
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Channel levels"
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "A channel gets the alert at its level or a higher level. The first alert is level 0."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "The repeat settings of this rule are malformed, so they cannot be saved."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "The minutes between alerts must be a whole number from 1 to 1440."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Each repeat step needs a whole number of repeats, 1 or more."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Each repeat step needs a level from 1 to 9."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Each repeat step must start after more repeats than the step before it."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Each repeat step must use a higher level than the step before it."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "An alert can have 9 repeat steps at most."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "The repeat settings of this rule have a setting that Nocturne does not know, so they cannot be saved."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "The repeat settings of this rule cannot run as set, so the alert does not repeat."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Edit the repeat settings and save the rule."
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/[id]/+page.svelte
+msgid "Repeat"
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/[id]/+page.svelte
+msgid "Send the alert again while it is active and no one acknowledges it, and make it stronger as it continues."
+msgstr ""
+
+#. 0: left
+#: src/lib/components/layout/DemoBanner.svelte
+msgid "Resets in {0}"
 msgstr ""

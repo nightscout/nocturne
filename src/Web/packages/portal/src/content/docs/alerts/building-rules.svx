@@ -157,6 +157,7 @@ you what the message is:
 | `excursion` | The rule's condition became true. `GlucoseValue`, `Trend` and `TrendRate` hold the reading. `MetBy` gives what made the condition true. It is there for a forecast, eventual glucose or carbs needed condition, and for a glucose condition that compares with a target. Each item has `Kind`, `Curve`, `OffsetMinutes` (minutes ahead) and `Value` (see [Forecast curves](#forecast-curves)). A condition that compares with a target or the latest glucose also gives `Limit`, the limit it compared with. It gives `LimitFact` (`target_low`, `target_high` or `latest_glucose`) and `LimitOffset`, the amount added in mg/dL. `LimitOffset` is left out when it is 0 (see [Compare with a target or the latest glucose](#compare-with-a-target-or-the-latest-glucose)). |
 | `unevaluable` | The rule cannot run until it is edited. `GlucoseValue`, `Trend` and `TrendRate` are null, and `ReadingTimestamp` is the time of the notice. |
 | `partly_unevaluable` | The rule runs, but its auto-resolve or smart snooze conditions cannot run until it is edited. As for `unevaluable`. |
+| `repeat_unevaluable` | The rule runs, but its repeat settings cannot run until it is edited, so it sends each alert one time. As for `unevaluable`. |
 | `held` | The rule has waited 24 hours for missing data. As for `unevaluable`, and `HeldFacts` lists each missing data source as `Fact` and `Reason`. |
 | `held_closed` | As `held`, for a rule with an open alert, which Nocturne closes because its data stayed missing for 24 hours. |
 
@@ -164,6 +165,37 @@ The other fields are the same for both kinds: `RuleName`, `Severity`,
 `AlertType`, `ExcursionId`, `InstanceId`, `TenantId`, `SubjectName` and
 `ActiveExcursionCount`. A receiver that does not know a value of `Kind` must
 not show the message as a glucose alert.
+
+`Level` is the level of the message, from 0 to 9 (see [Repeat](#repeat)). The
+first message of an alert is level 0. A message that sends an alert again also
+has `Cause`, which tells why:
+
+- `interval`: no one acknowledged the alert in the time between alerts.
+- `snooze_lapse`: a snooze ended.
+- `release`: an alert that replaced it stopped.
+
+## Repeat
+
+A rule can send its alert again while the alert is active and no one
+acknowledges it. Set the minutes between alerts, a whole number from 1 to 1440.
+The time starts at the first alert. If you add a repeat to a rule while its
+alert is active, the time starts when you save. A snooze stops the alert from
+repeating until the snooze ends. An acknowledgement stops the repeats of that
+alert for all persons, and a new alert starts again at level 0.
+
+Do Not Disturb holds a repeat until it ends, and the level does not increase
+while nothing is sent. A mute is for one person. It stops the alert only on the
+channels of that person. The other channels get each repeat, and the level
+increases.
+
+Steps make the alert stronger as it continues. Each step sets a level, from 1 to
+9, after the alert repeats a number of times. Each step starts after more
+repeats, and uses a higher level, than the step before it. A rule can have 9
+steps at most. A channel can start at a level. Then it gets the alert only at
+that level or a higher level. For example, send in-app from level 0. Send to a
+webhook that calls a person from level 2. A phone can show a higher level more
+strongly. At least one channel must start at level 0, because the first alert
+is level 0.
 
 ## Auto-resolve
 

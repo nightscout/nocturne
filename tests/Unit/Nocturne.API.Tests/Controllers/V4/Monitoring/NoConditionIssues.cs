@@ -12,5 +12,6 @@ internal sealed class NoConditionIssues : IAlertRuleConditionValidator
         string conditionParamsJson,
         bool autoResolveEnabled,
         string? autoResolveParamsJson,
-        string? clientConfigurationJson) => [];
+        string? clientConfigurationJson,
+        AlertRenotify? renotify) => [];
 }

@@ -395,7 +395,7 @@ public class CareLinkConnectorService
             if (seeded)
                 _logger.LogInformation("[{ConnectorSource}] Seeded timezone timeline origin: {Zone}", ConnectorSource, iana);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, ct))
+        catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, ct))
         {
             // Never fail a sync over timeline setup.
             _logger.LogWarning(ex, "[{ConnectorSource}] Failed to configure timezone timeline", ConnectorSource);

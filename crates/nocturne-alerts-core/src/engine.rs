@@ -18,9 +18,11 @@ use crate::excursion::{
     hysteresis_window,
 };
 use crate::leaf_identity::collect_leaves_with_polarity;
+use crate::lifecycle::Renotification;
 use crate::model::{ConditionKind, Node, ParseResult, parse_payload};
 use crate::next_change::next_change_at;
 use crate::paths::AUTO_RESOLVE_ROOT;
+use crate::renotify::Renotify;
 use crate::supersession::Supersession;
 use crate::sustained::{TimerOp, TimerStore};
 use crate::truth::Truth;
@@ -67,6 +69,9 @@ pub struct Rule {
     /// The rules this one silences while it is open (engine-semantics.md
     /// §6.5.6).
     pub supersedes: Vec<Uuid>,
+    /// How often an open alert is sent again, and how it escalates
+    /// (engine-semantics.md §6.5.7); none repeats nothing.
+    pub renotify: Option<Renotify>,
 }
 
 impl Rule {
@@ -117,10 +122,13 @@ pub struct WireRule {
     pub enabled_at: Option<DateTime<Utc>>,
     #[serde(default)]
     pub supersedes: Vec<Uuid>,
+    /// `{interval_minutes, steps?}`; absent or `null` repeats nothing.
+    #[serde(default)]
+    pub renotify: Option<Value>,
 }
 
-/// Only the `condition_type`, `on_unknown`, `glucose_freshness_minutes` and
-/// `enabled_at` are checked, not the body.
+/// Only the `condition_type`, `on_unknown`, `glucose_freshness_minutes`,
+/// `enabled_at` and `renotify` are checked, not the body.
 impl TryFrom<WireRule> for Rule {
     type Error = String;
 
@@ -149,6 +157,11 @@ impl TryFrom<WireRule> for Rule {
             }
         };
         let enabled_at = opt_ts(w.enabled_at, "enabled_at")?;
+        let renotify = w
+            .renotify
+            .filter(|v| !v.is_null())
+            .map(Renotify::try_from)
+            .transpose()?;
         Ok(Rule {
             id: w.id,
             condition_type,
@@ -159,6 +172,7 @@ impl TryFrom<WireRule> for Rule {
             glucose_freshness,
             enabled_at,
             supersedes: w.supersedes,
+            renotify,
         })
     }
 }
@@ -208,6 +222,9 @@ pub struct Evaluation {
     pub held_too_long: bool,
     pub tracker: Option<TrackerState>,
     pub auto_resolved: bool,
+    /// The interval repeat this evaluation found due (engine-semantics.md
+    /// §6.5.7).
+    pub renotify: Option<Renotification>,
     /// Timer mutations from the root evaluation then auto-resolve, in order.
     pub timer_ops: Vec<TimerOp>,
     /// When an evaluation from the state this one left can next differ with
@@ -303,6 +320,9 @@ impl RuleOutcome {
         }
         if e.auto_resolved {
             o.insert("auto_resolved".into(), true.into());
+        }
+        if let Some(renotification) = e.renotify {
+            o.insert("renotify".into(), renotification.to_json());
         }
         if !e.timer_ops.is_empty() {
             o.insert(
@@ -423,9 +443,16 @@ pub fn evaluate_parsed_rule(
     let transition = state
         .tracker
         .silence_opening(rule.id, transition, &state.supersession, now);
+    state
+        .tracker
+        .start_renotify_clock(rule.id, transition, rule.renotify.as_ref(), now);
     let auto_resolved = !awaiting
         && rule.auto_resolve_enabled
         && try_auto_resolve(rule, ctx, now, state, &mut clock_anomaly);
+    let renotify = rule
+        .renotify
+        .as_ref()
+        .and_then(|policy| state.tracker.repeat(rule.id, policy, now));
     let next_change_at = next_change_at(rule, body, ctx, now, state, excursion_open);
 
     RuleOutcome {
@@ -439,6 +466,7 @@ pub fn evaluate_parsed_rule(
             held_too_long,
             tracker: state.tracker.state(rule.id).copied(),
             auto_resolved,
+            renotify,
             timer_ops: state.timers.drain_ops(),
             next_change_at,
             clock_anomaly,

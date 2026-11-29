@@ -895,6 +895,12 @@ public class AlertTrackerState
     /// only with <see cref="HeldSince"/>.
     /// </summary>
     public string? HeldFacts { get; set; }
+
+    /// <summary>
+    /// The active excursion's repeat clock (docs/alerts/engine-semantics.md §6.5.7), read from the
+    /// excursion so the engine can move it on a resume from hysteresis; null without one.
+    /// </summary>
+    public DateTime? RenotifyFrom { get; set; }
 }
 
 /// <summary>
@@ -950,6 +956,9 @@ public class AlertRule
     /// unknown; null is the engine's default (docs/alerts/engine-semantics.md §3).
     /// </summary>
     public int? GlucoseFreshnessMinutes { get; set; }
+
+    /// <summary>The rule's repeat policy (docs/alerts/engine-semantics.md §6.5.7), or null for none.</summary>
+    public Alerts.AlertRenotify? Renotify { get; set; }
 
     public DateTime CreatedAt { get; set; }
 
@@ -1058,4 +1067,15 @@ public record AlertPayload
     /// rules bypass quiet hours and render with urgent visual treatment in InApp/push channels.
     /// </summary>
     public required Alerts.AlertRuleSeverity Severity { get; init; }
+
+    /// <summary>
+    /// The escalation level of the send (docs/alerts/engine-semantics.md §6.5.7): 0 for the opening
+    /// and for an alert whose rule has no escalation steps, and up to 9. It reaches only the channels
+    /// whose <see cref="AlertRuleChannelSnapshot.FromLevel"/> is at or below it.
+    /// </summary>
+    public int Level { get; init; }
+
+    /// <summary>Why the alert was sent again; absent on the opening's send.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Alerts.AlertRenotifyCause? Cause { get; init; }
 }

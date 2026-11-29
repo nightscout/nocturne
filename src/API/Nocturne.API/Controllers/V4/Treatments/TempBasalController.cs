@@ -25,7 +25,9 @@ namespace Nocturne.API.Controllers.V4.Treatments;
 /// On update, <see cref="TempBasal.LegacyId"/>, <see cref="TempBasal.CreatedAt"/>, <see cref="TempBasal.PumpRecordId"/>,
 /// <see cref="TempBasal.DeviceId"/>, <see cref="TempBasal.InsulinContext"/> and
 /// <see cref="TempBasal.AdditionalProperties"/> are preserved from the existing record, and so is
-/// <see cref="TempBasal.Origin"/> unless the request supplies one. <see cref="TempBasal.PatientDeviceId"/> is
+/// <see cref="TempBasal.Origin"/> unless the request supplies one; one that does restates the kept
+/// <c>reason</c> and <c>automatic</c> flag (<see cref="TempBasalUploadedFields.Restate"/>) so they agree
+/// with it. <see cref="TempBasal.PatientDeviceId"/> is
 /// preserved unless <see cref="TempBasal.Device"/> changes, which attributes the span afresh.
 /// <see cref="TempBasal.ScheduledRate"/> is replaced by the request like <see cref="TempBasal.Rate"/>,
 /// so an update that omits it clears it.
@@ -187,9 +189,7 @@ public class TempBasalController(
         PatientDeviceId = existing.PatientDeviceId,
         InsulinContext = existing.InsulinContext,
         AdditionalProperties = request.Origin is { } origin
-            ? TempBasalAutomaticFlag.Keep(
-                existing.AdditionalProperties is null ? null : new(existing.AdditionalProperties),
-                TempBasalAutomaticFlag.Of(origin))
+            ? TempBasalUploadedFields.Restate(existing.AdditionalProperties, origin)
             : existing.AdditionalProperties,
     }.WithHeaderFrom(request);
 

@@ -73,4 +73,77 @@ describe("the cookie at boot", () => {
     expect(prefs).not.toHaveProperty("colorTheme");
     expect(prefs).not.toHaveProperty("glucoseRangePalette");
   });
+
+  it("keeps a nested cookie key the store does not know, beside the fields the device adds", async () => {
+    localStorage.setItem("nocturne-prediction-minutes", JSON.stringify(45));
+    localStorage.setItem("nocturne-chart-show-points", JSON.stringify(false));
+    setPrefsCookie({
+      chart: { someFutureKey: "kept", areaMode: "gradient" },
+      prediction: { futurePrediction: 7 },
+    });
+
+    const { prefs } = await bootCookie();
+
+    expect(prefs?.chart).toMatchObject({ someFutureKey: "kept", areaMode: "gradient", showPoints: false });
+    expect(prefs?.prediction).toMatchObject({ futurePrediction: 7, minutes: 45 });
+  });
+
+  it("repairs a field the cookie holds in a form the store cannot read", async () => {
+    localStorage.setItem("nocturne-color-theme", JSON.stringify("trio"));
+    setPrefsCookie({ colorTheme: 42 });
+
+    const { prefs } = await bootCookie();
+
+    expect(prefs).toMatchObject({ colorTheme: "trio" });
+  });
+
+  describe("after boot", () => {
+    const futureCookie = {
+      colorTheme: "trio",
+      chart: { someFutureKey: "kept", areaMode: "deviation" },
+      someFutureField: 1,
+    };
+
+    async function bootedStore() {
+      setPrefsCookie(futureCookie);
+      const store = await loadStore();
+      const cookie = () => store.parsePrefsCookie(store.readCookieFrom(document.cookie, store.PREFS_COOKIE_NAME));
+      return { store, cookie };
+    }
+
+    it("keeps unknown keys when the server's saved preferences are applied", async () => {
+      const { store, cookie } = await bootedStore();
+
+      store.reconcilePreferences({ timeFormat: "24", chart: { showPoints: false } });
+
+      expect(cookie()).toMatchObject({
+        timeFormat: "24",
+        someFutureField: 1,
+        chart: { someFutureKey: "kept", showPoints: false },
+      });
+    });
+
+    it("keeps unknown keys when a preference changes", async () => {
+      const { store, cookie } = await bootedStore();
+
+      store.chartShowPoints.current = false;
+
+      expect(cookie()).toMatchObject({
+        someFutureField: 1,
+        chart: { someFutureKey: "kept", showPoints: false, areaMode: "deviation" },
+      });
+    });
+
+    it("leaves a field the device cleared out of the cookie", async () => {
+      const { store, cookie } = await bootedStore();
+
+      store.colorTheme.forget();
+      store.chartAreaMode.forget();
+      store.chartShowPoints.current = false;
+
+      expect(cookie()).not.toHaveProperty("colorTheme");
+      expect(cookie()?.chart).not.toHaveProperty("areaMode");
+      expect(cookie()?.chart).toMatchObject({ someFutureKey: "kept", showPoints: false });
+    });
+  });
 });

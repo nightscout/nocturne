@@ -86,7 +86,8 @@ public sealed class AlertRuleConditionAuditService : BackgroundService
                     rule.ConditionParams,
                     rule.AutoResolveEnabled,
                     rule.AutoResolveParams,
-                    rule.ClientConfiguration);
+                    rule.ClientConfiguration,
+                    rule.Renotify);
             }
             catch (RustAlertEngineException ex)
             {

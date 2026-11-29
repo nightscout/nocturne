@@ -33,8 +33,8 @@ pub const RESOLUTION: TimeDelta = TimeDelta::nanoseconds(100);
 
 /// The earliest instant strictly after `now` at which an evaluation of
 /// `rule` from `state`, the state this one left, can do anything other than
-/// repeat this one's root and leaves with no transition, or `None` when none
-/// can. A lower bound on the 100 ns tick grid: nothing observable changes at
+/// repeat this one's root and leaves with no transition and no interval
+/// repeat, or `None` when none can. A lower bound on the 100 ns tick grid: nothing observable changes at
 /// a tick before it.
 ///
 /// `evaluated_open` is whether this evaluation found the excursion open. A
@@ -81,6 +81,13 @@ pub(crate) fn next_change_at(
                 }
             }
             TrackerStateKind::Idle | TrackerStateKind::Active => {}
+        }
+        if let Some(due) = rule
+            .renotify
+            .as_ref()
+            .and_then(|policy| state.tracker.repeat_due_at(rule.id, policy))
+        {
+            scan.candidate(if due > now { Some(due) } else { due_now });
         }
         if !tracker.hold_bound_reported()
             && let Some(bound) = tracker.hold_bound()

@@ -1,4 +1,4 @@
-import { createBotState } from "./bot-state.js";
+import { withUpkeepConnection } from "./upkeep-connection.js";
 
 /** The SDK keeps a thread's history under this list key prefix. */
 const HISTORY_KEY_PREFIX = "msg-history:";
@@ -12,11 +12,7 @@ const HISTORY_KEY_PREFIX = "msg-history:";
  * any platform is on.
  */
 export async function purgeThreadHistory(postgresUrl: string): Promise<void> {
-  const state = createBotState(postgresUrl);
-  await state.connect();
-  try {
-    await state.getClient().query("DELETE FROM chat_state_lists WHERE list_key LIKE $1", [`${HISTORY_KEY_PREFIX}%`]);
-  } finally {
-    await state.disconnect();
-  }
+  await withUpkeepConnection(postgresUrl, async (client) => {
+    await client.query("DELETE FROM chat_state_lists WHERE list_key LIKE $1", [`${HISTORY_KEY_PREFIX}%`]);
+  });
 }

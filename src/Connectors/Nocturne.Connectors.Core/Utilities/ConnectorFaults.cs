@@ -4,9 +4,11 @@ using Microsoft.Extensions.Logging;
 namespace Nocturne.Connectors.Core.Utilities;
 
 /// <summary>
-///     The failures a connector survives by skipping what raised them. Anything outside these is a
-///     defect in the connector rather than in what the source sent, and is left to fail the run so it
-///     is seen.
+///     What a connector catch takes. A catch that skips one record, lookup or fetch of the source and
+///     lets the run go on takes a failure of the source (<see cref="IsSourceFailure"/>,
+///     <see cref="IsMalformedRecord"/>); anything else is a defect in the connector and fails the run
+///     so it is seen. A catch that fails or records the whole type or run takes everything but the
+///     caller's cancellation (<see cref="IsNotCallerCancellation"/>).
 /// </summary>
 public static class ConnectorFaults
 {
@@ -43,6 +45,17 @@ public static class ConnectorFaults
         ex is HttpRequestException or TimeoutException or IOException or InvalidDataException
         || IsTimeout(ex, cancellationToken)
         || IsMalformedRecord(ex);
+
+    /// <summary>
+    ///     Every exception except a cancellation the caller asked for through
+    ///     <paramref name="cancellationToken"/>. A timeout surfaces as an
+    ///     <see cref="OperationCanceledException"/> with the token live, so it counts. Defects count
+    ///     too: use this for a catch that fails or records the whole type or run, where nothing is left
+    ///     to skip. A catch that skips one lookup, page or fetch and lets the run go on uses
+    ///     <see cref="IsSourceFailure"/>, so a defect there is not swallowed.
+    /// </summary>
+    public static bool IsNotCallerCancellation(Exception ex, CancellationToken cancellationToken) =>
+        ex is not OperationCanceledException || IsTimeout(ex, cancellationToken);
 
     /// <summary>
     ///     The elements of a vendor array a mapper can map. A <c>null</c> element is a malformed record

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import DemoBanner from "./DemoBanner.svelte";
@@ -29,7 +29,7 @@ describe("DemoBanner", () => {
         "href",
         "/api/v4/demo/session?as=clinic&redirect=/people"
       );
-    await expect.element(page.getByText("Resets in 2h 0m")).toBeVisible();
+    await expect.element(page.getByText("Resets in 2h", { exact: true })).toBeVisible();
   });
 
   it("names the clinic persona and links to the personal view through the session endpoint", async () => {
@@ -83,5 +83,51 @@ describe("DemoBanner", () => {
       .element(page.getByText("Demo, Demotown Diabetes Clinic, synthetic data"))
       .toBeVisible();
     expect(page.getByRole("link").elements()).toHaveLength(0);
+  });
+});
+
+describe("DemoBanner countdown", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const props = (resetAt: string) => ({
+    persona: "personal" as const,
+    nextResetAt: resetAt,
+    nextVisitorResetAt: null,
+  });
+
+  it("counts down as the minutes pass, and not before a minute has passed", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    const start = Date.now();
+    render(DemoBanner, { props: props(new Date(start + 20 * 60_000 + 15_000).toISOString()) });
+    await expect.element(page.getByText("Resets in 20m")).toBeVisible();
+
+    await vi.advanceTimersByTimeAsync(59_000);
+    await expect.element(page.getByText("Resets in 20m")).toBeVisible();
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect.element(page.getByText("Resets in 19m")).toBeVisible();
+  });
+
+  it("says it is resetting once the reset time has passed", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    render(DemoBanner, { props: props(new Date(Date.now() + 30_000).toISOString()) });
+    await expect.element(page.getByText("Resets in 0m")).toBeVisible();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    await expect.element(page.getByText("Resetting soon")).toBeVisible();
+  });
+
+  it("holds no timer once it is gone", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    const screen = render(DemoBanner, { props: props(new Date(Date.now() + 3_600_000).toISOString()) });
+    await expect.element(page.getByText("Resets in 1h", { exact: true })).toBeVisible();
+    expect(vi.getTimerCount()).toBe(1);
+
+    await screen.unmount();
+
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

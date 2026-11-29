@@ -69,6 +69,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         public AlertRuleChannelSnapshot Channel => Channels[0];
         public required Func<NocturneDbContext> Context { get; init; }
         public int Sends;
+        public readonly ConcurrentQueue<AlertPayload> Payloads = new();
         public Func<Task>? OnSend;
         public readonly Mock<IAlertAcknowledgementService> Acknowledgements = new();
         public readonly Mock<IAlertRuleRepository> Rules = new();
@@ -122,8 +123,9 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
             var proxy = new Mock<IClientProxy>();
             proxy
                 .Setup(p => p.SendCoreAsync("alert_dispatch", It.IsAny<object?[]>(), It.IsAny<CancellationToken>()))
-                .Returns(async () =>
+                .Returns<string, object?[], CancellationToken>(async (_, args, _) =>
                 {
+                    Payloads.Enqueue((AlertPayload)args[0]!);
                     Interlocked.Increment(ref Sends);
                     if (OnSend is { } onSend)
                         await onSend();
@@ -162,6 +164,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
                 .AddScoped<AlertRenotifier>()
                 .AddScoped<IAlertSupersessionCheck, AlertSupersessionCheck>()
                 .AddScoped<IAlertSnoozeService, AlertSnoozeService>()
+                .AddScoped<IAlertRepeatCheck, AlertRepeatCheck>()
                 .AddSingleton(canonical.Object)
                 .AddSingleton(EnricherOf())
                 .AddSweepServices()
@@ -187,13 +190,17 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
                     Time, NullLogger<EngineAlarmRelay>.Instance)
                 .HighestAlarmingAsync(CancellationToken.None);
 
-        /// <summary>The evaluation's commit of an opening: excursion, tracker state and owed work.</summary>
-        public async Task<Guid> OpenAsync(bool silent = false)
+        /// <summary>
+        /// The evaluation's commit of an opening: excursion, tracker state and owed work, with the
+        /// repeat clock the engine started at <paramref name="renotifyFrom"/>.
+        /// </summary>
+        public async Task<Guid> OpenAsync(bool silent = false, DateTime? renotifyFrom = null)
         {
             var (transition, _) = await ExcursionTransitionWriter.ApplyAsync(
                 Tracker(), NullLogger.Instance, Rule.Id, null,
                 new TrackerDecision(ExcursionTransitionType.ExcursionOpened, null,
-                    new TrackerPostState(TrackerPostState.Active, true, Opened, null), Silent: silent),
+                    new TrackerPostState(TrackerPostState.Active, true, Opened, null, RenotifyFrom: renotifyFrom),
+                    Silent: silent),
                 null, Opened, CancellationToken.None);
             return transition.ExcursionId!.Value;
         }
@@ -281,6 +288,28 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         public Task CheckSupersessionAsync(IServiceProvider process) =>
             process.GetRequiredService<IAlertSupersessionCheck>().CheckAsync(CancellationToken.None);
 
+        public Task CheckRepeatsAsync(IServiceProvider process, CancellationToken ct = default) =>
+            process.GetRequiredService<IAlertRepeatCheck>().CheckAsync(ct);
+
+        /// <summary>
+        /// Stores <paramref name="renotify"/> on the rule and gives each channel, in order, the level
+        /// it starts at.
+        /// </summary>
+        public async Task RenotifyAsync(string? renotify, params int[] fromLevels)
+        {
+            await using var db = Context();
+            (await db.AlertRules.SingleAsync(r => r.Id == Rule.Id)).Renotify = renotify;
+            var levelled = Channels
+                .Select((c, n) => c with { FromLevel = n < fromLevels.Length ? fromLevels[n] : 0 })
+                .ToList();
+            foreach (var channel in levelled)
+                (await db.AlertRuleChannels.SingleAsync(c => c.Id == channel.Id)).FromLevel = channel.FromLevel;
+            await db.SaveChangesAsync();
+            Rules
+                .Setup(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>> { [Rule.Id] = levelled });
+        }
+
         public async Task<List<AlertInstanceEntity>> InstancesAsync(Guid excursion)
         {
             await using var db = Context();
@@ -311,6 +340,15 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         public Func<Task>? BeforeEndSilence;
         public Func<Task>? AfterEndSilence;
         public Func<Task>? AfterSnoozedRead;
+        public Func<Task>? AfterRepeatRead;
+
+        public override async Task<IReadOnlyList<RepeatCandidate>> GetRepeatCandidatesAsync(CancellationToken ct)
+        {
+            var candidates = await base.GetRepeatCandidatesAsync(ct);
+            if (candidates.Count > 0 && AfterRepeatRead is { } after)
+                await after();
+            return candidates;
+        }
 
         public override async Task SettleTransitionAsync(
             Guid excursionId, ExcursionTransitionType kind, DateTime owedAt, CancellationToken ct)
@@ -366,22 +404,24 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         }
 
         public override async Task<QuietEnd> EndLapsedSnoozeAsync(
-            Guid instanceId, DateTime lapsedUntil, DateTime? silencedAt, DateTime? renotifyAt, CancellationToken ct)
+            Guid instanceId, DateTime lapsedUntil, DateTime? silencedAt, DateTime? renotifyAt, int level,
+            DateTime? renotifyFrom, CancellationToken ct)
         {
             if (BeforeEndLapsedSnooze is { } before)
                 await before();
-            var end = await base.EndLapsedSnoozeAsync(instanceId, lapsedUntil, silencedAt, renotifyAt, ct);
+            var end = await base.EndLapsedSnoozeAsync(instanceId, lapsedUntil, silencedAt, renotifyAt, level, renotifyFrom, ct);
             if (AfterEndLapsedSnooze is { } after)
                 await after();
             return end;
         }
 
         public override async Task<QuietEnd> EndSilenceAsync(
-            Guid excursionId, DateTime silencedSince, DateTime? hysteresisStartedAt, DateTime? renotifyAt, CancellationToken ct)
+            Guid excursionId, DateTime silencedSince, DateTime? hysteresisStartedAt, DateTime? renotifyAt, int level,
+            DateTime? renotifyFrom, CancellationToken ct)
         {
             if (BeforeEndSilence is { } before)
                 await before();
-            var end = await base.EndSilenceAsync(excursionId, silencedSince, hysteresisStartedAt, renotifyAt, ct);
+            var end = await base.EndSilenceAsync(excursionId, silencedSince, hysteresisStartedAt, renotifyAt, level, renotifyFrom, ct);
             if (AfterEndSilence is { } after)
                 await after();
             return end;
@@ -451,6 +491,164 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
             .Setup(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>> { [rule] = channelSnapshots });
         return seeded;
+    }
+
+    private const string RepeatEveryFiveMinutesAtLevelTwo =
+        """{"interval_minutes":5,"steps":[{"after":1,"level":2}]}""";
+
+    [Fact]
+    public async Task A_due_repeat_records_its_count_and_level_and_reaches_the_channels_at_that_level_once()
+    {
+        var tenant = await SeedAsync(channels: 2);
+        await tenant.RenotifyAsync(RepeatEveryFiveMinutesAtLevelTwo, 0, 2);
+        var excursion = await tenant.OpenAsync(renotifyFrom: Opened);
+        var process = tenant.Process();
+        await tenant.HandleOpenedAsync(process, excursion);
+        tenant.Sends.Should().Be(1, "the opening is level 0, below the second channel's level");
+
+        var due = Opened.AddMinutes(5);
+        tenant.Time.SetUtcNow(due);
+        await tenant.CheckRepeatsAsync(process);
+        await tenant.CheckRepeatsAsync(process);
+
+        tenant.Sends.Should().Be(3, "the repeat reaches both channels, and the second check finds it sent");
+        tenant.Payloads.Skip(1).Should().AllSatisfy(p =>
+            (p.Level, p.Cause).Should().Be((2, (AlertRenotifyCause?)AlertRenotifyCause.Interval)));
+        var row = (await tenant.InstancesAsync(excursion)).Single();
+        (row.RenotifyCount, row.RenotifyLevel, row.RenotifyCause, row.RenotifiedAt)
+            .Should().Be((1, 2, AlertRenotifyCauses.Interval, (DateTime?)due));
+        (await tenant.OwedAsync(excursion)).Opened.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_owed_repeat_is_sent_by_the_sweep_at_the_level_it_recorded_after_the_steps_are_removed()
+    {
+        var tenant = await SeedAsync();
+        await tenant.RenotifyAsync(RepeatEveryFiveMinutesAtLevelTwo);
+        var excursion = await tenant.OpenAsync(renotifyFrom: Opened);
+        var process = tenant.Process();
+        await tenant.HandleOpenedAsync(process, excursion);
+        var due = Opened.AddMinutes(5);
+        tenant.Time.SetUtcNow(due);
+        using var dies = new CancellationTokenSource();
+        tenant.OnSend = () =>
+        {
+            tenant.OnSend = null;
+            dies.Cancel();
+            throw new OperationCanceledException(dies.Token);
+        };
+
+        await tenant.Invoking(t => t.CheckRepeatsAsync(process, dies.Token)).Should().ThrowAsync<OperationCanceledException>();
+        await tenant.RenotifyAsync("""{"interval_minutes":5}""");
+        await tenant.SweepAsync(process, due + AlertSweepJob.OwedTransitionLease + TimeSpan.FromSeconds(1));
+
+        tenant.Sends.Should().Be(3, "the send the dying process made never reached the instance, and the sweep's does");
+        (tenant.Payloads.Last().Level, tenant.Payloads.Last().Cause)
+            .Should().Be((2, (AlertRenotifyCause?)AlertRenotifyCause.Interval));
+        (await tenant.OwedAsync(excursion)).Opened.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_repeat_a_member_muted_skips_only_that_members_channel_and_still_counts()
+    {
+        var tenant = await SeedAsync();
+        await tenant.RenotifyAsync("""{"interval_minutes":5}""");
+        var muter = Guid.CreateVersion7();
+        var excursion = await tenant.OpenAsync(renotifyFrom: Opened);
+        await using (var db = tenant.Context())
+        {
+            db.Subjects.Add(new SubjectEntity { Id = muter, Name = "Member" });
+            db.AlertExcursionMutes.Add(new AlertExcursionMuteEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant.Id, SubjectId = muter, AlertExcursionId = excursion,
+                CreatedAt = Opened,
+            });
+            await db.SaveChangesAsync();
+        }
+        var inApp = new AlertRuleChannelSnapshot(
+            Guid.CreateVersion7(), tenant.Rule.Id, ChannelType.InApp, muter.ToString(), null, 1);
+        tenant.Rules
+            .Setup(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>>
+            {
+                [tenant.Rule.Id] = [tenant.Channel, inApp],
+            });
+        tenant.Members
+            .Setup(m => m.ListLivePeopleAsync(tenant.Id, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var process = tenant.Process();
+        await tenant.HandleOpenedAsync(process, excursion);
+
+        tenant.Time.SetUtcNow(Opened.AddMinutes(5));
+        await tenant.CheckRepeatsAsync(process);
+        tenant.Time.SetUtcNow(Opened.AddMinutes(10));
+        await tenant.CheckRepeatsAsync(process);
+
+        (await tenant.InstancesAsync(excursion)).Single().RenotifyCount.Should().Be(2);
+        tenant.Sends.Should().Be(3, "the channel nobody muted gets the opening and both repeats");
+        (await tenant.DeliveriesAsync(excursion)).Should().NotContain(d => d.Destination == muter.ToString());
+    }
+
+    [Fact]
+    public async Task A_repeat_Do_Not_Disturb_covers_is_held_and_not_counted()
+    {
+        var tenant = await SeedAsync(AlertRuleSeverity.Warning);
+        await tenant.RenotifyAsync("""{"interval_minutes":5}""");
+        var excursion = await tenant.OpenAsync(renotifyFrom: Opened);
+        var process = tenant.Process();
+        await tenant.HandleOpenedAsync(process, excursion);
+        tenant.Dnd = new HashSet<DndScope> { DndScope.All };
+
+        tenant.Time.SetUtcNow(Opened.AddMinutes(5));
+        await tenant.CheckRepeatsAsync(process);
+
+        (await tenant.InstancesAsync(excursion)).Single().RenotifyCount.Should().Be(0);
+        tenant.Sends.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_acknowledgement_between_the_repeat_read_and_its_record_leaves_nothing_recorded_or_sent()
+    {
+        var tenant = await SeedAsync();
+        await tenant.RenotifyAsync("""{"interval_minutes":5}""");
+        var excursion = await tenant.OpenAsync(renotifyFrom: Opened);
+        var repository = tenant.Hooked();
+        var process = tenant.Process(repository);
+        await tenant.HandleOpenedAsync(process, excursion);
+        repository.AfterRepeatRead = async () =>
+        {
+            repository.AfterRepeatRead = null;
+            await tenant.RealAcknowledgements().AcknowledgeExcursionAsync(
+                tenant.Id, excursion, "user:caregiver", AlertAcknowledgementAuthority.System, broadcast: false,
+                CancellationToken.None);
+        };
+
+        tenant.Time.SetUtcNow(Opened.AddMinutes(5));
+        await tenant.CheckRepeatsAsync(process);
+
+        var row = (await tenant.InstancesAsync(excursion)).Single();
+        (row.RenotifyCount, row.RenotifiedAt).Should().Be((0, (DateTime?)null));
+        tenant.Sends.Should().Be(1, "only the opening was sent");
+    }
+
+    [Fact]
+    public async Task An_alert_with_no_repeat_clock_gets_one_from_the_sweep_and_repeats_one_interval_later()
+    {
+        var tenant = await SeedAsync();
+        var excursion = await tenant.OpenAsync();
+        var process = tenant.Process();
+        await tenant.HandleOpenedAsync(process, excursion);
+        await tenant.RenotifyAsync("""{"interval_minutes":5}""");
+
+        var added = Opened.AddMinutes(30);
+        tenant.Time.SetUtcNow(added);
+        await tenant.CheckRepeatsAsync(process);
+        tenant.Sends.Should().Be(1, "the clock starts when the sweep first sees the policy");
+        tenant.Time.SetUtcNow(added.AddMinutes(5));
+        await tenant.CheckRepeatsAsync(process);
+
+        (await tenant.InstancesAsync(excursion)).Single().RenotifiedAt.Should().Be(added.AddMinutes(5));
+        tenant.Sends.Should().Be(2);
     }
 
     [Fact]
@@ -1589,7 +1787,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         var validator = new Mock<IAlertRuleConditionValidator>();
         validator
             .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(),
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([new RustValidationIssue("condition", "threshold", "field_missing", "value")]);
         return new UnevaluableRuleNotice(
             process.GetRequiredService<IAlertRepository>(), tenant.Rules.Object, process.GetRequiredService<ITenantAccessor>(),

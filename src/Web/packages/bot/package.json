@@ -21,6 +21,10 @@
     "./thread-history": {
       "types": "./dist/lib/thread-history.d.ts",
       "default": "./dist/lib/thread-history.js"
+    },
+    "./state-sweep": {
+      "types": "./dist/lib/state-sweep.d.ts",
+      "default": "./dist/lib/state-sweep.js"
     }
   },
   "type": "module",
@@ -46,6 +50,7 @@
     "@nocturne/ui": "workspace:*",
     "@resend/chat-sdk-adapter": "^0.2.2",
     "chat": "4.45.0",
+    "pg": "8.20.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "winston": "^3.11.0"
@@ -54,6 +59,7 @@
     "@chat-adapter/state-memory": "4.45.0",
     "@nocturne/eslint-config": "workspace:*",
     "@types/node": "^20.10.6",
+    "@types/pg": "8.15.6",
     "@vitest/coverage-v8": "4.1.6",
     "eslint": "^10.3.0",
     "rimraf": "^5.0.5",

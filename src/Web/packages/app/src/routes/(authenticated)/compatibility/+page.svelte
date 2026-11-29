@@ -3,16 +3,12 @@
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import { onMount, onDestroy } from "svelte";
-  import {
-    getCompatibilityData,
-    getCompatibilityMetrics,
-    getCompatibilityAnalyses,
-  } from "./data.remote";
+  import { onMount } from "svelte";
+  import { getCompatibilityData } from "./data.remote";
   import { formatDateTimeCompact } from "#lib/utils/formatting.js";
   import { formatElapsedMs } from "#lib/utils/duration.js";
-  import type { AnalysisListItemDto } from "#lib/api/index.js";
   import { getMatchTypeDisplay } from "#lib/utils/compatibility-match.js";
+  import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -22,7 +18,8 @@
   import * as Select from "#lib/components/ui/select/index.js";
   import * as Table from "#lib/components/ui/table/index.js";
 
-  // Get filter params from URL
+  const POLL_INTERVAL_MS = 5000;
+
   const urlParams = $derived({
     requestPath: page.url.searchParams.get("requestPath") || undefined,
     overallMatch: page.url.searchParams.get("overallMatch")
@@ -33,10 +30,8 @@
     skip: parseInt(page.url.searchParams.get("skip") || "0", 10),
   });
 
-  // Fetch data using remote function
   const compatibilityQuery = $derived(getCompatibilityData(urlParams));
 
-  // Use derived values for the fetched data to maintain reactivity
   const analyses = $derived(compatibilityQuery.current?.analyses ?? []);
   const metrics = $derived(
     compatibilityQuery.current?.metrics ?? {
@@ -49,19 +44,16 @@
   const config = $derived(compatibilityQuery.current?.config ?? { nightscoutUrl: "" });
   const filters = $derived(compatibilityQuery.current?.filters ?? { requestPath: "", requestMethod: "", overallMatch: "" });
 
-  // Mutable state
   let isPolling = $state(true);
-  let lastUpdate = $state(new Date());
-  let nocturneUrl = $state(""); // Auto-detected URL
+  let lastUpdate = $state<Date | null>(null);
+  let nocturneUrl = $state("");
 
-  // Local override for analyses when polling
-  let polledAnalyses = $state<AnalysisListItemDto[] | null>(null);
-  let polledMetrics = $state<typeof metrics | null>(null);
+  $effect(() => {
+    if (compatibilityQuery.current) lastUpdate = new Date();
+  });
 
-  // Polling interval (5 seconds)
-  let pollInterval: ReturnType<typeof setInterval> | null = null;
+  refreshOnVisible(() => void compatibilityQuery.refresh(), POLL_INTERVAL_MS, () => isPolling);
 
-  // Filter inputs, seeded from the filters the server accepted
   let filterPath = $state("");
   let filterMethod = $state("");
   let filterMatch = $state("");
@@ -72,7 +64,7 @@
     { value: "2", label: "Major differences" },
     { value: "3", label: "Critical" },
   ];
-  let showCompatible = $state(false); // Hide compatible by default
+  let showCompatible = $state(false);
 
   // The inputs take the filters the server accepted once per address. A refetch of the same address
   // must not overwrite what the person has typed since.
@@ -86,66 +78,15 @@
     filterMatch = filters.overallMatch || "";
   });
 
-  // Helper to determine if analysis is compatible
   function isCompatible(matchType: number | undefined) {
     if (matchType === undefined) return false;
-    return matchType === 0 || matchType === 1; // Perfect or Minor Differences
+    return matchType === 0 || matchType === 1;
   }
 
-  // Poll for new data
-  async function pollData() {
-    try {
-      const filters = {
-        ...filterPath && { requestPath: filterPath },
-        ...filterMethod && { requestMethod: filterMethod },
-        ...filterMatch && { overallMatch: parseInt(filterMatch) },
-        count: 100,
-        skip: 0,
-      };
-
-      const [metricsResult, analysesResult] = await Promise.all([
-        getCompatibilityMetrics(),
-        getCompatibilityAnalyses(filters),
-      ]);
-
-      polledMetrics = metricsResult;
-      polledAnalyses = analysesResult;
-      lastUpdate = new Date();
-    } catch (err) {
-      console.error("Error polling data:", err);
-    }
-  }
-
-  // Start/stop polling
   onMount(() => {
-    // Auto-detect the Nocturne URL from the browser
-    if (typeof window !== "undefined") {
-      nocturneUrl = `${window.location.protocol}//${window.location.host}`;
-    }
-
-    if (isPolling) {
-      pollInterval = setInterval(pollData, 5000); // Poll every 5 seconds
-    }
+    nocturneUrl = `${window.location.protocol}//${window.location.host}`;
   });
 
-  onDestroy(() => {
-    if (pollInterval) {
-      clearInterval(pollInterval);
-    }
-  });
-
-  // Toggle polling
-  function togglePolling() {
-    isPolling = !isPolling;
-    if (isPolling) {
-      pollInterval = setInterval(pollData, 5000);
-    } else if (pollInterval) {
-      clearInterval(pollInterval);
-      pollInterval = null;
-    }
-  }
-
-  // Apply filters
   function applyFilters() {
     const params = new URLSearchParams(
       Object.entries({
@@ -157,7 +98,6 @@
     goto(resolve(`compatibility?${params.toString()}`));
   }
 
-  // Clear filters
   function clearFilters() {
     filterPath = "";
     filterMethod = "";
@@ -165,40 +105,35 @@
     goto(resolve('compatibility'));
   }
 
-  // Filtered analyses based on showCompatible
-  // Use polled data if available, otherwise use the derived fetched data
-  const activeAnalyses = $derived(polledAnalyses ?? analyses);
-  const activeMetrics = $derived(polledMetrics ?? metrics);
-
   let filteredAnalyses = $derived(
     showCompatible
-      ? activeAnalyses
-      : activeAnalyses.filter((a) => !isCompatible(a.overallMatch))
+      ? analyses
+      : analyses.filter((a) => !isCompatible(a.overallMatch))
   );
 
 </script>
 
 <div class="@container container mx-auto p-3 @md:p-6 space-y-6">
-  <!-- Header -->
   <div class="flex flex-col gap-3 @lg:flex-row @lg:justify-between @lg:items-center">
     <div class="flex items-center gap-3">
       <Link class="size-6 text-primary" />
       <h1 class="text-3xl font-bold">Compatibility testing</h1>
     </div>
     <div class="flex flex-wrap gap-2 items-center">
-      <span class="text-sm text-muted-foreground">
-        Last update: {formatDateTimeCompact(lastUpdate.toISOString())}
-      </span>
+      {#if lastUpdate}
+        <span class="text-sm text-muted-foreground">
+          Last update: {formatDateTimeCompact(lastUpdate.toISOString())}
+        </span>
+      {/if}
       <Button
         variant={isPolling ? "default" : "secondary"}
-        onclick={togglePolling}
+        onclick={() => (isPolling = !isPolling)}
       >
         {isPolling ? "Polling active" : "Polling paused"}
       </Button>
     </div>
   </div>
 
-  <!-- Configuration Card -->
   <Card.Root>
     <Card.Header>
       <Card.Title><h2 class="text-xl font-semibold">Configuration</h2></Card.Title>
@@ -217,33 +152,31 @@
     </Card.Content>
   </Card.Root>
 
-  <!-- Metrics Cards -->
   <div class="grid grid-cols-1 @xl:grid-cols-2 @5xl:grid-cols-4 gap-4">
     <Card.Root size="sm">
       <Card.Title variant="muted"><h3 class="text-sm font-normal">Total requests</h3></Card.Title>
-      <p class="text-3xl font-bold">{activeMetrics.totalRequests || 0}</p>
+      <p class="text-3xl font-bold">{metrics.totalRequests || 0}</p>
     </Card.Root>
     <Card.Root size="sm">
       <Card.Title variant="muted"><h3 class="text-sm font-normal">Compatibility score</h3></Card.Title>
       <p class="text-3xl font-bold">
-        {(activeMetrics.compatibilityScore || 0).toFixed(1)}%
+        {(metrics.compatibilityScore || 0).toFixed(1)}%
       </p>
     </Card.Root>
     <Card.Root size="sm">
       <Card.Title variant="muted"><h3 class="text-sm font-normal">Critical issues</h3></Card.Title>
       <p class="text-3xl font-bold text-destructive">
-        {activeMetrics.criticalDifferences || 0}
+        {metrics.criticalDifferences || 0}
       </p>
     </Card.Root>
     <Card.Root size="sm">
       <Card.Title variant="muted"><h3 class="text-sm font-normal">Avg response time</h3></Card.Title>
       <p class="text-3xl font-bold">
-        {formatElapsedMs(activeMetrics.averageNocturneResponseTime || 0)}
+        {formatElapsedMs(metrics.averageNocturneResponseTime || 0)}
       </p>
     </Card.Root>
   </div>
 
-  <!-- Filters -->
   <Card.Root>
     <Card.Header>
       <Card.Title><h2 class="text-xl font-semibold">Filters</h2></Card.Title>
@@ -299,7 +232,6 @@
     </Card.Content>
   </Card.Root>
 
-  <!-- Analyses Table -->
   <Card.Root size="flush">
     <div class="px-6 py-4 border-b">
       <h2 class="text-xl font-semibold">

@@ -102,17 +102,10 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                 gone = confirmed;
             }
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
         {
             _logger.LogWarning(ex,
                 "[{ConnectorSource}] Reading open overrides and temporary targets again failed; reading them next sync",
-                ConnectorSource);
-            return new PagedCrawlOutcome(0, true);
-        }
-        catch (OperationCanceledException ex) when (ConnectorFaults.IsTimeout(ex, cancellationToken))
-        {
-            _logger.LogWarning(ex,
-                "[{ConnectorSource}] Reading open overrides and temporary targets again timed out; reading them next sync",
                 ConnectorSource);
             return new PagedCrawlOutcome(0, true);
         }

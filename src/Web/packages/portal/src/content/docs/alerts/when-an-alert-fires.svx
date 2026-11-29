@@ -17,14 +17,17 @@ acknowledging, snoozing and Do not disturb each do.
 ## What happens straight away
 
 1. The alert is recorded in **Alerts > History**, with the time it started.
-2. Unless Do not disturb holds it back, it is sent to **every channel** on the
-   rule at once.
+2. Unless Do not disturb holds it back, it goes at once to the channels on the
+   rule that start at level 0. Without levels, that is **every channel**. See
+   [Repeat](/docs/alerts/building-rules#repeat).
 3. In the Nocturne app, it shows as an active alert until it ends.
 
-Nocturne sends the alert **once**, when it fires. It does not repeat it on its
-own while the alert stays open. It sends it again only when a snooze runs out
-and the alert is still there. If you want someone else told when nobody
-responds, build that as its own rule. See
+If the rule has no repeat, Nocturne sends the alert **once**, when it fires. If
+the rule has a repeat, Nocturne sends the alert again at its interval until
+someone acknowledges it. Its steps can send it to more channels as it
+continues. See [Repeat](/docs/alerts/building-rules#repeat). Nocturne also sends the alert
+again when a snooze runs out and the alert is still there. To tell someone else
+when nobody responds, you can also build that as its own rule. See
 [Example rules](/docs/alerts/recipes#tell-someone-else-if-nobody-responds).
 
 ## How an alert ends

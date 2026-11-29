@@ -1,4 +1,6 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Mappers;
@@ -31,16 +33,16 @@ internal static class StateSpanSuccession
     internal const int LookupsPerStatement = 200;
 
     /// <summary>
-    /// PumpMode mixes independent dimensions (Automatic/Manual loop mode vs Suspended delivery) which
-    /// can legitimately overlap, so only the same state is mutually exclusive there. Other exclusive
+    /// Whether a span of <paramref name="category"/> conflicts only with spans of its line
+    /// (<see cref="PumpModeLines"/>): in PumpMode a loop mode and a suspension can overlap. Other exclusive
     /// categories conflict whatever their state.
     /// </summary>
-    internal static bool SameStateOnly(string category) =>
+    internal static bool LineScoped(string category) =>
         string.Equals(category, nameof(StateSpanCategory.PumpMode), StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>A span can follow only spans of its category, and in PumpMode only of its state.</summary>
-    internal static (string Category, string? State, DateTime Start) Key(string category, string? state, DateTime start) =>
-        (category, SameStateOnly(category) ? state : null, start);
+    /// <summary>A span can follow only spans of its category, and in PumpMode only of its line.</summary>
+    internal static (string Category, PumpModeLine? Line, DateTime Start) Key(string category, string? state, DateTime start) =>
+        (category, LineScoped(category) ? PumpModeLines.Of(state) : null, start);
 
     /// <summary>
     /// Whether <paramref name="later"/> is a live span that ends <paramref name="open"/>, whose metadata
@@ -51,7 +53,7 @@ internal static class StateSpanSuccession
         later.DeletedAt == null
         && string.Equals(later.Category, open.Category, StringComparison.Ordinal)
         && later.StartTimestamp > open.StartTimestamp
-        && (!SameStateOnly(open.Category) || string.Equals(later.State, open.State, StringComparison.Ordinal))
+        && (!LineScoped(open.Category) || PumpModeLines.OnOneLine(later.State, open.State))
         && !EndsNothing(later)
         && Supersedes(open, metadata, later);
 
@@ -62,7 +64,7 @@ internal static class StateSpanSuccession
     /// span so releases the spans it ended (<see cref="Extensions.StateSpanSupersessionExtensions.SaveUploadAsync"/>).
     /// </summary>
     internal static bool EndsNothing(StateSpanEntity span) =>
-        SameStateOnly(span.Category) && span.EndTimestamp == span.StartTimestamp;
+        LineScoped(span.Category) && span.EndTimestamp == span.StartTimestamp;
 
     /// <summary>
     /// Whether <paramref name="entity"/> ends <paramref name="other"/> in an exclusive category.
@@ -110,7 +112,7 @@ internal static class StateSpanSuccession
     {
         var seen = new HashSet<Guid>();
         for (var span = removed;
-             SameStateOnly(span.Category) && span.EndTimestamp is not null && !EndsNothing(span) && seen.Add(span.Id);
+             LineScoped(span.Category) && span.EndTimestamp is not null && !EndsNothing(span) && seen.Add(span.Id);
              span = superseders[span.SupersededById!.Value])
         {
             if (Extensions.StateSpanSupersessionExtensions.SupersededEnd(span, superseders) is null)
@@ -154,12 +156,12 @@ internal static class StateSpanSuccession
     internal static Func<StateSpanEntity, bool> Reaches(IEnumerable<StateSpanEntity> arrived)
     {
         var startsByLine = arrived
-            .GroupBy(s => (s.Category, Line: Key(s.Category, s.State, default).State ?? string.Empty))
+            .GroupBy(s => (s.Category, Key(s.Category, s.State, default).Line))
             .ToDictionary(
                 line => line.Key,
                 line => line.Select(s => s.StartTimestamp).Distinct().Order().ToArray());
         return span => startsByLine.TryGetValue(
-                   (span.Category, Key(span.Category, span.State, default).State ?? string.Empty), out var starts)
+                   (span.Category, Key(span.Category, span.State, default).Line), out var starts)
                && StartsWithin(starts, span.StartTimestamp, span.EndTimestamp);
     }
 
@@ -175,10 +177,10 @@ internal static class StateSpanSuccession
     /// Per key, the first <see cref="Candidates"/> stored live spans a span of that key can follow,
     /// oldest first, by start then id: one statement per <see cref="LookupsPerStatement"/> keys.
     /// </summary>
-    internal static async Task<Dictionary<(string Category, string? State, DateTime Start), List<StateSpanEntity>>>
+    internal static async Task<Dictionary<(string Category, PumpModeLine? Line, DateTime Start), List<StateSpanEntity>>>
         LoadCandidatesAsync(
             NocturneDbContext db,
-            IReadOnlyCollection<(string Category, string? State, DateTime Start)> keys,
+            IReadOnlyCollection<(string Category, PumpModeLine? Line, DateTime Start)> keys,
             CancellationToken cancellationToken)
     {
         var later = keys.ToDictionary(k => k, _ => new List<StateSpanEntity>());
@@ -237,17 +239,27 @@ internal static class StateSpanSuccession
     /// <see cref="Guid.CompareTo(Guid)"/>.
     /// </summary>
     private static IQueryable<StateSpanEntity> After(
-        NocturneDbContext db, (string Category, string? State, DateTime Start) key, Guid? afterId)
+        NocturneDbContext db, (string Category, PumpModeLine? Line, DateTime Start) key, Guid? afterId)
     {
-        var (category, state, start) = key;
+        var (category, line, start) = key;
         var spans = db.StateSpans.AsNoTracking().Where(s => s.Category == category);
         spans = afterId is { } id
             ? spans.Where(s => s.StartTimestamp >= start
                 && (s.StartTimestamp > start || s.Id.CompareTo(id) > 0))
             : spans.Where(s => s.StartTimestamp > start);
-        if (state is not null)
-            spans = spans.Where(s => s.State == state);
+        if (line is { } scoped)
+            spans = spans.Where(OnLine(scoped));
         return spans.OrderBy(s => s.StartTimestamp).ThenBy(s => s.Id);
+    }
+
+    /// <summary>Whether a stored span is on <paramref name="line"/>, as a query can translate it.</summary>
+    internal static Expression<Func<StateSpanEntity, bool>> OnLine(PumpModeLine line)
+    {
+        var on = PumpModeLines.On(line);
+        var span = Expression.Parameter(typeof(StateSpanEntity), "s");
+        var state = Expression.Property(span, nameof(StateSpanEntity.State));
+        return Expression.Lambda<Func<StateSpanEntity, bool>>(
+            ReplacingExpressionVisitor.Replace(on.Parameters[0], state, on.Body), span);
     }
 
     /// <summary>Set by member initialisation, which EF can translate on both sides of a union.</summary>

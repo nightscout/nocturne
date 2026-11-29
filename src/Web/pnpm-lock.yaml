@@ -326,6 +326,9 @@ importers:
       chat:
         specifier: 4.45.0
         version: 4.45.0(supports-color@7.2.0)(zod@4.6.7)
+      pg:
+        specifier: 8.20.0
+        version: 8.20.0
       react:
         specifier: ^19.2.0
         version: 19.2.6
@@ -345,6 +348,9 @@ importers:
       '@types/node':
         specifier: ^20.10.6
         version: 20.19.25
+      '@types/pg':
+        specifier: 8.15.6
+        version: 8.15.6
       '@vitest/coverage-v8':
         specifier: 4.1.6
         version: 4.1.6(@vitest/browser@4.1.6)(vitest@4.1.6)

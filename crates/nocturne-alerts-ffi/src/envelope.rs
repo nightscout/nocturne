@@ -156,6 +156,10 @@ pub(crate) struct WireTracker {
     snooze_count: u32,
     #[serde(default)]
     silenced_since: Option<DateTime<Utc>>,
+    #[serde(default)]
+    renotify_count: u32,
+    #[serde(default)]
+    renotify_from: Option<DateTime<Utc>>,
 }
 
 impl WireTracker {
@@ -186,11 +190,16 @@ impl WireTracker {
         if let Some(at) = self.silenced_since {
             check_timestamp(at, "tracker.silenced_since")?;
         }
+        if let Some(at) = self.renotify_from {
+            check_timestamp(at, "tracker.renotify_from")?;
+        }
         let lifecycle = Lifecycle {
             acknowledged_at: self.acknowledged_at,
             snoozed_until: self.snoozed_until,
             snooze_count: self.snooze_count,
             silenced_since: self.silenced_since,
+            renotify_count: self.renotify_count,
+            renotify_from: self.renotify_from,
         };
         let restored = match TrackerStateKind::from_wire(s) {
             Some(state) => TrackerState {

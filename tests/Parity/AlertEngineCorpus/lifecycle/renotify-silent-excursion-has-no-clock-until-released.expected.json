@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "scenario": "renotify-silent-excursion-has-no-clock-until-released",
+  "steps": [
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 1,
+        "silent": true
+      },
+      "tracker": {
+        "state": "active",
+        "silenced_since": "2026-01-05T12:00:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "none"
+      },
+      "tracker": {
+        "state": "active",
+        "silenced_since": "2026-01-05T12:00:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "renotify",
+        "released": true
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_from": "2026-01-05T12:31:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "none"
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_from": "2026-01-05T12:31:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "renotify",
+        "interval": true,
+        "count": 1
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_count": 1,
+        "renotify_from": "2026-01-05T12:41:00Z"
+      }
+    }
+  ]
+}

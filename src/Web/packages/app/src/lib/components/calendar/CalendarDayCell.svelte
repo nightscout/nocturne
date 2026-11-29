@@ -38,7 +38,6 @@
     getTrackerLevel,
     getTrackerTone,
     formatTrackerStartTime,
-    formatTrackerAge,
     openCompletionDialog,
   }: {
     day: CalendarSlot;
@@ -56,7 +55,6 @@
     getTrackerLevel: (instance: TrackerInstanceDto) => string;
     getTrackerTone: (eventType: string, level: string) => string;
     formatTrackerStartTime: (startedAt: string | undefined) => string | null;
-    formatTrackerAge: (hours: number | undefined) => string;
     openCompletionDialog: (instance: TrackerInstanceDto, def: TrackerDefinitionDto | undefined, date: string) => void;
   } = $props();
 
@@ -159,7 +157,6 @@
                 {category}
                 {startTime}
                 {level}
-                {formatTrackerAge}
                 {openCompletionDialog}
                 {def}
               />
@@ -303,7 +300,6 @@
                 {category}
                 {startTime}
                 {level}
-                {formatTrackerAge}
                 {openCompletionDialog}
                 {def}
               />
@@ -350,7 +346,6 @@
                 {category}
                 {startTime}
                 {level}
-                {formatTrackerAge}
                 {openCompletionDialog}
                 {def}
               />

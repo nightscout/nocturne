@@ -20,6 +20,8 @@ const LABEL_MAP: Record<NotificationLabel, string> = {
     "This rule cannot run as set, so it sends no alerts. Open the rule, check its settings, and save it.",
   [NotificationLabel.AlertPartlyUnevaluableSubtitle]:
     "This rule sends alerts, but its auto-resolve or smart snooze conditions cannot run as set. Open the rule, check its settings, and save it.",
+  [NotificationLabel.AlertRepeatUnevaluableSubtitle]:
+    "This rule sends alerts, but its repeat settings cannot run as set, so it sends each alert one time only. Open the rule, check its settings, and save it.",
   [NotificationLabel.AlertHeldSubtitle]:
     "This rule has waited 24 hours for usable data, so it cannot send alerts until usable data comes back. Open the rule to see the cause.",
   [NotificationLabel.AlertHeldClosedSubtitle]:

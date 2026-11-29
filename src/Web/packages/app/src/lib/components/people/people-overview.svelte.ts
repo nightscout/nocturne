@@ -1,6 +1,6 @@
 import { getOverview } from "#lib/api/generated/myTenants.generated.remote.js";
 import type { OverviewRuleSet } from "@nocturne/api-client";
-import { pollWhileVisible } from "#lib/utils/poll-while-visible.svelte.js";
+import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
 import { followOverview } from "./live-overview.svelte.js";
 import { PERSON_POLL_MS } from "./person.js";
 import { overviewRequest, type QueryState } from "./people-query.js";
@@ -32,7 +32,7 @@ export function followPeople(read: () => PeopleRead, alongside: () => void, rule
     return () => clearTimeout(reread);
   });
   // A bare await would answer with the value this page already holds.
-  pollWhileVisible(() => {
+  refreshOnVisible(() => {
     void query?.refresh();
     alongside();
   }, PERSON_POLL_MS);

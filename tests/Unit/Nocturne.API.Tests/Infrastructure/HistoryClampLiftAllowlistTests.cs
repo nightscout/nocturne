@@ -1,5 +1,3 @@
-using Microsoft.CodeAnalysis.CSharp.Syntax;
-
 namespace Nocturne.API.Tests.Infrastructure;
 
 /// <summary>
@@ -91,31 +89,6 @@ public class HistoryClampLiftAllowlistTests
         Allowed.Except(Callers).Should().BeEmpty("a stale entry would silently cover a future call in that member");
     }
 
-    private static List<string> Scan()
-    {
-        var callers = new List<string>();
-
-        foreach (var source in RepoSources.Src)
-        {
-            if (!source.Text.Contains(Method, StringComparison.Ordinal))
-                continue;
-
-            var file = source.Path;
-            callers.AddRange(source.Tree.GetRoot()
-                .DescendantNodes()
-                .Where(node => node switch
-                {
-                    MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText == Method,
-                    MemberBindingExpressionSyntax binding => binding.Name.Identifier.ValueText == Method,
-                    IdentifierNameSyntax name => name.Identifier.ValueText == Method
-                        && name.Parent is not (MemberAccessExpressionSyntax or MemberBindingExpressionSyntax),
-                    _ => false,
-                })
-                .Select(EnclosingMember.Of)
-                .Distinct()
-                .Select(member => $"{file}: {member}"));
-        }
-
-        return callers;
-    }
+    private static List<string> Scan() =>
+        RepoSources.Src.SelectMany(source => SourceMentions.Calling(source, [Method])).ToList();
 }

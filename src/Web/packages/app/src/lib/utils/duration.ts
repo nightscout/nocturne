@@ -18,6 +18,20 @@ export function formatMinutesDuration(totalMinutes: number): string {
 }
 
 /**
+ * Time left until `endsAt` at `now` (epoch milliseconds), as
+ * {@link formatMinutesDuration}, or null once it has passed. Floors to the
+ * minute, so a countdown never reads longer than what is left.
+ */
+export function formatCountdown(
+  endsAt: Date | string,
+  now: number
+): string | null {
+  const msLeft = new Date(endsAt).getTime() - now;
+  if (msLeft <= 0) return null;
+  return formatMinutesDuration(Math.floor(msLeft / 60_000));
+}
+
+/**
  * Time between two instants, as {@link formatMinutesDuration}. Anything under a
  * minute reads "< 1m", so a span that exists is never rendered as "0m".
  *

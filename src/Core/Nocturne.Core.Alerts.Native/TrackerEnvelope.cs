@@ -30,6 +30,9 @@ public sealed record RustTrackerProcessRequest
 
     /// <summary>The relation and the open set an opening reads; null, the rule is not silent.</summary>
     public RustSupersession? Supersession { get; init; }
+
+    /// <summary>The rule's repeat policy, which starts the clock of an opening that is not silent.</summary>
+    public RustRenotify? Renotify { get; init; }
 }
 
 /// <summary>Request envelope for <c>nocturne_alerts_tracker_force_close</c>.</summary>
@@ -114,6 +117,12 @@ public sealed record RustTrackerActRequest
     /// <summary>The tracker's rule; required by an action that reads a supersession.</summary>
     [JsonPropertyName("rule_id")]
     public Guid? RuleId { get; init; }
+
+    /// <summary>
+    /// The rule's repeat policy: a <see cref="RustLifecycleActionType.Repeat"/> reads its interval,
+    /// and every re-notification its level. Null repeats nothing and re-notifies at level 0.
+    /// </summary>
+    public RustRenotify? Renotify { get; init; }
 }
 
 /// <summary>A lifecycle action; the fields beyond <see cref="Type"/> are the ones its type reads.</summary>
@@ -162,6 +171,7 @@ public enum RustLifecycleActionType
     [JsonStringEnumMemberName("snooze")] Snooze,
     [JsonStringEnumMemberName("snooze_lapsed")] SnoozeLapsed,
     [JsonStringEnumMemberName("supersession")] Supersession,
+    [JsonStringEnumMemberName("repeat")] Repeat,
 }
 
 [JsonConverter(typeof(StrictStringEnumConverter<RustSnoozeConditionsResult>))]
@@ -218,6 +228,18 @@ public sealed record RustLifecycleTransition
     /// <summary>A <see cref="RustLifecycleOutcome.Renotify"/> that follows the end of a silence.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Released { get; init; }
+
+    /// <summary>A <see cref="RustLifecycleOutcome.Renotify"/> one interval after the last notification.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Interval { get; init; }
+
+    /// <summary>A <see cref="RustLifecycleOutcome.Renotify"/>'s interval repeats so far; the wire carries it only when above zero.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int Count { get; init; }
+
+    /// <summary>A <see cref="RustLifecycleOutcome.Renotify"/>'s escalation level; the wire carries it only when above zero.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int Level { get; init; }
 
     /// <summary>
     /// Why an ended snooze or silence sends nothing; present exactly on

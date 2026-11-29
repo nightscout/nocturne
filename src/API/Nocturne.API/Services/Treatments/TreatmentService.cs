@@ -5,9 +5,7 @@ using Nocturne.API.Helpers;
 using Nocturne.Core.Constants;
 using Nocturne.API.Services.V4;
 using Nocturne.Infrastructure.Data;
-using Nocturne.Infrastructure.Data.Logging;
 using Nocturne.Core.Clinical.Treatments;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Uploads;
@@ -354,13 +352,32 @@ internal class TreatmentService : ITreatmentService
     /// Keeps an update the store refused for its data as a rejected upload, as a create's refusal
     /// is kept, and returns what tells the caller it was refused.
     /// </summary>
-    private async Task<TreatmentRefusedException> RefuseAsync(Treatment treatment, string reason, Exception ex)
+    private async Task<TreatmentRefusedException> RefuseAsync(Treatment treatment, Exception ex)
     {
-        var refusal = $"{reason}; parts of the treatment may be stored";
-        _logger.LogRefused(nameof(Treatment), reason, treatment.DataSource ?? "api", ex);
+        var rejection = TreatmentRefusal.Reject(_logger, 0, treatment, ex);
         if (_rejected is not null)
-            await _rejected.RecordTreatmentsAsync([new BulkWriteRejection<Treatment>(0, treatment, refusal)], CancellationToken.None);
-        return new TreatmentRefusedException(refusal, ex);
+            await _rejected.RecordTreatmentsAsync([rejection], CancellationToken.None);
+        return new TreatmentRefusedException(rejection.Reason, ex);
+    }
+
+    /// <summary>
+    /// Runs an edit and answers a refusal of its data (<see cref="RefuseAsync"/>) for the treatment
+    /// <paramref name="attempted"/> names once the edit has built it; a refusal before that is rethrown.
+    /// </summary>
+    private async Task<T> RefusingAsync<T>(Func<Treatment?> attempted, Func<Task<T>> write)
+    {
+        try
+        {
+            return await write();
+        }
+        catch (DbUpdateException ex) when (StoreRefusal.ReasonFor(ex) is not null && attempted() is { } treatment)
+        {
+            throw await RefuseAsync(treatment, ex);
+        }
+        catch (TreatmentMappingException ex) when (attempted() is { } treatment)
+        {
+            throw await RefuseAsync(treatment, ex);
+        }
     }
 
     private Task RecordRejectedAsync(BulkWrite<Treatment> written) =>
@@ -373,20 +390,7 @@ internal class TreatmentService : ITreatmentService
     public async Task<Treatment?> UpdateTreatmentAsync(
         string id, Treatment treatment, CancellationToken cancellationToken = default)
     {
-        Treatment? updated;
-        try
-        {
-            updated = await _store.UpdateAsync(id, treatment, cancellationToken);
-        }
-        catch (DbUpdateException ex) when (StoreRefusal.ReasonFor(ex) is { } reason)
-        {
-            throw await RefuseAsync(treatment, reason, ex);
-        }
-        catch (TreatmentMappingException ex)
-        {
-            throw await RefuseAsync(treatment, ex.Message, ex);
-        }
-
+        var updated = await RefusingAsync(() => treatment, () => _store.UpdateAsync(id, treatment, cancellationToken));
         if (updated is null) return null;
 
         await AnnounceWrittenAsync(updated, cancellationToken);
@@ -409,15 +413,15 @@ internal class TreatmentService : ITreatmentService
         if (treatment.IsValid == false || !PreBolusSplit.Applies(treatment))
             return await UpdateTreatmentAsync(id, treatment, cancellationToken);
 
-        if (await _store.GetForUpdateAsync(id, cancellationToken) is not { Id: { } upsertKey } stored)
-            return null;
-
-        var meal = treatment.ShallowCopy();
-        meal.AdditionalProperties = treatment.AdditionalProperties is { } extra ? new(extra) : null;
-        TreatmentClientId.KeepStored(meal, stored);
-        meal.Id = upsertKey;
-        var written = await CreateV1TreatmentsAsync([meal], WriteOrigin.Live, cancellationToken);
-        return TreatmentEcho.InSubmittedOrder(written).FirstOrDefault();
+        return await _store.EditAsync(id, async (stored, ct) =>
+        {
+            var meal = treatment.ShallowCopy();
+            meal.AdditionalProperties = treatment.AdditionalProperties is { } extra ? new(extra) : null;
+            TreatmentClientId.KeepStored(meal, stored);
+            meal.Id = stored.Id;
+            var written = await CreateV1TreatmentsAsync([meal], WriteOrigin.Live, ct);
+            return new TreatmentEdit(TreatmentEcho.InSubmittedOrder(written).FirstOrDefault(), written.Rejected.Count == 0);
+        }, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -425,13 +429,15 @@ internal class TreatmentService : ITreatmentService
     public async Task<Treatment?> PatchTreatmentAsync(
         string id, JsonElement patchData, CancellationToken cancellationToken = default)
     {
-        var existing = await _store.GetForUpdateAsync(id, cancellationToken);
+        Treatment? merged = null;
+        var existing = await RefusingAsync(() => merged, () => _store.EditAsync(id, async (stored, ct) =>
+        {
+            ApplyJsonPatch(stored, patchData);
+            merged = stored;
+            (await _decomposer.DecomposeBatchAsync([stored], WriteOrigin.Live, ct)).ThrowIfRejected(0);
+            return new TreatmentEdit(stored);
+        }, cancellationToken));
         if (existing is null) return null;
-
-        // Apply patch fields to existing treatment
-        ApplyJsonPatch(existing, patchData);
-
-        (await _decomposer.DecomposeBatchAsync([existing], WriteOrigin.Live, cancellationToken)).ThrowIfRejected(0);
 
         // The merged record carries the upsert key, which the wire would coerce to a different
         // identifier than the create returned; AAPS stores the identifier from every response and

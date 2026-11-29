@@ -118,6 +118,19 @@ public static class NpgsqlTestCommands
         return await conn.ExecuteAsync(sql, parameters);
     }
 
+    /// <summary>
+    /// Maps the rows <paramref name="sql"/> reads as <paramref name="tenantId"/>, on a connection pinned to
+    /// it. A tenant-scoped table reads empty on a connection that pins none.
+    /// </summary>
+    public static async Task<List<T>> QueryAsTenantAsync<T>(
+        string connectionString, Guid tenantId, string sql, Func<NpgsqlDataReader, T> read,
+        params (string Name, object Value)[] parameters)
+    {
+        await using var conn = await OpenAsync(connectionString);
+        await conn.PinTenantAsync(tenantId);
+        return await conn.QueryAsync(sql, read, parameters);
+    }
+
     public static async Task<int> ExecuteAsync(
         string connectionString, string sql, params (string Name, object Value)[] parameters)
     {

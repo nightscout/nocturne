@@ -90,6 +90,15 @@ describe("AlertCard for a rule that cannot run", () => {
     expect(cardButtons(card)).toHaveLength(0);
   });
 
+  it("says a rule whose repeat settings cannot run sends each alert one time", () => {
+    const card = AlertCard({ payload: { ...notice, kind: "repeat_unevaluable" } });
+
+    expect(cardTexts(card)).toEqual([
+      "This rule sends alerts, but its repeat settings cannot run as set, so it sends each alert one time only. Open the rule, check its settings, and save it.",
+    ]);
+    expect(cardButtons(card)).toHaveLength(0);
+  });
+
   it("says a rule whose auto-resolve or smart snooze cannot run still sends alerts", () => {
     const card = AlertCard({ payload: { ...notice, kind: "partly_unevaluable" } });
 

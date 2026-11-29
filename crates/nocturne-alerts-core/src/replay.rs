@@ -171,7 +171,9 @@ impl std::fmt::Display for ReplayError {
 
 impl std::error::Error for ReplayError {}
 
-/// Replays `rules` over `ticks`, which are in time order.
+/// Replays `rules` over `ticks`, which are in time order. A rule's
+/// `renotify` is not read: replay reports no re-notification
+/// (engine-semantics.md §8), so a repeat would only add steps.
 ///
 /// # Errors
 /// Two rules share an id, or a rule reaches [`MAX_STEPS_PER_GAP`].
@@ -180,6 +182,14 @@ pub fn replay(
     ticks: impl IntoIterator<Item = ReplayTick>,
     options: ReplayOptions,
 ) -> Result<ReplayOutcome, ReplayError> {
+    let rules: Vec<Rule> = rules
+        .iter()
+        .map(|r| Rule {
+            renotify: None,
+            ..r.clone()
+        })
+        .collect();
+    let rules = rules.as_slice();
     let mut state = EngineState::new();
     state.supersession = Supersession::of(rules.iter().map(|r| (r.id, r.supersedes.as_slice())));
     let mut run = Run {

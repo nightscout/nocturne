@@ -7,7 +7,9 @@ namespace Nocturne.Connectors.Core.Tests.Services;
 /// <summary>
 /// A catch under <c>src/Connectors</c> that names a cancellation type tells a cancel from a timeout
 /// through <c>ConnectorFaults.IsTimeout</c>. A type-only test sends a client timeout, which arrives
-/// as the same exception on a live token, down the cancel path.
+/// as the same exception on a live token, down the cancel path. A catch that takes everything but the
+/// caller's cancellation names no cancellation type: it uses <c>ConnectorFaults.IsNotCallerCancellation</c>,
+/// which <see cref="ConnectorCatchFilterRuleTests"/> enforces.
 /// </summary>
 /// <remarks>
 /// A source scan: the offence is the text of a catch clause, which reflection cannot see.
@@ -80,7 +82,7 @@ public partial class ConnectorCancelTimeoutRuleTests
                 {
                     try { }
                     catch (OperationCanceledException) { return; }
-                    catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, ct))
+                    catch (HttpRequestException ex) when (ConnectorFaults.IsTimeout(ex, ct))
                     {
                     }
                 }
@@ -96,8 +98,8 @@ public partial class ConnectorCancelTimeoutRuleTests
                 async Task Ruled(CancellationToken ct)
                 {
                     try { }
-                    catch (Exception ex) when (ex is not OperationCanceledException
-                                               || ConnectorFaults.IsTimeout(ex, ct))
+                    catch (OperationCanceledException ex)
+                        when (ConnectorFaults.IsTimeout(ex, ct))
                     {
                     }
                 }
@@ -109,15 +111,10 @@ public partial class ConnectorCancelTimeoutRuleTests
         offences.Select(o => o.Member).Should().Equal("TypeOnly", "TypeOnly", "OneLineAheadOfARuledCatch", "NoToken");
     }
 
-    [Fact]
-    public void TheScanSeesTheConnectorSources()
-    {
-        Sources().Should().HaveCountGreaterThan(100,
-            "finding almost no files means the scan lost the source tree rather than that the tree is clean");
-    }
-
     private static IEnumerable<(string File, string Member, string Clause)> Offences() =>
-        Sources().SelectMany(file => OffencesIn(Path.GetFileName(file), File.ReadAllText(file)));
+        RepositoryTree.ConnectorSources()
+            .Where(file => Path.GetFileName(file) != "ConnectorFaults.cs")
+            .SelectMany(file => OffencesIn(Path.GetFileName(file), File.ReadAllText(file)));
 
     private static IEnumerable<(string File, string Member, string Clause)> OffencesIn(string file, string text)
     {
@@ -130,16 +127,5 @@ public partial class ConnectorCancelTimeoutRuleTests
             var member = MethodDeclaration().Matches(text[..clause.Index]).LastOrDefault()?.Groups[1].Value ?? "";
             yield return (file, member, Regex.Replace(statement, @"\s+", " "));
         }
-    }
-
-    private static List<string> Sources()
-    {
-        var connectors = Path.Combine(RepositoryTree.Root(), "src", "Connectors");
-        var separator = Path.DirectorySeparatorChar;
-
-        return [.. Directory.EnumerateFiles(connectors, "*.cs", SearchOption.AllDirectories)
-            .Where(file => !file.Contains($"{separator}obj{separator}")
-                           && !file.Contains($"{separator}bin{separator}")
-                           && Path.GetFileName(file) != "ConnectorFaults.cs")];
     }
 }

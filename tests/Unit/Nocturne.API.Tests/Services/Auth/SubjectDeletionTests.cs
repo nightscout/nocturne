@@ -156,7 +156,7 @@ public class SubjectDeletionTests : IDisposable
         told.Should().Equal((away.Tenant, _bystanderId.ToString(), away.Notice));
         await using var reader = _db.CreateContext();
         (await reader.Subjects.AnyAsync(s => s.Id == _deletedId)).Should().BeFalse();
-        (await reader.InAppNotifications.IgnoreQueryFilters().AnyAsync(n => n.SourceId == _deletedId.ToString()))
+        (await reader.InAppNotifications.IgnoreQueryFilters().AnyAsync(n => n.Type == InAppNotificationType.MembershipRequested.ToWireString()))
             .Should().BeFalse();
     }
 
@@ -172,9 +172,14 @@ public class SubjectDeletionTests : IDisposable
         seed.Tenants.AddRange(
             new TenantEntity { Id = home.Tenant, Slug = "home", DisplayName = "Home", IsActive = true },
             new TenantEntity { Id = away.Tenant, Slug = "away", DisplayName = "Away", IsActive = true });
+        var homeRequest = Guid.CreateVersion7();
+        var awayRequest = Guid.CreateVersion7();
+        seed.MembershipRequests.AddRange(
+            new MembershipRequestEntity { Id = homeRequest, TenantId = home.Tenant, SubjectId = _deletedId },
+            new MembershipRequestEntity { Id = awayRequest, TenantId = away.Tenant, SubjectId = _deletedId });
         seed.InAppNotifications.AddRange(
-            Notice(home.Notice, home.Tenant, _adminId, InAppNotificationType.PasskeyAnonymousLoginRequest.ToWireString(), _deletedId.ToString()),
-            Notice(away.Notice, away.Tenant, _bystanderId, InAppNotificationType.PasskeyAnonymousLoginRequest.ToWireString(), _deletedId.ToString()),
+            Notice(home.Notice, home.Tenant, _adminId, InAppNotificationType.MembershipRequested.ToWireString(), homeRequest.ToString()),
+            Notice(away.Notice, away.Tenant, _bystanderId, InAppNotificationType.MembershipRequested.ToWireString(), awayRequest.ToString()),
             Notice(Guid.CreateVersion7(), home.Tenant, _deletedId, "system.update_available", "1.2.3"),
             Notice(Guid.CreateVersion7(), away.Tenant, _bystanderId, "sharing.link_rotated", away.Tenant.ToString()));
         await seed.SaveChangesAsync();

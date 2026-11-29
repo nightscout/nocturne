@@ -122,6 +122,9 @@ public sealed record ScenarioRule
 
     /// <summary>The rules it silences while open; replay reads it (engine-semantics.md §6.5.6).</summary>
     public List<Guid>? Supersedes { get; init; }
+
+    /// <summary>Its repeat policy in the engine's wire shape (engine-semantics.md §6.5.7); absent repeats nothing.</summary>
+    public JsonElement? Renotify { get; init; }
 }
 
 public sealed record ScenarioTick

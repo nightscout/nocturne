@@ -5,7 +5,7 @@
   import * as Sheet from "#lib/components/ui/sheet/index.js";
   import { Key } from "@nocturne/ui/keys";
   import { bgLabel } from "#lib/utils/formatting.js";
-  import { pollWhileVisible } from "#lib/utils/poll-while-visible.svelte.js";
+  import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import X from "@lucide/svelte/icons/x";
   import AttentionReasons from "./AttentionReasons.svelte";
@@ -45,7 +45,7 @@
   });
   const failed = $derived(!query || !!query.error);
 
-  pollWhileVisible(() => query?.refresh(), PERSON_POLL_MS);
+  refreshOnVisible(() => query?.refresh(), PERSON_POLL_MS);
 
   function onKeydown(event: KeyboardEvent) {
     if (placement === "side" && event.key === Key.Escape && !event.defaultPrevented) {

@@ -114,12 +114,10 @@ public sealed class EndedSessionMintRefusalTests
     {
         var requests = new Mock<IAccessRequestService>(MockBehavior.Strict);
         var controller = new AccessRequestController(
-            Mock.Of<ITenantMembershipRepository>(MockBehavior.Strict),
             Mock.Of<ISubjectRepository>(MockBehavior.Strict),
             Mock.Of<ISubjectDeletion>(MockBehavior.Strict),
             requests.Object,
             new SettableTenantAccessor(),
-            Mock.Of<IInAppNotificationService>(MockBehavior.Strict),
             NullLogger<AccessRequestController>.Instance)
         {
             ControllerContext = EndedSession(tenantResolved: true),

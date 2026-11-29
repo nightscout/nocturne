@@ -28,7 +28,10 @@ vi.mock("./api-client.js", () => ({
 const { handleBotWebhook } = await import("./webhook");
 const { buildScopedBotApiClient, buildUnscopedBotApiClient } = await import("./api-client.js");
 
-const event = (request: Request) => ({ request, fetch });
+const requestFetch = vi.fn() as unknown as typeof fetch;
+
+/** The route hands over the whole SvelteKit event, whose own fetch belongs to the request. */
+const event = (request: Request) => ({ request, fetch: requestFetch });
 
 describe("handleBotWebhook", () => {
   beforeEach(() => {
@@ -46,6 +49,19 @@ describe("handleBotWebhook", () => {
 
     expect(seen).toEqual({ unscoped, scoped });
     expect(buildScopedBotApiClient).toHaveBeenCalledWith(fetch, "family");
+  });
+
+  it("builds both clients on the global fetch, not the request's, which a handler running after the response outlives", async () => {
+    webhooks.whatsapp = async () => {
+      getScopedApiFactory()("family");
+      return new Response("ok");
+    };
+
+    await handleBotWebhook("whatsapp", event(new Request("https://nocturne.test/api/v4/webhooks/whatsapp", { method: "POST" })));
+
+    expect(vi.mocked(buildUnscopedBotApiClient).mock.lastCall?.[0]).toBe(globalThis.fetch);
+    expect(vi.mocked(buildScopedBotApiClient).mock.lastCall?.[0]).toBe(globalThis.fetch);
+    expect(globalThis.fetch).not.toBe(requestFetch);
   });
 
   it("forwards the request's own host, whatever setup-tenant cookie it carries", async () => {

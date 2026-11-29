@@ -58,6 +58,7 @@
   import { channelNotSentMessage } from "#lib/components/alerts/channelState.svelte.js";
   import AdvancedSection from "#lib/components/alerts/AdvancedSection.svelte";
   import SupersedesSection from "#lib/components/alerts/SupersedesSection.svelte";
+  import RepeatSection from "#lib/components/alerts/RepeatSection.svelte";
   import ReplayPanel from "#lib/components/alerts/ReplayPanel.svelte";
   import HistoryCheck from "#lib/components/alerts/HistoryCheck.svelte";
   import OpenOnlyWarning from "#lib/components/alerts/OpenOnlyWarning.svelte";
@@ -72,6 +73,8 @@
     buildBody,
     freshnessIssue,
     markFreshnessSaved,
+    markRenotifySaved,
+    renotifyIssue,
     toReplayRule,
     validateChannels,
     type RuleEditorState,
@@ -153,7 +156,9 @@
 
   async function save(): Promise<void> {
     const issue =
-      validateChannels(editor.channels) ?? freshnessIssue(editor, settingOptionsQuery.current);
+      validateChannels(editor.channels) ??
+      freshnessIssue(editor, settingOptionsQuery.current) ??
+      renotifyIssue(editor);
     if (issue) {
       error = issue;
       return;
@@ -163,6 +168,7 @@
     try {
       await updateRule({ id: ruleId, request: buildBody(editor) });
       markFreshnessSaved(editor);
+      markRenotifySaved(editor);
       savedBody = buildBody(editor);
       savedEnabled = editor.isEnabled;
       toast.success("Alert saved");
@@ -504,6 +510,19 @@
               {ruleId}
             />
             <OpenOnlyWarning channels={editor.channels} />
+          </CardContent>
+        </Card>
+
+        <Card data-testid="alert-repeat-card">
+          <CardHeader>
+            <CardTitle>Repeat</CardTitle>
+            <CardDescription>
+              Send the alert again while it is active and no one acknowledges it, and make it stronger
+              as it continues.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <RepeatSection bind:renotify={editor.renotify} bind:channels={editor.channels} />
           </CardContent>
         </Card>
 

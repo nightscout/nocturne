@@ -76,7 +76,7 @@ public class AlertOrchestratorConditionIssueTests
     public void A_wizard_urgent_low_is_one_a_save_would_reject()
     {
         new AlertRuleConditionValidator()
-            .Validate(AlertConditionType.Threshold, WizardUrgentLow, false, null, null)
+            .Validate(AlertConditionType.Threshold, WizardUrgentLow, false, null, null, null)
             .Select(i => i.Reason)
             .Should().Contain("field_missing");
     }
@@ -86,7 +86,7 @@ public class AlertOrchestratorConditionIssueTests
     {
         var harness = new Harness();
         harness.Validator
-            .Setup(v => v.Validate(AlertConditionType.Threshold, It.IsAny<string>(), false, null, "{}"))
+            .Setup(v => v.Validate(AlertConditionType.Threshold, It.IsAny<string>(), false, null, "{}", It.IsAny<AlertRenotify?>()))
             .Returns([new RustValidationIssue("condition", "threshold", "field_missing", "value")]);
 
         var rule = Rule(WizardUrgentLow);
@@ -111,7 +111,7 @@ public class AlertOrchestratorConditionIssueTests
         var harness = new Harness();
         harness.Validator
             .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(),
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([new RustValidationIssue("condition", "alert_state", "invalid_field", "alert_id")]);
 
         await harness.EvaluateAsync(Rule(
@@ -131,7 +131,7 @@ public class AlertOrchestratorConditionIssueTests
         var harness = new Harness();
         harness.Validator
             .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(),
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([]);
 
         await harness.EvaluateAsync(Rule("""{"schema_version": 2, "operator": "<", "value": 54}"""));
@@ -145,7 +145,7 @@ public class AlertOrchestratorConditionIssueTests
         var harness = new Harness();
         harness.Validator
             .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(),
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([new RustValidationIssue("condition", "composite", "field_missing", "operator")]);
         const string operatorless = """{"schema_version": 2, "conditions": [{"type": "threshold", "threshold": {"operator": "<", "value": 70}}]}""";
 
@@ -153,7 +153,7 @@ public class AlertOrchestratorConditionIssueTests
 
         harness.Validator.Verify(
             v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(),
-                It.IsAny<string?>(), It.IsAny<string?>()),
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()),
             Times.Once);
     }
 
@@ -163,11 +163,11 @@ public class AlertOrchestratorConditionIssueTests
         var harness = new Harness();
         harness.Validator
             .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(),
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([]);
         harness.Validator
             .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), WizardUrgentLow, It.IsAny<bool>(),
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Throws(new RustAlertEngineException("validator failed"));
         var first = Rule(WizardUrgentLow);
         var second = Rule("""{"schema_version": 2, "operator": "<", "value": 54}""") with
@@ -195,7 +195,7 @@ public class AlertOrchestratorConditionIssueTests
         var defect = new InvalidOperationException("a second operation was started on this context");
         harness.Validator
             .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(),
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Throws(defect);
 
         var act = () => harness.EvaluateAsync(Rule(WizardUrgentLow));
@@ -209,7 +209,7 @@ public class AlertOrchestratorConditionIssueTests
         var harness = new Harness();
         harness.Validator
             .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(),
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([new RustValidationIssue("condition", "threshold", "field_missing", "value")]);
         harness.Delivery
             .Setup(d => d.DispatchAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
@@ -265,7 +265,7 @@ public class AlertOrchestratorConditionIssueTests
         var harness = new Harness();
         harness.Validator
             .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(),
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([]);
         using var shutdown = new CancellationTokenSource();
         var first = Rule("""{"schema_version": 2, "operator": "<", "value": 54}""");
