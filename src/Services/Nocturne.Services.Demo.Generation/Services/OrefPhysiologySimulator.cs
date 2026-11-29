@@ -95,6 +95,16 @@ public class OrefPhysiologySimulator
     }
 
     /// <summary>
+    /// Takes on the insulin and carbs still acting in <paramref name="previous"/>, so a day's simulator
+    /// carries on from the one before it. Each acts with this simulator's profile from here on.
+    /// </summary>
+    public void CarryOverFrom(OrefPhysiologySimulator previous)
+    {
+        _activeDoses.AddRange(previous._activeDoses);
+        _activeCarbs.AddRange(previous._activeCarbs);
+    }
+
+    /// <summary>
     /// Calculate current IOB using oref exponential insulin model
     /// </summary>
     public double CalculateIob(DateTime time)
