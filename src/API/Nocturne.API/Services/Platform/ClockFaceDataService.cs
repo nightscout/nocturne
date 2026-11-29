@@ -151,9 +151,30 @@ public sealed class ClockFaceDataService(
         return new ClockFaceChart
         {
             Chart = Drawn(read, Any),
-            Predictions = Any(c => c.ShowPredictions) ? await PredictAsync(ct) : null,
+            Predictions = Any(c => c.ShowPredictions) && await PredictAsync(ct) is { } forecast
+                ? ForecastAsDrawn(forecast)
+                : null,
         };
     }
+
+    /// <summary>
+    /// Only what the forecast track draws, as <see cref="Drawn"/> does for the chart: the curves and
+    /// the time they start at. The loop's state behind them (IOB, COB, sensitivity, algorithm, the
+    /// reading it started from) is not drawn and stays at its default.
+    /// </summary>
+    private static GlucosePredictionResponse ForecastAsDrawn(GlucosePredictionResponse forecast) => new()
+    {
+        Timestamp = forecast.Timestamp,
+        IntervalMinutes = forecast.IntervalMinutes,
+        Predictions = new PredictionCurves
+        {
+            Default = forecast.Predictions.Default,
+            IobOnly = forecast.Predictions.IobOnly,
+            Uam = forecast.Predictions.Uam,
+            Cob = forecast.Predictions.Cob,
+            ZeroTemp = forecast.Predictions.ZeroTemp,
+        },
+    };
 
     /// <summary>
     /// Only the fields the clock's chart tracks draw, copied field by field: anyone holding the
