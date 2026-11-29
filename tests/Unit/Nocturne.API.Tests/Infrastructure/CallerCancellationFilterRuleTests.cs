@@ -20,18 +20,12 @@ public partial class CallerCancellationFilterRuleTests
 {
     private const string ConnectorsTree = "src/Connectors/";
 
-    private const string AuthReason = "auth: ships in a separate owner-review PR";
-
     private const string RuleReason = "the rule itself, the one place the two are composed";
 
     private sealed record Allowed(string File, int Count, string Reason);
 
     private static readonly Allowed[] Unnamed =
     [
-        new("src/API/Nocturne.API/Hubs/HubConnectionRevalidator.cs", 2, AuthReason),
-        new("src/API/Nocturne.API/Services/Alerts/AlertDeliveryService.cs", 1, AuthReason),
-        new("src/API/Nocturne.API/Services/Health/GoogleHealth/GoogleHealthService.cs", 1, AuthReason),
-        new("src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DatabaseInitializationExtensions.cs", 1, AuthReason),
         new("src/Core/Nocturne.Core.Models/CallerCancellation.cs", 1, RuleReason),
     ];
 

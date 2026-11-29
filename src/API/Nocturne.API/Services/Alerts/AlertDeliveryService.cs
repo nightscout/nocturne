@@ -233,7 +233,7 @@ internal sealed class AlertDeliveryService(
         {
             await DispatchToProviderAsync(delivery, channel, states, payload, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             if (kind == DispatchKind.DryRun)
             {
