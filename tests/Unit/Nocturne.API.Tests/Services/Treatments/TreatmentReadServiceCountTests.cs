@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Treatments;
@@ -49,7 +50,7 @@ public class TreatmentReadServiceCountTests
     {
         var find = "{\"created_at\":{\"$gte\":1000,\"$lte\":2000}}";
         _projection
-            .Setup(p => p.CountProjectedTreatmentsAsync(1000, 2000, It.IsAny<CancellationToken>()))
+            .Setup(p => p.CountProjectedTreatmentsAsync(1000L.ToUtcDateTime(), 2000L.ToUtcDateTime(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(5);
 
         var result = await _service.CountAsync(find);

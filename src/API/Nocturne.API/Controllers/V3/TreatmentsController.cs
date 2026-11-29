@@ -66,51 +66,43 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [ErrorEnvelope]
     public async Task<ActionResult> GetTreatments(CancellationToken cancellationToken = default)
     {
-        try
-        {
-            var parameters = ParseV3QueryParameters();
+        var parameters = ParseV3QueryParameters();
 
-            // Convert V3 filter criteria (field$op=value) to MongoDB-style JSON query
-            var findQuery =
-                ConvertFilterCriteriaToFindQuery(parameters.FilterCriteria)
-                ?? ConvertV3FilterToV1Find(parameters.Filter);
+        // Convert V3 filter criteria (field$op=value) to MongoDB-style JSON query
+        var findQuery =
+            ConvertFilterCriteriaToFindQuery(parameters.FilterCriteria)
+            ?? ConvertV3FilterToV1Find(parameters.Filter);
 
-            var treatments = await _treatmentService.QueryTreatmentsAsync(
-                new TreatmentQuery
-                {
-                    Find = findQuery,
-                    IncludesDeletedWhenNamed = false,
-                    Count = parameters.Limit,
-                    Skip = parameters.Offset,
-                    ReverseResults = !parameters.Sort.Descending,
-                    SortField = ReadSortFieldOf(parameters.Sort),
-                },
-                cancellationToken
-            );
-
-            var treatmentsList = treatments.ToList();
-
-            // Check for conditional requests (304 Not Modified)
-            var lastModified = GetLastModified(treatmentsList);
-
-            if (ShouldReturn304(lastModified, parameters))
+        var treatments = await _treatmentService.QueryTreatmentsAsync(
+            new TreatmentQuery
             {
-                return StatusCode(304);
-            }
+                Find = findQuery,
+                IncludesDeletedWhenNamed = false,
+                Count = parameters.Limit,
+                Skip = parameters.Offset,
+                ReverseResults = !parameters.Sort.Descending,
+                SortField = ReadSortFieldOf(parameters.Sort),
+            },
+            cancellationToken
+        );
 
-            _logger.LogDebug(
-                "Successfully returned {Count} treatments with V3 format",
-                treatmentsList.Count
-            );
+        var treatmentsList = treatments.ToList();
 
-            // Return Nightscout V3-compatible response: {"status": 200, "result": [...]}
-            return CreateV3SuccessResponse(treatmentsList);
-        }
-        catch (ArgumentException ex)
+        // Check for conditional requests (304 Not Modified)
+        var lastModified = GetLastModified(treatmentsList);
+
+        if (ShouldReturn304(lastModified, parameters))
         {
-            _logger.LogWarning(ex, "Invalid V3 treatments request parameters");
-            return CreateV3ErrorResponse(400, "Invalid request parameters");
+            return StatusCode(304);
         }
+
+        _logger.LogDebug(
+            "Successfully returned {Count} treatments with V3 format",
+            treatmentsList.Count
+        );
+
+        // Return Nightscout V3-compatible response: {"status": 200, "result": [...]}
+        return CreateV3SuccessResponse(treatmentsList);
     }
 
     /// <summary>
@@ -186,56 +178,48 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     {
         _logger.LogDebug("V3 treatment creation requested");
 
-        try
+        if (treatment == null)
         {
-            if (treatment == null)
-            {
-                return CreateV3ErrorResponse(400, "Treatment data is required");
-            }
+            return CreateV3ErrorResponse(400, "Treatment data is required");
+        }
 
-            // Check for duplicate treatment (AAPS expects isDeduplication response)
-            // Route through TreatmentService to check both treatments table and StateSpans
-            Treatment? existingTreatment = null;
-            if (!string.IsNullOrEmpty(treatment.Id))
-            {
-                existingTreatment = await _treatmentService.GetTreatmentByIdAsync(
-                    treatment.Id,
-                    cancellationToken
-                );
-                // A create with isValid: false is not a duplicate of the treatment its id names: it
-                // deletes it (InvalidUploads in Services/V4).
-                if (existingTreatment != null && treatment.IsValid != false)
-                {
-                    return V3Deduplicated(existingTreatment.Id, existingTreatment.SrvModified);
-                }
-            }
-
-            // Process the treatment
-            var processedTreatment = _documentProcessingService.ProcessTreatment(treatment);
-
-            // Route through TreatmentService which handles StateSpan creation for temp basals
-            var created = await _treatmentService.CreateTreatmentsAsync(
-                [processedTreatment],
-                cancellationToken: cancellationToken
+        // Check for duplicate treatment (AAPS expects isDeduplication response)
+        // Route through TreatmentService to check both treatments table and StateSpans
+        Treatment? existingTreatment = null;
+        if (!string.IsNullOrEmpty(treatment.Id))
+        {
+            existingTreatment = await _treatmentService.GetTreatmentByIdAsync(
+                treatment.Id,
+                cancellationToken
             );
-
-            if (created.Rejected is [{ Reason: var reason }])
-                return TreatmentRefused(reason);
-
-            if (existingTreatment != null)
-                return V3Deduplicated(existingTreatment.Id, srvModified: null);
-
-            var createdTreatment = created[0];
-
-            _logger.LogDebug("Successfully created V3 treatment {Id}", createdTreatment.Id);
-
-            return V3Created(nameof(GetTreatment), createdTreatment.Id);
+            // A create with isValid: false is not a duplicate of the treatment its id names: it
+            // deletes it (InvalidUploads in Services/V4).
+            if (existingTreatment != null && treatment.IsValid != false)
+            {
+                return V3Deduplicated(existingTreatment.Id, existingTreatment.SrvModified);
+            }
         }
-        catch (ArgumentException ex)
-        {
-            _logger.LogWarning(ex, "Invalid V3 treatment data");
-            return CreateV3ErrorResponse(400, "Invalid treatment data");
-        }
+
+        // Process the treatment
+        var processedTreatment = _documentProcessingService.ProcessTreatment(treatment);
+
+        // Route through TreatmentService which handles StateSpan creation for temp basals
+        var created = await _treatmentService.CreateTreatmentsAsync(
+            [processedTreatment],
+            cancellationToken: cancellationToken
+        );
+
+        if (created.Rejected is [{ Reason: var reason }])
+            return TreatmentRefused(reason);
+
+        if (existingTreatment != null)
+            return V3Deduplicated(existingTreatment.Id, srvModified: null);
+
+        var createdTreatment = created[0];
+
+        _logger.LogDebug("Successfully created V3 treatment {Id}", createdTreatment.Id);
+
+        return V3Created(nameof(GetTreatment), createdTreatment.Id);
     }
 
     /// <summary>
@@ -262,51 +246,43 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             treatments?.Length ?? 0
         );
 
-        try
+        if (treatments == null || treatments.Length == 0)
         {
-            if (treatments == null || treatments.Length == 0)
-            {
-                return CreateV3ErrorResponse(
-                    400,
-                    "Treatments data is required",
-                    "Request body must contain at least one treatment"
-                );
-            }
-
-            // Validate bulk limit
-            if (treatments.Length > 1000)
-            {
-                return CreateV3ErrorResponse(
-                    400,
-                    "Too many treatments",
-                    "Bulk operations are limited to 1000 treatments per request"
-                );
-            }
-
-            // Process all treatments
-            var processedTreatments = treatments
-                .Select(treatment => _documentProcessingService.ProcessTreatment(treatment))
-                .ToList();
-
-            // Save to database
-            var createdTreatments = await _treatmentService.CreateTreatmentsAsync(
-                processedTreatments,
-                cancellationToken: cancellationToken
+            return CreateV3ErrorResponse(
+                400,
+                "Treatments data is required",
+                "Request body must contain at least one treatment"
             );
-
-            var createdArray = TreatmentEcho.InSubmittedOrder(createdTreatments);
-            _logger.LogDebug(
-                "Successfully created {Count} V3 treatments via bulk operation",
-                createdTreatments.Count
-            );
-
-            return StatusCode(201, createdArray);
         }
-        catch (ArgumentException ex)
+
+        // Validate bulk limit
+        if (treatments.Length > 1000)
         {
-            _logger.LogWarning(ex, "Invalid V3 bulk treatment data");
-            return CreateV3ErrorResponse(400, "Invalid treatments data");
+            return CreateV3ErrorResponse(
+                400,
+                "Too many treatments",
+                "Bulk operations are limited to 1000 treatments per request"
+            );
         }
+
+        // Process all treatments
+        var processedTreatments = treatments
+            .Select(treatment => _documentProcessingService.ProcessTreatment(treatment))
+            .ToList();
+
+        // Save to database
+        var createdTreatments = await _treatmentService.CreateTreatmentsAsync(
+            processedTreatments,
+            cancellationToken: cancellationToken
+        );
+
+        var createdArray = TreatmentEcho.InSubmittedOrder(createdTreatments);
+        _logger.LogDebug(
+            "Successfully created {Count} V3 treatments via bulk operation",
+            createdTreatments.Count
+        );
+
+        return StatusCode(201, createdArray);
     }
 
     /// <summary>
@@ -376,11 +352,6 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         catch (TreatmentRefusedException ex)
         {
             return TreatmentRefused(ex.Message);
-        }
-        catch (ArgumentException ex)
-        {
-            _logger.LogWarning(ex, "Invalid V3 treatment update data for {Id}", id);
-            return CreateV3ErrorResponse(400, "Invalid treatment data");
         }
     }
 

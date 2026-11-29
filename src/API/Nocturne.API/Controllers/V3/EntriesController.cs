@@ -69,58 +69,50 @@ public class EntriesController : BaseV3Controller<Entry>
     [ErrorEnvelope]
     public async Task<ActionResult> GetEntries(CancellationToken cancellationToken = default)
     {
-        try
-        {
-            var parameters = ParseV3QueryParameters();
+        var parameters = ParseV3QueryParameters();
 
-            // Convert V3 parameters to V1 query for backend compatibility
-            var type = ExtractTypeFromFilter(parameters.Filter);
+        // Convert V3 parameters to V1 query for backend compatibility
+        var type = ExtractTypeFromFilter(parameters.Filter);
 
-            // Convert V3 filter criteria (field$op=value) to MongoDB-style JSON query
-            var findQuery =
-                ConvertFilterCriteriaToFindQuery(parameters.FilterCriteria)
-                ?? ConvertV3FilterToV1Find(parameters.Filter);
+        // Convert V3 filter criteria (field$op=value) to MongoDB-style JSON query
+        var findQuery =
+            ConvertFilterCriteriaToFindQuery(parameters.FilterCriteria)
+            ?? ConvertV3FilterToV1Find(parameters.Filter);
 
-            var entries = await _entryService.QueryEntriesAsync(
-                new EntryQuery
-                {
-                    Type = type,
-                    Find = findQuery,
-                    IncludesDeletedWhenNamed = false,
-                    Count = parameters.Limit,
-                    Skip = parameters.Offset,
-                    ReverseResults = !parameters.Sort.Descending,
-                    SortField = ReadSortFieldOf(parameters.Sort),
-                },
-                cancellationToken
-            );
-
-            var entriesList = entries.ToList();
-
-            // Check for conditional requests (304 Not Modified)
-            var lastModified = GetLastModified(entriesList);
-
-            if (ShouldReturn304(lastModified, parameters))
+        var entries = await _entryService.QueryEntriesAsync(
+            new EntryQuery
             {
-                return StatusCode(304);
-            }
+                Type = type,
+                Find = findQuery,
+                IncludesDeletedWhenNamed = false,
+                Count = parameters.Limit,
+                Skip = parameters.Offset,
+                ReverseResults = !parameters.Sort.Descending,
+                SortField = ReadSortFieldOf(parameters.Sort),
+            },
+            cancellationToken
+        );
 
-            // Transform entries to V3 response format with computed fields
-            var v3Entries = entriesList.ToV3Responses().ToList();
+        var entriesList = entries.ToList();
 
-            _logger.LogDebug(
-                "Successfully returned {Count} entries with V3 format",
-                entriesList.Count
-            );
+        // Check for conditional requests (304 Not Modified)
+        var lastModified = GetLastModified(entriesList);
 
-            // Return Nightscout V3-compatible response with transformed V3 entries
-            return CreateV3SuccessResponse(v3Entries);
-        }
-        catch (ArgumentException ex)
+        if (ShouldReturn304(lastModified, parameters))
         {
-            _logger.LogWarning(ex, "Invalid V3 entries request parameters");
-            return CreateV3ErrorResponse(400, "Invalid request parameters");
+            return StatusCode(304);
         }
+
+        // Transform entries to V3 response format with computed fields
+        var v3Entries = entriesList.ToV3Responses().ToList();
+
+        _logger.LogDebug(
+            "Successfully returned {Count} entries with V3 format",
+            entriesList.Count
+        );
+
+        // Return Nightscout V3-compatible response with transformed V3 entries
+        return CreateV3SuccessResponse(v3Entries);
     }
 
     /// <summary>
@@ -193,60 +185,52 @@ public class EntriesController : BaseV3Controller<Entry>
     {
         _logger.LogDebug("V3 entry creation requested");
 
-        try
+        if (entry == null)
         {
-            if (entry == null)
-            {
-                return CreateV3ErrorResponse(400, "Entry data is required");
-            }
+            return CreateV3ErrorResponse(400, "Entry data is required");
+        }
 
-            // A create with isValid: false is not a duplicate of the entry its id names: it deletes
-            // it, when the write names it (InvalidUploads in Services/V4).
-            Entry? existingEntry = null;
-            if (entry.IsValid == false)
-            {
-                if (!string.IsNullOrEmpty(entry.Id))
-                    existingEntry = await _entryService.GetEntryByIdAsync(entry.Id, cancellationToken);
-            }
-            else if (entry.Mills > 0)
-            {
-                existingEntry = await _entryService.CheckForDuplicateEntryAsync(
-                    entry.Device,
-                    entry.Type ?? "sgv",
-                    entry.Mills,
-                    cancellationToken
-                );
-                if (existingEntry != null)
-                {
-                    return V3Deduplicated(existingEntry.Id, existingEntry.SrvModified);
-                }
-            }
-
-            // Process the entry
-            var processedEntry = WithIdentifier(ProcessEntry(entry));
-            var createdEntries = await _entryService.CreateEntriesAsync(
-                new[] { processedEntry },
-                cancellationToken: cancellationToken
+        // A create with isValid: false is not a duplicate of the entry its id names: it deletes
+        // it, when the write names it (InvalidUploads in Services/V4).
+        Entry? existingEntry = null;
+        if (entry.IsValid == false)
+        {
+            if (!string.IsNullOrEmpty(entry.Id))
+                existingEntry = await _entryService.GetEntryByIdAsync(entry.Id, cancellationToken);
+        }
+        else if (entry.Mills > 0)
+        {
+            existingEntry = await _entryService.CheckForDuplicateEntryAsync(
+                entry.Device,
+                entry.Type ?? "sgv",
+                entry.Mills,
+                cancellationToken
             );
-            var createdEntry = createdEntries.FirstOrDefault();
-
-            if (createdEntry == null)
+            if (existingEntry != null)
             {
-                return CreateV3ErrorResponse(500, "Failed to create entry");
+                return V3Deduplicated(existingEntry.Id, existingEntry.SrvModified);
             }
-
-            if (existingEntry != null && createdEntries.Invalidated.Count > 0)
-                return V3Deduplicated(existingEntry.Id, srvModified: null);
-
-            _logger.LogDebug("Successfully created V3 entry {Id}", createdEntry.Id);
-
-            return V3Created(nameof(GetEntry), createdEntry.Id);
         }
-        catch (ArgumentException ex)
+
+        // Process the entry
+        var processedEntry = WithIdentifier(ProcessEntry(entry));
+        var createdEntries = await _entryService.CreateEntriesAsync(
+            new[] { processedEntry },
+            cancellationToken: cancellationToken
+        );
+        var createdEntry = createdEntries.FirstOrDefault();
+
+        if (createdEntry == null)
         {
-            _logger.LogWarning(ex, "Invalid V3 entry data");
-            return CreateV3ErrorResponse(400, "Invalid entry data");
+            return CreateV3ErrorResponse(500, "Failed to create entry");
         }
+
+        if (existingEntry != null && createdEntries.Invalidated.Count > 0)
+            return V3Deduplicated(existingEntry.Id, srvModified: null);
+
+        _logger.LogDebug("Successfully created V3 entry {Id}", createdEntry.Id);
+
+        return V3Created(nameof(GetEntry), createdEntry.Id);
     }
 
     /// <summary>
@@ -273,50 +257,42 @@ public class EntriesController : BaseV3Controller<Entry>
             entries?.Length ?? 0
         );
 
-        try
+        if (entries == null || entries.Length == 0)
         {
-            if (entries == null || entries.Length == 0)
-            {
-                return CreateV3ErrorResponse(
-                    400,
-                    "Entries data is required",
-                    "Request body must contain at least one entry"
-                );
-            }
-
-            // Validate bulk limit
-            if (entries.Length > 1000)
-            {
-                return CreateV3ErrorResponse(
-                    400,
-                    "Too many entries",
-                    "Bulk operations are limited to 1000 entries per request"
-                );
-            }
-
-            // Process all entries
-            var processedEntries = entries
-                .Select(entry => WithIdentifier(ProcessEntry(entry)))
-                .ToList();
-
-            // Save to database
-            var createdEntries = await _entryService.CreateEntriesAsync(
-                processedEntries,
-                cancellationToken: cancellationToken
+            return CreateV3ErrorResponse(
+                400,
+                "Entries data is required",
+                "Request body must contain at least one entry"
             );
-
-            _logger.LogDebug(
-                "Successfully created {Count} V3 entries via bulk operation",
-                createdEntries.Count()
-            );
-
-            return StatusCode(201, createdEntries.ToV3Responses());
         }
-        catch (ArgumentException ex)
+
+        // Validate bulk limit
+        if (entries.Length > 1000)
         {
-            _logger.LogWarning(ex, "Invalid V3 bulk entry data");
-            return CreateV3ErrorResponse(400, "Invalid entries data");
+            return CreateV3ErrorResponse(
+                400,
+                "Too many entries",
+                "Bulk operations are limited to 1000 entries per request"
+            );
         }
+
+        // Process all entries
+        var processedEntries = entries
+            .Select(entry => WithIdentifier(ProcessEntry(entry)))
+            .ToList();
+
+        // Save to database
+        var createdEntries = await _entryService.CreateEntriesAsync(
+            processedEntries,
+            cancellationToken: cancellationToken
+        );
+
+        _logger.LogDebug(
+            "Successfully created {Count} V3 entries via bulk operation",
+            createdEntries.Count()
+        );
+
+        return StatusCode(201, createdEntries.ToV3Responses());
     }
 
     /// <summary>
@@ -343,47 +319,39 @@ public class EntriesController : BaseV3Controller<Entry>
     {
         _logger.LogDebug("V3 entry update requested for {Id}", id);
 
-        try
+        if (entry == null)
         {
-            if (entry == null)
-            {
-                return CreateV3ErrorResponse(400, "Entry data is required");
-            }
+            return CreateV3ErrorResponse(400, "Entry data is required");
+        }
 
-            if (entry.IsValid == false)
-                return IsValidImmutable();
+        if (entry.IsValid == false)
+            return IsValidImmutable();
 
-            // Ensure the ID matches
-            entry.Id = id;
+        // Ensure the ID matches
+        entry.Id = id;
 
-            // Process the entry
-            var processedEntry = ProcessEntry(entry);
+        // Process the entry
+        var processedEntry = ProcessEntry(entry);
 
-            // Update in database
-            var updatedEntry = await _entryService.UpdateEntryAsync(
-                id,
-                processedEntry,
-                cancellationToken
+        // Update in database
+        var updatedEntry = await _entryService.UpdateEntryAsync(
+            id,
+            processedEntry,
+            cancellationToken
+        );
+
+        if (updatedEntry == null)
+        {
+            return CreateV3ErrorResponse(
+                404,
+                "Entry not found",
+                $"No entry found with ID: {id}"
             );
-
-            if (updatedEntry == null)
-            {
-                return CreateV3ErrorResponse(
-                    404,
-                    "Entry not found",
-                    $"No entry found with ID: {id}"
-                );
-            }
-
-            _logger.LogDebug("Successfully updated V3 entry {Id}", id);
-
-            return V3Replaced();
         }
-        catch (ArgumentException ex)
-        {
-            _logger.LogWarning(ex, "Invalid V3 entry update data for {Id}", id);
-            return CreateV3ErrorResponse(400, "Invalid entry data");
-        }
+
+        _logger.LogDebug("Successfully updated V3 entry {Id}", id);
+
+        return V3Replaced();
     }
 
     /// <summary>

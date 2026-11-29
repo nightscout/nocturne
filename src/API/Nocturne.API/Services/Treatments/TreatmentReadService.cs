@@ -118,10 +118,10 @@ internal class TreatmentReadService : ITreatmentStore
 
     private Task<IEnumerable<Treatment>> FetchWindowAsync(
         FindQuery find, int limit, bool descending, CancellationToken ct) =>
-        _projection.GetProjectedTreatmentsAsync(
-            LegacyTreatmentRange.FromMills(
-                find.FromMills, find.ToMills, limit, descending, includeDeleted: find.ReadsDeleted),
-            ct);
+        find.TryGetTimeWindow(out var from, out var to)
+            ? _projection.GetProjectedTreatmentsAsync(
+                new LegacyTreatmentRange(from, to, limit, descending, find.ReadsDeleted), ct)
+            : Task.FromResult<IEnumerable<Treatment>>([]);
 
     private static IEnumerable<Treatment> OrderByTime(IEnumerable<Treatment> treatments, bool descending) =>
         descending ? treatments.OrderByDescending(t => t.Mills) : treatments.OrderBy(t => t.Mills);
@@ -446,6 +446,8 @@ internal class TreatmentReadService : ITreatmentStore
             return projected.Count(findQuery.Matches);
         }
 
-        return await _projection.CountProjectedTreatmentsAsync(findQuery.FromMills, findQuery.ToMills, ct);
+        return findQuery.TryGetTimeWindow(out var from, out var to)
+            ? await _projection.CountProjectedTreatmentsAsync(from, to, ct)
+            : 0;
     }
 }

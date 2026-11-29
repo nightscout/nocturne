@@ -212,6 +212,22 @@ public class TreatmentDecomposerDeleteTests : IDisposable
     }
 
     [Theory]
+    [InlineData("find[created_at][$gte]=-99999999999999")]
+    [InlineData("find[created_at][$gte]=99999999999999999")]
+    public async Task BulkDelete_WhenTheOnlyBoundIsOutOfRange_DeletesNothing(string find)
+    {
+        SeedOneOfEachType();
+
+        await using (var ctx = NewContext())
+            (await CreateDecomposer(ctx, _userAuditContext).BulkDeleteAsync(find, WriteOrigin.Live)).Should().Be(0);
+
+        await using var assertCtx = NewContext();
+        (await assertCtx.Boluses.IgnoreQueryFilters().Where(b => b.DeletedAt != null).CountAsync()).Should().Be(0);
+        (await assertCtx.Notes.IgnoreQueryFilters().Where(n => n.DeletedAt != null).CountAsync()).Should().Be(0);
+        (await assertCtx.CarbIntakes.IgnoreQueryFilters().Where(c => c.DeletedAt != null).CountAsync()).Should().Be(0);
+    }
+
+    [Theory]
     [InlineData("find[]=")]
     [InlineData("{\"$and\":[]}")]
     [InlineData("{\"created_at\":{}}")]

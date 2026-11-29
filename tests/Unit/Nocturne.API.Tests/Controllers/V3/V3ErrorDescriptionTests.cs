@@ -74,27 +74,6 @@ public class V3ErrorDescriptionTests
     }
 
     [Fact]
-    public async Task ExceptionFromBelowTheController_IsNotAnswered()
-    {
-        const string internalWording = "Value cannot be null. (Parameter 'storage')";
-        var processing = new Mock<IDocumentProcessingService>();
-        processing.Setup(p => p.ProcessEntry(It.IsAny<Entry>())).Returns<Entry>(e => e);
-        var entries = new Mock<IEntryService>();
-        entries
-            .Setup(s => s.CreateEntriesAsync(It.IsAny<IEnumerable<Entry>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new ArgumentException(internalWording));
-        var controller = WithContext(
-            new EntriesController(processing.Object, entries.Object, NullLogger<EntriesController>.Instance));
-
-        var result = await controller.CreateEntries([new Entry { Mills = 1_700_000_000_000, Type = "sgv" }]);
-
-        var body = BodyOf(result.Result!, 400);
-        body["message"]!.GetValue<string>().Should().Be("Invalid entries data");
-        body.ContainsKey("description").Should().BeFalse();
-        body.ToJsonString().Should().NotContain("storage");
-    }
-
-    [Fact]
     public async Task RefusalWithCallerFacingReason_KeepsItAsDescription()
     {
         var controller = WithContext(

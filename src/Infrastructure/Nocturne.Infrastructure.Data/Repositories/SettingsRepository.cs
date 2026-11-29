@@ -161,7 +161,7 @@ public class SettingsRepository : ISettingsRepository
         {
             var entity = SettingsMapper.ToEntity(setting);
             if (SettingsKeys.IsReserved(entity.Key))
-                throw new ArgumentException($"Settings key '{entity.Key}' is reserved.", nameof(settings));
+                throw new ReservedSettingsRowException($"Settings key '{entity.Key}' is reserved.", nameof(settings));
             var entityId = entity.Id;
             var originalId = entity.OriginalId;
             var key = entity.Key;
@@ -171,7 +171,7 @@ public class SettingsRepository : ISettingsRepository
                              || s.Key.StartsWith(SettingsKeys.ConnectorsPrefix)
                              || s.Key.StartsWith(SettingsKeys.SampleDataPrefix)),
                     cancellationToken))
-                throw new ArgumentException("The settings id names a reserved row.", nameof(settings));
+                throw new ReservedSettingsRowException("The settings id names a reserved row.", nameof(settings));
 
             // A setting's identity is its key — that is what ix_settings_tenant_id_key enforces —
             // so the key claims its row before either id does. Failing that, a legacy Mongo _id
@@ -217,7 +217,7 @@ public class SettingsRepository : ISettingsRepository
     )
     {
         if (SettingsKeys.IsReserved(id))
-            throw new ArgumentException($"Settings key '{id}' is reserved.", nameof(id));
+            throw new ReservedSettingsRowException($"Settings key '{id}' is reserved.", nameof(id));
 
         if (await ReplaceAsync(id, settings, cancellationToken))
         {
@@ -281,7 +281,7 @@ public class SettingsRepository : ISettingsRepository
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
         if (SettingsKeys.IsReserved(settings.Key))
-            throw new ArgumentException($"Settings key '{settings.Key}' is reserved.", nameof(settings));
+            throw new ReservedSettingsRowException($"Settings key '{settings.Key}' is reserved.", nameof(settings));
 
         var entity = await FindByIdAsync(db.Settings.V3Documents(), id, cancellationToken);
 
