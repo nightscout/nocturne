@@ -391,6 +391,7 @@ msgstr "N"
 #: ../portal/src/lib/components/SiteHeader.svelte
 #: ../portal/src/lib/components/SiteHeader.svelte
 #: ../portal/src/routes/features/+page.svelte
+#: src/lib/components/alerts/receipts.svelte.ts
 #: src/lib/components/dashboard/CurrentBGDisplay.svelte
 #: src/lib/components/dashboard/CurrentBGDisplay.svelte
 #: src/lib/components/layout/AppSidebar.svelte
@@ -39409,6 +39410,7 @@ msgstr "The date range must not be longer than {0} days."
 msgid "Therapy timeline"
 msgstr "Therapy timeline"
 
+#: src/lib/components/alerts/AlertTimeline.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/navigation/app-navigation.svelte.ts
 #: src/routes/(authenticated)/time-spans/+page.svelte
@@ -52997,12 +52999,12 @@ msgstr "Public link"
 msgid "Guest"
 msgstr "Guest"
 
-#. 0: receipt.actorLabel || "Guest"
+#. 0: name || "Guest"
 #: src/lib/components/alerts/receipts.svelte.ts
 msgid "{0} (guest link)"
 msgstr "{0} (guest link)"
 
-#. 0: receipt.actorLabel || "Clock"
+#. 0: name || "Clock"
 #: src/lib/components/alerts/receipts.svelte.ts
 msgid "{0} (clock)"
 msgstr "{0} (clock)"
@@ -53012,6 +53014,8 @@ msgid "A member"
 msgstr "A member"
 
 #. 0: formatList(receipts.map(receiptActor))
+#. 0: actor
+#: src/lib/components/alerts/receipts.svelte.ts
 #: src/lib/components/alerts/receipts.svelte.ts
 msgid "Seen by {0}"
 msgstr "Seen by {0}"
@@ -53906,3 +53910,44 @@ msgstr "Your rules"
 #: src/routes/(authenticated)/people/rules/+page.svelte
 msgid "Only you see your rules."
 msgstr "Only you see your rules."
+
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "An app"
+msgstr "An app"
+
+#. 0: name
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "{0} (access key)"
+msgstr "{0} (access key)"
+
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "An access key"
+msgstr "An access key"
+
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "A Nightscout client"
+msgstr "A Nightscout client"
+
+#. 0: actor; 1: until
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "Snoozed by {0} until {1}"
+msgstr "Snoozed by {0} until {1}"
+
+#. 0: actor; 1: until
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "Snooze extended by {0} until {1}"
+msgstr "Snooze extended by {0} until {1}"
+
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "The snooze ended. The alert was still active."
+msgstr "The snooze ended. The alert was still active."
+
+#. 0: actor
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "Acknowledged by {0}"
+msgstr "Acknowledged by {0}"
+
+#. 0: actor
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "Muted by {0}, for that person only"
+msgstr "Muted by {0}, for that person only"
