@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PostgresStateAdapter } from "@chat-adapter/state-pg";
-import { createBotState } from "./bot-state.js";
 import { sweepExpiredState } from "./state-sweep.js";
+import { withUpkeepConnection } from "./upkeep-connection.js";
 
 interface Row {
   table: string;
@@ -17,10 +16,7 @@ const statements: string[] = [];
 
 const EXPIRY_DELETE = /^DELETE FROM (\w+) WHERE expires_at IS NOT NULL AND expires_at <= now\(\)$/;
 
-/**
- * Applies the expiry delete to the rows. The statements `connect()` sends (a probe and the schema)
- * pass through; any other statement fails the test, so a delete of anything else cannot go unseen.
- */
+/** Applies the expiry delete to the rows; any other statement fails the test, so a delete of anything else cannot go unseen. */
 const strictQuery = async (sql: string) => {
   statements.push(sql);
   const due = EXPIRY_DELETE.exec(sql);
@@ -28,15 +24,12 @@ const strictQuery = async (sql: string) => {
     rows = rows.filter((row) => row.table !== due[1] || row.expiresAt === null || row.expiresAt > NOW);
     return { rows: [] };
   }
-  if (/^\s*(SELECT|CREATE)\b/i.test(sql)) return { rows: [] };
   throw new Error(`Unexpected statement: ${sql}`);
 };
 const query = vi.fn(strictQuery);
 
-const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), child: vi.fn() };
-
-vi.mock("./bot-state.js", () => ({
-  createBotState: vi.fn(() => new PostgresStateAdapter({ client: { query } as never, logger })),
+vi.mock("./upkeep-connection.js", () => ({
+  withUpkeepConnection: vi.fn((_url: string, run: (client: unknown) => Promise<unknown>) => run({ query })),
 }));
 
 const keysIn = (table: string) => rows.filter((row) => row.table === table).map((row) => row.key);
@@ -50,10 +43,10 @@ describe("sweepExpiredState", () => {
     statements.length = 0;
   });
 
-  it("opens the bot's state with the factory the bot uses", async () => {
+  it("runs on an upkeep connection to the bot's state database", async () => {
     await sweepExpiredState("postgres://nobody@localhost/state");
 
-    expect(createBotState).toHaveBeenCalledWith("postgres://nobody@localhost/state");
+    expect(withUpkeepConnection).toHaveBeenCalledExactlyOnceWith("postgres://nobody@localhost/state", expect.any(Function));
   });
 
   it("deletes an expired Telegram media group the process stopped before it flushed, with the message text it held", async () => {
@@ -83,11 +76,10 @@ describe("sweepExpiredState", () => {
     },
   );
 
-  it("sends nothing after connecting but one expiry delete for each table that has an expiry column", async () => {
+  it("sends nothing but one expiry delete for each table that has an expiry column", async () => {
     await sweepExpiredState("postgres://nobody@localhost/state");
 
-    const sent = statements.filter((sql) => !/^\s*(SELECT|CREATE)\b/i.test(sql));
-    expect(sent.map((sql) => EXPIRY_DELETE.exec(sql)?.[1]).sort()).toEqual([
+    expect(statements.map((sql) => EXPIRY_DELETE.exec(sql)?.[1]).sort()).toEqual([
       "chat_state_cache",
       "chat_state_lists",
       "chat_state_locks",
@@ -95,14 +87,9 @@ describe("sweepExpiredState", () => {
     ]);
   });
 
-  it("lets go of the connection, and fails, when a delete fails", async () => {
-    query.mockImplementation(async (sql: string) => {
-      if (sql.startsWith("DELETE")) throw new Error("connection reset");
-      return { rows: [] };
-    });
-    const disconnect = vi.spyOn(PostgresStateAdapter.prototype, "disconnect");
+  it("fails when a delete fails", async () => {
+    query.mockRejectedValue(new Error("connection reset"));
 
     await expect(sweepExpiredState("postgres://nobody@localhost/state")).rejects.toThrow("connection reset");
-    expect(disconnect).toHaveBeenCalledOnce();
   });
 });

@@ -1,4 +1,4 @@
-import { createBotState } from "./bot-state.js";
+import { withUpkeepConnection } from "./upkeep-connection.js";
 
 /**
  * Every state-pg table that holds rows with an expiry. state-pg deletes an expired row only when
@@ -10,16 +10,12 @@ const EXPIRING_TABLES = ["chat_state_cache", "chat_state_lists", "chat_state_loc
 
 /**
  * Deletes the rows of the bot's state whose expiry has passed. A row with no expiry, or one not
- * yet due, is left alone. It opens one connection for the sweep, as `purgeThreadHistory` does.
+ * yet due, is left alone.
  */
 export async function sweepExpiredState(postgresUrl: string): Promise<void> {
-  const state = createBotState(postgresUrl);
-  await state.connect();
-  try {
+  await withUpkeepConnection(postgresUrl, async (client) => {
     for (const table of EXPIRING_TABLES) {
-      await state.getClient().query(`DELETE FROM ${table} WHERE expires_at IS NOT NULL AND expires_at <= now()`);
+      await client.query(`DELETE FROM ${table} WHERE expires_at IS NOT NULL AND expires_at <= now()`);
     }
-  } finally {
-    await state.disconnect();
-  }
+  });
 }
