@@ -345,6 +345,10 @@ internal interface IReportDataset
     /// <summary>Errors in a chart layer's bindings that only the dataset knows of, by the binding they name.</summary>
     IEnumerable<(string Field, string Message)> ValidateBindings(ReportLayerBindings bindings) => [];
 
+    /// <summary>Errors in a chart layer's bindings that depend on the layer's <paramref name="parameters"/>.</summary>
+    IEnumerable<(string Field, string Message)> ValidateBindings(ReportLayerBindings bindings, ReportDatasetParameters parameters) =>
+        ValidateBindings(bindings);
+
     Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken);
 }
 

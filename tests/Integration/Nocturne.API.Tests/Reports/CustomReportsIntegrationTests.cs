@@ -166,6 +166,32 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task A_goal_steps_layer_drawing_a_field_the_goals_do_not_have_is_refused_by_run_validate_and_save()
+    {
+        using var owner = Session(_slugA, _sessionA);
+        var spec = JsonSerializer.Deserialize<JsonElement>("""
+            { "version": 1, "range": { "hours": 720 }, "panels": [ { "kind": "chart", "tracks": [ { "layers": [
+              { "dataset": { "name": "goals" }, "mark": "steps", "bindings": { "y": ["nope"] } } ] } ] } ] }
+            """);
+        const string Path = "panels[0].tracks[0].layers[0].bindings.y";
+        const string Message = "'nope' is not a field here.";
+
+        foreach (var route in new[] { $"{Route}/run", $"{Route}/validate" })
+        {
+            var response = await owner.PostAsJsonAsync(route, new { spec });
+            var body = await response.Content.ReadAsStringAsync();
+            response.StatusCode.Should().Be(HttpStatusCode.OK, body);
+            var errors = JsonSerializer.Deserialize<JsonElement>(body).GetProperty("errors");
+            errors.EnumerateArray().Should().Contain(e => e.ToString().Contains(Path) && e.ToString().Contains(Message), body);
+        }
+
+        var saved = await owner.PostAsJsonAsync(Route, new { name = "Goal steps typo", spec });
+        var savedBody = await saved.Content.ReadAsStringAsync();
+        saved.StatusCode.Should().Be(HttpStatusCode.BadRequest, savedBody);
+        JsonSerializer.Deserialize<JsonElement>(savedBody).GetProperty("errors").GetProperty(Path)[0].GetString().Should().Contain(Message);
+    }
+
+    [Fact]
     public async Task A_share_host_and_a_delegated_credential_cannot_change_saved_reports()
     {
         string shareHost;

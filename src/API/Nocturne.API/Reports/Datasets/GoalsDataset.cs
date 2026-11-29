@@ -54,13 +54,15 @@ internal sealed class GoalsDataset : IReportDataset
 
     public IReadOnlyList<ReportField> Fields { get; } =
     [
-        new(StartField, "Start", ReportFieldKind.Time, null, "When the step came into force: when an owner set it or accepted it."),
+        new(StartField, "Start", ReportFieldKind.Time, null,
+            "When the step came into force: when an owner set it or accepted it. The start of the range for a step in force before it."),
         new(EndField, "End", ReportFieldKind.Time, null,
-            "When the step ended: the start of the next step, or when it was retired. For a goal still in force, the later of the end of its due date and the end of the range."),
+            "When the step ended: the start of the next step, or when it was retired. The end of the range for a step still in force after it."),
         .. FactFields.Values,
         new(ReachedField, "Reached", ReportFieldKind.Time, null,
-            "When the daily check first found the step met. Empty when it never was, or when your access cannot check its fact."),
-        new(DueField, "Due", ReportFieldKind.Time, null, "The start of the step's due date, local time. Empty for a step with no due date."),
+            "When the daily check first found the step met. Empty when it never was, when it was outside the range, or when your access cannot check its fact."),
+        new(DueField, "Due", ReportFieldKind.Time, null,
+            "The start of the step's due date, local time. Empty for a step with no due date, or one outside the range."),
         new(ComparisonField, "Comparison", ReportFieldKind.Category, null, "at_least or at_most: how the figure is compared with the value."),
         new(FactField, "Fact", ReportFieldKind.Category, null, "The fact the goal compares, in words."),
         new(DaysField, "Days", ReportFieldKind.Number, null, "The last N days the goal's figure covers.", Aggregate: ReportAggregate.Last),
@@ -91,6 +93,17 @@ internal sealed class GoalsDataset : IReportDataset
             ReportMark.Points => new ReportLayerBindings { X = DueField, Y = [y] },
             _ => null,
         };
+    }
+
+    /// <summary>A layer that reads one fact's goals holds values only under that fact's field.</summary>
+    public IEnumerable<(string Field, string Message)> ValidateBindings(ReportLayerBindings bindings, ReportDatasetParameters parameters)
+    {
+        if (((GoalsParameters)parameters).Fact is not { } fact || !FactFields.TryGetValue((fact.Dataset, fact.Field), out var chosen))
+            yield break;
+        var others = (bindings.Y ?? []).Where(name => name != chosen.Name).ToList();
+        if (others.Count > 0)
+            yield return ("y", $"This layer reads only the goals of {chosen.Label}, so it has no values of "
+                + $"{string.Join(", ", others.Select(name => Fields.FirstOrDefault(f => f.Name == name)?.Label ?? name))}. Send [\"{chosen.Name}\"].");
     }
 
     public TimeSpan DefaultRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
@@ -129,7 +142,9 @@ internal sealed class GoalsDataset : IReportDataset
         var zone = request.Zone ?? (await services.GetRequiredService<TenantClockResolver>().ResolveAsync(cancellationToken)).Zone ?? TimeZoneInfo.Utc;
         var clock = new ReportClock(zone, request.Hour12, request.Region);
 
-        var steps = Steps(all, parameters, request.From.ToUnixTimeMilliseconds(), request.To.ToUnixTimeMilliseconds(), zone);
+        var from = request.From.ToUnixTimeMilliseconds();
+        var to = request.To.ToUnixTimeMilliseconds();
+        var steps = Steps(all, parameters, from, to);
         var judge = services.GetRequiredService<GoalJudge>();
         var reader = new GoalReader(request.GrantedScopes, request.HistoryClamped);
 
@@ -145,11 +160,11 @@ internal sealed class GoalsDataset : IReportDataset
             long? due = goal.DueOn is { } day ? LocalSlotBinning.DayStartMills(day, zone) : null;
             rows.Add(new Dictionary<string, object?>
             {
-                [StartField] = step.Start,
-                [EndField] = step.End,
+                [StartField] = Math.Max(step.Start, from),
+                [EndField] = Math.Min(step.End ?? to, to),
                 [field.Name] = value,
-                [ReachedField] = reached,
-                [DueField] = due,
+                [ReachedField] = Within(reached, from, to),
+                [DueField] = Within(due, from, to),
                 [ComparisonField] = ComparisonWire(goal.Comparison),
                 [FactField] = field.Label,
                 [DaysField] = goal.Days,
@@ -171,28 +186,31 @@ internal sealed class GoalsDataset : IReportDataset
         };
     }
 
-    /// <summary>One step of a goal: the goal, and where it starts and ends, Unix milliseconds.</summary>
-    internal sealed record GoalStepSpan(Goal Goal, long Start, long End);
+    /// <summary>One step of a goal: the goal, when it came into force and when it ended (null while in force), Unix milliseconds.</summary>
+    internal sealed record GoalStepSpan(Goal Goal, long Start, long? End);
 
     /// <summary>
     /// The steps the parameters name that came into force and cross <paramref name="from"/> to <paramref name="to"/>, by
-    /// start. A goal that ended ends when it ended. A goal still in force ends at the later of its due date's end and
-    /// <paramref name="to"/>, so a goal past its due date is drawn for as long as it is in force. A proposed goal has not
-    /// come into force, and a declined one never does; a goal on a fact the dataset has no field for is not drawn.
+    /// start. A goal still in force has no end, past its due date too. A proposed goal has not come into force, and a
+    /// declined one never does; a goal on a fact the dataset has no field for is not drawn. The rows cut each step, its
+    /// reached time and its due date to the range, as <see cref="LaneDataset.Clip"/> cuts a span, so a chart draws none
+    /// of them outside its plot.
     /// </summary>
-    internal static IReadOnlyList<GoalStepSpan> Steps(IReadOnlyList<Goal> all, GoalsParameters parameters, long from, long to, TimeZoneInfo zone)
+    internal static IReadOnlyList<GoalStepSpan> Steps(IReadOnlyList<Goal> all, GoalsParameters parameters, long from, long to)
     {
         var chosen = Chosen(all, parameters);
         return
         [
             .. chosen
                 .Where(g => g.State is GoalState.Active or GoalState.Reached or GoalState.Retired && FactFields.ContainsKey((g.Dataset, g.Field)))
-                .Select(g => g.AgreedAt is { } agreed ? new GoalStepSpan(g, Mills(agreed), EndOf(g, to, zone)) : null)
+                .Select(g => g.AgreedAt is { } agreed ? new GoalStepSpan(g, Mills(agreed), EndOf(g)) : null)
                 .OfType<GoalStepSpan>()
-                .Where(s => s.Start < to && s.End > from)
+                .Where(s => s.Start < to && (s.End ?? long.MaxValue) > from)
                 .OrderBy(s => s.Start),
         ];
     }
+
+    private static long? Within(long? at, long from, long to) => at >= from && at <= to ? at : null;
 
     private static IEnumerable<Goal> Chosen(IReadOnlyList<Goal> all, GoalsParameters parameters)
     {
@@ -209,12 +227,7 @@ internal sealed class GoalsDataset : IReportDataset
         return chain;
     }
 
-    private static long EndOf(Goal goal, long to, TimeZoneInfo zone)
-    {
-        if (goal.State != GoalState.Active && goal.EndedAt is { } ended)
-            return Mills(ended);
-        return goal.DueOn is { } due ? Math.Max(LocalSlotBinning.DayStartMills(due.AddDays(1), zone), to) : to;
-    }
+    private static long? EndOf(Goal goal) => goal.State != GoalState.Active && goal.EndedAt is { } ended ? Mills(ended) : null;
 
     private static long Mills(DateTime utc) => new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)).ToUnixTimeMilliseconds();
 
@@ -233,13 +246,17 @@ internal sealed class GoalsDataset : IReportDataset
         _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Only a goal that came into force is a step."),
     };
 
-    /// <summary>"Time in consensus range at least 70 %, from 1 Oct 2026 to 1 Nov 2026. Reached 20 Oct 2026."</summary>
+    /// <summary>
+    /// The step as it is, not cut to the range: "Time in consensus range at least 70 %, over 14 days, from 2026-09-19 to
+    /// 2026-10-19. Due 2026-10-15. Reached 2026-10-10." A step still in force is "since" its start.
+    /// </summary>
     private static string Sentence(Goal goal, ReportField field, double value, GoalStepSpan step, long? reached, ReportClock clock)
     {
         var comparison = goal.Comparison == GoalComparison.AtLeast ? "at least" : "at most";
         var amount = value.ToString("0.##", CultureInfo.InvariantCulture);
+        var start = clock.Date(DateTimeOffset.FromUnixTimeMilliseconds(step.Start));
         var words = $"{field.Label} {comparison} {amount}{(field.Unit is { } unit ? $" {unit}" : "")}, over {ReportFacts.Plural(goal.Days, "day")}, "
-            + $"from {clock.Date(DateTimeOffset.FromUnixTimeMilliseconds(step.Start))} to {clock.Date(DateTimeOffset.FromUnixTimeMilliseconds(step.End))}.";
+            + (step.End is { } end ? $"from {start} to {clock.Date(DateTimeOffset.FromUnixTimeMilliseconds(end))}." : $"since {start}.");
         if (goal.DueOn is { } due)
             words += $" Due {clock.Date(due)}.";
         return reached is { } at ? $"{words} Reached {clock.Date(DateTimeOffset.FromUnixTimeMilliseconds(at))}." : words;

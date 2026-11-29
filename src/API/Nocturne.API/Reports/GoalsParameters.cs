@@ -5,9 +5,9 @@ namespace Nocturne.API.Reports;
 
 [Description(
     "goals: the person's goals as steps over time, one row per step: when it came into force, when it ended (the start of "
-    + "the next step, or when it was retired; for a goal still in force, the later of its due date and the range's end), its "
-    + "value under its fact's field in the display unit, its comparison, its due date and when it was reached. A proposed "
-    + "goal is not drawn until it is accepted, and a declined goal never is.")]
+    + "the next step, or when it was retired), its value under its fact's field in the display unit, its comparison, its due "
+    + "date and when it was reached. Times are cut to the range. A proposed goal is not drawn until it is accepted, and a "
+    + "declined goal never is.")]
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record GoalsParameters : ReportDatasetParameters
 {

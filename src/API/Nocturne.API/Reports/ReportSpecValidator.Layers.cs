@@ -601,7 +601,7 @@ internal sealed partial class ReportSpecValidator
 
         if (dataset is not null)
         {
-            foreach (var (field, message) in dataset.ValidateBindings(bindings.Value.Bindings))
+            foreach (var (field, message) in dataset.ValidateBindings(bindings.Value.Bindings, parameters!))
                 Error($"{at}.bindings.{field}", message);
             if (failed)
                 return null;
@@ -942,7 +942,7 @@ internal sealed partial class ReportSpecValidator
         }
 
         if (mark == ReportMark.Steps)
-            return ReadStepsBindings(at, defaults, fields, SlotOf, Text, List, Field, First, Error) is { } steps && !failed ? steps : null;
+            return ReadStepsBindings(at, defaults, fields, SlotOf, Text, List, Field, First, Error, () => failed);
 
         var xName = Text("x", defaults?.X ?? First(SlotOf("x"))?.Name);
         ReportXKind? xKind = null;
@@ -1080,7 +1080,8 @@ internal sealed partial class ReportSpecValidator
 
     /// <summary>
     /// A steps layer's bindings: where each step starts and ends, the value fields it holds (one unit), and the time it
-    /// was reached, if bound. Not folded onto a grid: a step is one value over its own span.
+    /// was reached, if bound. Not folded onto a grid: a step is one value over its own span. <paramref name="failed"/> is
+    /// the layer's one flag, which the delegates' errors also set.
     /// </summary>
     private static (ReportLayerBindings Bindings, ReportXKind XKind, string? Unit, IReadOnlyList<ReportField> Folded)? ReadStepsBindings(
         string at,
@@ -1091,15 +1092,9 @@ internal sealed partial class ReportSpecValidator
         Func<string, IReadOnlyList<string>?, IReadOnlyList<string>?> list,
         Func<string, string, ReportField?> field,
         Func<ReportMarkSlot, IEnumerable<ReportField>?, ReportField?> first,
-        Action<string, string> error)
+        Action<string, string> Error,
+        Func<bool> failed)
     {
-        var failed = false;
-        void Error(string path, string message)
-        {
-            failed = true;
-            error(path, message);
-        }
-
         var startName = text("start", defaults?.Start ?? first(slotOf("start"), null)?.Name);
         var endName = text("end", defaults?.End ?? fields.Where(f => ReportMarks.Accepts(slotOf("end"), f)).Skip(1).FirstOrDefault()?.Name);
         var reachedName = text("reached", defaults?.Reached);
@@ -1134,7 +1129,7 @@ internal sealed partial class ReportSpecValidator
             Error($"{at}.y", $"The fields {string.Join(", ", drawn.Select(f => $"{f.Label} ({UnitWords(f.Unit)})"))} have different units. "
                 + "Put a field of another unit in a layer of its own.");
 
-        if (failed)
+        if (failed())
             return null;
         return (new ReportLayerBindings { Start = startName, End = endName, Y = y, Reached = reachedName }, ReportXKind.Time, drawn[0].Unit, []);
     }

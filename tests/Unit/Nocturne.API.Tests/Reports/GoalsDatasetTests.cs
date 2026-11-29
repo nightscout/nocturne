@@ -52,8 +52,8 @@ public class GoalsDatasetTests
     private static IReadOnlyList<(string Path, string Message)> Errors(string json) =>
         [.. RecordDatasetTests.Validator.Validate(JsonDocument.Parse(json).RootElement).Errors.Select(e => (e.Path, e.Message))];
 
-    private static string StepsSpec(string dataset = """{ "name": "goals" }""", string bindings = "null", int hours = 2160) => $$"""
-        { "version": 1, "range": { "hours": {{hours}} }, "panels": [
+    private static string StepsSpec(string dataset = """{ "name": "goals" }""", string bindings = "null", int hours = 2160, string? range = null) => $$"""
+        { "version": 1, "range": {{range ?? "{ \"hours\": " + hours + " }"}}, "panels": [
           { "kind": "chart", "tracks": [ { "layers": [ { "dataset": {{dataset}}, "mark": "steps", "bindings": {{bindings}} } ] } ] } ] }
         """;
 
@@ -64,6 +64,16 @@ public class GoalsDatasetTests
         var (runner, context, _) = clamped ? harness.ArrangeClamped(scopes.Length == 0 ? Full : scopes) : harness.Arrange(scopes.Length == 0 ? Full : scopes);
         var result = await runner.RunAsync(Spec(StepsSpec(dataset), useMmol), context with { UseMmol = useMmol }, CancellationToken.None);
         return result.Panels.Single().Tracks!.Single().Layers.Single();
+    }
+
+    private static async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> TableAsync(
+        RecordDatasetTests.Harness harness, string range = """{ "hours": 2160 }""")
+    {
+        var (runner, context, _) = harness.Arrange(Full);
+        var result = await runner.RunAsync(Spec($$"""
+            { "version": 1, "range": {{range}}, "panels": [ { "kind": "table", "dataset": { "name": "goals" } } ] }
+            """), context, CancellationToken.None);
+        return result.Panels.Single().Rows;
     }
 
     // ---- the catalogue and the mark ----
@@ -131,10 +141,25 @@ public class GoalsDatasetTests
     [InlineData("""{ "reached": "mean" }""", "bindings.reached", "'mean' is a number field. Send a field of kind time.")]
     [InlineData("""{ "y": [] }""", "bindings.y", "Missing. Send the fields to draw.")]
     [InlineData("""{ "y": ["cv", "cv"] }""", "bindings.y", "A field is named twice.")]
+    [InlineData("""{ "y": ["nope"] }""", "bindings.y", "'nope' is not a field here.")]
+    [InlineData("""{ "y": ["nope", "cv"] }""", "bindings.y", "'nope' is not a field here.")]
     [InlineData("""{ "x": "start" }""", "bindings.x", "A layer of steps does not use 'x'.")]
     public void A_steps_layer_refuses_bindings_it_cannot_draw(string bindings, string path, string message)
     {
         Errors(StepsSpec(bindings: bindings)).Should().Contain(e => e.Path.EndsWith(path, StringComparison.Ordinal) && e.Message.Contains(message));
+    }
+
+    [Fact]
+    public void A_layer_of_one_facts_goals_refuses_a_value_field_of_another_fact()
+    {
+        var errors = Errors(StepsSpec("""{ "name": "goals", "fact": { "dataset": "glucose_statistics", "field": "cv" } }""",
+            """{ "y": ["timeInRangePercent"] }"""));
+
+        errors.Should().ContainSingle().Which.Should().Be((
+            "panels[0].tracks[0].layers[0].bindings.y",
+            "This layer reads only the goals of CV, so it has no values of Time in consensus range. Send [\"cv\"]."));
+        Errors(StepsSpec("""{ "name": "goals", "fact": { "dataset": "glucose_statistics", "field": "cv" } }""", """{ "y": ["cv"] }"""))
+            .Should().BeEmpty();
     }
 
     [Fact]
@@ -169,14 +194,49 @@ public class GoalsDatasetTests
     }
 
     [Fact]
-    public async Task A_goal_in_force_with_a_due_date_after_the_range_runs_to_the_end_of_its_due_date()
+    public async Task A_goal_in_force_with_a_due_date_after_the_range_ends_at_the_range_with_no_due_date_drawn()
     {
         var harness = HarnessWith(GoalOf(agreed: Now.AddDays(-5), due: new DateOnly(2026, 11, 15)));
 
-        var row = (await StepsAsync(harness)).Rows.Single();
+        var layer = await StepsAsync(harness);
 
-        row["end"].Should().Be(Ms(new DateTimeOffset(2026, 11, 16, 0, 0, 0, TimeSpan.Zero)));
+        layer.Rows.Single()["end"].Should().Be(Ms(Now));
+        layer.Summary.Should().Contain("since 2026-10-24. Due 2026-11-15.");
+        var row = (await TableAsync(harness)).Single();
+        row["due"].Should().BeNull();
         row["reached"].Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_step_its_reached_time_and_its_due_date_are_cut_to_the_range()
+    {
+        var harness = HarnessWith(GoalOf(state: GoalState.Reached, agreed: new DateTimeOffset(2026, 9, 1, 0, 0, 0, TimeSpan.Zero),
+            ended: new DateTimeOffset(2026, 10, 20, 0, 0, 0, TimeSpan.Zero), reached: new DateTimeOffset(2026, 10, 18, 0, 0, 0, TimeSpan.Zero),
+            due: new DateOnly(2026, 10, 25)));
+        var (runner, context, _) = harness.Arrange(Full);
+
+        var layer = (await runner.RunAsync(Spec(StepsSpec(range: """{ "from": "2026-10-01T00:00:00Z", "to": "2026-10-15T00:00:00Z" }""")),
+            context, CancellationToken.None)).Panels.Single().Tracks!.Single().Layers.Single();
+
+        var row = layer.Rows.Single();
+        row["start"].Should().Be(Ms(new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero)));
+        row["end"].Should().Be(Ms(new DateTimeOffset(2026, 10, 15, 0, 0, 0, TimeSpan.Zero)));
+        row["reached"].Should().BeNull();
+        layer.Summary.Should().Contain("from 2026-09-01 to 2026-10-20. Due 2026-10-25. Reached 2026-10-18.");
+        (await TableAsync(harness, """{ "from": "2026-10-01T00:00:00Z", "to": "2026-10-15T00:00:00Z" }""")).Single()["due"].Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_reached_time_and_a_due_date_inside_the_range_are_drawn()
+    {
+        var harness = HarnessWith(GoalOf(state: GoalState.Reached, agreed: new DateTimeOffset(2026, 9, 1, 0, 0, 0, TimeSpan.Zero),
+            ended: new DateTimeOffset(2026, 10, 20, 0, 0, 0, TimeSpan.Zero), reached: new DateTimeOffset(2026, 10, 8, 0, 0, 0, TimeSpan.Zero),
+            due: new DateOnly(2026, 10, 10)));
+
+        var row = (await TableAsync(harness, """{ "from": "2026-10-01T00:00:00Z", "to": "2026-10-15T00:00:00Z" }""")).Single();
+
+        row["reached"].Should().Be(Ms(new DateTimeOffset(2026, 10, 8, 0, 0, 0, TimeSpan.Zero)));
+        row["due"].Should().Be(Ms(new DateTimeOffset(2026, 10, 10, 0, 0, 0, TimeSpan.Zero)));
     }
 
     [Fact]
@@ -191,7 +251,7 @@ public class GoalsDatasetTests
     public async Task A_table_of_steps_has_the_due_date_comparison_and_state_of_each()
     {
         var harness = HarnessWith(
-            GoalOf(agreed: Now.AddDays(-40), due: new DateOnly(2026, 11, 15)),
+            GoalOf(agreed: Now.AddDays(-40), due: new DateOnly(2026, 10, 15)),
             GoalOf("timeBelow", 4, GoalState.Retired, Now.AddDays(-80), Now.AddDays(-60), comparison: GoalComparison.AtMost));
         var (runner, context, _) = harness.Arrange(Full);
 
@@ -204,13 +264,14 @@ public class GoalsDatasetTests
         panel.Rows[0]["comparison"].Should().Be("at_most");
         panel.Rows[0]["due"].Should().BeNull();
         panel.Rows[0]["timeBelow"].Should().Be(4.0);
-        panel.Rows[1]["due"].Should().Be(Ms(new DateTimeOffset(2026, 11, 15, 0, 0, 0, TimeSpan.Zero)));
+        panel.Rows[1]["due"].Should().Be(Ms(new DateTimeOffset(2026, 10, 15, 0, 0, 0, TimeSpan.Zero)));
         panel.Rows[1]["comparison"].Should().Be("at_least");
         panel.Rows[1]["fact"].Should().Be("Time in consensus range");
         panel.Rows[1]["days"].Should().Be(14);
         panel.Summary.Should().Contain("Goals: 2 steps in the range.")
             .And.Contain("Time below consensus range at most 4 %, over 14 days")
-            .And.Contain("from 2026-09-19 to 2026-11-16. Due 2026-11-15.");
+            .And.Contain("from 2026-08-10 to 2026-08-30.")
+            .And.Contain("since 2026-09-19. Due 2026-10-15.");
     }
 
     [Fact]
@@ -293,15 +354,24 @@ public class GoalsDatasetTests
     public async Task A_reader_limited_to_24_hours_gets_the_steps_in_force_and_no_reached_dates()
     {
         var harness = HarnessWith(
-            GoalOf(agreed: Now.AddDays(-50), reached: Now.AddDays(-20)),
-            GoalOf("cv", 36, GoalState.Retired, Now.AddDays(-50), Now.AddDays(-3), reached: Now.AddDays(-30)));
+            GoalOf(agreed: Now.AddDays(-50), reached: Now.AddHours(-2)),
+            GoalOf("cv", 36, GoalState.Reached, Now.AddDays(-50), Now.AddHours(-1), reached: Now.AddHours(-3)));
+        const string Both = """{ "y": ["timeInRangePercent", "cv"] }""";
 
-        var layer = await StepsAsync(harness, clamped: true);
+        async Task<ReportLayerResult> Read(bool clamped)
+        {
+            var (runner, context, _) = clamped ? harness.ArrangeClamped(Full) : harness.Arrange(Full);
+            var result = await runner.RunAsync(Spec(StepsSpec(bindings: Both, hours: 24)), context, CancellationToken.None);
+            return result.Panels.Single().Tracks!.Single().Layers.Single();
+        }
 
-        var row = layer.Rows.Single();
-        row["timeInRangePercent"].Should().Be(70.0);
-        row["reached"].Should().BeNull();
+        (await Read(clamped: false)).Rows.Select(r => r["reached"]).Should().Equal(Ms(Now.AddHours(-2)), Ms(Now.AddHours(-3)));
+        var layer = await Read(clamped: true);
+
         layer.Window.From.Should().Be(Ms(Now.AddHours(-24)));
+        layer.Rows.Select(r => r.GetValueOrDefault("timeInRangePercent") ?? r.GetValueOrDefault("cv")).Should().Equal(70.0, 36.0);
+        layer.Rows.Should().OnlyContain(r => r["reached"] == null);
+        layer.Summary.Should().NotContain("Reached");
     }
 
     [Fact]
@@ -368,7 +438,9 @@ public class GoalsDatasetTests
     [Fact]
     public async Task Due_dates_draw_as_points_at_the_goal_value()
     {
-        var harness = HarnessWith(GoalOf(agreed: Now.AddDays(-5), due: new DateOnly(2026, 10, 30)), GoalOf("cv", 30, agreed: Now.AddDays(-4)));
+        var harness = HarnessWith(
+            GoalOf(agreed: Now.AddDays(-5), due: new DateOnly(2026, 10, 25)),
+            GoalOf(value: 80, agreed: Now.AddDays(-4), due: new DateOnly(2026, 10, 30)));
         var (runner, context, _) = harness.Arrange(Full);
 
         var layer = (await runner.RunAsync(Spec("""
@@ -377,6 +449,7 @@ public class GoalsDatasetTests
             """), context, CancellationToken.None)).Panels[0].Tracks![0].Layers[0];
 
         layer.Bindings.X.Should().Be("due");
-        layer.Rows.Should().Contain(r => Equals(r["due"], Ms(new DateTimeOffset(2026, 10, 30, 0, 0, 0, TimeSpan.Zero))) && Equals(r["timeInRangePercent"], 70.0));
+        layer.Rows.Should().Contain(r => Equals(r["due"], Ms(new DateTimeOffset(2026, 10, 25, 0, 0, 0, TimeSpan.Zero))) && Equals(r["timeInRangePercent"], 70.0));
+        layer.Rows.Should().Contain(r => Equals(r["timeInRangePercent"], 80.0) && r["due"] == null, "a due date after the range is not drawn");
     }
 }
