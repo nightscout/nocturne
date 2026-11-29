@@ -68,6 +68,7 @@ vi.mock("#lib/api/generated/flagRules.generated.remote.js", async () => {
       refresh: async () => {},
     }),
     getFlagRules: vi.fn(),
+    previewFlagRule: () => ({ current: { flagged: 0, checked: 0, pending: 0, cannotCheck: 0 }, error: undefined, refresh: async () => {} }),
     createFlagRule: vi.fn(),
     updateFlagRule: vi.fn(),
     deleteFlagRule: vi.fn(),
@@ -145,9 +146,9 @@ describe("the flag rules of a team on its page", () => {
     await expect.element(section().getByTestId("flag-rule-sentence")).toBeVisible();
 
     await expect
-      .element(section().getByTestId("flag-rule-cannot-check"))
+      .element(section().getByTestId("flag-rules-cannot-check"))
       .toHaveTextContent("Cannot be checked for 1 of the people this team follows that you can see");
-    await expect.element(section().getByText("Warning:", { exact: true })).toBeInTheDocument();
+    await expect.element(section().getByTestId("flag-rule-meta")).toHaveTextContent("Warning · Team rule");
     expect(section().getByRole("button").elements()).toHaveLength(0);
     await expect.element(section()).toHaveTextContent("Only a manager can change the rules.");
   });

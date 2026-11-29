@@ -143,6 +143,8 @@ public partial class TenantOverviewServiceTests
         {
             public int PeopleWithRulesPending => 0;
 
+            public bool NeedsLiveReads => true;
+
             public IReadOnlyList<TenantOverviewRuleTeam> Teams => [];
 
             public async Task<ViewerJudgement> JudgeAsync(
@@ -228,6 +230,8 @@ public partial class TenantOverviewServiceTests
         private sealed class Run(RecordingRules owner) : IViewerFlagRuleRun
         {
             public int PeopleWithRulesPending => 0;
+
+            public bool NeedsLiveReads => true;
 
             public IReadOnlyList<TenantOverviewRuleTeam> Teams => [];
 

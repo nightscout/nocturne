@@ -36,21 +36,43 @@ internal sealed class GlucoseStatisticsDataset : IReportDataset
 
     private static readonly ReportFlagFact GlucoseFact = new(ReportFlagFactKind.Period, ReportRangeFamily.None, CoverageField);
 
+    /// <summary>
+    /// The consensus range a run's analysis measures against: the target range of its population
+    /// (<see cref="ReportRunCache.Population"/>), and the very low and very high limits, which no population changes.
+    /// </summary>
+    private static readonly ClinicalTargets Targets = ClinicalTargets.ForPopulation(ReportRunCache.Population);
+
+    private static readonly GlycemicThresholds Limits = new();
+
     private static readonly ReportFlagFact ConsensusRangeFact = new(ReportFlagFactKind.Period, ReportRangeFamily.Consensus, CoverageField);
 
     private static readonly ReportFlagFact OwnRangeFact = new(ReportFlagFactKind.Period, ReportRangeFamily.Own, CoverageField);
+
+    private static ReportFlagFact Consensus(FlagFactBandKind kind, double? from, double? to) =>
+        ConsensusRangeFact with { Band = new CustomReportFlagFactBand(kind, from, to) };
+
+    private static ReportFlagFact Own(FlagFactBandKind kind) =>
+        OwnRangeFact with { Band = new CustomReportFlagFactBand(kind, null, null) };
 
     public IReadOnlyList<ReportField> Fields { get; } =
     [
         new("timeInRangePercent", "Time in consensus range", ReportFieldKind.Percent, "%",
             "Percent of the covered time with glucose in the consensus target range.", Color: ChartColor.GlucoseInRange)
-            { FlagFact = ConsensusRangeFact },
+            { FlagFact = Consensus(FlagFactBandKind.InRange, Targets.TargetLow, Targets.TargetHigh) },
         new("timeBelow", "Time below consensus range", ReportFieldKind.Percent, "%",
             "Percent of the covered time with glucose below the consensus target range (low and very low).", Color: ChartColor.GlucoseLow)
-            { FlagFact = ConsensusRangeFact },
+            { FlagFact = Consensus(FlagFactBandKind.Below, null, Targets.TargetLow) },
+        new("timeVeryLow", "Time very low", ReportFieldKind.Percent, "%",
+            "Percent of the covered time with glucose below the consensus very low limit.",
+            Color: ChartColor.GlucoseVeryLow)
+            { FlagFact = Consensus(FlagFactBandKind.VeryLow, null, Limits.VeryLow) },
         new("timeAbove", "Time above consensus range", ReportFieldKind.Percent, "%",
             "Percent of the covered time with glucose above the consensus target range (high and very high).", Color: ChartColor.GlucoseHigh)
-            { FlagFact = ConsensusRangeFact },
+            { FlagFact = Consensus(FlagFactBandKind.Above, Targets.TargetHigh, null) },
+        new("timeVeryHigh", "Time very high", ReportFieldKind.Percent, "%",
+            "Percent of the covered time with glucose above the consensus very high limit.",
+            Color: ChartColor.GlucoseVeryHigh)
+            { FlagFact = Consensus(FlagFactBandKind.VeryHigh, Limits.VeryHigh, null) },
         new("mean", "Mean glucose", ReportFieldKind.Number, ReportField.GlucoseUnit, "The mean glucose, in the display unit.")
             { FlagFact = GlucoseFact },
         new("gmi", "GMI", ReportFieldKind.Number, "%", "Glucose management indicator: the A1c the mean glucose predicts.")
@@ -68,13 +90,13 @@ internal sealed class GlucoseStatisticsDataset : IReportDataset
             { FlagFact = ReportFlagFact.Period },
         new("timeInOwnRange", "Time in own range", ReportFieldKind.Percent, "%",
             "Percent of the covered time with glucose in the person's own target range schedule.", Scope.TherapyRead, ChartColor.GlucoseInRange)
-            { FlagFact = OwnRangeFact },
+            { FlagFact = Own(FlagFactBandKind.InRange) },
         new("timeBelowOwnRange", "Time below own range", ReportFieldKind.Percent, "%",
             "Percent of the covered time with glucose below the person's own target range schedule.", Scope.TherapyRead, ChartColor.GlucoseLow)
-            { FlagFact = OwnRangeFact },
+            { FlagFact = Own(FlagFactBandKind.Below) },
         new("timeAboveOwnRange", "Time above own range", ReportFieldKind.Percent, "%",
             "Percent of the covered time with glucose above the person's own target range schedule.", Scope.TherapyRead, ChartColor.GlucoseHigh)
-            { FlagFact = OwnRangeFact },
+            { FlagFact = Own(FlagFactBandKind.Above) },
         new(OwnRange.LowField, "Own range low", ReportFieldKind.Number, ReportField.GlucoseUnit,
             "The lowest low of the person's own target range schedule.", Scope.TherapyRead, Setting: ReportSetting.Profile),
         new(OwnRange.HighField, "Own range high", ReportFieldKind.Number, ReportField.GlucoseUnit,
@@ -153,7 +175,9 @@ internal sealed class GlucoseStatisticsDataset : IReportDataset
         {
             ["timeInRangePercent"] = IfAny(ScaledRounding.Round(percentages.Target, 1)),
             ["timeBelow"] = IfAny(ScaledRounding.Round(percentages.VeryLow + percentages.Low, 1)),
+            ["timeVeryLow"] = IfAny(ScaledRounding.Round(percentages.VeryLow, 1)),
             ["timeAbove"] = IfAny(ScaledRounding.Round(percentages.High + percentages.VeryHigh, 1)),
+            ["timeVeryHigh"] = IfAny(ScaledRounding.Round(percentages.VeryHigh, 1)),
             ["mean"] = IfAny(ReportGlucose.Scale(analysis.BasicStats.Mean, useMmol)),
             ["gmi"] = IfAny(ScaledRounding.Round(analysis.GMI.Value, 1)),
             ["cv"] = analysis.GlycemicVariability is { } variability && count > 0

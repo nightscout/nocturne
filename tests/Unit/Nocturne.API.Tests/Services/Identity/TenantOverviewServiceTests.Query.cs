@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Moq;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -129,6 +130,60 @@ public partial class TenantOverviewServiceTests
         response.PeopleWithRulesPending.Should().Be(1);
         rules.RuleSets.Should().Equal(OverviewRuleSet.Fixed);
         rules.FactsBegunFor.Single().Should().Equal(fact);
+    }
+
+    [Fact]
+    public async Task A_fact_count_judges_the_fact_alone_over_the_people_it_is_given_and_counts_who_is_pending()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var matched = SeedMembership(options, subjectId, "matched", [Scope.GlucoseRead]);
+        var unmatched = SeedMembership(options, subjectId, "unmatched", [Scope.GlucoseRead]);
+        var left = SeedMembership(options, subjectId, "left out", [Scope.GlucoseRead]);
+        var fact = FactFilter();
+        var rules = new ScriptedRules { Pending = 1, FailingFilters = { unmatched } };
+        var service = NewService(options, fakes: QuietFakes(matched, unmatched, left), flagRules: rules);
+        var people = (await service.GetGlucoseReadTenantsAsync(subjectId, FullTokenScopes, AuthType.SessionCookie))
+            .Where(p => p.Tenant.Id != left).ToList();
+
+        var count = await service.CountFactMatchesAsync(subjectId, people, fact, credentialLimitTo24Hours: true, CancellationToken.None);
+
+        count.Should().Be(new FactFilterCount(1, 1));
+        rules.RuleSets.Should().Equal(OverviewRuleSet.Fixed);
+        rules.FactsBegunFor.Single().Should().Equal(fact);
+        rules.PeopleBegunFor.Single().Should().BeEquivalentTo([matched, unmatched]);
+        rules.CredentialLimits.Should().Equal(true);
+    }
+
+    [Fact]
+    public async Task A_fact_count_without_live_reads_reads_nothing_of_a_person_and_counts_as_the_full_read_does()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var matched = SeedMembership(options, subjectId, "matched", [Scope.GlucoseRead]);
+        var unmatched = SeedMembership(options, subjectId, "unmatched", [Scope.GlucoseRead]);
+        var alsoMatched = SeedMembership(options, subjectId, "also matched", [Scope.GlucoseRead]);
+        var fact = FactFilter();
+
+        async Task<(FactFilterCount Count, Fakes Fakes, ScriptedRules Rules)> CountAsync(bool needsLiveReads)
+        {
+            var fakes = QuietFakes(matched, unmatched, alsoMatched);
+            var rules = new ScriptedRules { Pending = 1, FailingFilters = { unmatched }, NeedsLiveReads = needsLiveReads };
+            var service = NewService(options, fakes: fakes, flagRules: rules);
+            var people = await service.GetGlucoseReadTenantsAsync(subjectId, FullTokenScopes, AuthType.SessionCookie);
+            return (await service.CountFactMatchesAsync(subjectId, people, fact, false, CancellationToken.None), fakes, rules);
+        }
+
+        var full = await CountAsync(needsLiveReads: true);
+        var lean = await CountAsync(needsLiveReads: false);
+
+        lean.Count.Should().Be(full.Count).And.Be(new FactFilterCount(2, 1));
+        full.Fakes.Canonical.Verify(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Exactly(3));
+        lean.Fakes.Canonical.Verify(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never());
+        lean.Fakes.Canonical.Verify(c => c.GetLatestAsync(It.IsAny<CancellationToken>()), Times.Never());
+        lean.Rules.Judged.Should().HaveCount(3)
+            .And.OnlyContain(j => j.Latest == null && j.Trackers == null && j.Pump == null && j.OnBoard == null);
+        lean.Rules.FinishedAfter.Should().Be(3, "the background reads start once every person is judged");
     }
 
     [Theory]

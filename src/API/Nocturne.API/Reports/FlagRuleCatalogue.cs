@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Services.Identity;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 
@@ -47,6 +48,14 @@ public interface IFlagRuleCatalogue
     /// </summary>
     IReadOnlyList<int> CannotCheckCounts(
         IReadOnlyList<FlagRule> rules, IReadOnlyList<GlucoseReadTenant> people, bool credentialLimitTo24Hours);
+
+    /// <summary>
+    /// How many of <paramref name="people"/> a fact compared with a value cannot be checked for, as
+    /// <see cref="CannotCheckCounts"/> counts a rule's; all of them when the fact does not check.
+    /// </summary>
+    int CannotCheckCount(
+        string dataset, string field, int? days, FlagRuleComparison comparison, double value,
+        IReadOnlyList<GlucoseReadTenant> people, bool credentialLimitTo24Hours);
 }
 
 /// <inheritdoc cref="IFlagRuleCatalogue"/>
@@ -56,18 +65,29 @@ internal sealed class FlagRuleCatalogue(IReportDatasetRegistry registry, FlagFac
     private const string Status = CurrentStatusParameters.Name;
     private const int PresetDays = 14;
 
+    private static readonly ClinicalTargets Adult = ClinicalTargets.ForPopulation(DiabetesPopulation.Type1Adult);
+
+    private static readonly ClinicalTargets OlderOrHighRisk = ClinicalTargets.ForPopulation(DiabetesPopulation.Elderly);
+
     /// <summary>
     /// Each consensus range fact sits beside its own range twin, so a viewer sees both families side by side. Values are
     /// in each fact's unit: percent, or hours.
     /// </summary>
+    /// <remarks>
+    /// The limits are the consensus targets (Battelino et al., Diabetes Care 2019;42:1593). Time in range and time very
+    /// high take the targets for older and high-risk adults, the widest the consensus sets, so a rule flags the people
+    /// furthest from target rather than most of a clinic. Sensor wear takes the consensus's 70% of 14 days.
+    /// </remarks>
     internal static readonly IReadOnlyList<FlagRulePreset> PresetRules =
     [
-        new(Statistics, "timeBelow", PresetDays, FlagRuleComparison.Above, 4),
-        new(Statistics, "timeBelowOwnRange", PresetDays, FlagRuleComparison.Above, 4),
-        new(Statistics, "timeAbove", PresetDays, FlagRuleComparison.Above, 25),
-        new(Statistics, "timeAboveOwnRange", PresetDays, FlagRuleComparison.Above, 25),
-        new(Statistics, GlucoseStatisticsDataset.CoverageField, PresetDays, FlagRuleComparison.Below, 70),
-        new(Status, CurrentStatusDataset.HoursSinceReading, null, FlagRuleComparison.Above, 2),
+        new(Statistics, "timeVeryLow", PresetDays, FlagRuleComparison.Above, Adult.MaxTBRVeryLow),
+        new(Statistics, "timeBelow", PresetDays, FlagRuleComparison.Above, Adult.MaxTBR),
+        new(Statistics, "timeBelowOwnRange", PresetDays, FlagRuleComparison.Above, Adult.MaxTBR),
+        new(Statistics, "timeInRangePercent", PresetDays, FlagRuleComparison.Below, OlderOrHighRisk.TargetTIR),
+        new(Statistics, "timeAbove", PresetDays, FlagRuleComparison.Above, Adult.MaxTAR),
+        new(Statistics, "timeAboveOwnRange", PresetDays, FlagRuleComparison.Above, Adult.MaxTAR),
+        new(Statistics, "timeVeryHigh", PresetDays, FlagRuleComparison.Above, OlderOrHighRisk.MaxTARVeryHigh),
+        new(Statistics, GlucoseStatisticsDataset.CoverageField, PresetDays, FlagRuleComparison.Below, DataSufficiencyAssessment.MinimumCompleteness),
         new(Status, CurrentStatusDataset.SensorHoursLeft, null, FlagRuleComparison.Below, 24),
         new(Status, CurrentStatusDataset.SiteHoursLeft, null, FlagRuleComparison.Below, 24),
     ];
@@ -99,10 +119,15 @@ internal sealed class FlagRuleCatalogue(IReportDatasetRegistry registry, FlagFac
 
     public IReadOnlyList<int> CannotCheckCounts(
         IReadOnlyList<FlagRule> rules, IReadOnlyList<GlucoseReadTenant> people, bool credentialLimitTo24Hours) =>
-        [.. rules.Select(rule =>
-            evaluator.CheckRule(rule.Dataset, rule.Field, rule.Days, rule.Comparison, rule.Value).Condition is { } condition
-                ? people.Count(person => FlagFactEvaluator.Uncheckable(person, condition, credentialLimitTo24Hours) is not null)
-                : people.Count)];
+        [.. rules.Select(rule => CannotCheckCount(
+            rule.Dataset, rule.Field, rule.Days, rule.Comparison, rule.Value, people, credentialLimitTo24Hours))];
+
+    public int CannotCheckCount(
+        string dataset, string field, int? days, FlagRuleComparison comparison, double value,
+        IReadOnlyList<GlucoseReadTenant> people, bool credentialLimitTo24Hours) =>
+        evaluator.CheckRule(dataset, field, days, comparison, value).Condition is { } condition
+            ? people.Count(person => FlagFactEvaluator.Uncheckable(person, condition, credentialLimitTo24Hours) is not null)
+            : people.Count;
 
     /// <summary>The rule's key an error of the condition check names.</summary>
     private static string KeyOf(string path) => path switch

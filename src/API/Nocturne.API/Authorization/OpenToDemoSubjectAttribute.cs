@@ -7,8 +7,9 @@ public enum DemoSubjectOpening
     Read,
 
     /// <summary>
-    /// A write a staff member makes for themselves: their saved views and their own flag rules. Open to a demo subject
-    /// who is a member of a team.
+    /// A write a staff member makes for themselves that no later visitor of the demo reads as the clinic's: their saved
+    /// views. Open to a demo subject who is a member of a team. Flag rules are not: they decide who every later visitor
+    /// sees flagged.
     /// </summary>
     StaffWrite,
 }

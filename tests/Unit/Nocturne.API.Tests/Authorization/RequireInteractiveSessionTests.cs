@@ -83,6 +83,7 @@ public class RequireInteractiveSessionTests
         { typeof(FlagRulesController), nameof(FlagRulesController.UpdateFlagRule) },
         { typeof(FlagRulesController), nameof(FlagRulesController.DeleteFlagRule) },
         { typeof(FlagRulesController), nameof(FlagRulesController.GetTeamFlagRules) },
+        { typeof(FlagRulesController), nameof(FlagRulesController.PreviewFlagRule) },
         { typeof(FlagRulesController), nameof(FlagRulesController.CreateTeamFlagRule) },
         { typeof(FlagRulesController), nameof(FlagRulesController.UpdateTeamFlagRule) },
         { typeof(FlagRulesController), nameof(FlagRulesController.DeleteTeamFlagRule) },
