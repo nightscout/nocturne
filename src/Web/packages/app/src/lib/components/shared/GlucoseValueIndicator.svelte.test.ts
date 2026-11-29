@@ -87,6 +87,44 @@ describe("GlucoseValueIndicator", () => {
   );
 });
 
+describe("GlucoseValueIndicator pulse", () => {
+  /** Well under the pulse's 0.6 s, so only the animation's own end can clear the class in time. */
+  const BEFORE_A_TIMER = { timeout: 200 };
+
+  function pulsesOf(element: Element) {
+    return element
+      .getAnimations()
+      .filter((a) => a instanceof CSSAnimation && a.animationName.endsWith("pulse-once"));
+  }
+
+  it("pulses once on a value change and ends the pulse with its animation", async () => {
+    const { rerender } = render(GlucoseValueIndicator, { displayValue: 170 });
+    await expect.element(page.getByText("170")).toBeVisible();
+    expect(page.getByText("170").element()).not.toHaveClass("pulse-once");
+
+    await rerender({ displayValue: 171 });
+    const tile = page.getByText("171");
+    await expect.element(tile).toHaveClass("pulse-once");
+    const pulses = pulsesOf(tile.element());
+    expect(pulses).toHaveLength(1);
+    pulses[0].finish();
+
+    await expect.element(tile, BEFORE_A_TIMER).not.toHaveClass("pulse-once");
+  });
+
+  it("ends the pulse when loading starts, and does not replay it when loading ends", async () => {
+    const { rerender } = render(GlucoseValueIndicator, { displayValue: 170 });
+
+    await rerender({ displayValue: 171 });
+    await expect.element(page.getByText("171")).toHaveClass("pulse-once");
+    await rerender({ displayValue: 171, isLoading: true });
+    await rerender({ displayValue: 171, isLoading: false });
+
+    await expect.element(page.getByText("171")).toBeVisible();
+    expect(page.getByText("171").element()).not.toHaveClass("pulse-once");
+  });
+});
+
 describe("GlucoseValueIndicator background", () => {
   const background = createRawSnippet(() => ({ render: () => `<i data-testid="wash"></i>` }));
   const inRange = getGlucoseTileVariant(GlucoseStatus.InRange);

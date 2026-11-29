@@ -263,7 +263,7 @@ function watchRoster(init: MutationObserverInit) {
   return watcher;
 }
 
-/** Whether a value still pulses for its change: the pulse ends on a timer, with a change to the row of its own. */
+/** Whether a value still pulses for its change: the pulse ends with its animation, with a change to the row of its own. */
 function aValuePulses() {
   return page.getByTestId("people-rows").element().querySelector(".pulse-once") !== null;
 }
