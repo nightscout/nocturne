@@ -3,7 +3,6 @@
   import { tick, untrack } from "svelte";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
-  import { isHttpError } from "@sveltejs/kit";
   import { getGroups, getReview } from "#lib/api/generated/myTenants.generated.remote.js";
   import {
     createPeopleView,
@@ -26,7 +25,7 @@
   import { EmptyState } from "#lib/components/shared/index.js";
   import * as Sheet from "#lib/components/ui/sheet/index.js";
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import { Now } from "#lib/hooks/now.svelte.js";
   import { formatMediumDateRange } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
@@ -137,9 +136,7 @@
   const overviewQuery = $derived(overview.query);
   const clock = new Now();
   /** The group's own read answers that the viewer is not in it. */
-  const groupNotFound = $derived(
-    isHttpError(overviewQuery?.error) && overviewQuery.error.status === 404
-  );
+  const groupNotFound = $derived(errorStatus(overviewQuery?.error) === 404);
   // While the groups are read again, the group's 404 waits on them: the page then shows the group or
   // falls back to everyone, and neither is a failed read.
   const loadError = $derived(

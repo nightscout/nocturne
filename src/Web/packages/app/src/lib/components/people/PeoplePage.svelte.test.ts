@@ -11,12 +11,14 @@ const overview = $state<{
   loading: boolean;
 }>({ data: undefined, error: undefined, loading: false });
 
+const groups = $state<{ list: { id: string; name: string }[] }>({ list: [] });
+
 const refresh = vi.hoisted(() => ({ run: async () => {} }));
 
 vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
 
 vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
-  getGroups: () => ({ current: [], error: undefined, loading: false, refresh: async () => {} }),
+  getGroups: () => ({ current: groups.list, error: undefined, loading: false, refresh: async () => {} }),
   getPerson: () => {
     throw new Error("No person is selected");
   },
@@ -45,6 +47,8 @@ describe("PeoplePage", () => {
     overview.data = undefined;
     overview.error = undefined;
     overview.loading = false;
+    groups.list = [];
+    pageState.url = new URL("http://localhost/people");
     refresh.run = async () => {};
   });
 
@@ -91,6 +95,18 @@ describe("PeoplePage", () => {
     expect(
       page.getByText("The list of people did not load.").elements()
     ).toHaveLength(0);
+  });
+
+  it("shows everyone when the group's own read answers 404, with a plain error body as a query holds it", async () => {
+    const groupId = "0193b6a0-0000-7000-8000-000000000001";
+    pageState.url = new URL(`http://localhost/people?group=${groupId}`);
+    groups.list = [{ id: groupId, name: "Birch cabin" }];
+    overview.error = { status: 404, message: "Not found" };
+    render(PeoplePage);
+
+    await expect
+      .element(page.getByText("You are not in that group. The list shows everyone you follow."))
+      .toBeVisible();
   });
 
   it("shows the loading line while the first read is pending", async () => {

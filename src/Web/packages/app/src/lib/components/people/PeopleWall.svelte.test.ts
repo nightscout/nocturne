@@ -1,7 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { error } from "@sveltejs/kit";
 import { page as pageState } from "$app/state";
 import {
   GlucoseStatus,
@@ -902,12 +901,9 @@ const birch: StaffGroup = { id: "0193b6a0-0000-7000-8000-000000000001", name: "B
 const oak: StaffGroup = { id: "0193b6a0-0000-7000-8000-000000000002", name: "Oak cabin", teamName: "Camp Wren", sharesName: false };
 const pine: StaffGroup = { id: "0193b6a0-0000-7000-8000-000000000003", name: "Pine cabin", teamName: "Camp Wren", sharesName: false };
 
+/** A query's `error` is the unwrapped body, never an `HttpError`. */
 function notFound() {
-  try {
-    error(404, "Not found");
-  } catch (thrown) {
-    return thrown;
-  }
+  return { status: 404, message: "Not found" };
 }
 
 /** Each column's rows, top to bottom: a heading's text in brackets, or a person's name. */
