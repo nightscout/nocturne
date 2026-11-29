@@ -536,6 +536,7 @@ public partial class TenantOverviewService : ITenantOverviewService
         IReadOnlyList<SensorGlucose> Recent,
         int? ActiveAlertCount,
         AlertRuleSeverity? HighestSeverity,
+        IReadOnlyList<string>? ActiveAlertNames,
         List<V4TrackerStatus>? Trackers,
         IReadOnlyList<TrackerInstance>? ActiveTrackers,
         TenantOverviewTherapy? Therapy,
@@ -564,6 +565,7 @@ public partial class TenantOverviewService : ITenantOverviewService
 
         int? activeAlertCount = null;
         AlertRuleSeverity? highestSeverity = null;
+        IReadOnlyList<string>? activeAlertNames = null;
         List<V4TrackerStatus>? trackers = null;
         IReadOnlyList<TrackerInstance>? activeTrackers = null;
         if (access.Alerts)
@@ -575,11 +577,16 @@ public partial class TenantOverviewService : ITenantOverviewService
                 .ToListAsync(ct);
 
             activeAlertCount = activeExcursions.Count;
-            // AlertRuleSeverity orders Critical=0 < Warning < Info, so Min is most severe.
-            highestSeverity = activeExcursions
+            // AlertRuleSeverity orders Critical=0 < Warning < Info, so the first is the most severe.
+            var activeRules = activeExcursions
                 .Where(e => e.AlertRule is not null)
-                .Select(e => (AlertRuleSeverity?)AlertRuleMapper.Readable(e.AlertRule!.Severity))
-                .Min();
+                .Select(e => e.AlertRule!)
+                .OrderBy(r => AlertRuleMapper.Readable(r.Severity))
+                .ThenBy(r => r.SortOrder)
+                .ThenBy(r => r.Name, StringComparer.Ordinal)
+                .ToList();
+            highestSeverity = activeRules.Count > 0 ? AlertRuleMapper.Readable(activeRules[0].Severity) : null;
+            activeAlertNames = activeRules.Select(r => r.Name).Distinct(StringComparer.Ordinal).ToList();
 
             activeTrackers = await services.GetRequiredService<ITrackerRepository>().GetActiveInstancesAsync(ct);
             trackers = TrackerStatusCondenser.Condense(activeTrackers, nowUtc);
@@ -608,7 +615,7 @@ public partial class TenantOverviewService : ITenantOverviewService
             await services.GetRequiredService<IAlertRepository>().GetEnabledRulesAsync(ct));
 
         return new PersonReads(
-            nowUtc, latest, recent, activeAlertCount, highestSeverity, trackers, activeTrackers, therapy, onBoard, devices, pump,
+            nowUtc, latest, recent, activeAlertCount, highestSeverity, activeAlertNames, trackers, activeTrackers, therapy, onBoard, devices, pump,
             thresholds);
     }
 
@@ -634,7 +641,8 @@ public partial class TenantOverviewService : ITenantOverviewService
             latest?.Mgdl, latest?.Timestamp, lastReadingAt, reads.Thresholds, reads.NowUtc);
 
         var attention = BuildAttention(
-            status, reading, lastReadingAt, reads.ActiveAlertCount, reads.HighestSeverity, reads.Trackers, reads.NowUtc);
+            status, reading, lastReadingAt, reads.ActiveAlertCount, reads.HighestSeverity, reads.Trackers, reads.NowUtc,
+            reads.ActiveAlertNames);
         var matchesFilters = true;
         if (rules is not null)
         {
@@ -675,7 +683,8 @@ public partial class TenantOverviewService : ITenantOverviewService
         int? activeAlertCount,
         AlertRuleSeverity? highestSeverity,
         List<V4TrackerStatus>? trackers,
-        DateTime nowUtc)
+        DateTime nowUtc,
+        IReadOnlyList<string>? activeAlertNames = null)
     {
         var reasons = new List<TenantOverviewAttention>();
 
@@ -707,7 +716,7 @@ public partial class TenantOverviewService : ITenantOverviewService
                 AlertRuleSeverity.Warning => NotificationUrgency.Warn,
                 _ => NotificationUrgency.Info,
             };
-            reasons.Add(new(TenantOverviewAttentionKind.ActiveAlert, level));
+            reasons.Add(new(TenantOverviewAttentionKind.ActiveAlert, level) { AlertNames = activeAlertNames });
         }
 
         foreach (var tracker in trackers ?? [])

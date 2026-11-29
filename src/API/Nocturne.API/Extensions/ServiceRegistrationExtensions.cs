@@ -830,6 +830,7 @@ public static class ServiceRegistrationExtensions
 
         // Demo mode
         services.AddSingleton<IDemoModeService, DemoModeService>();
+        services.AddScoped<DemoReadScope>();
         services.AddSingleton<DemoUISettingsProxy>();
 
         services.AddSingleton<CacheFlights>();

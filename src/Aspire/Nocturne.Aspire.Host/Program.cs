@@ -471,6 +471,21 @@ class Program
             postgresServer.WithDeleteTenantCommand(api);
         }
 
+        // Local base domain. An explicitly configured LocalDev:Domain (user-secret)
+        // keeps its dedicated behavior: mkcert required, gateway on port 443, bare
+        // domain in URLs. When unset, run mode falls back to nocturne.localhost on
+        // the normal gateway port: browsers resolve *.localhost subdomains to
+        // loopback without DNS or hosts-file setup, and the resulting WebAuthn
+        // rp.id "nocturne.localhost" is valid on tenant subdomains — unlike
+        // "localhost" itself, which browsers reject as a public suffix. That makes
+        // tenant subdomains and passkey login work on a clean checkout.
+        var customDomain = builder.Configuration["LocalDev:Domain"];
+        var hasExplicitDomain = !string.IsNullOrEmpty(customDomain);
+        if (!hasExplicitDomain && builder.ExecutionContext.IsRunMode)
+        {
+            customDomain = "nocturne.localhost";
+        }
+
         // ------------------------------------------------------------------
         // Demo data service (optional)
         // ------------------------------------------------------------------
@@ -485,7 +500,11 @@ class Program
                 api,
                 managedDatabase,
                 instanceKey,
-                options => { }
+                options =>
+                {
+                    if (!string.IsNullOrEmpty(customDomain))
+                        options.DemoHost = $"demo.{customDomain}";
+                }
             );
         }
 
@@ -657,21 +676,6 @@ class Program
         if (builder.ExecutionContext.IsRunMode || !enableCaddy)
         {
             gateway.WithExternalHttpEndpoints();
-        }
-
-        // Local base domain. An explicitly configured LocalDev:Domain (user-secret)
-        // keeps its dedicated behavior: mkcert required, gateway on port 443, bare
-        // domain in URLs. When unset, run mode falls back to nocturne.localhost on
-        // the normal gateway port: browsers resolve *.localhost subdomains to
-        // loopback without DNS or hosts-file setup, and the resulting WebAuthn
-        // rp.id "nocturne.localhost" is valid on tenant subdomains — unlike
-        // "localhost" itself, which browsers reject as a public suffix. That makes
-        // tenant subdomains and passkey login work on a clean checkout.
-        var customDomain = builder.Configuration["LocalDev:Domain"];
-        var hasExplicitDomain = !string.IsNullOrEmpty(customDomain);
-        if (!hasExplicitDomain && builder.ExecutionContext.IsRunMode)
-        {
-            customDomain = "nocturne.localhost";
         }
 
         if (builder.ExecutionContext.IsRunMode)

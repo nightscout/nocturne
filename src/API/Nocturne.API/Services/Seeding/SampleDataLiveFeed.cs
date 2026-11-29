@@ -62,8 +62,8 @@ internal sealed class SampleDataLiveCursor(SampleDataTimeline timeline, IEnumera
 /// <see cref="SampleDataTimeline"/>), so the history joins the seed without a jump.
 /// </summary>
 /// <remarks>
-/// Run by <see cref="SampleDataLiveFeedService"/>, which is registered only when <see cref="SampleDataFeedScope"/>
-/// names a tenant to feed, since a test that seeds sample data expects it to stay as seeded. Each demo person is, from
+/// Run by <see cref="SampleDataLiveFeedService"/> for the tenants <see cref="SampleDataFeedScope"/> admits: a seeded
+/// tenant only when the key is set, since a test that seeds sample data expects it to stay as seeded. Each demo person is, from
 /// the timeline their seed wrote, shaped by their <see cref="DemoArchetype"/>.
 /// </remarks>
 public sealed class SampleDataLiveFeed

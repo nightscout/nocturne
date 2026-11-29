@@ -89,7 +89,7 @@ public class EntryServiceDeletePostgresTests(EntryServiceDeletePostgresTests.Dat
         var decomposer = EntryDecomposerDoubles.Build(
             sensorGlucose, meterGlucose, calibration, new GlucoseProcessingResolver(config.Object), audit: audit);
         var store = new EntryReadService(
-            sensorGlucose, meterGlucose, calibration, Mock.Of<IDemoModeService>(), NullLogger<EntryReadService>.Instance);
+            sensorGlucose, meterGlucose, calibration, new DemoReadScope(Mock.Of<IDemoModeService>(), new SettableTenantAccessor()), NullLogger<EntryReadService>.Instance);
         var service = new EntryService(
             store, decomposer, Mock.Of<IEntryCache>(), NullLogger<EntryService>.Instance);
 

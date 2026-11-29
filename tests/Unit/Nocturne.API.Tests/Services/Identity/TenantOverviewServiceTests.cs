@@ -900,9 +900,31 @@ public partial class TenantOverviewServiceTests
         var response = await NewService(options, latest)
             .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty);
 
-        response.Tenants.Single(t => t.TenantId == withScope).Attention.Should().ContainSingle().Which.Should().Be(
-            new TenantOverviewAttention(TenantOverviewAttentionKind.ActiveAlert, NotificationUrgency.Urgent));
+        var reason = response.Tenants.Single(t => t.TenantId == withScope).Attention.Should().ContainSingle().Subject;
+        reason.Kind.Should().Be(TenantOverviewAttentionKind.ActiveAlert);
+        reason.Level.Should().Be(NotificationUrgency.Urgent);
+        reason.AlertNames.Should().Equal("Low");
         response.Tenants.Single(t => t.TenantId == withoutScope).Attention.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetOverview_anActiveAlertNamesEachActiveRuleOnce_mostSevereFirst()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var tenantId = SeedMembership(options, subjectId, "named", [Scope.GlucoseRead, Scope.AlertsRead]);
+        SeedActiveExcursion(options, tenantId, AlertRuleSeverity.Warning, name: "Signal Loss");
+        SeedActiveExcursion(options, tenantId, AlertRuleSeverity.Critical, name: "Urgent Low");
+        SeedActiveExcursion(options, tenantId, AlertRuleSeverity.Warning, name: "Signal Loss");
+
+        var latest = new SensorGlucose { Mgdl = 120, Timestamp = DateTime.UtcNow.AddMinutes(-1) };
+        var item = (await NewService(options, latest)
+            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty))
+            .Tenants.Single();
+
+        item.ActiveAlertCount.Should().Be(3);
+        item.Attention.Single(r => r.Kind == TenantOverviewAttentionKind.ActiveAlert)
+            .AlertNames.Should().Equal("Urgent Low", "Signal Loss");
     }
 
     [Fact]
@@ -1148,13 +1170,15 @@ public partial class TenantOverviewServiceTests
         DbContextOptions<NocturneDbContext> options,
         Guid tenantId,
         AlertRuleSeverity severity,
-        string? conditionParams = null)
+        string? conditionParams = null,
+        string name = "Low")
     {
         using var db = new NocturneDbContext(options) { TenantId = tenantId };
         var rule = new AlertRuleEntity
         {
             Id = Guid.NewGuid(),
             TenantId = tenantId,
+            Name = name,
             Severity = severity,
             ConditionType = AlertConditionType.Threshold,
             ConditionParams = conditionParams ?? """{"schema_version":2,"operator":"<","value":70}""",

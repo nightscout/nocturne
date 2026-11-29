@@ -52,7 +52,7 @@ public class MealReadServiceTests : IDisposable
             new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance),
             new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance),
             _foodServiceMock.Object,
-            _demoModeMock.Object);
+            new DemoReadScope(_demoModeMock.Object, new SettableTenantAccessor()));
     }
 
     public void Dispose()

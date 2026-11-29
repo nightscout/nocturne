@@ -22,7 +22,7 @@ internal class EntryReadService : IEntryStore
     private readonly ISensorGlucoseRepository _sgRepo;
     private readonly IMeterGlucoseRepository _mgRepo;
     private readonly ICalibrationRepository _calRepo;
-    private readonly IDemoModeService _demoMode;
+    private readonly DemoReadScope _demoData;
     private readonly ILogger<EntryReadService> _logger;
 
     /// <summary>
@@ -32,13 +32,13 @@ internal class EntryReadService : IEntryStore
         ISensorGlucoseRepository sgRepo,
         IMeterGlucoseRepository mgRepo,
         ICalibrationRepository calRepo,
-        IDemoModeService demoMode,
+        DemoReadScope demoData,
         ILogger<EntryReadService> logger)
     {
         _sgRepo = sgRepo;
         _mgRepo = mgRepo;
         _calRepo = calRepo;
-        _demoMode = demoMode;
+        _demoData = demoData;
         _logger = logger;
     }
 
@@ -790,8 +790,8 @@ internal class EntryReadService : IEntryStore
     #region Private — Filter resolution
 
     /// <summary>
-    /// Resolves the demo mode source filter. When demo mode is enabled, returns the demo source
-    /// to positively filter for demo data. When disabled, returns <c>null</c> (no source filter)
+    /// Resolves the demo source filter (<see cref="DemoReadScope"/>). Where demo data shows, returns the demo source
+    /// to positively filter for demo data. Elsewhere, returns <c>null</c> (no source filter)
     /// and sets <c>excludeDemo</c> to <c>true</c> so callers post-filter demo records out.
     /// </summary>
     /// <remarks>
@@ -800,10 +800,10 @@ internal class EntryReadService : IEntryStore
     /// </remarks>
     private (string? Source, bool ExcludeDemo) ResolveDemoFilter()
     {
-        if (_demoMode.IsEnabled)
+        if (_demoData.ShowsDemoData)
             return (DataSources.DemoService, false);
 
-        // Demo mode off: no source filter, but exclude demo rows after fetch
+        // No source filter, but exclude demo rows after fetch
         return (null, true);
     }
 
