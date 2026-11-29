@@ -8175,7 +8175,7 @@ msgstr ""
 msgid "Food updated"
 msgstr ""
 
-#: src/routes/(authenticated)/food/food-state.svelte.ts
+#: src/routes/(authenticated)/food/InlineEditor.svelte
 msgid "Failed to update food"
 msgstr ""
 
@@ -8184,7 +8184,7 @@ msgid "Food deleted"
 msgstr ""
 
 #: src/lib/components/entries/FoodBreakdown.svelte
-#: src/routes/(authenticated)/food/food-state.svelte.ts
+#: src/routes/(authenticated)/food/InlineEditor.svelte
 msgid "Failed to delete food"
 msgstr ""
 
@@ -29126,10 +29126,8 @@ msgstr ""
 msgid "Add the foods you eat regularly with their carb counts. When they are in this list, you can log a meal from anywhere in Nocturne in a few steps."
 msgstr ""
 
-#. 0: PAGE_SIZE; 1: state.filteredFoods.length
-#: src/routes/(authenticated)/food/FoodList.svelte
-msgid "Showing {0} of {1}. Scroll or refine the search to see more."
-msgstr ""
+#~ msgid "Showing {0} of {1}. Scroll or refine the search to see more."
+#~ msgstr ""
 
 #: src/lib/components/trackers/TrackerCompletionDialog.svelte
 #: src/lib/components/trackers/TrackerStartDialog.svelte
@@ -53360,4 +53358,14 @@ msgstr ""
 
 #: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
 msgid "You cannot leave a team in the demo."
+msgstr ""
+
+#. 0: shown; 1: foodState.filteredFoods.length
+#: src/routes/(authenticated)/food/FoodList.svelte
+msgid "Showing {0} of {1} foods."
+msgstr ""
+
+#. 0: Math.min(PAGE_SIZE, remaining)
+#: src/routes/(authenticated)/food/FoodList.svelte
+msgid "Show {0} more"
 msgstr ""
