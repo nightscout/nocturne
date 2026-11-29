@@ -1,0 +1,43 @@
+Pager usage is off.
+ timescaledb.max_tuples_decompressed_per_dml_transaction 
+---------------------------------------------------------
+ 100000
+(1 row)
+
+BEGIN
+DROP INDEX
+DROP INDEX
+SET
+SET
+              set_config              
+--------------------------------------
+ 01939094-61c6-78e2-bb17-fe41cf0f22b2
+(1 row)
+
+Timing is on.
+== soft delete 200 old rows by id with the day as a hint
+psql:/spike/16_softdelete.sql:18: ERROR:  tuple decompression limit exceeded by operation
+DETAIL:  current limit: 100000, tuples decompressed: 259672
+HINT:  Consider increasing timescaledb.max_tuples_decompressed_per_dml_transaction or set to 0 (unlimited).
+Time: 4966.949 ms (00:04.967)
+== update one recent row by id only (EF key today)
+UPDATE 1
+Time: 3649.102 ms (00:03.649)
+== update one recent row by (id, timestamp)
+UPDATE 1
+Time: 2.666 ms
+== update one old row by id only
+UPDATE 1
+Time: 936.930 ms
+== update one old row by (id, timestamp)
+UPDATE 1
+Time: 2.515 ms
+== set is_secondary_stream on 200 old rows (GlucoseStreamFlags shape)
+psql:/spike/16_softdelete.sql:28: ERROR:  canceling statement due to user request
+Time: 178335.933 ms (02:58.336)
+== delete one old row by id
+DELETE 1
+Time: 3913.301 ms (00:03.913)
+== soft delete 200 old rows by id only (first run: 157.9 s, then the decompression limit)
+Timing is off.
+ROLLBACK

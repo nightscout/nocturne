@@ -222,3 +222,81 @@ Equivalence, and the two differences:
 - Row 11, soft delete of a row in a compressed chunk: **ERROR 0A000 cannot update column
   "deleted_at" of a compressed chunk** (see the performance section; it is a functional blocker,
   not a leak: it fails the same for the caller's own rows).
+
+## Compression (question 2, `03_convert.sql`, `results/03_sizes.txt`)
+
+Synthetic data: 9,465,285 rows, 165 tenants, 30–365 days each. 30-day chunks, `segmentby = tenant_id`,
+`orderby = timestamp DESC`, chunks older than 7 days compressed (12 of 13).
+
+| | Size |
+|---|---|
+| A: today's table (heap 2,368 MB + 14 indexes 3,460 MB) | **5,828 MB** |
+| B: hypertable before compression | 5,967 MB |
+| B: compressed chunks, before → after | 5,176 MB → **538 MB (9.6x)**; heap alone 2,049 → 537 MB (3.8x) |
+| B: the one uncompressed (current) chunk | 792 MB |
+| B: total | **1,331 MB (4.4x smaller than A)** |
+
+Compressing 12 chunks took 48 s. Most of the saving is the indexes: a compressed chunk keeps one
+small index on `(tenant_id, min/max timestamp)` instead of 14 B-trees. The synthetic `id` (UUIDv7) and
+`legacy_id` (random hex) columns are high-entropy, so the data itself only reaches 3.8x; the earlier
+spike on real rows measured 11–13x for `sensor_glucose`. For prod's 17 GB table expect roughly 2–4
+GB after conversion (the uncompressed recent chunk dominates what is left).
+
+## Performance (question 3, `07_perf.sql`, `results/07_perf.txt`, `16`/`17_softdelete*.sql`)
+
+As `nocturne_app`, tenant with 361 days (104,833 rows). Median of 7 runs after a warm-up; reads are
+EXPLAIN ANALYZE execution time (+ planning), writes are wall time, rolled back.
+
+| Query | B: view over columnstore | A: RLS table |
+|---|---|---|
+| R1 last 48 h, newest first | 1.05 ms (+0.76 plan) | 0.29 ms (+0.44) |
+| R2 last 30 days (mostly uncompressed) | 12.9 ms (+1.5) | 2.5 ms (+0.3) |
+| R3 30 days, 90–120 days ago (compressed), 3 columns | 7.5 ms (+2.8) | 2.7 ms (+0.3) |
+| R3b same, all columns | 12.8 ms (+2.9) | 3.0 ms (+0.4) |
+| R4 latest value (`ORDER BY timestamp DESC LIMIT 1`) | **92 ms** (+4.3) | 0.03 ms (+0.2) |
+| R5 one old row by `id` | 3.6 ms (+3.9) | 0.03 ms |
+| R6 200 old rows by `id = ANY` | 38.8 ms (+7.1) | 0.34 ms |
+| R7 old row by `legacy_id` (dedup lookup) | 4.4 ms (+4.0) | 0.03 ms |
+| R8 v3 history page, last 2 days | 2.3 ms (+3.6) | 0.16 ms |
+| R9 v3 history page from 200 days back (`sys_updated_at`) | **43.7 ms** (+5.1) | 0.18 ms |
+| R10 90-day daily mean | 21.6 ms (+1.8) | 13.1 ms (+0.3) |
+| R11 whole-history count | 31.2 ms (+3.6) | 14.8 ms (+0.3) |
+| R1 / R3b with a generic plan (Npgsql auto-prepare) | 0.88 / 10.5 ms | 0.14 / 2.3 ms |
+| W1 insert 100 new readings | 5.5 ms | 5.8 ms |
+| W2 insert 288 readings into a compressed day | **270 ms** | 14 ms |
+| W3/W4/W7 soft delete in a compressed chunk | **ERROR 0A000** cannot update column "deleted_at" of a compressed chunk | 5.3–5.8 ms |
+| W5 `is_secondary_stream` on 200 old rows by id | **ERROR 53400** tuple decompression limit exceeded | 7.1 ms |
+| W6 update one *recent* row by `id` | **648 ms** | 0.49 ms |
+
+What drives the gaps:
+
+- **`security_barrier` defeats Timescale's ordered chunk append** (`12`–`14_*.sql`). The same
+  latest-value query takes 0.4 ms on the base table and 1.0 ms through a view without the barrier,
+  but 50–92 ms through any barrier view: it decompresses the tenant's whole history and sorts. The
+  barrier cannot be dropped: without it, `nocturne_app` read **1,246,892 rows of all 165 tenants**
+  through a leaky function after `SET enable_indexscan = off` (`15_barrier_leak.sql`); with it, 0.
+- **Planning is 3–7 ms per statement** on B (13 chunks; it grows with chunk count) against
+  0.2–0.4 ms on A. Generic plans remove it, so auto-prepare helps once a statement is hot.
+- **DML ignores the view's InitPlan tenant filter** when it decompresses: a time-hinted 200-row soft
+  delete through the view decompressed every tenant's batches in range and hit the 100,000-tuple
+  limit; by `id` alone it ran 158 s before hitting it. With the tenant also given as a value (EF's
+  tenant query filter already adds `tenant_id = @p` to nocturne's queries) the same soft delete takes
+  382 ms, the flag update on 200 rows 5.1 s, and a by-`id` update of one row 0.6–0.9 s; by
+  `(id, timestamp)` 2.5–3 ms (`results/17_softdelete_tenant.txt`).
+- **Soft delete is blocked outright** while the partial unique indexes (`… WHERE deleted_at IS NULL`)
+  exist: Timescale refuses to update a column a unique index on a compressed chunk depends on. With
+  those two indexes dropped it works (above).
+
+### Soft delete on compressed chunks: workarounds
+
+| Option | Effect | Cost |
+|---|---|---|
+| Drop the two partial unique indexes on the hypertable | soft delete works, 382 ms / 200 rows | the dedup guarantee moves to an app-level per-tenant lock (seam item 5); every edit decompresses whole 1,000-row batches that the policy later recompresses |
+| Compress later (`compress_after` 30–90 days instead of 7) | edits to recent data, which is almost all of them, never touch compressed chunks | proportionally less saved; a 90-day horizon keeps ~90 days × 165 tenants uncompressed (≈ 2 GB on prod's shape); old-history deletes still need the option above |
+| Delete + insert instead of update | does not help: a soft delete is an update of `deleted_at` | — |
+| A separate deletions table (ids), anti-joined in the view | edits never touch compressed rows | the view stops being auto-updatable (needs INSTEAD OF triggers), every read pays an anti-join, and nocturne's soft-delete code changes; a redesign, not a workaround |
+| Key every write by `(id, timestamp)` | by-id writes drop from ~0.9 s to ~3 ms | EF key and every `id = ANY(@ids)` path in nocturne change; upstream would carry a composite key it does not need |
+
+The workable combination is the first two together: drop the partial unique indexes (with the
+advisory-lock seam), compress after ~30 days, and accept that edits to older history cost hundreds
+of milliseconds to seconds.
