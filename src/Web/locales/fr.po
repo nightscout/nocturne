@@ -53436,3 +53436,143 @@ msgstr ""
 #: src/routes/(authenticated)/compatibility/+page.svelte
 msgid "<0/> Show compatible requests (perfect & minor differences)"
 msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "An alert can have 9 steps at most."
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "The last step uses level 9, the highest level."
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Use a whole number from 1 to 1440."
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Use a whole number, 1 or more."
+msgstr ""
+
+#. 0: floor - 1
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Use a whole number more than {0}."
+msgstr ""
+
+#. 0: levelFloor(i) - 1
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Use a level higher than level {0}."
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Level 0 (every alert)"
+msgstr ""
+
+#. 0: level
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Level {0}"
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Send the alert again until someone acknowledges it"
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "A whole number from 1 to 1440. A snooze stops the alert from repeating until the snooze ends."
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Minutes between alerts"
+msgstr ""
+
+#. 0: i + 1
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Remove step {0}"
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "After the alert repeats"
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "times, use"
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Each step starts after more repeats, and uses a higher level, than the step before it."
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Levels"
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "A level tells a channel or a phone how strongly to show the alert. Each step sets a higher level after the alert repeats a number of times."
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "<0/> Add a step"
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "The first alert goes to no channel. Set one channel to level 0."
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "One channel must get the first alert, so the only channel at level 0 stays at level 0."
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Channel levels"
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "A channel gets the alert at its level or a higher level. The first alert is level 0."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "The repeat settings of this rule are malformed, so they cannot be saved."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "The minutes between alerts must be a whole number from 1 to 1440."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Each repeat step needs a whole number of repeats, 1 or more."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Each repeat step needs a level from 1 to 9."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Each repeat step must start after more repeats than the step before it."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Each repeat step must use a higher level than the step before it."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "An alert can have 9 repeat steps at most."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "The repeat settings of this rule have a setting that Nocturne does not know, so they cannot be saved."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "The repeat settings of this rule cannot run as set, so the alert does not repeat."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Edit the repeat settings and save the rule."
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/[id]/+page.svelte
+msgid "Repeat"
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/[id]/+page.svelte
+msgid "Send the alert again while it is active and no one acknowledges it, and make it stronger as it continues."
+msgstr ""
