@@ -355,6 +355,9 @@ describe("the tab strip and the views menu", () => {
 
     const list = page.getByRole("button", { name: /^List:/ });
     await expect.element(list).toHaveAccessibleName("List: Everyone");
+    const selectLine = page.getByTestId("people-tabs-select").element().getBoundingClientRect();
+    const tabsLine = page.getByTestId("people-tabs-line").element().getBoundingClientRect();
+    expect(selectLine.height).toBe(tabsLine.height);
     expect(page.getByRole("tab").elements()).toHaveLength(0);
     expect(page.getByRole("tabpanel").elements()).toHaveLength(0);
     await list.click();
@@ -364,7 +367,8 @@ describe("the tab strip and the views menu", () => {
     await expect.poll(() => nav.address.search).toBe(`?view=${LOWS}`);
     await expect.element(list).toHaveAccessibleName("List: Lows");
 
-    await page.getByRole("button", { name: "Save or manage views" }).click();
+    expect(page.getByTestId("people-views-actions").elements()).toHaveLength(1);
+    await page.getByTestId("people-views-actions").click();
     await expect.element(menuItem(/^Save as new view/)).toBeVisible();
     await expect.element(menuItem(/^Manage views/)).toBeVisible();
     expect(page.getByRole("menuitemradio").elements()).toHaveLength(0);
@@ -375,14 +379,12 @@ describe("the tab strip and the views menu", () => {
     expect(page.getByRole("button", { name: /^List:/ }).elements()).toHaveLength(0);
   });
 
-  it("selects no tab while a view is open, names the view on the menu, and keeps the tabs in the tab order", async () => {
+  it("selects no tab while a view is open, names the view on the menu, and keeps one tab in the tab order", async () => {
     openAt(`?view=${LOWS}`);
 
     await expect.element(viewsMenu()).toHaveAccessibleName("Views: Lows");
-    for (const each of page.getByRole("tab").elements()) {
-      expect(each.getAttribute("aria-selected")).toBe("false");
-      expect(each.getAttribute("tabindex")).toBe("0");
-    }
+    for (const each of page.getByRole("tab").elements()) expect(each.getAttribute("aria-selected")).toBe("false");
+    expect(page.getByRole("tab").elements().map((each) => each.getAttribute("tabindex"))).toEqual(["0", "-1"]);
     expect(page.getByRole("tabpanel").elements()).toHaveLength(0);
     await openViewsMenu();
     expect(viewItem("Lows").element().getAttribute("aria-checked")).toBe("true");
@@ -399,14 +401,62 @@ describe("the tab strip and the views menu", () => {
     await expect.element(viewsMenu()).toHaveAccessibleName("Views");
   });
 
-  it("shows no tabs without groups, and the views in the menu", async () => {
+  it("keeps the open view and its changes while the keyboard moves through the tabs and back", async () => {
+    openAt(`?view=${LOWS}&q=bo`);
+    await expect.element(page.getByTestId("people-view-unsaved")).toBeVisible();
+    const before = page.getByRole("link", { name: "Wall display" });
+    before.element().focus();
+
+    await userEvent.keyboard("{Tab}");
+    await expect.element(tab("Everyone")).toHaveFocus();
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(tab("Birch cabin")).toHaveFocus();
+    await userEvent.keyboard("{Tab}");
+    await expect.element(viewsMenu()).toHaveFocus();
+    expect(nav.address.search).toBe(`?view=${LOWS}&q=bo`);
+    await expect.element(page.getByTestId("people-view-unsaved")).toBeVisible();
+
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    await expect.element(tab("Birch cabin")).toHaveFocus();
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    await expect.element(before).toHaveFocus();
+    expect(nav.address.search).toBe(`?view=${LOWS}&q=bo`);
+    for (const each of page.getByRole("tab").elements()) expect(each.getAttribute("aria-selected")).toBe("false");
+    await expect.element(page.getByTestId("people-view-unsaved")).toBeVisible();
+  });
+
+  it("opens a tab the keyboard reaches while a view is open only on Enter", async () => {
+    openAt(`?view=${LOWS}&q=bo`);
+    await expect.element(page.getByTestId("people-view-unsaved")).toBeVisible();
+    tab("Everyone").element().focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(nav.address.search).toBe(`?view=${LOWS}&q=bo`);
+
+    await userEvent.keyboard("{Enter}");
+    await expect.element(tab("Birch cabin")).toHaveAttribute("aria-selected", "true");
+    expect(nav.address.search).toBe(`?group=${BIRCH}`);
+  });
+
+  it("offers Everyone as a tab to a viewer with views and no groups, who returns to it from a view", async () => {
     state.groups = [];
+    openAt(`?view=${LOWS}`);
+    await expect.element(viewsMenu()).toHaveAccessibleName("Views: Lows");
+    expect(itemNames("tab")).toEqual(["Everyone"]);
+
+    await tab("Everyone").click();
+    await expect.poll(() => nav.address.search).toBe("");
+    await expect.element(tab("Everyone")).toHaveAttribute("aria-selected", "true");
+    await openViewsMenu();
+    expect(itemNames("menuitemradio")).toEqual(["Lows", "Fortnight"]);
+  });
+
+  it("shows no tabs to a viewer with no groups and no views", async () => {
+    state.groups = [];
+    state.views = [];
     openAt("");
     await expect.element(viewsMenu()).toBeVisible();
     expect(page.getByRole("tablist").elements()).toHaveLength(0);
     expect(page.getByRole("tabpanel").elements()).toHaveLength(0);
-    await openViewsMenu();
-    expect(itemNames("menuitemradio")).toEqual(["Lows", "Fortnight"]);
   });
 
   it("says in the menu that the viewer has no views, and offers no Manage views", async () => {
@@ -966,6 +1016,23 @@ describe("the sort", () => {
 });
 
 describe("saving", () => {
+  it("lets the arrow keys reach a disabled item, which is described by its reason and does nothing", async () => {
+    openAt("");
+    await expect.element(page.getByText("Amy")).toBeVisible();
+    await openViewsMenu();
+    const save = menuItem(/^Save as new view/);
+    for (let step = 0; step < 6 && document.activeElement !== save.element(); step++) {
+      await userEvent.keyboard("{ArrowDown}");
+    }
+
+    await expect.element(save).toHaveFocus();
+    await expect.element(save).toHaveAccessibleName("Save as new view");
+    await expect.element(save).toHaveAccessibleDescription("First add a search, a filter or a sort, or select Review.");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByRole("menu")).toBeVisible();
+    expect(page.getByTestId("people-view-new").elements()).toHaveLength(0);
+  });
+
   it("disables Save as new view, and says why, until there is something to keep", async () => {
     openAt("");
     await expect.element(page.getByText("Amy")).toBeVisible();
