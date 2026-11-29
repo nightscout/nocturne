@@ -344,6 +344,28 @@ public partial class FlagFactEvaluatorTests
     }
 
     [Fact]
+    public async Task A_24_hour_reader_of_a_goal_on_a_fact_the_engine_no_longer_has_sees_no_reached_record()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+        var (previous, next) = Replaced(reached: true);
+        previous = previous with { Field = "noSuchFact" };
+        next = next with { Field = "noSuchFact" };
+        var all = new Dictionary<Guid, Goal> { [previous.Id] = previous, [next.Id] = next };
+
+        var limited = await JudgeGoalsAsync(harness, person, new GoalReader(Reports, true), previous, next);
+        var owner = await JudgeGoalsAsync(harness, person, new GoalReader(Reports, false), previous, next);
+        var view = GoalViews.Of(previous, limited[0], all);
+
+        view.Uncheckable.Should().Be(GoalUncheckableReason.HistoryLimited);
+        view.State.Should().Be(GoalState.Replaced);
+        view.ReachedAt.Should().BeNull();
+        view.Record.Select(r => r.Kind).Should().Equal(GoalEventKind.Replaced, GoalEventKind.Set);
+        GoalViews.Of(next, limited[1], all).Steps[0].State.Should().Be(GoalState.Replaced);
+        GoalViews.Of(previous, owner[0], all).State.Should().Be(GoalState.Reached);
+    }
+
+    [Fact]
     public async Task A_goal_an_owner_retired_stays_retired_for_a_reader_who_cannot_check_it()
     {
         var harness = new Harness();

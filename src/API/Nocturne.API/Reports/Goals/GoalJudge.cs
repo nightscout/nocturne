@@ -103,7 +103,10 @@ internal sealed class GoalJudge(GoalCatalogue catalogue) : IGoalJudge
             var goal = goals[i];
             if (catalogue.CheckFact(goal.Dataset, goal.Field, goal.Days, goal.Comparison, goal.Value).Condition is not { } condition)
             {
-                judgings[i] = new GoalJudging(null, null, null, GoalUncheckableReason.UnknownFact, null);
+                // The 24-hour limit holds whatever the fact, so it wins over a fact the engine no longer has.
+                judgings[i] = new GoalJudging(
+                    null, null, null,
+                    reader.HistoryLimited ? GoalUncheckableReason.HistoryLimited : GoalUncheckableReason.UnknownFact, null);
                 continue;
             }
 
