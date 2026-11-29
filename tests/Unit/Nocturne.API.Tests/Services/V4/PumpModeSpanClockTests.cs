@@ -96,6 +96,100 @@ public class PumpModeSpanClockTests
         PumpModeSpanClock.EndAt(Span(ahead, Arrived.AddMinutes(-30)), transition, opener).Should().Be(ahead);
     }
 
+    private static readonly string Suspended = PumpModeState.Suspended.ToString();
+
+    private static readonly PumpModeSpanClock.Transition FirstOpener =
+        new(Arrived, Arrived, Arrived.AddHours(-1));
+
+    [Fact]
+    public void ATransitionSentAfterTheOpenerOfASpanOfItsLine_OpensWhenThatSpanEnded()
+    {
+        var transition = Next(Arrived.AddMinutes(-15));
+
+        PumpModeSpanClock.OpensAt(transition, Suspended, [Ended(Suspended)], _ => FirstOpener)
+            .Should().Be(Arrived.AddMinutes(30));
+    }
+
+    [Fact]
+    public void ATransitionSentBeforeTheOpenerOfASpanOfItsLine_OpensAtItsOwnTime()
+    {
+        var transition = Next(Arrived.AddHours(-2));
+
+        PumpModeSpanClock.OpensAt(transition, Suspended, [Ended(Suspended)], _ => FirstOpener)
+            .Should().Be(Arrived.AddHours(-2));
+    }
+
+    [Fact]
+    public void ASpanOfAnotherLine_DoesNotMoveIt()
+    {
+        var transition = Next(Arrived.AddMinutes(-15));
+
+        PumpModeSpanClock.OpensAt(transition, Suspended, [Ended(nameof(PumpModeState.Manual))], _ => FirstOpener)
+            .Should().Be(Arrived.AddMinutes(-15));
+    }
+
+    [Fact]
+    public void ALoopModeFollowingTheOtherLoopMode_OpensWhenThatSpanEnded()
+    {
+        var transition = Next(Arrived.AddMinutes(-15));
+
+        PumpModeSpanClock.OpensAt(
+                transition, nameof(PumpModeState.Automatic), [Ended(nameof(PumpModeState.Manual))], _ => FirstOpener)
+            .Should().Be(Arrived.AddMinutes(30));
+    }
+
+    [Fact]
+    public void ASpanWithNoKnownOpener_DoesNotMoveIt()
+    {
+        var transition = Next(Arrived.AddMinutes(-15));
+
+        PumpModeSpanClock.OpensAt(transition, Suspended, [Ended(Suspended)], _ => null)
+            .Should().Be(Arrived.AddMinutes(-15));
+    }
+
+    [Fact]
+    public void ASpanEndedAfterTheTransitionArrived_DoesNotMoveIt()
+    {
+        var transition = new PumpModeSpanClock.Transition(
+            Arrived.AddMinutes(-15), Arrived.AddMinutes(20), Arrived.AddMinutes(-15));
+
+        PumpModeSpanClock.OpensAt(transition, Suspended, [Ended(Suspended)], _ => FirstOpener)
+            .Should().Be(Arrived.AddMinutes(-15));
+    }
+
+    [Fact]
+    public void ATransitionWithNoSourceTime_OpensAtItsOwnTime()
+    {
+        var transition = new PumpModeSpanClock.Transition(Arrived.AddMinutes(-15), Arrived.AddMinutes(45));
+
+        PumpModeSpanClock.OpensAt(transition, Suspended, [Ended(Suspended)], _ => FirstOpener)
+            .Should().Be(Arrived.AddMinutes(-15));
+    }
+
+    [Fact]
+    public void ATransitionSentBeyondTheClockBoundAsItArrived_OpensAtItsOwnTime()
+    {
+        var arrived = Arrived.AddMinutes(45);
+        var transition = new PumpModeSpanClock.Transition(
+            Arrived.AddMinutes(-15), arrived, AlertReadings.Bound(arrived).AddMilliseconds(1));
+
+        PumpModeSpanClock.OpensAt(transition, Suspended, [Ended(Suspended)], _ => FirstOpener)
+            .Should().Be(Arrived.AddMinutes(-15));
+    }
+
+    /// <summary>A transition the pump dated <paramref name="at"/>, sent then too, arriving 45 minutes after <see cref="Arrived"/>.</summary>
+    private static PumpModeSpanClock.Transition Next(DateTime at) => new(at, Arrived.AddMinutes(45), at);
+
+    /// <summary>A span of <paramref name="state"/> from <see cref="Arrived"/> to 30 minutes after.</summary>
+    private static StateSpan Ended(string state) => new()
+    {
+        Category = StateSpanCategory.PumpMode,
+        State = state,
+        StartTimestamp = Arrived,
+        EndTimestamp = Arrived.AddMinutes(30),
+        CreatedAt = Arrived,
+    };
+
     private static StateSpan Span(DateTime start, DateTime arrived) => new()
     {
         Category = StateSpanCategory.PumpMode,

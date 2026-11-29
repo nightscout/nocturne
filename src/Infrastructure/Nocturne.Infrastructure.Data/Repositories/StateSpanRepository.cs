@@ -404,10 +404,31 @@ public class StateSpanRepository : IStateSpanRepository
             var after = spans.Where(s => s.StartTimestamp > through);
             if (source is not null)
                 after = after.Where(s => s.Source == source);
-            query = query.Concat(after.OrderBy(s => s.StartTimestamp).Take(following));
+            query = query.Concat(after.OrderBy(s => s.StartTimestamp).ThenBy(s => s.Id).Take(following));
         }
 
         return [.. (await query.ToListAsync(cancellationToken)).DistinctBy(s => s.Id).Select(StateSpanMapper.ToDomainModel)];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingAsync(
+        StateSpanCategory category,
+        IReadOnlyCollection<string> originalIds,
+        IReadOnlyCollection<DateTime> endingAt,
+        CancellationToken cancellationToken = default)
+    {
+        if (originalIds.Count == 0 && endingAt.Count == 0)
+            return [];
+
+        var ends = endingAt.Distinct().Select(e => (DateTime?)e).ToList();
+        var first = endingAt.DefaultIfEmpty().Min();
+        var last = endingAt.DefaultIfEmpty().Max();
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var rows = await BuildFilteredQuery(db, category, null, null, null, null, null)
+            .Where(s => (s.LegacyId != null && originalIds.Contains(s.LegacyId))
+                || (ends.Contains(s.EndTimestamp) && s.StartTimestamp >= first && s.StartTimestamp <= last))
+            .ToListAsync(cancellationToken);
+        return [.. rows.Select(StateSpanMapper.ToDomainModel)];
     }
 
     /// <summary>

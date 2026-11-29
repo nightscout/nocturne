@@ -319,6 +319,57 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
             "a history of later spans is read only as far as the first three of each observing source");
     }
 
+    [Fact]
+    public async Task GetStateSpansAroundAsync_OfFollowingSpansThatStartTogether_ReadsTheLowerIdFirst()
+    {
+        await using var store = await OpenAsync();
+        var spans = Spans(store.Factory);
+        await spans.BulkUpsertAsync(
+        [
+            Span("a", At(30), At(31), "together-a", "phone"),
+            Span("b", At(30), At(31), "together-b", "phone"),
+        ]);
+        var lower = (await store.Context.StateSpans.AsNoTracking().ToListAsync())
+            .MinBy(s => s.Id.ToString("D"), StringComparer.Ordinal)!.LegacyId;
+
+        var around = await spans.GetStateSpansAroundAsync(
+            StateSpanCategory.TemporaryTarget, from: At(10), through: At(20), followingSources: ["phone"], following: 1);
+
+        around.Should().ContainSingle().Which.OriginalId.Should().Be(lower);
+    }
+
+    [Fact]
+    public async Task GetStateSpansKeyedOrEndingAsync_ReadsTheSpansOfTheCategoryKeyedOrEndingAsAsked_InOneStatement()
+    {
+        await using var store = await OpenAsync();
+        var spans = Spans(store.Factory);
+        await spans.BulkUpsertAsync(
+        [
+            Span("asked", At(1), At(2), "asked"),
+            Span("also-asked", At(500), null, "also-asked"),
+            Span("not-asked", At(3), At(4), "not-asked"),
+            Span("starts-before-the-ends", At(5), At(10), "starts-before-the-ends"),
+            Span("ends-elsewhere", At(12), At(15), "ends-elsewhere"),
+            Span("ends-as-asked", At(16), At(20), "ends-as-asked"),
+        ]);
+        await spans.BulkUpsertAsync(
+        [
+            new StateSpan
+            {
+                Category = StateSpanCategory.PumpMode, State = "Suspended", StartTimestamp = At(1), OriginalId = "other-category",
+            },
+        ]);
+        store.Recorder.Clear();
+
+        var read = await spans.GetStateSpansKeyedOrEndingAsync(
+            StateSpanCategory.TemporaryTarget, ["asked", "also-asked", "other-category", "missing"], [At(10), At(20)]);
+
+        store.Recorder.Count("SELECT").Should().Be(1);
+        read.Select(s => s.OriginalId).Should().BeEquivalentTo(
+            ["asked", "also-asked", "ends-as-asked"],
+            "a span ending as asked is read only when it starts no earlier than the first end");
+    }
+
     private static Device Device(DeviceCategory category, string type, string serial) => new()
     {
         Id = Guid.CreateVersion7(), Category = category, Type = type, Serial = serial,
