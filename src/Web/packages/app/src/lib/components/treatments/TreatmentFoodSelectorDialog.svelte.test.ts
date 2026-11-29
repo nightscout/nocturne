@@ -89,34 +89,37 @@ describe("TreatmentFoodSelectorDialog", () => {
       await page.getByRole("option", { name: /Toast/ }).click();
     }
 
-    const starButton = () => document.querySelector<HTMLButtonElement>("#food-form button:has(.lucide-star)")!;
+    const star = () => page.getByRole("button", { name: /to favorites$|from favorites$/ });
 
     it("sends one call for a double click, and disables the star while it runs", async () => {
       let finish: () => void = () => {};
       addFavorite.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
       await selectToast();
-      await vi.waitFor(() => expect(starButton()).toBeTruthy());
+      await expect.element(star()).toHaveAccessibleName("Add to favorites");
 
-      starButton().click();
-      starButton().click();
+      const button = star().element();
+      button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
-      await vi.waitFor(() => expect(starButton().disabled).toBe(true));
+      await expect.element(star()).toBeDisabled();
       expect(addFavorite).toHaveBeenCalledTimes(1);
 
       finish();
-      await vi.waitFor(() => expect(starButton().disabled).toBe(false));
+      await expect.element(star()).toBeEnabled();
+      await expect.element(star()).toHaveAccessibleName("Remove from favorites");
       expect(addFavorite).toHaveBeenCalledTimes(1);
     });
 
     it("says so once when the call fails", async () => {
       addFavorite.mockRejectedValue(new Error("down"));
       await selectToast();
-      await vi.waitFor(() => expect(starButton()).toBeTruthy());
 
-      starButton().click();
+      await star().click();
 
       await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
       expect(toastError).toHaveBeenCalledWith("Failed to update favorite");
+      await expect.element(star()).toHaveAccessibleName("Add to favorites");
+      await expect.element(star()).toHaveAttribute("aria-pressed", "false");
     });
   });
 });
