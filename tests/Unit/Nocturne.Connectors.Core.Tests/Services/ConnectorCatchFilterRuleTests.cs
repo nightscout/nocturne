@@ -16,43 +16,20 @@ namespace Nocturne.Connectors.Core.Tests.Services;
 /// </remarks>
 public partial class ConnectorCatchFilterRuleTests
 {
-    private const string AuthReason = "auth: ships in the stacked owner-review PR";
-
-    private sealed record Allowed(string File, int Count, string Reason);
-
-    private static readonly Allowed[] Unnamed =
-    [
-        new("AuthTokenProviderBase.cs", 3, AuthReason),
-        new("MyLifeConnectorService.cs", 1, AuthReason),
-        new("NightscoutConnectorService.cs", 1, AuthReason),
-    ];
-
     [GeneratedRegex(
         @"\bis\s+not\s+OperationCanceledException\s*\|\|\s*(?:ConnectorFaults\s*\.\s*)?IsTimeout\s*\("
         + @"|\bIsTimeout\s*\([^()]*\)\s*\|\|\s*\w+\s+is\s+not\s+OperationCanceledException")]
     private static partial Regex HandWrittenFilter();
 
     [Fact]
-    public void NoCatchWritesTheNotCallerCancellationFilterByHandOutsideTheAllowlist()
+    public void NoCatchWritesTheNotCallerCancellationFilterByHand()
     {
-        var found = CountsByFile().ToDictionary(c => c.File, c => c.Count);
+        var found = CountsByFile().Select(f => $"{f.File}: {f.Count}").ToList();
 
-        var unlisted = found
-            .Where(f => Unnamed.All(a => a.File != f.Key))
-            .Select(f => $"{f.Key}: {f.Value}")
-            .ToList();
-
-        unlisted.Should().BeEmpty(
+        found.Should().BeEmpty(
             "a catch that survives anything but the caller's cancellation uses " +
             "ConnectorFaults.IsNotCallerCancellation, and one that skips only a source that did not " +
             "answer uses ConnectorFaults.IsSourceFailure");
-
-        foreach (var allowed in Unnamed)
-        {
-            found.GetValueOrDefault(allowed.File).Should().Be(allowed.Count,
-                $"the allowlist entry for {allowed.File} ({allowed.Reason}) names its count, " +
-                "and the stacked change must remove the entry along with the catches");
-        }
     }
 
     [Fact]
