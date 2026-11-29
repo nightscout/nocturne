@@ -44,8 +44,8 @@ public class GoalsControllerTests
             .Returns(new Dictionary<string, string[]>());
         _goals.Setup(g => g.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _judge.Setup(j => j.ViewAsync(It.IsAny<IReadOnlyList<Goal>>(), It.IsAny<IReadOnlyList<Goal>>(), It.IsAny<IReadOnlySet<string>>(),
-                It.IsAny<bool>(), It.IsAny<IServiceProvider>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyList<Goal> some, IReadOnlyList<Goal> _, IReadOnlySet<string> _, bool _, IServiceProvider _, DateTimeOffset _, CancellationToken _) =>
+                It.IsAny<bool>(), It.IsAny<IServiceProvider>(), It.IsAny<DateTimeOffset>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<Goal> some, IReadOnlyList<Goal> _, IReadOnlySet<string> _, bool _, IServiceProvider _, DateTimeOffset _, int _, CancellationToken _) =>
                 [.. some.Select(View)]);
     }
 
@@ -96,6 +96,9 @@ public class GoalsControllerTests
         result.Should().BeAssignableTo<ObjectResult>().Which.Value is ProblemDetails problem
             && problem.Extensions.TryGetValue("code", out var code) ? code as string : null;
 
+    private static string? DetailOf(IActionResult result) =>
+        (result.Should().BeAssignableTo<ObjectResult>().Which.Value as ProblemDetails)?.Detail;
+
     // ---- who sets and who proposes ----
 
     [Fact]
@@ -112,6 +115,9 @@ public class GoalsControllerTests
         _goals.Verify(g => g.CreateAsync(
             new GoalDraft("glucose_statistics", "timeInRangePercent", 14, GoalComparison.AtLeast, 70, new DateOnly(2027, 3, 1), null),
             _subjectId, true, _time.GetUtcNow().UtcDateTime, It.IsAny<CancellationToken>()));
+        _judge.Verify(j => j.ViewAsync(
+            It.IsAny<IReadOnlyList<Goal>>(), It.IsAny<IReadOnlyList<Goal>>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<bool>(),
+            It.IsAny<IServiceProvider>(), It.IsAny<DateTimeOffset>(), StatusCodes.Status201Created, It.IsAny<CancellationToken>()));
     }
 
     [Fact]
@@ -155,6 +161,7 @@ public class GoalsControllerTests
 
         _goals.Verify(g => g.CreateAsync(It.IsAny<GoalDraft>(), _subjectId, false, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()));
         answers.Should().AllSatisfy(a => CodeOf(a).Should().Be(GoalsController.OwnerOnlyCode));
+        answers.Should().AllSatisfy(a => DetailOf(a).Should().StartWith("This credential can only propose goals."));
         var list = (await controller.GetGoals(CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>().Which.Value
             .Should().BeOfType<GoalsResponse>().Which;
         list.CanSet.Should().BeFalse();
@@ -292,6 +299,7 @@ public class GoalsControllerTests
         {
             result.Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
             CodeOf(result).Should().Be(GoalsController.OwnerOnlyCode);
+            DetailOf(result).Should().Be("Only an owner of this site can accept, decline or retire a goal.");
         }
         _goals.Verify(g => g.AcceptAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
         _goals.Verify(g => g.DeclineAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -352,7 +360,7 @@ public class GoalsControllerTests
             .Which.Goals.Should().ContainSingle().Which.Id.Should().Be(goal.Id);
         _judge.Verify(j => j.ViewAsync(
             It.Is<IReadOnlyList<Goal>>(g => g.Single() == goal), It.IsAny<IReadOnlyList<Goal>>(), Proposer, true,
-            It.IsAny<IServiceProvider>(), _time.GetUtcNow(), It.IsAny<CancellationToken>()));
+            It.IsAny<IServiceProvider>(), _time.GetUtcNow(), StatusCodes.Status200OK, It.IsAny<CancellationToken>()));
     }
 
     [Fact]

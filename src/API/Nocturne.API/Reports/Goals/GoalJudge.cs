@@ -20,6 +20,13 @@ internal sealed record GoalJudging(
     string? MissingScope)
 {
     public bool CanCheck => Uncheckable is null;
+
+    /// <summary>
+    /// Whether the reader sees what the judging of the fact over history recorded: the reached entries and date, and
+    /// whether a replaced goal was reached. Hidden from a reader the scopes or the 24-hour limit keep from the fact; a
+    /// fact the engine no longer has hides nothing, since the record needs no new read.
+    /// </summary>
+    public bool ShowsRecord => Uncheckable is not (GoalUncheckableReason.HistoryLimited or GoalUncheckableReason.MissingScope);
 }
 
 /// <summary>Goals as a reader sees them, judged by the reports engine (<see cref="GoalJudge"/>).</summary>
@@ -29,7 +36,8 @@ public interface IGoalJudge
     /// <paramref name="goals"/> as a reader holding <paramref name="granted"/> on the person's site sees them, judged in
     /// <paramref name="services"/> (the request's scope of that site) at <paramref name="now"/>, in order.
     /// <paramref name="all"/> is every goal of the site, which the steps of each are found in. What the judging read is
-    /// written to the site's read audit, when it audits reads.
+    /// written to the site's read audit, when it audits reads, with <paramref name="status"/>, the status the views go out
+    /// with.
     /// </summary>
     Task<IReadOnlyList<GoalView>> ViewAsync(
         IReadOnlyList<Goal> goals,
@@ -38,6 +46,7 @@ public interface IGoalJudge
         bool historyLimited,
         IServiceProvider services,
         DateTimeOffset now,
+        int status,
         CancellationToken ct);
 }
 
@@ -60,11 +69,12 @@ internal sealed class GoalJudge(GoalCatalogue catalogue) : IGoalJudge
         bool historyLimited,
         IServiceProvider services,
         DateTimeOffset now,
+        int status,
         CancellationToken ct)
     {
         var reads = new List<ReportReadLog>();
         var judgings = await JudgeAsync(goals, new GoalReader(granted, historyLimited), services, now, ct, all, reads);
-        await AuditAsync(services, goals, judgings, ReportReadLog.Of(reads), now, ct);
+        await AuditAsync(services, goals, judgings, ReportReadLog.Of(reads), now, status, ct);
         var byId = all.ToDictionary(g => g.Id);
         return [.. goals.Select((goal, i) => GoalViews.Of(goal, judgings[i], byId))];
     }
@@ -147,6 +157,7 @@ internal sealed class GoalJudge(GoalCatalogue catalogue) : IGoalJudge
         IReadOnlyList<GoalJudging> judgings,
         ReportReadLog readLog,
         DateTimeOffset now,
+        int status,
         CancellationToken ct)
     {
         if (readLog.Datasets.Count == 0)
@@ -162,6 +173,6 @@ internal sealed class GoalJudge(GoalCatalogue catalogue) : IGoalJudge
         var audit = services.GetRequiredService<IAuditContext>();
         var http = services.GetService<IHttpContextAccessor>()?.HttpContext;
         await ReportReadAudit.WriteAsync(services, services.GetRequiredService<ITenantAccessor>().TenantId, AuditEndpoint, id =>
-            ReportReadAudit.BuildEntry(id, AuditEndpoint, arguments, StatusCodes.Status200OK, readLog, audit, http, now.UtcDateTime), ct);
+            ReportReadAudit.BuildEntry(id, AuditEndpoint, arguments, status, readLog, audit, http, now.UtcDateTime), ct);
     }
 }

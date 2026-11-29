@@ -49,9 +49,9 @@ public interface IGoalTerms
 }
 
 /// <summary>
-/// A person's goals: each compares a period fact of the reports engine with a value. An owner of the site, signed in
-/// themselves or on a credential that holds full access, sets a goal, in force at once, and accepts, declines and
-/// retires; anyone else who holds <see cref="Scope.GoalsWrite"/> proposes, and the proposal waits for an owner. At most one goal of a fact is in force; a new one
+/// A person's goals: each compares a period fact of the reports engine with a value. An owner of the site, on a sign-in
+/// session or a credential that holds full access, sets a goal, in force at once, and accepts, declines and retires;
+/// anyone else who holds <see cref="Scope.GoalsWrite"/> proposes, and the proposal waits for an owner. At most one goal of a fact is in force; a new one
 /// replaces it only as its next step.
 /// </summary>
 /// <remarks>
@@ -92,7 +92,7 @@ public class GoalsController(
     public async Task<ActionResult<GoalsResponse>> GetGoals(CancellationToken ct)
     {
         var all = await goals.GetAllAsync(ct);
-        var views = await ViewsAsync(all, all, ct);
+        var views = await ViewsAsync(all, all, StatusCodes.Status200OK, ct);
         var mayWrite = HttpContext.HasScope(Scope.GoalsWrite);
         var owner = mayWrite && await CallerIsOwnerAsync(ct);
         return Ok(new GoalsResponse(views, CanSet: owner, CanPropose: mayWrite && !owner));
@@ -189,7 +189,7 @@ public class GoalsController(
         var draft = new GoalDraft(dataset, field, days, comparison, value, terms.DueOn, previousGoalId);
         var write = await goals.CreateAsync(draft, subjectId, await CallerIsOwnerAsync(ct), time.GetUtcNow().UtcDateTime, ct);
         return write.Change == GoalChange.Changed
-            ? StatusCode(StatusCodes.Status201Created, await ViewAsync(write.Goal!, ct))
+            ? StatusCode(StatusCodes.Status201Created, await ViewAsync(write.Goal!, StatusCodes.Status201Created, ct))
             : Refusal(write.Change);
     }
 
@@ -197,16 +197,23 @@ public class GoalsController(
     {
         if (HttpContext.GetSubjectId() is not { } subjectId)
             return Unauthorized();
-        if (!await CallerIsOwnerAsync(ct))
+        if (!await CallerHasOwnerMembershipAsync(ct))
+        {
+            return this.ProblemWithCode(
+                OwnerOnlyCode, "Only an owner of this site can accept, decline or retire a goal.", StatusCodes.Status403Forbidden);
+        }
+        if (!CredentialActsAsOwner())
         {
             return this.ProblemWithCode(
                 OwnerOnlyCode,
-                "Only an owner of this site can accept, decline or retire a goal. An app's credential can only propose goals.",
+                "This credential can only propose goals. To accept, decline or retire a goal, sign in to this site.",
                 StatusCodes.Status403Forbidden);
         }
 
         var write = await change(subjectId);
-        return write.Change == GoalChange.Changed ? Ok(await ViewAsync(write.Goal!, ct)) : Refusal(write.Change);
+        return write.Change == GoalChange.Changed
+            ? Ok(await ViewAsync(write.Goal!, StatusCodes.Status200OK, ct))
+            : Refusal(write.Change);
     }
 
     private IActionResult Refusal(GoalChange change) => change switch
@@ -234,25 +241,35 @@ public class GoalsController(
         _ => NotFound(),
     };
 
-    /// <summary>A goal just written, as the caller reads it.</summary>
-    private async Task<GoalView> ViewAsync(Goal goal, CancellationToken ct) =>
-        (await ViewsAsync([goal], await goals.GetAllAsync(ct), ct))[0];
+    /// <summary>A goal just written, as the caller reads it, sent with <paramref name="status"/>.</summary>
+    private async Task<GoalView> ViewAsync(Goal goal, int status, CancellationToken ct) =>
+        (await ViewsAsync([goal], await goals.GetAllAsync(ct), status, ct))[0];
 
-    private Task<IReadOnlyList<GoalView>> ViewsAsync(IReadOnlyList<Goal> some, IReadOnlyList<Goal> all, CancellationToken ct) =>
+    private Task<IReadOnlyList<GoalView>> ViewsAsync(
+        IReadOnlyList<Goal> some, IReadOnlyList<Goal> all, int status, CancellationToken ct) =>
         judge.ViewAsync(
             some, all, HttpContext.GetGrantedScopes(), HttpContext.IsCallerHistoryClamped(), HttpContext.RequestServices,
-            time.GetUtcNow(), ct);
+            time.GetUtcNow(), status, ct);
 
     /// <summary>
-    /// Whether the caller acts as an owner of the site: their membership whose end has not passed holds the Owner role,
-    /// and the credential is their own sign-in or holds full access. A delegated credential (an app's OAuth token, a
-    /// direct grant) that holds <see cref="Scope.GoalsWrite"/> without full access only proposes, even an owner's, as
-    /// the scope's consent says.
+    /// Whether the caller acts as an owner of the site: they hold <see cref="Scope.GoalsWrite"/>, have an owner
+    /// membership (<see cref="CallerHasOwnerMembershipAsync"/>) and a credential that acts as one
+    /// (<see cref="CredentialActsAsOwner"/>).
     /// </summary>
     private async Task<bool> CallerIsOwnerAsync(CancellationToken ct) =>
-        HttpContext.HasScope(Scope.GoalsWrite)
-        && (!RequireInteractiveSessionAttribute.Refuses(HttpContext) || HttpContext.GetGrantedScopes().Contains(Scope.FullAccess))
-        && HttpContext.GetSubjectId() is { } subjectId
+        HttpContext.HasScope(Scope.GoalsWrite) && CredentialActsAsOwner() && await CallerHasOwnerMembershipAsync(ct);
+
+    /// <summary>The caller's membership whose end has not passed holds the Owner role.</summary>
+    private async Task<bool> CallerHasOwnerMembershipAsync(CancellationToken ct) =>
+        HttpContext.GetSubjectId() is { } subjectId
         && await members.FindMemberAsync(tenant.TenantId, subjectId, ct) is { IsOwner: true } member
         && !MembershipLiveness.HasEnded(member.AccessEndsAt, time.GetUtcNow().UtcDateTime);
+
+    /// <summary>
+    /// The credential is a sign-in session, or holds full access. Every owner's session holds full access, one opened
+    /// from a login link too. A delegated credential (an app's OAuth token, a direct grant) that holds
+    /// <see cref="Scope.GoalsWrite"/> without full access only proposes, even an owner's, as the scope's consent says.
+    /// </summary>
+    private bool CredentialActsAsOwner() =>
+        !RequireInteractiveSessionAttribute.Refuses(HttpContext) || HttpContext.GetGrantedScopes().Contains(Scope.FullAccess);
 }

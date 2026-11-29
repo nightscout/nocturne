@@ -140,7 +140,10 @@ public sealed record GoalView(
     [property: Required] bool CanAccept);
 
 /// <summary>The person's goals for the reader, oldest first, and the writes the reader may make.</summary>
-/// <param name="CanSet">The reader is an owner holding <c>goals.write</c>: they set, accept, decline and retire goals.</param>
+/// <param name="CanSet">
+/// The reader is an owner holding <c>goals.write</c>, on a sign-in session or a credential that holds full access: they
+/// set, accept, decline and retire goals.
+/// </param>
 /// <param name="CanPropose">The reader holds <c>goals.write</c> but is not an owner: a goal they write waits for an owner.</param>
 public sealed record GoalsResponse(
     [property: Required] IReadOnlyList<GoalView> Goals,
@@ -152,14 +155,15 @@ internal static class GoalViews
 {
     /// <summary>
     /// <paramref name="goal"/> as <paramref name="all"/> (every goal of the site) and <paramref name="judging"/> (its
-    /// judging for the reader) show it. A reader who cannot check the fact gets no progress, neither the reached entries
-    /// nor any reached date, and a goal or step reached or retired by a next step as <see cref="GoalState.Replaced"/>:
-    /// each is a judgement of the fact over history. Its record is then the same either way, since a replacement records
-    /// one replaced event whether or not the goal was reached.
+    /// judging for the reader) show it. A reader who cannot check the fact gets no progress. One the scopes or the 24-hour
+    /// limit keep from it (<see cref="GoalJudging.ShowsRecord"/>) also gets neither the reached entries nor any reached
+    /// date, and a goal or step reached or retired by a next step as <see cref="GoalState.Replaced"/>: each is a
+    /// judgement of the fact over history. Its record is then the same either way, since a replacement records one
+    /// replaced event whether or not the goal was reached.
     /// </summary>
     public static GoalView Of(Goal goal, GoalJudging judging, IReadOnlyDictionary<Guid, Goal> all)
     {
-        var events = judging.CanCheck ? goal.Events : [.. goal.Events.Where(e => e.Kind != GoalEventKind.Reached)];
+        var events = judging.ShowsRecord ? goal.Events : [.. goal.Events.Where(e => e.Kind != GoalEventKind.Reached)];
         return new GoalView(
             goal.Id,
             goal.Dataset,
@@ -169,16 +173,16 @@ internal static class GoalViews
             goal.Value,
             judging.Condition?.Field.Unit,
             goal.DueOn,
-            StateOf(goal, judging.CanCheck),
+            StateOf(goal, judging.ShowsRecord),
             goal.PreviousGoalId,
             PersonOf(goal.ProposedBy, goal.Events),
             PersonOf(goal.AgreedBy, goal.Events),
             goal.AgreedAt,
             goal.EndedAt,
             goal.CreatedAt,
-            judging.CanCheck ? goal.ReachedAt : null,
+            judging.ShowsRecord ? goal.ReachedAt : null,
             [.. events.Reverse().Select(e => new GoalRecordEntry(e.Kind, e.SubjectId, e.SubjectName, e.At))],
-            StepsOf(goal, all, judging.CanCheck),
+            StepsOf(goal, all, judging.ShowsRecord),
             ProgressOf(goal, judging),
             judging.Uncheckable,
             judging.MissingScope,
@@ -195,9 +199,9 @@ internal static class GoalViews
             ? all.GetValueOrDefault(previous) is { State: GoalState.Active }
             : !all.Values.Any(g => g.State == GoalState.Active && g.Dataset == goal.Dataset && g.Field == goal.Field));
 
-    /// <summary>The state a reader sees: one who cannot check the fact sees a replacement, not what it judged.</summary>
-    private static GoalState StateOf(Goal goal, bool canCheck) =>
-        canCheck || !WasReplaced(goal) ? goal.State : GoalState.Replaced;
+    /// <summary>The state a reader sees: one kept from the record sees a replacement, not what it judged.</summary>
+    private static GoalState StateOf(Goal goal, bool showsRecord) =>
+        showsRecord || !WasReplaced(goal) ? goal.State : GoalState.Replaced;
 
     private static bool WasReplaced(Goal goal) =>
         goal.State == GoalState.Reached

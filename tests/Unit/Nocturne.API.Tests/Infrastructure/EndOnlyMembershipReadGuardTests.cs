@@ -44,7 +44,7 @@ public class EndOnlyMembershipReadGuardTests
     {
         ["src/API/Nocturne.API/Controllers/V4/Identity/RoleController.cs: RoleController.GetRoles"] =
             "the caller's own membership, which the request's membership read has already recomputed",
-        ["src/API/Nocturne.API/Controllers/V4/Analytics/GoalsController.cs: GoalsController.CallerIsOwnerAsync"] =
+        ["src/API/Nocturne.API/Controllers/V4/Analytics/GoalsController.cs: GoalsController.CallerHasOwnerMembershipAsync"] =
             "the caller's own membership, which the request's membership read has already recomputed",
         ["src/API/Nocturne.API/Services/Identity/MembershipRemoval.cs: MembershipRemoval.ReplaceEndedAsync"] =
             "whether a row has ended and may be replaced; a due row that has not ended is still a member",

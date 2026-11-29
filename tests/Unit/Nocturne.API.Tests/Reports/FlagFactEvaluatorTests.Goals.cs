@@ -323,6 +323,27 @@ public partial class FlagFactEvaluatorTests
     }
 
     [Fact]
+    public async Task A_goal_on_a_fact_the_engine_no_longer_has_keeps_its_stored_state_and_record()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+        var (previous, next) = Replaced(reached: true);
+        previous = previous with { Field = "noSuchFact" };
+        next = next with { Field = "noSuchFact" };
+        var all = new Dictionary<Guid, Goal> { [previous.Id] = previous, [next.Id] = next };
+
+        var judgings = await JudgeGoalsAsync(harness, person, new GoalReader(Reports, false), previous, next);
+        var view = GoalViews.Of(previous, judgings[0], all);
+
+        view.Uncheckable.Should().Be(GoalUncheckableReason.UnknownFact);
+        view.Progress.Should().BeNull();
+        view.State.Should().Be(GoalState.Reached);
+        view.ReachedAt.Should().Be(previous.ReachedAt);
+        view.Record.Select(r => r.Kind).Should().Equal(GoalEventKind.Replaced, GoalEventKind.Reached, GoalEventKind.Set);
+        GoalViews.Of(next, judgings[1], all).Steps[0].State.Should().Be(GoalState.Reached);
+    }
+
+    [Fact]
     public async Task A_goal_an_owner_retired_stays_retired_for_a_reader_who_cannot_check_it()
     {
         var harness = new Harness();
@@ -378,7 +399,7 @@ public partial class FlagFactEvaluatorTests
 
         await using var scope = TenantOverviewService.OpenTenantScope(harness.Request, person.Tenant, historyClamped: false, "test");
         var views = await JudgeOf(harness).ViewAsync(
-            [stranded, blocked], all, Reports, false, scope.ServiceProvider, harness.Time.GetUtcNow(), CancellationToken.None);
+            [stranded, blocked], all, Reports, false, scope.ServiceProvider, harness.Time.GetUtcNow(), 200, CancellationToken.None);
 
         harness.GlucoseReads.Should().Be(0, "neither proposal can be put in force, so neither is judged");
         views.Should().AllSatisfy(v => v.CanAccept.Should().BeFalse());
@@ -401,7 +422,7 @@ public partial class FlagFactEvaluatorTests
         await using (var scope = TenantOverviewService.OpenTenantScope(harness.Request, person.Tenant, historyClamped: false, "test"))
         {
             await JudgeOf(harness).ViewAsync(
-                [goal], [goal], Reports, false, scope.ServiceProvider, harness.Time.GetUtcNow(), CancellationToken.None);
+                [goal], [goal], Reports, false, scope.ServiceProvider, harness.Time.GetUtcNow(), 201, CancellationToken.None);
         }
 
         var row = (await harness.AuditRowsAsync()).Should().ContainSingle().Which;
@@ -410,6 +431,7 @@ public partial class FlagFactEvaluatorTests
         row.ActorSubjectId.Should().Be(Viewer);
         row.EntityType.Should().NotBeNullOrEmpty();
         row.QueryParametersJson.Should().Contain("glucose_statistics.timeBelow over 14 days");
+        row.StatusCode.Should().Be(201, "the row carries the status the views went out with");
     }
 
     [Fact]
@@ -422,7 +444,7 @@ public partial class FlagFactEvaluatorTests
         await using (var scope = TenantOverviewService.OpenTenantScope(harness.Request, person.Tenant, historyClamped: false, "test"))
         {
             await JudgeOf(harness).ViewAsync(
-                [goal], [goal], Reports, true, scope.ServiceProvider, harness.Time.GetUtcNow(), CancellationToken.None);
+                [goal], [goal], Reports, true, scope.ServiceProvider, harness.Time.GetUtcNow(), 200, CancellationToken.None);
         }
 
         (await harness.AuditRowsAsync()).Should().BeEmpty();
