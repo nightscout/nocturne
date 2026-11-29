@@ -51454,21 +51454,21 @@ msgstr ""
 
 #: src/lib/components/members/TeamStaffRule.svelte
 msgid "Approve each staff member yourself?"
-msgstr ""
+msgstr "¿Quieres aprobar personalmente a cada miembro del personal?"
 
 #: src/lib/components/members/TeamStaffRule.svelte
 msgid "Trust the whole team?"
-msgstr ""
+msgstr "¿Quieres confiar en todo el equipo?"
 
 #: src/lib/components/members/TeamStaffRule.svelte
 msgid "Let the team decide?"
-msgstr ""
+msgstr "¿Quieres dejar que decida el equipo?"
 
 #: src/lib/components/members/TeamStaffRule.svelte
 #: src/lib/components/members/TeamStaffRule.svelte
 #: src/lib/components/teams/TeamStaffReach.svelte
 msgid "Change setting"
-msgstr ""
+msgstr "Cambiar el ajuste"
 
 #. 0: team.teamName
 #: src/lib/components/members/TeamStaffRule.svelte
@@ -51518,7 +51518,7 @@ msgstr[1] ""
 #: src/lib/components/members/TeamStaffRule.svelte
 #: src/lib/components/teams/TeamStaffReach.svelte
 msgid "Keep the setting"
-msgstr ""
+msgstr "Mantener el ajuste"
 
 #: src/lib/components/members/TeamStaffRule.svelte
 msgid "This site trusts the whole team. Every staff member can see this site."
@@ -51561,7 +51561,7 @@ msgstr ""
 
 #: src/lib/teams/problem-messages.svelte.ts
 msgid "Only an owner of this site can stop a person's access through teams or let them back in."
-msgstr ""
+msgstr "Solo un propietario de este sitio puede retirar o restablecer el acceso de una persona a través de equipos."
 
 #: src/lib/teams/problem-messages.svelte.ts
 msgid "You have access to this site only through a team, so you cannot stop a person's access through teams or let them back in."
@@ -51583,7 +51583,7 @@ msgstr ""
 
 #: src/lib/components/members/TeamAccessCard.svelte
 msgid "Could not stop the access of this person. Try again."
-msgstr ""
+msgstr "No se pudo retirar el acceso de esta persona. Vuelve a intentarlo."
 
 #: src/lib/components/members/TeamAccessCard.svelte
 msgid "This person is no longer on the staff of a team that has access to this site."
@@ -51595,7 +51595,7 @@ msgstr ""
 #: src/lib/components/members/TeamAccessCard.svelte
 #: src/lib/components/members/TeamStaffBlocksSection.svelte
 msgid "Could not let this person back in. Try again."
-msgstr ""
+msgstr "No se pudo restablecer el acceso de esta persona. Vuelve a intentarlo."
 
 #: src/lib/components/members/TeamStaffBlocksSection.svelte
 #: src/lib/components/members/TeamStaffBlocksSection.svelte
@@ -52360,15 +52360,15 @@ msgstr ""
 
 #: src/lib/components/people/FlagRulesEditor.svelte
 msgid "Could not add the rule. Try again."
-msgstr ""
+msgstr "No se pudo añadir la regla. Vuelve a intentarlo."
 
 #: src/lib/components/people/FlagRulesEditor.svelte
 msgid "Could not change the rule. Try again."
-msgstr ""
+msgstr "No se pudo modificar la regla. Vuelve a intentarlo."
 
 #: src/lib/components/people/FlagRulesEditor.svelte
 msgid "Could not delete the rule. Try again."
-msgstr ""
+msgstr "No se pudo eliminar la regla. Vuelve a intentarlo."
 
 #~ msgid "Your flag rules - Nocturne"
 #~ msgstr ""
@@ -52385,7 +52385,7 @@ msgstr ""
 
 #: src/lib/components/people/FlagRulesEditor.svelte
 msgid "Your flag rules did not load."
-msgstr ""
+msgstr "No se pudieron cargar tus reglas de marcado."
 
 #: src/lib/components/people/FlagRulesEditor.svelte
 msgid "You have no flag rules."
@@ -52396,11 +52396,11 @@ msgstr ""
 
 #: src/lib/components/people/FlagRulesEditor.svelte
 msgid "Edit rule"
-msgstr ""
+msgstr "Editar regla"
 
 #: src/lib/components/people/FlagRulesEditor.svelte
 msgid "Delete rule"
-msgstr ""
+msgstr "Eliminar regla"
 
 #. 0: limit
 #: src/lib/components/people/FlagRulesEditor.svelte
@@ -52409,7 +52409,7 @@ msgstr ""
 
 #: src/lib/components/people/FlagRulesEditor.svelte
 msgid "<0/> Add a rule"
-msgstr ""
+msgstr "<0/> Añadir una regla"
 
 #~ msgid "<0/> Your flag rules"
 #~ msgstr ""
@@ -54200,27 +54200,27 @@ msgstr ""
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
 msgid "The auto-resolve conditions of this rule cannot run as set."
-msgstr ""
+msgstr "No se pueden evaluar las condiciones de resolución automática de esta regla con la configuración actual."
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
 msgid "The auto-resolve conditions of this rule were saved in an old format. Check them and save the rule again."
-msgstr ""
+msgstr "Las condiciones de resolución automática de esta regla se guardaron en un formato antiguo. Revísalas y vuelve a guardar la regla."
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
 msgid "Edit the auto-resolve conditions and save the rule."
-msgstr ""
+msgstr "Edita las condiciones de resolución automática y guarda la regla."
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
 msgid "The smart snooze conditions of this rule cannot run as set."
-msgstr ""
+msgstr "No se pueden evaluar las condiciones de posposición inteligente de esta regla con la configuración actual."
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
 msgid "The smart snooze conditions of this rule were saved in an old format. Check them and save the rule again."
-msgstr ""
+msgstr "Las condiciones de posposición inteligente de esta regla se guardaron en un formato antiguo. Revísalas y vuelve a guardar la regla."
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
 msgid "Edit the smart snooze conditions and save the rule."
-msgstr ""
+msgstr "Edita las condiciones de posposición inteligente y guarda la regla."
 
 #. 0: Math.round(percent)
 #: src/lib/components/clock/clock-face-data.svelte.ts
@@ -54304,20 +54304,20 @@ msgstr ""
 
 #: src/lib/components/alerts/AlertBanner.svelte
 msgid "<0/> Silent while a higher alert is active"
-msgstr ""
+msgstr "<0/> Silenciada mientras haya una alerta de mayor prioridad activa"
 
 #: src/lib/components/alerts/SupersedesSection.svelte
 msgid "There are no other alerts."
-msgstr ""
+msgstr "No hay otras alertas."
 
 #: src/lib/components/alerts/SupersedesSection.svelte
 msgid "This alert already replaces the alert you are editing, directly or through other alerts."
-msgstr ""
+msgstr "Esta alerta ya reemplaza a la que estás editando, directamente o a través de otras alertas."
 
 #. 0: rule.name; 1: rule.channels.join(", ")
 #: src/lib/components/alerts/SupersedesSection.svelte
 msgid "While this alert is active, {0} sends nothing. This alert does not use some of its channels: {1}."
-msgstr ""
+msgstr "Mientras esta alerta esté activa, {0} no enviará notificaciones. Esta alerta no utiliza algunos de los de sus canales: {1}."
 
 #: src/lib/components/clock/ClockAlertBand.svelte
 msgid "<0/> Silent"
@@ -54325,15 +54325,15 @@ msgstr ""
 
 #: src/lib/components/alerts/HistoryCheck.svelte
 msgid "<0/> A higher alert was active, so it would have stayed silent."
-msgstr ""
+msgstr "<0/> Había una alerta de mayor prioridad activa, así que esta habría quedado silenciada."
 
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 msgid "Alerts this alert replaces"
-msgstr ""
+msgstr "Alertas que esta alerta reemplaza"
 
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 msgid "While this alert is active, the alerts you select stay in the list but send nothing. When this alert stops, an alert that is still active sends again."
-msgstr ""
+msgstr "Mientras esta alerta esté activa, las alertas que selecciones seguirán en la lista sin enviar notificaciones. Cuando termine, las que sigan activas volverán a enviarlas."
 
 #: src/lib/components/clock/ClockScreenBadge.svelte
 msgid "<0/> On now"
@@ -54359,7 +54359,7 @@ msgstr ""
 
 #: src/routes/(authenticated)/compatibility/+page.svelte
 msgid "<0/> Show compatible requests (perfect & minor differences)"
-msgstr ""
+msgstr "<0/> Mostrar solicitudes compatibles (coincidencia exacta y diferencias menores)"
 
 #: src/lib/components/alerts/RepeatSection.svelte
 msgid "An alert can have 9 steps at most."
