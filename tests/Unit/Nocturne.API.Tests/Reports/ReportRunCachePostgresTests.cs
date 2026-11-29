@@ -52,9 +52,13 @@ public class ReportRunCachePostgresTests(ReportRunCachePostgresTests.Database da
             await SeedAsync();
         }
 
+        private const string SecondaryStream = "b";
+        private const string DuplicateCopy = "a-copy";
+
         /// <summary>
         /// A tenant with a reading every five minutes over four days, a second reading at every whole hour, and at every
-        /// whole hour a copy on another stream and a duplicate copy, which a canonical read hides.
+        /// whole hour a copy on another stream and a duplicate copy, which a canonical read hides. Saves leave both flags
+        /// to their writers, so they are set after the insert.
         /// </summary>
         private async Task<Guid> SeedAsync()
         {
@@ -73,10 +77,14 @@ public class ReportRunCachePostgresTests(ReportRunCachePostgresTests.Database da
                 if (i % 12 != 0)
                     continue;
                 db.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.CreateVersion7(), Timestamp = at, Mgdl = 77, DataSource = "a" });
-                db.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.CreateVersion7(), Timestamp = at, Mgdl = 300, DataSource = "b", IsSecondaryStream = true });
-                db.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.CreateVersion7(), Timestamp = at, Mgdl = 301, DataSource = "a", IsDuplicate = true });
+                db.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.CreateVersion7(), Timestamp = at, Mgdl = 300, DataSource = SecondaryStream });
+                db.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.CreateVersion7(), Timestamp = at, Mgdl = 301, DataSource = DuplicateCopy });
             }
             await db.SaveChangesAsync();
+            await db.SensorGlucose.Where(e => e.DataSource == SecondaryStream)
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.IsSecondaryStream, true));
+            await db.SensorGlucose.Where(e => e.DataSource == DuplicateCopy)
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.IsDuplicate, true));
             return tenant;
         }
     }
