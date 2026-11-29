@@ -29,11 +29,12 @@ test.describe("demo clinic persona", () => {
     await page.getByRole("button", { name: "Add filter" }).click();
 
     const name = `Flagged ${Date.now()}`;
-    await page.getByRole("button", { name: "Save as new view" }).click();
+    await page.getByTestId("people-views-menu").click();
+    await page.getByRole("menuitem", { name: /^Save as new view/ }).click();
     await page.getByRole("dialog").getByRole("textbox", { name: "Name" }).fill(name);
     await page.getByRole("dialog").getByRole("button", { name: "Save as new view" }).click();
 
-    await expect(page.getByRole("tab", { name })).toBeVisible();
+    await expect(page.getByTestId("people-views-menu")).toHaveAccessibleName(`Views: ${name}`);
   });
 
   test("the banner switches between the personas without a login page", async ({ page }) => {

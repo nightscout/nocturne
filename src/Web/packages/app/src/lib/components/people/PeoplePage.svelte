@@ -434,7 +434,7 @@
   const canKeepViews = $derived(demoSubjectAccess(page.data).canWriteStaffRecords);
   const canSaveView = $derived(!!openView && hasUnsaved(changes));
   const worthKeeping = $derived(!!shown && isWorthKeeping(shown));
-  const saveAsNew = $derived<SaveAsNew>(
+  const saveAsNewState = $derived<SaveAsNew>(
     !canKeepViews ? "demo" : atViewLimit ? "limit" : !worthKeeping ? "nothing" : "ready"
   );
   let managing = $state(false);
@@ -538,7 +538,7 @@
         {/if}
       </p>
     </div>
-    <div class="flex flex-wrap items-center gap-1 @2xl:ml-auto">
+    <div class="flex w-full flex-wrap items-center gap-1 @2xl:ml-auto @2xl:w-auto">
       <Button variant="ghost-muted" size="sm" href={resolve("/(authenticated)/people/rules")}>
         <Flag aria-hidden="true" />
         Your flag rules
@@ -765,7 +765,7 @@
     {views}
     {tab}
     onChange={choose}
-    {saveAsNew}
+    saveAsNew={saveAsNewState}
     {viewLimit}
     onSaveAsNew={startNaming}
     canManageViews={canKeepViews}

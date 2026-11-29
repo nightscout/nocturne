@@ -49,7 +49,6 @@
 
   const uid = $props.id();
   const panelId = `${uid}-panel`;
-  const listLabelId = `${uid}-list`;
   const triggerId = (value: string) => `${uid}-tab-${value}`;
 
   const everyone = tabValue(EVERYONE);
@@ -237,8 +236,8 @@
       {#if collapsed}
         <div class="flex items-center gap-2" data-testid="people-tabs-select">
           <Select.Root type="single" value={current} onValueChange={choose}>
-            <Select.Trigger size="sm" class="min-w-0 flex-1" aria-labelledby={listLabelId}>
-              <span id={listLabelId} class="text-muted-foreground">List:</span>
+            <Select.Trigger size="sm" class="min-w-0 flex-1">
+              <span class="text-muted-foreground">List:</span>
               <span class="min-w-0 flex-1 truncate text-left">{currentName}</span>
             </Select.Trigger>
             <Select.Content>

@@ -353,8 +353,8 @@ describe("the tab strip and the views menu", () => {
     ];
     openAt("");
 
-    const list = page.getByRole("combobox", { name: "List:" });
-    await expect.element(list).toHaveTextContent(/List:\s*Everyone/);
+    const list = page.getByRole("button", { name: /^List:/ });
+    await expect.element(list).toHaveAccessibleName("List: Everyone");
     expect(page.getByRole("tab").elements()).toHaveLength(0);
     expect(page.getByRole("tabpanel").elements()).toHaveLength(0);
     await list.click();
@@ -362,7 +362,7 @@ describe("the tab strip and the views menu", () => {
     expect(itemNames("option")).toEqual(["Everyone", "Birch cabin", "Paediatrics", "Low in the last day", "Lows", "Fortnight"]);
     await page.getByRole("group", { name: "Your views" }).getByRole("option", { name: "Lows" }).click();
     await expect.poll(() => nav.address.search).toBe(`?view=${LOWS}`);
-    await expect.element(list).toHaveTextContent(/List:\s*Lows/);
+    await expect.element(list).toHaveAccessibleName("List: Lows");
 
     await page.getByRole("button", { name: "Save or manage views" }).click();
     await expect.element(menuItem(/^Save as new view/)).toBeVisible();
@@ -372,7 +372,7 @@ describe("the tab strip and the views menu", () => {
 
     await page.viewport(1400, 900);
     await expect.element(tab("Low in the last day")).toBeVisible();
-    expect(page.getByRole("combobox", { name: "List:" }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: /^List:/ }).elements()).toHaveLength(0);
   });
 
   it("selects no tab while a view is open, names the view on the menu, and keeps the tabs in the tab order", async () => {
@@ -963,7 +963,7 @@ describe("saving", () => {
     await chooseFilter("Flagged only");
     await page.getByRole("button", { name: "Add filter" }).click();
     await openViewsMenu();
-    expect(menuItem(/^Save as new view/).element().hasAttribute("aria-disabled")).toBe(false);
+    expect(menuItem(/^Save as new view/).element().getAttribute("aria-disabled")).not.toBe("true");
     expect(page.getByTestId("people-views-reason").elements()).toHaveLength(0);
   });
 
@@ -1153,8 +1153,8 @@ describe("a demo subject", () => {
     openAt("?filters=flagged");
 
     await openViewsMenu();
-    expect(menuItem(/^Save as new view/).element().hasAttribute("aria-disabled")).toBe(false);
-    expect(menuItem(/^Manage views/).element().hasAttribute("aria-disabled")).toBe(false);
+    expect(menuItem(/^Save as new view/).element().getAttribute("aria-disabled")).not.toBe("true");
+    expect(menuItem(/^Manage views/).element().getAttribute("aria-disabled")).not.toBe("true");
     expect(page.getByTestId("people-views-reason").elements()).toHaveLength(0);
   });
 
