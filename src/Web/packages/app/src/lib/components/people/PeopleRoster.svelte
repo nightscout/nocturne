@@ -26,8 +26,8 @@
   import { keepUnchanged, splitFlagged } from "./person.js";
   import { decodeSort, encodeSort, nextSort } from "./people-query.js";
   import { reviewCell, type ReviewCell, type ReviewState } from "./review-lens.js";
-  import { wholePercent } from "./review-format.js";
-  import { aboveLabel, belowLabel, hourOfDay } from "./review-phrases.svelte.js";
+  import { hourOfDay, wholePercent } from "./review-format.js";
+  import { aboveLabel, belowLabel } from "./review-phrases.svelte.js";
   import { REVIEW_ROW_GRID, ROW_GRID } from "./row-grid.js";
 
   interface Props {
@@ -295,17 +295,18 @@
       <Button
         variant="subtle"
         size="inline-xs"
-        class={options.sub ? "h-auto flex-col items-end gap-0" : ""}
         aria-label={options.name}
         onclick={() => sortBy(column, options.first)}
       >
-        <span class="inline-flex items-center gap-1">
-          {label}
-          {@render arrow(!!sort && columns.includes(sort.column))}
+        <span class="flex flex-col {options.sub ? 'items-end' : ''}">
+          <span class="inline-flex items-center gap-1">
+            {label}
+            {@render arrow(!!sort && columns.includes(sort.column))}
+          </span>
+          {#if options.sub}
+            <span class="text-2xs">{options.sub}</span>
+          {/if}
         </span>
-        {#if options.sub}
-          <span class="text-2xs">{options.sub}</span>
-        {/if}
       </Button>
     {:else}
       <span class="flex flex-col {options.sub ? 'items-end' : ''}" aria-label={options.name}>

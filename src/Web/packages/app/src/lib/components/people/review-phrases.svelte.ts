@@ -1,7 +1,7 @@
 import type { TimeInRangePercentages } from "@nocturne/api-client";
-import { bg, formatNumber, hourLabel } from "#lib/utils/formatting.js";
+import { bg, formatNumber } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
-import { wholePercent, type Change } from "./review-format.js";
+import { hourOfDay, wholePercent, type Change } from "./review-format.js";
 
 /** The change in time in range as a label for a screen reader. */
 export function changeLabel(change: Change, periodDays: number): string {
@@ -48,11 +48,6 @@ export function rangesLabel(percentages: TimeInRangePercentages, reliable: boole
     `in range ${wholePercent(percentages.target ?? 0)}, high ${wholePercent(percentages.high ?? 0)}, ` +
     `very high ${wholePercent(percentages.veryHigh ?? 0)}`;
   return reliable ? bands : `${bands}. Limited data`;
-}
-
-/** An hour of the day on the viewer's clock, as a time axis labels it. */
-export function hourOfDay(hour: number): string {
-  return hourLabel(new Date(2000, 0, 1, hour));
 }
 
 /** The glucose by hour of a review, for a screen reader: the hours its median dips lowest and its 95th percentile peaks. */

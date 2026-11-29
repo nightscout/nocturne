@@ -34,9 +34,9 @@
   {#if hatch}
     <div
       aria-hidden="true"
-      class="pointer-events-none absolute inset-0"
-      style:background-image={hatch.image}
-      style:background-size={hatch.size}
+      class="pointer-events-none absolute inset-0 bg-(image:--hatch) bg-size-(--hatch-size)"
+      style:--hatch={hatch.image}
+      style:--hatch-size={hatch.size}
     ></div>
   {/if}
 </div>
