@@ -3,7 +3,7 @@
   from the realtime store, so it draws the same on a public clock link as in the editor.
 -->
 <script lang="ts">
-  import { browser } from "$app/env";
+  import { Now } from "#lib/hooks/now.svelte.js";
   import {
     chartLineColor,
     chartLineColorMode,
@@ -38,14 +38,9 @@
   const source = getClockFaceDataSource();
   const HOUR_MS = 60 * 60 * 1000;
 
-  let now = $state(Date.now());
-  $effect(() => {
-    if (!browser) return;
-    const interval = setInterval(() => (now = Date.now()), 30_000);
-    return () => clearInterval(interval);
-  });
+  const now = new Now(30_000);
 
-  const nowMinute = $derived(Math.floor(now / 60000) * 60000);
+  const nowMinute = $derived(Math.floor(now.current / 60000) * 60000);
   const lookbackHours = $derived(hours || DEFAULT_ELEMENT_HOURS);
   const showPredictions = $derived(
     (chartConfig?.showPredictions ?? false) && source.predictions !== null

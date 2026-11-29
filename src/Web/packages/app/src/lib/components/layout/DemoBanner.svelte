@@ -1,6 +1,7 @@
 <script lang="ts">
   import FlaskConical from "@lucide/svelte/icons/flask-conical";
   import { Banner } from "#lib/components/ui/banner/index.js";
+  import { Now } from "#lib/hooks/now.svelte.js";
   import type { DemoPersona } from "#lib/authorization/demo-subject.js";
 
   interface Props {
@@ -43,18 +44,11 @@
         }
   );
 
-  let now = $state(Date.now());
-
-  $effect(() => {
-    const interval = setInterval(() => {
-      now = Date.now();
-    }, 60_000);
-    return () => clearInterval(interval);
-  });
+  const now = new Now(60_000);
 
   const remaining = $derived.by(() => {
     if (!resetAt) return null;
-    const ms = new Date(resetAt).getTime() - now;
+    const ms = new Date(resetAt).getTime() - now.current;
     if (ms <= 0) return "Resetting soon";
     const totalMinutes = Math.floor(ms / 60_000);
     const hours = Math.floor(totalMinutes / 60);
