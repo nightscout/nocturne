@@ -1,0 +1,36 @@
+count own rows: 110304 (968 ms)
+    sql: SELECT count(*)::int       FROM sensor_glucose AS s       WHERE s.tenant_id = @P
+AddRange 500 + SaveChanges (INSERT ... RETURNING sys_created_at): 500 saved, sys_created_at filled: True (245 ms)
+    sql: INSERT INTO public.sensor_glucose (id, data_source, deleted_at, is_secondary_stream, mgdl, tenant_id, timestamp)       VALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6...
+tracked update of a hot row: 1 updated (52 ms)
+    sql: SELECT s.id, s.data_source, s.deleted_at, s.is_secondary_stream, s.mgdl, s.sys_created_at, s.tenant_id, s.timestamp       FROM sensor_glucose AS s       WHERE s...
+    sql: UPDATE public.sensor_glucose SET mgdl = @p0       WHERE id = @p1;
+tracked update of a cold row (100 days old): DbUpdateConcurrencyException: The database operation was expected to affect 1 row(s), but actually affected 0 row(s); data may have been modified or deleted since entities were loaded (59 ms)
+    sql: SELECT s.id, s.data_source, s.deleted_at, s.is_secondary_stream, s.mgdl, s.sys_created_at, s.tenant_id, s.timestamp       FROM sensor_glucose AS s       WHERE s...
+    sql: UPDATE public.sensor_glucose SET mgdl = @p0       WHERE id = @p1;
+tracked update moving a cold row's timestamp by 1 h: DbUpdateConcurrencyException: The database operation was expected to affect 1 row(s), but actually affected 0 row(s); data may have been modified or deleted since entities were loaded (52 ms)
+    sql: SELECT s.id, s.data_source, s.deleted_at, s.is_secondary_stream, s.mgdl, s.sys_created_at, s.tenant_id, s.timestamp       FROM sensor_glucose AS s       WHERE s...
+    sql: UPDATE public.sensor_glucose SET timestamp = @p0       WHERE id = @p1;
+tracked delete of a cold row: DbUpdateConcurrencyException: The database operation was expected to affect 1 row(s), but actually affected 0 row(s); data may have been modified or deleted since entities were loaded (55 ms)
+    sql: SELECT s.id, s.data_source, s.deleted_at, s.is_secondary_stream, s.mgdl, s.sys_created_at, s.tenant_id, s.timestamp       FROM sensor_glucose AS s       WHERE s...
+    sql: DELETE FROM public.sensor_glucose       WHERE id = @p0;
+stale update (row does not exist): DbUpdateConcurrencyException: The database operation was expected to affect 1 row(s), but actually affected 0 row(s); data may have been modified or deleted since entities were loaded (5 ms)
+    sql: UPDATE public.sensor_glucose SET mgdl = @p0       WHERE id = @p1;
+ExecuteUpdate soft delete of one cold day: 0 (26 ms)
+    sql: UPDATE public.sensor_glucose AS s       SET deleted_at = @p0       WHERE s.tenant_id = @P AND s.timestamp >= @oldDay AND s.timestamp < @AddDays
+ExecuteUpdate soft delete of one hot day: 288 (11 ms)
+    sql: UPDATE public.sensor_glucose AS s       SET deleted_at = @p0       WHERE s.tenant_id = @P AND s.timestamp >= @AddDays AND s.timestamp < @AddDays1
+ExecuteUpdate 2 days straddling the hot/cold boundary: 291 (13 ms)
+    sql: UPDATE public.sensor_glucose AS s       SET is_secondary_stream = @p0       WHERE s.tenant_id = @P AND s.timestamp >= @AddDays AND s.timestamp < @AddDays1
+ExecuteUpdate 200 cold rows by id list (no time hint): 0 (95 ms)
+    sql: SELECT s.id       FROM sensor_glucose AS s       WHERE s.tenant_id = @P AND s.timestamp >= @AddDays AND s.timestamp < @AddDays1       ORDER BY s.timestamp      ...
+    sql: UPDATE public.sensor_glucose AS s       SET is_secondary_stream = @p0       WHERE s.tenant_id = @P AND s.id = ANY (@ids)
+ExecuteDelete 200 cold rows by id list: 0 (15 ms)
+    sql: SELECT s.id       FROM sensor_glucose AS s       WHERE s.tenant_id = @P AND s.timestamp >= @AddDays AND s.timestamp < @AddDays1       ORDER BY s.timestamp      ...
+    sql: DELETE FROM public.sensor_glucose AS s       WHERE s.tenant_id = @P AND s.id = ANY (@ids)
+ExecuteUpdate soft delete of the whole source (all history): 8640 (217 ms)
+    sql: SELECT s.data_source       FROM sensor_glucose AS s       WHERE s.tenant_id = @P AND (s.data_source <> 'ef-probe' OR s.data_source IS NULL)       LIMIT 1
+    sql: UPDATE public.sensor_glucose AS s       SET deleted_at = @p0       WHERE s.tenant_id = @P AND s.data_source = @src
+insert a row for another tenant: 42501 new row violates row-level security policy for table "sensor_glucose" (9 ms)
+ExecuteUpdate other tenant's rows (filter off): 0 (3 ms)
+    sql: UPDATE public.sensor_glucose AS s       SET mgdl = @p       WHERE s.tenant_id = @other

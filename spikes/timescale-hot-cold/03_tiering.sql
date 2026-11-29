@@ -60,6 +60,9 @@ BEGIN
     EXECUTE format($f$
         CREATE OR REPLACE FUNCTION tiering.%1$I() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
         SET search_path = pg_catalog, pg_temp AS $body$
+        DECLARE
+          -- Not NEW: RETURNING ... INTO a target that matches no row sets the target to NULLs.
+          r tenant_views.%2$I%%ROWTYPE;
         BEGIN
           IF TG_OP = 'INSERT' THEN
             IF current_setting('tiering.cold_dedup', true) = 'on' THEN
@@ -68,20 +71,20 @@ BEGIN
             INSERT INTO public.%2$I (%3$s) VALUES (%4$s) RETURNING %3$s INTO NEW;
             RETURN NEW;
           ELSIF TG_OP = 'UPDATE' THEN
-            UPDATE public.%2$I SET (%3$s) = ROW(%4$s) WHERE id = OLD.id RETURNING %3$s INTO NEW;
-            IF FOUND THEN RETURN NEW; END IF;
+            UPDATE public.%2$I SET (%3$s) = ROW(%4$s) WHERE id = OLD.id RETURNING %3$s INTO r;
+            IF FOUND THEN RETURN r; END IF;
             PERFORM tiering.assert_tenant(NEW.tenant_id);
             IF NEW."timestamp" IS DISTINCT FROM OLD."timestamp" THEN
               -- Timescale does not move a row between chunks; the edited row goes back to hot.
               DELETE FROM cold.%2$I WHERE tenant_id = OLD.tenant_id AND id = OLD.id AND "timestamp" = OLD."timestamp";
               IF NOT FOUND THEN RETURN NULL; END IF;
-              INSERT INTO public.%2$I (%3$s) VALUES (%4$s) RETURNING %3$s INTO NEW;
-              RETURN NEW;
+              INSERT INTO public.%2$I (%3$s) VALUES (%4$s) RETURNING %3$s INTO r;
+              RETURN r;
             END IF;
             UPDATE cold.%2$I SET (%3$s) = ROW(%4$s)
             WHERE tenant_id = OLD.tenant_id AND id = OLD.id AND "timestamp" = OLD."timestamp"
-            RETURNING %3$s INTO NEW;
-            IF FOUND THEN RETURN NEW; END IF;
+            RETURNING %3$s INTO r;
+            IF FOUND THEN RETURN r; END IF;
             RETURN NULL;
           ELSE
             DELETE FROM public.%2$I WHERE id = OLD.id;
