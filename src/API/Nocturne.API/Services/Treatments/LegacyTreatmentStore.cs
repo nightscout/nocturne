@@ -179,18 +179,29 @@ internal sealed class LegacyTreatmentStore(
     /// <summary>
     /// Keys each created treatment whose id Nocturne served for a stored record or state span to its
     /// upsert key, so a client re-sending a document it read back (AAPS's nightscoutId, Loop's
-    /// objectIdCache) replaces it, as Nightscout's upsert on <c>_id</c> does. Only ids shaped like a
-    /// served one are looked up, and never by <see cref="LegacyRecordKey.LegacyIdHash"/>, which scans
-    /// every legacy id. Each table is read once for all of them, the meal halves of what they name once
-    /// per meal table, and the state spans once for those no record holds.
+    /// objectIdCache) replaces it, as Nightscout's upsert on <c>_id</c> does, and runs
+    /// <paramref name="write"/> on them (<see cref="KeyedAsync{T}"/>). Only ids shaped like a served one
+    /// are looked up, and never by <see cref="LegacyRecordKey.LegacyIdHash"/>, which scans every legacy
+    /// id. Each table is read once for all of them, the meal halves of what they name once per meal
+    /// table, and the state spans once for those no record holds.
     /// </summary>
-    /// <returns>The treatments it keyed.</returns>
-    internal async Task<IReadOnlyList<Treatment>> KeyToServedAsync(IReadOnlyList<Treatment> treatments, CancellationToken ct)
+    /// <param name="treatments">The treatments of the create, in the order they were sent.</param>
+    /// <param name="write">Writes the treatments, handed those it keyed.</param>
+    /// <param name="storedUnderKey">
+    /// Whether the treatment at a batch index was stored under its key, asked once the write has ended,
+    /// however it ended. A row whose treatment was not is left without the key again.
+    /// </param>
+    /// <param name="ct">Cancels the operation.</param>
+    internal async Task<T> KeyToServedAsync<T>(
+        IReadOnlyList<Treatment> treatments,
+        Func<IReadOnlyList<Treatment>, Task<T>> write,
+        Func<int, bool> storedUnderKey,
+        CancellationToken ct)
     {
         var ids = treatments.Select(t => t.Id).Where(MongoObjectId.IsGuidPrefixShaped).OfType<string>()
             .Distinct(StringComparer.Ordinal).ToList();
         if (ids.Count == 0)
-            return [];
+            return await write([]);
 
         var found = new Dictionary<ILegacyKeyedTreatmentTable, IReadOnlyList<IV4Record>>();
         foreach (var table in LegacyTreatmentTables.ByServedPrecedence)
@@ -210,28 +221,45 @@ internal sealed class LegacyTreatmentStore(
 
         var rekeyed = named.Values.Where(s => s.Record.LegacyId != s.Id).ToList();
         var halves = await MealHalvesAsync(rekeyed, ct);
-        var keys = new Dictionary<string, string>(StringComparer.Ordinal);
+        var keys = new Dictionary<string, KeyedRecords>(StringComparer.Ordinal);
         foreach (var stored in rekeyed)
         {
             var records = halves.GetValueOrDefault(stored) ?? [stored];
-            keys[stored.Id] = KeyFor(records);
-            await UpsertKeyAsync(keys[stored.Id], records, null, ct);
+            keys[stored.Id] = new KeyedRecords(KeyFor(records), records);
         }
 
         var spanKeys = await _projection.GetStateSpanTreatmentIdsAsync([.. ids.Where(id => !named.ContainsKey(id))], ct);
         List<Treatment> keyed = [];
-        foreach (var treatment in treatments)
+        var rowKeys = new Dictionary<int, string>();
+        for (var index = 0; index < treatments.Count; index++)
         {
+            var treatment = treatments[index];
             if (treatment.Id is not { } id)
                 continue;
-            if (keys.TryGetValue(id, out var key) || (!named.ContainsKey(id) && spanKeys.TryGetValue(id, out key)))
+            if (keys.TryGetValue(id, out var rows))
             {
-                treatment.Id = key;
+                treatment.Id = rows.Key;
+                rowKeys[index] = rows.Key;
+                keyed.Add(treatment);
+            }
+            else if (!named.ContainsKey(id) && spanKeys.TryGetValue(id, out var spanKey))
+            {
+                treatment.Id = spanKey;
                 keyed.Add(treatment);
             }
         }
 
-        return keyed;
+        return await KeyedAsync([.. keys.Values], async applied =>
+        {
+            try
+            {
+                return await write(keyed);
+            }
+            finally
+            {
+                applied.UnionWith(rowKeys.Where(row => storedUnderKey(row.Key)).Select(row => row.Value));
+            }
+        }, ct);
     }
 
     /// <summary>
@@ -491,31 +519,44 @@ internal sealed class LegacyTreatmentStore(
     }
 
     /// <summary>
-    /// Keys <paramref name="stored"/> (<see cref="UpsertKeyAsync"/>) and runs <paramref name="write"/> on
-    /// the key, the only place a row is keyed for an edit. A write that throws or answers
-    /// <see langword="false"/>, or a key that fails part-way, leaves the records it keyed without a legacy
-    /// id again: a row with none is how a V4 client's is told from a connector's.
+    /// Keys each of <paramref name="keyed"/> (<see cref="UpsertKeyAsync"/>) and runs
+    /// <paramref name="write"/>, which adds to the set it is handed each key it applied: the only place
+    /// a row is keyed, for an edit and for a create. A key the write did not apply, because it threw or
+    /// stored nothing under it, or a key that failed part-way, leaves the records it keyed without a
+    /// legacy id again: a row with none is how a V4 client's is told from a connector's.
+    /// </summary>
+    private async Task<T> KeyedAsync<T>(
+        IReadOnlyList<KeyedRecords> keyed, Func<ISet<string>, Task<T>> write, CancellationToken ct)
+    {
+        var applied = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            foreach (var records in keyed)
+                await UpsertKeyAsync(records.Key, records.Records, records.Given, ct);
+            return await write(applied);
+        }
+        finally
+        {
+            foreach (var records in keyed.Where(k => !applied.Contains(k.Key)))
+                await UnkeyAsync(records.Key, records.Given, records.Records);
+        }
+    }
+
+    /// <summary>
+    /// <see cref="KeyedAsync{T}"/> for an edit of <paramref name="stored"/> and the records served beside
+    /// it, whose key applies when <paramref name="write"/> answers <see langword="true"/>.
     /// </summary>
     /// <returns>The key.</returns>
     private async Task<string> KeyedAsync(StoredRecord stored, Func<string, Task<bool>> write, CancellationToken ct)
     {
         var records = await ServedTogetherAsync(stored, ct);
         var key = KeyFor(records);
-        List<StoredRecord> given = [];
-
-        var applied = false;
-        try
+        return await KeyedAsync([new KeyedRecords(key, records)], async applied =>
         {
-            await UpsertKeyAsync(key, records, given, ct);
-            applied = await write(key);
-        }
-        finally
-        {
-            if (!applied)
-                await UnkeyAsync(key, given, records);
-        }
-
-        return key;
+            if (await write(key))
+                applied.Add(key);
+            return key;
+        }, ct);
     }
 
     /// <summary>
@@ -656,6 +697,15 @@ internal sealed class LegacyTreatmentStore(
         treatment.Id = key;
         (await _decomposer.DecomposeBatchAsync([treatment], WriteOrigin.Live, ct)).ThrowIfRejected(0);
         return null;
+    }
+
+    /// <summary>
+    /// The records <see cref="KeyedAsync{T}"/> gives <paramref name="Key"/>, a stored record and those
+    /// served beside it, with <see cref="Given"/> holding each once its key is written.
+    /// </summary>
+    private sealed record KeyedRecords(string Key, IReadOnlyList<StoredRecord> Records)
+    {
+        internal List<StoredRecord> Given { get; } = [];
     }
 
     /// <summary>A record of a keyed table, resolved from the client-sent id <paramref name="Id"/>.</summary>
