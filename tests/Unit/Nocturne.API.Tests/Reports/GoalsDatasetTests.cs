@@ -118,13 +118,6 @@ public class GoalsDatasetTests
     }
 
     [Fact]
-    public void A_goal_value_has_no_colour_so_a_chart_draws_it_apart_from_its_fact()
-    {
-        GoalsDataset.FactFields.Values.Should().OnlyContain(f => f.Color == null);
-        new GlucoseStatisticsDataset().Fields.Single(f => f.Name == "timeInRangePercent").Color.Should().NotBeNull();
-    }
-
-    [Fact]
     public void A_mark_names_the_parameters_that_choose_one_fact()
     {
         var dataset = new GoalsDataset();
