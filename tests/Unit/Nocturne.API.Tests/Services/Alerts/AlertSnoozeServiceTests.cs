@@ -19,6 +19,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
@@ -31,7 +32,8 @@ public class AlertSnoozeServiceTests
     private static readonly Guid Tenant = Guid.Parse("cccccccc-cccc-cccc-cccc-cccccccccccc");
     private static readonly DateTime Now = new(2026, 9, 23, 3, 0, 0, DateTimeKind.Utc);
 
-    private readonly IDbContextFactory<NocturneDbContext> _factory = TestDbContextFactory.ForInMemoryDatabase($"snooze_{Guid.NewGuid()}", Tenant);
+    private readonly string _store = $"snooze_{Guid.NewGuid()}";
+    private readonly IDbContextFactory<NocturneDbContext> _factory;
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(Now));
     private readonly Mock<IAlertRepository> _repository = new();
     private readonly Mock<IAlertRuleRepository> _rules = new();
@@ -43,6 +45,7 @@ public class AlertSnoozeServiceTests
 
     public AlertSnoozeServiceTests()
     {
+        _factory = TestDbContextFactory.ForInMemoryDatabase(_store, Tenant);
         _enricher
             .Setup(e => e.EnrichAsync(It.IsAny<SensorContext>(), It.IsAny<IEnumerable<AlertRuleSnapshot>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((SensorContext ctx, IEnumerable<AlertRuleSnapshot> _, CancellationToken _) => ctx);
@@ -66,8 +69,9 @@ public class AlertSnoozeServiceTests
             .Setup(c => c.GetLatestAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SensorGlucose { Timestamp = Now.AddMinutes(-minutesAgo), Mgdl = mgdl, TrendRate = trendRate });
 
-    private AlertSnoozeService CreateService(ILogger<AlertRenotifier>? renotifierLogger = null) => new(
-        _factory.AsNocturneFactory(),
+    private AlertSnoozeService CreateService(
+        ILogger<AlertRenotifier>? renotifierLogger = null, INocturneDbContextFactory? contexts = null) => new(
+        contexts ?? _factory.AsNocturneFactory(),
         SettableTenantAccessor.Resolved(Tenant),
         _repository.Object,
         _broadcast.Object,
@@ -159,7 +163,7 @@ public class AlertSnoozeServiceTests
     {
         var seeded = await SeedAsync();
 
-        var outcome = await CreateService().SnoozeAsync(seeded.InstanceId, 15, CancellationToken.None);
+        var outcome = await CreateService().SnoozeAsync(seeded.InstanceId, 15, actingFor: null, at: null, CancellationToken.None);
 
         outcome.Should().Be(new SnoozeOutcome(SnoozeResult.Snoozed, Now.AddMinutes(15)));
         var instance = await InstanceAsync(seeded.InstanceId);
@@ -173,11 +177,45 @@ public class AlertSnoozeServiceTests
     }
 
     [Fact]
+    public async Task Snooze_puts_who_snoozed_and_until_when_on_the_alarms_timeline()
+    {
+        var seeded = await SeedAsync(snoozedUntil: Now.AddMinutes(50), snoozeCount: 1);
+        var member = Guid.NewGuid();
+        var grant = Guid.NewGuid();
+        var source = TestDbContextFactory.CreateInMemoryContext(_store).ActingAs(new TestAuditActor
+        {
+            SubjectId = member, AuthType = "OAuthAccessToken", TokenId = grant,
+        });
+        source.TenantId = Tenant;
+        var contexts = new TestNocturneDbContextFactory(source);
+
+        await CreateService(contexts: contexts).SnoozeAsync(seeded.InstanceId, 15, actingFor: null, at: null, CancellationToken.None);
+
+        await using var db = await _factory.CreateDbContextAsync();
+        var recorded = await db.AlertExcursionEvents.IgnoreQueryFilters().AsNoTracking().SingleAsync();
+        (recorded.TenantId, recorded.AlertExcursionId, recorded.AlertInstanceId, recorded.Kind, recorded.OccurredAt, recorded.SnoozedUntil)
+            .Should().Be((Tenant, seeded.ExcursionId, (Guid?)seeded.InstanceId, AlertExcursionEventKind.Snoozed, Now, (DateTime?)Now.AddMinutes(15)));
+        (recorded.ActorKind, recorded.ActorId, recorded.GrantId)
+            .Should().Be((AlertActorKind.Member, (Guid?)member, (Guid?)grant));
+    }
+
+    [Fact]
+    public async Task A_refused_snooze_puts_nothing_on_the_timeline()
+    {
+        var seeded = await SeedAsync(snoozeCount: Lifecycles.DefaultPolicy.MaxCount);
+
+        await CreateService().SnoozeAsync(seeded.InstanceId, 15, actingFor: null, at: null, CancellationToken.None);
+
+        await using var db = await _factory.CreateDbContextAsync();
+        (await db.AlertExcursionEvents.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Snooze_withdraws_deliveries_still_waiting_to_be_sent_and_broadcasts()
     {
         var seeded = await SeedAsync();
 
-        await CreateService().SnoozeAsync(seeded.InstanceId, 15, CancellationToken.None);
+        await CreateService().SnoozeAsync(seeded.InstanceId, 15, actingFor: null, at: null, CancellationToken.None);
 
         _repository.Verify(r => r.ExpirePendingDeliveriesAsync(
             It.Is<IReadOnlyList<Guid>>(ids => ids.SequenceEqual(new[] { seeded.InstanceId })),
@@ -190,7 +228,7 @@ public class AlertSnoozeServiceTests
     {
         var seeded = await SeedAsync();
 
-        await CreateService().SnoozeAsync(seeded.InstanceId, 15, CancellationToken.None);
+        await CreateService().SnoozeAsync(seeded.InstanceId, 15, actingFor: null, at: null, CancellationToken.None);
 
         (await ExcursionAsync(seeded.ExcursionId)).AcknowledgedAt.Should().BeNull();
         (await InstanceAsync(seeded.InstanceId)).Status.Should().Be("triggered");
@@ -204,7 +242,7 @@ public class AlertSnoozeServiceTests
     public async Task Snoozed_alert_still_reads_as_firing_and_unacknowledged_to_escalation_rules()
     {
         var seeded = await SeedAsync();
-        await CreateService().SnoozeAsync(seeded.InstanceId, 30, CancellationToken.None);
+        await CreateService().SnoozeAsync(seeded.InstanceId, 30, actingFor: null, at: null, CancellationToken.None);
 
         var activeAlerts = await new AlertRepository(_factory.AsNocturneFactory()).GetActiveAlertSnapshotsAsync(CancellationToken.None);
         var context = new SensorContext
@@ -237,7 +275,7 @@ public class AlertSnoozeServiceTests
     {
         var seeded = await SeedAsync(snoozedUntil: Now.AddMinutes(50), snoozeCount: 1);
 
-        await CreateService().SnoozeAsync(seeded.InstanceId, 5, CancellationToken.None);
+        await CreateService().SnoozeAsync(seeded.InstanceId, 5, actingFor: null, at: null, CancellationToken.None);
 
         var instance = await InstanceAsync(seeded.InstanceId);
         instance.SnoozedUntil.Should().Be(Now.AddMinutes(5));
@@ -247,7 +285,7 @@ public class AlertSnoozeServiceTests
     [Fact]
     public async Task Snooze_of_unknown_instance_is_not_found()
     {
-        var outcome = await CreateService().SnoozeAsync(Guid.NewGuid(), 15, CancellationToken.None);
+        var outcome = await CreateService().SnoozeAsync(Guid.NewGuid(), 15, actingFor: null, at: null, CancellationToken.None);
 
         outcome.Result.Should().Be(SnoozeResult.NotFound);
     }
@@ -257,7 +295,7 @@ public class AlertSnoozeServiceTests
     {
         var seeded = await SeedAsync(ended: true);
 
-        var outcome = await CreateService().SnoozeAsync(seeded.InstanceId, 15, CancellationToken.None);
+        var outcome = await CreateService().SnoozeAsync(seeded.InstanceId, 15, actingFor: null, at: null, CancellationToken.None);
 
         outcome.Result.Should().Be(SnoozeResult.NotActive);
         var instance = await InstanceAsync(seeded.InstanceId);
@@ -270,7 +308,7 @@ public class AlertSnoozeServiceTests
     {
         var seeded = await SeedAsync(snoozeCount: Lifecycles.DefaultPolicy.MaxCount);
 
-        var outcome = await CreateService().SnoozeAsync(seeded.InstanceId, 15, CancellationToken.None);
+        var outcome = await CreateService().SnoozeAsync(seeded.InstanceId, 15, actingFor: null, at: null, CancellationToken.None);
 
         outcome.Result.Should().Be(SnoozeResult.LimitReached);
         (await InstanceAsync(seeded.InstanceId)).SnoozedUntil.Should().BeNull();
@@ -287,7 +325,7 @@ public class AlertSnoozeServiceTests
         var seeded = await SeedAsync(
             clientConfiguration: $"{{\"snooze\":{{\"maxCount\":{maxCount}}}}}", snoozeCount: used);
 
-        var outcome = await CreateService().SnoozeAsync(seeded.InstanceId, 15, CancellationToken.None);
+        var outcome = await CreateService().SnoozeAsync(seeded.InstanceId, 15, actingFor: null, at: null, CancellationToken.None);
 
         outcome.Result.Should().Be(expected);
     }

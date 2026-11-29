@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { AlertReceiptActorKind, type AlertReceiptResponse } from "@nocturne/api-client";
-import { receiptActor, seenBy } from "./receipts.svelte";
+import {
+  AlertActorKind,
+  AlertTimelineEntryKind,
+  type AlertReceiptResponse,
+  type AlertTimelineEntryResponse,
+} from "@nocturne/api-client";
+import { formatClock, formatDayTime } from "#lib/utils/formatting.js";
+import { actorName, receiptActor, seenBy, timelineEntryText, timelineTimeFormat } from "./receipts.svelte";
 
 const seenAt = new Date().toISOString();
 
-const publicLink: AlertReceiptResponse = { actorKind: AlertReceiptActorKind.PublicLink, seenAt };
-const guest: AlertReceiptResponse = { actorKind: AlertReceiptActorKind.Guest, actorLabel: "Grandma", seenAt };
-const clock: AlertReceiptResponse = { actorKind: AlertReceiptActorKind.Clock, actorLabel: "Kitchen", seenAt };
-const member: AlertReceiptResponse = { actorKind: AlertReceiptActorKind.Member, actorLabel: "Alex", seenAt };
+const publicLink: AlertReceiptResponse = { actorKind: AlertActorKind.PublicLink, seenAt };
+const guest: AlertReceiptResponse = { actorKind: AlertActorKind.Guest, actorLabel: "Grandma", seenAt };
+const clock: AlertReceiptResponse = { actorKind: AlertActorKind.Clock, actorLabel: "Kitchen", seenAt };
+const member: AlertReceiptResponse = { actorKind: AlertActorKind.Member, actorLabel: "Alex", seenAt };
 
 describe("receipts", () => {
   it("names each kind of viewer, with a fallback for one with no label", () => {
@@ -29,5 +35,79 @@ describe("receipts", () => {
     expect(seenBy([publicLink])).toBe("Seen by Public link");
     expect(seenBy([publicLink, guest])).toBe("Seen by Public link and Grandma (guest link)");
     expect(seenBy([publicLink, guest, clock])).toBe("Seen by Public link, Grandma (guest link), and Kitchen (clock)");
+  });
+});
+
+describe("actorName", () => {
+  it("names the kinds of actor that only the timeline holds", () => {
+    expect(actorName(AlertActorKind.App, "xDrip+")).toBe("xDrip+ (app)");
+    expect(actorName(AlertActorKind.App, null)).toBe("An app");
+    expect(actorName(AlertActorKind.Credential, "instance-key:ab12")).toBe("instance-key:ab12 (access key)");
+    expect(actorName(AlertActorKind.Credential, undefined)).toBe("An access key");
+    expect(actorName(AlertActorKind.NightscoutClient, null)).toBe("A Nightscout client");
+    expect(actorName(AlertActorKind.System, null)).toBe("Nocturne");
+  });
+});
+
+describe("timelineEntryText", () => {
+  const at = "2026-11-29T03:00:00Z";
+  const until = "2026-11-29T03:15:00Z";
+  const entry = (over: Partial<AlertTimelineEntryResponse>): AlertTimelineEntryResponse => ({
+    at,
+    actorKind: AlertActorKind.Member,
+    actorName: "Alex",
+    ...over,
+  });
+
+  it("says what was done to the alarm and who did it", () => {
+    expect(timelineEntryText(entry({ kind: AlertTimelineEntryKind.Snoozed, snoozedUntil: until })))
+      .toBe(`Snoozed by Alex until ${formatClock(until)}`);
+    expect(timelineEntryText(entry({
+      kind: AlertTimelineEntryKind.SnoozeExtended, actorKind: AlertActorKind.System, actorName: undefined, snoozedUntil: until,
+    }))).toBe(`Snooze extended by Nocturne until ${formatClock(until)}`);
+    expect(timelineEntryText(entry({ kind: AlertTimelineEntryKind.SnoozeEnded, actorKind: AlertActorKind.System })))
+      .toBe("The snooze ended. The alert was still active.");
+    expect(timelineEntryText(entry({ kind: AlertTimelineEntryKind.Acknowledged, actorKind: AlertActorKind.Guest, actorName: "Grandma" })))
+      .toBe("Acknowledged by Grandma (guest link)");
+    expect(timelineEntryText(entry({ kind: AlertTimelineEntryKind.Muted })))
+      .toBe("Muted by Alex, for that person only");
+    expect(timelineEntryText(entry({ kind: AlertTimelineEntryKind.Seen, actorKind: AlertActorKind.Clock, actorName: "Kitchen" })))
+      .toBe("Seen by Kitchen (clock)");
+  });
+});
+
+describe("timelineTimeFormat", () => {
+  const local = (day: number, hour: number) => new Date(2026, 10, day, hour, 30).toISOString();
+
+  it("writes the time of day alone while the alarm stays in one day", () => {
+    const format = timelineTimeFormat(local(29, 9), local(29, 11));
+
+    expect(format(local(29, 10))).toBe(formatClock(local(29, 10)));
+  });
+
+  it("writes the date too for a time on another day than the alarm started", () => {
+    const format = timelineTimeFormat(local(29, 9), local(29, 11));
+
+    expect(format(local(30, 1))).toBe(formatDayTime(local(30, 1)));
+  });
+
+  it("writes the date for every time of an alarm that runs over midnight", () => {
+    const format = timelineTimeFormat(local(29, 23), local(30, 1));
+
+    expect(format(local(29, 23))).toBe(formatDayTime(local(29, 23)));
+    expect(format(local(30, 0))).toBe(formatDayTime(local(30, 0)));
+  });
+
+  it("dates the snooze end in an entry's text the same way", () => {
+    const format = timelineTimeFormat(local(29, 23), local(30, 1));
+    const entry: AlertTimelineEntryResponse = {
+      kind: AlertTimelineEntryKind.Snoozed,
+      at: local(29, 23),
+      actorKind: AlertActorKind.Member,
+      actorName: "Alex",
+      snoozedUntil: local(30, 0),
+    };
+
+    expect(timelineEntryText(entry, format)).toBe(`Snoozed by Alex until ${formatDayTime(local(30, 0))}`);
   });
 });

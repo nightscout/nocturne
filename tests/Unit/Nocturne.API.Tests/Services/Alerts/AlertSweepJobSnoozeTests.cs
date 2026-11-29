@@ -56,8 +56,8 @@ public class AlertSweepJobSnoozeTests
     {
         _repository
             .Setup(r => r.ExtendLapsedSnoozeAsync(
-                It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid id, DateTime lapsed, DateTime until, int count, CancellationToken _) =>
+                It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, DateTime lapsed, DateTime until, int count, DateTime _, CancellationToken _) =>
             {
                 if (_extendThrowsFor(id)) throw new DbUpdateException("store down");
                 if (_extendLostFor(id)) return false;
@@ -244,7 +244,7 @@ public class AlertSweepJobSnoozeTests
         await SweepAsync(instance);
 
         _repository.Verify(r => r.ExtendLapsedSnoozeAsync(
-            instance.InstanceId, Lapsed, It.IsAny<DateTime>(), instance.SnoozeCount + 1, It.IsAny<CancellationToken>()), Times.Once);
+            instance.InstanceId, Lapsed, It.IsAny<DateTime>(), instance.SnoozeCount + 1, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
         _resumed.Should().NotContain(r => r.InstanceId == instance.InstanceId, "the writer that replaced the lapse owns the instance");
     }
 

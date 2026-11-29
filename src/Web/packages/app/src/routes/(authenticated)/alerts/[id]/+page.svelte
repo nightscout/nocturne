@@ -62,6 +62,7 @@
   import ReplayPanel from "#lib/components/alerts/ReplayPanel.svelte";
   import HistoryCheck from "#lib/components/alerts/HistoryCheck.svelte";
   import OpenOnlyWarning from "#lib/components/alerts/OpenOnlyWarning.svelte";
+  import AlertTimeline from "#lib/components/alerts/AlertTimeline.svelte";
   import { severity } from "#lib/components/alerts/severity.js";
   import { endsLowCover, lastLowCoverMessage } from "#lib/components/alerts/lastLowCover.js";
   import {
@@ -714,43 +715,51 @@
           {:else}
             <div class="max-h-72 overflow-y-auto space-y-1">
               {#each history as h (h.id)}
-                <div
-                  class="flex items-center gap-1 rounded-md border bg-background pr-1 hover:bg-muted"
-                >
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    class="flex min-w-0 flex-1 items-center text-left"
-                    onclick={() => openReplay(h.startedAt)}
-                    title="Replay this day"
+                <div class="rounded-md border bg-background">
+                  <div
+                    class="flex items-center gap-1 rounded-md pr-1 hover:bg-muted"
                   >
-                    <span
-                      class="h-1.5 w-1.5 shrink-0 rounded-full {severity(
-                        h.severity,
-                        'dot'
-                      )}"
-                      aria-hidden="true"
-                    ></span>
-                    <span class="min-w-0 flex-1 truncate tabular-nums">
-                      {formatHistoryRow(h.startedAt)}
-                    </span>
-                    {#if h.acknowledgedAt}
-                      <Check class="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
-                      <span class="sr-only">Acknowledged</span>
-                    {/if}
-                  </Button>
-                  {#if dayInReviewHref(h.startedAt)}
                     <Button
-                      variant="ghost-muted"
-                      size="icon-xs"
-                      class="shrink-0"
-                      href={dayInReviewHref(h.startedAt)}
-                      title="Open day in review"
-                      aria-label="Open day in review"
+                      variant="ghost"
+                      size="xs"
+                      class="flex min-w-0 flex-1 items-center text-left"
+                      onclick={() => openReplay(h.startedAt)}
+                      title="Replay this day"
                     >
-                      <CalendarDays class="h-3.5 w-3.5" />
+                      <span
+                        class="h-1.5 w-1.5 shrink-0 rounded-full {severity(
+                          h.severity,
+                          'dot'
+                        )}"
+                        aria-hidden="true"
+                      ></span>
+                      <span class="min-w-0 flex-1 truncate tabular-nums">
+                        {formatHistoryRow(h.startedAt)}
+                      </span>
+                      {#if h.acknowledgedAt}
+                        <Check class="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <span class="sr-only">Acknowledged</span>
+                      {/if}
                     </Button>
-                  {/if}
+                    {#if dayInReviewHref(h.startedAt)}
+                      <Button
+                        variant="ghost-muted"
+                        size="icon-xs"
+                        class="shrink-0"
+                        href={dayInReviewHref(h.startedAt)}
+                        title="Open day in review"
+                        aria-label="Open day in review"
+                      >
+                        <CalendarDays class="h-3.5 w-3.5" />
+                      </Button>
+                    {/if}
+                  </div>
+                  <AlertTimeline
+                    timeline={h.timeline}
+                    startedAt={h.startedAt}
+                    endedAt={h.endedAt}
+                    class="px-2 pb-1.5"
+                  />
                 </div>
               {/each}
             </div>

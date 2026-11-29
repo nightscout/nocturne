@@ -12,7 +12,19 @@ public interface IAlertSnoozeService
     /// Silences <paramref name="instanceId"/> for <paramref name="minutes"/> from now, replacing
     /// any snooze already in force, and withdraws its deliveries still waiting to be sent.
     /// </summary>
-    Task<SnoozeOutcome> SnoozeAsync(Guid instanceId, int minutes, CancellationToken ct);
+    /// <param name="instanceId">The instance to snooze.</param>
+    /// <param name="minutes">How long to snooze it for.</param>
+    /// <param name="actingFor">
+    /// Who the alarm's timeline records the snooze as, when that is not the scope's own credential:
+    /// the subscriber the Socket.IO bridge snoozed for on its own connection. Null for the caller.
+    /// </param>
+    /// <param name="at">
+    /// When the snooze is made, shared by the snoozes of one acknowledgement across an excursion's
+    /// instances so its timeline reads them as one; null for now.
+    /// </param>
+    /// <param name="ct">The cancellation token.</param>
+    Task<SnoozeOutcome> SnoozeAsync(
+        Guid instanceId, int minutes, AlertActor? actingFor, DateTime? at, CancellationToken ct);
 
     /// <summary>
     /// Ends the lapsed snooze of <paramref name="instanceId"/>, and re-dispatches the instance to its

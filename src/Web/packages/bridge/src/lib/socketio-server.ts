@@ -46,6 +46,8 @@ interface BridgeSocketData {
   connectedAnnounced?: boolean;
   /** Whether an `/alarm` socket's credential may silence the tenant's alarms. */
   mayAck?: boolean;
+  /** Who an `/alarm` socket's acks are relayed for, from its latest admission. */
+  ackSubscriber?: AlarmAckSubscriber;
   /** How the socket proves its admission again; absent until it is admitted. */
   readmission?: Readmission;
   /** The pending re-check of the socket's admission. */
@@ -231,6 +233,20 @@ export function overviewReads(event: Payload): boolean {
 /** Room an `/overview` socket joins for a tenant it follows. */
 function overviewRoom(tenantId: string): string {
   return `overview:${tenantId}`;
+}
+
+/**
+ * Who the bridge relays an `/alarm` subscriber's ack for: the member and the
+ * grant its credential's admission named. Neither, for a credential that names
+ * no member and no app, which the API records as a Nightscout client.
+ */
+export interface AlarmAckSubscriber {
+  subjectId?: string;
+  grantId?: string;
+}
+
+function ackSubscriberOf(grant: RealtimeGrant): AlarmAckSubscriber {
+  return { subjectId: grant.subjectId, grantId: grant.grantId };
 }
 
 /** Room a `/alarm` socket joins for a tenant. */
@@ -668,6 +684,7 @@ class SocketIOServer {
           return null;
         }
         socket.data.mayAck = admission.mayAck;
+        socket.data.ackSubscriber = ackSubscriberOf(admission);
         return ADMISSION_RECHECK_INTERVAL_MS;
       }
     }
@@ -1314,7 +1331,13 @@ class SocketIOServer {
    * SignalR client, which the server doesn't hold a reference to. Callers (the
    * bridge setup) can override it to wire up the forward.
    */
-  onAlarmAck: (tenantSlug: string, level: number, group: string, silenceTime: number) => void =
+  onAlarmAck: (
+    tenantSlug: string,
+    level: number,
+    group: string,
+    silenceTime: number,
+    subscriber: AlarmAckSubscriber,
+  ) => void =
     (tenantSlug, level, group, silenceTime) => {
       logger.info(
         `/alarm ack received (tenant ${tenantSlug}): level=${level} group=${group} silence=${silenceTime}ms (not forwarded)`,
@@ -1366,7 +1389,9 @@ class SocketIOServer {
   /**
    * Handle a v3 `/alarm` `ack`. The bridge forwards it on its own AlarmHub
    * connection, which the API always lets ack, so the subscriber's own right to
-   * silence the tenant's alarms is checked here. Exposed for unit testing.
+   * silence the tenant's alarms is checked here, and the subscriber is named
+   * with the ack so the alarm's timeline records it rather than the bridge.
+   * Exposed for unit testing.
    */
   handleAlarmAck(socket: BridgeSocket, level: unknown, group: unknown, silenceTime: unknown): void {
     const tenantSlug = socket.data.tenantSlug;
@@ -1380,6 +1405,7 @@ class SocketIOServer {
       typeof level === 'number' ? level : Number(level) || 0,
       typeof group === 'string' ? group : String(group ?? ''),
       typeof silenceTime === 'number' ? silenceTime : Number(silenceTime) || 0,
+      socket.data.ackSubscriber ?? {},
     );
   }
 
@@ -1424,6 +1450,7 @@ class SocketIOServer {
     socket.data.tenantSlug = tenantSlug;
     socket.data.pendingTenantSlug = undefined;
     socket.data.mayAck = admitted.mayAck;
+    socket.data.ackSubscriber = ackSubscriberOf(admitted);
     this.onTenantAdmitted(tenantSlug);
     socket.data.readmission = { kind: 'alarm', accessToken };
     this.scheduleReadmission(socket, ADMISSION_RECHECK_INTERVAL_MS);
