@@ -47,7 +47,8 @@ internal class TreatmentReadService : ITreatmentStore
                 activationRepo),
             projection,
             decomposer,
-            stateSpans);
+            stateSpans,
+            logger);
         _logger = logger;
     }
 
@@ -426,8 +427,9 @@ internal class TreatmentReadService : ITreatmentStore
         await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.DeleteAsync(ct) : null;
 
     /// <inheritdoc />
-    public async Task<Treatment?> GetForUpdateAsync(string id, CancellationToken ct = default) =>
-        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ForUpdateAsync(ct) : null;
+    public async Task<Treatment?> EditAsync(
+        string id, Func<Treatment, CancellationToken, Task<TreatmentEdit>> write, CancellationToken ct = default) =>
+        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.EditAsync(write, ct) : null;
 
     /// <inheritdoc />
     public async Task<long> CountAsync(string? find = null, CancellationToken ct = default)

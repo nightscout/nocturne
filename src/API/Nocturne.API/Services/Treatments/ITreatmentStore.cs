@@ -40,15 +40,19 @@ internal interface ITreatmentStore
     Task<Treatment?> GetByIdAsync(string id, CancellationToken ct = default);
 
     /// <summary>
-    /// The treatment stored under <paramref name="id"/>, re-keyed to the <c>LegacyId</c> the
-    /// decomposer upserts it on, so decomposing it again updates the stored record in place. A
-    /// record stored without a legacy id is first given the id the wire shows for it. A state span
-    /// decomposed from a treatment is keyed to the treatment id it was written under.
+    /// Runs <paramref name="write"/> on the treatment stored under <paramref name="id"/>, re-keyed to the
+    /// <c>LegacyId</c> the decomposer upserts it on, so decomposing it again updates the stored record
+    /// in place. A record stored without a legacy id is first given the id the wire shows for it, and
+    /// has none again when the write throws or is not applied, so a refused edit leaves what reads
+    /// serve of it as it was. A state span decomposed from a treatment is keyed to the treatment id it
+    /// was written under.
     /// </summary>
     /// <param name="id">The identifier as received from the client.</param>
+    /// <param name="write">Writes the edit to the re-keyed treatment.</param>
     /// <param name="ct">The cancellation token.</param>
-    /// <returns>The re-keyed <see cref="Treatment"/>, or <c>null</c> when nothing is stored under the id.</returns>
-    Task<Treatment?> GetForUpdateAsync(string id, CancellationToken ct = default);
+    /// <returns>What <paramref name="write"/> served, or <c>null</c> when nothing is stored under the id.</returns>
+    Task<Treatment?> EditAsync(
+        string id, Func<Treatment, CancellationToken, Task<TreatmentEdit>> write, CancellationToken ct = default);
 
     /// <summary>
     /// Returns treatments whose <see cref="Treatment.Mills"/> falls within
@@ -174,3 +178,11 @@ internal abstract record StoredTreatment(Treatment Created)
 /// serve.
 /// </param>
 internal sealed record TreatmentDeletion(Treatment? Served);
+
+/// <summary>What the write of <see cref="ITreatmentStore.EditAsync"/> answers.</summary>
+/// <param name="Served">The treatment the edit serves, or <c>null</c> when it serves none.</param>
+/// <param name="Applied">
+/// Whether the edit was stored. A write that refuses the treatment without throwing answers
+/// <c>false</c>, so the store takes back the keys it gave.
+/// </param>
+internal sealed record TreatmentEdit(Treatment? Served, bool Applied = true);
