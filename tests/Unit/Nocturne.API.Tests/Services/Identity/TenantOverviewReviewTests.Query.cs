@@ -37,9 +37,9 @@ public partial class TenantOverviewReviewTests
     }
 
     [Theory]
-    [InlineData(PeopleSortDirection.Ascending, new[] { "ruled", "low", "high" })]
-    [InlineData(PeopleSortDirection.Descending, new[] { "ruled", "high", "low" })]
-    public async Task A_review_column_sort_orders_the_review_with_the_flagged_first(PeopleSortDirection direction, string[] order)
+    [InlineData(PeopleSortDirection.Ascending, new[] { "low", "ruled", "high" })]
+    [InlineData(PeopleSortDirection.Descending, new[] { "high", "ruled", "low" })]
+    public async Task A_review_column_sort_orders_the_flagged_among_everyone_else(PeopleSortDirection direction, string[] order)
     {
         var subjectId = Guid.NewGuid();
         var options = NewOptions();
@@ -84,8 +84,30 @@ public partial class TenantOverviewReviewTests
             subjectId, FullTokenScopes, AuthType.SessionCookie, 14, OverviewRuleSet.All,
             new PeopleQuery(null, null, new PeopleSort(PeopleSortColumn.Name, PeopleSortDirection.Descending)));
 
-        flagged.People.Select(p => p.TenantId).Should().Equal(first, second);
-        byName.People.Select(p => p.TenantId).Should().Equal(first, second, quiet);
+        flagged.People.Select(p => p.TenantId).Should().Equal(second, first);
+        byName.People.Select(p => p.TenantId).Should().Equal(quiet, first, second);
+    }
+
+    [Fact]
+    public async Task A_review_sorted_by_a_review_column_or_by_name_reads_no_overview()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        SeedMembership(options, subjectId, "b", ReportReader);
+        SeedMembership(options, subjectId, "a", ReportReader);
+        var rules = new ScriptedRules();
+        var harness = new Harness(options, rules);
+
+        var byGri = await harness.Service.GetReviewAsync(
+            subjectId, FullTokenScopes, AuthType.SessionCookie, 14, OverviewRuleSet.All,
+            new PeopleQuery(null, null, new PeopleSort(PeopleSortColumn.Gri, PeopleSortDirection.Descending)));
+        var byName = await harness.Service.GetReviewAsync(
+            subjectId, FullTokenScopes, AuthType.SessionCookie, 14, OverviewRuleSet.All,
+            new PeopleQuery(null, null, new PeopleSort(PeopleSortColumn.Name, PeopleSortDirection.Ascending)));
+
+        byGri.People.Select(p => p.Slug).Should().Equal("a", "b");
+        byName.People.Select(p => p.Slug).Should().Equal("a", "b");
+        rules.Judged.Should().BeEmpty("a review column or the name orders the review without the overview's reasons");
     }
 
     [Fact]

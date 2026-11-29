@@ -84,24 +84,22 @@ public class TenantlessDemoSubjectCoverageTests
             ["PeopleViewsController.GetPeopleViews"] = DemoClinicRead,
             ["FlagRulesController.GetFlagRules"] = DemoClinicRead,
             ["FlagRulesController.GetTeamFlagRules"] = DemoClinicRead,
+            ["FlagRulesController.PreviewFlagRule"] = DemoClinicRead,
             ["FlagRulesController.GetFlagRuleFacts"] = "returns the reports engine's static list of facts and suggested rules; it reads no subject",
 
             ["PeopleViewsController.CreatePeopleView"] = DemoClinicStaffWrite,
             ["PeopleViewsController.UpdatePeopleView"] = DemoClinicStaffWrite,
             ["PeopleViewsController.DeletePeopleView"] = DemoClinicStaffWrite,
             ["PeopleViewsController.ReorderPeopleViews"] = DemoClinicStaffWrite,
-            ["FlagRulesController.CreateFlagRule"] = DemoClinicStaffWrite,
-            ["FlagRulesController.UpdateFlagRule"] = DemoClinicStaffWrite,
-            ["FlagRulesController.DeleteFlagRule"] = DemoClinicStaffWrite,
         };
 
     private const string DemoClinicRead =
         "opened as a read (DemoSubjectTeamSurfaceTests): a demo subject is in no team but the synthetic demo clinic, "
-        + "so it reads that clinic, its own views and its own rules, all synthetic";
+        + "so it reads that clinic, its own views and the rules of its team, all synthetic";
 
     private const string DemoClinicStaffWrite =
         "opened as a staff write (DemoSubjectTeamSurfaceTests): refused unless the demo subject is staff of a team, and "
-        + "then it changes only the caller's own views or rules";
+        + "then it changes only the caller's own views";
 
     private const string DevOnly =
         "lives in the .DevOnly namespace, which DevOnlyExcludingControllerFeatureProvider drops "

@@ -19,7 +19,7 @@ namespace Nocturne.API.Services.Demo;
 
 /// <summary>
 /// Lifecycle operations for the demo: provisioning the host tenant's access grants and the demo clinic beside it,
-/// resetting the clinic persona's views and rules, and resetting the whole demo back to a freshly provisioned state.
+/// resetting the clinic persona's views, and resetting the whole demo back to a freshly provisioned state.
 /// </summary>
 /// <remarks>
 /// The demo is a host tenant (<see cref="DemoTenantKind.Host"/>) and the demo clinic (<see cref="DemoClinic"/>): a person
@@ -101,7 +101,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
     /// <param name="grantRevocation">Evicts the sessions a rewrite of the demo role caps.</param>
     /// <param name="tenantRows">The cached tenant rows (<see cref="TenantCacheEviction"/>) evicted when a person tenant is made a demo tenant.</param>
     /// <param name="views">The clinic persona's saved views, seeded at provisioning.</param>
-    /// <param name="rules">The clinic persona's flag rules, seeded at provisioning.</param>
+    /// <param name="rules">The clinic persona's personal flag rules, deleted at provisioning.</param>
     public DemoTenantService(
         INocturneDbContextFactory factory,
         ITenantRepository tenants,
@@ -186,9 +186,10 @@ public sealed class DemoTenantService : IDemoPersonaReader
     /// <summary>
     /// Provisions the demo on the host <paramref name="hostId"/>: its access (<see cref="ConfigureAccessAsync"/>), then
     /// the demo clinic beside it, a person tenant for each archetype, the clinic's team following the host and each
-    /// person, the persona as its staff, and the persona's seeded views and rules (<see cref="DemoClinicSeeds"/>). Adds
-    /// only what is missing, so a second call writes nothing and a call after a failed one or a failed reset repairs
-    /// what they left.
+    /// person, the persona as its staff, the team's seeded flag rules, and the persona's seeded views
+    /// (<see cref="DemoClinicSeeds"/>). Adds only what is missing, so a second call writes nothing and a call after a
+    /// failed one or a failed reset repairs what they left. The team's rules are brought into line with the seeds, and
+    /// any personal rule the persona holds is deleted.
     /// </summary>
     /// <remarks>
     /// A person's slug held by a tenant that is not a demo person is never adopted: that person is left out and logged.
@@ -197,7 +198,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
     /// <para>
     /// Holds the host's <see cref="ClinicLockClass"/> lock throughout. Two first provisions would otherwise each find no
     /// team, so each would make a team and a persona of its own, and the loser's would keep their access for good; two
-    /// would also each seed the persona's rules, which nothing keeps unique. A provision beside a reset would write to
+    /// would also each seed the persona's views. A provision beside a reset would write to
     /// tenants the reset has deleted.
     /// </para>
     /// </remarks>
@@ -252,6 +253,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
                     await unit.Context.SaveChangesAsync(token);
                 }
 
+                await FlagRuleRepository.LockProvisionedRulesAsync(unit, provisioned, DemoClinicSeeds.TeamRules, token);
                 return (persona.Value, changes);
             },
             _grantRevocation,
@@ -455,8 +457,9 @@ public sealed class DemoTenantService : IDemoPersonaReader
             ct);
 
     /// <summary>
-    /// Returns the clinic persona's saved views and personal flag rules to their seeds
-    /// (<see cref="DemoClinicSeeds.ReplaceAsync"/>). The persona is not retired, so the sessions visitors hold for it
+    /// Returns the clinic persona's saved views to their seeds and deletes any personal flag rule it holds
+    /// (<see cref="DemoClinicSeeds.ReplaceAsync"/>). The team's rules are left as they are: neither the persona nor a
+    /// visitor can change them. The persona is not retired, so the sessions visitors hold for it
     /// keep working. Holds the host's <see cref="ClinicLockClass"/> lock, so it cannot seed a persona a world reset is
     /// retiring, or seed beside a provision.
     /// </summary>

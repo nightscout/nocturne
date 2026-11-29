@@ -10,23 +10,20 @@
     updateFlagRule,
     updateTeamFlagRule,
   } from "#lib/api/generated/flagRules.generated.remote.js";
-  import type { FlagRuleRequest, FlagRuleSummary } from "@nocturne/api-client";
+  import { NotificationUrgency, type FlagRuleRequest, type FlagRuleSummary } from "@nocturne/api-client";
   import { Button } from "#lib/components/ui/button/index.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import {
-    VALUE_TONE,
-    alertLevel,
-    alertLevelPrefix,
-  } from "#lib/components/status-pills/tracker-pill-style.svelte.js";
+  import { VALUE_TONE, alertLevel } from "#lib/components/status-pills/tracker-pill-style.svelte.js";
   import Info from "@lucide/svelte/icons/info";
+  import OctagonAlert from "@lucide/svelte/icons/octagon-alert";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Plus from "@lucide/svelte/icons/plus";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import FlagRuleForm from "./FlagRuleForm.svelte";
   import { draftOfRule, findFact, type FlagRuleOwner } from "./flag-rule-form.js";
-  import { ruleSentence } from "./flag-rule-text.svelte.js";
+  import { cannotCheckSentence, ruleLevelLabel, ruleSentence } from "./flag-rule-text.svelte.js";
 
   interface Props {
     owner: FlagRuleOwner;
@@ -44,6 +41,14 @@
   const facts = $derived(factsQuery.current?.facts ?? []);
   const presets = $derived(factsQuery.current?.presets ?? []);
   const atLimit = $derived(!!rulesQuery.current && rules.length >= limit);
+  /**
+   * The count of people every rule cannot be checked for, when it is the same for each: it is then said once for the
+   * list. Null when it differs, so each rule says its own.
+   */
+  const sharedCannotCheck = $derived.by(() => {
+    const counts = new Set(rules.map((summary) => summary.cannotCheckCount));
+    return counts.size === 1 ? [...counts][0] : null;
+  });
 
   /** "new" while adding, a rule's id while changing it, else null. */
   let editing = $state<string | null>(null);
@@ -86,6 +91,18 @@
     await run("Could not delete the rule. Try again.", del);
   }
 
+  function levelIcon(level: NotificationUrgency | undefined) {
+    switch (level) {
+      case NotificationUrgency.Info:
+        return Info;
+      case NotificationUrgency.Hazard:
+      case NotificationUrgency.Urgent:
+        return OctagonAlert;
+      default:
+        return TriangleAlert;
+    }
+  }
+
   function sentenceOf(summary: FlagRuleSummary): string {
     const rule = summary.rule;
     const fact = findFact(facts, rule.dataset, rule.field);
@@ -126,13 +143,17 @@
         {/if}
       </p>
     {/if}
+    {#if sharedCannotCheck}
+      <p class="text-sm text-muted-foreground" data-testid="flag-rules-cannot-check">
+        {cannotCheckSentence(sharedCannotCheck, teamId !== null)}
+      </p>
+    {/if}
     <ul class="divide-y" data-testid="flag-rules">
       {#each rules as summary (summary.rule.id)}
         {@const rule = summary.rule}
         {@const id = rule.id ?? ""}
         {@const fact = findFact(facts, rule.dataset, rule.field)}
-        {@const level = alertLevel(rule.level ?? null)}
-        {@const prefix = alertLevelPrefix(level)}
+        {@const LevelIcon = levelIcon(rule.level)}
         <li class="py-3" data-testid="flag-rule">
           {#if editing === id && fact}
             <FlagRuleForm
@@ -140,28 +161,27 @@
               presets={[]}
               initial={draftOfRule(rule, fact, glucoseUnits.current)}
               {busy}
+              previewTeamId={teamId}
               onSave={(request) => change(id, request)}
               onCancel={() => (editing = null)}
             />
           {:else}
             <div class="flex items-start gap-3">
-              <span class="mt-0.5 {VALUE_TONE[level]}">
-                {#if prefix}
-                  <TriangleAlert class="size-4" aria-hidden="true" />
-                  <span class="sr-only">{prefix}</span>
-                {:else}
-                  <Info class="size-4" aria-hidden="true" />
-                {/if}
-              </span>
+              <LevelIcon class="mt-0.5 size-4 shrink-0 {VALUE_TONE[alertLevel(rule.level ?? null)]}" aria-hidden="true" />
               <div class="min-w-0 flex-1 space-y-0.5">
                 <p class="text-sm font-medium" data-testid="flag-rule-sentence">{sentenceOf(summary)}</p>
-                {#if summary.cannotCheckCount > 0}
+                <p class="text-xs text-muted-foreground" data-testid="flag-rule-meta">
+                  <span class="font-medium text-foreground">{ruleLevelLabel(rule.level)}</span>
+                  <span aria-hidden="true">·</span>
+                  {#if teamId}
+                    Team rule
+                  {:else}
+                    Your rule
+                  {/if}
+                </p>
+                {#if sharedCannotCheck === null && summary.cannotCheckCount > 0}
                   <p class="text-xs text-muted-foreground" data-testid="flag-rule-cannot-check">
-                    {#if teamId}
-                      Cannot be checked for {summary.cannotCheckCount} of the people this team follows that you can see
-                    {:else}
-                      Cannot be checked for {summary.cannotCheckCount} of the people you follow
-                    {/if}
+                    {cannotCheckSentence(summary.cannotCheckCount, teamId !== null)}
                   </p>
                 {/if}
               </div>
@@ -202,6 +222,7 @@
         {presets}
         initial={null}
         {busy}
+        previewTeamId={teamId}
         onSave={add}
         onCancel={() => (editing = null)}
       />

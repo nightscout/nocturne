@@ -15,6 +15,8 @@ const state = vi.hoisted(() => ({
   createTeam: vi.fn(async (_args: unknown) => ({})),
   updateTeam: vi.fn(async (_args: unknown) => ({})),
   removeTeam: vi.fn(async (_args: unknown) => {}),
+  preview: { flagged: 9, checked: 11, pending: 0, cannotCheck: 0 },
+  previews: [] as unknown[],
 }));
 
 vi.mock("#lib/api/generated/flagRules.generated.remote.js", async () => {
@@ -48,6 +50,10 @@ vi.mock("#lib/api/generated/flagRules.generated.remote.js", async () => {
     createTeamFlagRule: state.createTeam,
     updateTeamFlagRule: state.updateTeam,
     deleteTeamFlagRule: state.removeTeam,
+    previewFlagRule: (args: unknown) => {
+      state.previews.push(args);
+      return { current: state.preview, error: undefined, refresh: async () => {} };
+    },
   };
 });
 
@@ -73,6 +79,8 @@ describe("FlagRulesEditor", () => {
     state.createTeam.mockClear();
     state.updateTeam.mockClear();
     state.removeTeam.mockClear();
+    state.preview = { flagged: 9, checked: 11, pending: 0, cannotCheck: 0 };
+    state.previews = [];
     glucoseUnits.current = "mg/dl";
   });
 
@@ -99,6 +107,58 @@ describe("FlagRulesEditor", () => {
     const cannotCheck = page.getByTestId("flag-rule-cannot-check");
     await expect.element(cannotCheck).toHaveTextContent("Cannot be checked for 3 of the people you follow");
     expect(cannotCheck.elements()).toHaveLength(1);
+  });
+
+  it("says a count of people the rules cannot be checked for once when it is the same for each rule", async () => {
+    state.rules = [summary(3), summary(3, { id: "00000000-0000-7000-8000-000000000002", value: 5 })];
+    render(FlagRulesEditor, { props: personal });
+
+    await expect
+      .element(page.getByTestId("flag-rules-cannot-check"))
+      .toHaveTextContent("Cannot be checked for 3 of the people you follow.");
+    expect(page.getByTestId("flag-rule-cannot-check").elements()).toHaveLength(0);
+  });
+
+  it("gives each rule its level as a word and says it is the viewer's", async () => {
+    state.rules = [
+      summary(0, { level: NotificationUrgency.Info }),
+      summary(0, { id: "00000000-0000-7000-8000-000000000002", level: NotificationUrgency.Warn }),
+    ];
+    render(FlagRulesEditor, { props: personal });
+
+    const meta = page.getByTestId("flag-rule-meta");
+    await expect.element(meta.first()).toHaveTextContent("Information · Your rule");
+    await expect.element(meta.nth(1)).toHaveTextContent("Warning · Your rule");
+  });
+
+  it("counts the people a draft flags once it stops changing", async () => {
+    render(FlagRulesEditor, { props: personal });
+    await page.getByRole("button", { name: "Add a rule" }).click();
+    expect(page.getByText("This rule flags", { exact: false }).elements()).toHaveLength(0);
+
+    await page.getByTestId("flag-rule-preset").first().click();
+
+    await expect.element(page.getByTestId("flag-rule-preview")).toHaveTextContent("This rule flags 9 of 11 people.");
+    expect(state.previews.at(-1)).toEqual({
+      dataset: "glucose_statistics",
+      field: "timeBelow",
+      days: 14,
+      comparison: FlagRuleComparison.Above,
+      value: 4,
+      teamId: undefined,
+    });
+  });
+
+  it("says how many people a draft cannot be checked for and whose data is still loading", async () => {
+    state.preview = { flagged: 1, checked: 1, pending: 2, cannotCheck: 3 };
+    render(FlagRulesEditor, { props: personal });
+    await page.getByRole("button", { name: "Add a rule" }).click();
+    await page.getByTestId("flag-rule-preset").first().click();
+
+    const preview = page.getByTestId("flag-rule-preview");
+    await expect.element(preview).toHaveTextContent("This rule flags 1 of 1 person.");
+    await expect.element(preview).toHaveTextContent("The data of 2 more people is loading.");
+    await expect.element(preview).toHaveTextContent("Cannot be checked for 3 of the people you follow.");
   });
 
   it("opens on the suggested rules and saves the one picked at warn", async () => {
@@ -225,6 +285,8 @@ describe("FlagRulesEditor", () => {
 
       await page.getByRole("button", { name: "Add a rule" }).click();
       await page.getByTestId("flag-rule-preset").first().click();
+      await expect.element(page.getByTestId("flag-rule-preview-count")).toHaveTextContent("This rule flags 9 of 11 people.");
+      expect(state.previews.at(-1)).toEqual(expect.objectContaining({ teamId }));
       await page.getByRole("button", { name: "Save rule" }).click();
       expect(state.createTeam).toHaveBeenCalledWith({ teamId, request: expect.objectContaining({ field: "timeBelow", value: 4 }) });
       expect(state.create).not.toHaveBeenCalled();
@@ -238,8 +300,9 @@ describe("FlagRulesEditor", () => {
         .element(page.getByTestId("flag-rule-sentence"))
         .toHaveTextContent("Time below consensus range in the last 14 days is above 4%");
       await expect
-        .element(page.getByTestId("flag-rule-cannot-check"))
+        .element(page.getByTestId("flag-rules-cannot-check"))
         .toHaveTextContent("Cannot be checked for 2 of the people this team follows that you can see");
+      await expect.element(page.getByTestId("flag-rule-meta")).toHaveTextContent("Warning · Team rule");
       expect(page.getByRole("button").elements()).toHaveLength(0);
     });
 

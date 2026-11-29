@@ -44,6 +44,17 @@ public sealed record FlagRulesResponse(
     [property: Required] IReadOnlyList<FlagRuleSummary> Rules,
     [property: Required] int Limit);
 
+/// <summary>How many of the people a rule applies to it would flag now, as the People page judges it. A number only.</summary>
+/// <param name="Flagged">The people the rule flags now.</param>
+/// <param name="Checked">The people it was checked for: every person it applies to, less <paramref name="Pending"/> and <paramref name="CannotCheck"/>.</param>
+/// <param name="Pending">The people whose figure is still being read. A later call counts them.</param>
+/// <param name="CannotCheck">The people it cannot be checked for by the caller, as <see cref="FlagRuleSummary.CannotCheckCount"/> counts them.</param>
+public sealed record FlagRulePreview(
+    [property: Required] int Flagged,
+    [property: Required] int Checked,
+    [property: Required] int Pending,
+    [property: Required] int CannotCheck);
+
 /// <summary>The facts a flag rule may name, and the suggested rules the editor offers first.</summary>
 public sealed record FlagRuleFactsResponse(
     [property: Required] IReadOnlyList<FlagRulePreset> Presets,
@@ -108,9 +119,66 @@ public class FlagRulesController(
     public IActionResult GetFlagRuleFacts() =>
         Ok(new FlagRuleFactsResponse(catalogue.Presets, catalogue.Facts));
 
+    /// <summary>
+    /// How many of the people the caller follows a rule of this fact, range, comparison and value would flag now, judged
+    /// as the People page judges a rule, out of how many it is checked for. With <paramref name="teamId"/>, of the people
+    /// the team follows that the caller follows; 404 when the caller is not a member of the team whose end has not
+    /// passed. Nothing is saved. A person whose figure is not read yet is counted as pending and read in the background,
+    /// so a later call counts them.
+    /// </summary>
+    /// <param name="comparison">Below or above.</param>
+    /// <param name="value">In the fact's unit: a glucose value in mg/dL.</param>
+    /// <param name="dataset">The dataset of the fact, as the facts list names it.</param>
+    /// <param name="field">The fact.</param>
+    /// <param name="days">The last N days a period fact covers; leave out for a fact as it is now.</param>
+    /// <param name="teamId">The team whose rule it would be; leave out for the caller's own.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    [HttpGet("preview")]
+    [OpenToDemoSubject(DemoSubjectOpening.Read)]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(FlagRulePreview), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> PreviewFlagRule(
+        [FromQuery, Required] FlagRuleComparison comparison,
+        [FromQuery, Required] double value,
+        [FromQuery, Required] string dataset,
+        [FromQuery, Required] string field,
+        [FromQuery] int? days,
+        [FromQuery] Guid? teamId,
+        CancellationToken ct)
+    {
+        if (HttpContext.GetSubjectId() is not { } subjectId)
+            return Unauthorized();
+
+        if (catalogue.Check(dataset, field, days, comparison, value) is { Count: > 0 } errors)
+            return ValidationProblem(new ValidationProblemDetails(errors.ToDictionary(e => e.Key, e => e.Value)));
+
+        IReadOnlySet<Guid>? ofTeam = null;
+        if (teamId is { } id)
+        {
+            var team = (await teams.GetTeamsAndTheirPeopleAsync(subjectId, time.GetUtcNow().UtcDateTime, ct))
+                .FirstOrDefault(t => t.Id == id);
+            if (team is null)
+                return NotFound();
+            ofTeam = team.People;
+        }
+
+        var caller = HttpContext.GetAuthContext() ?? AuthContext.Unauthenticated();
+        var readable = await overview.GetGlucoseReadTenantsAsync(
+            subjectId, HttpContext.GetTenantlessTokenScopes(caller), caller.AuthType, ct);
+        IReadOnlyList<GlucoseReadTenant> people = ofTeam is null ? readable : [.. readable.Where(p => ofTeam.Contains(p.Tenant.Id))];
+
+        var cannotCheck = catalogue.CannotCheckCount(dataset, field, days, comparison, value, people, caller.LimitTo24Hours);
+        var fact = new PeopleFilter(PeopleFilterKind.Fact, dataset, field, days, comparison, value, null, null, null, null);
+        var count = people.Count == cannotCheck
+            ? new FactFilterCount(0, 0)
+            : await overview.CountFactMatchesAsync(subjectId, people, fact, caller.LimitTo24Hours, ct);
+        return Ok(new FlagRulePreview(count.Matched, people.Count - cannotCheck - count.Pending, count.Pending, cannotCheck));
+    }
+
     /// <summary>Adds a rule. Refused with 409 once the caller holds the most they may.</summary>
     [HttpPost]
-    [OpenToDemoSubject(DemoSubjectOpening.StaffWrite)]
     [RemoteCommand(Invalidates = ["GetFlagRules"])]
     [ProducesResponseType(typeof(FlagRule), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -134,7 +202,6 @@ public class FlagRulesController(
 
     /// <summary>Changes a rule of the caller's; 404 for any other.</summary>
     [HttpPut("{ruleId:guid}")]
-    [OpenToDemoSubject(DemoSubjectOpening.StaffWrite)]
     [RemoteCommand(Invalidates = ["GetFlagRules"])]
     [ProducesResponseType(typeof(FlagRule), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -153,7 +220,6 @@ public class FlagRulesController(
 
     /// <summary>Deletes a rule of the caller's; 404 for any other.</summary>
     [HttpDelete("{ruleId:guid}")]
-    [OpenToDemoSubject(DemoSubjectOpening.StaffWrite)]
     [RemoteCommand(Invalidates = ["GetFlagRules"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

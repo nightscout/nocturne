@@ -17,7 +17,7 @@ export interface DemoSubjectAccess {
    * subject.
    */
   persona: DemoPersona | null;
-  /** Whether the viewer may keep saved views and personal flag rules. */
+  /** Whether the viewer may keep saved views. */
   canWriteStaffRecords: boolean;
   /** Whether the viewer may read the teams they belong to. */
   canReadTeams: boolean;
@@ -28,7 +28,7 @@ const CLINIC_PERSONA = "clinic";
 /**
  * What the demo-subject gate leaves a viewer. A demo subject is refused
  * everything the API does not open to it, so every other write stays refused
- * here too: the staff writes (saved views and personal flag rules) are open to
+ * here too: the staff writes (saved views) are open to
  * the clinic persona while the demo allows them, and the reads of teams to the
  * clinic persona alone, since the personal persona belongs to no team.
  */

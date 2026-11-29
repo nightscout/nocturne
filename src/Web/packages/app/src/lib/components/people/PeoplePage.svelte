@@ -12,7 +12,7 @@
   import {
     OverviewRuleSet,
     type PeopleFilter,
-    type PeopleSortColumn,
+    type PeopleSort,
     type TenantOverviewItem,
     type TenantOverviewResponse,
     type TenantReviewResponse,
@@ -31,13 +31,13 @@
   import { plural } from "#lib/utils/plural.js";
   import Flag from "@lucide/svelte/icons/flag";
   import Monitor from "@lucide/svelte/icons/monitor";
-  import Settings2 from "@lucide/svelte/icons/settings-2";
   import Users from "@lucide/svelte/icons/users";
   import HiddenInGroup from "./HiddenInGroup.svelte";
   import PeopleFilters from "./PeopleFilters.svelte";
   import PeopleRoster from "./PeopleRoster.svelte";
+  import PeopleRuleStrip from "./PeopleRuleStrip.svelte";
   import PeopleSearch from "./PeopleSearch.svelte";
-  import PeopleTabs from "./PeopleTabs.svelte";
+  import PeopleTabs, { type SaveAsNew } from "./PeopleTabs.svelte";
   import PeopleViewsManager from "./PeopleViewsManager.svelte";
   import TabFallback from "./TabFallback.svelte";
   import {
@@ -56,9 +56,9 @@
     hasFactFilter,
     hasUnsaved,
     isEmptyQuery,
+    hasDefaultOrder,
     isReviewSort,
     isWorthKeeping,
-    nextSort,
     pageUrl,
     readUnsaved,
     reviewRequest,
@@ -283,10 +283,8 @@
     if (shown) change({ ...shown, query: { ...shown.query, filters } });
   }
 
-  function sortBy(column: PeopleSortColumn) {
-    if (shown) {
-      change({ ...shown, query: { ...shown.query, sort: nextSort(shown.query.sort, column) } });
-    }
+  function sortBy(sort: PeopleSort | null) {
+    if (shown) change({ ...shown, query: { ...shown.query, sort } });
   }
 
   function open(slug: string | null) {
@@ -435,6 +433,9 @@
   const canKeepViews = $derived(demoSubjectAccess(page.data).canWriteStaffRecords);
   const canSaveView = $derived(!!openView && hasUnsaved(changes));
   const worthKeeping = $derived(!!shown && isWorthKeeping(shown));
+  const saveAsNewState = $derived<SaveAsNew>(
+    !canKeepViews ? "demo" : atViewLimit ? "limit" : !worthKeeping ? "nothing" : "ready"
+  );
   let managing = $state(false);
   let deletingView = $state<string | null>(null);
   let naming = $state(false);
@@ -536,55 +537,16 @@
         {/if}
       </p>
     </div>
-    <div
-      class="flex w-full flex-col gap-2 @2xl:ml-auto @2xl:w-auto @2xl:flex-row @2xl:items-center"
-    >
-      <ToggleGroup.Root
-        type="single"
-        value={lens}
-        onValueChange={(value) => value && showLens(parseLens(value))}
-        variant="segmented"
-        size="sm"
-        aria-label="View"
-        disabled={!shown}
-        class="w-full @2xl:w-fit"
-      >
-        <ToggleGroup.Item value="now" class="flex-1 @2xl:flex-none">Now</ToggleGroup.Item>
-        <ToggleGroup.Item value="review" class="flex-1 @2xl:flex-none">Review</ToggleGroup.Item>
-      </ToggleGroup.Root>
-      <Button
-        variant="outline"
-        size="sm"
-        href={resolve("/(authenticated)/people/rules")}
-      >
-        <Flag class="size-4" aria-hidden="true" />
-        Your flag rules
+    <div class="flex w-full flex-wrap items-center gap-1 @2xl:ml-auto @2xl:w-auto">
+      <Button variant="ghost-muted" size="sm" href={resolve("/(authenticated)/people/rules")}>
+        <Flag aria-hidden="true" />
+        Flag rules
       </Button>
       {#if lens === "now"}
-        <Button
-          variant="outline"
-          size="sm"
-          href={wallLocation}
-        >
-          <Monitor class="size-4" aria-hidden="true" />
+        <Button variant="ghost-muted" size="sm" href={wallLocation}>
+          <Monitor aria-hidden="true" />
           Wall display
         </Button>
-      {:else}
-        <ToggleGroup.Root
-          type="single"
-          value={String(days)}
-          onValueChange={(value) => value && show(lens, parseDays(value))}
-          variant="segmented"
-          size="sm"
-          aria-label="Period"
-          class="w-full @2xl:w-fit"
-        >
-          {#each REVIEW_DAYS as option (option)}
-            <ToggleGroup.Item value={String(option)} class="flex-1 @2xl:flex-none">
-              {plural(option, ["# day", "# days"])}
-            </ToggleGroup.Item>
-          {/each}
-        </ToggleGroup.Root>
       {/if}
     </div>
   </div>
@@ -596,6 +558,25 @@
   {#snippet controls()}
     {#if shown}
       <div class="space-y-3" data-testid="people-query">
+        {#if canSaveView}
+          <div class="flex flex-wrap items-center gap-2" data-testid="people-view-changed">
+            <span class="text-sm text-muted-foreground" data-testid="people-view-unsaved">
+              You changed this view. The changes are not saved.
+            </span>
+            <Button size="sm" disabled={saving || !canKeepViews} onclick={saveView}>Save view</Button>
+            <Button variant="ghost" size="sm" disabled={saving} onclick={() => choose(tab)}>
+              Discard changes
+            </Button>
+          </div>
+          {#if !canKeepViews}
+            <p class="text-sm text-muted-foreground" data-testid="people-views-demo">
+              You cannot save views in the demo.
+            </p>
+          {/if}
+        {/if}
+        {#if saveError}
+          <p class="text-sm text-destructive" role="alert">{saveError}</p>
+        {/if}
         {#if openView?.groupGone}
           <p class="text-sm text-muted-foreground" data-testid="people-view-group-gone">
             This view has an "In a group" filter for a group you are no longer in. That filter matches no one.
@@ -607,43 +588,44 @@
             filter matches no one.
           </p>
         {/if}
-        <div class="flex flex-wrap items-center gap-2">
-          <PeopleSearch value={query.search} onSearch={search} />
-          {#if canSaveView || worthKeeping}
-            <div class="flex flex-wrap items-center gap-2 @2xl:ml-auto">
-              {#if canSaveView}
-                <span class="text-sm text-muted-foreground" data-testid="people-view-unsaved">
-                  You changed this view. The changes are not saved.
-                </span>
-                <Button size="sm" disabled={saving || !canKeepViews} onclick={saveView}>Save view</Button>
-              {/if}
-              {#if worthKeeping}
-                <Button
-                  variant="outline"
+        <PeopleFilters filters={query.filters} groups={groupsQuery.current} onChange={filterBy}>
+          {#snippet before()}
+            <PeopleSearch value={query.search} onSearch={search} />
+          {/snippet}
+          {#snippet after()}
+            <div class="flex w-full flex-wrap items-center gap-2 @2xl:ml-auto @2xl:w-auto">
+              <ToggleGroup.Root
+                type="single"
+                value={lens}
+                onValueChange={(value) => value && showLens(parseLens(value))}
+                variant="segmented"
+                size="sm"
+                aria-label="Now or review"
+                class="grow @2xl:grow-0"
+              >
+                <ToggleGroup.Item value="now">Now</ToggleGroup.Item>
+                <ToggleGroup.Item value="review">Review</ToggleGroup.Item>
+              </ToggleGroup.Root>
+              {#if lens === "review"}
+                <ToggleGroup.Root
+                  type="single"
+                  value={String(days)}
+                  onValueChange={(value) => value && show(lens, parseDays(value))}
+                  variant="segmented"
                   size="sm"
-                  disabled={atViewLimit || saving || !canKeepViews}
-                  onclick={startNaming}
+                  aria-label="Period"
+                  class="grow @2xl:grow-0"
                 >
-                  Save as new view
-                </Button>
+                  {#each REVIEW_DAYS as option (option)}
+                    <ToggleGroup.Item value={String(option)}>
+                      {plural(option, ["# day", "# days"])}
+                    </ToggleGroup.Item>
+                  {/each}
+                </ToggleGroup.Root>
               {/if}
             </div>
-          {/if}
-        </div>
-        {#if (canSaveView || worthKeeping) && !canKeepViews}
-          <p class="text-sm text-muted-foreground" data-testid="people-views-demo">
-            You cannot save views in the demo.
-          </p>
-        {/if}
-        {#if worthKeeping && atViewLimit}
-          <p class="text-sm text-muted-foreground" data-testid="people-views-limit">
-            You have {viewLimit} views, the maximum. Delete a view to save a new view.
-          </p>
-        {/if}
-        {#if saveError}
-          <p class="text-sm text-destructive" role="alert">{saveError}</p>
-        {/if}
-        <PeopleFilters filters={query.filters} groups={groupsQuery.current} onChange={filterBy} />
+          {/snippet}
+        </PeopleFilters>
         {#if stillChecking > 0}
           <p class="text-sm text-muted-foreground" data-testid="people-still-checking">
             {plural(stillChecking, [
@@ -726,6 +708,7 @@
               </Button>
             </div>
           {/if}
+          <PeopleRuleStrip teams={data.ruleTeams ?? []} />
           <div class="flex items-start gap-6" bind:clientWidth={contentWidth}>
             <div class={["min-w-0 flex-1 transition-opacity", stale && "opacity-60"]} data-testid="people-rows">
               <PeopleRoster
@@ -735,6 +718,8 @@
                 {review}
                 sort={query.sort}
                 onSort={sortBy}
+                split={tab.kind === "everyone" && hasDefaultOrder(query)}
+                flaggedFirst={hasDefaultOrder({ ...query, sort: null })}
                 selectedSlug={selected?.slug ?? null}
                 onSelect={select}
                 hrefFor={personLocation}
@@ -777,23 +762,20 @@
     </div>
   {/snippet}
 
-  {#if groups.length > 0 || views.length > 0}
-    <PeopleTabs {groups} {views} {tab} onChange={choose}>
-      {#snippet actions()}
-        {#if views.length > 0}
-          <Button variant="ghost" size="sm" disabled={!canKeepViews} onclick={() => (managing = true)}>
-            <Settings2 class="size-4" aria-hidden="true" />
-            Manage views
-          </Button>
-        {/if}
-      {/snippet}
-      {@render controls()}
-      {@render list()}
-    </PeopleTabs>
-  {:else}
+  <PeopleTabs
+    {groups}
+    {views}
+    {tab}
+    onChange={choose}
+    saveAsNew={saveAsNewState}
+    {viewLimit}
+    onSaveAsNew={startNaming}
+    canManageViews={canKeepViews}
+    onManageViews={() => (managing = true)}
+  >
     {@render controls()}
     {@render list()}
-  {/if}
+  </PeopleTabs>
 </div>
 
 <PeopleViewsManager

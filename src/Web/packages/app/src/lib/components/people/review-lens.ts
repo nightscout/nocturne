@@ -4,6 +4,7 @@ import {
   type TenantReviewPerson,
   type TenantReviewResponse,
   type TenantReviewStatistics,
+  type TenantReviewThresholds,
 } from "@nocturne/api-client";
 
 export type Lens = "now" | "review";
@@ -42,7 +43,13 @@ export type ReviewCell =
   | { kind: "unavailable"; reason: TenantReviewUnavailable }
   | { kind: "missing" }
   | { kind: "empty" }
-  | { kind: "figures"; statistics: TenantReviewStatistics; days: ReviewDays };
+  | {
+      kind: "figures";
+      statistics: TenantReviewStatistics;
+      days: ReviewDays;
+      /** The band edges and the wear mark the review measured against. */
+      thresholds: TenantReviewThresholds;
+    };
 
 function hasNoFigures(statistics: TenantReviewStatistics): boolean {
   return (
@@ -50,7 +57,10 @@ function hasNoFigures(statistics: TenantReviewStatistics): boolean {
     statistics.gmi == null &&
     statistics.coefficientOfVariation == null &&
     statistics.cgmActivePercent == null &&
-    statistics.timeInRangeChange == null
+    statistics.timeInRangeChange == null &&
+    statistics.timeBelowRange == null &&
+    statistics.gri == null &&
+    statistics.hourlyProfile == null
   );
 }
 
@@ -66,7 +76,12 @@ export function reviewCell(
   }
   if (!entry.statistics) return { kind: "missing" };
   if (hasNoFigures(entry.statistics)) return { kind: "empty" };
-  return { kind: "figures", statistics: entry.statistics, days: review.days };
+  return {
+    kind: "figures",
+    statistics: entry.statistics,
+    days: review.days,
+    thresholds: review.response.thresholds ?? {},
+  };
 }
 
 /** The verdict's own flag: the period does not meet the reliability criteria. */

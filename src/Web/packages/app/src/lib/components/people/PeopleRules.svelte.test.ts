@@ -16,6 +16,11 @@ const overview = vi.hoisted(() => ({
   refreshes: 0,
 }));
 
+vi.mock("#lib/api/generated/flagRules.generated.remote.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getFlagRuleFacts: (await import("./flag-rule-fixtures.js")).flagRuleFactsQuery,
+}));
+
 vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
 
 vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
@@ -66,10 +71,10 @@ describe("PeoplePage and the viewer's own flag rules", () => {
     expect(overview.args).toEqual(overview.args.map(() => ({ rules: OverviewRuleSet.All })));
   });
 
-  it("links to the viewer's flag rules", async () => {
+  it("links to the flag rules", async () => {
     render(PeoplePage);
 
-    await expect.element(page.getByRole("link", { name: "Your flag rules" })).toBeVisible();
+    await expect.element(page.getByRole("link", { name: "Flag rules" })).toBeVisible();
   });
 
   it("reads again sooner while rules are still being checked for some people", async () => {
@@ -104,8 +109,6 @@ describe("PeoplePage and the viewer's own flag rules", () => {
     render(PeoplePage);
 
     await expect.element(page.getByRole("heading", { name: /Flagged/ })).toBeVisible();
-    await expect
-      .element(page.getByText("Time below consensus range: 6.5% in the last 14 days (your rule: above 4%)"))
-      .toBeVisible();
+    await expect.element(page.getByText("Below 70 6.5%")).toBeVisible();
   });
 });

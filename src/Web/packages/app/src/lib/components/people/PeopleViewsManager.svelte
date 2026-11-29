@@ -93,7 +93,7 @@
   <Dialog.Content class="max-h-[85vh] overflow-y-auto sm:max-w-lg" data-testid="people-views-manager">
     <Dialog.Header>
       <Dialog.Title>Your views</Dialog.Title>
-      <Dialog.Description>Only you see your views. The tabs show them in this order.</Dialog.Description>
+      <Dialog.Description>Only you see your views. The Views menu shows them in this order.</Dialog.Description>
     </Dialog.Header>
 
     {#if views.length === 0}
@@ -191,7 +191,7 @@
   onConfirm={confirmDelete}
 >
   {#snippet description()}
-    The tab of this view goes away. The people in it and their data do not change.
+    The view goes away from the Views menu. The people in it and their data do not change.
   {/snippet}
   {#if problem}
     <p class="text-sm text-destructive" role="alert">{problem.message}</p>

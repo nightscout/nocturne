@@ -42,6 +42,12 @@ public interface IViewerFlagRuleRun
     /// </summary>
     int PeopleWithRulesPending { get; }
 
+    /// <summary>
+    /// Whether a condition of the run is judged on what the overview reads of a person itself (the live reads
+    /// <see cref="JudgeAsync"/> takes). When none is, a person is judged the same with none of those reads given.
+    /// </summary>
+    bool NeedsLiveReads { get; }
+
     /// <summary>The teams whose rules apply to at least one of the people the run was begun for (<see cref="TenantOverviewResponse.RuleTeams"/>).</summary>
     IReadOnlyList<TenantOverviewRuleTeam> Teams { get; }
 

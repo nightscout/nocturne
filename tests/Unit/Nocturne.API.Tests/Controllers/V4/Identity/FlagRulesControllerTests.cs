@@ -163,6 +163,8 @@ public class FlagRulesControllerTests
 
         (await controller.GetFlagRules(CancellationToken.None)).Should().BeOfType<UnauthorizedResult>();
         (await controller.CreateFlagRule(Request, CancellationToken.None)).Should().BeOfType<UnauthorizedResult>();
+        (await controller.PreviewFlagRule(FlagRuleComparison.Above, 4, "glucose_statistics", "timeBelow", 14, null,
+            CancellationToken.None)).Should().BeOfType<UnauthorizedResult>();
         _rules.VerifyNoOtherCalls();
     }
 
@@ -278,6 +280,86 @@ public class FlagRulesControllerTests
         response.Limit.Should().Be(FlagRuleLimits.PerTeam);
         response.Rules.Select(r => (r.Rule, r.CannotCheckCount)).Should().Equal((held[0], 1));
         counted.Should().Equal(followed);
+    }
+
+    [Fact]
+    public async Task A_preview_counts_the_people_the_rule_flags_out_of_those_it_is_checked_for_and_saves_nothing()
+    {
+        var people = new[] { Person(), Person(), Person(), Person(), Person() };
+        _overview.Setup(o => o.GetGlucoseReadTenantsAsync(_subjectId, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie,
+            It.IsAny<CancellationToken>())).ReturnsAsync(people);
+        _catalogue.Setup(c => c.CannotCheckCount("glucose_statistics", "timeBelow", 14, FlagRuleComparison.Above, 4, people, true))
+            .Returns(1);
+        PeopleFilter? judged = null;
+        _overview.Setup(o => o.CountFactMatchesAsync(_subjectId, people, It.IsAny<PeopleFilter>(), true, It.IsAny<CancellationToken>()))
+            .Callback<Guid, IReadOnlyList<GlucoseReadTenant>, PeopleFilter, bool, CancellationToken>((_, _, fact, _, _) => judged = fact)
+            .ReturnsAsync(new FactFilterCount(2, 1));
+
+        var result = await Controller(limitTo24Hours: true)
+            .PreviewFlagRule(FlagRuleComparison.Above, 4, "glucose_statistics", "timeBelow", 14, null, CancellationToken.None);
+
+        result.Should().BeOfType<OkObjectResult>().Which.Value.Should().Be(new FlagRulePreview(2, 3, 1, 1));
+        judged.Should().BeEquivalentTo(new { Kind = PeopleFilterKind.Fact, Dataset = "glucose_statistics", Field = "timeBelow",
+            Days = 14, Comparison = FlagRuleComparison.Above, Value = 4.0 });
+        _rules.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task A_preview_no_one_can_be_checked_for_reads_no_figure()
+    {
+        var people = new[] { Person(), Person() };
+        _overview.Setup(o => o.GetGlucoseReadTenantsAsync(_subjectId, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie,
+            It.IsAny<CancellationToken>())).ReturnsAsync(people);
+        _catalogue.Setup(c => c.CannotCheckCount(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int?>(),
+            It.IsAny<FlagRuleComparison>(), It.IsAny<double>(), people, false)).Returns(2);
+
+        var result = await Controller()
+            .PreviewFlagRule(FlagRuleComparison.Above, 4, "glucose_statistics", "timeBelow", 14, null, CancellationToken.None);
+
+        result.Should().BeOfType<OkObjectResult>().Which.Value.Should().Be(new FlagRulePreview(0, 0, 0, 2));
+        _overview.Verify(o => o.CountFactMatchesAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<GlucoseReadTenant>>(),
+            It.IsAny<PeopleFilter>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_team_preview_is_over_the_people_the_team_follows_that_the_caller_follows()
+    {
+        var followed = Person();
+        var outside = Person();
+        var now = _time.GetUtcNow().UtcDateTime;
+        _teams.Setup(t => t.GetTeamsAndTheirPeopleAsync(_subjectId, now, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new TeamAndItsPeople(_teamId, "Ward 4", true, new HashSet<Guid> { followed.Tenant.Id })]);
+        _overview.Setup(o => o.GetGlucoseReadTenantsAsync(_subjectId, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie,
+            It.IsAny<CancellationToken>())).ReturnsAsync([followed, outside]);
+        IReadOnlyList<GlucoseReadTenant>? counted = null;
+        _overview.Setup(o => o.CountFactMatchesAsync(_subjectId, It.IsAny<IReadOnlyList<GlucoseReadTenant>>(),
+                It.IsAny<PeopleFilter>(), false, It.IsAny<CancellationToken>()))
+            .Callback<Guid, IReadOnlyList<GlucoseReadTenant>, PeopleFilter, bool, CancellationToken>((_, people, _, _, _) => counted = people)
+            .ReturnsAsync(new FactFilterCount(1, 0));
+
+        var result = await Controller()
+            .PreviewFlagRule(FlagRuleComparison.Above, 4, "glucose_statistics", "timeBelow", 14, _teamId, CancellationToken.None);
+
+        result.Should().BeOfType<OkObjectResult>().Which.Value.Should().Be(new FlagRulePreview(1, 1, 0, 0));
+        counted.Should().Equal(followed);
+    }
+
+    [Fact]
+    public async Task A_preview_for_a_team_the_caller_is_not_in_is_not_found_and_one_the_catalogue_refuses_is_a_validation_problem()
+    {
+        _teams.Setup(t => t.GetTeamsAndTheirPeopleAsync(_subjectId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        (await Controller().PreviewFlagRule(FlagRuleComparison.Above, 4, "glucose_statistics", "timeBelow", 14, _teamId,
+            CancellationToken.None)).Should().BeOfType<NotFoundResult>();
+
+        _catalogue.Setup(c => c.Check(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<FlagRuleComparison>(), It.IsAny<double>()))
+            .Returns(new Dictionary<string, string[]> { ["field"] = ["Not a fact."] });
+        var refused = await Controller().PreviewFlagRule(FlagRuleComparison.Above, 4, "glucose_statistics", "nope", 14, null,
+            CancellationToken.None);
+        refused.Should().BeAssignableTo<ObjectResult>().Which.Value.Should().BeOfType<ValidationProblemDetails>()
+            .Which.Errors.Keys.Should().Equal("field");
+        _overview.VerifyNoOtherCalls();
     }
 
     private static GlucoseReadTenant Person()

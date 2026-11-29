@@ -140,6 +140,8 @@ internal sealed class ViewerFlagRules(
     {
         public int PeopleWithRulesPending => judging.Pending;
 
+        public bool NeedsLiveReads => judging.NeedsLiveReads;
+
         public IReadOnlyList<TenantOverviewRuleTeam> Teams => teams;
 
         public async Task<ViewerJudgement> JudgeAsync(

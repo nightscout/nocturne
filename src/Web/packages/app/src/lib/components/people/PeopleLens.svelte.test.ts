@@ -176,7 +176,7 @@ describe("PeoplePage lens", () => {
       .toHaveAttribute("href", "/people/wall");
 
     await page.getByRole("radio", { name: "Review" }).click();
-    await expect.element(page.getByText("Distribution")).toBeVisible();
+    await expect.element(page.getByText("Time in ranges")).toBeVisible();
     expect(page.getByRole("link", { name: "Wall display" }).elements()).toHaveLength(0);
 
     await page.getByRole("radio", { name: "Now" }).click();
@@ -205,7 +205,7 @@ describe("PeoplePage lens", () => {
 
     await page.getByRole("radio", { name: "Review" }).click();
 
-    await expect.element(page.getByText("Distribution")).toBeVisible();
+    await expect.element(page.getByText("Time in ranges")).toBeVisible();
     expect(page.getByText("Reading age").elements()).toHaveLength(0);
     expect(linkedNames()).toEqual(before);
     for (const name of ["14 days", "30 days", "90 days"]) {
@@ -241,7 +241,7 @@ describe("PeoplePage lens", () => {
     review.data = reviewOf(people);
     openAt("?lens=review&days=90");
 
-    await expect.element(page.getByText("Distribution")).toBeVisible();
+    await expect.element(page.getByText("Time in ranges")).toBeVisible();
     expect(checked("90 days")).toBe("true");
     expect(reviewCalls.args.at(-1)).toEqual({ rules: "All", days: 90 });
   });
@@ -266,7 +266,7 @@ describe("PeoplePage lens", () => {
       review.data = reviewOf(people);
       openAt(`?lens=review&days=${days}`);
 
-      await expect.element(page.getByText("Distribution")).toBeVisible();
+      await expect.element(page.getByText("Time in ranges")).toBeVisible();
       expect(checked("14 days")).toBe("true");
       expect(reviewCalls.args.at(-1)).toEqual({ rules: "All", days: 14 });
     }
@@ -277,7 +277,7 @@ describe("PeoplePage lens", () => {
     overview.data = { tenants: people };
     review.data = reviewOf(people);
     openAt("?lens=review&days=14");
-    await expect.element(page.getByText("Distribution")).toBeVisible();
+    await expect.element(page.getByText("Time in ranges")).toBeVisible();
     expect(reviewCalls.args.at(-1)).toEqual({ rules: "All", days: 14 });
 
     await page.getByRole("radio", { name: "30 days" }).click();
@@ -298,7 +298,7 @@ describe("PeoplePage lens", () => {
       reviewReads += 1;
     };
     openAt("?lens=review&days=14");
-    await expect.element(page.getByText("Distribution")).toBeVisible();
+    await expect.element(page.getByText("Time in ranges")).toBeVisible();
     const callsBefore = reviewCalls.args.length;
 
     poll.tick();
@@ -358,7 +358,7 @@ describe("PeoplePage lens", () => {
     expect(linkedNames()).toEqual(people.map((p) => p.displayName));
   });
 
-  it("uses the large layout in Review at 4 people and names the chosen period", async () => {
+  it("names the chosen period in the change of each row at 4 people", async () => {
     const people = crowd(4);
     overview.data = { tenants: people };
     review.data = makeReview(
@@ -371,9 +371,9 @@ describe("PeoplePage lens", () => {
     openAt("?lens=review&days=30");
 
     await expect.element(page.getByText("Person0")).toBeVisible();
-    expect(
-      page.getByTestId("review-change-sentence").first().element().textContent?.trim()
-    ).toBe("Down 3 points from the previous 30 days.");
+    await expect
+      .element(page.getByTestId("review-change").first())
+      .toHaveAttribute("aria-label", "Down 3 points from the previous 30 days");
   });
 
   it("never shows one period's figures under another", async () => {
@@ -408,7 +408,7 @@ describe("PeoplePage lens", () => {
     overview.data = { tenants: people };
     review.data = reviewOf(people);
     openAt("?lens=review&days=30");
-    await expect.element(page.getByText("Distribution")).toBeVisible();
+    await expect.element(page.getByText("Time in ranges")).toBeVisible();
 
     pageState.url = new URL("http://localhost/");
     nav.afterNavigate();
@@ -417,7 +417,7 @@ describe("PeoplePage lens", () => {
 
     pageState.url = new URL("http://localhost/?lens=review&days=90");
     nav.afterNavigate();
-    await expect.element(page.getByText("Distribution")).toBeVisible();
+    await expect.element(page.getByText("Time in ranges")).toBeVisible();
     expect(checked("90 days")).toBe("true");
   });
 
@@ -440,7 +440,7 @@ describe("PeoplePage lens", () => {
   });
 
   it.each([320, 390])(
-    "keeps the title at full width and puts both controls on their own row at %ipx",
+    "keeps the title at full width and puts both controls under it, within the screen, at %ipx",
     async (width) => {
       await page.viewport(width, 900);
       const people = crowd(5);
@@ -456,10 +456,10 @@ describe("PeoplePage lens", () => {
       const lines = subtitle.element().getBoundingClientRect().height / 20;
       expect(lines).toBeLessThanOrEqual(3);
       expect(subtitle.element().getBoundingClientRect().width).toBeGreaterThan(width - 150);
-      for (const name of ["View", "Period"]) {
+      for (const name of ["Now or review", "Period"]) {
         const group = page.getByRole("group", { name }).element().getBoundingClientRect();
         expect(group.top).toBeGreaterThanOrEqual(title.bottom);
-        expect(group.width).toBeGreaterThan(width - 60);
+        expect(group.right).toBeLessThanOrEqual(width);
       }
       expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
     }
@@ -523,6 +523,20 @@ describe("PeoplePage address", () => {
     await expect.poll(() => nav.address.search).toBe("?person=person2");
     await page.getByRole("radio", { name: "Review" }).click();
     await expect.poll(() => nav.address.search).toBe("?lens=review&days=30&person=person2");
+  });
+
+  it.each(["review-bar", "review-profile"])("opens the person from a click on their %s", async (testId) => {
+    await page.viewport(1400, 900);
+    setUp();
+    openAt("?lens=review&days=14");
+    const chart = page.getByTestId(testId).nth(1);
+    await expect.element(chart).toBeVisible();
+
+    // Forced, so the click lands where the chart is drawn whatever takes it there, as a pointer's would.
+    await chart.click({ force: true });
+
+    await expect.element(page.getByTestId("person-panel")).toBeVisible();
+    expect(nav.address.searchParams.get("person")).toBe("person1");
   });
 
   it("drops a person who leaves the list from the address and keeps the lens", async () => {
