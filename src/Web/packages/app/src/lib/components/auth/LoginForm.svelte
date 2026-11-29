@@ -14,6 +14,7 @@
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
   import * as InputOTP from "#lib/components/ui/input-otp/index.js";
   import { FormError, FormField, useSubmission } from "#lib/forms/index.js";
+  import type { PasskeyLoginCompleteResponse } from "@nocturne/api-client";
   import { WebAuthnAbortService } from "@simplewebauthn/browser";
   import {
     getOidcProviders,
@@ -35,7 +36,7 @@
     runPasskeyAssertion,
     type CeremonyOptionsResponse,
   } from "./passkey-login";
-  import { completePasskeySignIn, settleSignIn, type SignInResult } from "./sign-in-result";
+  import { completePasskeySignIn, settleSignIn } from "./sign-in-result";
   import { brandColors } from "./brand-colors";
   import { isLastUsed, withLastUsedFirst } from "./last-sign-in";
   import { signInMethodLabels } from "./labels";
@@ -147,7 +148,7 @@
     }
   }
 
-  async function handleAuthResult(result: SignInResult) {
+  async function handleAuthResult(result: PasskeyLoginCompleteResponse) {
     const outcome = await settleSignIn(result);
 
     if (outcome.state === "refused") {

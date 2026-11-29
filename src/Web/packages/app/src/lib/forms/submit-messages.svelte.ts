@@ -26,6 +26,11 @@ export function signInRequiredError(): string {
   return "Sign in again to do this. This session started from a sign-in link.";
 }
 
+/** Shown when a completed sign-in ceremony did not give the person a session. */
+export function signInFailedError(): string {
+  return "Could not sign you in. Try again.";
+}
+
 /** Shown when the server refused an action because the caller's role lacks the scope it needs. */
 export function missingScopeError(): string {
   return "You do not have permission to do this.";
