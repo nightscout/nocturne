@@ -43,13 +43,14 @@ internal sealed class GoalsDataset : IReportDataset
 
     /// <summary>
     /// Each period fact a goal may name, by dataset and field, as the goals field its steps' values are held in: the
-    /// fact's name, label, unit and colour, and no scope, since a goal's value is not the person's data.
+    /// fact's name, label and unit, and no scope, since a goal's value is not the person's data. It has no colour: a goal
+    /// is drawn in the chart's own ink, apart from the colour of the figure it is a goal for.
     /// </summary>
     internal static readonly IReadOnlyDictionary<(string Dataset, string Field), ReportField> FactFields =
         FactSources.SelectMany(dataset => FlagFacts.Of(dataset)
                 .Where(f => f.FlagFact!.Kind == ReportFlagFactKind.Period)
                 .Select(f => (Key: (dataset.Name, f.Name), Field: new ReportField(
-                    f.Name, f.Label, f.Kind, f.Unit, $"The goal's value of {f.Label}, for a goal of that fact.", Color: f.Color,
+                    f.Name, f.Label, f.Kind, f.Unit, $"The goal's value of {f.Label}, for a goal of that fact.",
                     Aggregate: ReportAggregate.Last))))
             .ToDictionary(x => x.Key, x => x.Field);
 
