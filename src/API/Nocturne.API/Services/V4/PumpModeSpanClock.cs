@@ -25,7 +25,7 @@ namespace Nocturne.API.Services.V4;
 /// Both sides are judged at arrival, so a fold run again after the clock has passed a transition gives the
 /// same result. A span ended at its own start stays in the history, no read of what was active sees it,
 /// it blocks no span the transition opens, and the store lets it end nothing
-/// (<c>StateSpanSuccession.Follows</c>). A treatment carries only the pump's time and when it arrived, so the
+/// (<see cref="StateSpanSuccessionRule.Follows"/>). A treatment carries only the pump's time and when it arrived, so the
 /// treatment fold has no order: there an old event uploaded late looks like one of a pump clock set back or
 /// of a source that lags, and the clocks decide. A source clock stepped back by less than the tolerance can
 /// date a transition before the one that opened the span, so it ends nothing, the span stays open, and the
@@ -37,6 +37,8 @@ internal static class PumpModeSpanClock
 {
     /// <summary>How many spans after its transitions a fold reads, as the spans <see cref="OpensAt"/> may follow.</summary>
     public const int FollowingRead = 10;
+
+    private static readonly string PumpModeCategory = nameof(StateSpanCategory.PumpMode);
 
     /// <summary>
     /// A transition at <see cref="At"/> of a record the server stored at <see cref="ArrivedAt"/>, which its
@@ -241,7 +243,7 @@ internal static class PumpModeSpanClock
         for (var i = 0; i < open.Count; i++)
         {
             var span = open[i];
-            if (ends(span) == span.StartTimestamp && releasedAt.Add((span.StartTimestamp, PumpModeLines.Of(span.State))))
+            if (StateSpanSuccessionRule.EndsNothing(PumpModeCategory, span.StartTimestamp, ends(span)) && releasedAt.Add((span.StartTimestamp, PumpModeLines.Of(span.State))))
                 open.AddRange(Release(spans, span.State, span.StartTimestamp).Where(s => reads(s.State)));
         }
 
@@ -251,7 +253,7 @@ internal static class PumpModeSpanClock
     /// <summary>
     /// Reopens in place, and returns, each span on the line of <paramref name="state"/> the store ended at
     /// <paramref name="start"/>, the start of a span of <paramref name="state"/> about to end there: that one
-    /// then ends nothing, and the store releases what it ended (<c>StateSpanSuccession.EndsNothing</c>).
+    /// then ends nothing, and the store releases what it ended (<see cref="StateSpanSuccessionRule.EndsNothing"/>).
     /// </summary>
     /// <remarks>
     /// The reopened spans are not marked changed. The store's write of the span ended at its own start is
