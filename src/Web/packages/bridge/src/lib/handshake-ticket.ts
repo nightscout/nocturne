@@ -48,6 +48,12 @@ export interface RealtimeGrant {
   historyClamped: boolean;
   /** Whether the credential may silence the tenant's alarms from the `/alarm` namespace. */
   mayAck: boolean;
+  /**
+   * The OAuth grant the credential authenticates under, present only when it may
+   * silence alarms and has one. The bridge names it with `subjectId` when it
+   * relays the credential's ack.
+   */
+  grantId?: string;
 }
 
 export interface HandshakeTicketPayload extends RealtimeGrant {
@@ -81,6 +87,7 @@ export function readRealtimeGrant(value: unknown): RealtimeGrant {
       : [],
     historyClamped: value.historyClamped !== false,
     mayAck: value.mayAck === true,
+    grantId: canonicalId(value.grantId),
   };
 }
 

@@ -112,6 +112,6 @@ public class ClockFaceAlertsController(
         Scope.Satisfies(
             await HttpContext.ReadAsOwnerAsync(members, tenant.TenantId, face, ct), Scope.AlertsRead);
 
-    private static AlertReceiptActor Actor(ClockFace face) =>
-        new(AlertReceiptActorKind.Clock, face.Id, face.Name);
+    private static AlertActor Actor(ClockFace face) =>
+        new(AlertActorKind.Clock, face.Id, face.Name);
 }

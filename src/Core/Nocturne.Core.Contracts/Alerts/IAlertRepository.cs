@@ -140,10 +140,12 @@ public interface IAlertRepository
     /// Extends the snooze of <paramref name="instanceId"/> to <paramref name="snoozedUntil"/>, counted
     /// as <paramref name="snoozeCount"/>, while it still holds the lapsed value
     /// <paramref name="lapsedUntil"/>, so an extension never re-snoozes an alert a resume or a new
-    /// snooze wrote since. False when it no longer holds it.
+    /// snooze wrote since. False when it no longer holds it. The extension is on the alarm's timeline
+    /// at <paramref name="extendedAt"/>.
     /// </summary>
     Task<bool> ExtendLapsedSnoozeAsync(
-        Guid instanceId, DateTime lapsedUntil, DateTime snoozedUntil, int snoozeCount, CancellationToken ct);
+        Guid instanceId, DateTime lapsedUntil, DateTime snoozedUntil, int snoozeCount, DateTime extendedAt,
+        CancellationToken ct);
 
     /// <summary>
     /// The tenant's stored <c>supersedes</c> relation and the rules with an excursion of their

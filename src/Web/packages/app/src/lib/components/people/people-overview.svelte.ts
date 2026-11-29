@@ -5,9 +5,9 @@ import { followOverview } from "./live-overview.svelte.js";
 import { PERSON_POLL_MS } from "./person.js";
 import { overviewRequest, type QueryState } from "./people-query.js";
 import type { PeopleTab } from "./people-tab.js";
+import { RULES_PENDING_REREAD_MS } from "./rules-pending.js";
 
-/** How soon the read runs again while the viewer's own flag rules are still being checked for some people. */
-export const RULES_PENDING_REREAD_MS = 5_000;
+export { RULES_PENDING_REREAD_MS };
 
 /** A tab and the query it reads; null while the tab's own query is not known yet, as for a view not yet read. */
 export type PeopleRead = { tab: PeopleTab; query: QueryState } | null;

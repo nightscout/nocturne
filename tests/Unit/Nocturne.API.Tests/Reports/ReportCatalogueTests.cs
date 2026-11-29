@@ -438,6 +438,8 @@ public class ReportCatalogueTests(AuthenticationTestFactory factory) : IClassFix
         ["glucose_statistics.timeInRangePercent"] = "The share of the readings inside the consensus range: a figure of the readings.",
         ["glucose_statistics.timeBelow"] = "The share of the readings below the consensus range: a figure of the readings.",
         ["glucose_statistics.timeAbove"] = "The share of the readings above the consensus range: a figure of the readings.",
+        ["glucose_statistics.timeVeryLow"] = "The share of the readings below the consensus very low limit: a figure of the readings.",
+        ["glucose_statistics.timeVeryHigh"] = "The share of the readings above the consensus very high limit: a figure of the readings.",
         ["glucose_statistics.timeInOwnRange"] = "The share of the readings inside the person's own target range: a figure of the readings; the range itself is ownRangeLow and ownRangeHigh.",
         ["glucose_statistics.timeBelowOwnRange"] = "The share of the readings below the person's own target range: a figure of the readings.",
         ["glucose_statistics.timeAboveOwnRange"] = "The share of the readings above the person's own target range: a figure of the readings.",

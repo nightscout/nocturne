@@ -136,6 +136,7 @@ internal static class TenantOverviewTestKit
         public List<IReadOnlyList<PeopleFilter>> FactsBegunFor { get; } = [];
         public int Pending { get; init; }
         public bool None { get; init; }
+        public bool NeedsLiveReads { get; set; } = true;
         public IReadOnlyList<TenantOverviewRuleTeam> Teams { get; init; } = [];
         public int Begun { get; private set; }
         public List<Guid> Subjects { get; } = [];
@@ -161,6 +162,8 @@ internal static class TenantOverviewTestKit
         private sealed class Run(ScriptedRules owner) : IViewerFlagRuleRun
         {
             public int PeopleWithRulesPending => owner.Pending;
+
+            public bool NeedsLiveReads => owner.NeedsLiveReads;
 
             public IReadOnlyList<TenantOverviewRuleTeam> Teams => owner.Teams;
 

@@ -333,6 +333,9 @@ public class AlertRepository : IAlertRepository
             if (at is null)
                 return QuietEnd.Ended;
 
+            await AppendSnoozeEventAsync(
+                context, instanceId, AlertExcursionEventKind.SnoozeEnded, at.Value, snoozedUntil: null, token);
+
             await excursion.Where(e => e.SilencedAt != null)
                 .ExecuteUpdateAsync(s => s.SetProperty(e => e.SilencedAt, (DateTime?)null), token);
             if (from is not null)
@@ -350,21 +353,49 @@ public class AlertRepository : IAlertRepository
 
     /// <inheritdoc/>
     public virtual async Task<bool> ExtendLapsedSnoozeAsync(
-        Guid instanceId, DateTime lapsedUntil, DateTime snoozedUntil, int snoozeCount, CancellationToken ct)
+        Guid instanceId, DateTime lapsedUntil, DateTime snoozedUntil, int snoozeCount, DateTime extendedAt,
+        CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);
 
         return await context.ExecuteInTransactionAsync(
-            async token => await context.AlertInstances.OfCondition(includeTest: true)
-                .Where(i => i.Id == instanceId && i.SnoozedUntil == lapsedUntil)
-                .ExecuteUpdateAsync(s => s
-                    .SetProperty(i => i.SnoozedUntil, snoozedUntil)
-                    .SetProperty(i => i.SnoozeCount, snoozeCount), token) == 1,
+            async token =>
+            {
+                var extended = await context.AlertInstances.OfCondition(includeTest: true)
+                    .Where(i => i.Id == instanceId && i.SnoozedUntil == lapsedUntil)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(i => i.SnoozedUntil, snoozedUntil)
+                        .SetProperty(i => i.SnoozeCount, snoozeCount), token) == 1;
+                if (extended)
+                    await AppendSnoozeEventAsync(
+                        context, instanceId, AlertExcursionEventKind.SnoozeExtended, extendedAt, snoozedUntil, token);
+                return extended;
+            },
             verifySucceeded: async (extended, token) =>
                 !extended
                 || await context.AlertInstances.OfCondition(includeTest: true).AnyAsync(
                     i => i.Id == instanceId && i.SnoozedUntil == snoozedUntil && i.SnoozeCount == snoozeCount, token),
             ct: ct);
+    }
+
+    /// <summary>
+    /// Saves an event of the snooze on <paramref name="instanceId"/> in the transaction open on
+    /// <paramref name="context"/>, which has just changed it. A replay of the transaction adds it again
+    /// only when the first attempt's commit did not land: its <c>verifySucceeded</c> stops a replay of
+    /// one that did. A lapsed snooze is extended or ended by the sweep, so the event is the system's.
+    /// </summary>
+    private static async Task AppendSnoozeEventAsync(
+        NocturneDbContext context, Guid instanceId, AlertExcursionEventKind kind, DateTime occurredAt,
+        DateTime? snoozedUntil, CancellationToken ct)
+    {
+        var instance = await context.AlertInstances.AsNoTracking().OfCondition(includeTest: true)
+            .Where(i => i.Id == instanceId)
+            .Select(i => new { i.TenantId, i.AlertExcursionId })
+            .FirstAsync(ct);
+        AlertExcursionEventLog.Add(
+            context, instance.TenantId, instance.AlertExcursionId, kind,
+            AlertActor.System(context.AuditContext?.Endpoint), occurredAt, instanceId, snoozedUntil);
+        await context.SaveChangesAsync(ct);
     }
 
     /// <inheritdoc/>

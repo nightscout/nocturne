@@ -8,6 +8,7 @@ using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
@@ -199,5 +200,174 @@ public class AlertHistoryEndpointTests
             page: int.MaxValue, pageSize: pageSize, ct: CancellationToken.None));
 
         body.Page.Should().Be(deepest);
+    }
+
+    // ---- The alarm's timeline ----
+
+    private static readonly DateTime T0 = new(2026, 11, 29, 3, 0, 0, DateTimeKind.Utc);
+
+    private static AlertExcursionEventEntity Event(
+        Guid tenant, Guid excursion, AlertExcursionEventKind kind, DateTime at,
+        AlertActorKind actorKind, Guid? actorId, string? label = null, DateTime? snoozedUntil = null) => new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            AlertExcursionId = excursion,
+            Kind = kind,
+            OccurredAt = at,
+            ActorKind = actorKind,
+            ActorId = actorId,
+            ActorLabel = label,
+            SnoozedUntil = snoozedUntil,
+        };
+
+    private AlertExcursionReceiptEntity Receipt(Guid excursion, AlertActorKind kind, Guid actor, string? label, DateTime at) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        TenantId = _tenantId,
+        AlertExcursionId = excursion,
+        ActorKind = kind,
+        ActorId = actor,
+        ActorLabel = label,
+        SeenAt = at,
+    };
+
+    [Fact]
+    public async Task GetAlertHistory_Timeline_MergesEventsAndReceiptsInOrderAndNamesEachActor()
+    {
+        var excursionId = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-1));
+        var member = Guid.NewGuid();
+        var gone = Guid.NewGuid();
+        var guestGrant = Guid.NewGuid();
+        var appGrant = Guid.NewGuid();
+        var client = Guid.NewGuid();
+        var clock = Guid.NewGuid();
+        await using (var db = new NocturneDbContext(_options) { TenantId = _tenantId })
+        {
+            db.Subjects.Add(new SubjectEntity { Id = member, Name = "Alex", IsActive = true });
+            db.OAuthClients.Add(new OAuthClientEntity { Id = client, ClientId = "xdrip", DisplayName = "xDrip+", RedirectUris = "[]" });
+            db.OAuthGrants.AddRange(
+                new OAuthGrantEntity { Id = guestGrant, TenantId = _tenantId, SubjectId = member, GrantType = "guest", Label = "Babysitter" },
+                new OAuthGrantEntity { Id = appGrant, TenantId = _tenantId, SubjectId = member, ClientEntityId = client });
+            db.AlertExcursionEvents.AddRange(
+                Event(_tenantId, excursionId, AlertExcursionEventKind.Acknowledged, T0.AddMinutes(9), AlertActorKind.Credential, null, "instance-key:ab12"),
+                Event(_tenantId, excursionId, AlertExcursionEventKind.Snoozed, T0, AlertActorKind.Member, member, "Alex (then)", T0.AddMinutes(15)),
+                Event(_tenantId, excursionId, AlertExcursionEventKind.SnoozeExtended, T0.AddMinutes(15), AlertActorKind.System, null, "AlertSweepJob", T0.AddMinutes(30)),
+                Event(_tenantId, excursionId, AlertExcursionEventKind.SnoozeEnded, T0.AddMinutes(30), AlertActorKind.System, null, "AlertSweepJob"),
+                Event(_tenantId, excursionId, AlertExcursionEventKind.Muted, T0.AddMinutes(5), AlertActorKind.Member, gone, "Former member"),
+                Event(_tenantId, excursionId, AlertExcursionEventKind.Snoozed, T0.AddMinutes(7), AlertActorKind.App, appGrant, snoozedUntil: T0.AddMinutes(8)),
+                Event(_tenantId, excursionId, AlertExcursionEventKind.Snoozed, T0.AddMinutes(8), AlertActorKind.Guest, guestGrant, snoozedUntil: T0.AddMinutes(9)));
+            db.AlertExcursionReceipts.AddRange(
+                Receipt(excursionId, AlertActorKind.Clock, clock, "Kitchen clock", T0.AddMinutes(2)),
+                Receipt(excursionId, AlertActorKind.PublicLink, Guid.NewGuid(), null, T0.AddMinutes(10)));
+            await db.SaveChangesAsync();
+        }
+
+        var item = Body(await CreateController().GetAlertHistory(ct: CancellationToken.None)).Items.Single();
+
+        item.Timeline.Select(e => (e.Kind, e.At, e.ActorKind, e.ActorName, e.SnoozedUntil)).Should().Equal(
+            (AlertTimelineEntryKind.Snoozed, T0, AlertActorKind.Member, "Alex", (DateTime?)T0.AddMinutes(15)),
+            (AlertTimelineEntryKind.Seen, T0.AddMinutes(2), AlertActorKind.Clock, "Kitchen clock", null),
+            (AlertTimelineEntryKind.Muted, T0.AddMinutes(5), AlertActorKind.Member, "Former member", null),
+            (AlertTimelineEntryKind.Snoozed, T0.AddMinutes(7), AlertActorKind.App, "xDrip+", T0.AddMinutes(8)),
+            (AlertTimelineEntryKind.Snoozed, T0.AddMinutes(8), AlertActorKind.Guest, "Babysitter", T0.AddMinutes(9)),
+            (AlertTimelineEntryKind.Acknowledged, T0.AddMinutes(9), AlertActorKind.Credential, "instance-key:ab12", null),
+            (AlertTimelineEntryKind.Seen, T0.AddMinutes(10), AlertActorKind.PublicLink, null, null),
+            (AlertTimelineEntryKind.SnoozeExtended, T0.AddMinutes(15), AlertActorKind.System, null, T0.AddMinutes(30)),
+            (AlertTimelineEntryKind.SnoozeEnded, T0.AddMinutes(30), AlertActorKind.System, null, null));
+        item.Receipts.Should().HaveCount(2, "the receipts stay on the response beside the timeline");
+    }
+
+    [Fact]
+    public async Task GetAlertHistory_Timeline_ReadsEachExcursionsOwnEntries()
+    {
+        var first = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-2));
+        var second = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-1));
+        var unrelated = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-3));
+        await using (var db = new NocturneDbContext(_options) { TenantId = _tenantId })
+        {
+            db.AlertExcursionEvents.AddRange(
+                Event(_tenantId, first, AlertExcursionEventKind.Acknowledged, T0, AlertActorKind.System, null, "auto"),
+                Event(_tenantId, second, AlertExcursionEventKind.Muted, T0, AlertActorKind.PublicLink, Guid.NewGuid()),
+                Event(Guid.NewGuid(), unrelated, AlertExcursionEventKind.Muted, T0, AlertActorKind.System, null, "other tenant"));
+            await db.SaveChangesAsync();
+        }
+
+        var items = Body(await CreateController().GetAlertHistory(ct: CancellationToken.None)).Items;
+
+        items.Single(i => i.Id == first).Timeline.Should().ContainSingle().Which.Kind.Should().Be(AlertTimelineEntryKind.Acknowledged);
+        items.Single(i => i.Id == second).Timeline.Should().ContainSingle().Which.ActorName.Should().BeNull();
+        items.Single(i => i.Id == unrelated).Timeline.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetAlertHistory_Timeline_ReadsOneSnoozeOfEveryInstanceAsOneEntry()
+    {
+        var excursionId = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-1));
+        await using (var db = new NocturneDbContext(_options) { TenantId = _tenantId })
+        {
+            db.AlertExcursionEvents.AddRange(
+                Event(_tenantId, excursionId, AlertExcursionEventKind.Snoozed, T0, AlertActorKind.NightscoutClient, null, snoozedUntil: T0.AddMinutes(30)),
+                Event(_tenantId, excursionId, AlertExcursionEventKind.Snoozed, T0, AlertActorKind.NightscoutClient, null, snoozedUntil: T0.AddMinutes(30)),
+                Event(_tenantId, excursionId, AlertExcursionEventKind.Snoozed, T0.AddMinutes(1), AlertActorKind.NightscoutClient, null, snoozedUntil: T0.AddMinutes(31)));
+            await db.SaveChangesAsync();
+        }
+
+        var item = Body(await CreateController().GetAlertHistory(ct: CancellationToken.None)).Items.Single();
+
+        item.Timeline.Select(e => (e.Kind, e.At, e.ActorKind, e.ActorName)).Should().Equal(
+            (AlertTimelineEntryKind.Snoozed, T0, AlertActorKind.NightscoutClient, (string?)null),
+            (AlertTimelineEntryKind.Snoozed, T0.AddMinutes(1), AlertActorKind.NightscoutClient, null));
+    }
+
+    [Fact]
+    public async Task GetAlertHistory_Timeline_LeavesOutTheReceiptAnAcknowledgementOrMuteRecordedWithIt()
+    {
+        var excursionId = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-1));
+        var acker = Guid.NewGuid();
+        var muter = Guid.NewGuid();
+        var viewer = Guid.NewGuid();
+        await using (var db = new NocturneDbContext(_options) { TenantId = _tenantId })
+        {
+            db.Subjects.AddRange(
+                new SubjectEntity { Id = acker, Name = "Alex", IsActive = true },
+                new SubjectEntity { Id = muter, Name = "Sam", IsActive = true },
+                new SubjectEntity { Id = viewer, Name = "Jo", IsActive = true });
+            db.AlertExcursionEvents.AddRange(
+                Event(_tenantId, excursionId, AlertExcursionEventKind.Muted, T0.AddMinutes(5), AlertActorKind.Member, muter),
+                Event(_tenantId, excursionId, AlertExcursionEventKind.Acknowledged, T0.AddMinutes(10), AlertActorKind.Member, acker));
+            db.AlertExcursionReceipts.AddRange(
+                Receipt(excursionId, AlertActorKind.Member, muter, null, T0.AddMinutes(5).AddSeconds(-1)),
+                Receipt(excursionId, AlertActorKind.Member, acker, null, T0.AddMinutes(10).AddMilliseconds(40)),
+                Receipt(excursionId, AlertActorKind.Member, viewer, null, T0.AddMinutes(10)));
+            await db.SaveChangesAsync();
+        }
+
+        var item = Body(await CreateController().GetAlertHistory(ct: CancellationToken.None)).Items.Single();
+
+        item.Timeline.Select(e => (e.Kind, e.ActorName)).Should().Equal(
+            (AlertTimelineEntryKind.Muted, "Sam"),
+            (AlertTimelineEntryKind.Acknowledged, "Alex"),
+            (AlertTimelineEntryKind.Seen, "Jo"));
+        item.Receipts.Should().HaveCount(3, "the receipts themselves stay, for the banner");
+    }
+
+    [Fact]
+    public async Task GetAlertHistory_Timeline_KeepsAReceiptMadeWellBeforeTheSameActorsAcknowledgement()
+    {
+        var excursionId = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-1));
+        var member = Guid.NewGuid();
+        await using (var db = new NocturneDbContext(_options) { TenantId = _tenantId })
+        {
+            db.Subjects.Add(new SubjectEntity { Id = member, Name = "Alex", IsActive = true });
+            db.AlertExcursionEvents.Add(
+                Event(_tenantId, excursionId, AlertExcursionEventKind.Acknowledged, T0.AddMinutes(10), AlertActorKind.Member, member));
+            db.AlertExcursionReceipts.Add(Receipt(excursionId, AlertActorKind.Member, member, null, T0));
+            await db.SaveChangesAsync();
+        }
+
+        var item = Body(await CreateController().GetAlertHistory(ct: CancellationToken.None)).Items.Single();
+
+        item.Timeline.Select(e => e.Kind).Should().Equal(AlertTimelineEntryKind.Seen, AlertTimelineEntryKind.Acknowledged);
     }
 }

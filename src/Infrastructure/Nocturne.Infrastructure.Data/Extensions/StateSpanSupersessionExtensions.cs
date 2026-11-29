@@ -116,7 +116,7 @@ internal static class StateSpanSupersessionExtensions
                 if (cause is ReleaseCause.Deleted or ReleaseCause.Purged)
                 {
                     var lines = reopened
-                        .Where(r => StateSpanSuccession.LineScoped(r.Superseder.Category))
+                        .Where(r => StateSpanSuccessionRule.LineScoped(r.Superseder.Category))
                         .ToList();
                     var chain = await SupersederChainsAsync(ctx, lines.Select(r => r.Superseder), removed, token);
                     endsBy = lines.ToDictionary(

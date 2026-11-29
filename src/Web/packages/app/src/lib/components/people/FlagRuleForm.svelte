@@ -1,7 +1,6 @@
 <script lang="ts">
   import {
     FlagRuleComparison,
-    NotificationUrgency,
     type CustomReportFlagFact,
     type FlagRulePreset,
     type FlagRuleRequest,
@@ -26,7 +25,8 @@
     requestOf,
     type RuleDraft,
   } from "./flag-rule-form.js";
-  import { GLUCOSE_FACT_UNIT, ruleSentence } from "./flag-rule-text.svelte.js";
+  import { GLUCOSE_FACT_UNIT, ruleLevelLabel, ruleSentence } from "./flag-rule-text.svelte.js";
+  import FlagRulePreviewCount from "./FlagRulePreviewCount.svelte";
 
   interface Props {
     facts: CustomReportFlagFact[];
@@ -39,9 +39,14 @@
     onCancel: () => void;
     /** A rule carries a level; a filter on the People page is the same fact, range and value with none. */
     mode?: "rule" | "filter";
+    /**
+     * Whose rule it would be, to count the people it flags as it is edited: the team's id, or null for the viewer's
+     * own. Left out, nothing is counted.
+     */
+    previewTeamId?: string | null;
   }
 
-  const { facts, presets, initial, busy, onSave, onCancel, mode = "rule" }: Props = $props();
+  const { facts, presets, initial, busy, onSave, onCancel, mode = "rule", previewTeamId }: Props = $props();
 
   // The form edits its own copy; a changed `initial` is a new form, keyed by the caller.
   // svelte-ignore state_referenced_locally
@@ -75,17 +80,6 @@
     return unit === GLUCOSE_FACT_UNIT ? bgLabel() : unit;
   }
 
-  function levelLabel(level: NotificationUrgency): string {
-    switch (level) {
-      case NotificationUrgency.Info:
-        return "Information";
-      case NotificationUrgency.Hazard:
-        return "Hazard";
-      default:
-        return "Warning";
-    }
-  }
-
   function choose(key: string) {
     const chosen = facts.find((entry) => factKey(entry.dataset, entry.field.name) === key);
     if (chosen) draft = draftOfFact(chosen);
@@ -100,6 +94,12 @@
           Number.isInteger(draft.days) &&
           draft.days >= 1 &&
           draft.days <= (fact.maxDays ?? 0)))
+  );
+
+  const previewRequest = $derived(
+    mode === "rule" && previewTeamId !== undefined && valid && draft && fact
+      ? requestOf(draft, fact, glucoseUnits.current)
+      : null
   );
 
   function save(event: SubmitEvent) {
@@ -249,16 +249,19 @@
               if (draft && level) draft.level = level;
             }}
           >
-            <Select.Trigger id="flag-rule-level" class="w-36">{levelLabel(draft.level)}</Select.Trigger>
+            <Select.Trigger id="flag-rule-level" class="w-36">{ruleLevelLabel(draft.level)}</Select.Trigger>
             <Select.Content>
               {#each RULE_LEVELS as level (level)}
-                <Select.Item value={level} label={levelLabel(level)} />
+                <Select.Item value={level} label={ruleLevelLabel(level)} />
               {/each}
             </Select.Content>
           </Select.Root>
         </div>
       {/if}
     </div>
+    {#if previewTeamId !== undefined}
+      <FlagRulePreviewCount request={previewRequest} teamId={previewTeamId} />
+    {/if}
     <div class="flex gap-2">
       <Button type="submit" size="sm" disabled={busy || !valid}>
         {#if busy}

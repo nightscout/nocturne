@@ -13,8 +13,30 @@ const ROOTS = [here, join(src, "routes/(authenticated)/people")];
  */
 const ALLOWED_FILTERS: Record<string, { lines: string[]; reason: string }> = {
   "lib/components/people/AttentionReasons.svelte": {
-    lines: ['.filter((entry) => entry.phrase !== "")'],
-    reason: "drops a reason that has no phrase, inside one person's row",
+    lines: [
+      ".filter((reason) => reason.kind !== TenantOverviewAttentionKind.FlagRule)",
+      '.filter((entry) => entry.phrase !== "")',
+    ],
+    reason: "parts one person's reasons into live reasons and flags, and drops a reason that has no phrase",
+  },
+  "lib/components/people/PeopleRuleStrip.svelte": {
+    lines: [
+      "teams.filter((team) => team.id).map((team) => ({ team, query: getTeamFlagRules(team.id!) }))",
+      "const yours = (personal.current?.rules ?? []).map(chipOf).filter((chip) => !held.includes(chip.key));",
+      'return [...ofTeam, { key: "yours", team: null, failed: false, chips: yours }].filter(',
+    ],
+    reason: "the flag rules in effect, by owner, not people",
+  },
+  "lib/components/people/PeopleTabs.svelte": {
+    lines: ["const listedGroups = $derived(groups.filter((group): group is StaffGroup & { id: string } => !!group.id));"],
+    reason: "the groups that have a tab, not people",
+  },
+  "lib/components/people/flag-reasons.ts": {
+    lines: [
+      ".filter((reason) => reason.kind === TenantOverviewAttentionKind.FlagRule && reason.rule)",
+      ".filter(({ rule }) => !stated.some((fact) => fact.dataset === rule.dataset && fact.field === rule.field));",
+    ],
+    reason: "flagReasons: the flags one person's row states, without those a live reason states already",
   },
   "lib/components/people/PeopleFilters.svelte": {
     lines: [
@@ -75,6 +97,16 @@ const ALLOWED_FLAT_MAPS: Record<string, { lines: string[]; reason: string }> = {
     lines: ['(review?.status === "ready" ? (review.response.people ?? []) : []).flatMap('],
     reason: "indexes the review's entries by person, for each row's review cells",
   },
+  "lib/components/people/PeopleRuleStrip.svelte": {
+    lines: ["const held = ofTeam.flatMap((group) => group.chips.map((chip) => chip.key));"],
+    reason: "the keys of the teams' rules, so a personal rule a team holds the same shows once",
+  },
+  "lib/components/people/PeopleTabs.svelte": {
+    lines: [
+      'views.flatMap((summary) => (summary.view.id ? [{ summary, value: tabValue({ kind: "view", id: summary.view.id }) }] : []))',
+    ],
+    reason: "the viewer's saved views that have a tab, in their order, not people",
+  },
   "lib/components/people/PeopleViewsManager.svelte": {
     lines: ["const ids = views.flatMap((summary) => (summary.view.id ? [summary.view.id] : []));"],
     reason: "the ids of the viewer's views, in their order, for a move",
@@ -89,6 +121,10 @@ const ALLOWED_FLAT_MAPS: Record<string, { lines: string[]; reason: string }> = {
   "lib/components/people/person-trace.ts": {
     lines: ["return (points ?? []).flatMap((point) =>"],
     reason: "one person's readings, not the list of people",
+  },
+  "lib/components/people/flag-reasons.ts": {
+    lines: ["const stated = all.flatMap((reason) => (reason.kind ? (STATED_BY[reason.kind] ?? []) : []));"],
+    reason: "the live facts one person's fixed reasons state already",
   },
   "lib/components/people/people-query.ts": {
     lines: ["const types = rest.flatMap((word) => {", ".flatMap((part) => decodeFilter(part) ?? [])"],

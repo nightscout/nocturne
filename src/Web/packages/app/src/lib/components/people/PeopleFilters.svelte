@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { getFlagRuleFacts } from "#lib/api/generated/flagRules.generated.remote.js";
   import { getMyTeams } from "#lib/api/generated/teams.generated.remote.js";
   import {
@@ -25,9 +26,14 @@
     /** The viewer's groups, undefined until they load. */
     groups: StaffGroup[] | undefined;
     onChange: (filters: PeopleFilter[]) => void;
+    /** Controls on the line of the Add a filter button, before it. */
+    before?: Snippet;
+    /** Controls on the line of the Add a filter button, after it. */
+    after?: Snippet;
   }
 
-  const { filters, groups, onChange }: Props = $props();
+  const { filters, groups, onChange, before, after }: Props = $props();
+  const editorId = $props.id();
 
   type Choice =
     | "fact"
@@ -176,6 +182,26 @@
 </script>
 
 <div class="space-y-3" data-testid="people-filters">
+  <div class="flex flex-wrap items-center gap-2">
+    {@render before?.()}
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={atLimit && !adding}
+      aria-expanded={adding}
+      aria-controls={adding ? editorId : undefined}
+      onclick={() => (adding ? close() : open())}
+    >
+      <ListFilter class="size-4" aria-hidden="true" />
+      Add a filter
+    </Button>
+    {@render after?.()}
+  </div>
+  {#if atLimit && !adding}
+    <p class="text-sm text-muted-foreground" data-testid="people-filters-limit">
+      You have {MAX_FILTERS} filters, the maximum. Remove a filter to add a new filter.
+    </p>
+  {/if}
   {#if filters.length > 0}
     <ul class="flex flex-wrap gap-2" aria-label="Filters">
       {#each filters as filter, index (index)}
@@ -206,7 +232,7 @@
   {/if}
 
   {#if adding}
-    <div class="space-y-3 rounded-lg border p-3" data-testid="people-filter-editor">
+    <div id={editorId} class="space-y-3 rounded-lg border p-3" data-testid="people-filter-editor">
       <p class="text-sm text-muted-foreground">
         Filters combine with AND: the list shows a person only if the person matches all the filters.
       </p>
@@ -329,18 +355,6 @@
             <Button type="button" variant="ghost" size="sm" onclick={close}>Cancel</Button>
           </div>
         </form>
-      {/if}
-    </div>
-  {:else}
-    <div class="flex flex-wrap items-center gap-2">
-      <Button variant="outline" size="sm" disabled={atLimit} onclick={open}>
-        <ListFilter class="size-4" aria-hidden="true" />
-        Add a filter
-      </Button>
-      {#if atLimit}
-        <p class="text-sm text-muted-foreground" data-testid="people-filters-limit">
-          You have {MAX_FILTERS} filters, the maximum. Remove a filter to add a new filter.
-        </p>
       {/if}
     </div>
   {/if}

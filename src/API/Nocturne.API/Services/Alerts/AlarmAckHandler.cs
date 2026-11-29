@@ -20,7 +20,16 @@ namespace Nocturne.API.Services.Alerts;
 /// </remarks>
 public interface IAlarmAckHandler
 {
-    Task<NotificationAckResponse> AckAsync(int level, string group, int silenceTimeMs, CancellationToken ct);
+    /// <param name="level">The alarm level acknowledged.</param>
+    /// <param name="group">The group the alarm went out with.</param>
+    /// <param name="silenceTimeMs">How long to silence it for, in milliseconds.</param>
+    /// <param name="actingFor">
+    /// Who an engine alarm's timeline records the snooze as, when the caller relays it for someone
+    /// else (<see cref="IAlertSnoozeService.SnoozeAsync"/>); null for the caller.
+    /// </param>
+    /// <param name="ct">The cancellation token.</param>
+    Task<NotificationAckResponse> AckAsync(
+        int level, string group, int silenceTimeMs, AlertActor? actingFor, CancellationToken ct);
 }
 
 internal sealed class AlarmAckHandler(
@@ -34,7 +43,7 @@ internal sealed class AlarmAckHandler(
     internal static readonly TimeSpan MaxSilence = TimeSpan.FromHours(24);
 
     public async Task<NotificationAckResponse> AckAsync(
-        int level, string group, int silenceTimeMs, CancellationToken ct)
+        int level, string group, int silenceTimeMs, AlertActor? actingFor, CancellationToken ct)
     {
         if (!Guid.TryParse(group, out var excursionId))
         {
@@ -59,10 +68,11 @@ internal sealed class AlarmAckHandler(
         }
 
         var minutes = SilenceMinutes(silenceTimeMs);
+        var at = timeProvider.GetUtcNow().UtcDateTime;
         SnoozeResult? refusal = instanceIds.Count == 0 ? SnoozeResult.NotFound : null;
         foreach (var instanceId in instanceIds)
         {
-            var outcome = await snoozeService.SnoozeAsync(instanceId, minutes, ct);
+            var outcome = await snoozeService.SnoozeAsync(instanceId, minutes, actingFor, at, ct);
             if (outcome.Result != SnoozeResult.Snoozed)
                 refusal ??= outcome.Result;
         }

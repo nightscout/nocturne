@@ -4,6 +4,7 @@ import {
   TenantPersonEntryKind,
   type TenantOverviewItem,
   type TenantPersonDetail,
+  type TenantReviewHourlyProfile,
   type TenantReviewPerson,
   type TenantReviewResponse,
   type TenantReviewStatistics,
@@ -64,6 +65,31 @@ export function makeStatistics(
     cgmActivePercent: 91,
     reliability: { meetsReliabilityCriteria: true, daysOfData: 14 },
     timeInRangeChange: 4,
+    timeBelowRange: 4,
+    timeVeryLow: 1,
+    timeAboveRange: 34,
+    timeVeryHigh: 10,
+    gri: 37,
+    hourlyProfile: makeHourlyProfile(),
+    ...overrides,
+  };
+}
+
+/** A day whose median dips below range at 03:00 and peaks at 18:00. */
+export function makeHourlyProfile(
+  overrides: Partial<TenantReviewHourlyProfile> = {}
+): TenantReviewHourlyProfile {
+  const hours = (at: (hour: number) => number) => Array.from({ length: 24 }, (_, hour) => at(hour));
+  return {
+    p5: hours((hour) => (hour === 3 ? 48 : 70)),
+    p25: hours(() => 100),
+    p50: hours((hour) => (hour === 3 ? 65 : hour === 18 ? 190 : 140)),
+    p75: hours(() => 180),
+    p95: hours((hour) => (hour === 18 ? 320 : 240)),
+    lowestMedianHour: 3,
+    highestP95Hour: 18,
+    lowP5Hours: [3],
+    lowMedianHours: [3],
     ...overrides,
   };
 }
@@ -90,6 +116,7 @@ export function makeReview(
     previousFrom: "2026-10-24T00:00:00Z",
     previousTo: "2026-11-07T00:00:00Z",
     people,
+    thresholds: { veryLow: 54, low: 70, high: 180, veryHigh: 250, sufficientWear: 70 },
   };
 }
 

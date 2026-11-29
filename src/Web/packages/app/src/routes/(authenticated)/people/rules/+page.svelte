@@ -1,18 +1,26 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import { getMyTeams } from "#lib/api/generated/teams.generated.remote.js";
+  import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { demoSubjectAccess } from "#lib/authorization/demo-subject.js";
   import FlagRulesEditor from "#lib/components/people/FlagRulesEditor.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
+  import { MANAGER_KIND } from "#lib/teams/member-kind.svelte.js";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Flag from "@lucide/svelte/icons/flag";
 
-  const canEdit = $derived(demoSubjectAccess(page.data).canWriteStaffRecords);
+  const access = $derived(demoSubjectAccess(page.data));
+  /** The demo persona is one account every visitor shares, so no visitor changes a rule the next one sees. */
+  const inDemo = $derived(access.persona !== null);
+  const teamsQuery = $derived(access.canReadTeams ? getMyTeams() : null);
+  retainQuery(() => teamsQuery);
+  const teams = $derived(teamsQuery?.current?.items ?? []);
 </script>
 
 <svelte:head>
-  <title>Your flag rules - Nocturne</title>
+  <title>Flag rules - Nocturne</title>
 </svelte:head>
 
 <div class="container mx-auto max-w-3xl space-y-6 p-4 md:p-6">
@@ -26,20 +34,45 @@
         <Flag class="size-6 text-primary" aria-hidden="true" />
       </div>
       <div>
-        <h1 class="text-2xl font-bold">Your flag rules</h1>
+        <h1 class="text-2xl font-bold">Flag rules</h1>
         <p class="text-sm text-muted-foreground">
-          A person who meets one of your rules shows in Flagged on the People page. Only you see your rules.
+          A person who meets a rule shows in Flagged on the People page. The rules of a team apply for all of its staff.
         </p>
       </div>
     </div>
+    {#if inDemo}
+      <p class="text-sm text-muted-foreground" data-testid="flag-rules-demo">
+        You cannot change flag rules in the demo.
+      </p>
+    {/if}
   </div>
 
-  <Card.Root>
+  {#each teams as team (team.id)}
+    {@const manages = team.kind === MANAGER_KIND}
+    <Card.Root data-testid="flag-rules-team">
+      <Card.Header>
+        <Card.Title>{team.name}</Card.Title>
+        <Card.Description>
+          {#if manages}
+            The rules of this team. You manage the team, so you can change them.
+          {:else}
+            The rules of this team. Only a manager of the team can change them.
+          {/if}
+        </Card.Description>
+      </Card.Header>
+      <Card.Content>
+        <FlagRulesEditor owner={{ kind: "team", teamId: team.id ?? "" }} canEdit={manages && !inDemo} />
+      </Card.Content>
+    </Card.Root>
+  {/each}
+
+  <Card.Root data-testid="flag-rules-own">
+    <Card.Header>
+      <Card.Title>Your rules</Card.Title>
+      <Card.Description>Only you see your rules.</Card.Description>
+    </Card.Header>
     <Card.Content>
-      {#if !canEdit}
-        <p class="mb-3 text-sm text-muted-foreground">You cannot change flag rules in the demo.</p>
-      {/if}
-      <FlagRulesEditor owner={{ kind: "personal" }} {canEdit} />
+      <FlagRulesEditor owner={{ kind: "personal" }} canEdit={!inDemo} />
     </Card.Content>
   </Card.Root>
 </div>

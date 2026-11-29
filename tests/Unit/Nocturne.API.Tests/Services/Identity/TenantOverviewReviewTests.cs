@@ -316,6 +316,194 @@ public partial class TenantOverviewReviewTests
             .People.Select(p => p.TenantId).Should().BeEquivalentTo([inGroup, outside]);
     }
 
+    [Fact]
+    public async Task The_review_states_time_below_and_above_range_their_extremes_and_the_glycemia_risk_index()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var tenantId = SeedMembership(options, subjectId, "family", ReportReader);
+        var harness = new Harness(options);
+        double[] cycle = [50, 65, 120, 120, 120, 120, 120, 120, 200, 300];
+        harness.Series[tenantId] = (from, to) => Harness.Cycle(from, to, cycle);
+
+        var review = await harness.Service.GetReviewAsync(
+            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+
+        var statistics = review.People.Single().Statistics!;
+        statistics.TimeVeryLow.Should().BeApproximately(10, 1);
+        statistics.TimeBelowRange.Should().BeApproximately(20, 1);
+        statistics.TimeVeryHigh.Should().BeApproximately(10, 1);
+        statistics.TimeAboveRange.Should().BeApproximately(20, 1);
+        statistics.Gri.Should().BeApproximately(3.0 * 10 + 2.4 * 10 + 1.6 * 10 + 0.8 * 10, 3);
+        review.Thresholds.Should().Be(new TenantReviewThresholds(54, 70, 180, 250, 70));
+    }
+
+    [Fact]
+    public async Task The_hourly_profile_states_each_hours_percentiles_in_whole_milligrams()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var tenantId = SeedMembership(options, subjectId, "family", ReportReader);
+        var harness = new Harness(options);
+        harness.Series[tenantId] = (from, to) => Harness.Cycle(from, to, [120]);
+
+        var review = await harness.Service.GetReviewAsync(
+            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+
+        var profile = review.People.Single().Statistics!.HourlyProfile!;
+        foreach (var hours in new[] { profile.P5, profile.P25, profile.P50, profile.P75, profile.P95 })
+            hours.Should().HaveCount(24).And.OnlyContain(value => value == 120);
+        profile.LowestMedianHour.Should().Be(0, "every hour ties, and a tie names the earliest");
+    }
+
+    [Fact]
+    public async Task The_hourly_profile_buckets_readings_by_the_hour_on_the_persons_clock()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var tenantId = SeedMembership(options, subjectId, "family", ReportReader);
+        var harness = new Harness(options) { TimeZone = "Asia/Tokyo" };
+        harness.Series[tenantId] = (from, to) => Harness.ByUtcHour(from, to, utcHour => 100 + 5 * utcHour);
+
+        var review = await harness.Service.GetReviewAsync(
+            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+
+        var medians = review.People.Single().Statistics!.HourlyProfile!.P50;
+        medians.Should().Equal(
+            Enumerable.Range(0, 24).Select(localHour => (int?)(100 + 5 * ((localHour - 9 + 24) % 24))),
+            "Tokyo is 9 hours ahead of UTC all year, so local hour h holds the readings of UTC hour h - 9");
+    }
+
+    [Fact]
+    public async Task Low_wear_is_stated_under_the_consensus_mark_and_not_at_it()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var sparse = SeedMembership(options, subjectId, "sparse", ReportReader);
+        var worn = SeedMembership(options, subjectId, "worn", ReportReader);
+        var harness = new Harness(options);
+        harness.Series[sparse] = (from, to) => Harness.Cycle(to.AddDays(-5), to, [120]);
+        harness.Series[worn] = (from, to) => Harness.Cycle(from, to, [120]);
+
+        var review = await harness.Service.GetReviewAsync(
+            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+
+        var sparseStatistics = review.People.Single(p => p.TenantId == sparse).Statistics!;
+        sparseStatistics.CgmActivePercent.Should().BeLessThan(TenantReviewThresholds.ConsensusSufficientWear);
+        sparseStatistics.LowWear.Should().BeTrue();
+        review.People.Single(p => p.TenantId == worn).Statistics!.LowWear.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(4.25, 4.3)]
+    [InlineData(4.35, 4.4)]
+    [InlineData(0.05, 0.1)]
+    [InlineData(12.0, 12.0)]
+    public void Every_band_figure_rounds_half_away_from_zero(double percent, double expected) =>
+        TenantOverviewService.BandFigure(percent).Should().Be(expected);
+
+    [Fact]
+    public void Below_range_never_reads_lower_than_the_very_low_inside_it()
+    {
+        var bands = new TimeInRangePercentages { VeryLow = 4.25, Low = 0, Target = 95.75 };
+
+        var below = TenantOverviewService.BandFigure(bands.BelowRange);
+        var veryLow = TenantOverviewService.BandFigure(bands.VeryLow);
+
+        below.Should().BeGreaterThanOrEqualTo(veryLow);
+        below.Should().Be(4.3, "half to even would read 4.2 beside a very low of 4.3");
+    }
+
+    [Fact]
+    public async Task A_period_without_readings_has_no_band_figures_and_no_hourly_profile()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        SeedMembership(options, subjectId, "quiet", ReportReader);
+        var harness = new Harness(options);
+
+        var review = await harness.Service.GetReviewAsync(
+            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+
+        var statistics = review.People.Single().Statistics!;
+        statistics.TimeBelowRange.Should().BeNull();
+        statistics.TimeVeryLow.Should().BeNull();
+        statistics.TimeAboveRange.Should().BeNull();
+        statistics.TimeVeryHigh.Should().BeNull();
+        statistics.Gri.Should().BeNull();
+        statistics.HourlyProfile.Should().BeNull();
+    }
+
+    [Fact]
+    public void An_hour_with_too_few_days_or_readings_has_no_percentiles_and_the_rest_are_rounded()
+    {
+        static AveragedStats Hour(int hour, int days, int count, double p5) => new()
+        {
+            Hour = hour,
+            DayCount = days,
+            Count = count,
+            Percentiles = new GlucosePercentiles { P5 = p5, P25 = 90.4, P50 = 120.5, P75 = 150, P95 = 210.49 },
+        };
+
+        var profile = TenantOverviewService.HourlyProfileOf(
+        [
+            Hour(0, StatisticsService.HourlyPatternsMinimumDays, StatisticsService.HourlyPatternsMinimumReadings, 62.5),
+            Hour(1, StatisticsService.HourlyPatternsMinimumDays - 1, 100, 60),
+            Hour(2, 14, StatisticsService.HourlyPatternsMinimumReadings - 1, 60),
+        ], low: 70);
+
+        profile.P5.Should().HaveCount(24);
+        profile.P5[0].Should().Be(63);
+        profile.P25[0].Should().Be(90);
+        profile.P50[0].Should().Be(121);
+        profile.P75[0].Should().Be(150);
+        profile.P95[0].Should().Be(210);
+        foreach (var hours in new[] { profile.P5, profile.P25, profile.P50, profile.P75, profile.P95 })
+            hours.Skip(1).Should().OnlyContain(value => value == null, "hour 1 has too few days, 2 too few readings and the rest none");
+        profile.LowestMedianHour.Should().Be(0);
+        profile.HighestP95Hour.Should().Be(0);
+        profile.LowP5Hours.Should().Equal([0], "only hour 0 is ranked, and its 5th percentile of 63 is below 70");
+        profile.LowMedianHours.Should().BeEmpty("hours 1 and 2 are not ranked, so their low readings name no hour");
+    }
+
+    [Fact]
+    public void The_profile_names_the_hours_whose_5th_percentile_or_median_is_below_the_low_edge_as_stated()
+    {
+        static AveragedStats Hour(int hour, double p5, double median) => new()
+        {
+            Hour = hour,
+            DayCount = 14,
+            Count = 100,
+            Percentiles = new GlucosePercentiles { P5 = p5, P25 = 90, P50 = median, P75 = 160, P95 = 220 },
+        };
+
+        var profile = TenantOverviewService.HourlyProfileOf(
+            [Hour(2, 55, 68), Hour(3, 69.5, 100), Hour(4, 69.4, 110), Hour(9, 80, 120)], low: 70);
+
+        profile.LowP5Hours.Should().Equal([2, 4], "69.5 is stated as 70, which is not below 70");
+        profile.LowMedianHours.Should().Equal([2]);
+    }
+
+    [Fact]
+    public void The_profile_names_the_first_hour_of_the_lowest_median_and_of_the_highest_95th_percentile()
+    {
+        static AveragedStats Hour(int hour, double median, double high) => new()
+        {
+            Hour = hour,
+            DayCount = 14,
+            Count = 100,
+            Percentiles = new GlucosePercentiles { P5 = 60, P25 = 90, P50 = median, P75 = 160, P95 = high },
+        };
+
+        var profile = TenantOverviewService.HourlyProfileOf(
+            [Hour(1, 140, 200), Hour(3, 95, 260), Hour(5, 95, 240), Hour(18, 160, 260)], low: 70);
+
+        profile.LowestMedianHour.Should().Be(3);
+        profile.HighestP95Hour.Should().Be(3);
+        TenantOverviewService.HourlyProfileOf([], low: 70).LowestMedianHour.Should().BeNull();
+        TenantOverviewService.HourlyProfileOf([], low: 70).HighestP95Hour.Should().BeNull();
+    }
+
     private sealed class Harness
     {
         private const int SamplesPerDay = 48;
@@ -323,6 +511,9 @@ public partial class TenantOverviewReviewTests
         public Dictionary<Guid, Func<DateTime, DateTime, IReadOnlyList<SensorGlucose>>> Series { get; } = [];
         public List<(Guid Tenant, DateTime From, DateTime To)> Reads { get; } = [];
         public Guid? Failing { get; init; }
+
+        /// <summary>The time zone every person's clock reads in.</summary>
+        public string TimeZone { get; set; } = "UTC";
         public Mock<ITeamRepository> Teams { get; } = new();
         public TenantOverviewService Service { get; }
 
@@ -331,7 +522,7 @@ public partial class TenantOverviewReviewTests
             var local = new MemoryCache(new MemoryCacheOptions());
             var distributed = TestTenantCache.Distributed(local);
             var therapy = new Mock<ITherapySettingsResolver>();
-            therapy.Setup(r => r.GetTimezoneAsync(null, It.IsAny<CancellationToken>())).ReturnsAsync("UTC");
+            therapy.Setup(r => r.GetTimezoneAsync(null, It.IsAny<CancellationToken>())).ReturnsAsync(() => TimeZone);
             var statistics = new StatisticsService(TimeProvider.System);
 
             var services = new ServiceCollection();
@@ -424,6 +615,26 @@ public partial class TenantOverviewReviewTests
             (from, to) => to == Now
                 ? Readings(from, to, current)
                 : Readings(previousDaysOfData is { } days ? to.AddDays(-days) : from, to, previous);
+
+        /// <summary>Half-hourly readings whose value is <paramref name="valueAt"/> of the UTC hour they are in.</summary>
+        public static IReadOnlyList<SensorGlucose> ByUtcHour(DateTime from, DateTime to, Func<int, double> valueAt)
+        {
+            var step = TimeSpan.FromDays(1) / SamplesPerDay;
+            var readings = new List<SensorGlucose>();
+            for (var at = from; at < to; at += step)
+                readings.Add(new SensorGlucose { Mgdl = valueAt(at.Hour), Timestamp = at });
+            return readings;
+        }
+
+        /// <summary>Half-hourly readings that take each value of <paramref name="values"/> in turn.</summary>
+        public static IReadOnlyList<SensorGlucose> Cycle(DateTime from, DateTime to, double[] values)
+        {
+            var step = TimeSpan.FromDays(1) / SamplesPerDay;
+            var readings = new List<SensorGlucose>();
+            for (var (at, i) = (from, 0); at < to; at += step, i++)
+                readings.Add(new SensorGlucose { Mgdl = values[i % values.Length], Timestamp = at });
+            return readings;
+        }
 
         private static List<SensorGlucose> Readings(DateTime from, DateTime to, int inRangeOfFour)
         {

@@ -32,29 +32,21 @@ internal static class StateSpanSuccession
     /// <summary>Spans whose neighbours one statement reads.</summary>
     internal const int LookupsPerStatement = 200;
 
-    /// <summary>
-    /// Whether a span of <paramref name="category"/> conflicts only with spans of its line
-    /// (<see cref="PumpModeLines"/>): in PumpMode a loop mode and a suspension can overlap. Other exclusive
-    /// categories conflict whatever their state.
-    /// </summary>
-    internal static bool LineScoped(string category) =>
-        string.Equals(category, nameof(StateSpanCategory.PumpMode), StringComparison.OrdinalIgnoreCase);
-
     /// <summary>A span can follow only spans of its category, and in PumpMode only of its line.</summary>
     internal static (string Category, PumpModeLine? Line, DateTime Start) Key(string category, string? state, DateTime start) =>
-        (category, LineScoped(category) ? PumpModeLines.Of(state) : null, start);
+        (category, StateSpanSuccessionRule.LineScoped(category) ? PumpModeLines.Of(state) : null, start);
 
     /// <summary>
     /// Whether <paramref name="later"/> is a live span that ends <paramref name="open"/>, whose metadata
-    /// is <paramref name="metadata"/>.
+    /// is <paramref name="metadata"/>: <see cref="StateSpanSuccessionRule.Follows"/> and, in Override, one
+    /// that is not the same override.
     /// </summary>
     internal static bool Follows(
         StateSpanEntity open, IDictionary<string, object>? metadata, StateSpanEntity later) =>
         later.DeletedAt == null
-        && string.Equals(later.Category, open.Category, StringComparison.Ordinal)
-        && later.StartTimestamp > open.StartTimestamp
-        && (!LineScoped(open.Category) || PumpModeLines.OnOneLine(later.State, open.State))
-        && !EndsNothing(later)
+        && StateSpanSuccessionRule.Follows(
+            open.Category, open.State, open.StartTimestamp,
+            later.Category, later.State, later.StartTimestamp, later.EndTimestamp)
         && Supersedes(open, metadata, later);
 
     /// <summary>
@@ -64,7 +56,7 @@ internal static class StateSpanSuccession
     /// span so releases the spans it ended (<see cref="Extensions.StateSpanSupersessionExtensions.SaveUploadAsync"/>).
     /// </summary>
     internal static bool EndsNothing(StateSpanEntity span) =>
-        LineScoped(span.Category) && span.EndTimestamp == span.StartTimestamp;
+        StateSpanSuccessionRule.EndsNothing(span.Category, span.StartTimestamp, span.EndTimestamp);
 
     /// <summary>
     /// Whether <paramref name="entity"/> ends <paramref name="other"/> in an exclusive category.
@@ -112,7 +104,7 @@ internal static class StateSpanSuccession
     {
         var seen = new HashSet<Guid>();
         for (var span = removed;
-             LineScoped(span.Category) && span.EndTimestamp is not null && !EndsNothing(span) && seen.Add(span.Id);
+             StateSpanSuccessionRule.LineScoped(span.Category) && span.EndTimestamp is not null && !EndsNothing(span) && seen.Add(span.Id);
              span = superseders[span.SupersededById!.Value])
         {
             if (Extensions.StateSpanSupersessionExtensions.SupersededEnd(span, superseders) is null)

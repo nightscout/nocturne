@@ -125,7 +125,7 @@ public class AlertAcknowledgeEndpointTests
         await using var db = new NocturneDbContext(_options) { TenantId = _tenantId };
         var receipt = await db.AlertExcursionReceipts.SingleAsync();
         receipt.AlertExcursionId.Should().Be(excursionId);
-        receipt.ActorKind.Should().Be(AlertReceiptActorKind.Member);
+        receipt.ActorKind.Should().Be(AlertActorKind.Member);
         receipt.ActorId.Should().Be(_subjectId);
     }
 

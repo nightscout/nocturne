@@ -3,7 +3,7 @@ import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { flushSync } from "svelte";
 import { page as pageState } from "$app/state";
-import { AlertConditionType, AlertReceiptActorKind, type ActiveExcursionResponse } from "@nocturne/api-client";
+import { AlertConditionType, AlertActorKind, type ActiveExcursionResponse } from "@nocturne/api-client";
 import { formatDateTimeCompact } from "#lib/utils/formatting.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
@@ -44,8 +44,8 @@ describe("AlertBanner", () => {
 		activeAlerts = [{
 			...firing,
 			receipts: [
-				{ actorKind: AlertReceiptActorKind.PublicLink, seenAt: new Date().toISOString() },
-				{ actorKind: AlertReceiptActorKind.Guest, actorLabel: "Grandma", seenAt: new Date().toISOString() },
+				{ actorKind: AlertActorKind.PublicLink, seenAt: new Date().toISOString() },
+				{ actorKind: AlertActorKind.Guest, actorLabel: "Grandma", seenAt: new Date().toISOString() },
 			],
 		}];
 

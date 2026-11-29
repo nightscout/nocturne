@@ -337,6 +337,75 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.ToTable("alert_excursions", (string)null);
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.AlertExcursionEventEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<string>("ActorKind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("actor_kind");
+
+                    b.Property<string>("ActorLabel")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("actor_label");
+
+                    b.Property<Guid>("AlertExcursionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("alert_excursion_id");
+
+                    b.Property<Guid?>("AlertInstanceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("alert_instance_id");
+
+                    b.Property<Guid?>("GrantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("grant_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<DateTime?>("SnoozedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("snoozed_until");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AlertExcursionId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_alert_excursion_events_acknowledged")
+                        .HasFilter("kind = 'Acknowledged'");
+
+                    b.HasIndex("AlertInstanceId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("AlertExcursionId", "OccurredAt")
+                        .HasDatabaseName("ix_alert_excursion_events_excursion_occurred");
+
+                    b.ToTable("alert_excursion_events");
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.AlertExcursionMuteEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -807,12 +876,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<bool>("AwaitingRearm")
                         .HasColumnType("boolean")
                         .HasColumnName("awaiting_rearm");
-
-                    b.Property<int>("ConfirmationCount")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasDefaultValue(0)
-                        .HasColumnName("confirmation_count");
 
                     b.Property<string>("HeldFacts")
                         .HasColumnType("text")
@@ -11887,6 +11950,30 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("AlertRule");
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.AlertExcursionEventEntity", b =>
+                {
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.AlertExcursionEntity", "AlertExcursion")
+                        .WithMany()
+                        .HasForeignKey("AlertExcursionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.AlertInstanceEntity", "AlertInstance")
+                        .WithMany()
+                        .HasForeignKey("AlertInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("AlertExcursion");
+
+                    b.Navigation("AlertInstance");
                 });
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.AlertExcursionMuteEntity", b =>
