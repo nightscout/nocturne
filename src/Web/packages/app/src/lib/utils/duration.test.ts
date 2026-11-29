@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import {
+  formatCountdown,
   formatElapsedDuration,
   formatElapsedMs,
   formatMinutesDuration,
@@ -30,6 +31,41 @@ describe("formatMinutesDuration", () => {
   it("keeps counting in hours past a day", () => {
     expect(formatMinutesDuration(25 * 60 + 30)).toBe("25h 30m");
     expect(formatMinutesDuration(48 * 60)).toBe("48h");
+  });
+});
+
+describe("formatCountdown", () => {
+  const now = Date.parse("2025-03-05T14:00:00Z");
+  const at = (offsetMs: number) => new Date(now + offsetMs);
+
+  it("reads under a minute as 0m", () => {
+    expect(formatCountdown(at(30_000), now)).toBe("0m");
+  });
+
+  it("floors to the whole minute instead of rounding", () => {
+    expect(formatCountdown(at(59 * 60_000 + 59_900), now)).toBe("59m");
+    expect(formatCountdown(at(60 * 60_000 - 1 + 3_600_000), now)).toBe("1h 59m");
+  });
+
+  it("drops the minutes when exactly whole hours are left", () => {
+    expect(formatCountdown(at(2 * 3_600_000), now)).toBe("2h");
+  });
+
+  it("reads 1 h 59 m 59 s as 1h 59m", () => {
+    expect(formatCountdown(at(3_600_000 + 59 * 60_000 + 59_000), now)).toBe(
+      "1h 59m"
+    );
+  });
+
+  it("yields null once the instant has passed or is now", () => {
+    expect(formatCountdown(at(-1), now)).toBeNull();
+    expect(formatCountdown(at(0), now)).toBeNull();
+  });
+
+  it("accepts a Date or an ISO string", () => {
+    const iso = "2025-03-05T16:15:00Z";
+    expect(formatCountdown(new Date(iso), now)).toBe("2h 15m");
+    expect(formatCountdown(iso, now)).toBe("2h 15m");
   });
 });
 

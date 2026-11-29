@@ -2,6 +2,7 @@
   import FlaskConical from "@lucide/svelte/icons/flask-conical";
   import { Banner } from "#lib/components/ui/banner/index.js";
   import { Now } from "#lib/hooks/now.svelte.js";
+  import { formatCountdown } from "#lib/utils/duration.js";
   import type { DemoPersona } from "#lib/authorization/demo-subject.js";
 
   interface Props {
@@ -48,13 +49,8 @@
 
   const remaining = $derived.by(() => {
     if (!resetAt) return null;
-    const ms = new Date(resetAt).getTime() - now.current;
-    if (ms <= 0) return "Resetting soon";
-    const totalMinutes = Math.floor(ms / 60_000);
-    const hours = Math.floor(totalMinutes / 60);
-    const minutes = totalMinutes % 60;
-    if (hours > 0) return `Resets in ${hours}h ${minutes}m`;
-    return `Resets in ${minutes}m`;
+    const left = formatCountdown(resetAt, now.current);
+    return left === null ? "Resetting soon" : `Resets in ${left}`;
   });
 </script>
 
