@@ -1,0 +1,384 @@
+=== cycle 1
+Time: 4.027 ms
+Time: 492.016 ms
+Time: 824.668 ms
+Time: 838.192 ms
+Time: 59.217 ms
+Time: 46.287 ms
+Time: 72.140 ms
+Time: 164.211 ms
+ inserted | edited 
+----------+--------
+    10368 |    528
+(1 row)
+
+Time: 1.399 ms
+Time: 0.154 ms
+ moved 
+-------
+ 10373
+(1 row)
+
+Time: 2614.503 ms (00:02.615)
+ chunks_compressed 
+-------------------
+                 1
+(1 row)
+
+Time: 217.652 ms
+Time: 965.451 ms
+Time: 0.135 ms
+ snap 
+------
+ 
+(1 row)
+
+Time: 162.875 ms
+=== cycle 2
+Time: 3.306 ms
+Time: 256.215 ms
+Time: 826.659 ms
+Time: 657.497 ms
+Time: 32.113 ms
+Time: 46.004 ms
+Time: 46.271 ms
+Time: 94.837 ms
+ inserted | edited 
+----------+--------
+    10368 |    725
+(1 row)
+
+Time: 1.439 ms
+Time: 0.142 ms
+ moved 
+-------
+ 10360
+(1 row)
+
+Time: 1787.745 ms (00:01.788)
+ chunks_compressed 
+-------------------
+                 1
+(1 row)
+
+Time: 204.565 ms
+Time: 195.454 ms
+Time: 0.185 ms
+ snap 
+------
+ 
+(1 row)
+
+Time: 90.846 ms
+=== cycle 3
+Time: 7.150 ms
+Time: 185.615 ms
+Time: 430.822 ms
+Time: 652.007 ms
+Time: 51.648 ms
+Time: 46.072 ms
+Time: 125.923 ms
+Time: 93.252 ms
+ inserted | edited 
+----------+--------
+    10368 |    662
+(1 row)
+
+Time: 1.428 ms
+Time: 0.149 ms
+ moved 
+-------
+ 10370
+(1 row)
+
+Time: 921.231 ms
+ chunks_compressed 
+-------------------
+                 1
+(1 row)
+
+Time: 116.870 ms
+Time: 164.797 ms
+Time: 0.143 ms
+ snap 
+------
+ 
+(1 row)
+
+Time: 89.106 ms
+=== cycle 4
+Time: 3.691 ms
+Time: 145.844 ms
+Time: 431.066 ms
+Time: 340.400 ms
+Time: 1.685 ms
+Time: 10.040 ms
+Time: 30.929 ms
+Time: 32.072 ms
+ inserted | edited 
+----------+--------
+    10368 |    624
+(1 row)
+
+Time: 1.498 ms
+Time: 0.155 ms
+ moved 
+-------
+ 10376
+(1 row)
+
+Time: 524.783 ms
+ chunks_compressed 
+-------------------
+                 1
+(1 row)
+
+Time: 94.123 ms
+Time: 99.120 ms
+Time: 0.133 ms
+ snap 
+------
+ 
+(1 row)
+
+Time: 60.475 ms
+=== cycle 5
+Time: 3.215 ms
+Time: 146.636 ms
+Time: 474.779 ms
+Time: 413.763 ms
+Time: 14.456 ms
+Time: 27.230 ms
+Time: 69.012 ms
+Time: 49.461 ms
+ inserted | edited 
+----------+--------
+    10368 |    668
+(1 row)
+
+Time: 1.404 ms
+Time: 0.144 ms
+ moved 
+-------
+ 10362
+(1 row)
+
+Time: 830.410 ms
+ chunks_compressed 
+-------------------
+                 1
+(1 row)
+
+Time: 148.669 ms
+Time: 272.740 ms
+Time: 0.135 ms
+ snap 
+------
+ 
+(1 row)
+
+Time: 155.727 ms
+=== cycle 6
+Time: 3.441 ms
+Time: 206.908 ms
+Time: 625.057 ms
+Time: 745.861 ms
+Time: 19.621 ms
+Time: 45.131 ms
+Time: 35.149 ms
+Time: 42.339 ms
+ inserted | edited 
+----------+--------
+    10368 |    545
+(1 row)
+
+Time: 6.488 ms
+Time: 0.188 ms
+ moved 
+-------
+ 10365
+(1 row)
+
+Time: 1354.120 ms (00:01.354)
+ chunks_compressed 
+-------------------
+                 1
+(1 row)
+
+Time: 160.217 ms
+Time: 142.272 ms
+Time: 0.141 ms
+ snap 
+------
+ 
+(1 row)
+
+Time: 95.736 ms
+=== cycle 7
+Time: 3.161 ms
+Time: 204.726 ms
+Time: 474.433 ms
+Time: 333.697 ms
+Time: 1.935 ms
+Time: 11.179 ms
+Time: 36.913 ms
+Time: 31.950 ms
+ inserted | edited 
+----------+--------
+    10368 |    714
+(1 row)
+
+Time: 3.087 ms
+Time: 0.491 ms
+ moved 
+-------
+ 10369
+(1 row)
+
+Time: 369.302 ms
+ chunks_compressed 
+-------------------
+                 1
+(1 row)
+
+Time: 82.240 ms
+Time: 106.613 ms
+Time: 0.139 ms
+ snap 
+------
+ 
+(1 row)
+
+Time: 39.944 ms
+=== cycle 8
+Time: 3.281 ms
+Time: 85.513 ms
+Time: 315.942 ms
+Time: 247.746 ms
+Time: 1.280 ms
+Time: 7.781 ms
+Time: 17.497 ms
+Time: 21.198 ms
+ inserted | edited 
+----------+--------
+    10368 |    588
+(1 row)
+
+Time: 1.529 ms
+Time: 0.127 ms
+ moved 
+-------
+ 10375
+(1 row)
+
+Time: 307.748 ms
+ chunks_compressed 
+-------------------
+                 1
+(1 row)
+
+Time: 60.845 ms
+Time: 62.898 ms
+Time: 0.520 ms
+ snap 
+------
+ 
+(1 row)
+
+Time: 51.500 ms
+=== cycle 9
+Time: 3.080 ms
+Time: 82.443 ms
+Time: 272.142 ms
+Time: 214.052 ms
+Time: 1.459 ms
+Time: 7.847 ms
+Time: 21.671 ms
+Time: 19.688 ms
+ inserted | edited 
+----------+--------
+    10368 |    559
+(1 row)
+
+Time: 1.321 ms
+Time: 0.169 ms
+ moved 
+-------
+ 10363
+(1 row)
+
+Time: 270.656 ms
+ chunks_compressed 
+-------------------
+                 1
+(1 row)
+
+Time: 54.018 ms
+Time: 52.061 ms
+Time: 0.149 ms
+ snap 
+------
+ 
+(1 row)
+
+Time: 36.659 ms
+=== cycle 10
+Time: 2.594 ms
+Time: 70.188 ms
+Time: 252.296 ms
+Time: 228.333 ms
+Time: 1.206 ms
+Time: 8.570 ms
+Time: 19.485 ms
+Time: 16.253 ms
+ inserted | edited 
+----------+--------
+    10368 |    619
+(1 row)
+
+Time: 1.558 ms
+Time: 0.206 ms
+ moved 
+-------
+ 10370
+(1 row)
+
+Time: 269.995 ms
+ chunks_compressed 
+-------------------
+                 1
+(1 row)
+
+Time: 59.899 ms
+Time: 45.604 ms
+Time: 0.158 ms
+ snap 
+------
+ 
+(1 row)
+
+Time: 40.411 ms
+      step       | tenants | rows_ref | rows_tiered | tenants_mismatched 
+-----------------+---------+----------+-------------+--------------------
+ after 10 cycles |      36 |  2286144 |     2286144 |                  0
+(1 row)
+
+              step               | hot_rows | cold_rows | hot_heap | hot_idx | hot_total | cold_total 
+---------------------------------+----------+-----------+----------+---------+-----------+------------
+ 0 before                        |  2182464 |         0 | 546 MB   | 798 MB  | 1343 MB   | 48 kB
+ 1 moved+compressed              |   311024 |   1871440 | 546 MB   | 798 MB  | 1343 MB   | 115 MB
+ 2 VACUUM (cloud role, MAINTAIN) |   311024 |   1871440 | 546 MB   | 798 MB  | 1344 MB   | 115 MB
+ 3 REINDEX CONCURRENTLY          |   311024 |   1871440 | 546 MB   | 111 MB  | 657 MB    | 115 MB
+ 4 VACUUM FULL                   |   311024 |   1871440 | 78 MB    | 111 MB  | 189 MB    | 115 MB
+ cycle 2026-11-20 18:36:00+00    |   311019 |   1881813 | 81 MB    | 118 MB  | 199 MB    | 119 MB
+ cycle 2026-11-21 18:36:00+00    |   311027 |   1892173 | 81 MB    | 124 MB  | 204 MB    | 126 MB
+ cycle 2026-11-22 18:36:00+00    |   311025 |   1902543 | 81 MB    | 127 MB  | 208 MB    | 130 MB
+ cycle 2026-11-23 18:36:00+00    |   311017 |   1912919 | 81 MB    | 130 MB  | 211 MB    | 136 MB
+ cycle 2026-11-24 18:36:00+00    |   311023 |   1923281 | 81 MB    | 132 MB  | 213 MB    | 143 MB
+ cycle 2026-11-25 18:36:00+00    |   311026 |   1933646 | 81 MB    | 136 MB  | 216 MB    | 150 MB
+ cycle 2026-11-26 18:36:00+00    |   311025 |   1944015 | 81 MB    | 138 MB  | 219 MB    | 157 MB
+ cycle 2026-11-27 18:36:00+00    |   311018 |   1954390 | 81 MB    | 141 MB  | 222 MB    | 164 MB
+ cycle 2026-11-28 18:36:00+00    |   311023 |   1964753 | 81 MB    | 144 MB  | 224 MB    | 170 MB
+ cycle 2026-11-29 18:36:00+00    |   311021 |   1975123 | 81 MB    | 146 MB  | 227 MB    | 177 MB
+(15 rows)
+

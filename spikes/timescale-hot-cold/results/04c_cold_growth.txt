@@ -1,0 +1,18 @@
+ cold_before_vacuum 
+--------------------
+ 154 MB
+(1 row)
+
+ chunk_name | status | unc_heap | unc_idx | comp_total | comp_batches | comp_dead 
+------------+--------+----------+---------+------------+--------------+-----------
+(0 rows)
+
+ cold_after_vacuum 
+-------------------
+ 154 MB
+(1 row)
+
+ chunk_name | status | unc_heap | unc_idx | comp_total | comp_batches | comp_dead 
+------------+--------+----------+---------+------------+--------------+-----------
+(0 rows)
+

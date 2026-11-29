@@ -1,0 +1,75 @@
+Time: 2.140 ms
+ chunks_compressed 
+-------------------
+                12
+(1 row)
+
+Time: 12115.432 ms (00:12.115)
+Time: 0.793 ms
+ snap 
+------
+ 
+(1 row)
+
+Time: 439.811 ms
+    step    | tenants | rows_ref | rows_tiered | tenants_mismatched 
+------------+---------+----------+-------------+--------------------
+ after move |      36 |  2182464 |     2182464 |                  0
+(1 row)
+
+Time: 25991.638 ms (00:25.992)
+Time: 0.278 ms
+Time: 5186.594 ms (00:05.187)
+Time: 0.135 ms
+ snap 
+------
+ 
+(1 row)
+
+Time: 68.088 ms
+Time: 0.203 ms
+Time: 7414.891 ms (00:07.415)
+Time: 0.145 ms
+ snap 
+------
+ 
+(1 row)
+
+Time: 51.595 ms
+Time: 4149.528 ms (00:04.150)
+Time: 579.435 ms
+ snap 
+------
+ 
+(1 row)
+
+Time: 58.044 ms
+Time: 121.219 ms
+              step               | hot_rows | cold_rows | hot_heap | hot_idx | hot_total | cold_total | tiered_total 
+---------------------------------+----------+-----------+----------+---------+-----------+------------+--------------
+ 0 before                        |  2182464 |         0 | 546 MB   | 798 MB  | 1343 MB   | 48 kB      | 1343 MB
+ 1 moved+compressed              |   311024 |   1871440 | 546 MB   | 798 MB  | 1343 MB   | 115 MB     | 1458 MB
+ 2 VACUUM (cloud role, MAINTAIN) |   311024 |   1871440 | 546 MB   | 798 MB  | 1344 MB   | 115 MB     | 1459 MB
+ 3 REINDEX CONCURRENTLY          |   311024 |   1871440 | 546 MB   | 111 MB  | 657 MB    | 115 MB     | 772 MB
+ 4 VACUUM FULL                   |   311024 |   1871440 | 78 MB    | 111 MB  | 189 MB    | 115 MB     | 304 MB
+(5 rows)
+
+Time: 0.663 ms
+ ref_total_today_layout 
+------------------------
+ 1344 MB
+(1 row)
+
+Time: 0.359 ms
+ total_chunks | number_compressed_chunks | before_compression_table_bytes | before_compression_index_bytes | before_compression_toast_bytes | before_compression_total_bytes | after_compression_table_bytes | after_compression_index_bytes | after_compression_toast_bytes | after_compression_total_bytes | node_name 
+--------------+--------------------------+--------------------------------+--------------------------------+--------------------------------+--------------------------------+-------------------------------+-------------------------------+-------------------------------+-------------------------------+-----------
+           12 |                       12 |                      489627648 |                      475521024 |                          98304 |                      965246976 |                       6881280 |                        278528 |                     112828416 |                     119988224 | 
+(1 row)
+
+Time: 2.538 ms
+ chunks | compressed 
+--------+------------
+     12 |         12
+(1 row)
+
+Time: 4.113 ms

@@ -1,0 +1,37 @@
+Time: 5.002 ms
+Time: 1.209 ms
+Time: 0.240 ms
+NOTICE:  relation "sizes" already exists, skipping
+Time: 1.914 ms
+Time: 1.724 ms
+Time: 0.477 ms
+ snap 
+------
+ 
+(1 row)
+
+Time: 154.236 ms
+  step  | tenants | rows_ref | rows_tiered | tenants_mismatched 
+--------+---------+----------+-------------+--------------------
+ before |      36 |  2182464 |     2182464 |                  0
+(1 row)
+
+Time: 20021.575 ms (00:20.022)
+Time: 0.192 ms
+  moved  
+---------
+ 1871440
+(1 row)
+
+Time: 42101.833 ms (00:42.102)
+ERROR:  column ch.schema_name does not exist
+LINE 1: SELECT format('%I.%I', ch.schema_name, ch.table_name)::regcl...
+                               ^
+HINT:  Perhaps you meant to reference the column "h.schema_name".
+QUERY:  SELECT format('%I.%I', ch.schema_name, ch.table_name)::regclass
+        FROM _timescaledb_catalog.chunk ch
+        JOIN _timescaledb_catalog.hypertable h ON h.id = ch.hypertable_id
+        WHERE h.schema_name = 'cold' AND h.table_name = tbl AND NOT ch.dropped
+          AND (ch.status & 1 = 0 OR ch.status & 8 <> 0)
+CONTEXT:  PL/pgSQL function tiering.compress(text) line 4 at FOR over SELECT rows
+Time: 3.431 ms

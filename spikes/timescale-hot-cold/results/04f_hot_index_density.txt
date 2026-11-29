@@ -1,0 +1,19 @@
+                        indexrelid                        |     sz     | leaf_density 
+----------------------------------------------------------+------------+--------------
+ sensor_glucose_tenant_id_data_source_timestamp_idx       | 32 MB      |           59
+ sensor_glucose_tenant_id_sys_updated_at_id_idx           | 29 MB      |           57
+ sensor_glucose_tenant_id_timestamp_id_idx                | 27 MB      |           57
+ sensor_glucose_tenant_id_timestamp_idx                   | 19 MB      |           59
+ ix_sensor_glucose_tenant_source_sync_id                  | 18 MB      |           59
+ ix_sensor_glucose_tenant_legacy_id                       | 16 MB      |           59
+ "PK_sensor_glucose"                                      | 13 MB      |           71
+ sensor_glucose_timestamp_idx                             | 9664 kB    |           67
+ sensor_glucose_tenant_id_device_data_source_idx          | 3632 kB    |           64
+ sensor_glucose_patient_device_id_idx                     | 3440 kB    |           64
+ sensor_glucose_correlation_id_idx                        | 2632 kB    |           79
+ sensor_glucose_tenant_id_legacy_id_idx                   | 112 kB     |           51
+ sensor_glucose_deleted_at_idx                            | 64 kB      |           65
+ sensor_glucose_tenant_id_legacy_id_idx1                  | 8192 bytes |          NaN
+ sensor_glucose_tenant_id_data_source_sync_identifier_idx | 8192 bytes |          NaN
+(15 rows)
+

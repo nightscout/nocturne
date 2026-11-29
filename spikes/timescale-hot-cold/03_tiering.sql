@@ -123,17 +123,19 @@ END $$;
 -- The mover. One transaction per tenant: DELETE ... RETURNING from hot feeds the INSERT into cold, so
 -- a row is visible on exactly one side to every snapshot. The tenant GUC is set per tenant because the
 -- hot table has FORCE RLS and this role does not bypass it.
+-- No SET clause: a procedure with one cannot COMMIT. Every name inside is schema-qualified.
 CREATE PROCEDURE tiering.move(tbl text, cutoff timestamptz, INOUT moved bigint DEFAULT 0)
-LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+LANGUAGE plpgsql AS $$
 DECLARE
     t uuid; n bigint; cols text;
 BEGIN
-    SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) INTO cols
-    FROM pg_attribute WHERE attrelid = format('public.%I', tbl)::regclass AND attnum > 0 AND NOT attisdropped;
+    SELECT pg_catalog.string_agg(pg_catalog.quote_ident(attname), ', ' ORDER BY attnum) INTO cols
+    FROM pg_catalog.pg_attribute
+    WHERE attrelid = pg_catalog.format('public.%I', tbl)::pg_catalog.regclass AND attnum > 0 AND NOT attisdropped;
     moved := 0;
     FOR t IN SELECT id FROM public.tenants ORDER BY id LOOP
-        PERFORM set_config('app.current_tenant_id', t::text, true);
-        EXECUTE format($m$
+        PERFORM pg_catalog.set_config('app.current_tenant_id', t::text, true);
+        EXECUTE pg_catalog.format($m$
             WITH m AS (DELETE FROM public.%1$I WHERE tenant_id = $1 AND "timestamp" < $2 RETURNING %2$s)
             INSERT INTO cold.%1$I (%2$s) SELECT %2$s FROM m$m$, tbl, cols) USING t, cutoff;
         GET DIAGNOSTICS n = ROW_COUNT;
@@ -142,19 +144,24 @@ BEGIN
     END LOOP;
 END $$;
 
--- Compresses every cold chunk that holds uncompressed rows (new, or partial after a move or an edit).
+-- Compresses every cold chunk that holds uncompressed rows (new, or partial after a move or an edit),
+-- then reindexes it.
 -- chunk status bit 1 = compressed, 8 = partial.
 CREATE FUNCTION tiering.compress(tbl text) RETURNS int LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 DECLARE c regclass; n int := 0;
 BEGIN
     FOR c IN
-        SELECT format('%I.%I', ch.schema_name, ch.table_name)::regclass
+        SELECT ch.relid::regclass
         FROM _timescaledb_catalog.chunk ch
         JOIN _timescaledb_catalog.hypertable h ON h.id = ch.hypertable_id
-        WHERE h.schema_name = 'cold' AND h.table_name = tbl AND NOT ch.dropped
+        WHERE h.schema_name = 'cold' AND h.table_name = tbl
           AND (ch.status & 1 = 0 OR ch.status & 8 <> 0)
     LOOP
         PERFORM public.compress_chunk(c);
+        -- Rows inserted into a compressed chunk leave their B-tree entries behind after recompression
+        -- (34 MB on the receiving chunk after 10 daily moves); VACUUM does not return them, a REINDEX
+        -- of the now-empty uncompressed part does, in milliseconds.
+        EXECUTE format('REINDEX TABLE %s', c);
         n := n + 1;
     END LOOP;
     RETURN n;
