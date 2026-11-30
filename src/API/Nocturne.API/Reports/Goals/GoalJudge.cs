@@ -54,10 +54,11 @@ public interface IGoalJudge
     /// <summary>
     /// <paramref name="goals"/> as a reader holding <paramref name="granted"/> sees their terms, with no progress: nothing
     /// is read and nothing is audited. Whether the reader can check each goal's fact is still stated, since it needs no
-    /// read.
+    /// read. <paramref name="today"/> is the date on the person's calendar (<see cref="GoalJudge.TodayAsync"/>), so the
+    /// terms say a goal is overdue exactly as its judged view does.
     /// </summary>
     IReadOnlyList<GoalView> ViewTerms(
-        IReadOnlyList<Goal> goals, IReadOnlyList<Goal> all, IReadOnlySet<string> granted, bool historyLimited);
+        IReadOnlyList<Goal> goals, IReadOnlyList<Goal> all, IReadOnlySet<string> granted, bool historyLimited, DateOnly today);
 }
 
 /// <summary>
@@ -102,11 +103,11 @@ internal sealed class GoalJudge(GoalCatalogue catalogue) : IGoalJudge
     }
 
     public IReadOnlyList<GoalView> ViewTerms(
-        IReadOnlyList<Goal> goals, IReadOnlyList<Goal> all, IReadOnlySet<string> granted, bool historyLimited)
+        IReadOnlyList<Goal> goals, IReadOnlyList<Goal> all, IReadOnlySet<string> granted, bool historyLimited, DateOnly today)
     {
         var reader = new GoalReader(granted, historyLimited);
         var byId = all.ToDictionary(g => g.Id);
-        return [.. goals.Select(goal => GoalViews.Of(goal, Gate(goal, reader), byId))];
+        return [.. goals.Select(goal => GoalViews.Of(goal, Gate(goal, reader), byId, today))];
     }
 
     /// <summary>

@@ -576,7 +576,7 @@ public partial class FlagFactEvaluatorTests
         var mean = GoalOn("mean", GoalComparison.AtMost, 154);
         var proposed = GoalOn("cv", GoalComparison.AtMost, 36, state: GoalState.Proposed);
 
-        var views = JudgeOf(harness).ViewTerms([mean, proposed], [mean, proposed], Reports, false);
+        var views = JudgeOf(harness).ViewTerms([mean, proposed], [mean, proposed], Reports, false, TermsDay);
 
         harness.GlucoseReads.Should().Be(0);
         (await harness.AuditRowsAsync()).Should().BeEmpty();
@@ -596,7 +596,7 @@ public partial class FlagFactEvaluatorTests
         var goal = GoalOn("timeInRangePercent", GoalComparison.AtLeast, 70);
         var granted = historyLimited ? Reports : new HashSet<string> { Scope.ReportsRead };
 
-        var view = JudgeOf(harness).ViewTerms([goal], [goal], granted, historyLimited).Single();
+        var view = JudgeOf(harness).ViewTerms([goal], [goal], granted, historyLimited, TermsDay).Single();
 
         view.Uncheckable.Should().Be(reason);
         view.MissingScope.Should().Be(missing);
@@ -609,8 +609,20 @@ public partial class FlagFactEvaluatorTests
         var harness = new Harness();
         var goal = GoalOn("removed", GoalComparison.AtLeast, 70);
 
-        JudgeOf(harness).ViewTerms([goal], [goal], Reports, false).Single().Uncheckable.Should().Be(GoalUncheckableReason.UnknownFact);
+        JudgeOf(harness).ViewTerms([goal], [goal], Reports, false, TermsDay).Single().Uncheckable.Should().Be(GoalUncheckableReason.UnknownFact);
     }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(0, false)]
+    public void Goal_terms_say_a_goal_is_overdue_as_its_judged_view_does(int daysPast, bool overdue)
+    {
+        var goal = GoalOn("timeBelow", GoalComparison.AtMost, 4) with { DueOn = TermsDay.AddDays(-daysPast) };
+
+        JudgeOf(new Harness()).ViewTerms([goal], [goal], Reports, false, TermsDay).Single().Overdue.Should().Be(overdue);
+    }
+
+    private static readonly DateOnly TermsDay = new(2026, 11, 30);
 
     // ---- the report figure strips ----
 

@@ -99,7 +99,9 @@ public class GoalsController(
         var all = await goals.GetAllAsync(ct);
         var views = progress
             ? await ViewsAsync(all, all, StatusCodes.Status200OK, ct)
-            : judge.ViewTerms(all, all, HttpContext.GetGrantedScopes(), HttpContext.IsCallerHistoryClamped());
+            : judge.ViewTerms(
+                all, all, HttpContext.GetGrantedScopes(), HttpContext.IsCallerHistoryClamped(),
+                await GoalJudge.TodayAsync(HttpContext.RequestServices, time.GetUtcNow(), ct));
         var mayWrite = HttpContext.HasScope(Scope.GoalsWrite);
         var owner = mayWrite && await CallerIsOwnerAsync(ct);
         return Ok(new GoalsResponse(views, CanSet: owner, CanPropose: mayWrite && !owner));
