@@ -340,12 +340,12 @@ describe("a person's row", () => {
     expect(row().getByTestId("bg-delta").elements()).toHaveLength(0);
   });
 
-  it("uses the secondary badge for a count with no active-alert reason", async () => {
+  it("uses a neutral colour for a count with no active-alert reason", async () => {
     renderOne({ activeAlertCount: 2 });
 
     await expect
       .element(row().getByTestId("alert-badge"))
-      .toHaveClass(/bg-secondary/);
+      .toHaveClass(/text-muted-foreground/);
   });
 
   it("colours the tile from the server status for a current reading", async () => {
@@ -391,7 +391,7 @@ describe("a person's row", () => {
     expect(row().getByTestId("alert-badge").elements()).toHaveLength(0);
   });
 
-  it("shows the count in a severity badge and no lock when alerts are active", async () => {
+  it("shows the count in the severity colour and no lock when alerts are active", async () => {
     renderOne({
       activeAlertCount: 3,
       attention: [
@@ -404,7 +404,7 @@ describe("a person's row", () => {
 
     const badge = row().getByTestId("alert-badge");
     await expect.element(badge).toHaveTextContent("3");
-    await expect.element(badge).toHaveClass(/bg-severity-hazard/);
+    await expect.element(badge).toHaveClass(/text-severity-hazard/);
     expect(row().getByTitle(noAccessTitle).elements()).toHaveLength(0);
   });
 

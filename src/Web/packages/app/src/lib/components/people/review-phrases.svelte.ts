@@ -1,5 +1,6 @@
-import type { TimeInRangePercentages } from "@nocturne/api-client";
-import { bgText, formatNumber } from "#lib/utils/formatting.js";
+import type { TenantReviewThresholds, TimeInRangePercentages } from "@nocturne/api-client";
+import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
+import { bgText, bgValue, formatLocale, formatNumber } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
 import { hourOfDay, wholePercent, type Change } from "./review-format.js";
 
@@ -48,6 +49,70 @@ export function rangesLabel(percentages: TimeInRangePercentages, reliable: boole
     `in range ${wholePercent(percentages.target ?? 0)}, high ${wholePercent(percentages.high ?? 0)}, ` +
     `very high ${wholePercent(percentages.veryHigh ?? 0)}`;
   return reliable ? bands : `${bands}. Limited data`;
+}
+
+export type RangeBandKey = "veryHigh" | "high" | "target" | "low" | "veryLow";
+
+/**
+ * The value one step of the viewer's unit past a band edge, for the band the edge is outside: 181 after 180, 3.8
+ * before 3.9. The step is taken in the viewer's unit, since a step in mg/dL can round to the edge itself in mmol/L.
+ */
+function pastEdge(mgdl: number, direction: 1 | -1): string {
+  const mmol = glucoseUnits.current === "mmol";
+  const digits = mmol ? 1 : 0;
+  return (bgValue(mgdl) + direction * (mmol ? 0.1 : 1)).toLocaleString(formatLocale(), {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+}
+
+/**
+ * Every band of a time in ranges bar, highest first, each with its range in the viewer's unit and its figure:
+ * `High, 181–250: 24%`. A band whose edge the review does not give is named without a range.
+ */
+export function rangeBandLines(
+  percentages: TimeInRangePercentages,
+  thresholds: TenantReviewThresholds
+): { key: RangeBandKey; text: string }[] {
+  const { veryLow, low, high, veryHigh } = thresholds;
+  const figure = (value: number | undefined) => wholePercent(value ?? 0);
+  return [
+    {
+      key: "veryHigh",
+      text:
+        veryHigh != null
+          ? `Very high, above ${bgText(veryHigh)}: ${figure(percentages.veryHigh)}`
+          : `Very high: ${figure(percentages.veryHigh)}`,
+    },
+    {
+      key: "high",
+      text:
+        high != null && veryHigh != null
+          ? `High, ${pastEdge(high, 1)}–${bgText(veryHigh)}: ${figure(percentages.high)}`
+          : `High: ${figure(percentages.high)}`,
+    },
+    {
+      key: "target",
+      text:
+        low != null && high != null
+          ? `In range, ${bgText(low)}–${bgText(high)}: ${figure(percentages.target)}`
+          : `In range: ${figure(percentages.target)}`,
+    },
+    {
+      key: "low",
+      text:
+        veryLow != null && low != null
+          ? `Low, ${bgText(veryLow)}–${pastEdge(low, -1)}: ${figure(percentages.low)}`
+          : `Low: ${figure(percentages.low)}`,
+    },
+    {
+      key: "veryLow",
+      text:
+        veryLow != null
+          ? `Very low, below ${bgText(veryLow)}: ${figure(percentages.veryLow)}`
+          : `Very low: ${figure(percentages.veryLow)}`,
+    },
+  ];
 }
 
 /** The glucose by hour of a review, for a screen reader: the hours its median dips lowest and its 95th percentile peaks. */

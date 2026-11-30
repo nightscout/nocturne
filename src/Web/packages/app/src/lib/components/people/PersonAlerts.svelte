@@ -1,13 +1,18 @@
+<!--
+  A person's active alerts in a roster row: a warning icon in the colour of the most severe level, with the count
+  first when there is more than one, and each alert's name behind it (RowDisclosure). The button's name states the
+  alerts, so the colour is never the only sign. The person's panel states them in full.
+-->
 <script lang="ts">
-  import {
-    NotificationUrgency,
-    TenantOverviewAttentionKind,
-    type TenantOverviewItem,
-  } from "@nocturne/api-client";
-  import { Badge } from "#lib/components/ui/badge/index.js";
-  import Bell from "@lucide/svelte/icons/bell";
+  import { TenantOverviewAttentionKind, type TenantOverviewItem } from "@nocturne/api-client";
+  import { VALUE_TONE, alertLevel } from "#lib/components/status-pills/tracker-pill-style.svelte.js";
+  import { formatNumber } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import Lock from "@lucide/svelte/icons/lock";
+  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+  import RowDisclosure from "./RowDisclosure.svelte";
   import { activeAlertPhrase } from "./attention-phrases.svelte.js";
+  import { ruleLevelLabel } from "./flag-rule-text.svelte.js";
 
   interface Props {
     person: TenantOverviewItem;
@@ -17,26 +22,16 @@
 
   const count = $derived(person.activeAlertCount);
   const reason = $derived(
-    person.attention?.find(
-      (reason) => reason.kind === TenantOverviewAttentionKind.ActiveAlert
-    )
+    person.attention?.find((reason) => reason.kind === TenantOverviewAttentionKind.ActiveAlert)
   );
-  const level = $derived(reason?.level);
-  const label = $derived(reason ? activeAlertPhrase(reason, person) : undefined);
-  const variant = $derived.by(() => {
-    switch (level) {
-      case NotificationUrgency.Urgent:
-        return "severity-urgent" as const;
-      case NotificationUrgency.Hazard:
-        return "severity-hazard" as const;
-      case NotificationUrgency.Warn:
-        return "severity-warn" as const;
-      case NotificationUrgency.Info:
-        return "severity-info" as const;
-      default:
-        return "secondary" as const;
-    }
+  const names = $derived(reason?.alertNames ?? []);
+  const heading = $derived(plural(count ?? 0, ["# active alert", "# active alerts"]));
+  const levelLine = $derived.by(() => {
+    if (!reason?.level) return null;
+    const word = ruleLevelLabel(reason.level);
+    return (count ?? 0) > 1 ? `Highest level: ${word}` : `Level: ${word}`;
   });
+  const tone = $derived(VALUE_TONE[alertLevel(reason?.level ?? null)] || "text-muted-foreground");
 </script>
 
 {#if count == null}
@@ -49,14 +44,32 @@
     <Lock class="size-4" aria-hidden="true" />
   </span>
 {:else if count > 0}
-  <Badge {variant} class="relative shrink-0" data-testid="alert-badge" title={label}>
-    <Bell aria-hidden="true" />
-    {#if label}
-      <span class="sr-only">{label}</span>
-      <span aria-hidden="true">{count}</span>
-    {:else}
-      <span class="sr-only">Active alerts:</span>
-      {count}
-    {/if}
-  </Badge>
+  <RowDisclosure
+    label={reason ? activeAlertPhrase(reason, person) : heading}
+    description={levelLine ? `${heading}. ${levelLine}.` : `${heading}.`}
+    class={tone}
+    testid="alert-badge"
+  >
+    {#snippet trigger()}
+      {#if count > 1}
+        <span aria-hidden="true" data-testid="alert-count">{formatNumber(count)}</span>
+      {/if}
+      <TriangleAlert class="size-4" aria-hidden="true" />
+    {/snippet}
+    {#snippet detail()}
+      <div class="space-y-1" data-testid="alert-list">
+        <p class="font-medium">{heading}</p>
+        {#if names.length > 0}
+          <ul>
+            {#each names as name (name)}
+              <li>{name}</li>
+            {/each}
+          </ul>
+        {/if}
+        {#if levelLine}
+          <p class="text-muted-foreground">{levelLine}</p>
+        {/if}
+      </div>
+    {/snippet}
+  </RowDisclosure>
 {/if}
