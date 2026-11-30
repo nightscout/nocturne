@@ -195,6 +195,9 @@ jobs:
           name: openapi-v4-spec
           path: sdk/
 
+      - name: Authenticate with the bearer scheme only
+        run: node sdk/typescript/bearer-only.js sdk/openapi-v4.json
+
       - name: Generate TypeScript SDK
         uses: docker://openapitools/openapi-generator-cli:v7.21.0
         with:
