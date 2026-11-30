@@ -1789,6 +1789,7 @@ msgid "Calendar"
 msgstr ""
 
 #: src/lib/components/calendar/CalendarHeader.svelte
+#: src/lib/components/goals/GoalTrajectory.svelte
 #: src/lib/components/layout/ReportsFilterSidebar.svelte
 #: src/routes/(authenticated)/reports/+layout.svelte
 msgid "Today"
@@ -10312,7 +10313,11 @@ msgstr ""
 msgid "Faster"
 msgstr ""
 
+#. 0: rule; 1: dueDate(goal.dueOn)
+#. 0: rule; 1: dueDate(goal.dueOn)
 #. 0: faster; 1: formatElapsedMs(Math.abs(diff))
+#: src/lib/components/goals/goal-phrases.svelte.ts
+#: src/lib/components/goals/goal-phrases.svelte.ts
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
 msgid "{0} by {1}"
 msgstr ""
@@ -25604,6 +25609,7 @@ msgstr ""
 msgid "Times sent"
 msgstr ""
 
+#: src/lib/components/goals/GoalsPage.svelte
 #: src/routes/(authenticated)/reports/data-quality/rejected-uploads/+page.svelte
 msgid "Record"
 msgstr ""
@@ -31321,6 +31327,7 @@ msgstr ""
 msgid "What you told us at the start. You can change these any time."
 msgstr ""
 
+#: src/lib/components/goals/goal-phrases.svelte.ts
 #: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
 #: src/routes/(unauthenticated)/setup/hub/HubBasics.svelte
 msgid "You"
@@ -42447,6 +42454,7 @@ msgstr ""
 msgid "Download PNG"
 msgstr ""
 
+#: src/lib/components/goals/GoalTrajectory.svelte
 #: src/lib/components/reports/custom/CustomReportRun.svelte
 msgid "The report data has a form that this page cannot show."
 msgstr ""
@@ -45632,6 +45640,7 @@ msgstr ""
 msgid "Down less than 1 point from the previous {0} days"
 msgstr ""
 
+#: src/lib/components/goals/goal-phrases.svelte.ts
 #: src/lib/components/people/review-phrases.svelte.ts
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "# point"
@@ -45664,17 +45673,23 @@ msgstr ""
 msgid "Down less than 1 point from the previous {0} days."
 msgstr ""
 
+#. 0: size; 1: days
 #. 0: amount; 1: days
+#: src/lib/components/goals/goal-phrases.svelte.ts
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "Up {0} from the previous {1} days."
 msgstr ""
 
+#. 0: size; 1: days
 #. 0: amount; 1: days
+#: src/lib/components/goals/goal-phrases.svelte.ts
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "Down {0} from the previous {1} days."
 msgstr ""
 
 #. 0: days
+#. 0: days
+#: src/lib/components/goals/goal-phrases.svelte.ts
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "No change from the previous {0} days."
 msgstr ""
@@ -54458,4 +54473,248 @@ msgstr ""
 #. 0: value; 1: window; 2: shown
 #: src/lib/components/reports/goal-note.svelte.ts
 msgid "Goal: at least {0}, {1}. This report shows {2}."
+msgstr ""
+
+#: src/lib/components/goals/GoalStrip.svelte
+#: src/lib/components/goals/GoalsPage.svelte
+#: src/lib/navigation/app-navigation.svelte.ts
+msgid "Goals"
+msgstr ""
+
+#: src/lib/components/goals/GoalProposals.svelte
+msgid "Proposed goals"
+msgstr ""
+
+#: src/lib/components/goals/GoalProposals.svelte
+msgid "Waiting for an owner of this site to answer"
+msgstr ""
+
+#. 0: dueDate(goal.dueOn)
+#: src/lib/components/goals/GoalTrajectory.svelte
+msgid "Due {0}"
+msgstr ""
+
+#: src/lib/components/goals/GoalTrajectory.svelte
+msgid "Could not get the chart. Try again."
+msgstr ""
+
+#: src/lib/components/goals/GoalsPage.svelte
+msgid "Each goal compares one measure with a value over a number of days."
+msgstr ""
+
+#. 0: formatNumber(ended.length + declined.length)
+#: src/lib/components/goals/GoalsPage.svelte
+msgid "<0/>Past goals ({0})"
+msgstr ""
+
+#: src/lib/components/goals/GoalsPage.svelte
+msgid "Could not get the goals. Try again."
+msgstr ""
+
+#. 0: selectedGoal.label; 1: formatNumber(selectedGoal.days)
+#: src/lib/components/goals/GoalsPage.svelte
+msgid "{0}, last {1} days, each week"
+msgstr ""
+
+#: src/lib/components/goals/GoalsPage.svelte
+msgid "The filled mark shows the date a step was reached."
+msgstr ""
+
+#: src/lib/components/goals/GoalsPage.svelte
+msgid "The line is the measured value. The dashed steps are the goal at each date. <0/>"
+msgstr ""
+
+#: src/lib/components/goals/GoalsPage.svelte
+msgid "No goals in force"
+msgstr ""
+
+#: src/lib/components/goals/GoalsPage.svelte
+msgid "No goals"
+msgstr ""
+
+#: src/lib/components/goals/GoalsPage.svelte
+msgid "A goal that an owner of this site sets or accepts shows here."
+msgstr ""
+
+#: src/lib/components/goals/GoalsPage.svelte
+msgid "Past goals"
+msgstr ""
+
+#: src/lib/components/goals/GoalsPage.svelte
+msgid "Goals that ended, and proposals that were declined."
+msgstr ""
+
+#: src/lib/components/goals/GoalsPage.svelte
+msgid "Declined proposals"
+msgstr ""
+
+#. 0: value
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "At least {0}"
+msgstr ""
+
+#. 0: value
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "At most {0}"
+msgstr ""
+
+#. 0: goal.label; 1: range
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "{0}, {1} at the widest limits"
+msgstr ""
+
+#. 0: dueDate(goal.dueOn)
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Due {0}. "
+msgstr ""
+
+#. 0: overdue; 1: days
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "{0}No data in the last {1} days."
+msgstr ""
+
+#. 0: overdue; 1: days
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "{0}Too little data in the last {1} days."
+msgstr ""
+
+#. 0: overdue; 1: written(progress.coverage, placesOf(progress.coverage)); 2: days
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "{0}Too little data. The sensor data covers {1}% of the last {2} days."
+msgstr ""
+
+#. 0: overdue
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "{0}Not met."
+msgstr ""
+
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Not met."
+msgstr ""
+
+#. 0: size
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "{0} below the goal."
+msgstr ""
+
+#. 0: size
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "{0} above the goal."
+msgstr ""
+
+#. 0: days
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "The previous {0} days had too little data to compare."
+msgstr ""
+
+#. 0: formatMediumDate(goal.reachedAt)
+#. 0: ruleInSentence({ ...goal, dueOn\\: undefined })
+#: src/lib/components/goals/goal-phrases.svelte.ts
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Reached {0}."
+msgstr ""
+
+#. 0: scope
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Your access does not include \"{0}\". Progress is not available."
+msgstr ""
+
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Your access does not include this data. Progress is not available."
+msgstr ""
+
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Nocturne cannot measure this goal. Progress is not available."
+msgstr ""
+
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "A person whose account was deleted"
+msgstr ""
+
+#. 0: who; 1: rule
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "{0} set {1}."
+msgstr ""
+
+#. 0: who; 1: rule
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "{0} proposed {1}."
+msgstr ""
+
+#. 0: who; 1: rule
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "{0} agreed to {1}."
+msgstr ""
+
+#. 0: who; 1: rule
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "{0} declined {1}."
+msgstr ""
+
+#. 0: who; 1: rule
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "{0} retired {1}."
+msgstr ""
+
+#. 0: who; 1: rule
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "{0} set a next step after {1}."
+msgstr ""
+
+#. 0: who; 1: measureName(goal); 2: ruleInSentence(goal); 3: days; 4: on
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "{0} proposed a goal for {1}. The goal is {2}, for the last {3} days. Proposed {4}."
+msgstr ""
+
+#. 0: on
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Reached and replaced{0}."
+msgstr ""
+
+#. 0: on
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Retired{0}."
+msgstr ""
+
+#. 0: on
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Declined{0}."
+msgstr ""
+
+#. 0: on
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Replaced{0}."
+msgstr ""
+
+#. 0: memberName(declined, viewerId); 1: formatMediumDate(declined.at)
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "{0} declined it {1}."
+msgstr ""
+
+#. 0: rule
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Goal: {0}. Proposed. Not in force."
+msgstr ""
+
+#. 0: rule
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Goal: {0}."
+msgstr ""
+
+#. 0: figure; 1: rule
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "{0}. Goal: {1}."
+msgstr ""
+
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Met"
+msgstr ""
+
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Not met"
+msgstr ""
+
+#. 0: figure; 1: rule; 2: goal.progress?.met ? "Met" \\: "Not met"
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "{0}. Goal: {1}. {2}."
 msgstr ""
