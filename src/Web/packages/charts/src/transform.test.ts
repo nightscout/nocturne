@@ -53,10 +53,32 @@ describe("transformChartData", () => {
     });
   });
 
+  it("keeps a temporary target's bounds in mg/dL and its reason", () => {
+    const data = transformChartData({
+      temporaryTargetSpans: [
+        { id: "eating-soon", startMills: 0, endMills: 2_700_000, low: 72, high: 72, reason: "Eating Soon" },
+        { id: "open", startMills: 3_600_000, low: 90, high: 110 },
+      ],
+    });
+
+    expect(data.temporaryTargetSpans).toEqual([
+      {
+        id: "eating-soon",
+        startTime: new Date(0),
+        endTime: new Date(2_700_000),
+        low: 72,
+        high: 72,
+        reason: "Eating Soon",
+      },
+      { id: "open", startTime: new Date(3_600_000), endTime: null, low: 90, high: 110, reason: null },
+    ]);
+  });
+
   it("fills absent series and scales with the defaults the chart draws with", () => {
     const data = transformChartData({});
 
     expect(data.glucoseData).toEqual([]);
+    expect(data.temporaryTargetSpans).toEqual([]);
     expect(data.bolusMarkers).toEqual([]);
     expect(data.basalDeliverySpans).toEqual([]);
     expect(data.lastPumpSyncMills).toBeNull();

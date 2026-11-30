@@ -95,6 +95,7 @@ public class DashboardChartDataAssemblerTests
         result.PumpModeSpans.Should().BeSameAs(context.PumpModeSpans);
         result.ProfileSpans.Should().BeSameAs(context.ProfileSpans);
         result.OverrideSpans.Should().BeSameAs(context.OverrideSpans);
+        result.TemporaryTargetSpans.Should().BeSameAs(context.TemporaryTargetSpans);
         result.ActivitySpans.Should().BeSameAs(context.ActivitySpans);
         result.TempBasalSpans.Should().BeSameAs(context.TempBasalSpans);
         result.BasalDeliverySpans.Should().BeSameAs(context.BasalDeliverySpans);

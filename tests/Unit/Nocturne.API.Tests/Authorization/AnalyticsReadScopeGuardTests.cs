@@ -80,6 +80,7 @@ public partial class AnalyticsReadScopeGuardTests
         PumpModeSpans = [new ChartStateSpanDto { Id = "pm", Category = StateSpanCategory.PumpMode }],
         ProfileSpans = [new ChartStateSpanDto { Id = "p", Category = StateSpanCategory.Profile }],
         OverrideSpans = [new ChartStateSpanDto { Id = "o", Category = StateSpanCategory.Override }],
+        TemporaryTargetSpans = [new ChartTemporaryTargetDto { Id = "tt", Low = 90, High = 90 }],
         ActivitySpans =
         [
             new ChartStateSpanDto { Id = "ex", Kind = ChartSpanKind.StateSpan, Category = StateSpanCategory.Exercise },
@@ -106,6 +107,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.TempBasalSpans.Should().BeEmpty();
         data.BasalDeliverySpans.Should().BeEmpty();
         data.OverrideSpans.Should().BeEmpty();
+        data.TemporaryTargetSpans.Should().BeEmpty();
         data.DeviceEventMarkers.Should().BeEmpty();
         data.SystemEventMarkers.Should().BeEmpty();
         data.PumpModeSpans.Should().BeEmpty();
@@ -199,6 +201,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.IobSeries.Should().HaveCount(1);
         data.DeviceEventMarkers.Should().HaveCount(1);
         data.ProfileSpans.Should().HaveCount(1);
+        data.TemporaryTargetSpans.Should().HaveCount(1);
         data.HeartRateSeries.Should().HaveCount(1);
         data.StepSeries.Should().HaveCount(1);
         data.ActivitySpans.Should().HaveCount(2);

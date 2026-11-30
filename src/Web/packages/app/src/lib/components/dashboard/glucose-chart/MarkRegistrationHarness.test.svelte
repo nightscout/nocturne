@@ -9,10 +9,10 @@
     SystemEventType,
   } from "#lib/api/index.js";
   import MarkCounter from "./MarkCounter.test.svelte";
-  import { BolusMarker, CarbMarker, DeviceEventMarker, SystemEventMarker, TrackerExpirationMarker, BasalInjectionMarker, BasalTrack, SwimLaneTrack } from "@nocturne/charts";
+  import { BolusMarker, CarbMarker, DeviceEventMarker, SystemEventMarker, TrackerExpirationMarker, BasalInjectionMarker, BasalTrack, SwimLaneTrack, TemporaryTargetTrack } from "@nocturne/charts";
   import { partialView, setGlucoseChartContext } from "@nocturne/charts";
   import { computeTrackLayout } from "@nocturne/charts/core";
-  import type { ChartBasalPoint, DisplayProfileSpan, DisplaySpan, DisplayTempBasalSpan } from "@nocturne/charts";
+  import type { ChartBasalPoint, DisplayProfileSpan, DisplaySpan, DisplayTempBasalSpan, DisplayTemporaryTargetSpan } from "@nocturne/charts";
 
   interface Props {
     counter: { marks: number; components: number };
@@ -94,8 +94,22 @@
     laneSpans("profile").map((span): DisplayProfileSpan => ({ ...span, profileName: span.state ?? "" })),
   );
   const activitySpans = $derived(laneSpans("activity"));
+  const temporaryTargetSpans = $derived(
+    spanIndices.map(
+      (i): DisplayTemporaryTargetSpan => ({
+        id: `temporary-target-${i}`,
+        startTime: at(i),
+        endTime: at(i + 1),
+        displayStart: at(i),
+        displayEnd: at(i + 1),
+        low: 90 + (i % 3) * 10,
+        high: 110,
+        reason: null,
+      }),
+    ),
+  );
 
-  // Minimal ChartDataView stub: BasalTrack and SwimLaneTrack read only these fields.
+  // Minimal ChartDataView stub: BasalTrack, SwimLaneTrack and TemporaryTargetTrack read only these fields.
   const engineStub = partialView({
     get basalData() {
       return basalData;
@@ -120,6 +134,9 @@
     },
     get displayActivitySpans() {
       return activitySpans;
+    },
+    get displayTemporaryTargetSpans() {
+      return temporaryTargetSpans;
     },
     maxBasalRate,
   });
@@ -162,6 +179,7 @@
       <MarkCounter {counter} />
       <BasalTrack />
       <SwimLaneTrack />
+      <TemporaryTargetTrack />
       {#each indices as i (i)}
         <BolusMarker
           xPos={i * 10}
