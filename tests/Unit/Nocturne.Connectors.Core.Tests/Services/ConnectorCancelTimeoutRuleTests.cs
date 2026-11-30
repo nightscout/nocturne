@@ -6,9 +6,9 @@ namespace Nocturne.Connectors.Core.Tests.Services;
 
 /// <summary>
 /// A catch under <c>src/Connectors</c> that names a cancellation type tells a cancel from a timeout
-/// through <c>ConnectorFaults.IsTimeout</c>. A type-only test sends a client timeout, which arrives
+/// through <c>CallerCancellation.IsTimeout</c>. A type-only test sends a client timeout, which arrives
 /// as the same exception on a live token, down the cancel path. A catch that takes everything but the
-/// caller's cancellation names no cancellation type: it uses <c>ConnectorFaults.IsNotCallerCancellation</c>,
+/// caller's cancellation names no cancellation type: it uses <c>CallerCancellation.IsNot</c>,
 /// which <see cref="ConnectorCatchFilterRuleTests"/> enforces.
 /// </summary>
 /// <remarks>
@@ -31,7 +31,7 @@ public partial class ConnectorCancelTimeoutRuleTests
     [GeneratedRegex(@"\bcatch\b\s*(?:\([^)]*\))?(?:\s*when\s*\((?>[^()]+|\((?<depth>)|\)(?<-depth>))*(?(depth)(?!))\))?")]
     private static partial Regex CatchClause();
 
-    [GeneratedRegex(@"ConnectorFaults\.IsTimeout\((?![^)]*,\s*(?:CancellationToken\.None|default)\s*\))")]
+    [GeneratedRegex(@"CallerCancellation\.IsTimeout\((?![^)]*,\s*(?:CancellationToken\.None|default)\s*\))")]
     private static partial Regex TestsATokenThroughTheRule();
 
     [GeneratedRegex(@"OperationCanceledException|TaskCanceledException")]
@@ -52,7 +52,7 @@ public partial class ConnectorCancelTimeoutRuleTests
 
         unlisted.Should().BeEmpty(
             "a catch that names OperationCanceledException or TaskCanceledException must test the " +
-            "token through ConnectorFaults.IsTimeout, so a client timeout is not taken for a cancel");
+            "token through CallerCancellation.IsTimeout, so a client timeout is not taken for a cancel");
 
         foreach (var allowed in Unruled)
         {
@@ -82,7 +82,7 @@ public partial class ConnectorCancelTimeoutRuleTests
                 {
                     try { }
                     catch (OperationCanceledException) { return; }
-                    catch (HttpRequestException ex) when (ConnectorFaults.IsTimeout(ex, ct))
+                    catch (HttpRequestException ex) when (CallerCancellation.IsTimeout(ex, ct))
                     {
                     }
                 }
@@ -90,7 +90,7 @@ public partial class ConnectorCancelTimeoutRuleTests
                 async Task NoToken()
                 {
                     try { }
-                    catch (OperationCanceledException ex) when (ConnectorFaults.IsTimeout(ex, CancellationToken.None))
+                    catch (OperationCanceledException ex) when (CallerCancellation.IsTimeout(ex, CancellationToken.None))
                     {
                     }
                 }
@@ -99,7 +99,7 @@ public partial class ConnectorCancelTimeoutRuleTests
                 {
                     try { }
                     catch (OperationCanceledException ex)
-                        when (ConnectorFaults.IsTimeout(ex, ct))
+                        when (CallerCancellation.IsTimeout(ex, ct))
                     {
                     }
                 }

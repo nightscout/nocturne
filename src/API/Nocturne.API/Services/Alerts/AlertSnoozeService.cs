@@ -39,7 +39,7 @@ internal sealed class AlertSnoozeService(
 {
     /// <summary>
     /// How many times a snooze is decided again from a fresh read after another write changed the
-    /// snooze it read (<see cref="IAlertRepository.RecordSnoozeAsync"/>). Each loss means another
+    /// snooze it read (<see cref="IAlertRepository.RecordSnoozesAsync"/>). Each loss means another
     /// snooze, extension or resume landed, so losing every one is a storm the caller is told of as a
     /// failure: answering with an outcome no attempt stored would tell a person the alarm is quiet.
     /// </summary>
@@ -47,62 +47,8 @@ internal sealed class AlertSnoozeService(
 
     private readonly HashSet<Guid> _refusedPolicies = [];
 
-    public async Task<SnoozeOutcome> SnoozeAsync(
-        Guid instanceId, int minutes, AlertActor? actingFor, DateTime? at, CancellationToken ct)
-    {
-        var tenantId = tenantAccessor.TenantId;
-        var now = at ?? timeProvider.GetUtcNow().UtcDateTime;
-
-        for (var attempt = 0; attempt < SnoozeAttempts; attempt++)
-        {
-            await using var db = await contextFactory.CreateAsync(ct);
-            var instance = await ReadAsync(db, instanceId, ct);
-            if (instance is null)
-                return new SnoozeOutcome(SnoozeResult.NotFound);
-
-            var response = lifecycle.Act(
-                TrackerOf(instance, now),
-                SnoozeAction(minutes, instance.AlertExcursion?.AlertRule?.ClientConfiguration),
-                now);
-            switch (response.Transition!.Refusal)
-            {
-                case RustLifecycleRefusal.NoOpenExcursion:
-                    return new SnoozeOutcome(SnoozeResult.NotActive);
-                case RustLifecycleRefusal.SnoozeLimit:
-                    return new SnoozeOutcome(SnoozeResult.LimitReached);
-            }
-
-            var post = response.Tracker!;
-            var until = post.SnoozedUntil!.Value;
-            if (!await repository.RecordSnoozeAsync(
-                    instanceId, instance.SnoozedUntil, instance.SnoozeCount, until, post.SnoozeCount,
-                    actingFor ?? AlertExcursionEventLog.ActorOf(db.AuditContext), now, ct))
-                continue;
-
-            // A chat-bot delivery still pending would otherwise be picked up by the bot's poll
-            // mid-snooze; the resume dispatch creates fresh rows.
-            await repository.ExpirePendingDeliveriesAsync([instanceId], ct);
-
-            await broadcastService.BroadcastAlertEventAsync("alert_snoozed", new
-            {
-                tenantId,
-                excursionId = instance.AlertExcursionId,
-                instanceId,
-                snoozedUntil = until,
-            });
-
-            await alarmRelay.ClearIfQuietAsync([instance.AlertExcursionId], ct);
-
-            logger.LogInformation(
-                "Alert instance {InstanceId} snoozed until {SnoozedUntil} (count {Count})",
-                instanceId, until, post.SnoozeCount);
-
-            return new SnoozeOutcome(SnoozeResult.Snoozed, until);
-        }
-
-        throw new DbUpdateConcurrencyException(
-            $"The snooze of alert instance {instanceId} changed under each of {SnoozeAttempts} attempts; none was stored.");
-    }
+    public Task<SnoozeOutcome> SnoozeAsync(Guid instanceId, int minutes, CancellationToken ct) =>
+        SnoozeTogetherAsync([instanceId], minutes, actingFor: null, at: null, ct);
 
     public async Task<SnoozeOutcome> SnoozeTogetherAsync(
         IReadOnlyCollection<Guid> instanceIds, int minutes, AlertActor? actingFor, DateTime? at, CancellationToken ct)

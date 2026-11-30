@@ -1,5 +1,4 @@
 using System.Net;
-using System.Reflection;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Constants;
@@ -8,7 +7,6 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Models;
-using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.Connectors.Core.Services;
@@ -193,7 +191,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         }
         // A run the caller withdrew still resolves the tenant's in-progress indicator: report one
         // reasonless terminal failure under CancellationToken.None, then let the cancellation travel.
-        catch (OperationCanceledException ex) when (!ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (OperationCanceledException ex) when (!CallerCancellation.IsTimeout(ex, cancellationToken))
         {
             await ReportSyncOutcomeAsync(false, null, CancellationToken.None);
             throw;
@@ -998,7 +996,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
             return result;
         }
-        catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogError(
                 ex,
@@ -1259,7 +1257,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
                     TrackFailedRequest("JSON parsing error");
                     return RetryStep<T>.Complete(default);
                 }
-                catch (OperationCanceledException ex) when (ConnectorFaults.IsTimeout(ex, cancellationToken))
+                catch (OperationCanceledException ex) when (CallerCancellation.IsTimeout(ex, cancellationToken))
                 {
                     lastException = ex;
                     _logger.LogWarning(
@@ -1271,7 +1269,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
                     return RetryStep<T>.RetryAfterDelay;
                 }
-                catch (OperationCanceledException ex) when (!ConnectorFaults.IsTimeout(ex, cancellationToken))
+                catch (OperationCanceledException ex) when (!CallerCancellation.IsTimeout(ex, cancellationToken))
                 {
                     _logger.LogInformation(
                         "[{ConnectorSource}] {Operation} was cancelled",

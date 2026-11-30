@@ -157,14 +157,12 @@ public class AlertTimelineWritesPostgresTests(AlertTimelineWritesPostgresTests.D
     {
         private Func<Task>? _pending = interleave;
 
-        public override async Task<bool> RecordSnoozeAsync(
-            Guid instanceId, DateTime? readUntil, int readCount, DateTime snoozedUntil, int snoozeCount, AlertActor actor,
-            DateTime snoozedAt, CancellationToken ct)
+        public override async Task<bool> RecordSnoozesAsync(
+            IReadOnlyList<SnoozeClaim> claims, AlertActor actor, DateTime snoozedAt, CancellationToken ct)
         {
             if (Interlocked.Exchange(ref _pending, null) is { } run)
                 await run();
-            return await base.RecordSnoozeAsync(
-                instanceId, readUntil, readCount, snoozedUntil, snoozeCount, actor, snoozedAt, ct);
+            return await base.RecordSnoozesAsync(claims, actor, snoozedAt, ct);
         }
     }
 
@@ -243,7 +241,7 @@ public class AlertTimelineWritesPostgresTests(AlertTimelineWritesPostgresTests.D
         await FailEventInsertsForAsync(tenant);
 
         var snooze = () => Snoozes(tenant, Member(Guid.NewGuid(), "Alex"))
-            .SnoozeAsync(instance, 15, actingFor: null, at: null, CancellationToken.None);
+            .SnoozeAsync(instance, 15, CancellationToken.None);
 
         await snooze.Should().ThrowAsync<DbUpdateException>();
         await using var db = Context(tenant);
@@ -257,7 +255,7 @@ public class AlertTimelineWritesPostgresTests(AlertTimelineWritesPostgresTests.D
         var (tenant, _, instance) = await SeedFiringAsync();
         var alex = Guid.NewGuid();
 
-        await Snoozes(tenant, Member(alex, "Alex")).SnoozeAsync(instance, 15, actingFor: null, at: null, CancellationToken.None);
+        await Snoozes(tenant, Member(alex, "Alex")).SnoozeAsync(instance, 15, CancellationToken.None);
 
         await using var db = Context(tenant);
         (await db.AlertInstances.AsNoTracking().SingleAsync(i => i.Id == instance)).SnoozedUntil.Should().Be(Now.AddMinutes(15));
@@ -272,8 +270,8 @@ public class AlertTimelineWritesPostgresTests(AlertTimelineWritesPostgresTests.D
         var cap = Lifecycles.DefaultPolicy.MaxCount;
         await SnoozeAsync(tenant, instance, until: null, count: cap - 1);
         var repository = new AlertRepository(new SuppliedContextFactory(() => Context(tenant)));
-        Task<bool> Snooze(int minutes, Guid member) => repository.RecordSnoozeAsync(
-            instance, readUntil: null, readCount: cap - 1, Now.AddMinutes(minutes), cap,
+        Task<bool> Snooze(int minutes, Guid member) => repository.RecordSnoozesAsync(
+            [new SnoozeClaim(instance, null, cap - 1, Now.AddMinutes(minutes), cap)],
             new AlertActor(AlertActorKind.Member, member), Now, CancellationToken.None);
 
         var stored = await Task.WhenAll(Snooze(15, Guid.NewGuid()), Snooze(30, Guid.NewGuid()));
@@ -298,7 +296,7 @@ public class AlertTimelineWritesPostgresTests(AlertTimelineWritesPostgresTests.D
         var outcome = await Snoozes(tenant, Member(alex, "Alex"), beforeClaim: async () =>
                 (await sweep.ExtendLapsedSnoozeAsync(instance, lapsed, Now.AddMinutes(10), 1, Now, CancellationToken.None))
                     .Should().BeTrue())
-            .SnoozeAsync(instance, 15, actingFor: null, at: null, CancellationToken.None);
+            .SnoozeAsync(instance, 15, CancellationToken.None);
 
         outcome.Should().Be(new SnoozeOutcome(SnoozeResult.Snoozed, Now.AddMinutes(15)));
         (await SnoozeOfAsync(tenant, instance)).Should().Be(((DateTime?)Now.AddMinutes(15), 2),
@@ -319,9 +317,9 @@ public class AlertTimelineWritesPostgresTests(AlertTimelineWritesPostgresTests.D
         var sam = Guid.NewGuid();
 
         var outcome = await Snoozes(tenant, Member(Guid.NewGuid(), "Alex"), beforeClaim: async () =>
-                (await Snoozes(tenant, Member(sam, "Sam")).SnoozeAsync(instance, 30, actingFor: null, at: null, CancellationToken.None))
+                (await Snoozes(tenant, Member(sam, "Sam")).SnoozeAsync(instance, 30, CancellationToken.None))
                     .Result.Should().Be(SnoozeResult.Snoozed))
-            .SnoozeAsync(instance, 15, actingFor: null, at: null, CancellationToken.None);
+            .SnoozeAsync(instance, 15, CancellationToken.None);
 
         outcome.Result.Should().Be(SnoozeResult.LimitReached);
         (await SnoozeOfAsync(tenant, instance)).Should().Be(((DateTime?)Now.AddMinutes(30), cap));
@@ -335,8 +333,8 @@ public class AlertTimelineWritesPostgresTests(AlertTimelineWritesPostgresTests.D
         var until = Now.AddMinutes(15);
         await SnoozeAsync(tenant, instance, until, count: 1);
         var repository = new AlertRepository(new SuppliedContextFactory(() => Context(tenant)));
-        Task<bool> Snooze() => repository.RecordSnoozeAsync(
-            instance, readUntil: until, readCount: 1, until, snoozeCount: 2,
+        Task<bool> Snooze() => repository.RecordSnoozesAsync(
+            [new SnoozeClaim(instance, until, 1, until, 2)],
             new AlertActor(AlertActorKind.Member, Guid.NewGuid()), Now, CancellationToken.None);
 
         (await Snooze()).Should().BeTrue();
@@ -368,7 +366,7 @@ public class AlertTimelineWritesPostgresTests(AlertTimelineWritesPostgresTests.D
                         .ResolveInstancesForExcursionAsync(excursion, Now, "recovered", CancellationToken.None);
                 }
             })
-            .SnoozeAsync(instance, 15, actingFor: null, at: null, CancellationToken.None);
+            .SnoozeAsync(instance, 15, CancellationToken.None);
 
         outcome.Result.Should().Be(SnoozeResult.NotActive);
         (await SnoozeOfAsync(tenant, instance)).Should().Be(((DateTime?)null, 0));
@@ -390,8 +388,8 @@ public class AlertTimelineWritesPostgresTests(AlertTimelineWritesPostgresTests.D
         var (tenant, _, instance) = await SeedFiringAsync();
         var (repository, fault) = LosingItsFirstCommitAcknowledgement(tenant);
 
-        var stored = await repository.RecordSnoozeAsync(
-            instance, readUntil: null, readCount: 0, Now.AddMinutes(15), snoozeCount: 1,
+        var stored = await repository.RecordSnoozesAsync(
+            [new SnoozeClaim(instance, null, 0, Now.AddMinutes(15), 1)],
             new AlertActor(AlertActorKind.Member, Guid.NewGuid()), Now, CancellationToken.None);
 
         fault.Fired.Should().BeTrue();

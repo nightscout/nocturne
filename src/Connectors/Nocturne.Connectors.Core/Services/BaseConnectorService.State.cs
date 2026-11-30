@@ -2,8 +2,8 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
-using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Core.Services;
 
@@ -112,7 +112,7 @@ public abstract partial class BaseConnectorService<TConfig>
     /// <summary>
     ///     Runs <paramref name="read"/> of connector state that the run can do without. A store that is
     ///     down (<see cref="ConnectorStoreUnavailableException"/>) or that times out
-    ///     (<see cref="ConnectorFaults.IsTimeout"/>) logs a warning and yields <paramref name="fallback"/>.
+    ///     (<see cref="CallerCancellation.IsTimeout"/>) logs a warning and yields <paramref name="fallback"/>.
     ///     Any other exception, and a cancellation <paramref name="cancellationToken"/> asked for, fails the run.
     /// </summary>
     /// <param name="description">What the read was for, as the end of "Could not ...".</param>
@@ -124,7 +124,7 @@ public abstract partial class BaseConnectorService<TConfig>
             return await read();
         }
         catch (Exception ex) when (ex is ConnectorStoreUnavailableException
-                                   || ConnectorFaults.IsTimeout(ex, cancellationToken))
+                                   || CallerCancellation.IsTimeout(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Could not {Description}", ConnectorSource, description);
             return fallback;
@@ -146,7 +146,7 @@ public abstract partial class BaseConnectorService<TConfig>
             return true;
         }
         catch (Exception ex) when (ex is ConnectorStoreUnavailableException
-                                   || ConnectorFaults.IsTimeout(ex, cancellationToken))
+                                   || CallerCancellation.IsTimeout(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Could not {Description}", ConnectorSource, description);
             return false;

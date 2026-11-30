@@ -418,7 +418,7 @@ public class AlertsController : ControllerBase
     public async Task<ActionResult> SnoozeInstance(
         Guid instanceId, [FromBody] SnoozeRequest request, CancellationToken ct)
     {
-        var outcome = await _snoozeService.SnoozeAsync(instanceId, request.Minutes, actingFor: null, at: null, ct);
+        var outcome = await _snoozeService.SnoozeAsync(instanceId, request.Minutes, ct);
 
         return outcome.Result switch
         {

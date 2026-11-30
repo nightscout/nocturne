@@ -435,6 +435,7 @@ public class MigrationResumeTests
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => stale.ExecuteAsync(TimeSpan.MaxValue, CancellationToken.None));
 
+        stale.GetStatus().State.Should().Be(MigrationJobState.Cancelled, "a holder that lost the record stops");
         import.Stored.Should().HaveCount(stored);
         var after = await RunRecordAsync(provider, job.Id);
         after.State.Should().Be(nameof(MigrationJobState.Running));

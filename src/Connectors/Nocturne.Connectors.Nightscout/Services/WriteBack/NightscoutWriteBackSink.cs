@@ -1,10 +1,9 @@
-using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
-using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 
@@ -153,7 +152,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         {
             RecordFailure(ex, method);
         }
-        catch (TaskCanceledException ex) when (ConnectorFaults.IsTimeout(ex, ct))
+        catch (TaskCanceledException ex) when (CallerCancellation.IsTimeout(ex, ct))
         {
             RecordFailure(ex, method);
         }

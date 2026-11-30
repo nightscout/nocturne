@@ -17,9 +17,17 @@
     showCharts?: boolean;
     /** Mounts it as the editor does, with stand-in controls around each row and element. */
     editing?: boolean;
+    screensaver?: boolean;
   }
 
-  let { config, glucose, faceData, showCharts = false, editing = false }: Props = $props();
+  let {
+    config,
+    glucose,
+    faceData,
+    showCharts = false,
+    editing = false,
+    screensaver = false,
+  }: Props = $props();
 
   // svelte-ignore state_referenced_locally
   setClockGlucoseSource(glucose);
@@ -50,5 +58,6 @@
 <ClockFaceRenderer
   {config}
   {showCharts}
+  {screensaver}
   editor={editing ? { row, element, backgroundChart, above, below } : undefined}
 />

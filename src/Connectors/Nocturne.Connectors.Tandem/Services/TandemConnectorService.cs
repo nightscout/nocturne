@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
-using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.EventParser;
 using Nocturne.Connectors.Tandem.Mappers;
@@ -13,7 +12,6 @@ using Nocturne.Core.Contracts.Timezones;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Timezones;
-using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.Tandem.Services;
 
@@ -119,7 +117,7 @@ public class TandemConnectorService
                 result.Message = string.Join(" ", new[] { ClampNotice(request, device, time), unclosed }
                     .Where(notice => notice is not null));
         }
-        catch (OperationCanceledException ex) when (!ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (OperationCanceledException ex) when (!CallerCancellation.IsTimeout(ex, cancellationToken))
         {
             _logger.LogInformation("[{Source}] Tandem sync canceled", ConnectorSource);
             throw;

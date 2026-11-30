@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Net;
-using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -436,7 +435,7 @@ public class MyFitnessPalConnectorService
                 .ToList();
         }
         // Losing one day costs that day its meal names; it must never fail the whole sync.
-        catch (OperationCanceledException ex) when (ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (OperationCanceledException ex) when (CallerCancellation.IsTimeout(ex, cancellationToken))
         {
             // An HttpClient timeout surfaces as TaskCanceledException without the token being set.
             _logger.LogWarning(ex, "MyFitnessPal diary request for {Date} timed out", date);
@@ -586,7 +585,7 @@ public class MyFitnessPalConnectorService
             if (await _configService.MergeSecretsAsync("MyFitnessPal", updates, _logger, cancellationToken))
                 _logger.LogInformation("[{ConnectorSource}] Persisted updated connector state", ConnectorSource);
         }
-        catch (Exception ex) when (ex is InvalidOperationException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (ex is InvalidOperationException || CallerCancellation.IsTimeout(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Failed to persist connector state", ConnectorSource);
         }
