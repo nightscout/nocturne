@@ -61,6 +61,12 @@ public abstract class AuthTokenProviderBase<TConfig>(
     private bool _attemptSpentByRetryHandler;
 
     /// <summary>
+    ///     What the provider found out about a refusal during the current login, added to the refused
+    ///     message; see <see cref="RecordRefusalHint"/>.
+    /// </summary>
+    private string? _refusalHint;
+
+    /// <summary>
     ///     How much a failed login says about the credentials. Only a source that refused them earns
     ///     the wording that sends someone to their password: telling a person to change a working one
     ///     during a source's outage costs them their data while they chase a fault that is not theirs.
@@ -148,6 +154,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
             _logger.LogDebug("Token expired or missing, acquiring new token for {ProviderName}", GetType().Name);
 
             _signInFailure = null;
+            _refusalHint = null;
             var result = await AcquireTokenAsync(config, cancellationToken);
 
             if (result.Token != null)
@@ -210,6 +217,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
         TConfig config, CancellationToken cancellationToken = default)
     {
         _signInFailure = null;
+        _refusalHint = null;
         try
         {
             var result = await AcquireTokenAsync(config, cancellationToken);
@@ -282,7 +290,8 @@ public abstract class AuthTokenProviderBase<TConfig>(
         SignInFailure.CredentialsRefused =>
             $"{ConnectorDisplayName} did not accept this sign-in. Check {SignInSettings} in "
             + $"the connector settings and save them again. If they are correct, the account may need "
-            + $"attention on {ConnectorDisplayName}'s own site.",
+            + $"attention on {ConnectorDisplayName}'s own site."
+            + (_refusalHint is null ? "" : $" {_refusalHint}"),
         _ =>
             $"Could not sign in to {ConnectorDisplayName}. This is usually temporary; the next sync "
             + "will try again.",
@@ -319,6 +328,13 @@ public abstract class AuthTokenProviderBase<TConfig>(
     ///     no password to fall back on, which only the tenant can clear.
     /// </summary>
     protected void RecordSignInRefused() => _signInFailure = SignInFailure.CredentialsRefused;
+
+    /// <summary>
+    ///     Adds a sentence to the refused message for this login, for a provider that found a likely
+    ///     cause of the refusal the tenant can act on, such as a setting that names the wrong server.
+    ///     It is shown only if the login ends refused, and it is cleared when the next login starts.
+    /// </summary>
+    protected void RecordRefusalHint(string hint) => _refusalHint = hint;
 
     /// <summary>
     ///     Attempts <paramref name="operation"/> under the shared connector retry loop; see

@@ -30,6 +30,8 @@ public class GlookoConstantsRegionTests
     [InlineData("https://eu.api.glooko.com", "EU")]
     [InlineData("https://api.glooko.com", "US")]
     [InlineData("https://patient-api.glooko.com", "US")]
+    [InlineData("https://eu.patient-api.glooko.com.", "EU")]
+    [InlineData("http://eu.patient-api.glooko.com", null)]
     [InlineData("https://jp.patient-api.glooko.com", null)]
     [InlineData("https://eu.my.glooko.com", null)]
     [InlineData("https://eu.patient-api.glooko.com.evil.example", null)]

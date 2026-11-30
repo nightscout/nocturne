@@ -80,11 +80,11 @@ public class GlookoRegionLookupTests
     }
 
     /// <summary>
-    /// A configured region that refuses the sign-in asks the lookup once, for the log, and the
-    /// refusal still stands: the sign-in is neither sent again nor moved to another server.
+    /// A configured region that refuses the sign-in asks the lookup once. The refusal stands, and
+    /// names the region the lookup gives: the sign-in is neither sent again nor moved to another server.
     /// </summary>
     [Fact]
-    public async Task ConfiguredRegionRefused_AsksTheLookupOnce_AndStillReportsTheRefusal()
+    public async Task ConfiguredRegionRefused_NamesTheRegionTheLookupGives()
     {
         var handler = new SignInHandler(() => Lookup("https://de-fr.patient-api.glooko.com"), refuses: true);
         var provider = Provider(handler);
@@ -94,7 +94,105 @@ public class GlookoRegionLookupTests
         token.Should().BeNull();
         handler.SignIns.Should().ContainSingle().Which.Host.Should().Be("eu.api.glooko.com");
         handler.Lookups.Should().ContainSingle();
+        provider.SignInFailureReason.Should().Contain("did not accept this sign-in")
+            .And.Contain("set the server to DE-FR or Automatic");
+    }
+
+    [Fact]
+    public async Task ConfiguredRegionRefused_LookupGivesTheSameRegion_AddsNoHint()
+    {
+        var handler = new SignInHandler(() => Lookup("https://eu.patient-api.glooko.com"), refuses: true);
+        var provider = Provider(handler);
+
+        await provider.GetValidTokenAsync(Config(GlookoConstants.RegionEU));
+
+        provider.SignInFailureReason.Should().Contain("did not accept this sign-in")
+            .And.NotContain("region lookup");
+    }
+
+    /// <summary>The hint belongs to the login that found it; the next login starts without one.</summary>
+    [Fact]
+    public async Task ARefusalHint_DoesNotOutliveItsLogin()
+    {
+        var lookups = 0;
+        var handler = new SignInHandler(
+            () => Lookup(++lookups == 1 ? "https://de-fr.patient-api.glooko.com" : "https://eu.patient-api.glooko.com"),
+            refuses: true);
+        var provider = Provider(handler);
+
+        await provider.GetValidTokenAsync(Config(GlookoConstants.RegionEU));
+        provider.SignInFailureReason.Should().Contain("DE-FR");
+
+        await provider.GetValidTokenAsync(Config(GlookoConstants.RegionEU));
+        provider.SignInFailureReason.Should().Contain("did not accept this sign-in").And.NotContain("DE-FR");
+    }
+
+    /// <summary>The hint is only a hint: a lookup that fails leaves the refusal as it was.</summary>
+    [Fact]
+    public async Task ConfiguredRegionRefused_LookupFails_StillReportsTheRefusal()
+    {
+        var handler = new SignInHandler(() => throw new HttpRequestException("connection reset"), refuses: true);
+        var provider = Provider(handler);
+
+        var token = await provider.GetValidTokenAsync(Config(GlookoConstants.RegionEU));
+
+        token.Should().BeNull();
+        handler.SignIns.Should().ContainSingle();
+        provider.SignInFailureReason.Should().Contain("did not accept this sign-in").And.NotContain("region lookup");
+    }
+
+    /// <summary>
+    /// With no region from the lookup, the fallback server is a guess, and its 401 may mean the
+    /// account is on another server. That is not reported as refused credentials, which would send
+    /// the tenant to change a password that works.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(FailedLookups))]
+    public async Task Auto_LookupGivesNoRegion_AndTheFallbackRefuses_IsNotReportedAsRefusedCredentials(
+        string _, Func<HttpResponseMessage> lookup)
+    {
+        var handler = new SignInHandler(lookup, refuses: true);
+        var provider = Provider(handler);
+
+        var token = await provider.GetValidTokenAsync(Config(GlookoConstants.RegionAuto));
+
+        token.Should().BeNull();
+        handler.SignIns.Should().ContainSingle("a 401 is not retried").Which.Host.Should().Be("api.glooko.com");
+        provider.SignInFailureReason.Should().Contain("usually temporary").And.NotContain("did not accept");
+    }
+
+    [Fact]
+    public async Task Auto_LookupNamesARegionThatRefuses_IsReportedAsRefusedCredentials()
+    {
+        var handler = new SignInHandler(() => Lookup("https://eu.patient-api.glooko.com"), refuses: true);
+        var provider = Provider(handler);
+
+        await provider.GetValidTokenAsync(Config(GlookoConstants.RegionAuto));
+
+        handler.SignIns.Should().ContainSingle().Which.Host.Should().Be("eu.api.glooko.com");
         provider.SignInFailureReason.Should().Contain("did not accept this sign-in");
+    }
+
+    /// <summary>
+    /// The lookup is sent on its own client, so it never goes through the sign-in client's retries
+    /// or counts toward its circuit breaker.
+    /// </summary>
+    [Fact]
+    public async Task TheLookup_IsSentOnItsOwnClient()
+    {
+        var signIn = new SignInHandler(() => throw new InvalidOperationException("the lookup reached the sign-in client"));
+        var lookup = new SignInHandler(() => Lookup("https://ca.patient-api.glooko.com"));
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(GlookoAuthTokenProvider.RegionLookupClientName))
+            .Returns(() => new HttpClient(lookup));
+        var provider = Provider(signIn, factory.Object);
+
+        var token = await provider.GetValidTokenAsync(Config(GlookoConstants.RegionAuto));
+
+        token.Should().NotBeNull();
+        lookup.Lookups.Should().ContainSingle();
+        signIn.Lookups.Should().BeEmpty();
+        signIn.SignIns.Should().ContainSingle().Which.Host.Should().Be("ca.api.glooko.com");
     }
 
     [Fact]
@@ -128,7 +226,7 @@ public class GlookoRegionLookupTests
         MaxRetryAttempts = 3,
     };
 
-    private static GlookoAuthTokenProvider Provider(SignInHandler handler)
+    private static GlookoAuthTokenProvider Provider(SignInHandler handler, IHttpClientFactory? httpClientFactory = null)
     {
         var retryDelay = new Mock<IRetryDelayStrategy>();
         retryDelay.Setup(r => r.ApplyRetryDelayAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
@@ -140,7 +238,8 @@ public class GlookoRegionLookupTests
             new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
             ResolvedTenant.Accessor(),
             NullLogger<GlookoAuthTokenProvider>.Instance,
-            retryDelay.Object);
+            retryDelay.Object,
+            httpClientFactory: httpClientFactory);
     }
 
     private static string Sha256Hex(string value) =>

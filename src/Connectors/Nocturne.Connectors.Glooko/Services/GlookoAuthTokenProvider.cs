@@ -28,11 +28,22 @@ public class GlookoAuthTokenProvider(
     ITenantAccessor tenantAccessor,
     ILogger<GlookoAuthTokenProvider> logger,
     IRetryDelayStrategy retryDelayStrategy,
-    TimeProvider? timeProvider = null)
+    TimeProvider? timeProvider = null,
+    IHttpClientFactory? httpClientFactory = null)
     : AuthTokenProviderBase<GlookoConnectorConfiguration>(
         httpClient, tokenCache, serverResolver, tenantAccessor, logger, retryDelayStrategy)
 {
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+
+    /// <summary>
+    ///     The client the region lookup is sent on (see <see cref="GlookoConstants.RegionLookupTimeout"/>).
+    ///     A provider built without a factory, as a test builds it, sends the lookup on the sign-in client.
+    /// </summary>
+    private readonly HttpClient _regionLookupClient =
+        httpClientFactory?.CreateClient(RegionLookupClientName) ?? httpClient;
+
+    /// <summary>The named client the region lookup is sent on.</summary>
+    internal const string RegionLookupClientName = "GlookoRegionLookup";
 
     /// <summary>
     ///     The session metadata entry naming the region the session signed in on. The session cookie
@@ -47,7 +58,7 @@ public class GlookoAuthTokenProvider(
     {
         var maxRetries = LoginAttempts(config);
         IReadOnlyDictionary<string, string>? metadata = null;
-        var region = await ResolveRegionAsync(config, cancellationToken);
+        var (region, regionGuessed) = await ResolveRegionAsync(config, cancellationToken);
 
         var sessionCookie = await ExecuteWithRetryAsync<string>(
             async attempt =>
@@ -58,7 +69,8 @@ public class GlookoAuthTokenProvider(
                     "Authenticating with Glooko server: {BaseUrl} (v3={UseV3}, attempt {Attempt}/{MaxRetries})",
                     GlookoConstants.ResolveBaseUrl(region), config.UseV3Api, attempt + 1, maxRetries);
 
-                var (cookie, sessionMetadata, shouldRetry) = await SignInAsync(config, region, cancellationToken);
+                var (cookie, sessionMetadata, shouldRetry) =
+                    await SignInAsync(config, region, regionGuessed, cancellationToken);
                 if (cookie == null)
                     return (null, shouldRetry);
 
@@ -78,19 +90,22 @@ public class GlookoAuthTokenProvider(
 
     /// <summary>
     ///     The region the sign-in uses: the configured one, or for <see cref="GlookoConstants.RegionAuto"/>
-    ///     the one Glooko's lookup names, else <see cref="GlookoConstants.DefaultRegion"/>.
+    ///     the one Glooko's lookup names, else <see cref="GlookoConstants.DefaultRegion"/>, which is a
+    ///     guess.
     /// </summary>
-    private async Task<string> ResolveRegionAsync(GlookoConnectorConfiguration config, CancellationToken cancellationToken)
+    private async Task<(string Region, bool Guessed)> ResolveRegionAsync(
+        GlookoConnectorConfiguration config, CancellationToken cancellationToken)
     {
         if (!GlookoConstants.IsAutoRegion(config.Server))
-            return config.Server;
+            return (config.Server, false);
 
         var region = await LookUpRegionAsync(config, cancellationToken);
-        if (region is null)
-            _logger.LogWarning(
-                "Glooko's region lookup named no known region; signing in on {Region}", GlookoConstants.DefaultRegion);
+        if (region is not null)
+            return (region, false);
 
-        return region ?? GlookoConstants.DefaultRegion;
+        _logger.LogWarning(
+            "Glooko's region lookup named no known region; signing in on {Region}", GlookoConstants.DefaultRegion);
+        return (GlookoConstants.DefaultRegion, true);
     }
 
     /// <summary>
@@ -110,7 +125,7 @@ public class GlookoAuthTokenProvider(
             request.Headers.TryAddWithoutValidation("Accept", "application/json");
             request.Headers.TryAddWithoutValidation("User-Agent", GlookoConstants.UserAgent);
 
-            using var response = await SendSignInRequestAsync(request, config, cancellationToken);
+            using var response = await _regionLookupClient.SendAsync(request, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning("Glooko's region lookup failed: {StatusCode}", response.StatusCode);
@@ -136,8 +151,13 @@ public class GlookoAuthTokenProvider(
     ///     Performs one sign-in attempt on <paramref name="region"/>, returning the session cookie and
     ///     the metadata cached with it, or null plus whether the failure is worth another attempt.
     /// </summary>
+    /// <param name="regionGuessed">
+    ///     Whether <paramref name="region"/> is the fallback for a lookup that named no region. A 401
+    ///     there may be the wrong server rather than wrong credentials, so it is not reported as a
+    ///     refusal: that wording sends the tenant to change a password that may work.
+    /// </param>
     private async Task<(string? SessionCookie, IReadOnlyDictionary<string, string>? Metadata, bool ShouldRetry)> SignInAsync(
-        GlookoConnectorConfiguration config, string region, CancellationToken cancellationToken)
+        GlookoConnectorConfiguration config, string region, bool regionGuessed, CancellationToken cancellationToken)
     {
         var baseUrl = GlookoConstants.ResolveBaseUrl(region);
         var webOrigin = GlookoConstants.ResolveWebOrigin(region);
@@ -195,8 +215,13 @@ public class GlookoAuthTokenProvider(
                 _logger.LogError("Glooko authentication failed with non-retryable error: {StatusCode}",
                     response.StatusCode);
 
-            if (response.StatusCode == HttpStatusCode.Unauthorized && !GlookoConstants.IsAutoRegion(config.Server))
-                await LogRegionMismatchAsync(config, region, cancellationToken);
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                if (regionGuessed)
+                    RecordLoginAnswer(credentialsRefused: false);
+                else if (!GlookoConstants.IsAutoRegion(config.Server))
+                    await HintAtRegionMismatchAsync(config, region, cancellationToken);
+            }
 
             return (null, null, shouldRetry);
         }
@@ -289,18 +314,24 @@ public class GlookoAuthTokenProvider(
     }
 
     /// <summary>
-    ///     Logs the region Glooko's lookup names for an account a configured region refused, when it
+    ///     Adds the region Glooko's lookup names to the refusal of a configured region, when it
     ///     differs: a sign-in on the wrong server is answered 401, like a wrong password. The lookup
-    ///     also answers for an email Glooko does not know, so this is a hint, not a diagnosis.
+    ///     also answers for an email Glooko does not know, so the hint says what the lookup gave
+    ///     rather than where the account is.
     /// </summary>
-    private async Task LogRegionMismatchAsync(
+    private async Task HintAtRegionMismatchAsync(
         GlookoConnectorConfiguration config, string region, CancellationToken cancellationToken)
     {
         var lookedUp = await LookUpRegionAsync(config, cancellationToken);
-        if (lookedUp is not null && !string.Equals(lookedUp, region.Trim(), StringComparison.OrdinalIgnoreCase))
-            _logger.LogWarning(
-                "Glooko refused the sign-in on {BaseUrl}, and its region lookup names {LookedUpRegion} for this email",
-                GlookoConstants.ResolveBaseUrl(region), lookedUp);
+        if (lookedUp is null || string.Equals(lookedUp, region.Trim(), StringComparison.OrdinalIgnoreCase))
+            return;
+
+        _logger.LogWarning(
+            "Glooko refused the sign-in on {BaseUrl}, and its region lookup names {LookedUpRegion} for this email",
+            GlookoConstants.ResolveBaseUrl(region), lookedUp);
+        RecordRefusalHint(
+            $"Glooko's region lookup gives {lookedUp} as the server for this email. If the account is on "
+            + $"{lookedUp}, set the server to {lookedUp} or Automatic.");
     }
 
     /// <summary>

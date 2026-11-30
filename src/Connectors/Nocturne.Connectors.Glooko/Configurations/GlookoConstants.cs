@@ -42,6 +42,14 @@ public static class GlookoConstants
     public const string RegionLookupUrl = "https://global.api.glooko.com/api/v2/users/region";
 
     /// <summary>
+    ///     How long a sign-in waits for the region lookup before it signs in on the fallback. The
+    ///     lookup is sent once, on its own client with no retries and no circuit breaker, so an
+    ///     outage of Glooko's global host neither delays a sign-in by the retry budget nor trips the
+    ///     breaker that guards the regional sign-ins.
+    /// </summary>
+    public static readonly TimeSpan RegionLookupTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
     ///     The region of each host prefix the lookup answers with. The lookup names
     ///     <c>patient-api</c> hosts, which the connector does not read from, so a prefix maps to the
     ///     region's entry in <see cref="ServerMapping"/> rather than the connector adopting the host.
@@ -65,10 +73,10 @@ public static class GlookoConstants
     /// </summary>
     public static string? RegionForApiBase(string? apiBase)
     {
-        if (!Uri.TryCreate(apiBase, UriKind.Absolute, out var uri))
+        if (!Uri.TryCreate(apiBase, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
             return null;
 
-        var host = uri.Host;
+        var host = uri.Host.TrimEnd('.');
         if (!host.EndsWith(".glooko.com", StringComparison.OrdinalIgnoreCase))
             return null;
 
