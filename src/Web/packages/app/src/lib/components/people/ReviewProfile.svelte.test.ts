@@ -174,6 +174,23 @@ describe("the full glucose by hour", () => {
     await expect.element(page.getByText(/mg\/dL/)).toBeVisible();
   });
 
+  it("states the figure the API gave under the pointer, not the one held at the edge of the span", async () => {
+    render(ReviewProfile, {
+      profile: { p5: flat(30), p25: flat(100), p50: flat(120), p75: flat(140), p95: flat(170) },
+      thresholds,
+      limited: false,
+      size: "full",
+      class: "h-44 w-[352px]",
+    });
+    const chart = page.getByTestId("profile-chart");
+    await expect.element(chart).toBeVisible();
+
+    await userEvent.hover(chart, { position: { x: 176, y: 80 } });
+
+    await expect.element(page.getByText(/mg\/dL/)).toBeVisible();
+    await expect.element(page.getByText("30", { exact: true })).toBeVisible();
+  });
+
   it("hatches the plot and says so when the sensor was worn too little", async () => {
     renderFull(true);
 

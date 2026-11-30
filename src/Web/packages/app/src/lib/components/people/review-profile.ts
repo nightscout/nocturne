@@ -91,6 +91,13 @@ export function lowMarks(runs: ProfilePoint[][], profile: TenantReviewHourlyProf
   return marks;
 }
 
+/**
+ * Midnight's label as the end of the day: "00:00" as "24:00". A 12-hour label has no other name for it, so it stays.
+ */
+export function asEndOfDay(midnight: string): string {
+  return midnight.replace(/^0?0(?=\D|$)/, "24");
+}
+
 /** A glucose range of the review, or `unknown` where the review states no edges to tell the ranges apart. */
 export type ProfileZone = "very-low" | "low" | "in-range" | "high" | "very-high" | "unknown";
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { makeHourlyProfile } from "./people-fixtures.js";
 import {
   PROFILE_Y_DOMAIN,
+  asEndOfDay,
   convertedRuns,
   edgeLabels,
   lowMarks,
@@ -81,6 +82,19 @@ describe("the glucose by hour of a review row", () => {
     const [run] = convertedRuns(profileRuns(makeHourlyProfile()), (mgdl) => mgdl / 10);
     expect(run[3]).toEqual({ hour: 3, p5: 4.8, p25: 10, p50: 6.5, p75: 18, p95: 24 });
     expect(run).toHaveLength(25);
+  });
+});
+
+describe("the end of the day on a profile's axis", () => {
+  it("names midnight 24:00 on a 24-hour clock", () => {
+    expect(asEndOfDay("00:00")).toBe("24:00");
+    expect(asEndOfDay("0:00")).toBe("24:00");
+    expect(asEndOfDay("00")).toBe("24");
+  });
+
+  it("leaves a 12-hour label as it is", () => {
+    expect(asEndOfDay("12 AM")).toBe("12 AM");
+    expect(asEndOfDay("12am")).toBe("12am");
   });
 });
 

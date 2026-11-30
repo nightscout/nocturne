@@ -4,6 +4,7 @@
     type TenantPersonEntry,
   } from "@nocturne/api-client";
   import { Badge } from "#lib/components/ui/badge/index.js";
+  import { Button } from "#lib/components/ui/button/index.js";
   import * as Collapsible from "#lib/components/ui/collapsible/index.js";
   import {
     formatCarbDisplay,
@@ -45,7 +46,15 @@
 {:else}
   <Collapsible.Root>
     <h3 class="text-sm font-semibold">
-      <Collapsible.Trigger class="group flex w-full items-center gap-2" data-testid="person-entries-trigger">
+      <Collapsible.Trigger>
+        {#snippet child({ props }: { props: Record<string, unknown> })}
+          <Button
+            {...props}
+            variant="ghost"
+            size="sm"
+            class="group w-full justify-start"
+            data-testid="person-entries-trigger"
+          >
         <ChevronRight
           class="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90"
           aria-hidden="true"
@@ -54,6 +63,8 @@
         <span class="font-normal text-muted-foreground tabular-nums" data-testid="person-entries-count">
           {known.length}
         </span>
+          </Button>
+        {/snippet}
       </Collapsible.Trigger>
     </h3>
     <Collapsible.Content>

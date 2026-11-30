@@ -11,13 +11,14 @@
   import { Area, Axis, Chart, Highlight, Points, RectClipPath, Rule, Spline, Svg, Text, Tooltip } from "layerchart";
   import { textureBackground } from "@nocturne/charts/core";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { bgLabel, bgValue, formatLocale } from "#lib/utils/formatting.js";
+  import { bgLabel, bgText, bgValue, formatLocale } from "#lib/utils/formatting.js";
   import WhenNear from "./WhenNear.svelte";
   import { hourOfDay, wholePercent } from "./review-format.js";
   import { profileLabel } from "./review-phrases.svelte.js";
   import {
     PERCENTILES_HIGHEST_FIRST,
     PROFILE_Y_DOMAIN,
+    asEndOfDay,
     convertedRuns,
     edgeLabels,
     lowMarks,
@@ -98,6 +99,17 @@
   function figure(value: number): string {
     return value.toLocaleString(formatLocale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
   }
+
+  /** An hour of the axis, which ends at 24: midnight again, named as the end of the day. */
+  function dayHour(hour: number): string {
+    return hour === 24 ? asEndOfDay(hourOfDay(0)) : hourOfDay(hour);
+  }
+
+  /** The figure the API states for a percentile at an hour, which the drawn point may hold at the edge of the span. */
+  function stated(percentile: Percentile, hour: number): string {
+    const mgdl = profile[percentile]?.[hour % 24];
+    return mgdl == null ? "" : bgText(mgdl);
+  }
 </script>
 
 {#if runs.length > 0}
@@ -133,7 +145,7 @@
               <Axis
                 placement="bottom"
                 ticks={HOUR_TICKS}
-                format={(hour: number) => hourOfDay(hour)}
+                format={(hour: number) => dayHour(hour)}
                 rule={{ class: "stroke-border" }}
                 tickOcclusion={{ priority: "start-end" }}
                 tickLabelProps={{ class: "text-2xs fill-muted-foreground" }}
@@ -213,12 +225,12 @@
             <Tooltip.Root {context}>
               {#snippet children({ data })}
                 {@const point: ProfilePoint = data}
-                <Tooltip.Header value={`${hourOfDay(point.hour)} · ${bgLabel()}`} />
+                <Tooltip.Header value={`${dayHour(point.hour)} · ${bgLabel()}`} />
                 <Tooltip.List>
                   {#each PERCENTILES_HIGHEST_FIRST as percentile (percentile)}
                     <Tooltip.Item
                       label={wholePercent(PERCENT_OF[percentile])}
-                      value={figure(point[percentile])}
+                      value={stated(percentile, point.hour)}
                       valueAlign="right"
                     />
                   {/each}
