@@ -27,6 +27,7 @@ internal static class ReportMarks
         ReportMark.Points => "Points",
         ReportMark.Markers => "Treatment markers",
         ReportMark.Spans => "Spans in a lane",
+        ReportMark.Steps => "Steps",
         _ => throw new ArgumentOutOfRangeException(nameof(mark), mark, null),
     };
 
@@ -36,7 +37,7 @@ internal static class ReportMarks
         ReportMark.Line or ReportMark.Area or ReportMark.Points => Continuous,
         ReportMark.Band => [ReportXKind.Time, ReportXKind.Offset, ReportXKind.TimeOfDay, ReportXKind.Day],
         ReportMark.Bars => [ReportXKind.Category, ReportXKind.Day, ReportXKind.TimeOfDay, ReportXKind.Time, ReportXKind.Offset, ReportXKind.Lag],
-        ReportMark.Markers or ReportMark.Spans => [ReportXKind.Time],
+        ReportMark.Markers or ReportMark.Spans or ReportMark.Steps => [ReportXKind.Time],
         _ => throw new ArgumentOutOfRangeException(nameof(mark), mark, null),
     };
 
@@ -89,6 +90,13 @@ internal static class ReportMarks
             new("start", "Start", "field", ["time"], [], true),
             new("end", "End", "field", ["time"], [], true),
             new("category", "Lane", "field", ["category"], [], true),
+        ],
+        ReportMark.Steps =>
+        [
+            new("start", "Start", "field", ["time"], [], true),
+            new("end", "End", "field", ["time"], [], true),
+            new("y", "Steps", "fields", Numbers, [], true),
+            new("reached", "Reached", "field", ["time"], [], false),
         ],
         _ => throw new ArgumentOutOfRangeException(nameof(mark), mark, null),
     };

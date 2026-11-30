@@ -13,7 +13,63 @@ function panelOf(panel: unknown): ReportPanel {
   return report.panels[0];
 }
 
+const day = 86_400_000;
+const goalFrom = Date.UTC(2026, 9, 1);
+
+/** A person's time in range goal as two steps, the first reached on 11 Oct, as the goals dataset draws it. */
+const goalStepsPanel = {
+  id: "goal",
+  title: "Time in range and its goal",
+  kind: "chart",
+  status: "ok",
+  window: { from: goalFrom, to: goalFrom + 30 * day },
+  fields: [],
+  rows: [],
+  xKind: "time",
+  summary: "",
+  tracks: [
+    {
+      id: "t1",
+      height: 1,
+      layers: [
+        {
+          id: "l1",
+          title: "Goals: Time in consensus range",
+          mark: "steps",
+          bindings: { start: "start", end: "end", y: ["timeInRangePercent"], reached: "reached" },
+          xKind: "time",
+          unit: "%",
+          side: "left",
+          status: "ok",
+          window: { from: goalFrom, to: goalFrom + 30 * day },
+          fields: [
+            { name: "start", label: "Start", kind: "time" },
+            { name: "end", label: "End", kind: "time" },
+            { name: "timeInRangePercent", label: "Time in consensus range", kind: "percent", unit: "%", color: "glucose-in-range" },
+            { name: "reached", label: "Reached", kind: "time" },
+          ],
+          rows: [
+            { start: goalFrom, end: goalFrom + 12 * day, timeInRangePercent: 50, reached: goalFrom + 10 * day },
+            { start: goalFrom + 12 * day, end: goalFrom + 30 * day, timeInRangePercent: 60, reached: null },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
 describe("a layered chart on the page", () => {
+  it("draws a goal as dashed steps, and a reached step as a filled mark with its date", async () => {
+    render(LayeredChart, { panel: panelOf(goalStepsPanel), format });
+
+    const svg = page.getByTestId("report-layered-chart").element();
+    await expect.poll(() => svg.querySelectorAll('[data-testid="report-layer-step"]').length).toBe(2);
+    const steps = [...svg.querySelectorAll('[data-testid="report-layer-step"]')];
+    expect(steps.every((step) => step.getAttribute("stroke-dasharray") === "6 4")).toBe(true);
+    expect(svg.querySelectorAll('[data-testid="report-layer-reached"]').length).toBe(1);
+    expect(svg.textContent).toContain("11 Oct");
+  });
+
   it("draws every track, the marks of each layer and the axes of both sides, with a key of the layers", async () => {
     render(LayeredChart, { panel: panelOf(glucoseChartPanel), format });
 

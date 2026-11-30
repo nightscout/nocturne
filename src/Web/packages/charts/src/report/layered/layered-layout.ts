@@ -44,9 +44,9 @@ export function num(row: ReportRow | undefined, name: string | null | undefined)
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-/** The x field a layer's rows lie along: its x, or a span's start. */
+/** The x field a layer's rows lie along: its x, or a span's or a step's start. */
 export function xFieldOf(layer: Pick<ReportLayer, "mark" | "bindings">): string {
-  return (layer.mark === "spans" ? layer.bindings.start : layer.bindings.x) ?? "";
+  return (layer.mark === "spans" || layer.mark === "steps" ? layer.bindings.start : layer.bindings.x) ?? "";
 }
 
 /** The axis a track's layers are drawn along: its own, else the panel's. */
@@ -128,7 +128,7 @@ export function rawAcross(groups: readonly AxisGroup[], raw: number): number[] {
 }
 
 /** The order marks are painted in on a track: fills under strokes, so a later bar or area never hides a line or a point. */
-const PAINT_ORDER: Record<ReportLayer["mark"], number> = { spans: 0, area: 1, band: 1, bars: 2, line: 3, points: 4, markers: 5 };
+const PAINT_ORDER: Record<ReportLayer["mark"], number> = { spans: 0, area: 1, band: 1, bars: 2, line: 3, steps: 3, points: 4, markers: 5 };
 
 /** A track's drawn layers in paint order: fills first, then lines, points and markers; the spec's order within each. */
 export function paintOrder(track: ReportTrack): ReportLayer[] {
@@ -632,6 +632,63 @@ export function hasValues(panel: Pick<ReportPanel, "tracks">): boolean {
   );
 }
 
+/** A step of a steps layer in pixels: its value held from its start to its end. */
+export interface StepSegment {
+  key: string;
+  x1: number;
+  x2: number;
+  y: number;
+  color: string;
+}
+
+/** Where one step of a field meets the next that starts where it ends: the vertical between their values. */
+export interface StepRiser {
+  key: string;
+  x: number;
+  y1: number;
+  y2: number;
+  color: string;
+}
+
+/** A reached step's filled mark at its value, and the time it was reached, which it is labelled with. */
+export interface ReachedMark {
+  key: string;
+  cx: number;
+  cy: number;
+  color: string;
+  at: number;
+}
+
+/**
+ * A steps layer's geometry: each row's value of each drawn field from its start to its end, a riser where a step
+ * of a field starts where another of it ends, and a filled mark where a step was reached, held to its step's value.
+ */
+export function stepMarks(layer: ReportLayer, x: XPixel, y: YPixel): { steps: StepSegment[]; risers: StepRiser[]; reached: ReachedMark[] } {
+  const { start, end, reached: reachedField } = layer.bindings;
+  const steps: StepSegment[] = [];
+  const risers: StepRiser[] = [];
+  const reached: ReachedMark[] = [];
+  for (const field of boundFields(layer, layer.bindings.y)) {
+    const color = fieldColor(layer, field);
+    const placed = sortedBy(
+      layer.rows.filter((r) => num(r, start) !== null && num(r, end) !== null && num(r, field.name) !== null),
+      start ?? "",
+    );
+    placed.forEach((row, i) => {
+      const from = num(row, start)!;
+      const to = num(row, end)!;
+      const value = num(row, field.name)!;
+      steps.push({ key: `${i}-${field.name}`, x1: x(from), x2: x(to), y: y(value), color });
+      const next = placed[i + 1];
+      if (next && num(next, start) === to && num(next, field.name) !== value)
+        risers.push({ key: `${i}-${field.name}`, x: x(to), y1: y(value), y2: y(num(next, field.name)!), color });
+      const at = num(row, reachedField);
+      if (at !== null) reached.push({ key: `${i}-${field.name}`, cx: x(at), cy: y(value), color, at });
+    });
+  }
+  return { steps, risers, reached };
+}
+
 /** One span of a spans layer, in pixels, in its lane. */
 export interface SpanRect {
   key: string;
@@ -716,7 +773,7 @@ export function rowMatch(panel: Pick<ReportPanel, "tracks" | "window" | "xKind" 
  * slot; else every series' row at the nearest x, within the match's tolerance.
  */
 export function rowsAt(layer: ReportLayer, raw: number, match: RowMatch): ReportRow[] {
-  if (layer.mark === "spans") {
+  if (layer.mark === "spans" || layer.mark === "steps") {
     const { start, end } = layer.bindings;
     return layer.rows.filter((r) => {
       const from = num(r, start) ?? Infinity;

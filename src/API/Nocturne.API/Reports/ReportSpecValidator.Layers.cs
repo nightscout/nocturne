@@ -15,7 +15,7 @@ internal sealed partial class ReportSpecValidator
     private static readonly string[] LayerKeys = ["id", "title", "dataset", "derived", "mark", "bindings", "range"];
     private static readonly string[] SourceKeys = ["dataset", "derived", "field", "series"];
     private static readonly string[] ColumnKeys = ["columns"];
-    private static readonly string[] LayerBindingKeys = ["x", "y", "edges", "series", "fit", "stacked", "orientation", "start", "end", "category"];
+    private static readonly string[] LayerBindingKeys = ["x", "y", "edges", "series", "fit", "stacked", "orientation", "start", "end", "category", "reached"];
 
     internal static readonly JsonSerializerOptions KeyOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
@@ -369,7 +369,7 @@ internal sealed partial class ReportSpecValidator
         {
             var lead = trackLayers.Count > 0 ? trackLayers[0].Spec.XKind : ReportXKind.Time;
             foreach (var layer in trackLayers.Skip(1).Where(l => !ReportAxes.Share(l.Spec.XKind, lead)))
-                Error($"{layer.At}.bindings.{(layer.Spec.Mark == ReportMark.Spans ? "start" : "x")}",
+                Error($"{layer.At}.bindings.{(layer.Spec.Mark is ReportMark.Spans or ReportMark.Steps ? "start" : "x")}",
                     $"This layer lies along {ReportDerivedOps.Words(layer.Spec.XKind)}; the track's first layer lies along {ReportDerivedOps.Words(lead)}. "
                     + "Every layer of a track shares its horizontal axis, and only time and days mix: put this one on another track.");
             trackKinds.Add(ReportAxes.Of(trackLayers.Select(l => l.Spec.XKind)));
@@ -561,7 +561,8 @@ internal sealed partial class ReportSpecValidator
             }
             fields = [.. dataset.FieldsFor(ReportPanelKind.Chart).Where(f => !f.Companion).Select(f => f.ResolveUnit(useMmol))];
             marks = dataset.Marks;
-            defaults = dataset.DefaultBindings;
+            var layerParameters = parameters;
+            defaults = m => dataset.DefaultBindings(m, layerParameters);
             label = dataset.Label;
             reads = [];
         }
@@ -593,6 +594,16 @@ internal sealed partial class ReportSpecValidator
             return null;
 
         layer.TryGetProperty("bindings", out var b);
+        if (dataset is not null)
+        {
+            var sent = b.ValueKind == JsonValueKind.Object
+                ? b.EnumerateObject().Where(p => p.Value.ValueKind != JsonValueKind.Null).Select(p => p.Name).ToHashSet(StringComparer.Ordinal)
+                : [];
+            foreach (var (field, message) in dataset.ValidateLayer(parameters!, drawn, sent))
+                Error($"{at}.dataset.{field}", message);
+            if (failed)
+                return null;
+        }
         var companions = dataset?.FieldsFor(ReportPanelKind.Chart).Where(f => f.Companion).Select(f => f.Name).ToHashSet(StringComparer.Ordinal) ?? [];
         var bindings = ReadLayerBindings(b, $"{at}.bindings", drawn, fields, companions, defaults(drawn), Error);
         if (failed || bindings is null)
@@ -600,7 +611,7 @@ internal sealed partial class ReportSpecValidator
 
         if (dataset is not null)
         {
-            foreach (var (field, message) in dataset.ValidateBindings(bindings.Value.Bindings))
+            foreach (var (field, message) in dataset.ValidateBindings(bindings.Value.Bindings, parameters!))
                 Error($"{at}.bindings.{field}", message);
             if (failed)
                 return null;
@@ -940,6 +951,9 @@ internal sealed partial class ReportSpecValidator
             return (new ReportLayerBindings { Start = startName, End = endName, Category = categoryName }, ReportXKind.Time, null, []);
         }
 
+        if (mark == ReportMark.Steps)
+            return ReadStepsBindings(at, defaults, fields, SlotOf, Text, List, Field, First, Error, () => failed);
+
         var xName = Text("x", defaults?.X ?? First(SlotOf("x"))?.Name);
         ReportXKind? xKind = null;
         if (xName is null)
@@ -1072,6 +1086,62 @@ internal sealed partial class ReportSpecValidator
             xKind.Value,
             axisUnit,
             [.. drawn, .. edgeFields, .. new[] { fitField }.OfType<ReportField>()]);
+    }
+
+    /// <summary>
+    /// A steps layer's bindings: where each step starts and ends, the value fields it holds (one unit), and the time it
+    /// was reached, if bound. Not folded onto a grid: a step is one value over its own span. <paramref name="failed"/> is
+    /// the layer's one flag, which the delegates' errors also set.
+    /// </summary>
+    private static (ReportLayerBindings Bindings, ReportXKind XKind, string? Unit, IReadOnlyList<ReportField> Folded)? ReadStepsBindings(
+        string at,
+        ReportLayerBindings? defaults,
+        IReadOnlyList<ReportField> fields,
+        Func<string, ReportMarkSlot> slotOf,
+        Func<string, string?, string?> text,
+        Func<string, IReadOnlyList<string>?, IReadOnlyList<string>?> list,
+        Func<string, string, ReportField?> field,
+        Func<ReportMarkSlot, IEnumerable<ReportField>?, ReportField?> first,
+        Action<string, string> Error,
+        Func<bool> failed)
+    {
+        var startName = text("start", defaults?.Start ?? first(slotOf("start"), null)?.Name);
+        var endName = text("end", defaults?.End ?? fields.Where(f => ReportMarks.Accepts(slotOf("end"), f)).Skip(1).FirstOrDefault()?.Name);
+        var reachedName = text("reached", defaults?.Reached);
+        foreach (var (key, name) in new[] { ("start", startName), ("end", endName), ("reached", reachedName) })
+        {
+            if (name is null)
+            {
+                if (slotOf(key).Required)
+                    Error($"{at}.{key}", $"Missing. Send a field of kind {slotOf(key).Accepts[0]}.");
+            }
+            else if (field(key, name) is { } bound && !ReportMarks.Accepts(slotOf(key), bound))
+                Error($"{at}.{key}", $"'{name}' is a {EnumWireNames<ReportFieldKind>.Of(bound.Kind)} field. Send a field of kind {slotOf(key).Accepts[0]}.");
+        }
+
+        var ySlot = slotOf("y");
+        var y = list("y", defaults?.Y ?? (first(ySlot, null) is { } number ? [number.Name] : null)) ?? [];
+        if (y.Count == 0)
+            Error($"{at}.y", $"Missing. Send the fields to draw. Fields: {string.Join(", ", fields.Select(f => f.Name))}.");
+        if (y.Distinct().Count() != y.Count)
+            Error($"{at}.y", "A field is named twice.");
+        var drawn = new List<ReportField>();
+        foreach (var name in y)
+        {
+            if (field("y", name) is not { } bound)
+                continue;
+            if (ReportMarks.Accepts(ySlot, bound))
+                drawn.Add(bound);
+            else
+                Error($"{at}.y", $"'{bound.Label}' is a {EnumWireNames<ReportFieldKind>.Of(bound.Kind)} field. A layer of steps needs number fields.");
+        }
+        if (drawn.Select(f => f.Unit).Distinct().Count() > 1)
+            Error($"{at}.y", $"The fields {string.Join(", ", drawn.Select(f => $"{f.Label} ({UnitWords(f.Unit)})"))} have different units. "
+                + "Put a field of another unit in a layer of its own.");
+
+        if (failed())
+            return null;
+        return (new ReportLayerBindings { Start = startName, End = endName, Y = y, Reached = reachedName }, ReportXKind.Time, drawn[0].Unit, []);
     }
 
     /// <summary>An error at <paramref name="at"/> when <paramref name="range"/> is longer than <paramref name="dataset"/> reads.</summary>

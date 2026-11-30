@@ -17,7 +17,8 @@ namespace Nocturne.API.Tests.Integration.Analytics;
 /// A person's goals over HTTP on the tenant against the real database: an owner sets and a member with
 /// <c>goals.write</c> proposes, as does an owner's credential that holds it without full access; a goal is refused with
 /// the field named; only an owner accepts; of several waiting next steps only the first accepted takes effect; a 24-hour
-/// reader sees no reached date and a replaced goal as replaced; and the facts say which the caller may check.
+/// reader sees no reached date and a replaced goal as replaced; the facts say which the caller may check; and a custom
+/// report draws the goals as steps.
 /// </summary>
 [Collection(ApiIntegrationShards.One)]
 [Trait("Category", "Integration")]
@@ -226,6 +227,65 @@ public class GoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
         facts.GetProperty("historyLimited").GetBoolean().Should().BeFalse();
         (await clamped.GetFromJsonAsync<JsonElement>($"{Goals}/facts")).GetProperty("historyLimited").GetBoolean()
             .Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_custom_report_draws_the_goals_as_steps_and_a_24_hour_reader_gets_no_reached_date()
+    {
+        using var owner = await OwnerClientAsync("Goal Report Owner");
+        var goal = await IdOfAsync(await owner.PostAsJsonAsync(Goals, TimeInRange(70)));
+        await WithTenantScopeAsync(sp => sp.GetRequiredService<IGoalRepository>()
+            .RecordReachedAsync(goal, DateTime.UtcNow, CancellationToken.None));
+        await owner.PostAsJsonAsync(Goals, new { dataset = "glucose_statistics", field = "cv", days = 14, comparison = "AtMost", value = 36 });
+        using var clamped = await CreateHistoryClampedClientAsync("Goal Report Clamped Reader");
+        var spec = new
+        {
+            version = 1,
+            range = new { hours = 720 },
+            panels = new[]
+            {
+                new
+                {
+                    kind = "chart",
+                    tracks = new[]
+                    {
+                        new
+                        {
+                            layers = new[]
+                            {
+                                new
+                                {
+                                    dataset = new { name = "goals", fact = new { dataset = "glucose_statistics", field = "timeInRangePercent" } },
+                                    mark = "steps",
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        };
+
+        async Task<JsonElement> StepsAsync(HttpClient client)
+        {
+            var response = await client.PostAsJsonAsync("/api/v4/reports/custom/run", new { spec });
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+            response.StatusCode.Should().Be(HttpStatusCode.OK, body.ToString());
+            body.GetProperty("errors").GetArrayLength().Should().Be(0, body.ToString());
+            var layer = body.GetProperty("result").GetProperty("panels")[0].GetProperty("tracks")[0].GetProperty("layers")[0];
+            layer.GetProperty("status").GetString().Should().Be("ok", body.ToString());
+            return layer;
+        }
+
+        var asOwner = await StepsAsync(owner);
+        var row = asOwner.GetProperty("rows").EnumerateArray().Single();
+        asOwner.GetProperty("mark").GetString().Should().Be("steps");
+        asOwner.GetProperty("unit").GetString().Should().Be("%");
+        row.GetProperty("timeInRangePercent").GetDouble().Should().Be(70);
+        row.GetProperty("reached").ValueKind.Should().Be(JsonValueKind.Number);
+
+        var clampedRow = (await StepsAsync(clamped)).GetProperty("rows").EnumerateArray().Single();
+        clampedRow.GetProperty("timeInRangePercent").GetDouble().Should().Be(70);
+        clampedRow.GetProperty("reached").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
     private static IEnumerable<string?> Kinds(JsonElement goal) =>

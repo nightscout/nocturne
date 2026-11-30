@@ -275,6 +275,9 @@ internal interface IReportDataset
     /// <summary>The bindings a layer drawn as <paramref name="mark"/> gets when it sends none, or null for the mark's own defaults.</summary>
     ReportLayerBindings? DefaultBindings(ReportMark mark) => null;
 
+    /// <summary>The bindings a layer of <paramref name="parameters"/> drawn as <paramref name="mark"/> gets when it sends none.</summary>
+    ReportLayerBindings? DefaultBindings(ReportMark mark, ReportDatasetParameters parameters) => DefaultBindings(mark);
+
     /// <summary>The range a panel gets when neither it nor the report gives one.</summary>
     TimeSpan DefaultRange { get; }
 
@@ -339,8 +342,18 @@ internal interface IReportDataset
     /// <summary>Errors in the parameters, as messages naming the parameter.</summary>
     IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters);
 
+    /// <summary>
+    /// Errors in a chart layer's parameters that depend on its <paramref name="mark"/> and on the bindings it sends
+    /// (<paramref name="sentBindings"/>, by key), by the parameter they name. Checked before the bindings are read.
+    /// </summary>
+    IEnumerable<(string Field, string Message)> ValidateLayer(ReportDatasetParameters parameters, ReportMark mark, IReadOnlySet<string> sentBindings) => [];
+
     /// <summary>Errors in a chart layer's bindings that only the dataset knows of, by the binding they name.</summary>
     IEnumerable<(string Field, string Message)> ValidateBindings(ReportLayerBindings bindings) => [];
+
+    /// <summary>Errors in a chart layer's bindings that depend on the layer's <paramref name="parameters"/>.</summary>
+    IEnumerable<(string Field, string Message)> ValidateBindings(ReportLayerBindings bindings, ReportDatasetParameters parameters) =>
+        ValidateBindings(bindings);
 
     Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken);
 }

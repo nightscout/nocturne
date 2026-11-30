@@ -25,6 +25,7 @@ import {
   sideScales,
   slots,
   spanRects,
+  stepMarks,
   tipEntries,
   toDomain,
   trackBands,
@@ -671,3 +672,40 @@ describe("event group hues", () => {
     expect(new Set([0, 1, 2, 3, 4].map((i) => cohortBands(i).median)).size).toBe(5);
   });
 });
+
+describe("a steps layer", () => {
+  const tir = { name: "timeInRangePercent", label: "Time in consensus range", kind: "percent" as const, unit: "%", color: "glucose-in-range" as const };
+  const start = { name: "start", label: "Start", kind: "time" as const };
+  const end = { name: "end", label: "End", kind: "time" as const };
+  const reached = { name: "reached", label: "Reached", kind: "time" as const };
+  const steps = layer({
+    mark: "steps",
+    bindings: { start: "start", end: "end", y: ["timeInRangePercent"], reached: "reached" },
+    unit: "%",
+    fields: [start, end, tir, reached],
+    rows: [
+      { start: 300, end: 500, timeInRangePercent: 70, reached: null },
+      { start: 100, end: 300, timeInRangePercent: 60, reached: 250 },
+      { start: 600, end: 700, timeInRangePercent: null, reached: null },
+    ],
+  });
+
+  it("holds each value from its start to its end, rises where the next step starts, and marks a reached step at its value", () => {
+    const { steps: segments, risers, reached: marks } = stepMarks(steps, (raw) => raw / 10, (v) => 100 - v);
+
+    expect(segments.map((s) => [s.x1, s.x2, s.y])).toEqual([[10, 30, 40], [30, 50, 30]]);
+    expect(risers.map((r) => [r.x, r.y1, r.y2])).toEqual([[30, 40, 30]]);
+    expect(marks.map((m) => [m.cx, m.cy, m.at])).toEqual([[25, 40, 250]]);
+    expect(segments[0].color).toBe("var(--glucose-in-range)");
+  });
+
+  it("lies along its start, puts its values on its axis and is the step under the pointer", () => {
+    expect(xExtent({ tracks: [track([steps])], window: { from: 0, to: 1000 }, xKind: "time" })).toEqual([0, 1000]);
+    expect(slots({ tracks: [track([steps])] })).toEqual([100, 300, 600]);
+    expect(hasValues({ tracks: [track([steps])] })).toBe(true);
+    expect(rowsAt(steps, 400, { tolerance: 0, markerTolerance: 0, gridded: false })).toEqual([steps.rows[0]]);
+    expect(paintOrder(track([steps, layer({ id: "p", mark: "points" })])).map((l) => l.mark)).toEqual(["steps", "points"]);
+    expect(tipEntries(steps, [steps.rows[0]], (v) => String(v)).map((e) => e.value)).toEqual(["70"]);
+  });
+});
+

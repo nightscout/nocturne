@@ -308,8 +308,9 @@ public class RollingFiguresDatasetTests
         statisticsAt91.Errors.Should().ContainSingle().Which.ToString().Should().StartWith("panels[0].range: Glucose statistics covers at most 90 days");
         seriesAt91.Errors.Should().ContainSingle().Which.ToString().Should().Contain("covers at most 90 days");
         FlagFacts.MaxDays.Should().Be(90, "a goal judges a figure over at most the 90 days its dataset reads");
-        ReportSpecValidatorTests.Registry.All.Where(d => d.Name != RollingFiguresParameters.Name)
-            .Should().OnlyContain(d => d.MaxRange <= TimeSpan.FromDays(90), "only a rolling_figures series covers more than 90 days");
+        ReportSpecValidatorTests.Registry.All.Where(d => d.Name is not (RollingFiguresParameters.Name or GoalsParameters.Name))
+            .Should().OnlyContain(d => d.MaxRange <= TimeSpan.FromDays(90),
+                "only a rolling_figures series, and the goals drawn over it, cover more than 90 days");
         ReportSpecValidatorTests.Registry.All.Should().Contain(d => d.Name == RollingFiguresParameters.Name);
     }
 

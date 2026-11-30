@@ -8,7 +8,7 @@ import type { ChartFormat } from "../format.js";
 export type ReportPanelKind = "chart" | "stat_tiles" | "table" | "comparison";
 
 /** How a chart layer is drawn. */
-export type ReportMark = "line" | "area" | "band" | "bars" | "points" | "markers" | "spans";
+export type ReportMark = "line" | "area" | "band" | "bars" | "points" | "markers" | "spans" | "steps";
 
 /** What a chart's horizontal axis holds; every layer of a chart shares it. */
 export type ReportXKind = "time" | "offset" | "time_of_day" | "day" | "category" | "value" | "lag";
@@ -88,10 +88,12 @@ export interface ReportLayerBindings {
   fit?: string | null;
   stacked?: boolean | null;
   orientation?: "vertical" | "horizontal" | null;
-  /** spans: where each span starts and ends, and the category that names its lane. */
+  /** spans and steps: where each span or step starts and ends; spans: the category that names its lane. */
   start?: string | null;
   end?: string | null;
   category?: string | null;
+  /** steps: the time each step was reached, drawn as a filled mark with its date. */
+  reached?: string | null;
 }
 
 export interface ReportResolution {

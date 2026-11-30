@@ -232,7 +232,7 @@ internal sealed record ReportLayerSpec
     [Description("A series the API derives from one or two sources, chosen by 'op'. Send this or 'dataset'.")]
     public ReportDerivedSpec? Derived { get; init; }
 
-    [Description("How the layer is drawn: line, area, band, bars, points, markers or spans. Optional; the first the data allows.")]
+    [Description("How the layer is drawn: line, area, band, bars, points, markers, spans or steps. Optional; the first the data allows.")]
     public ReportMark? Mark { get; init; }
 
     [Description("Which fields the mark draws. Optional; each dataset and mark has defaults.")]
@@ -258,7 +258,8 @@ internal sealed record ReportLayerSpec
     "A layer's field bindings. line, area and points: 'x' and 'y' (fields in one unit); points also 'fit' (a line through them). "
     + "band: 'x', 'edges' (two fields, or four: outer low, inner low, inner high, outer high), optional 'y' (one middle line) "
     + "and 'series' (a category; one set of bands per value). bars: 'x', 'y', 'stacked', 'orientation'. markers: 'x' and 'y' "
-    + "(marker fields). spans: 'start', 'end' and 'category'.")]
+    + "(marker fields). spans: 'start', 'end' and 'category'. steps: 'start', 'end', 'y' (fields in one unit) and optional "
+    + "'reached' (a time drawn as a filled mark).")]
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record ReportLayerBindings
 {
@@ -283,14 +284,17 @@ internal sealed record ReportLayerBindings
     [Description("bars only: vertical (the default) or horizontal.")]
     public ReportBarOrientation? Orientation { get; init; }
 
-    [Description("spans only: the field where a span starts.")]
+    [Description("spans and steps only: the field where a span or a step starts.")]
     public string? Start { get; init; }
 
-    [Description("spans only: the field where a span ends.")]
+    [Description("spans and steps only: the field where a span or a step ends.")]
     public string? End { get; init; }
 
     [Description("spans only: the category field that names each span.")]
     public string? Category { get; init; }
+
+    [Description("steps only: the time field where a step was reached, drawn as a filled mark with its date. Optional.")]
+    public string? Reached { get; init; }
 }
 
 [Description("stat_tiles, table and comparison: 'columns', the fields to show, in order. Optional; every field the token can read.")]
@@ -340,6 +344,13 @@ internal enum ReportMark
     /// <summary>State spans in a lane, each from its start to its end, named by its category; no axis.</summary>
     [EnumMember(Value = "spans"), JsonStringEnumMemberName("spans")]
     Spans,
+
+    /// <summary>
+    /// Each row's value held from its start to its end, drawn dashed, and a filled mark with its date where the row was
+    /// reached: a person's goal steps.
+    /// </summary>
+    [EnumMember(Value = "steps"), JsonStringEnumMemberName("steps")]
+    Steps,
 }
 
 /// <summary>What a chart track's horizontal axis holds; every layer on the track lies along it (<see cref="ReportAxes"/>).</summary>
@@ -439,6 +450,7 @@ internal static class ReportAxes
 [JsonDerivedType(typeof(MeterGlucoseParameters), MeterGlucoseParameters.Name)]
 [JsonDerivedType(typeof(CompressionLowsParameters), CompressionLowsParameters.Name)]
 [JsonDerivedType(typeof(GlucoseEpisodesParameters), GlucoseEpisodesParameters.Name)]
+[JsonDerivedType(typeof(GoalsParameters), GoalsParameters.Name)]
 [JsonDerivedType(typeof(RollingFiguresParameters), RollingFiguresParameters.Name)]
 internal abstract record ReportDatasetParameters
 {

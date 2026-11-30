@@ -28,7 +28,7 @@ const reportResultSchema = z.object({
             z.object({
               id: z.string(),
               title: z.string(),
-              mark: z.enum(["line", "area", "band", "bars", "points", "markers", "spans"]),
+              mark: z.enum(["line", "area", "band", "bars", "points", "markers", "spans", "steps"]),
               status: z.enum(["ok", "not_permitted", "timed_out", "failed"]),
               side: z.enum(["left", "right", "none"]),
               fields: z.array(z.object({ name: z.string(), label: z.string() }).passthrough()).default([]),
