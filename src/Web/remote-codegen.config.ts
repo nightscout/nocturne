@@ -45,10 +45,11 @@ export default {
   errorHandling: {
     // `parseErrorBody` recovers the reason from an error body NSwag left unparsed;
     // both the 403 and 500 arms read it. `parseIssues` validates the structured
-    // issues the 400/409 arm forwards, and `parseCode` the problem code the
-    // 400, 404, 409 and 429 arms forward. See `#lib/api/error-body`.
+    // issues the 400/409 arm forwards, `parseFieldErrors` the per-field messages
+    // it forwards, and `parseCode` the problem code the 400, 404, 409 and 429
+    // arms forward. See `#lib/api/error-body`.
     imports: [
-      `import { parseCode, parseErrorBody, parseIssues } from '#lib/api/error-body.js';`,
+      `import { parseCode, parseErrorBody, parseFieldErrors, parseIssues } from '#lib/api/error-body.js';`,
     ],
 
     // The default redirects queries to /auth/login on 401. For a public share
@@ -114,6 +115,10 @@ export default {
     // several causes. On 404 and 429 it is the only thing taken from the body:
     // the `detail` beside it still never reaches the page.
     //
+    // A 400 or 409 whose body holds ASP.NET's per-field `errors` map forwards it
+    // as `body.fields` beside the flattened message, so a form can put each
+    // message at its own field.
+    //
     // A forwarded 404 reaches a query and a command differently, and both are
     // wanted: a query awaited by a page load renders the not-found page, while a
     // command or form rejects its caller with an `HttpError(404)` — SvelteKit
@@ -128,9 +133,10 @@ export default {
       `    const issues = parseIssues(e?.issues) ?? b?.issues;\n` +
       `    const code = parseCode(e?.code) ?? b?.code;\n` +
       `    const coded = code ? { code } : {};\n` +
+      `    const fields = parseFieldErrors(errors);\n` +
       `    if (status === 429) throw error(429, 'Too many requests', coded);\n` +
       `    if (status === 404) throw error(404, 'Not found', coded);\n` +
-      `    if (status === 400 || status === 409) throw error(status, message ?? 'Request rejected', { ...(issues ? { issues } : {}), ...coded });\n` +
+      `    if (status === 400 || status === 409) throw error(status, message ?? 'Request rejected', { ...(issues ? { issues } : {}), ...(fields ? { fields } : {}), ...coded });\n` +
       `    throw error(500, message ?? 'Failed to ${functionName}')`,
   },
 };
