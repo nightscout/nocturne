@@ -1,4 +1,5 @@
 import { randomUUID } from "#lib/utils/index.js";
+import { canKeepScreenAwake, requestScreenWakeLock } from "#lib/utils/screen-wake-lock.svelte.js";
 
 /**
  * Alarm Sound Generator and Player
@@ -187,11 +188,43 @@ let stopRequested = false;
 let wakeLock: WakeLockSentinel | null = null;
 let activeNotification: Notification | null = null;
 
+function audioContextClass(): typeof AudioContext | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return window.AudioContext ?? window.webkitAudioContext;
+}
+
 function getAudioContext(): AudioContext {
   if (!audioContext) {
-    audioContext = new AudioContext();
+    const AudioContextClass = audioContextClass();
+    if (!AudioContextClass) throw new Error('This browser has no Web Audio API');
+    audioContext = new AudioContextClass();
   }
   return audioContext;
+}
+
+/** How long a resume of the audio context may take before the page takes audio as stopped. */
+const RESUME_TIMEOUT_MS = 3000;
+
+/**
+ * Resumes a context that is not running, which iOS can leave `interrupted` as well as `suspended`.
+ * A resume can stay pending for ever without a gesture, so it is given up after a short time.
+ */
+async function resumeAudio(ctx: AudioContext): Promise<boolean> {
+  if (isRunning(ctx)) return true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, RESUME_TIMEOUT_MS);
+  });
+  try {
+    await Promise.race([ctx.resume(), timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
+  return isRunning(ctx);
+}
+
+function isRunning(ctx: AudioContext): boolean {
+  return ctx.state === 'running';
 }
 
 // ============================================================================
@@ -256,24 +289,23 @@ export function stopVibration(): void {
  * Check if Screen Wake Lock API is available
  */
 export function canPreventSleep(): boolean {
-  return 'wakeLock' in navigator;
+  return canKeepScreenAwake();
 }
 
 /**
  * Request a wake lock to prevent the screen from sleeping
  */
 async function requestWakeLock(): Promise<void> {
-  if (!canPreventSleep()) return;
-
+  // Runs before the first tone, so no wake lock failure may stop the alarm.
   try {
-    wakeLock = await navigator.wakeLock.request('screen');
-    wakeLock.addEventListener('release', () => {
-      wakeLock = null;
-    });
+    wakeLock = await requestScreenWakeLock();
   } catch (err) {
-    // Wake lock request failed (e.g., low battery, or document not visible)
     console.debug('Wake lock request failed:', err);
+    return;
   }
+  wakeLock?.addEventListener('release', () => {
+    wakeLock = null;
+  });
 }
 
 /**
@@ -431,10 +463,7 @@ export async function playAlarmSound(
 
   const ctx = getAudioContext();
 
-  // Resume context if suspended (browser autoplay policy)
-  if (ctx.state === 'suspended') {
-    await ctx.resume();
-  }
+  await resumeAudio(ctx);
 
   const gainNode = ctx.createGain();
   currentGainNode = gainNode;
@@ -537,6 +566,29 @@ export function stopAlarmSound(): void {
   releaseWakeLock();
 
   isPlaying = false;
+}
+
+/**
+ * Lets this page play alarm sounds without a further gesture. Call it in the handler of a click:
+ * browsers start audio only from a gesture. False when the browser cannot play the sounds now.
+ */
+export async function unlockAlarmAudio(): Promise<boolean> {
+  if (!audioContextClass()) return false;
+  // Plays through the silent switch on iOS, as an alarm must.
+  if (navigator.audioSession) navigator.audioSession.type = 'playback';
+  return resumeAudio(getAudioContext());
+}
+
+/**
+ * Calls `onChange` with whether alarm sounds can play, each time the browser starts or stops the
+ * page's audio. Returns the function that stops the calls.
+ */
+export function watchAlarmAudio(onChange: (running: boolean) => void): () => void {
+  if (!audioContextClass()) return () => undefined;
+  const ctx = getAudioContext();
+  const listener = () => onChange(isRunning(ctx));
+  ctx.addEventListener('statechange', listener);
+  return () => ctx.removeEventListener('statechange', listener);
 }
 
 /**

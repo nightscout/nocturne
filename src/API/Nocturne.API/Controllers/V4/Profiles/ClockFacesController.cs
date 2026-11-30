@@ -36,6 +36,18 @@ public class ClockFacesController : ControllerBase
     /// </summary>
     internal const long MaxBodyBytes = 512 * 1024;
 
+    /// <summary>
+    /// The <see cref="ProblemCodeExtensions.CodeExtension"/> of a public read of a face that does not
+    /// exist. A screen showing the face reads only this as the face gone: a 404 from a proxy or from
+    /// tenant resolution carries no code.
+    /// </summary>
+    public const string FaceNotFoundCode = "clock_face_not_found";
+
+    /// <summary>The 404 a public read of a face answers when no face has the id.</summary>
+    internal static ObjectResult FaceNotFound(ControllerBase controller) =>
+        controller.ProblemWithCode(
+            FaceNotFoundCode, "No clock face has this id.", StatusCodes.Status404NotFound, "Not Found");
+
     private readonly IClockFaceService _clockFaceService;
     private readonly ISensorGlucoseRepository _sensorGlucoseRepository;
     private readonly ITenantMemberService _members;
@@ -80,7 +92,7 @@ public class ClockFacesController : ControllerBase
 
         if (clockFace == null)
         {
-            return NotFound();
+            return FaceNotFound(this);
         }
 
         return Ok(new ClockFacePublicDto
@@ -120,7 +132,7 @@ public class ClockFacesController : ControllerBase
 
         if (clockFace == null)
         {
-            return NotFound();
+            return FaceNotFound(this);
         }
 
         var heartbeat = visible is { } shown

@@ -12,7 +12,11 @@ vi.mock("#lib/api/browser-clients.js", () => ({
   clockFaceDataClient: () => ({ getClockFaceData, getClockFaceChart }),
 }));
 
+const { ClockFaceAlertsClient, ClockFacesClient } = await import("@nocturne/api-client");
 const { PublicClockStore } = await import("./public-clock-store.svelte");
+const { FACE_NOT_FOUND_CODE, MISSING_AFTER_MS, MISSING_POLL_INTERVAL_MS, isFaceNotFound } = await import(
+  "./clock-face-not-found.js"
+);
 
 const MILLS = Date.UTC(2026, 11, 31, 14, 5);
 
@@ -227,5 +231,213 @@ describe("PublicClockStore", () => {
 
     expect(await store.acknowledge("e")).toBe(false);
     expect(getClockAlerts).toHaveBeenCalled();
+  });
+});
+
+describe("PublicClockStore when its face cannot be found", () => {
+  /** The API's own answer that no face has the id. */
+  const faceNotFound = () =>
+    new Response(
+      JSON.stringify({
+        type: "https://tools.ietf.org/html/rfc9110#section-15.5.5",
+        title: "Not Found",
+        status: 404,
+        detail: "No clock face has this id.",
+        code: FACE_NOT_FOUND_CODE,
+        traceId: "00-trace",
+      }),
+      { status: 404, headers: { "content-type": "application/problem+json" } }
+    );
+  /** A 404 from a proxy or from tenant resolution, which names no face. */
+  const bareNotFound = () => new Response("", { status: 404 });
+  /** A proxy's own 404 page. */
+  const htmlNotFound = () =>
+    new Response("<html><body>404 page not found</body></html>", {
+      status: 404,
+      headers: { "content-type": "text/html" },
+    });
+
+  /** Each read throws what the generated client throws for `answer`. */
+  function serve(answer: () => Response) {
+    const http = { fetch: async () => answer() };
+    getGlucose.mockImplementation((id: string, visible?: boolean) =>
+      new ClockFacesClient("", http).getGlucose(id, visible)
+    );
+    getClockAlerts.mockImplementation((id: string) =>
+      new ClockFaceAlertsClient("", http).getClockAlerts(id)
+    );
+  }
+
+  async function sounding() {
+    getGlucose.mockResolvedValueOnce([{ mgdl: 120, mills: MILLS }]);
+    getClockAlerts.mockResolvedValue([{ id: "a", sounding: true }]);
+    const store = new PublicClockStore("clock-id");
+    await store.start();
+    store.watchAlerts(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.currentBG).toBe(120);
+    expect(store.alerts).toHaveLength(1);
+    return store;
+  }
+
+  it.each([
+    ["an empty 404", bareNotFound],
+    ["a 404 page", htmlNotFound],
+  ])("keeps its alarm through %s that lasts", async (_, answer) => {
+    vi.useFakeTimers();
+    const store = await sounding();
+    try {
+      serve(answer);
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+
+      expect(store.missing).toBe(false);
+      expect(store.currentBG).toBe(120);
+      expect(store.alerts).toHaveLength(1);
+    } finally {
+      store.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps its alarm through the API's not-found answers for less than a minute", async () => {
+    vi.useFakeTimers();
+    const store = await sounding();
+    try {
+      serve(faceNotFound);
+      await vi.advanceTimersByTimeAsync(MISSING_AFTER_MS - 10_000);
+
+      expect(store.missing).toBe(false);
+      expect(store.alerts).toHaveLength(1);
+    } finally {
+      store.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("starts the minute again after a read of the face succeeds", async () => {
+    vi.useFakeTimers();
+    const store = await sounding();
+    try {
+      getClockAlerts.mockImplementation((id: string) =>
+        new ClockFaceAlertsClient("", { fetch: async () => faceNotFound() }).getClockAlerts(id)
+      );
+      await vi.advanceTimersByTimeAsync(40_000);
+      getClockAlerts.mockResolvedValueOnce([{ id: "a", sounding: true }]);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.advanceTimersByTimeAsync(40_000);
+
+      expect(store.missing).toBe(false);
+      expect(store.alerts).toHaveLength(1);
+    } finally {
+      store.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops what it showed once the API says for a minute that the face does not exist", async () => {
+    vi.useFakeTimers();
+    const store = await sounding();
+    try {
+      serve(faceNotFound);
+      await vi.advanceTimersByTimeAsync(MISSING_AFTER_MS + 10_000);
+
+      expect(store.missing).toBe(true);
+      expect(store.currentBG).toBeNull();
+      expect(store.alerts).toEqual([]);
+
+      const alertPolls = getClockAlerts.mock.calls.length;
+      const glucosePolls = getGlucose.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(2 * MISSING_POLL_INTERVAL_MS);
+      expect(getClockAlerts.mock.calls.length).toBe(alertPolls);
+      expect(getGlucose.mock.calls.length).toBe(glucosePolls + 2);
+    } finally {
+      store.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the face again, with its alarms, once the face answers", async () => {
+    vi.useFakeTimers();
+    const store = await sounding();
+    try {
+      serve(faceNotFound);
+      await vi.advanceTimersByTimeAsync(MISSING_AFTER_MS + 10_000);
+      expect(store.missing).toBe(true);
+
+      getGlucose.mockReset();
+      getClockAlerts.mockReset();
+      getGlucose.mockResolvedValue([{ mgdl: 130, mills: MILLS }]);
+      getClockAlerts.mockResolvedValue([{ id: "b", sounding: true }]);
+      await vi.advanceTimersByTimeAsync(MISSING_POLL_INTERVAL_MS);
+
+      expect(store.missing).toBe(false);
+      expect(store.currentBG).toBe(130);
+      expect(store.alerts).toEqual([{ id: "b", sounding: true }]);
+      const alertPolls = getClockAlerts.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(getClockAlerts.mock.calls.length).toBeGreaterThan(alertPolls);
+    } finally {
+      store.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the last answers through a failure that is not a 404", async () => {
+    getGlucose.mockResolvedValueOnce([{ mgdl: 120, mills: MILLS }]);
+    const store = new PublicClockStore("clock-id");
+    await store.start();
+    store.stop();
+    getGlucose.mockRejectedValue(Object.assign(new Error("Bad Gateway"), { status: 502 }));
+    getClockAlerts.mockRejectedValue(Object.assign(new Error("Bad Gateway"), { status: 502 }));
+
+    await store.start();
+    store.watchAlerts(true);
+    store.stop();
+
+    expect(store.missing).toBe(false);
+    expect(store.currentBG).toBe(120);
+  });
+});
+
+describe("isFaceNotFound", () => {
+  const thrown = async (response: Response) => {
+    try {
+      await new ClockFacesClient("", { fetch: async () => response }).getGlucose("clock-id");
+    } catch (err) {
+      return err;
+    }
+    throw new Error("the client did not throw");
+  };
+  const coded = (status: number) =>
+    new Response(JSON.stringify({ title: "Not Found", status, code: FACE_NOT_FOUND_CODE }), {
+      status,
+      headers: { "content-type": "application/problem+json" },
+    });
+
+  it("reads the code from the body the client parsed for the declared 404", async () => {
+    expect(isFaceNotFound(await thrown(coded(404)))).toBe(true);
+  });
+
+  it("reads the code a remote query carries in its HttpError", () => {
+    expect(isFaceNotFound({ status: 404, body: { message: "Not found", code: FACE_NOT_FOUND_CODE } })).toBe(
+      true
+    );
+  });
+
+  it("reads the code from a body the client left as text", () => {
+    const apiException = Object.assign(new Error("A server side error occurred."), {
+      status: 404,
+      response: JSON.stringify({ status: 404, code: FACE_NOT_FOUND_CODE }),
+    });
+    expect(isFaceNotFound(apiException)).toBe(true);
+  });
+
+  it("does not read a 404 with no body, a 404 page or another status as the face gone", async () => {
+    expect(isFaceNotFound(await thrown(new Response("", { status: 404 })))).toBe(false);
+    expect(
+      isFaceNotFound(await thrown(new Response("<html>404</html>", { status: 404, headers: { "content-type": "text/html" } })))
+    ).toBe(false);
+    expect(isFaceNotFound(await thrown(new Response("", { status: 502 })))).toBe(false);
+    expect(isFaceNotFound({ status: 409, body: { code: FACE_NOT_FOUND_CODE } })).toBe(false);
   });
 });

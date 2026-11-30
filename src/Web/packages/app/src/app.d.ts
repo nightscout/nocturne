@@ -179,4 +179,16 @@ declare global {
 	}
 }
 
+declare global {
+	/** Safari before 14.1 names the Web Audio context with a prefix. */
+	interface Window {
+		webkitAudioContext?: typeof AudioContext;
+	}
+
+	/** The Audio Session API, in Safari 16.4 and later. */
+	interface Navigator {
+		audioSession?: { type: string };
+	}
+}
+
 export {};

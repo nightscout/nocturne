@@ -168,6 +168,13 @@ export function missingScopeFor(
   );
 }
 
+/** The longest snooze one press on a clock makes, as the API reports it; null until it answers. */
+export function clockSnoozeMinutes(parts: readonly ClockPartAccessDto[] | undefined): number | null {
+  return (
+    parts?.find((p) => p.type === "settings" && p.feature === "allowSnooze")?.snoozeMinutes ?? null
+  );
+}
+
 /** Why the caller cannot add a part, for the editor to show beside it. */
 export function missingScopeReason(scope: string): string {
   const labels: Record<string, string | undefined> = scopeLabels();

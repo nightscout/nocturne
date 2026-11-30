@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { browser } from "$app/env";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
@@ -8,6 +7,7 @@
   import { Now } from "#lib/hooks/now.svelte.js";
   import { setClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
   import { PublicClockStore } from "#lib/stores/public-clock-store.svelte.js";
+  import { isFaceNotFound, MISSING_POLL_INTERVAL_MS } from "#lib/stores/clock-face-not-found.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import Settings from "@lucide/svelte/icons/settings";
@@ -19,6 +19,10 @@
   import ClockScreen from "#lib/components/clock/ClockScreen.svelte";
   import { setClockFaceDataSource } from "#lib/components/clock/clock-face-data.svelte.js";
   import ClockAlertBand from "#lib/components/clock/ClockAlertBand.svelte";
+  import ClockScreenControls from "#lib/components/clock/ClockScreenControls.svelte";
+  import ClockSoundNotice from "#lib/components/clock/ClockSoundNotice.svelte";
+  import { ClockAlarmSound } from "#lib/components/clock/clock-alarm-sound.svelte.js";
+  import { ScreenWakeLock } from "#lib/utils/screen-wake-lock.svelte.js";
   import type { ClockFaceConfig } from "#lib/api/index.js";
   import { getById as getClockFaceById } from "#lib/api/generated/clockFaces.generated.remote.js";
 
@@ -40,49 +44,86 @@
   setClockGlucoseSource(clockStore);
   setClockFaceDataSource(clockStore);
 
+  const wakeLock = new ScreenWakeLock();
+  const sound = new ClockAlarmSound();
+
   onMount(() => {
     clockStore.start();
-    return () => clockStore.stop();
+    loadFace();
+    return () => {
+      if (loadTimer) clearTimeout(loadTimer);
+      clockStore.stop();
+      sound.stop();
+    };
+  });
+
+  // A clock that cannot be found has no alarms, so nothing sounds.
+  $effect(() => {
+    sound.update(clockStore.alerts);
+  });
+
+  // A clock that cannot be found shows nothing, so the screen may sleep until the face answers again.
+  $effect(() => {
+    if (clockStore.missing) return;
+    wakeLock.start();
+    return () => wakeLock.stop();
   });
 
   const demoMode = $derived(clockStore.demoMode);
 
-  // Clock face config (loaded from API)
+  /** The wait before the first load of the face is tried again after a failure. */
+  const LOAD_RETRY_MS = 10_000;
+
   let clockConfig = $state<ClockFaceConfig | null>(null);
   let loading = $state(true);
   let error = $state<string | null>(null);
+  /** The first load failed for a reason other than the face not being found; it is tried again. */
+  let loadFailed = $state(false);
+  /** The API said the face does not exist when the page loaded; it is asked for again each minute. */
+  let notFoundAtLoad = $state(false);
+  let loadTimer: ReturnType<typeof setTimeout> | null = null;
 
-  // Load clock face config from API
-  $effect(() => {
-    if (!browser || !id) return;
+  /** A failed read stays in the query's cache, so a read after one asks the API again. */
+  async function readFace(again: boolean) {
+    const query = getClockFaceById(id);
+    if (again) await query.refresh();
+    return await query;
+  }
 
-    loading = true;
-    error = null;
-
-    getClockFaceById(id)
+  /**
+   * Reads the face's layout until it answers. Only the API's own not-found answer shows that the
+   * clock cannot be found; any other failure (a proxy, the network, a 5xx) is tried again soon.
+   */
+  function loadFace(again = false): void {
+    if (!id) return;
+    loadTimer = null;
+    readFace(again)
       .then((clockFace) => {
+        notFoundAtLoad = false;
+        loadFailed = false;
         clockConfig = clockFace.config ?? null;
-        if (!clockConfig) {
-          error = "Clock face has no configuration";
-        }
-      })
-      .catch((err) => {
-        console.error("Failed to load clock face:", err);
-        error = "Clock face not found";
-      })
-      .finally(() => {
+        if (!clockConfig) error = "Clock face has no configuration";
         loading = false;
+      })
+      .catch((err: unknown) => {
+        notFoundAtLoad = isFaceNotFound(err);
+        loadFailed = !notFoundAtLoad;
+        if (loadFailed) console.error("Failed to load clock face:", err);
+        loadTimer = setTimeout(
+          () => loadFace(true),
+          notFoundAtLoad ? MISSING_POLL_INTERVAL_MS : LOAD_RETRY_MS
+        );
       });
-  });
+  }
 
   const clock = new Now(1000);
   const currentTime = $derived(new Date(clock.current));
 
   const reveal = createOverlayReveal();
 
-  const showAlerts = $derived(clockConfig?.settings?.showAlerts ?? false);
+  const showsAlerts = $derived(clockConfig?.settings?.showAlerts ?? false);
   $effect(() => {
-    clockStore.watchAlerts(showAlerts);
+    clockStore.watchAlerts(showsAlerts);
   });
 
   $effect(() => {
@@ -104,9 +145,23 @@
   onkeydown={reveal.keydown}
 ></svelte:window>
 
-{#if loading}
-  <div class="fixed inset-0 flex items-center justify-center bg-black">
+{#if notFoundAtLoad || clockStore.missing}
+  <div class="fixed inset-0 flex flex-col items-center justify-center gap-4 bg-black p-6 text-center text-white" data-testid="clock-missing">
+    <ClockIcon class="size-12 text-white/30" />
+    <p class="text-lg">This clock cannot be found.</p>
+    <p class="max-w-md text-sm text-white/70">
+      This screen tries again each minute. If the clock does not show again, ask the owner of the
+      clock for a new link.
+    </p>
+  </div>
+{:else if loading}
+  <div class="fixed inset-0 flex flex-col items-center justify-center gap-4 bg-black text-white">
     <Loader2 class="size-12 animate-spin text-white/50" />
+    {#if loadFailed}
+      <p class="text-sm text-white/70" data-testid="clock-load-failed">
+        The clock did not load. This screen tries again in 10 seconds.
+      </p>
+    {/if}
   </div>
 {:else if error}
   <div class="fixed inset-0 flex flex-col items-center justify-center gap-4 bg-black text-white">
@@ -131,7 +186,14 @@
         onclick={() => goto(resolve('clock'))}
       ><ArrowLeft class="size-4" />Back</Button>
 
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center justify-end gap-2">
+        <ClockScreenControls
+          wakeLock={wakeLock.status}
+          sound={sound.status}
+          {showsAlerts}
+          onSoundOn={() => void sound.enable()}
+          onSoundOff={() => sound.disable()}
+        />
         {#if demoMode}
         <Badge variant="overlay">
           Demo mode
@@ -149,6 +211,16 @@
         {/if}
       </div>
     </RevealableOverlay>
+  {/if}
+
+  <!-- The companion's overlay window takes no presses, so it shows no sound controls. -->
+  {#if !embed}
+    <ClockSoundNotice
+      wakeLock={wakeLock.status}
+      sound={sound.status}
+      {showsAlerts}
+      onSoundOn={() => void sound.enable()}
+    />
   {/if}
 
   <ClockScreen config={clockConfig}>

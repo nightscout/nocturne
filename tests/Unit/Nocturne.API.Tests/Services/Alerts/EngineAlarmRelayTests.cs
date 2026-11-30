@@ -289,6 +289,43 @@ public class EngineAlarmRelayTests
         (await _tenant.Relay().HighestAlarmingAsync(CancellationToken.None)).Should().BeNull();
     }
 
+    public static TheoryData<string> Excursions => new()
+    {
+        "critical", "warning", "info", "unreadable severity", "acknowledged", "resolved", "snoozed",
+        "lapsed snooze", "suppressed", "disabled rule", "test fire", "in hysteresis",
+    };
+
+    [Theory]
+    [MemberData(nameof(Excursions))]
+    public async Task One_excursion_in_memory_sounds_exactly_when_the_store_reads_it_as_alarming(string excursion)
+    {
+        var now = AlarmTestTenant.Now;
+        var seeded = await (excursion switch
+        {
+            "critical" => _tenant.SeedAsync(AlertRuleSeverity.Critical),
+            "warning" => _tenant.SeedAsync(AlertRuleSeverity.Warning),
+            "info" => _tenant.SeedAsync(AlertRuleSeverity.Info),
+            "unreadable severity" => _tenant.SeedAsync((AlertRuleSeverity)(-1)),
+            "acknowledged" => _tenant.SeedAsync(acknowledged: true),
+            "resolved" => _tenant.SeedAsync(resolved: true),
+            "snoozed" => _tenant.SeedAsync(snoozedUntil: now.AddMinutes(10)),
+            "lapsed snooze" => _tenant.SeedAsync(snoozedUntil: now.AddMinutes(-1)),
+            "suppressed" => _tenant.SeedAsync(suppressionReason: "quiet_hours"),
+            "disabled rule" => _tenant.SeedAsync(ruleEnabled: false),
+            "test fire" => _tenant.SeedAsync(isTest: true),
+            _ => _tenant.SeedAsync(inHysteresis: true),
+        });
+        await using var db = await _tenant.Contexts.CreateDbContextAsync();
+        var loaded = await db.AlertExcursions.AsNoTracking()
+            .Include(e => e.AlertRule)
+            .Include(e => e.Instances)
+            .SingleAsync(e => e.Id == seeded.ExcursionId);
+
+        var inStore = await _tenant.Relay().HighestAlarmingAsync(CancellationToken.None) is not null;
+
+        EngineAlarmRelay.IsAlarming(loaded, now).Should().Be(inStore);
+    }
+
     private sealed class FailingContexts(Exception failure) : IDbContextFactory<NocturneDbContext>
     {
         public NocturneDbContext CreateDbContext() => throw failure;

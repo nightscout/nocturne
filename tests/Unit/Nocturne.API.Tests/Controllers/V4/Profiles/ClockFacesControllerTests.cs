@@ -305,7 +305,7 @@ public class ClockFacesControllerTests
 
         var result = await CreateController().GetGlucose(id);
 
-        result.Result.Should().BeOfType<NotFoundResult>();
+        result.Result.ShouldBeFaceNotFound();
 
         // The clock UUID is the capability: with no valid clock, no glucose is ever read.
         _sensorGlucoseRepositoryMock.Verify(
@@ -468,6 +468,17 @@ public class ClockFacesControllerTests
     }
 
     [Fact]
+    public async Task GetById_AnswersTheCodedNotFound_ForAClockThatDoesNotExist()
+    {
+        var id = Guid.NewGuid();
+        _clockFaceServiceMock
+            .Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ClockFace?)null);
+
+        (await CreateController().GetById(id)).Result.ShouldBeFaceNotFound();
+    }
+
+    [Fact]
     public async Task GetGlucose_RecordsNoHeartbeat_ForAClockThatDoesNotExist()
     {
         var id = Guid.NewGuid();
@@ -477,7 +488,7 @@ public class ClockFacesControllerTests
 
         var result = await CreateController().GetGlucose(id, visible: true);
 
-        result.Result.Should().BeOfType<NotFoundResult>();
+        result.Result.ShouldBeFaceNotFound();
         _clockFaceServiceMock.Verify(
             s => s.RecordHeartbeatAsync(It.IsAny<ClockFace>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }

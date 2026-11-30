@@ -43,7 +43,8 @@ public class ClockFaceAlertsController(
     AlertReceiptService receipts,
     IClockAlertActions actions,
     ITenantMemberService members,
-    ITenantAccessor tenant) : ControllerBase
+    ITenantAccessor tenant,
+    TimeProvider time) : ControllerBase
 {
     /// <summary>The alarms firing now, or none when the face does not show alerts.</summary>
     [HttpGet]
@@ -55,14 +56,14 @@ public class ClockFaceAlertsController(
         var ct = HttpContext.RequestAborted;
         var face = await clockFaces.GetByIdAsync(id, ct);
         if (face is null)
-            return NotFound();
+            return ClockFacesController.FaceNotFound(this);
 
         var owner = await HttpContext.ReadAsOwnerAsync(members, tenant.TenantId, face, ct);
         if (!face.Config.Settings.ShowAlerts || !Scope.Satisfies(owner, Scope.AlertsRead))
             return Ok(Array.Empty<ClockAlertDto>());
 
         await using var db = await contexts.CreateAsync(ct);
-        var now = DateTime.UtcNow;
+        var now = time.GetUtcNow().UtcDateTime;
         var excursions = await db.AlertExcursions
             .AsNoTracking()
             .Include(e => e.AlertRule)
@@ -81,6 +82,7 @@ public class ClockFaceAlertsController(
         AlertExcursionEntity e, ClockFace face, IReadOnlySet<string> owner, bool seenHere, DateTime now)
     {
         var offer = actions.Offer(face, owner, e, now);
+        var sounding = EngineAlarmRelay.IsAlarming(e, now);
         return new ClockAlertDto
         {
             Id = e.Id,
@@ -98,8 +100,19 @@ public class ClockFaceAlertsController(
             CanAcknowledge = offer.CanAcknowledge,
             SnoozeMinutes = offer.SnoozeMinutes,
             SnoozeRefused = offer.SnoozeRefused,
+            Sounding = sounding,
+            Sound = sounding ? SoundOf(e) : null,
         };
     }
+
+    /// <summary>
+    /// The urgent sound for a critical rule, as the in-app alarm raises it urgent
+    /// (<see cref="EngineAlarmEvents.UrgentAlarm"/>); a rule that cannot be read is taken as critical.
+    /// </summary>
+    internal static ClockAlarmSound SoundOf(AlertExcursionEntity e) =>
+        AlertRuleMapper.Readable(e.AlertRule?.Severity ?? AlertRuleSeverity.Critical) == AlertRuleSeverity.Critical
+            ? ClockAlarmSound.Urgent
+            : ClockAlarmSound.Alarm;
 
     /// <summary>
     /// Record that someone at the clock saw an alarm that is firing, for a face whose owner set

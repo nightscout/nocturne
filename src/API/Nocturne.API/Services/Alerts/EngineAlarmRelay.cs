@@ -178,23 +178,84 @@ internal sealed class EngineAlarmRelay(
         AlertRuleMapper.SeverityReadsAs(RuleSeverity, AlarmSeverities);
 
     /// <summary>
-    /// The unresolved instances that keep their excursion sounding. An excursion in hysteresis counts:
-    /// it is still open and returns to active without a new dispatch, so an all-clear sent then would
-    /// leave it silent if the condition returns. A lapsed snooze counts too, before the engine resumes it.
-    /// A silent excursion does not: nothing is sent for it until its release re-notifies it.
+    /// The unresolved instances that keep their excursion sounding, at a time. An excursion in
+    /// hysteresis counts: it is still open and returns to active without a new dispatch, so an
+    /// all-clear sent then would leave it silent if the condition returns. A lapsed snooze counts
+    /// too, before the engine resumes it. A silent excursion does not: nothing is sent for it until
+    /// its release re-notifies it.
     /// </summary>
+    /// <remarks>
+    /// The one definition of an alarm that sounds: <see cref="Alarming"/> runs it in the store and
+    /// <see cref="IsAlarming"/> in memory, so a clock face sounds exactly what the in-app alarm does.
+    /// It takes the excursion apart from the instance because a loaded excursion's instances need not
+    /// point back to it.
+    /// </remarks>
+    private static readonly Expression<Func<AlertExcursionEntity, AlertInstanceEntity, DateTime, bool>> Sounds =
+        WithAlarmSeverity((e, i, now) =>
+            e.UnevaluableConditionVersion == null
+            && e.EndedAt == null
+            && e.AcknowledgedAt == null
+            && e.SilencedAt == null
+            && e.AlertRule != null
+            && e.AlertRule.IsEnabled
+            && !i.IsTest
+            && i.ResolvedAt == null
+            && i.SuppressionReason == null
+            && (i.SnoozedUntil == null || i.SnoozedUntil <= now));
+
+    private static readonly Func<AlertExcursionEntity, AlertInstanceEntity, DateTime, bool> SoundsInMemory =
+        Sounds.Compile();
+
+    private static Expression<Func<AlertExcursionEntity, AlertInstanceEntity, DateTime, bool>> WithAlarmSeverity(
+        Expression<Func<AlertExcursionEntity, AlertInstanceEntity, DateTime, bool>> rule)
+    {
+        var severity = AlertRuleMapper.SeverityReadsAs<AlertExcursionEntity>(e => e.AlertRule!.Severity, AlarmSeverities);
+        var body = Expression.AndAlso(
+            rule.Body, Substitute.In(severity.Body, severity.Parameters[0], rule.Parameters[0]));
+        return Expression.Lambda<Func<AlertExcursionEntity, AlertInstanceEntity, DateTime, bool>>(body, rule.Parameters);
+    }
+
+    /// <summary>Whether <paramref name="excursion"/>, loaded with its rule and instances, is alarming.</summary>
+    internal static bool IsAlarming(AlertExcursionEntity excursion, DateTime now) =>
+        excursion.Instances.Any(i => SoundsInMemory(excursion, i, now));
+
+    /// <remarks>
+    /// <see cref="AlertExcursionQueries.OfCondition(IQueryable{AlertInstanceEntity}, bool)"/> repeats
+    /// part of <see cref="Sounds"/>; every query over <c>alert_instances</c> goes through it.
+    /// </remarks>
     private static IQueryable<AlertInstanceEntity> Alarming(NocturneDbContext db, DateTime now) =>
         db.AlertInstances
             .AsNoTracking()
             .OfCondition()
-            .Where(i => i.ResolvedAt == null
-                        && i.SuppressionReason == null
-                        && (i.SnoozedUntil == null || i.SnoozedUntil <= now)
-                        && i.AlertExcursion!.EndedAt == null
-                        && i.AlertExcursion.AcknowledgedAt == null
-                        && i.AlertExcursion.SilencedAt == null
-                        && i.AlertExcursion.AlertRule!.IsEnabled)
-            .Where(RaisesAlarmByRule);
+            .Where(SoundsAt(now));
+
+    /// <summary>
+    /// <see cref="Sounds"/> of an instance and its own excursion. The time is read from a holder, as a
+    /// captured variable is, so the store sends it as a parameter and keeps one plan for every time.
+    /// </summary>
+    private static Expression<Func<AlertInstanceEntity, bool>> SoundsAt(DateTime now)
+    {
+        var instance = Sounds.Parameters[1];
+        var excursion = Expression.Property(instance, nameof(AlertInstanceEntity.AlertExcursion));
+        var at = Expression.Field(Expression.Constant(new Moment(now)), nameof(Moment.Value));
+        var body = Substitute.In(
+            Substitute.In(Sounds.Body, Sounds.Parameters[0], excursion), Sounds.Parameters[2], at);
+        return Expression.Lambda<Func<AlertInstanceEntity, bool>>(body, instance);
+    }
+
+    private sealed class Moment(DateTime value)
+    {
+        public readonly DateTime Value = value;
+    }
+
+    private sealed class Substitute(ParameterExpression parameter, Expression replacement) : ExpressionVisitor
+    {
+        public static Expression In(Expression body, ParameterExpression parameter, Expression replacement) =>
+            new Substitute(parameter, replacement).Visit(body);
+
+        protected override Expression VisitParameter(ParameterExpression node) =>
+            node == parameter ? replacement : node;
+    }
 
     /// <summary>
     /// The Nightscout notify for a dispatched excursion, or null for an info rule, which raises no

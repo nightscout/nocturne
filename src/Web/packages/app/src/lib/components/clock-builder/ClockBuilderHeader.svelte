@@ -10,6 +10,7 @@
   import Save from "@lucide/svelte/icons/save";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Copy from "@lucide/svelte/icons/copy";
+  import MonitorSmartphone from "@lucide/svelte/icons/monitor-smartphone";
   import Undo2 from "@lucide/svelte/icons/undo-2";
   import Redo2 from "@lucide/svelte/icons/redo-2";
   import X from "@lucide/svelte/icons/x";
@@ -31,6 +32,7 @@
     onUndo: () => void;
     onRedo: () => void;
     onCopyLink: () => void;
+    onSetUpScreen: () => void;
     /** The face's link, shown to copy by hand when the browser refused to copy it. */
     manualLink?: string | null;
     onDismissManualLink?: () => void;
@@ -51,6 +53,7 @@
     onUndo,
     onRedo,
     onCopyLink,
+    onSetUpScreen,
     manualLink = null,
     onDismissManualLink,
     onSave,
@@ -60,6 +63,7 @@
   const modifier = useModifierKey();
   // The link opens the saved face, so a face with changes is saved before its link is copied.
   const copyLabel = $derived(dirty ? "Save and copy link" : "Copy link");
+  const setupLabel = $derived(dirty ? "Save and set up a screen" : "Set up a screen");
 </script>
 
 <header
@@ -102,6 +106,10 @@
       title="Redo ({modifier.label}+Shift+Z)"
     >
       <Redo2 class="size-4" />
+    </Button>
+    <Button variant="outline" onclick={onSetUpScreen} disabled={saving} aria-label={setupLabel}>
+      <MonitorSmartphone class="size-4" />
+      <span class="hidden @xl:inline">{setupLabel}</span>
     </Button>
     <Button
       variant="outline"
