@@ -316,6 +316,7 @@ describe("the goal editor", () => {
     await sheet.getByTestId("goal-preset").first().click();
     await expect.element(sheet.getByTestId("goal-measure")).toHaveTextContent("Time in consensus range");
     expect(sheet.getByTestId("goal-proposal-note").elements()).toHaveLength(0);
+    expect(sheet.getByTestId("goal-step-note").elements()).toHaveLength(0);
     await sheet.getByRole("button", { name: "Set goal" }).click();
 
     await vi.waitFor(() => expect(calls.create).toHaveBeenCalledTimes(1));
@@ -408,6 +409,9 @@ describe("the goal editor", () => {
     const sheet = editor("Set the next step");
     await expect.element(valueField()).toHaveValue(8.9);
     await expect.element(sheet.getByTestId("goal-preview-rule")).toHaveTextContent("At most 8.9 mmol/L");
+    await expect
+      .element(sheet.getByTestId("goal-step-note"))
+      .toHaveTextContent("The goal in force (at most 8.9 mmol/L) moves to Past goals. Its record stays.");
     await sheet.getByRole("button", { name: "Set the next step" }).click();
 
     await vi.waitFor(() => expect(calls.next).toHaveBeenCalledTimes(1));
@@ -561,6 +565,7 @@ describe("the next step of a goal", () => {
     await page.getByRole("button", { name: "Propose the next step" }).click();
     const sheet = editor("Propose the next step");
     await expect.element(sheet.getByTestId("goal-proposal-note")).toBeVisible();
+    expect(sheet.getByTestId("goal-step-note").elements()).toHaveLength(0);
     await sheet.getByRole("button", { name: "Propose the next step" }).click();
 
     await expect

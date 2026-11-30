@@ -1,5 +1,6 @@
 import {
   GoalComparison,
+  type CustomReportFlagFact,
   type GoalFact,
   type GoalNextStepRequest,
   type GoalPreset,
@@ -48,7 +49,7 @@ export interface GoalDraft {
   opened?: { stored: number; shown: number };
 }
 
-export function measureOfFact(fact: GoalFact): GoalMeasure {
+export function measureOfFact(fact: CustomReportFlagFact): GoalMeasure {
   return { dataset: fact.dataset, field: fact.field.name, label: fact.field.label, unit: fact.field.unit };
 }
 
@@ -57,7 +58,7 @@ export function findGoalFact(
   dataset: string,
   field: string
 ): GoalFact | undefined {
-  return facts.find((fact) => fact.dataset === dataset && fact.field.name === field);
+  return facts.find(({ fact }) => fact.dataset === dataset && fact.field.name === field);
 }
 
 /**
@@ -84,7 +85,7 @@ export function entersTenths(unit: string | undefined, units: GlucoseUnits): boo
   return unit === GLUCOSE_UNIT && units === "mmol";
 }
 
-export function draftOfPreset(preset: GoalPreset, fact: GoalFact, units: GlucoseUnits): GoalDraft {
+export function draftOfPreset(preset: GoalPreset, fact: CustomReportFlagFact, units: GlucoseUnits): GoalDraft {
   const measure = measureOfFact(fact);
   return {
     measure,
@@ -96,7 +97,7 @@ export function draftOfPreset(preset: GoalPreset, fact: GoalFact, units: Glucose
 }
 
 /** A new draft for a fact picked from the full list. The reader gives the comparison and the value. */
-export function draftOfFact(fact: GoalFact): GoalDraft {
+export function draftOfFact(fact: CustomReportFlagFact): GoalDraft {
   return {
     measure: measureOfFact(fact),
     comparison: GoalComparison.AtLeast,
@@ -160,7 +161,7 @@ export function requestOf(draft: GoalDraft & { value: number }, units: GlucoseUn
  * The first scope the fact needs that the reader does not hold, or null when the reader may check the fact. A fact
  * the API does not permit names a scope even when the reader's scopes do not show which.
  */
-export function missingScopeOf(fact: GoalFact, granted: readonly string[]): string | null {
+export function missingScopeOf(fact: CustomReportFlagFact, granted: readonly string[]): string | null {
   if (fact.field.permitted) return null;
   return fact.scopes.find((scope) => !satisfiesScope(granted, scope)) ?? fact.scopes[0] ?? "";
 }

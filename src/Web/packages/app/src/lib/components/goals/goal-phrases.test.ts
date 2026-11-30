@@ -16,6 +16,7 @@ import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { CLINICIAN, VIEWER, makeGoal, makeProgress } from "./goal-fixtures.js";
 import {
   acceptStepLine,
+  setStepLine,
   changeLine,
   declinedLine,
   dueDate,
@@ -378,6 +379,7 @@ describe("what the page states for a goal", () => {
       "Dr. Lena Ortiz proposed the next step of the goal for CV (at most 36%). The next step is at most 33%, for the last 14 days. Proposed Nov 27, 2026."
     );
     expect(acceptStepLine(step)).toBe("The goal in force (at most 36%) moves to Past goals. Its record stays.");
+    expect(setStepLine({ unit: "%", comparison: GoalComparison.AtMost, value: 36 })).toBe(acceptStepLine(step));
   });
 
   it("states a next step without the terms of the goal it follows where the reader was not given that goal", () => {

@@ -221,8 +221,8 @@ public class GoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
 
         var facts = await reader.GetFromJsonAsync<JsonElement>($"{Goals}/facts");
         var timeInRange = facts.GetProperty("facts").EnumerateArray().Single(f =>
-            f.GetProperty("dataset").GetString() == "glucose_statistics"
-            && f.GetProperty("field").GetProperty("name").GetString() == "timeInRangePercent");
+            f.GetProperty("fact").GetProperty("dataset").GetString() == "glucose_statistics"
+            && f.GetProperty("fact").GetProperty("field").GetProperty("name").GetString() == "timeInRangePercent").GetProperty("fact");
 
         timeInRange.GetProperty("field").GetProperty("permitted").GetBoolean().Should().BeFalse();
         timeInRange.GetProperty("scopes").EnumerateArray().Select(s => s.GetString()).Should().Contain(Scope.GlucoseRead);
@@ -243,7 +243,7 @@ public class GoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
 
         var facts = (await member.GetFromJsonAsync<JsonElement>($"{Goals}/facts")).GetProperty("facts").EnumerateArray()
             .Where(f => f.GetProperty("dataset").GetString() == "glucose_statistics")
-            .ToDictionary(f => f.GetProperty("field").GetProperty("name").GetString()!, f => f.GetProperty("goalInForceId"));
+            .ToDictionary(f => f.GetProperty("fact").GetProperty("field").GetProperty("name").GetString()!, f => f.GetProperty("goalInForceId"));
         var asOwner = await owner.GetFromJsonAsync<JsonElement>(Goals);
         var asNarrow = await narrow.GetFromJsonAsync<JsonElement>(Goals);
         var asMember = await member.GetFromJsonAsync<JsonElement>(Goals);
@@ -257,6 +257,12 @@ public class GoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
         CannotAccept(asOwner, active).GetString().Should().Be("NotProposed");
         CannotAccept(asNarrow, proposal).GetString().Should().Be("NotOwner");
         CannotAccept(asMember, proposal).GetString().Should().Be("NotOwner");
+        CanAccept(asOwner, proposal).Should().BeTrue();
+        CanAccept(asNarrow, proposal).Should().BeFalse("the reader cannot, whatever an owner could");
+        CanAccept(asMember, proposal).Should().BeFalse();
+
+        static bool CanAccept(JsonElement listed, Guid id) =>
+            listed.GetProperty("goals").EnumerateArray().Single(g => g.GetProperty("id").GetGuid() == id).GetProperty("canAccept").GetBoolean();
 
         static JsonElement CannotAccept(JsonElement listed, Guid id) =>
             listed.GetProperty("goals").EnumerateArray().Single(g => g.GetProperty("id").GetGuid() == id).GetProperty("cannotAccept");

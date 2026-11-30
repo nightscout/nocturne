@@ -421,7 +421,7 @@ public class GoalsControllerTests
         var result = await Controller(Proposer).CreateGoal(Request, CancellationToken.None);
 
         result.Should().BeOfType<ObjectResult>().Which.Value.Should().BeOfType<GoalView>()
-            .Which.CannotAccept.Should().Be(GoalAcceptRefusal.NotOwner);
+            .Which.Should().Match<GoalView>(v => v.CannotAccept == GoalAcceptRefusal.NotOwner && !v.CanAccept);
     }
 
     [Fact]
@@ -443,8 +443,8 @@ public class GoalsControllerTests
         var body = result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<GoalFactsResponse>().Which;
         body.HistoryLimited.Should().BeTrue();
         body.Presets.Should().BeSameAs(presets);
-        body.Facts.Select(f => (f.Field.Name, f.GoalInForceId)).Should().Equal(("timeInRangePercent", active.Id), ("cv", null));
-        body.Facts.Should().OnlyContain(f => f.Dataset == "glucose_statistics" && f.Kind == "period" && f.MaxDays == 90 && f.Scopes.Single() == Scope.GlucoseRead);
+        body.Facts.Select(f => (f.Fact.Field.Name, f.GoalInForceId)).Should().Equal(("timeInRangePercent", active.Id), ("cv", null));
+        body.Facts.Select(f => f.Fact).Should().OnlyContain(f => f.Dataset == "glucose_statistics" && f.Kind == "period" && f.MaxDays == 90 && f.Scopes.Single() == Scope.GlucoseRead);
     }
 
     // ---- the figure a goal would be compared with ----

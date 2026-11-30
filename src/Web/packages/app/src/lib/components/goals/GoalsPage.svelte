@@ -45,7 +45,7 @@
 
   const { first }: Props = $props();
 
-  // A query's `current` is empty on the server, and reading it there is what gives the browser its first value.
+  // A query's `current` is empty on the server, so its render takes what the load read (`first`).
   const goalsQuery = getGoals();
   const response = $derived(goalsQuery.current ?? first?.goals.value);
   const failure = $derived(goalsQuery.error ?? first?.goals.error);

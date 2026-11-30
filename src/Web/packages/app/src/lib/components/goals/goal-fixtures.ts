@@ -176,11 +176,13 @@ export function makeTrajectoryRun(over: { measured?: number[]; timeZone?: string
 
 function fact(name: string, label: string, unit: string, scopes: string[], permitted = true): GoalFact {
   return {
-    dataset: "glucose_statistics",
-    field: { name, label, kind: unit === "%" ? "percent" : "number", unit, description: label, permitted, setting: false },
-    kind: "period",
-    scopes,
-    maxDays: 90,
+    fact: {
+      dataset: "glucose_statistics",
+      field: { name, label, kind: unit === "%" ? "percent" : "number", unit, description: label, permitted, setting: false },
+      kind: "period",
+      scopes,
+      maxDays: 90,
+    },
   };
 }
 

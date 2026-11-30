@@ -553,7 +553,9 @@ public partial class FlagFactEvaluatorTests
             null);
         views.Should().AllSatisfy(v => v.CanAccept.Should().Be(v.CannotAccept is null));
         GoalViews.ForReader(views, actsAsOwner: true).Should().BeSameAs(views);
-        GoalViews.ForReader(views, actsAsOwner: false).Select(v => v.CannotAccept).Should().Equal(
+        var forMember = GoalViews.ForReader(views, actsAsOwner: false);
+        forMember.Should().AllSatisfy(v => v.CanAccept.Should().BeFalse("the two say the same of the reader"));
+        forMember.Select(v => v.CannotAccept).Should().Equal(
             GoalAcceptRefusal.NotProposed,
             GoalAcceptRefusal.NotProposed,
             GoalAcceptRefusal.FactHasActiveGoal,
@@ -593,8 +595,7 @@ public partial class FlagFactEvaluatorTests
         var inForce = GoalFact.Of(fact, [.. others, active]);
 
         inForce.GoalInForceId.Should().Be(active.Id);
-        (inForce.Dataset, inForce.Field, inForce.Kind, inForce.Range, inForce.Scopes, inForce.MaxDays, inForce.Band)
-            .Should().Be((fact.Dataset, fact.Field, fact.Kind, fact.Range, fact.Scopes, fact.MaxDays, fact.Band));
+        inForce.Fact.Should().BeSameAs(fact);
     }
 
     // ---- the read audit ----

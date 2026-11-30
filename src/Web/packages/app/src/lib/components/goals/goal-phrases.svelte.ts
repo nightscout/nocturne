@@ -282,6 +282,12 @@ export function acceptStepLine(goal: Pick<GoalView, "previousGoalId" | "steps" |
   return `The goal in force${followedTerms(goal)} moves to Past goals. Its record stays.`;
 }
 
+/** What an owner's next step does to the goal it follows: the sentence `acceptStepLine` gives for a proposal. */
+export function setStepLine(follows: Pick<GoalView, "unit" | "comparison" | "value">): string {
+  const terms = ruleInSentence({ unit: follows.unit, comparison: follows.comparison, value: follows.value, dueOn: undefined });
+  return `The goal in force (${terms}) moves to Past goals. Its record stays.`;
+}
+
 /** How a goal that is no longer in force ended. */
 export function endedLine(goal: Pick<GoalView, "state" | "endedAt">): string {
   const on = goal.endedAt ? ` ${formatMediumDate(goal.endedAt)}` : "";

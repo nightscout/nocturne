@@ -152,10 +152,7 @@ public sealed record GoalStep(
 /// <param name="Progress">For an active or proposed goal the reader can check; else null.</param>
 /// <param name="Uncheckable">Why the reader cannot check the goal's fact, and so gets no progress and no reached entry.</param>
 /// <param name="MissingScope">The scope the reader lacks, when <see cref="Uncheckable"/> is a missing scope.</param>
-/// <param name="CanAccept">
-/// A proposal an owner may put in force now: false for a next step of a goal no longer active, and for a goal that follows
-/// none on a fact that now has an active goal. An owner may still decline it. False for any goal not proposed.
-/// </param>
+/// <param name="CanAccept">Whether the reader may put the goal in force now: <see cref="CannotAccept"/> is null.</param>
 /// <param name="Label">The fact's label; the stored field name for a fact the engine no longer has.</param>
 /// <param name="Color">The fact's colour; null for a fact with none.</param>
 /// <param name="ScaleMax">
@@ -171,8 +168,9 @@ public sealed record GoalStep(
 /// is met: <see cref="Progress"/> does.
 /// </param>
 /// <param name="CannotAccept">
-/// Why the reader cannot put the goal in force; null when they can. What keeps an owner from it
-/// (<see cref="CanAccept"/>) comes before the reader not being one.
+/// Why the reader cannot put the goal in force; null when they can. What keeps an owner from it comes before the reader
+/// not being one: the goal is not a proposal, it is a next step of a goal no longer active, or it follows none on a fact
+/// that now has an active goal. An owner may still decline it.
 /// </param>
 public sealed record GoalView(
     [property: Required] Guid Id,
@@ -311,7 +309,9 @@ internal static class GoalViews
     /// can accept nothing, and a goal an owner could accept says so (<see cref="GoalAcceptRefusal.NotOwner"/>).
     /// </summary>
     public static IReadOnlyList<GoalView> ForReader(IReadOnlyList<GoalView> views, bool actsAsOwner) =>
-        actsAsOwner ? views : [.. views.Select(v => v with { CannotAccept = v.CannotAccept ?? GoalAcceptRefusal.NotOwner })];
+        actsAsOwner
+            ? views
+            : [.. views.Select(v => v with { CanAccept = false, CannotAccept = v.CannotAccept ?? GoalAcceptRefusal.NotOwner })];
 
     /// <summary>Why the reader cannot set a goal; null when they can.</summary>
     public static GoalSetRefusal? SetRefusalOf(bool holdsGoalsWrite, bool hasOwnerMembership, bool credentialActsAsOwner) =>

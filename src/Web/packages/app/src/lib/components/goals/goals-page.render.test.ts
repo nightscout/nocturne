@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "svelte/server";
+import { redirect } from "@sveltejs/kit";
 import { GoalUncheckableReason } from "@nocturne/api-client";
 import { LayeredChart } from "@nocturne/charts";
 import { readReport } from "@nocturne/charts/core";
@@ -17,14 +18,23 @@ function serverQuery<T>(read: () => Promise<T>) {
 const reads = vi.hoisted(() => ({
   goals: (): Promise<unknown> => Promise.resolve(undefined),
   trajectory: (): Promise<unknown> => Promise.resolve(undefined),
+  /** What the load did, in order: the layout's answer, each read. */
+  order: [] as string[],
   /** Each request a trajectory was awaited for. */
   awaited: [] as unknown[],
 }));
 
-vi.mock("#lib/api/generated/goals.generated.remote.js", () => ({ getGoals: () => serverQuery(() => reads.goals()) }));
+vi.mock("#lib/api/generated/goals.generated.remote.js", () => ({
+  getGoals: () =>
+    serverQuery(() => {
+      reads.order.push("goals");
+      return reads.goals();
+    }),
+}));
 vi.mock("#lib/api/goal-trajectory.remote.js", () => ({
   getGoalTrajectory: (request: unknown) =>
     serverQuery(() => {
+      reads.order.push("trajectory");
       reads.awaited.push(request);
       return reads.trajectory();
     }),
@@ -34,7 +44,22 @@ const { default: GoalsPage } = await import("./GoalsPage.svelte");
 const { load } = await import("../../../routes/(authenticated)/goals/+page.js");
 
 /** The page as the server renders it: the route's load first, then the page with what the load read. */
-const renderPage = async () => render(GoalsPage, { props: await load() });
+const renderPage = async () => render(GoalsPage, { props: await load({ parent: layout }) });
+
+/** The layout's loads, which answer a round trip after the page's load starts. */
+const layout = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  reads.order.push("layout");
+};
+
+/** What the kit's `redirect` throws, as the generated client does on a 401. */
+function redirectTo(location: string): unknown {
+  try {
+    redirect(302, location);
+  } catch (thrown) {
+    return thrown;
+  }
+}
 
 /** What the kit's `error(status)` rejects a query with. */
 const refused = (status: number) => Promise.reject({ status, body: { message: "Too many requests" } });
@@ -43,6 +68,32 @@ beforeEach(() => {
   reads.goals = async () => makeGoals([makeGoal({ dueOn: "2027-03-01" })]);
   reads.trajectory = async () => makeTrajectoryRun();
   reads.awaited.length = 0;
+  reads.order.length = 0;
+});
+
+describe("the Goals route's load", () => {
+  it("reads nothing before the layout has answered", async () => {
+    await load({ parent: layout });
+
+    expect(reads.order).toEqual(["layout", "goals", "trajectory"]);
+  });
+
+  it("reads nothing where the layout sends the reader away", async () => {
+    const away = { status: 302, location: "/auth/login" };
+
+    await expect(load({ parent: () => Promise.reject(away) })).rejects.toBe(away);
+
+    expect(reads.order).toEqual([]);
+  });
+
+  it("sends the reader on where a read answers with a redirect, and keeps any other refusal for the page", async () => {
+    reads.goals = () => Promise.reject(redirectTo("/auth/login"));
+    await expect(load({ parent: layout })).rejects.toMatchObject({ status: 302, location: "/auth/login" });
+
+    reads.goals = () => refused(500);
+    const { first } = await load({ parent: layout });
+    expect(first?.goals.error).toMatchObject({ status: 500 });
+  });
 });
 
 describe("the Goals page in the server's render", () => {

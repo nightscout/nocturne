@@ -12,6 +12,7 @@
     GoalFigureData,
     GoalOutcome,
     GoalState,
+    type CustomReportFlagFact,
     type GoalFact,
     type GoalPreset,
     type GoalView,
@@ -58,7 +59,7 @@
     type GoalDraft,
     type GoalFieldErrors,
   } from "./goal-editor.js";
-  import { figureParts, goalRule, measureName, unitLabel, type PinnedGoal } from "./goal-phrases.svelte.js";
+  import { figureParts, goalRule, measureName, setStepLine, unitLabel, type PinnedGoal } from "./goal-phrases.svelte.js";
 
   interface Props {
     /** An owner sets a goal, in force at once; any other reader proposes one. */
@@ -88,23 +89,23 @@
    * Why the reader cannot write a new goal on the fact, or null when they can. A fact with a goal in force takes only
    * that goal's next step.
    */
-  function unavailable(fact: GoalFact): string | null {
-    const scope = missingScopeOf(fact, granted);
+  function unavailable(listed: GoalFact): string | null {
+    const scope = missingScopeOf(listed.fact, granted);
     if (scope !== null) return missingScopeLine(scope);
-    return fact.goalInForceId ? inForceLine(isOwner) : null;
+    return listed.goalInForceId ? inForceLine(isOwner) : null;
   }
 
   const presetSets = $derived(
     (catalogue?.presets ?? []).map((set) => ({
       set,
       choices: set.goals.flatMap((preset) => {
-        const fact = findGoalFact(catalogue?.facts ?? [], preset.dataset, preset.field);
-        return fact ? [{ preset, fact }] : [];
+        const listed = findGoalFact(catalogue?.facts ?? [], preset.dataset, preset.field);
+        return listed ? [{ preset, listed }] : [];
       }),
     }))
   );
 
-  function presetRule(preset: GoalPreset, fact: GoalFact): string {
+  function presetRule(preset: GoalPreset, fact: CustomReportFlagFact): string {
     return goalRule({ unit: fact.field.unit, comparison: preset.comparison, value: preset.value, dueOn: undefined });
   }
 
@@ -165,8 +166,9 @@
   {/if}
 {/snippet}
 
-{#snippet factRow(fact: GoalFact, detail: { rule: string } | { unit: string }, onpick: () => void, testid: string)}
-  {@const reason = unavailable(fact)}
+{#snippet factRow(listed: GoalFact, detail: { rule: string } | { unit: string }, onpick: () => void, testid: string)}
+  {@const fact = listed.fact}
+  {@const reason = unavailable(listed)}
   {@const reasonId = `${testid}-${fact.dataset}-${fact.field.name}-unavailable`}
   <li>
     <Item.Root
@@ -214,11 +216,11 @@
           <h3 class="px-3 text-sm font-medium">{presetSetHeading(set)}</h3>
           <p class="px-3 text-xs text-muted-foreground">{presetSource(set)}</p>
           <ul>
-            {#each choices as { preset, fact } (preset.dataset + preset.field)}
+            {#each choices as { preset, listed } (preset.dataset + preset.field)}
               {@render factRow(
-                fact,
-                { rule: `${presetRule(preset, fact)}, last ${formatNumber(preset.days)} days` },
-                () => (draft = draftOfPreset(preset, fact, glucoseUnits.current)),
+                listed,
+                { rule: `${presetRule(preset, listed.fact)}, last ${formatNumber(preset.days)} days` },
+                () => (draft = draftOfPreset(preset, listed.fact, glucoseUnits.current)),
                 "goal-preset"
               )}
             {/each}
@@ -228,8 +230,8 @@
       <section class="space-y-1">
         <h3 class="px-3 text-sm font-medium">All measures</h3>
         <ul>
-          {#each catalogue.facts as fact (fact.dataset + fact.field.name)}
-            {@render factRow(fact, { unit: unitLabel({ unit: fact.field.unit }) }, () => (draft = draftOfFact(fact)), "goal-fact")}
+          {#each catalogue.facts as listed (listed.fact.dataset + listed.fact.field.name)}
+            {@render factRow(listed, { unit: unitLabel({ unit: listed.fact.field.unit }) }, () => (draft = draftOfFact(listed.fact)), "goal-fact")}
           {/each}
         </ul>
       </section>
@@ -363,6 +365,8 @@
         <p class="text-xs text-muted-foreground" data-testid="goal-proposal-note">
           An owner of this site must accept the goal before it is in force.
         </p>
+      {:else if follows}
+        <p class="text-xs text-muted-foreground" data-testid="goal-step-note">{setStepLine(follows)}</p>
       {/if}
       {#if failure}
         <p class="text-sm text-destructive" role="alert" data-testid="goal-save-error">{failure}</p>

@@ -22,7 +22,7 @@ import {
 } from "./goal-editor.js";
 
 const catalogue = makeFacts();
-const [timeInRange, , , , mean, ownRange] = catalogue.facts;
+const [timeInRange, , , , mean, ownRange] = catalogue.facts.map((listed) => listed.fact);
 
 /** A rejection as a generated command throws it for a 400 with the API's per-field messages. */
 const refused = (fields: Record<string, string[]>) => ({ status: 400, body: { message: "Request rejected", fields } });
@@ -164,7 +164,7 @@ describe("a goal draft", () => {
 
 describe("which facts a reader can write a goal on", () => {
   it("finds a fact by its dataset and field", () => {
-    expect(findGoalFact(catalogue.facts, "glucose_statistics", "mean")).toBe(mean);
+    expect(findGoalFact(catalogue.facts, "glucose_statistics", "mean")?.fact).toBe(mean);
     expect(findGoalFact(catalogue.facts, "glucose_statistics", "removed")).toBeUndefined();
   });
 
