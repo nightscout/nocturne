@@ -252,7 +252,7 @@ export function hasUnsaved(unsaved: Unsaved): boolean {
 export function withLens(shown: Shown, lens: Lens, days: ReviewDays, own?: Shown): Shown {
   const query = { ...shown.query, sort: sortIn(shown.query.sort, lens) };
   if (lens === shown.lens) return { ...shown, query, days };
-  const saved = own ?? { ...PLAIN, lens };
+  const saved = own ?? { ...PLAIN, lens, columns: DEFAULT_COLUMNS[lens] };
   return {
     query,
     lens,
