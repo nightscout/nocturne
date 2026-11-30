@@ -171,6 +171,47 @@ public class DemoArchetypeTests
         }
     }
 
+    /// <summary>Seed ends 11 days and 5 hours 7 minutes apart, so they fall at every time of day, on and off the five-minute grid.</summary>
+    private static readonly DateTime[] ManySeedEnds =
+        [.. Enumerable.Range(0, 20).Select(i => new DateTime(2026, 5, 3, 16, 58, 0, DateTimeKind.Utc).AddDays(11 * i).AddMinutes(307 * i))];
+
+    [Fact]
+    public void Lena_Lowlastnight_is_over_one_percent_low_in_the_last_day_at_every_reading_as_the_view_rounds_it()
+    {
+        var lena = DemoArchetypes.Find("lena")!;
+        foreach (var seedEnd in ManySeedEnds)
+        {
+            var readings = new DemoDataGenerator(
+                    Options.Create(lena.ConfigurationFor(3)), Sydney, NullLogger<DemoDataGenerator>.Instance, NullLoggerFactory.Instance)
+                .ContinueTimeline(Sydney.ToLocal(seedEnd).AddDays(-3).Date, seedEnd)
+                .TakeWhile(step => step.Utc <= seedEnd.AddHours(30))
+                .SelectMany(DemoCoverageSeeds.PrimaryReadings)
+                .ToList();
+
+            for (var now = seedEnd; now <= seedEnd.AddHours(30); now = now.AddMinutes(5))
+            {
+                var to = new DateTimeOffset(now).ToUnixTimeMilliseconds();
+                var day = readings.Where(r => r.Mills > to - 86_400_000 && r.Mills <= to).ToList();
+                ScaledRounding.Round(100.0 * day.Count(r => r.Sgv < 70) / day.Count, 1)
+                    .Should().BeGreaterThan(1, $"the view shows a figure over 1, at {now:u}");
+            }
+        }
+    }
+
+    [Fact]
+    public void Every_night_low_holds_the_same_four_readings_at_its_nadir()
+    {
+        var lena = DemoArchetypes.Find("lena")!;
+        var nights = Enumerable.Range(0, 120).Select(d => lena.NightLowOn(new DateTime(2026, 6, 1).AddDays(d))!).ToList();
+
+        nights.Should().OnlyContain(night => night.NadirAt.TimeOfDay == DemoArchetype.NightLowNadirAt && night.HoldSteps >= 3);
+        nights.Should().OnlyContain(
+            night => night.NadirMgdl + 1.5 + DemoDataGenerator.SensorNoiseLimitMgdl < 69.5,
+            "the nadir reads under 70 with the step's jitter and the sensor's noise on it");
+        nights.Select(night => night.NadirMgdl).Distinct().Should().HaveCountGreaterThan(4);
+        nights.Select(night => night.HoldSteps).Distinct().Should().HaveCountGreaterThan(1);
+    }
+
     [Fact]
     public void Lena_Lowlastnight_falls_into_each_low_and_comes_out_of_it_and_no_two_nights_are_the_same()
     {
@@ -215,8 +256,8 @@ public class DemoArchetypeTests
         {
             foreach (var look in run.Looks().Where(l => l.Now.Minute == 0))
             {
-                TimeInRange(look, TwoWeeks).Should().BeInRange(20, 40, $"the rule flags under 50, at {look.Now:u}");
-                Share(look, TwoWeeks, sgv => sgv > 250).Should().BeInRange(25, 45, $"the rule flags over 10, at {look.Now:u}");
+                TimeInRange(look, TwoWeeks).Should().BeInRange(24, 39, $"the rule flags under 50, at {look.Now:u}");
+                Share(look, TwoWeeks, sgv => sgv > 250).Should().BeInRange(26, 38, $"the rule flags over 10, at {look.Now:u}");
                 Share(look, TwoWeeks, sgv => sgv < 70).Should().BeLessThan(1, $"at {look.Now:u}");
             }
         }
@@ -294,15 +335,23 @@ public class DemoArchetypeTests
     {
         foreach (var run in RunsOf("rory"))
         {
+            var dawnFrom = new TimeSpan(3, 30, 0);
+            var dawnTo = new TimeSpan(6, 30, 0);
+            var ateBeforeDawnEnded = run.Steps
+                .Where(step => step.Time.TimeOfDay < dawnTo && step.Treatments.Any(t => t.Carbs > 0))
+                .Select(step => step.Time.Date)
+                .ToHashSet();
             var byDay = run.Readings.GroupBy(r => Local(r).Date)
+                .Where(day => !ateBeforeDawnEnded.Contains(day.Key))
                 .Select(day => day.ToDictionary(r => Local(r).TimeOfDay, r => r.Sgv!.Value))
-                .Where(day => day.ContainsKey(TimeSpan.FromHours(4)) && day.ContainsKey(TimeSpan.FromHours(8)))
+                .Where(day => day.ContainsKey(dawnFrom) && day.ContainsKey(dawnTo))
                 .ToList();
             double MeanStep(TimeSpan from, TimeSpan to) => Neighbours(run)
                 .Where(pair => Local(pair.Later).TimeOfDay >= from && Local(pair.Later).TimeOfDay < to)
                 .Average(pair => Math.Abs(pair.Later.Sgv!.Value - pair.Earlier.Sgv!.Value));
 
-            byDay.Average(day => day[TimeSpan.FromHours(8)] - day[TimeSpan.FromHours(4)]).Should().BeGreaterThan(20);
+            byDay.Should().HaveCountGreaterThan(20);
+            byDay.Average(day => day[dawnTo] - day[dawnFrom]).Should().BeGreaterThan(15, "no food is eaten before 06:30 on the days counted");
             MeanStep(TimeSpan.FromHours(1), TimeSpan.FromHours(4))
                 .Should().BeLessThan(0.6 * MeanStep(TimeSpan.FromHours(8), TimeSpan.FromHours(22)));
         }
@@ -340,10 +389,34 @@ public class DemoArchetypeTests
 
                 var values = run.Readings.Select(r => r.Sgv!.Value).ToList();
                 values.Should().OnlyContain(sgv => sgv >= 40 && sgv <= 400);
+                (100.0 * values.Count(sgv => sgv == 400) / values.Count)
+                    .Should().BeLessThan(1.5, $"{archetype.Key} is seldom at the top of the sensor's range");
+                (100.0 * values.Count(sgv => sgv == 40) / values.Count)
+                    .Should().BeLessThan(0.2, $"{archetype.Key} is seldom at the bottom of the sensor's range");
                 LongestRun(values, i => values[i] == values[i - 1] && values[i] is > 40 and < 400)
                     .Should().BeLessThan(12, $"{archetype.Key} holds no value for an hour inside the sensor's range");
                 LongestRun(values, i => i >= 2 && Math.Abs(values[i] - values[i - 1]) >= 3 && values[i] - values[i - 1] == values[i - 1] - values[i - 2])
                     .Should().BeLessThan(12, $"{archetype.Key} climbs or falls along no straight line for an hour");
+            }
+        }
+    }
+
+    [Fact]
+    public void Each_reading_carries_the_change_from_the_reading_before_it_and_the_arrow_of_that_change()
+    {
+        foreach (var archetype in DemoArchetypes.All)
+        {
+            var steps = RunsOf(archetype.Key).First().Steps;
+            foreach (var (earlier, later) in steps.Zip(steps.Skip(1)).Where(pair => pair.Second.Utc - pair.First.Utc == TimeSpan.FromMinutes(5)))
+            {
+                var change = later.Entry.Sgv!.Value - earlier.Entry.Sgv!.Value;
+                Math.Abs(later.Entry.Delta!.Value - change).Should().BeLessThanOrEqualTo(1.1, $"{archetype.Key}'s readings are rounded");
+                if (change >= 7)
+                    later.Entry.Direction.Should().BeOneOf("SingleUp", "DoubleUp");
+                if (change <= -7)
+                    later.Entry.Direction.Should().BeOneOf("SingleDown", "DoubleDown");
+                if (Math.Abs(change) <= 1)
+                    later.Entry.Direction.Should().Be("Flat");
             }
         }
     }
@@ -372,18 +445,26 @@ public class DemoArchetypeTests
         }
     }
 
-    [Fact]
-    public void The_live_feed_carries_each_person_on_from_the_seed_without_a_jump()
+    /// <summary>
+    /// Seed ends in Sydney at 18:00, at 03:02 inside a night low and with the evening's insulin on board, and at
+    /// 22:07 around the bedtime check, the last two off the five-minute grid.
+    /// </summary>
+    [Theory]
+    [InlineData(8, 8, 0)]
+    [InlineData(7, 17, 2)]
+    [InlineData(8, 12, 7)]
+    public void The_live_feed_carries_each_person_on_from_the_seed_without_a_jump(int day, int hour, int minute)
     {
-        var seedEnd = SeedEnds[0];
+        var seedEnd = new DateTime(2026, 9, day, hour, minute, 0, DateTimeKind.Utc);
         foreach (var archetype in DemoArchetypes.All)
         {
             DemoDataGenerator Generator() => new(
                 Options.Create(archetype.ConfigurationFor(3)), Sydney, NullLogger<DemoDataGenerator>.Instance, NullLoggerFactory.Instance);
-            var seeded = Generator().GenerateHistoricalTimeline(seedEnd).Select(step => (step.Utc, step.Entry.Sgv)).ToList();
+            var seeded = Generator().GenerateHistoricalTimeline(seedEnd)
+                .Select(step => (step.Utc, step.Entry.Sgv, step.Entry.Direction, step.Iob)).ToList();
             var carriedOn = Generator().ContinueTimeline(Sydney.ToLocal(seedEnd).AddDays(-3).Date, seedEnd)
                 .Take(seeded.Count + 36)
-                .Select(step => (step.Utc, step.Entry.Sgv))
+                .Select(step => (step.Utc, step.Entry.Sgv, step.Entry.Direction, step.Iob))
                 .ToList();
 
             carriedOn.Take(seeded.Count).Should().Equal(seeded, $"{archetype.Key}'s feed repeats the seed");

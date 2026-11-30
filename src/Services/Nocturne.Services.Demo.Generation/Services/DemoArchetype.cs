@@ -43,7 +43,7 @@ public enum DemoBehaviour
 /// <summary>One night's low of a <see cref="DemoBehaviour.DailyLow"/> person.</summary>
 /// <param name="NadirAt">The local time glucose reaches <paramref name="NadirMgdl"/>.</param>
 /// <param name="HoldSteps">The five-minute steps glucose stays near the nadir before it recovers.</param>
-/// <param name="Curve">The power of the fall's curve; a higher one falls late and steeply.</param>
+/// <param name="Curve">The power of the fall's curve; a higher one comes down sooner and nears the nadir more slowly.</param>
 public sealed record DemoNightLow(DateTime NadirAt, double NadirMgdl, int HoldSteps, double Curve)
 {
     /// <summary>The steps before <see cref="NadirAt"/> the fall may start.</summary>
@@ -94,6 +94,9 @@ public sealed record DemoArchetype(
     /// <summary>The gap a <see cref="DemoBehaviour.SensorQuiet"/> person's last reading keeps from the end of the range.</summary>
     public static readonly TimeSpan SignalLostLag = TimeSpan.FromMinutes(150);
 
+    /// <summary>The local time every night low of a <see cref="DemoBehaviour.DailyLow"/> person reaches its nadir.</summary>
+    public static readonly TimeSpan NightLowNadirAt = new(3, 0, 0);
+
     private const double CorrectedAboveMgdl = 160;
 
     private const double KeptAboveMgdl = 85;
@@ -114,16 +117,16 @@ public sealed record DemoArchetype(
     public const double RunsHighDawnStrength = 0.6;
 
     /// <summary>The glucose above which a <see cref="DemoBehaviour.RunsHigh"/> person corrects, when they notice.</summary>
-    public const double RunsHighCorrectsAboveMgdl = 270;
+    public const double RunsHighCorrectsAboveMgdl = 290;
 
     /// <summary>The chance, each five minutes awake above <see cref="RunsHighCorrectsAboveMgdl"/>, that they do.</summary>
-    public const double RunsHighCorrectionChance = 0.03;
+    public const double RunsHighCorrectionChance = 0.08;
 
     /// <summary>The chance a <see cref="DemoBehaviour.RunsHigh"/> person checks before bed and corrects a high.</summary>
-    public const double RunsHighBedtimeCheckChance = 0.85;
+    public const double RunsHighBedtimeCheckChance = 0.9;
 
     /// <summary>The glucose above which the bedtime check corrects, and the glucose it doses for.</summary>
-    public static readonly (double Above, double Target) RunsHighBedtimeCorrectionMgdl = (190, 160);
+    public static readonly (double Above, double Target) RunsHighBedtimeCorrectionMgdl = (190, 165);
 
     /// <summary>Whether the person wears a pump, so has pump changes and a pump mode.</summary>
     public bool HasPump => Therapy != DemoTherapy.Mdi;
@@ -174,9 +177,10 @@ public sealed record DemoArchetype(
 
     /// <summary>
     /// The low of the night that ends on <paramref name="localDay"/>, for a <see cref="DemoBehaviour.DailyLow"/>
-    /// person; null for anyone else. Its timing, depth, length and curve are drawn from the date, so a continued
-    /// timeline plans the night the seed did. Every night is at its nadir at 03:05 and 03:10, so any 24 hours
-    /// hold a low.
+    /// person; null for anyone else. Its depth, length and curve are drawn from the date, so a continued
+    /// timeline plans the night the seed did. Every night is at its nadir for the four readings from
+    /// <see cref="NightLowNadirAt"/>, so any 24 hours hold those four below 70 mg/dL: over 1% of a day once the
+    /// figure is rounded to a decimal, which three readings are not.
     /// </summary>
     public DemoNightLow? NightLowOn(DateTime localDay)
     {
@@ -185,9 +189,9 @@ public sealed record DemoArchetype(
 
         var rng = DayScenarios.RngFor(localDay, "night-low", this);
         return new DemoNightLow(
-            localDay.Date.AddHours(3).AddMinutes(5 * rng.Next(0, 2)),
-            59 + rng.Next(0, 5),
-            2 + rng.Next(0, 3),
+            localDay.Date + NightLowNadirAt,
+            57 + rng.Next(0, 7),
+            3 + rng.Next(0, 2),
             1.15 + rng.NextDouble() * 0.35);
     }
 }
@@ -202,7 +206,7 @@ public static class DemoArchetypes
         [(DayScenario.HighDay, 70), (DayScenario.StressDay, 15), (DayScenario.SickDay, 15)];
 
     private static readonly (DayScenario, int)[] UnevenDays =
-        [(DayScenario.Normal, 50), (DayScenario.HighDay, 20), (DayScenario.StressDay, 15), (DayScenario.PoorSleep, 15)];
+        [(DayScenario.Normal, 60), (DayScenario.StressDay, 20), (DayScenario.PoorSleep, 20)];
 
     public static readonly IReadOnlyList<DemoArchetype> All =
     [
@@ -210,7 +214,7 @@ public static class DemoArchetypes
         new("katie", 12, SteadyDays, DemoTherapy.Pump, DemoBehaviour.InRange | DemoBehaviour.SensorQuiet, 0.9, 11, 45),
         new("lena", 13, SteadyDays, DemoTherapy.Loop, DemoBehaviour.InRange | DemoBehaviour.DailyLow, 0.55, 15, 70),
         new("tom", 14, HighDays, DemoTherapy.Pump, DemoBehaviour.None, 1.1, 9, 35, MealBolusShare: 0.7),
-        new("rory", 15, UnevenDays, DemoTherapy.Mdi, DemoBehaviour.RunsHigh, 0.6, 15, 50, MealBolusShare: 0.9),
+        new("rory", 15, UnevenDays, DemoTherapy.Mdi, DemoBehaviour.RunsHigh, 0.6, 15, 50, MealBolusShare: 0.82),
         new("paula", 16, SteadyDays, DemoTherapy.Pump, DemoBehaviour.InRange, 0.95, 10, 42),
         new("liam", 17, SteadyDays, DemoTherapy.Loop, DemoBehaviour.InRange, 0.5, 16, 75),
         new("maddie", 18, SteadyDays, DemoTherapy.Mdi, DemoBehaviour.InRange, 0.7, 13, 60),

@@ -78,13 +78,13 @@ public class DemoDataGenerator : IDemoDataGenerator
     private const double MaxSafeBasalMultiplier = 2.0;
 
     /// <summary>The most a sensor's reading is off the glucose it measures.</summary>
-    internal const double SensorNoiseLimitMgdl = 4;
+    public const double SensorNoiseLimitMgdl = 4;
 
     /// <summary>
     /// The most a demo person's glucose moves in a step. With the sensor's noise, two readings five minutes
     /// apart differ by no more than 20 mg/dL, the 4 mg/dL a minute a real sensor reports at its fastest.
     /// </summary>
-    internal const double MaxStepMgdl = 16;
+    public const double MaxStepMgdl = 16;
 
     private const int LoopTempMinutes = 30;
     private const int TrendStepsMin = 3;
@@ -296,6 +296,7 @@ public class DemoDataGenerator : IDemoDataGenerator
         var runsHigh = _config.Archetype?.Behaviour.HasFlag(DemoBehaviour.RunsHigh) == true;
         var mealBolusShare = _config.Archetype?.MealBolusShare ?? 1.0;
         OrefPhysiologySimulator? previousSimulator = null;
+        double? lastReading = null;
 
         while (currentDay <= lastDay)
         {
@@ -603,8 +604,9 @@ public class DemoDataGenerator : IDemoDataGenerator
                     }
                 }
 
-                var delta = glucose - lastGlucose;
-                var entry = CreateEntry(instant, _config.Archetype is null ? glucose : SensorReading(glucose), delta);
+                var reading = _config.Archetype is null ? glucose : SensorReading(glucose);
+                var entry = CreateEntry(instant, reading, reading - (lastReading ?? lastGlucose));
+                lastReading = reading;
 
                 List<Entry> extraEntries = [];
                 while (fingerstickTimes.Count > 0 && fingerstickTimes[0] < consumeUntil)
