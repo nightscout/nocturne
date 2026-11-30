@@ -18,8 +18,28 @@
 
   let { wakeLock, sound, showsAlerts, onSoundOn }: Props = $props();
 
+  /**
+   * The browser lets go of the wake lock for a moment each time the page is hidden or the lock is
+   * asked for again, so a wait warns only once it lasts this long.
+   */
+  const WAITING_WARNS_AFTER_MS = 5000;
+
+  let waitedLong = $state(false);
+  $effect(() => {
+    if (wakeLock !== "waiting") {
+      waitedLong = false;
+      return;
+    }
+    const timer = setTimeout(() => (waitedLong = true), WAITING_WARNS_AFTER_MS);
+    return () => clearTimeout(timer);
+  });
+
   const lost = $derived(showsAlerts && (sound === "interrupted" || sound === "restore"));
-  const sleeps = $derived(showsAlerts && sound === "on" && wakeLock !== "held");
+  const sleeps = $derived(
+    showsAlerts
+      && sound === "on"
+      && (wakeLock === "refused" || wakeLock === "unsupported" || (wakeLock === "waiting" && waitedLong))
+  );
 </script>
 
 {#if lost || sleeps}

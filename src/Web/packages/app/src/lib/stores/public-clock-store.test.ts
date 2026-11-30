@@ -12,7 +12,9 @@ vi.mock("#lib/api/browser-clients.js", () => ({
   clockFaceDataClient: () => ({ getClockFaceData, getClockFaceChart }),
 }));
 
-const { PublicClockStore } = await import("./public-clock-store.svelte");
+const { PublicClockStore, FACE_NOT_FOUND_CODE, MISSING_AFTER_MS, MISSING_POLL_INTERVAL_MS } = await import(
+  "./public-clock-store.svelte"
+);
 
 const MILLS = Date.UTC(2026, 11, 31, 14, 5);
 
@@ -230,43 +232,125 @@ describe("PublicClockStore", () => {
   });
 });
 
-describe("PublicClockStore when its face is deleted", () => {
-  const notFound = () => Object.assign(new Error("Not Found"), { status: 404 });
+describe("PublicClockStore when its face cannot be found", () => {
+  /** The API's own answer that no face has the id, as NSwag throws it. */
+  const faceNotFound = () =>
+    Object.assign(new Error("Not Found"), {
+      status: 404,
+      response: JSON.stringify({ status: 404, title: "Not Found", code: FACE_NOT_FOUND_CODE }),
+    });
+  /** A 404 from a proxy or from tenant resolution, which names no face. */
+  const bareNotFound = () => Object.assign(new Error("Not Found"), { status: 404, response: "" });
 
-  it("drops what it showed and polls no more once the API says the face is gone", async () => {
+  async function sounding() {
+    getGlucose.mockResolvedValueOnce([{ mgdl: 120, mills: MILLS }]);
+    getClockAlerts.mockResolvedValue([{ id: "a", sounding: true }]);
+    const store = new PublicClockStore("clock-id");
+    await store.start();
+    store.watchAlerts(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.currentBG).toBe(120);
+    expect(store.alerts).toHaveLength(1);
+    return store;
+  }
+
+  it("keeps its alarm through a bare 404 that lasts", async () => {
     vi.useFakeTimers();
+    const store = await sounding();
     try {
-      getGlucose.mockResolvedValueOnce([{ mgdl: 120, mills: MILLS }]);
-      getClockAlerts.mockResolvedValue([{ id: "a", sounding: true }]);
-      const store = new PublicClockStore("clock-id");
-      await store.start();
-      store.watchAlerts(true);
-      await vi.advanceTimersByTimeAsync(0);
+      getGlucose.mockRejectedValue(bareNotFound());
+      getClockAlerts.mockRejectedValue(bareNotFound());
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+
+      expect(store.missing).toBe(false);
       expect(store.currentBG).toBe(120);
       expect(store.alerts).toHaveLength(1);
-
-      getGlucose.mockRejectedValue(notFound());
-      await vi.advanceTimersByTimeAsync(30_000);
-
-      expect(store.deleted).toBe(true);
-      expect(store.currentBG).toBeNull();
-      expect(store.alerts).toEqual([]);
-      const calls = getGlucose.mock.calls.length + getClockAlerts.mock.calls.length;
-      await vi.advanceTimersByTimeAsync(120_000);
-      expect(getGlucose.mock.calls.length + getClockAlerts.mock.calls.length).toBe(calls);
     } finally {
+      store.stop();
       vi.useRealTimers();
     }
   });
 
-  it("does not start polling after a first 404", async () => {
-    getGlucose.mockRejectedValue(notFound());
-    const store = new PublicClockStore("clock-id");
-    await store.start();
+  it("keeps its alarm through the API's not-found answers for less than a minute", async () => {
+    vi.useFakeTimers();
+    const store = await sounding();
+    try {
+      getGlucose.mockRejectedValue(faceNotFound());
+      getClockAlerts.mockRejectedValue(faceNotFound());
+      await vi.advanceTimersByTimeAsync(MISSING_AFTER_MS - 10_000);
 
-    expect(store.deleted).toBe(true);
-    store.watchAlerts(true);
-    expect(getClockAlerts).not.toHaveBeenCalled();
+      expect(store.missing).toBe(false);
+      expect(store.alerts).toHaveLength(1);
+    } finally {
+      store.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("starts the minute again after a read of the face succeeds", async () => {
+    vi.useFakeTimers();
+    const store = await sounding();
+    try {
+      getClockAlerts.mockRejectedValue(faceNotFound());
+      await vi.advanceTimersByTimeAsync(40_000);
+      getClockAlerts.mockResolvedValueOnce([{ id: "a", sounding: true }]);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.advanceTimersByTimeAsync(40_000);
+
+      expect(store.missing).toBe(false);
+      expect(store.alerts).toHaveLength(1);
+    } finally {
+      store.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops what it showed once the API says for a minute that the face does not exist", async () => {
+    vi.useFakeTimers();
+    const store = await sounding();
+    try {
+      getGlucose.mockRejectedValue(faceNotFound());
+      getClockAlerts.mockRejectedValue(faceNotFound());
+      await vi.advanceTimersByTimeAsync(MISSING_AFTER_MS + 10_000);
+
+      expect(store.missing).toBe(true);
+      expect(store.currentBG).toBeNull();
+      expect(store.alerts).toEqual([]);
+
+      const alertPolls = getClockAlerts.mock.calls.length;
+      const glucosePolls = getGlucose.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(2 * MISSING_POLL_INTERVAL_MS);
+      expect(getClockAlerts.mock.calls.length).toBe(alertPolls);
+      expect(getGlucose.mock.calls.length).toBe(glucosePolls + 2);
+    } finally {
+      store.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the face again, with its alarms, once the face answers", async () => {
+    vi.useFakeTimers();
+    const store = await sounding();
+    try {
+      getGlucose.mockRejectedValue(faceNotFound());
+      getClockAlerts.mockRejectedValue(faceNotFound());
+      await vi.advanceTimersByTimeAsync(MISSING_AFTER_MS + 10_000);
+      expect(store.missing).toBe(true);
+
+      getGlucose.mockResolvedValue([{ mgdl: 130, mills: MILLS }]);
+      getClockAlerts.mockResolvedValue([{ id: "b", sounding: true }]);
+      await vi.advanceTimersByTimeAsync(MISSING_POLL_INTERVAL_MS);
+
+      expect(store.missing).toBe(false);
+      expect(store.currentBG).toBe(130);
+      expect(store.alerts).toEqual([{ id: "b", sounding: true }]);
+      const alertPolls = getClockAlerts.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(getClockAlerts.mock.calls.length).toBeGreaterThan(alertPolls);
+    } finally {
+      store.stop();
+      vi.useRealTimers();
+    }
   });
 
   it("keeps the last answers through a failure that is not a 404", async () => {
@@ -281,17 +365,7 @@ describe("PublicClockStore when its face is deleted", () => {
     store.watchAlerts(true);
     store.stop();
 
-    expect(store.deleted).toBe(false);
+    expect(store.missing).toBe(false);
     expect(store.currentBG).toBe(120);
-  });
-
-  it("ends when the alert list answers 404", async () => {
-    getGlucose.mockResolvedValue([{ mgdl: 120, mills: MILLS }]);
-    getClockAlerts.mockRejectedValue(notFound());
-    const store = new PublicClockStore("clock-id");
-    await store.start();
-    store.watchAlerts(true);
-    await vi.waitFor(() => expect(store.deleted).toBe(true));
-    expect(store.currentBG).toBeNull();
   });
 });

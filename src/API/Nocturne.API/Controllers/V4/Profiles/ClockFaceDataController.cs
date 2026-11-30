@@ -45,7 +45,7 @@ public class ClockFaceDataController(
     {
         var ct = HttpContext.RequestAborted;
         if (await clockFaces.GetByIdAsync(id, ct) is not { } face)
-            return NotFound();
+            return ClockFacesController.FaceNotFound(this);
 
         var held = await HttpContext.ReadAsOwnerAsync(members, tenant.TenantId, face, ct);
         return Ok(await data.ReadAsync(face.Config, held, ct));
@@ -65,7 +65,7 @@ public class ClockFaceDataController(
     {
         var ct = HttpContext.RequestAborted;
         if (await clockFaces.GetByIdAsync(id, ct) is not { } face)
-            return NotFound();
+            return ClockFacesController.FaceNotFound(this);
 
         var held = await HttpContext.ReadAsOwnerAsync(members, tenant.TenantId, face, ct);
         return Ok(await data.ReadChartAsync(face.Config, held, ct));

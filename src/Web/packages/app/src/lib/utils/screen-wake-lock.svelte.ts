@@ -17,6 +17,18 @@ export async function requestScreenWakeLock(): Promise<WakeLockSentinel | null> 
   }
 }
 
+/** A lock let go of sooner than this after it was granted counts toward {@link MAX_QUICK_RELEASES}. */
+export const QUICK_RELEASE_MS = 10_000;
+
+/**
+ * How many locks in a row may be let go of quickly before the page stops asking until it is shown
+ * again, so a browser that grants and at once lets go does not keep the page asking.
+ */
+export const MAX_QUICK_RELEASES = 5;
+
+/** The wait before asking again after the first quick release; it doubles for each one after. */
+export const RETRY_AFTER_MS = 1000;
+
 export type ScreenWakeLockStatus = "unsupported" | "waiting" | "held" | "refused";
 
 /**
@@ -29,6 +41,9 @@ export class ScreenWakeLock {
   private sentinel: WakeLockSentinel | null = null;
   private running = false;
   private requesting = false;
+  private heldAt = 0;
+  private quickReleases = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
 
   start(): void {
     if (typeof document === "undefined") return;
@@ -43,6 +58,7 @@ export class ScreenWakeLock {
 
   stop(): void {
     this.running = false;
+    this.cancelRetry();
     if (typeof document !== "undefined") {
       document.removeEventListener("visibilitychange", this.onVisibilityChange);
     }
@@ -52,15 +68,36 @@ export class ScreenWakeLock {
   }
 
   private readonly onVisibilityChange = () => {
-    if (document.visibilityState === "visible") void this.acquire();
+    if (document.visibilityState !== "visible") return;
+    this.quickReleases = 0;
+    this.cancelRetry();
+    void this.acquire();
   };
 
   private readonly onRelease = () => {
     this.sentinel = null;
     if (!this.running) return;
+    this.quickReleases = Date.now() - this.heldAt < QUICK_RELEASE_MS ? this.quickReleases + 1 : 0;
+    if (this.quickReleases >= MAX_QUICK_RELEASES) {
+      this.status = "refused";
+      return;
+    }
     this.status = "waiting";
-    void this.acquire();
+    if (this.quickReleases === 0) {
+      void this.acquire();
+      return;
+    }
+    this.cancelRetry();
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      void this.acquire();
+    }, RETRY_AFTER_MS * 2 ** (this.quickReleases - 1));
   };
+
+  private cancelRetry(): void {
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+  }
 
   private async acquire(): Promise<void> {
     if (!this.running || this.sentinel || this.requesting) return;
@@ -86,6 +123,7 @@ export class ScreenWakeLock {
       return;
     }
     this.sentinel = sentinel;
+    this.heldAt = Date.now();
     sentinel.addEventListener("release", this.onRelease);
     this.status = "held";
   }

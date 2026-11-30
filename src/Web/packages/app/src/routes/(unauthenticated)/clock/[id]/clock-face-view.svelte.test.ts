@@ -6,7 +6,7 @@ import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const navigation = vi.hoisted(() => ({ goto: vi.fn(async () => {}) }));
 const face = vi.hoisted(() => ({ settings: {} as Record<string, unknown> }));
-const store = vi.hoisted(() => ({ alerts: [] as unknown[], deleted: false }));
+const store = vi.hoisted(() => ({ alerts: [] as unknown[], missing: false }));
 const audio = vi.hoisted(() => ({
   unlockAlarmAudio: vi.fn(async () => true),
   playAlarmSound: vi.fn((id: string) => (id === "chime" ? Promise.resolve() : new Promise<void>(() => {}))),
@@ -21,8 +21,8 @@ vi.mock("#lib/stores/public-clock-store.svelte.js", () => ({
     get alerts() {
       return store.alerts;
     }
-    get deleted() {
-      return store.deleted;
+    get missing() {
+      return store.missing;
     }
     watchAlerts() {}
     watchFace() {}
@@ -51,7 +51,8 @@ describe("clock face view", () => {
     navigation.goto.mockClear();
     face.settings = {};
     store.alerts = [];
-    store.deleted = false;
+    store.missing = false;
+    page.url = new URL("http://localhost/clock/11111111-1111-1111-1111-111111111111");
     audio.playAlarmSound.mockClear();
     localStorage.removeItem("nocturne:clock-sound-on");
   });
@@ -154,12 +155,36 @@ describe("clock face view", () => {
     );
   });
 
-  it("says the clock was deleted, in place of the face, once the API says it is gone", async () => {
+  it("says the clock cannot be found, in place of the face, and lets the screen sleep", async () => {
     page.data.effectivePermissions = ["glucose.read"];
-    store.deleted = true;
+    store.missing = true;
+    const request = vi.fn(async () => {
+      throw new Error("a missing clock asks for no wake lock");
+    });
+    const original = Object.getOwnPropertyDescriptor(navigator, "wakeLock");
+    Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request } });
+    try {
+      render(ClockFaceView);
+
+      await expect.element(browserPage.getByText("This clock cannot be found.")).toBeVisible();
+      await expect.element(browserPage.getByText(/ask the owner of the\s+clock for a new link/)).toBeVisible();
+      expect(browserPage.getByRole("button", { name: /Sound on this screen/ }).query()).toBeNull();
+      expect(request).not.toHaveBeenCalled();
+    } finally {
+      if (original) Object.defineProperty(navigator, "wakeLock", original);
+      else Reflect.deleteProperty(navigator, "wakeLock");
+    }
+  });
+
+  it("shows no sound controls in the companion's overlay, which takes no presses", async () => {
+    page.data.effectivePermissions = ["glucose.read"];
+    face.settings = { showAlerts: true };
+    localStorage.setItem("nocturne:clock-sound-on", "on");
+    page.url = new URL("http://localhost/clock/11111111-1111-1111-1111-111111111111?embed=1");
     render(ClockFaceView);
 
-    await expect.element(browserPage.getByText("This clock was deleted.")).toBeVisible();
+    await vi.waitFor(() => expect(document.querySelector(".animate-spin")).toBeNull());
+    expect(browserPage.getByRole("button", { name: "Start the sound again" }).query()).toBeNull();
     expect(browserPage.getByRole("button", { name: /Sound on this screen/ }).query()).toBeNull();
   });
 

@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ScreenWakeLock, requestScreenWakeLock } from "./screen-wake-lock.svelte.js";
+import {
+  MAX_QUICK_RELEASES,
+  QUICK_RELEASE_MS,
+  RETRY_AFTER_MS,
+  ScreenWakeLock,
+  requestScreenWakeLock,
+} from "./screen-wake-lock.svelte.js";
 
 class FakeSentinel extends EventTarget {
   released = false;
@@ -21,6 +27,12 @@ function setVisibility(state: DocumentVisibilityState) {
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** Lets the clock run past {@link QUICK_RELEASE_MS}, as a lock held for a while has. */
+function holdLong() {
+  const later = Date.now() + QUICK_RELEASE_MS;
+  vi.spyOn(Date, "now").mockReturnValue(later);
+}
 
 beforeEach(() => {
   visibility = "visible";
@@ -67,12 +79,13 @@ describe("ScreenWakeLock", () => {
     lock.stop();
   });
 
-  it("asks again at once when the browser lets go of the lock while the page is shown", async () => {
+  it("asks again at once when the browser lets go of a lock it held a while, while the page is shown", async () => {
     const lock = new ScreenWakeLock();
     lock.start();
     await settle();
     const first = await request.mock.results[0].value;
 
+    holdLong();
     await first.release();
     await settle();
 
@@ -88,11 +101,46 @@ describe("ScreenWakeLock", () => {
     const first = await request.mock.results[0].value;
     request.mockRejectedValueOnce(new DOMException("Battery saver", "NotAllowedError"));
 
+    holdLong();
     await first.release();
     await settle();
 
     expect(lock.status).toBe("refused");
     lock.stop();
+  });
+
+  it("waits longer each time a lock is let go of soon after it was granted, then stops asking", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const lock = new ScreenWakeLock();
+    try {
+      lock.start();
+      await vi.advanceTimersByTimeAsync(0);
+
+      for (let release = 1; release < MAX_QUICK_RELEASES; release++) {
+        const held = await request.mock.results[release - 1].value;
+        await held.release();
+        expect(lock.status).toBe("waiting");
+        const wait = RETRY_AFTER_MS * 2 ** (release - 1);
+        await vi.advanceTimersByTimeAsync(wait - 1);
+        expect(request).toHaveBeenCalledTimes(release);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(request).toHaveBeenCalledTimes(release + 1);
+      }
+
+      const last = await request.mock.results[MAX_QUICK_RELEASES - 1].value;
+      await last.release();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(lock.status).toBe("refused");
+      expect(request).toHaveBeenCalledTimes(MAX_QUICK_RELEASES);
+
+      setVisibility("visible");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(request).toHaveBeenCalledTimes(MAX_QUICK_RELEASES + 1);
+      expect(lock.status).toBe("held");
+    } finally {
+      lock.stop();
+      vi.useRealTimers();
+    }
   });
 
   it("does not hold a lock the browser let go of while it answered", async () => {

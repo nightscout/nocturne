@@ -37,8 +37,34 @@ describe("ClockSoundNotice", () => {
     await expect.element(page.getByRole("button", { name: "Start the sound again" })).toBeVisible();
   });
 
-  it.each(["refused", "unsupported", "waiting"] as const)(
-    "warns that the sound stops when the screen sleeps, with the wake lock %s",
+  it("warns of a wait for the wake lock only once it lasts, not for each short gap", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const view = render(ClockSoundNotice, {
+        wakeLock: "waiting",
+        sound: "on",
+        showsAlerts: true,
+        onSoundOn: () => {},
+      });
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(notice().query()).toBeNull();
+
+      await view.rerender({ wakeLock: "held" });
+      await view.rerender({ wakeLock: "waiting" });
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(notice().query()).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(2000);
+      await expect
+        .element(page.getByText("The screen can sleep. The sound stops when the screen sleeps."))
+        .toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["refused", "unsupported"] as const)(
+    "warns at once that the sound stops when the screen sleeps, with the wake lock %s",
     async (wakeLock) => {
       show({ sound: "on", wakeLock });
 

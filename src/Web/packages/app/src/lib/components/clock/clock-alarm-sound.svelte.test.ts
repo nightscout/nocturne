@@ -178,6 +178,37 @@ describe("ClockAlarmSound", () => {
     expect(sound.status).toBe("on");
   });
 
+  it("asks the browser once each poll to start the audio again while an alarm sounds", async () => {
+    let onChange: (running: boolean) => void = () => {};
+    audio.watchAlarmAudio.mockImplementation((listener) => {
+      onChange = listener;
+      return () => {};
+    });
+    playUntilStopped();
+    await sound.enable();
+    sound.update([alert()]);
+    await settle();
+    onChange(false);
+    audio.unlockAlarmAudio.mockClear();
+
+    audio.unlockAlarmAudio.mockResolvedValue(false);
+    sound.update([alert()]);
+    await settle();
+    expect(audio.unlockAlarmAudio).toHaveBeenCalledOnce();
+    expect(sound.status).toBe("interrupted");
+
+    sound.update([]);
+    await settle();
+    expect(audio.unlockAlarmAudio).toHaveBeenCalledOnce();
+
+    audio.unlockAlarmAudio.mockResolvedValue(true);
+    sound.update([alert()]);
+    await settle();
+    expect(audio.unlockAlarmAudio).toHaveBeenCalledTimes(2);
+    expect(sound.status).toBe("on");
+    await vi.waitFor(() => expect(played().filter((id) => id === "alarm-default").length).toBe(2));
+  });
+
   it("remembers on this device that the sound was on, and asks for a press after a reload", async () => {
     await sound.enable();
 

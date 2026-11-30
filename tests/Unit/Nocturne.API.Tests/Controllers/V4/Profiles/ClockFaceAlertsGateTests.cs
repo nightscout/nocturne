@@ -8,12 +8,14 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Profiles;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Alerts;
+using Nocturne.API.Tests.Services.Alerts;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Services;
 using Xunit;
@@ -130,6 +132,43 @@ public class ClockFaceAlertsGateTests
             .Which.Value.Should().BeEquivalentTo(Array.Empty<ClockAlertDto>());
         seen.Should().BeOfType<NotFoundResult>();
     }
+
+    [Fact]
+    public async Task AFaceThatDoesNotExist_AnswersTheCodedNotFound()
+    {
+        var controller = Alerts(new Mock<INocturneDbContextFactory>(MockBehavior.Strict).Object, [Scope.AlertsRead]);
+
+        (await controller.GetClockAlerts(Guid.NewGuid())).Result.ShouldBeFaceNotFound();
+    }
+
+    [Fact]
+    public async Task ASnoozedAlarm_SoundsAgainOnceTheSnoozeLapsesOnTheApisClock()
+    {
+        var alarms = new AlarmTestTenant();
+        await alarms.SeedAsync(AlertRuleSeverity.Warning, snoozedUntil: AlarmTestTenant.Now.AddMinutes(5), snoozeCount: 1);
+        var id = Guid.NewGuid();
+        _faces.Setup(f => f.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ClockFace { Id = id, UserId = _owner.ToString(), Config = WithAlerts(true, false) });
+        var controller = Alerts(
+            alarms.Contexts.AsNocturneFactory(), [Scope.GlucoseRead, Scope.AlertsRead],
+            time: alarms.Time, tenantId: AlarmTestTenant.Tenant);
+
+        var snoozed = Only(await controller.GetClockAlerts(id));
+        alarms.Time.Advance(TimeSpan.FromMinutes(6));
+        var lapsed = Only(await controller.GetClockAlerts(id));
+
+        snoozed.Sounding.Should().BeFalse();
+        snoozed.Sound.Should().BeNull();
+        snoozed.SnoozedUntil.Should().Be(AlarmTestTenant.Now.AddMinutes(5));
+        lapsed.Sounding.Should().BeTrue();
+        lapsed.Sound.Should().Be(ClockAlarmSound.Alarm);
+        lapsed.SnoozedUntil.Should().BeNull();
+    }
+
+    private static ClockAlertDto Only(ActionResult<ClockAlertDto[]> result) =>
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ClockAlertDto[]>()
+            .Which.Should().ContainSingle().Subject;
 
     [Theory]
     [InlineData(true, false)]
@@ -248,13 +287,14 @@ public class ClockFaceAlertsGateTests
     }
 
     private ClockFaceAlertsController Alerts(
-        INocturneDbContextFactory contexts, string[]? ownerPermissions, bool direct = true)
+        INocturneDbContextFactory contexts, string[]? ownerPermissions, bool direct = true,
+        TimeProvider? time = null, Guid? tenantId = null)
     {
         var members = new Mock<ITenantMemberService>();
         var access = ownerPermissions is null ? null : new TenantMemberAccess(new HashSet<string>(ownerPermissions), false, null);
-        members.Setup(m => m.GetMembershipFactsAsync(_owner, _tenant, It.IsAny<CancellationToken>()))
+        members.Setup(m => m.GetMembershipFactsAsync(_owner, tenantId ?? _tenant, It.IsAny<CancellationToken>()))
             .ReturnsAsync(access is null ? null : new TenantMembershipFacts(Guid.NewGuid(), access, direct ? access : null, null));
-        var tenant = SettableTenantAccessor.Resolved(_tenant);
+        var tenant = SettableTenantAccessor.Resolved(tenantId ?? _tenant);
         var actions = new ClockAlertActions(
             contexts,
             Mock.Of<IAlertAcknowledgementService>(MockBehavior.Strict),
@@ -266,7 +306,7 @@ public class ClockFaceAlertsGateTests
 
         return new ClockFaceAlertsController(
             _faces.Object, contexts, new AlertReceiptService(contexts, new OAuthGrantRepository(contexts), TimeProvider.System),
-            actions, members.Object, tenant)
+            actions, members.Object, tenant, time ?? TimeProvider.System)
         {
             ControllerContext = new ControllerContext
             {

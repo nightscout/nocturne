@@ -43,8 +43,8 @@ public class ClockFaceDataControllerTests
     {
         var id = Guid.NewGuid();
 
-        (await Controller().GetClockFaceData(id)).Result.Should().BeOfType<NotFoundResult>();
-        (await Controller().GetClockFaceChart(id)).Result.Should().BeOfType<NotFoundResult>();
+        (await Controller().GetClockFaceData(id)).Result.ShouldBeFaceNotFound();
+        (await Controller().GetClockFaceChart(id)).Result.ShouldBeFaceNotFound();
     }
 
     [Fact]

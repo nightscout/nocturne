@@ -86,7 +86,11 @@
     {/if}
     {#if canSnooze}
       <li>
-        A person can hold a button to snooze the alert for {snoozeMinutes} minutes for each press.
+        {#if snoozeMinutes === null}
+          A person can hold a button to snooze the alert.
+        {:else}
+          A person can hold a button to snooze the alert for {snoozeMinutes} minutes for each press.
+        {/if}
         Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be
         snoozed.
       </li>
@@ -171,8 +175,8 @@
         <section class="space-y-1">
           <h3 class="font-medium">How to stop it</h3>
           <p class="text-muted-foreground">
-            To stop all screens, delete this clock face. The link then stops working, and each open
-            screen shows that the clock was deleted.
+            To stop all screens, delete this clock face. The link then stops working. In about one
+            minute, each open screen shows that the clock cannot be found.
           </p>
           {#if showsAlerts}
             <p class="text-muted-foreground">

@@ -49,23 +49,22 @@
 
   onMount(() => {
     clockStore.start();
-    wakeLock.start();
     return () => {
       clockStore.stop();
-      wakeLock.stop();
       sound.stop();
     };
   });
 
+  // A clock that cannot be found has no alarms, so nothing sounds.
   $effect(() => {
     sound.update(clockStore.alerts);
   });
 
-  // A deleted face shows nothing more, so the screen may sleep and nothing sounds.
+  // A clock that cannot be found shows nothing, so the screen may sleep until the face answers again.
   $effect(() => {
-    if (!clockStore.deleted) return;
-    sound.stop();
-    wakeLock.stop();
+    if (clockStore.missing) return;
+    wakeLock.start();
+    return () => wakeLock.stop();
   });
 
   const demoMode = $derived(clockStore.demoMode);
@@ -144,10 +143,14 @@
       Back to clock faces
     </Button>
   </div>
-{:else if clockStore.deleted}
-  <div class="fixed inset-0 flex flex-col items-center justify-center gap-4 bg-black text-white" data-testid="clock-deleted">
+{:else if clockStore.missing}
+  <div class="fixed inset-0 flex flex-col items-center justify-center gap-4 bg-black p-6 text-center text-white" data-testid="clock-missing">
     <ClockIcon class="size-12 text-white/30" />
-    <p class="text-lg">This clock was deleted.</p>
+    <p class="text-lg">This clock cannot be found.</p>
+    <p class="max-w-md text-sm text-white/70">
+      This screen tries again each minute. If the clock does not show again, ask the owner of the
+      clock for a new link.
+    </p>
   </div>
 {:else if clockConfig}
   {#if !embed}
@@ -186,12 +189,15 @@
     </RevealableOverlay>
   {/if}
 
-  <ClockSoundNotice
-    wakeLock={wakeLock.status}
-    sound={sound.status}
-    {showsAlerts}
-    onSoundOn={() => void sound.enable()}
-  />
+  <!-- The companion's overlay window takes no presses, so it shows no sound controls. -->
+  {#if !embed}
+    <ClockSoundNotice
+      wakeLock={wakeLock.status}
+      sound={sound.status}
+      {showsAlerts}
+      onSoundOn={() => void sound.enable()}
+    />
+  {/if}
 
   <ClockScreen config={clockConfig}>
     <ClockAlertBand

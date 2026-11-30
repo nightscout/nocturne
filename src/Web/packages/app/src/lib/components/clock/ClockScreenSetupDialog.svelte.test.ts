@@ -55,6 +55,9 @@ describe("ClockScreenSetupDialog", () => {
     await expect
       .element(page.getByText(/To stop all screens, delete this clock face\. The link then stops working/))
       .toBeVisible();
+    await expect
+      .element(page.getByText(/each open screen shows that the clock cannot be found/))
+      .toBeVisible();
   });
 
   it("says a face without alerts shows none, and has nothing on alerts to say", async () => {
@@ -90,6 +93,17 @@ describe("ClockScreenSetupDialog", () => {
       .toBeVisible();
     await expect.element(alertsSection().getByText(/It does not\s+stop the alert\./)).toBeVisible();
     expect(alertsSection().getByText("A person at the screen cannot stop the alert.").query()).toBeNull();
+  });
+
+  it("gives no length for a snooze when the API does not name one", async () => {
+    show({ showAlerts: true, allowSnooze: true }, undefined, {
+      parts: [{ type: "settings", feature: "allowSnooze" }],
+    });
+
+    await expect
+      .element(alertsSection().getByText(/A person can hold a button to snooze the alert\./))
+      .toBeVisible();
+    expect(alertsSection().getByText(/minutes/).query()).toBeNull();
   });
 
   it("says the clock does not offer an action the owner may no longer give", async () => {

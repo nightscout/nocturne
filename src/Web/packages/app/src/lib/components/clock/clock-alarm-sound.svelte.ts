@@ -52,6 +52,7 @@ export class ClockAlarmSound {
   private queue: Promise<void> = Promise.resolve();
   private endPause: (() => void) | null = null;
   private unwatch: (() => void) | null = null;
+  private resuming = false;
 
   constructor() {
     if (storage()?.getItem(SOUND_ON_KEY) === "on") this.status = "restore";
@@ -93,7 +94,27 @@ export class ClockAlarmSound {
     const sounding = alerts.filter((a) => a.sounding && a.sound);
     const sound = sounding.some((a) => a.sound === Sound.Urgent) ? Sound.Urgent : sounding[0]?.sound;
     this.soundId = sound ? SOUNDS[sound] : null;
+    if (this.status === "interrupted" && this.soundId !== null) void this.resume();
     this.apply();
+  }
+
+  /**
+   * Asks the browser once to start the page's audio again, which some allow without a new press
+   * once a person has pressed on the page. The prompt to start the sound stays until it starts.
+   */
+  private async resume(): Promise<void> {
+    if (this.resuming) return;
+    this.resuming = true;
+    try {
+      if ((await unlockAlarmAudio()) && this.status === "interrupted") {
+        this.status = "on";
+        this.apply();
+      }
+    } catch (err) {
+      console.warn("The clock could not start audio again:", err);
+    } finally {
+      this.resuming = false;
+    }
   }
 
   /** Stops the sound for good, as the page goes; the choice kept for this device stays. */

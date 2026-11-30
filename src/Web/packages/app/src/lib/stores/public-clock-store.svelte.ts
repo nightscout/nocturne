@@ -17,7 +17,9 @@ import type {
   ClockGlucoseDto,
 } from "#lib/api/index.js";
 import { toPredictionData } from "#lib/api/prediction-data.js";
+import { parseErrorBody } from "#lib/api/error-body.js";
 import { errorStatus } from "#lib/forms/submit-error.js";
+import { untrack } from "svelte";
 import {
   resolveChartThresholds,
   transformChartData,
@@ -53,6 +55,27 @@ const CHART_POLL_INTERVAL_MS = 5 * 60_000;
  */
 const STALE_AFTER_FAILED_POLLS = 3;
 
+/**
+ * The code of the API's answer that no face has the clock's id. A 404 without it comes from
+ * something between the screen and the API (a proxy while it restarts, a host that names no
+ * tenant), and is a failed poll like any other.
+ */
+export const FACE_NOT_FOUND_CODE = "clock_face_not_found";
+
+/**
+ * How long the API must answer that the face does not exist, with no read of the face succeeding in
+ * between, before the clock shows that it cannot be found. One answer does not end a clock that may
+ * be sounding an alarm.
+ */
+export const MISSING_AFTER_MS = 60_000;
+
+/** How often a clock that cannot be found asks for its face again. */
+export const MISSING_POLL_INTERVAL_MS = 60_000;
+
+function isFaceNotFound(err: unknown): boolean {
+  return errorStatus(err) === 404 && parseErrorBody(err)?.code === FACE_NOT_FOUND_CODE;
+}
+
 export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource {
   private readonly clockId: string;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
@@ -61,6 +84,9 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
   private chartTimer: ReturnType<typeof setInterval> | null = null;
   private failedDataPolls = 0;
   private failedChartPolls = 0;
+  private notFoundSince: number | null = null;
+  private alertsWanted = false;
+  private faceConfig: ClockFaceConfig | null = null;
 
   /** What the face's other elements show, read by the face's id; null until the first read. */
   data = $state.raw<ClockFaceData | null>(null);
@@ -77,10 +103,11 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
   loaded = $state(false);
 
   /**
-   * True once the API says the face does not exist: its owner deleted it. The store then holds
-   * nothing and polls no more, so a screen left open does not show the last answers as current.
+   * True once the API has said for {@link MISSING_AFTER_MS} that the face does not exist. The store
+   * then holds nothing, so a screen left open does not show the last answers as current, and asks
+   * for the face each {@link MISSING_POLL_INTERVAL_MS}; it shows the face again if the face answers.
    */
-  deleted = $state(false);
+  missing = $state(false);
 
   constructor(clockId: string) {
     this.clockId = clockId;
@@ -105,8 +132,12 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
     if (typeof window === "undefined") return;
     document.addEventListener("visibilitychange", this.onVisibilityChange);
     await this.poll();
-    if (this.deleted) return;
-    this.pollTimer = setInterval(() => this.poll(), POLL_INTERVAL_MS);
+    this.pollEvery(POLL_INTERVAL_MS);
+  }
+
+  private pollEvery(interval: number): void {
+    if (this.pollTimer) clearInterval(this.pollTimer);
+    this.pollTimer = setInterval(() => this.poll(), interval);
   }
 
   /**
@@ -118,7 +149,8 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
 
   /** Poll the face's firing alarms while `enabled`, as its owner set it. No-op during SSR. */
   watchAlerts(enabled: boolean): void {
-    if (typeof window === "undefined" || this.deleted) return;
+    this.alertsWanted = enabled;
+    if (typeof window === "undefined" || untrack(() => this.missing)) return;
     if (this.alertTimer) clearInterval(this.alertTimer);
     this.alertTimer = null;
     if (!enabled) {
@@ -134,7 +166,8 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
    * during SSR.
    */
   watchFace(config: ClockFaceConfig | null): void {
-    if (typeof window === "undefined" || this.deleted) return;
+    this.faceConfig = config;
+    if (typeof window === "undefined" || untrack(() => this.missing)) return;
     this.stopFace();
     if (faceReadsData(config ?? undefined)) {
       void this.pollData();
@@ -169,8 +202,9 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
     try {
       this.data = await clockFaceDataClient().getClockFaceData(this.clockId);
       this.failedDataPolls = 0;
+      this.found();
     } catch (err) {
-      if (this.endIfDeleted(err)) return;
+      if (this.endIfMissing(err)) return;
       // Keep the last values through a short outage, so one failed poll does not blank the clock.
       console.error("Failed to load public clock values:", err);
       if (++this.failedDataPolls >= STALE_AFTER_FAILED_POLLS) this.data = null;
@@ -183,8 +217,9 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
       this.chart = read.chart ? transformChartData(read.chart) : null;
       this.predictions = read.predictions ? toPredictionData(read.predictions) : null;
       this.failedChartPolls = 0;
+      this.found();
     } catch (err) {
-      if (this.endIfDeleted(err)) return;
+      if (this.endIfMissing(err)) return;
       console.error("Failed to load public clock chart:", err);
       if (++this.failedChartPolls >= STALE_AFTER_FAILED_POLLS) {
         this.chart = null;
@@ -235,21 +270,41 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
   private async pollAlerts(): Promise<void> {
     try {
       this.alerts = (await clockFaceAlertsClient().getClockAlerts(this.clockId)) ?? [];
+      this.found();
     } catch (err) {
-      if (this.endIfDeleted(err)) return;
+      if (this.endIfMissing(err)) return;
       // Keep showing the last answer: an alarm must not vanish on one failed poll.
       console.error("Failed to load public clock alerts:", err);
     }
   }
 
+  /** A read of the face succeeded: the face exists. */
+  private found(): void {
+    this.notFoundSince = null;
+    if (!this.missing) return;
+    this.missing = false;
+    this.pollEvery(POLL_INTERVAL_MS);
+    this.watchAlerts(this.alertsWanted);
+    this.watchFace(this.faceConfig);
+  }
+
   /**
-   * The alert endpoints also answer 404 for an alarm that closed, so only a 404 on a read of the face
-   * itself, which every caller here is, ends the clock.
+   * Whether `err` is the API's answer that the face does not exist, which the caller then does not
+   * report. The clock shows that it cannot be found only once that answer has held for
+   * {@link MISSING_AFTER_MS}; until then the caller keeps its last answer, as for any failed poll.
    */
-  private endIfDeleted(err: unknown): boolean {
-    if (errorStatus(err) !== 404) return false;
-    this.stop();
-    this.deleted = true;
+  private endIfMissing(err: unknown): boolean {
+    if (!isFaceNotFound(err)) return false;
+    if (this.missing) return true;
+    const now = Date.now();
+    this.notFoundSince ??= now;
+    if (now - this.notFoundSince < MISSING_AFTER_MS) return false;
+
+    this.missing = true;
+    if (this.alertTimer) clearInterval(this.alertTimer);
+    this.alertTimer = null;
+    this.stopFace();
+    this.pollEvery(MISSING_POLL_INTERVAL_MS);
     this.readings = [];
     this.alerts = [];
     this.data = null;
@@ -263,8 +318,9 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
       const visible = document.visibilityState === "visible";
       const data = await clockFacesClient().getGlucose(this.clockId, visible);
       this.readings = data ?? [];
+      this.found();
     } catch (err) {
-      if (this.endIfDeleted(err)) return;
+      if (this.endIfMissing(err)) return;
       // A transient failure shouldn't blank the clock; keep the last good readings.
       console.error("Failed to load public clock glucose:", err);
     } finally {

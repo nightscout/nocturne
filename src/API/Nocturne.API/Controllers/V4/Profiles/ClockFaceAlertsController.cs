@@ -43,7 +43,8 @@ public class ClockFaceAlertsController(
     AlertReceiptService receipts,
     IClockAlertActions actions,
     ITenantMemberService members,
-    ITenantAccessor tenant) : ControllerBase
+    ITenantAccessor tenant,
+    TimeProvider time) : ControllerBase
 {
     /// <summary>The alarms firing now, or none when the face does not show alerts.</summary>
     [HttpGet]
@@ -55,14 +56,14 @@ public class ClockFaceAlertsController(
         var ct = HttpContext.RequestAborted;
         var face = await clockFaces.GetByIdAsync(id, ct);
         if (face is null)
-            return NotFound();
+            return ClockFacesController.FaceNotFound(this);
 
         var owner = await HttpContext.ReadAsOwnerAsync(members, tenant.TenantId, face, ct);
         if (!face.Config.Settings.ShowAlerts || !Scope.Satisfies(owner, Scope.AlertsRead))
             return Ok(Array.Empty<ClockAlertDto>());
 
         await using var db = await contexts.CreateAsync(ct);
-        var now = DateTime.UtcNow;
+        var now = time.GetUtcNow().UtcDateTime;
         var excursions = await db.AlertExcursions
             .AsNoTracking()
             .Include(e => e.AlertRule)
