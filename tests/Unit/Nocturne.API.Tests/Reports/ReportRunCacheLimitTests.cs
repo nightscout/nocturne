@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
@@ -119,15 +120,19 @@ public class ReportRunCacheLimitTests
         validation.Errors.Should().BeEmpty();
         (Now - new DateTimeOffset(2026, 4, 29, 12, 0, 0, TimeSpan.Zero)).Should().Be(TimeSpan.FromDays(183), "the range is the longest a series covers");
 
-        var atLimit = new RecordDatasetTests.Harness();
-        Store(atLimit.Glucose, OnTheMinute(0));
-        var (runner, context, _) = atLimit.Arrange(Scope.GlucoseRead);
-        var drawn = await runner.RunAsync(validation.Spec!, context, CancellationToken.None);
+        // The runner's deadline is a timer of its time provider; on a fake one it never fires, so the panels' states
+        // depend on the readings alone and not on how fast the machine analyses them.
+        async Task<ReportResult> RunAsync(int extra)
+        {
+            var harness = new RecordDatasetTests.Harness();
+            Store(harness.Glucose, OnTheMinute(extra));
+            var (_, context, _) = harness.Arrange(Scope.GlucoseRead);
+            var runner = new ReportSpecRunner(ReportSpecValidatorTests.Registry, new FakeTimeProvider(Now));
+            return await runner.RunAsync(validation.Spec!, context, CancellationToken.None);
+        }
 
-        var pastLimit = new RecordDatasetTests.Harness();
-        Store(pastLimit.Glucose, OnTheMinute(ReportRunCache.MaxHeldReadings - OnTheMinuteCount + 1));
-        (runner, context, _) = pastLimit.Arrange(Scope.GlucoseRead);
-        var refused = await runner.RunAsync(validation.Spec!, context, CancellationToken.None);
+        var drawn = await RunAsync(0);
+        var refused = await RunAsync(ReportRunCache.MaxHeldReadings - OnTheMinuteCount + 1);
 
         drawn.Panels[0].Status.Should().Be(ReportPanelStatus.Ok, "seven monthly windows of 90 days span 273 days, a reading on each whole minute of them");
         drawn.Panels[0].Rows.Should().HaveCount(7);
