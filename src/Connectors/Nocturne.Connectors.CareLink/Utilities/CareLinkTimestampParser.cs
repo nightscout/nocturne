@@ -35,4 +35,24 @@ public static class CareLinkTimestampParser
 
         return utcMs.ToUtcDateTime();
     }
+
+    /// <summary>
+    /// A pump time as the instant it names, written in the pump's own offset
+    /// (<c>2026-11-30T18:59:00.418+01:00</c>); null when it does not parse.
+    /// </summary>
+    /// <remarks>
+    /// CareLink writes the pump's wall clock with a zero or absent offset, so the string read as it
+    /// stands is off by the pump's offset. A device status's pump clock and IOB time are read as
+    /// instants downstream (the pump mode and suspend spans start at the clock), so they carry this
+    /// form instead.
+    /// </remarks>
+    public static string? ToPumpTime(string? datetime, double pumpOffsetMs)
+    {
+        if (ParseSgTimestamp(datetime, pumpOffsetMs) is not { } utc)
+            return null;
+
+        var offset = TimeSpan.FromMilliseconds(pumpOffsetMs);
+        return new DateTimeOffset(utc, TimeSpan.Zero).ToOffset(offset)
+            .ToString("yyyy-MM-dd'T'HH:mm:ss.fffzzz", System.Globalization.CultureInfo.InvariantCulture);
+    }
 }
