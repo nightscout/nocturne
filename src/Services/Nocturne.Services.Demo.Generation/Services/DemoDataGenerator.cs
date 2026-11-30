@@ -65,6 +65,8 @@ public class DemoDataGenerator : IDemoDataGenerator
     private readonly DemoModeConfiguration _config;
     private readonly DemoClock _clock;
     private readonly Random _random;
+    private readonly Random _sensorRandom;
+    private double _sensorNoise;
     private double _currentGlucose;
     private readonly object _lock = new();
     private const double PumpBolusIncrementUnits = 0.1;
@@ -74,6 +76,15 @@ public class DemoDataGenerator : IDemoDataGenerator
 
     /// <summary>The loop's maxSafeBasal as a multiple of the base rate.</summary>
     private const double MaxSafeBasalMultiplier = 2.0;
+
+    /// <summary>The most a sensor's reading is off the glucose it measures.</summary>
+    public const double SensorNoiseLimitMgdl = 4;
+
+    /// <summary>
+    /// The most a demo person's glucose moves in a step. With the sensor's noise, two readings five minutes
+    /// apart differ by no more than 20 mg/dL, the 4 mg/dL a minute a real sensor reports at its fastest.
+    /// </summary>
+    public const double MaxStepMgdl = 16;
 
     private const int LoopTempMinutes = 30;
     private const int TrendStepsMin = 3;
@@ -98,6 +109,7 @@ public class DemoDataGenerator : IDemoDataGenerator
         _config = config.Value;
         _clock = clock;
         _random = _config.RandomSeed is { } seed ? new Random(seed) : new Random();
+        _sensorRandom = _config.RandomSeed is { } sensorSeed ? new Random(~sensorSeed) : new Random();
         _currentGlucose = _config.InitialGlucose;
     }
 
@@ -281,6 +293,10 @@ public class DemoDataGenerator : IDemoDataGenerator
         DateTime? lastLevelCorrectionAt = null;
         DateTime? lastCarbsAt = null;
         var recentGlucose = new Queue<double>();
+        var runsHigh = _config.Archetype?.Behaviour.HasFlag(DemoBehaviour.RunsHigh) == true;
+        var mealBolusShare = _config.Archetype?.MealBolusShare ?? 1.0;
+        OrefPhysiologySimulator? previousSimulator = null;
+        double? lastReading = null;
 
         while (currentDay <= lastDay)
         {
@@ -291,6 +307,9 @@ public class DemoDataGenerator : IDemoDataGenerator
                 _loggerFactory.CreateLogger<OrefPhysiologySimulator>(),
                 orefProfile
             );
+            if (previousSimulator is not null)
+                simulator.CarryOverFrom(previousSimulator);
+            previousSimulator = simulator;
 
             double glucose =
                 previousDayEndingGlucose
@@ -302,6 +321,16 @@ public class DemoDataGenerator : IDemoDataGenerator
                 scenarioParams.DawnPhenomenonStrength = DawnHighStrength;
                 mealPlan = LateBreakfast(currentDay, mealPlan, _config.Archetype);
             }
+            if (runsHigh)
+            {
+                scenarioParams.DawnPhenomenonStrength += DemoArchetype.RunsHighDawnStrength;
+                mealPlan = [.. mealPlan.Select(DosedLateForFastFood)];
+            }
+            DateTime? bedtimeCheckAt = runsHigh && _random.NextDouble() < DemoArchetype.RunsHighBedtimeCheckChance
+                ? _clock.ToUtc(currentDay.AddHours(21.5).AddMinutes(5 * _random.Next(0, 19)))
+                : null;
+            var nightLow = _config.Archetype?.NightLowOn(currentDay);
+            var nightLowAt = nightLow is null ? default : _clock.ToUtc(nightLow.NadirAt);
 
             // Pre-populate the simulator with the day's meals and boluses, and
             // bucket the corresponding treatments by their actual timestamps.
@@ -316,7 +345,10 @@ public class DemoDataGenerator : IDemoDataGenerator
                 simulator.AddCarbs(mealAt, meal.Carbs, absorptionHours);
                 var (lapseMinutes, lapseScale) = MealBolusLapse(dayScenario);
                 var bolusTime = _clock.ToUtc(meal.MealTime.AddMinutes(meal.BolusOffsetMinutes + lapseMinutes));
-                var bolus = NormalizeBolus(CalculateMealBolus(meal.Carbs, glucose, scenarioParams) * lapseScale);
+                // A person who runs high doses for the food alone.
+                var bolus = NormalizeBolus(
+                    CalculateMealBolus(meal.Carbs, runsHigh ? _config.TargetGlucose : glucose, scenarioParams)
+                    * lapseScale * mealBolusShare);
                 simulator.AddInsulinDose(bolusTime, bolus);
 
                 pending.Add((mealAt, CreateCarbTreatment(mealAt, meal.Carbs, meal.FoodType)));
@@ -401,10 +433,21 @@ public class DemoDataGenerator : IDemoDataGenerator
                     ref glucoseMomentum
                 );
 
+                if (_config.Archetype is { } archetype)
+                {
+                    glucose = archetype.Settle(glucose);
+                    if (nightLow?.CeilingAt((instant - nightLowAt) / TimeSpan.FromMinutes(5)) is { } ceiling)
+                    {
+                        glucose = Math.Max(
+                            Math.Min(glucose, ceiling + (_random.NextDouble() - 0.5) * 3),
+                            lastGlucose - DemoNightLow.MaxFallMgdlPerStep);
+                    }
+
+                    glucose = Math.Clamp(glucose, lastGlucose - MaxStepMgdl, lastGlucose + MaxStepMgdl);
+                }
+
                 // 400 is the CGM reporting ceiling; MaxGlucose bounds the live random walk.
                 glucose = Math.Max(40, Math.Min(400, glucose));
-                if (_config.Archetype is { } archetype)
-                    glucose = archetype.Shape(currentTime, glucose);
 
                 var hour = currentTime.Hour;
                 var isWakingHours = hour >= 7 && hour < 22;
@@ -445,7 +488,24 @@ public class DemoDataGenerator : IDemoDataGenerator
                     var correctedRecently = lastLevelCorrectionAt is { } corrected
                         && instant - corrected < LevelCorrectionQuietTime;
 
-                    if (!correctedRecently
+                    var bedtimeDose = 0.0;
+                    if (bedtimeCheckAt is { } bedtime && instant >= bedtime)
+                    {
+                        bedtimeCheckAt = null;
+                        var (above, bedtimeTarget) = DemoArchetype.RunsHighBedtimeCorrectionMgdl;
+                        if (glucose > above)
+                        {
+                            bedtimeDose = NormalizeBolus(Math.Min(
+                                (glucose - bedtimeTarget) / effectiveIsf - Math.Max(0, simulator.CalculateIob(instant)), 6.0));
+                        }
+                    }
+
+                    if (bedtimeDose >= 0.5)
+                    {
+                        stepTreatments.Add(CreateManualCorrectionBolusTreatment(instant, bedtimeDose));
+                        simulator.AddInsulinDose(instant, bedtimeDose);
+                    }
+                    else if (!correctedRecently
                         && loop == DemoLoopState.Closed
                         && recentGlucose.Count == 3
                         && !stepTreatments.Any(t => t.Insulin > 0)
@@ -460,7 +520,11 @@ public class DemoDataGenerator : IDemoDataGenerator
                     // MANUAL CORRECTION BOLUS. A person corrects a clear high, not a mild one.
                     // Nor within minutes of it: ~3% per step is one in ~2.5 hours.
                     else if (!correctedRecently
-                             && isWakingHours && glucose > targetGlucose + 90 && _random.NextDouble() < 0.03)
+                             && isWakingHours
+                             && (runsHigh
+                                 ? glucose > DemoArchetype.RunsHighCorrectsAboveMgdl
+                                   && _random.NextDouble() < DemoArchetype.RunsHighCorrectionChance
+                                 : glucose > targetGlucose + 90 && _random.NextDouble() < 0.03))
                     {
                         var manualCorrectionBolus = insulinToDeliver;
                         manualCorrectionBolus = NormalizeBolus(
@@ -539,8 +603,9 @@ public class DemoDataGenerator : IDemoDataGenerator
                     }
                 }
 
-                var delta = glucose - lastGlucose;
-                var entry = CreateEntry(instant, glucose, delta);
+                var reading = _config.Archetype is null ? glucose : SensorReading(glucose);
+                var entry = CreateEntry(instant, reading, reading - (lastReading ?? lastGlucose));
+                lastReading = reading;
 
                 List<Entry> extraEntries = [];
                 while (fingerstickTimes.Count > 0 && fingerstickTimes[0] < consumeUntil)
@@ -932,6 +997,14 @@ public class DemoDataGenerator : IDemoDataGenerator
         return meals;
     }
 
+    /// <summary><paramref name="meal"/> as a <see cref="DemoBehaviour.RunsHigh"/> person eats and doses for it.</summary>
+    private MealEvent DosedLateForFastFood(MealEvent meal) => meal with
+    {
+        BolusOffsetMinutes = _random.Next(
+            DemoArchetype.RunsHighBolusDelayMinutes.From, DemoArchetype.RunsHighBolusDelayMinutes.To),
+        GlycemicIndex = Math.Max(meal.GlycemicIndex, DemoArchetype.RunsHighGlycemicIndex),
+    };
+
     private List<(DateTime Time, double Rate, int Duration)> GenerateBasalAdjustments(
         DateTime date,
         DayScenario scenario
@@ -1028,6 +1101,17 @@ public class DemoDataGenerator : IDemoDataGenerator
             totalBolus *= 1.3 + _random.NextDouble() * 0.2; // Over-bolused slightly (130-150%) - rare
 
         return NormalizeBolus(totalBolus);
+    }
+
+    /// <summary>
+    /// What the sensor reports for <paramref name="glucose"/>: the value with the sensor's own noise, which
+    /// carries over from reading to reading and stays within <see cref="SensorNoiseLimitMgdl"/>, inside the
+    /// sensor's range. Drawn from its own source, so the simulation runs the same with or without it.
+    /// </summary>
+    private double SensorReading(double glucose)
+    {
+        _sensorNoise = _sensorNoise * 0.5 + (_sensorRandom.NextDouble() - 0.5) * SensorNoiseLimitMgdl;
+        return Math.Clamp(glucose + _sensorNoise, 40, 400);
     }
 
     private Entry CreateEntry(DateTime time, double glucose, double? delta)
