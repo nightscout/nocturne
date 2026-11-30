@@ -51,7 +51,7 @@ public class GoalsControllerTests
 
     private static GoalView View(Goal goal) => new(
         goal.Id, goal.Dataset, goal.Field, goal.Days, goal.Comparison, goal.Value, "%", goal.DueOn, goal.State, goal.PreviousGoalId,
-        null, null, goal.AgreedAt, goal.EndedAt, goal.CreatedAt, null, [], [], null, null, null, false, goal.Field, null, null, null);
+        null, null, goal.AgreedAt, goal.EndedAt, goal.CreatedAt, null, [], [], null, null, null, false, goal.Field, null, null, null, Overdue: false);
 
     private Goal GoalOf(GoalState state, Guid? previous = null) =>
         new(Guid.CreateVersion7(), "glucose_statistics", "timeInRangePercent", 14, GoalComparison.AtLeast, 70, null, state, previous,

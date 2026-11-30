@@ -392,7 +392,7 @@ public class GoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
             "a step still in force ends where the range ends, which the page runs on to the due date");
 
         ColorOf(measure).Should().Be("glucose-in-range", "the measure is drawn in its fact's colour");
-        ColorOf(steps).Should().BeNull("a goal's steps have no colour, so the chart draws them in its own ink");
+        ColorOf(steps).Should().Be("glucose-in-range", "a goal's steps keep their fact's colour; the page draws them in its own ink");
 
         steps.GetProperty("unit").GetString().Should().Be(measure.GetProperty("unit").GetString());
         steps.GetProperty("side").GetString().Should().Be(measure.GetProperty("side").GetString(), "one value axis");
@@ -418,6 +418,33 @@ public class GoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
         }
 
         throw new InvalidOperationException("Repository root not found above " + AppContext.BaseDirectory);
+    }
+
+    [Fact]
+    public async Task A_goal_in_force_past_its_due_date_is_overdue_and_one_due_later_is_not()
+    {
+        using var owner = await OwnerClientAsync("Goal Due Owner");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var past = await IdOfAsync(await owner.PostAsJsonAsync(Goals, new
+        {
+            dataset = "glucose_statistics", field = "timeBelow", days = 14, comparison = "AtMost", value = 4,
+            dueOn = today.AddDays(-3).ToString("yyyy-MM-dd"),
+        }));
+        var ahead = await IdOfAsync(await owner.PostAsJsonAsync(Goals, new
+        {
+            dataset = "glucose_statistics", field = "cv", days = 14, comparison = "AtMost", value = 36,
+            dueOn = today.AddDays(30).ToString("yyyy-MM-dd"),
+        }));
+
+        var goals = (await owner.GetFromJsonAsync<JsonElement>(Goals)).GetProperty("goals").EnumerateArray().ToList();
+
+        goals.Single(g => g.GetProperty("id").GetGuid() == past).GetProperty("overdue").GetBoolean().Should().BeTrue();
+        goals.Single(g => g.GetProperty("id").GetGuid() == ahead).GetProperty("overdue").GetBoolean().Should().BeFalse();
+
+        (await owner.PostAsJsonAsync($"{Goals}/{past}/retire", new { })).EnsureSuccessStatusCode();
+        var retired = (await owner.GetFromJsonAsync<JsonElement>(Goals)).GetProperty("goals").EnumerateArray()
+            .Single(g => g.GetProperty("id").GetGuid() == past);
+        retired.GetProperty("overdue").GetBoolean().Should().BeFalse("a goal that ended is not overdue");
     }
 
     private static IEnumerable<string?> Kinds(JsonElement goal) =>

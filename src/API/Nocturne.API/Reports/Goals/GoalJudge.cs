@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
@@ -85,7 +86,19 @@ internal sealed class GoalJudge(GoalCatalogue catalogue) : IGoalJudge
         var judgings = await JudgeAsync(goals, new GoalReader(granted, historyLimited), services, now, ct, all, reads);
         await AuditAsync(services, goals, judgings, ReportReadLog.Of(reads), now, status, ct);
         var byId = all.ToDictionary(g => g.Id);
-        return [.. goals.Select((goal, i) => GoalViews.Of(goal, judgings[i], byId))];
+        var today = await TodayAsync(services, now, ct);
+        return [.. goals.Select((goal, i) => GoalViews.Of(goal, judgings[i], byId, today))];
+    }
+
+    /// <summary>
+    /// The date at <paramref name="now"/> on the person's calendar: in the site's time zone, as the goals dataset places
+    /// a due date (<see cref="Datasets.GoalsDataset"/>), and in UTC for a site with none.
+    /// </summary>
+    internal static async Task<DateOnly> TodayAsync(
+        IServiceProvider services, DateTimeOffset now, CancellationToken ct, TimeZoneInfo? known = null)
+    {
+        var zone = known ?? (services.GetService<TenantClockResolver>() is { } clock ? (await clock.ResolveAsync(ct)).Zone : null);
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone ?? TimeZoneInfo.Utc).DateTime);
     }
 
     public IReadOnlyList<GoalView> ViewTerms(

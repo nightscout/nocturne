@@ -132,6 +132,10 @@ public sealed record GoalStep(
 /// The glucose the fact counts: the consensus bounds the engine judges with, or the person's own range as the judging read
 /// it. Null for a fact that counts no range, and for an own-range fact that was not judged for the reader.
 /// </param>
+/// <param name="Overdue">
+/// The goal is in force and its due date is before today on the person's calendar. It says nothing of whether the goal
+/// is met: <see cref="Progress"/> does.
+/// </param>
 public sealed record GoalView(
     [property: Required] Guid Id,
     [property: Required] string Dataset,
@@ -158,7 +162,8 @@ public sealed record GoalView(
     [property: Required] string Label,
     ChartColor? Color,
     double? ScaleMax,
-    GoalRange? Range);
+    GoalRange? Range,
+    [property: Required] bool Overdue);
 
 /// <summary>The person's goals for the reader, oldest first, and the writes the reader may make.</summary>
 /// <param name="CanSet">
@@ -180,9 +185,10 @@ internal static class GoalViews
     /// limit keep from it (<see cref="GoalJudging.ShowsRecord"/>) also gets neither the reached entries nor any reached
     /// date, and a goal or step reached or retired by a next step as <see cref="GoalState.Replaced"/>: each is a
     /// judgement of the fact over history. Its record is then the same either way, since a replacement records one
-    /// replaced event whether or not the goal was reached.
+    /// replaced event whether or not the goal was reached. <paramref name="today"/> is the date on the person's calendar,
+    /// which says whether a due date has passed (<see cref="IsOverdue"/>); without it no goal is overdue.
     /// </summary>
-    public static GoalView Of(Goal goal, GoalJudging judging, IReadOnlyDictionary<Guid, Goal> all)
+    public static GoalView Of(Goal goal, GoalJudging judging, IReadOnlyDictionary<Guid, Goal> all, DateOnly? today = null)
     {
         var events = judging.ShowsRecord ? goal.Events : [.. goal.Events.Where(e => e.Kind != GoalEventKind.Reached)];
         return new GoalView(
@@ -211,8 +217,16 @@ internal static class GoalViews
             judging.Condition?.Field.Label ?? goal.Field,
             judging.Condition?.Field.Color,
             judging.Condition is { } condition ? GoalCatalogue.ScaleMaxOf(condition) : null,
-            RangeOf(judging));
+            RangeOf(judging),
+            today is { } date && IsOverdue(goal, date));
     }
+
+    /// <summary>
+    /// Whether <paramref name="goal"/> is in force past its due date: the goal is due by the end of that day, so it is
+    /// overdue from the day after. A goal that ended, or was never in force, is not.
+    /// </summary>
+    internal static bool IsOverdue(Goal goal, DateOnly today) =>
+        goal.State == GoalState.Active && goal.DueOn is { } due && due < today;
 
     /// <summary>
     /// The glucose the judged fact counts: a consensus band's own edges, or for a band of the person's own range the bound
