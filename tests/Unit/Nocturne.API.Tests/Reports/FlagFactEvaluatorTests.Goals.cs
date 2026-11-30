@@ -1,0 +1,523 @@
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
+using Nocturne.API.Reports;
+using Nocturne.API.Reports.Goals;
+using Nocturne.API.Services.Identity;
+using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Core.Contracts.Reports;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Goals;
+using Xunit;
+
+namespace Nocturne.API.Tests.Reports;
+
+/// <summary>
+/// Goals judged by <see cref="GoalJudge"/> on the evaluator's harness: they agree with the flag fact evaluator for one
+/// fact, days and value, state too little data as its own outcome, give the change from the period before, read nothing
+/// for a reader who cannot check the fact, and the daily job records a goal reached once.
+/// </summary>
+public partial class FlagFactEvaluatorTests
+{
+    private static Goal GoalOn(
+        string field, GoalComparison comparison, double value, int days = 14, GoalState state = GoalState.Active,
+        IReadOnlyList<GoalEvent>? events = null) =>
+        new(Guid.NewGuid(), "glucose_statistics", field, days, comparison, value, null, state, null, Guid.NewGuid(), null,
+            null, null, Start.UtcDateTime.AddDays(-30), events ?? []);
+
+    private static GoalJudge JudgeOf(Harness harness) =>
+        new(new GoalCatalogue(ReportSpecValidatorTests.Registry, harness.Validator));
+
+    private static async Task<IReadOnlyList<GoalJudging>> JudgeGoalsAsync(
+        Harness harness, GlucoseReadTenant person, GoalReader reader, params Goal[] goals)
+    {
+        await using var scope = TenantOverviewService.OpenTenantScope(harness.Request, person.Tenant, historyClamped: false, "test");
+        return await JudgeOf(harness).JudgeAsync(goals, reader, scope.ServiceProvider, harness.Time.GetUtcNow(), CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData("timeBelow", GoalComparison.AtMost, 4.0)]
+    [InlineData("timeBelow", GoalComparison.AtLeast, 4.0)]
+    [InlineData("cv", GoalComparison.AtMost, 36.0)]
+    [InlineData("timeInRangePercent", GoalComparison.AtLeast, 70.0)]
+    public async Task A_goal_is_judged_as_the_flag_fact_evaluator_judges_its_fact_days_and_value(
+        string field, GoalComparison comparison, double value)
+    {
+        var engine = comparison == GoalComparison.AtLeast ? FlagComparison.AtLeast : FlagComparison.AtMost;
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+        var flag = (await harness.JudgeAsync(person, harness.Condition("glucose_statistics", field, 14, engine, value, "%"))).Single();
+
+        var goal = (await JudgeGoalsAsync(harness, person, new GoalReader(Reports, false), GoalOn(field, comparison, value))).Single();
+
+        goal.Uncheckable.Should().BeNull();
+        goal.Judgement!.Outcome.Should().Be(flag.Outcome);
+        goal.Judgement.Matches.Should().Be(flag.Matches);
+        goal.Judgement.Value.Should().Be(flag.Value);
+        goal.Judgement.Coverage.Should().Be(flag.Coverage);
+        goal.Judgement.Window.Should().Be(flag.Window);
+    }
+
+    [Fact]
+    public async Task Too_little_data_is_its_own_outcome_and_still_says_whether_the_data_there_is_meets_the_goal()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(3)));
+        var goal = GoalOn("timeBelow", GoalComparison.AtLeast, 1);
+
+        var judging = (await JudgeGoalsAsync(harness, person, new GoalReader(Reports, false), goal)).Single();
+        var progress = GoalViews.ProgressOf(goal, judging)!;
+
+        progress.Outcome.Should().Be(GoalOutcome.TooLittleData);
+        progress.Met.Should().BeTrue();
+        progress.Coverage.Should().BeLessThan(70);
+    }
+
+    [Fact]
+    public async Task Progress_gives_the_distance_to_the_goal_and_the_change_from_the_same_days_before()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(i => i < 14 * 288 ? 100 : 60, TimeSpan.FromDays(30)));
+        var goal = GoalOn("timeBelow", GoalComparison.AtMost, 4);
+
+        var judging = (await JudgeGoalsAsync(harness, person, new GoalReader(Reports, false), goal)).Single();
+        var progress = GoalViews.ProgressOf(goal, judging)!;
+
+        progress.Outcome.Should().Be(GoalOutcome.Met);
+        progress.Value.Should().Be(0);
+        progress.Distance.Should().Be(-4);
+        progress.PreviousValue.Should().BeGreaterThan(90);
+        progress.Change.Should().Be(progress.Value - progress.PreviousValue);
+        progress.Period.To.Should().Be(Start);
+        progress.Period.From.Should().Be(Start.AddDays(-14));
+        progress.PreviousPeriod.To.Should().Be(Start.AddDays(-14));
+        progress.PreviousPeriod.From.Should().Be(Start.AddDays(-28));
+    }
+
+    [Fact]
+    public async Task Goals_on_one_fact_read_share_its_two_reads()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+
+        await JudgeGoalsAsync(harness, person, new GoalReader(Reports, false),
+            GoalOn("timeBelow", GoalComparison.AtMost, 4), GoalOn("timeAbove", GoalComparison.AtMost, 25), GoalOn("cv", GoalComparison.AtMost, 36));
+
+        harness.GlucoseReads.Should().Be(2, "the period and the period before, once each for every goal over the same days");
+    }
+
+    [Fact]
+    public async Task A_reader_limited_to_24_hours_gets_no_progress_and_the_reason_and_nothing_is_read()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+        var reached = new GoalEvent(GoalEventKind.Reached, null, null, Start.UtcDateTime.AddDays(-2));
+        var set = new GoalEvent(GoalEventKind.Set, Guid.NewGuid(), "Owner", Start.UtcDateTime.AddDays(-20));
+        var goal = GoalOn("timeBelow", GoalComparison.AtMost, 4, events: [set, reached]);
+
+        var judging = (await JudgeGoalsAsync(harness, person, new GoalReader(Reports, true), goal)).Single();
+        var view = GoalViews.Of(goal, judging, new Dictionary<Guid, Goal> { [goal.Id] = goal });
+
+        harness.GlucoseReads.Should().Be(0);
+        view.Progress.Should().BeNull();
+        view.Uncheckable.Should().Be(GoalUncheckableReason.HistoryLimited);
+        view.ReachedAt.Should().BeNull();
+        view.Record.Should().ContainSingle().Which.Kind.Should().Be(GoalEventKind.Set);
+        view.Steps.Should().ContainSingle().Which.ReachedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_reader_without_the_facts_scope_gets_no_progress_and_the_scope_they_lack()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+
+        var judging = (await JudgeGoalsAsync(harness, person, new GoalReader(Reports, false),
+            GoalOn("timeBelowOwnRange", GoalComparison.AtMost, 4))).Single();
+
+        judging.Uncheckable.Should().Be(GoalUncheckableReason.MissingScope);
+        judging.MissingScope.Should().Be(Scope.TherapyRead);
+        harness.GlucoseReads.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_reader_who_can_check_the_fact_sees_when_it_was_reached_newest_record_first()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+        var owner = Guid.NewGuid();
+        var reachedAt = Start.UtcDateTime.AddDays(-2);
+        var previous = GoalOn("timeBelow", GoalComparison.AtMost, 6, state: GoalState.Reached,
+            events: [new GoalEvent(GoalEventKind.Reached, null, null, reachedAt.AddDays(-10))]);
+        var goal = GoalOn("timeBelow", GoalComparison.AtMost, 4,
+            events: [new GoalEvent(GoalEventKind.Set, owner, "Owner", Start.UtcDateTime.AddDays(-20)), new GoalEvent(GoalEventKind.Reached, null, null, reachedAt)])
+            with { PreviousGoalId = previous.Id, ProposedBy = owner, AgreedBy = owner };
+
+        var judging = (await JudgeGoalsAsync(harness, person, new GoalReader(Reports, false), goal)).Single();
+        var view = GoalViews.Of(goal, judging, new Dictionary<Guid, Goal> { [goal.Id] = goal, [previous.Id] = previous });
+
+        view.ReachedAt.Should().Be(reachedAt);
+        view.Record.Select(r => r.Kind).Should().Equal(GoalEventKind.Reached, GoalEventKind.Set);
+        view.ProposedBy.Should().Be(new GoalPerson(owner, "Owner"));
+        view.Steps.Select(s => s.GoalId).Should().Equal(previous.Id, goal.Id);
+        view.Steps[0].ReachedAt.Should().Be(reachedAt.AddDays(-10));
+        view.Unit.Should().Be("%");
+    }
+
+    [Fact]
+    public async Task An_ended_goal_is_not_read()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+
+        var judging = (await JudgeGoalsAsync(harness, person, new GoalReader(Reports, false),
+            GoalOn("timeBelow", GoalComparison.AtMost, 4, state: GoalState.Retired))).Single();
+
+        judging.Should().Match<GoalJudging>(j => j.Judgement == null && j.Uncheckable == null && j.Condition != null);
+        harness.GlucoseReads.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_goal_whose_fact_is_gone_is_uncheckable_without_a_read()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+
+        var judging = (await JudgeGoalsAsync(harness, person, new GoalReader(Reports, false),
+            GoalOn("noSuchFact", GoalComparison.AtMost, 4))).Single();
+
+        judging.Uncheckable.Should().Be(GoalUncheckableReason.UnknownFact);
+        GoalViews.Of(GoalOn("noSuchFact", GoalComparison.AtMost, 4), judging, new Dictionary<Guid, Goal>()).Unit.Should().BeNull();
+    }
+
+    // ---- the daily job ----
+
+    private static async Task<JobOutcome> RunJobAsync(Harness harness, GlucoseReadTenant person, IGoalRepository goals)
+    {
+        await using var scope = TenantOverviewService.OpenTenantScope(harness.Request, person.Tenant, historyClamped: false, "test");
+        var services = new Mock<IServiceProvider>();
+        services.Setup(s => s.GetService(typeof(IGoalRepository))).Returns(goals);
+        services.Setup(s => s.GetService(It.Is<Type>(t => t != typeof(IGoalRepository))))
+            .Returns((Type type) => scope.ServiceProvider.GetService(type));
+        var job = new GoalJudgingJob(JudgeOf(harness));
+        return await job.RunAsync(new JobRun(null, null, 0, services.Object, harness.Time.GetUtcNow()), CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task The_daily_job_records_a_met_goal_reached_and_comes_due_a_day_later()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+        var met = GoalOn("timeBelow", GoalComparison.AtMost, 50);
+        var missed = GoalOn("cv", GoalComparison.AtMost, 1);
+        var proposed = GoalOn("timeAbove", GoalComparison.AtMost, 100, state: GoalState.Proposed);
+        var goals = new Mock<IGoalRepository>();
+        goals.Setup(g => g.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([met, missed, proposed]);
+
+        var outcome = await RunJobAsync(harness, person, goals.Object);
+
+        goals.Verify(g => g.RecordReachedAsync(met.Id, Start.UtcDateTime, It.IsAny<CancellationToken>()), Times.Once);
+        goals.Verify(g => g.RecordReachedAsync(It.Is<Guid>(id => id != met.Id), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+        outcome.Should().Be(JobOutcome.Resume(null, Start + GoalJudgingJob.Interval));
+    }
+
+    [Fact]
+    public async Task The_daily_job_does_not_read_a_goal_already_reached_and_never_counts_too_little_data()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(2)));
+        var reached = GoalOn("timeBelow", GoalComparison.AtMost, 50,
+            events: [new GoalEvent(GoalEventKind.Reached, null, null, Start.UtcDateTime.AddDays(-1))]);
+        var thin = GoalOn("timeAbove", GoalComparison.AtMost, 100);
+        var goals = new Mock<IGoalRepository>();
+        goals.Setup(g => g.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([reached, thin]);
+
+        await RunJobAsync(harness, person, goals.Object);
+
+        goals.Verify(g => g.RecordReachedAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task The_daily_job_reads_nothing_for_a_site_with_no_open_goal()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+        var goals = new Mock<IGoalRepository>();
+        goals.Setup(g => g.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+
+        await RunJobAsync(harness, person, goals.Object);
+
+        harness.GlucoseReads.Should().Be(0);
+        new GoalJudgingJob(JudgeOf(harness)).Should().Match<GoalJudgingJob>(j =>
+            j.Name == GoalJudgingJob.JobName && j.Enrolment == JobEnrolment.PerTenant && j.SkipsInactiveTenants && j.Spread == GoalJudgingJob.Interval);
+    }
+
+    // ---- what a reader who cannot check the fact learns of a replaced goal ----
+
+    /// <summary>
+    /// A goal replaced by a next step, as the store leaves it: reached (with its reached event) or retired, and the one
+    /// replaced event either way; and the next step that replaced it.
+    /// </summary>
+    private static (Goal Previous, Goal Next) Replaced(bool reached)
+    {
+        var owner = Guid.Parse("0197a1d0-0000-7000-8000-000000000001");
+        var setAt = Start.UtcDateTime.AddDays(-40);
+        var replacedAt = Start.UtcDateTime.AddDays(-10);
+        List<GoalEvent> events = [new(GoalEventKind.Set, owner, "Owner", setAt)];
+        if (reached)
+            events.Add(new GoalEvent(GoalEventKind.Reached, null, null, Start.UtcDateTime.AddDays(-12)));
+        events.Add(new GoalEvent(GoalEventKind.Replaced, owner, "Owner", replacedAt));
+        var previous = new Goal(Guid.Parse("0197a1d0-0000-7000-8000-000000000002"), "glucose_statistics", "timeBelow", 14,
+            GoalComparison.AtMost, 6, null, reached ? GoalState.Reached : GoalState.Retired, null, owner, owner, setAt, replacedAt,
+            setAt, events);
+        var next = new Goal(Guid.Parse("0197a1d0-0000-7000-8000-000000000003"), "glucose_statistics", "timeBelow", 14,
+            GoalComparison.AtMost, 4, null, GoalState.Active, previous.Id, owner, owner, replacedAt, null, replacedAt,
+            [new GoalEvent(GoalEventKind.Set, owner, "Owner", replacedAt)]);
+        return (previous, next);
+    }
+
+    public static TheoryData<bool> HistoryLimitedOrMissingScope => new(true, false);
+
+    [Theory]
+    [MemberData(nameof(HistoryLimitedOrMissingScope))]
+    public async Task A_reader_who_cannot_check_the_fact_cannot_tell_a_reached_replaced_goal_from_an_unreached_one(bool historyLimited)
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+        var reader = historyLimited ? new GoalReader(Reports, true) : new GoalReader(new HashSet<string> { Scope.ReportsRead }, false);
+
+        async Task<IReadOnlyList<GoalView>> ViewsOf(bool reached)
+        {
+            var (previous, next) = Replaced(reached);
+            var all = new Dictionary<Guid, Goal> { [previous.Id] = previous, [next.Id] = next };
+            var judgings = await JudgeGoalsAsync(harness, person, reader, previous, next);
+            return [GoalViews.Of(previous, judgings[0], all), GoalViews.Of(next, judgings[1], all)];
+        }
+
+        var reached = await ViewsOf(reached: true);
+        var unreached = await ViewsOf(reached: false);
+
+        reached[0].Uncheckable.Should().Be(historyLimited ? GoalUncheckableReason.HistoryLimited : GoalUncheckableReason.MissingScope);
+        reached.Should().BeEquivalentTo(unreached, o => o.WithStrictOrdering());
+        reached[0].State.Should().Be(GoalState.Replaced);
+        reached[0].Record.Select(r => r.Kind).Should().Equal(GoalEventKind.Replaced, GoalEventKind.Set);
+        reached[1].Steps.Select(s => s.State).Should().Equal(GoalState.Replaced, GoalState.Active);
+    }
+
+    [Fact]
+    public async Task A_reader_who_can_check_the_fact_sees_whether_a_replaced_goal_was_reached()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+        var reader = new GoalReader(Reports, false);
+
+        foreach (var (wasReached, state) in new[] { (true, GoalState.Reached), (false, GoalState.Retired) })
+        {
+            var (previous, next) = Replaced(wasReached);
+            var all = new Dictionary<Guid, Goal> { [previous.Id] = previous, [next.Id] = next };
+            var judgings = await JudgeGoalsAsync(harness, person, reader, previous, next);
+
+            GoalViews.Of(previous, judgings[0], all).State.Should().Be(state);
+            GoalViews.Of(next, judgings[1], all).Steps[0].State.Should().Be(state);
+        }
+    }
+
+    [Fact]
+    public async Task A_goal_on_a_fact_the_engine_no_longer_has_keeps_its_stored_state_and_record()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+        var (previous, next) = Replaced(reached: true);
+        previous = previous with { Field = "noSuchFact" };
+        next = next with { Field = "noSuchFact" };
+        var all = new Dictionary<Guid, Goal> { [previous.Id] = previous, [next.Id] = next };
+
+        var judgings = await JudgeGoalsAsync(harness, person, new GoalReader(Reports, false), previous, next);
+        var view = GoalViews.Of(previous, judgings[0], all);
+
+        view.Uncheckable.Should().Be(GoalUncheckableReason.UnknownFact);
+        view.Progress.Should().BeNull();
+        view.State.Should().Be(GoalState.Reached);
+        view.ReachedAt.Should().Be(previous.ReachedAt);
+        view.Record.Select(r => r.Kind).Should().Equal(GoalEventKind.Replaced, GoalEventKind.Reached, GoalEventKind.Set);
+        GoalViews.Of(next, judgings[1], all).Steps[0].State.Should().Be(GoalState.Reached);
+    }
+
+    [Fact]
+    public async Task A_24_hour_reader_of_a_goal_on_a_fact_the_engine_no_longer_has_sees_no_reached_record()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+        var (previous, next) = Replaced(reached: true);
+        previous = previous with { Field = "noSuchFact" };
+        next = next with { Field = "noSuchFact" };
+        var all = new Dictionary<Guid, Goal> { [previous.Id] = previous, [next.Id] = next };
+
+        var limited = await JudgeGoalsAsync(harness, person, new GoalReader(Reports, true), previous, next);
+        var owner = await JudgeGoalsAsync(harness, person, new GoalReader(Reports, false), previous, next);
+        var view = GoalViews.Of(previous, limited[0], all);
+
+        view.Uncheckable.Should().Be(GoalUncheckableReason.HistoryLimited);
+        view.State.Should().Be(GoalState.Replaced);
+        view.ReachedAt.Should().BeNull();
+        view.Record.Select(r => r.Kind).Should().Equal(GoalEventKind.Replaced, GoalEventKind.Set);
+        GoalViews.Of(next, limited[1], all).Steps[0].State.Should().Be(GoalState.Replaced);
+        GoalViews.Of(previous, owner[0], all).State.Should().Be(GoalState.Reached);
+    }
+
+    // ---- what a goal's pin draws ----
+
+    [Fact]
+    public async Task A_goal_names_its_facts_label_colour_scale_and_the_consensus_bounds_it_counts()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+        Goal[] goals =
+        [
+            GoalOn("timeInRangePercent", GoalComparison.AtLeast, 70),
+            GoalOn("timeBelow", GoalComparison.AtMost, 4),
+            GoalOn("timeVeryLow", GoalComparison.AtMost, 1),
+            GoalOn("timeAbove", GoalComparison.AtMost, 25),
+            GoalOn("cv", GoalComparison.AtMost, 36),
+            GoalOn("mean", GoalComparison.AtMost, 154),
+            GoalOn("noSuchFact", GoalComparison.AtMost, 4),
+        ];
+
+        var judgings = await JudgeGoalsAsync(harness, person, new GoalReader(Reports, false), goals);
+        var views = goals.Select((g, i) => GoalViews.Of(g, judgings[i], goals.ToDictionary(x => x.Id))).ToList();
+
+        views.Select(v => (v.Label, v.Color, v.ScaleMax, v.Range)).Should().Equal(
+            ("Time in consensus range", ChartColor.GlucoseInRange, 100, new GoalRange(70, 180, false)),
+            ("Time below consensus range", ChartColor.GlucoseLow, 10, new GoalRange(null, 70, false)),
+            ("Time very low", ChartColor.GlucoseVeryLow, 5, new GoalRange(null, 54, false)),
+            ("Time above consensus range", ChartColor.GlucoseHigh, 100, new GoalRange(180, null, false)),
+            ("CV", (ChartColor?)null, 60, (GoalRange?)null),
+            ("Mean glucose", null, 250, null),
+            ("noSuchFact", null, (double?)null, null));
+    }
+
+    [Fact]
+    public async Task An_own_range_goal_counts_the_persons_range_as_judged_and_none_when_not_judged()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(_ => 90, TimeSpan.FromDays(15), AllDay(80, 160)), Therapy);
+        var below = GoalOn("timeBelowOwnRange", GoalComparison.AtMost, 4);
+        var inRange = GoalOn("timeInOwnRange", GoalComparison.AtLeast, 70);
+        var all = new Dictionary<Guid, Goal> { [below.Id] = below, [inRange.Id] = inRange };
+
+        var judged = await JudgeGoalsAsync(harness, person, new GoalReader(Therapy, false), below, inRange);
+        var limited = await JudgeGoalsAsync(harness, person, new GoalReader(Therapy, true), below);
+
+        GoalViews.Of(below, judged[0], all).Range.Should().Be(new GoalRange(null, 80, false));
+        GoalViews.Of(inRange, judged[1], all).Range.Should().Be(new GoalRange(80, 160, false));
+        GoalViews.Of(below, limited[0], all).Range.Should().BeNull("the person's own range is not read for a 24-hour reader");
+    }
+
+    [Fact]
+    public async Task A_goal_an_owner_retired_stays_retired_for_a_reader_who_cannot_check_it()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+        var retired = GoalOn("timeBelow", GoalComparison.AtMost, 4, state: GoalState.Retired,
+            events: [new GoalEvent(GoalEventKind.Retired, Guid.NewGuid(), "Owner", Start.UtcDateTime.AddDays(-1))]);
+
+        var judging = (await JudgeGoalsAsync(harness, person, new GoalReader(Reports, true), retired)).Single();
+
+        GoalViews.Of(retired, judging, new Dictionary<Guid, Goal> { [retired.Id] = retired }).State.Should().Be(GoalState.Retired);
+    }
+
+    // ---- the change from a thin previous period, and rounding ----
+
+    [Fact]
+    public async Task Against_a_previous_period_with_too_little_data_there_is_no_change_and_the_outcome_says_why()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(16)));
+        var goal = GoalOn("timeBelow", GoalComparison.AtMost, 4);
+
+        var judging = (await JudgeGoalsAsync(harness, person, new GoalReader(Reports, false), goal)).Single();
+        var progress = GoalViews.ProgressOf(goal, judging)!;
+
+        progress.Outcome.Should().NotBe(GoalOutcome.TooLittleData);
+        progress.PreviousOutcome.Should().Be(GoalOutcome.TooLittleData);
+        progress.PreviousCoverage.Should().BeLessThan(70);
+        progress.PreviousValue.Should().NotBeNull();
+        progress.Change.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(70.1, 70.0, 0.1)]
+    [InlineData(4.3, 4.1, 0.2)]
+    [InlineData(154.0, 180.0, -26.0)]
+    [InlineData(36.25, 36.0, 0.25)]
+    public void A_difference_is_given_to_the_places_of_its_figures(double a, double b, double difference) =>
+        GoalViews.Difference(a, b).Should().Be(difference);
+
+    // ---- proposals an owner can no longer accept ----
+
+    [Fact]
+    public async Task A_proposal_an_owner_can_no_longer_accept_says_so_and_is_not_read()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+        var retired = GoalOn("timeBelow", GoalComparison.AtMost, 6, state: GoalState.Retired);
+        var stranded = GoalOn("timeBelow", GoalComparison.AtMost, 4, state: GoalState.Proposed) with { PreviousGoalId = retired.Id };
+        var active = GoalOn("cv", GoalComparison.AtMost, 36);
+        var blocked = GoalOn("cv", GoalComparison.AtMost, 33, state: GoalState.Proposed);
+        IReadOnlyList<Goal> all = [retired, stranded, active, blocked];
+        var byId = all.ToDictionary(g => g.Id);
+
+        await using var scope = TenantOverviewService.OpenTenantScope(harness.Request, person.Tenant, historyClamped: false, "test");
+        var views = await JudgeOf(harness).ViewAsync(
+            [stranded, blocked], all, Reports, false, scope.ServiceProvider, harness.Time.GetUtcNow(), 200, CancellationToken.None);
+
+        harness.GlucoseReads.Should().Be(0, "neither proposal can be put in force, so neither is judged");
+        views.Should().AllSatisfy(v => v.CanAccept.Should().BeFalse());
+        views.Should().AllSatisfy(v => v.Progress.Should().BeNull());
+        GoalViews.CanAccept(GoalOn("timeAbove", GoalComparison.AtMost, 25, state: GoalState.Proposed), byId).Should().BeTrue();
+        GoalViews.CanAccept(GoalOn("timeBelow", GoalComparison.AtMost, 3, state: GoalState.Proposed) with { PreviousGoalId = active.Id }, byId)
+            .Should().BeTrue();
+        GoalViews.CanAccept(active, byId).Should().BeFalse("only a proposal is accepted");
+    }
+
+    // ---- the read audit ----
+
+    [Fact]
+    public async Task Goals_judged_for_a_reader_write_a_read_audit_row_naming_the_facts()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+        var goal = GoalOn("timeBelow", GoalComparison.AtMost, 4);
+
+        await using (var scope = TenantOverviewService.OpenTenantScope(harness.Request, person.Tenant, historyClamped: false, "test"))
+        {
+            await JudgeOf(harness).ViewAsync(
+                [goal], [goal], Reports, false, scope.ServiceProvider, harness.Time.GetUtcNow(), 201, CancellationToken.None);
+        }
+
+        var row = (await harness.AuditRowsAsync()).Should().ContainSingle().Which;
+        row.Endpoint.Should().Be(GoalJudge.AuditEndpoint);
+        row.TenantId.Should().Be(person.Tenant.Id);
+        row.ActorSubjectId.Should().Be(Viewer);
+        row.EntityType.Should().NotBeNullOrEmpty();
+        row.QueryParametersJson.Should().Contain("glucose_statistics.timeBelow over 14 days");
+        row.StatusCode.Should().Be(201, "the row carries the status the views went out with");
+    }
+
+    [Fact]
+    public async Task Goals_a_reader_cannot_check_write_no_read_audit_row()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+        var goal = GoalOn("timeBelow", GoalComparison.AtMost, 4);
+
+        await using (var scope = TenantOverviewService.OpenTenantScope(harness.Request, person.Tenant, historyClamped: false, "test"))
+        {
+            await JudgeOf(harness).ViewAsync(
+                [goal], [goal], Reports, true, scope.ServiceProvider, harness.Time.GetUtcNow(), 200, CancellationToken.None);
+        }
+
+        (await harness.AuditRowsAsync()).Should().BeEmpty();
+    }
+}

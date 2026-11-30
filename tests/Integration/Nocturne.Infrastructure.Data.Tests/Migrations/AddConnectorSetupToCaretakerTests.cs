@@ -17,6 +17,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 public class AddConnectorSetupToCaretakerFixture : IAsyncLifetime
 {
     private const string PriorMigration = "20261122191618_AddDeviceStatusExtrasSource";
+    private const string ThisMigration = "20261122212642_AddConnectorSetupToCaretaker";
 
     internal static readonly string[] FirstSeed =
     [
@@ -61,14 +62,14 @@ public class AddConnectorSetupToCaretakerFixture : IAsyncLifetime
         _migrator = database.MigratorConnectionString;
         await SeedAsync(_migrator);
         Before = await ReadAsync(_migrator);
-        await MigrateAsync(_migrator, null);
+        await MigrateAsync(_migrator, ThisMigration);
         After = await ReadAsync(_migrator);
         RowsChangedBySecondRun = await NpgsqlTestCommands.ExecuteAsync(_migrator, AddConnectorSetupToCaretaker.UpSql);
         AfterSecondRun = await ReadAsync(_migrator);
 
         var down = await SharedPostgres.CreateDatabaseAtMigrationAsync(PriorMigration, "caretaker_connectors_down");
         await SeedAsync(down.MigratorConnectionString);
-        await MigrateAsync(down.MigratorConnectionString, null);
+        await MigrateAsync(down.MigratorConnectionString, ThisMigration);
         await MigrateAsync(down.MigratorConnectionString, PriorMigration);
         AfterDown = await ReadAsync(down.MigratorConnectionString);
     }

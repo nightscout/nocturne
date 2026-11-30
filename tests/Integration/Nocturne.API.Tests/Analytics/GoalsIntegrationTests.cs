@@ -1,0 +1,271 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Contracts.Reports;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Nocturne.API.Tests.Integration.Analytics;
+
+/// <summary>
+/// A person's goals over HTTP on the tenant against the real database: an owner sets and a member with
+/// <c>goals.write</c> proposes, as does an owner's credential that holds it without full access; a goal is refused with
+/// the field named; only an owner accepts; of several waiting next steps only the first accepted takes effect; a 24-hour
+/// reader sees no reached date and a replaced goal as replaced; and the facts say which the caller may check.
+/// </summary>
+[Collection(ApiIntegrationShards.One)]
+[Trait("Category", "Integration")]
+public class GoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
+    : ApiIntegrationTestBase(fixture, output)
+{
+    private const string Goals = "/api/v4/goals";
+
+    private static object TimeInRange(double value) =>
+        new { dataset = "glucose_statistics", field = "timeInRangePercent", days = 14, comparison = "AtLeast", value };
+
+    [Fact]
+    public async Task An_owner_sets_a_goal_and_a_member_proposes_one_that_the_owner_accepts()
+    {
+        using var owner = await OwnerClientAsync("Goal Owner");
+        using var member = await MemberClientAsync("Goal Member", [Scope.GlucoseRead, Scope.ReportsRead, Scope.GoalsWrite]);
+
+        var set = await owner.PostAsJsonAsync(Goals, TimeInRange(70));
+        set.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await set.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString().Should().Be("Active");
+
+        var proposed = await member.PostAsJsonAsync(Goals,
+            new { dataset = "glucose_statistics", field = "cv", days = 14, comparison = "AtMost", value = 36 });
+        proposed.StatusCode.Should().Be(HttpStatusCode.Created);
+        var proposal = await proposed.Content.ReadFromJsonAsync<JsonElement>();
+        proposal.GetProperty("state").GetString().Should().Be("Proposed");
+        var proposalId = proposal.GetProperty("id").GetGuid();
+
+        var asMember = await member.GetFromJsonAsync<JsonElement>(Goals);
+        asMember.GetProperty("canSet").GetBoolean().Should().BeFalse();
+        asMember.GetProperty("canPropose").GetBoolean().Should().BeTrue();
+        asMember.GetProperty("goals").GetArrayLength().Should().Be(2);
+
+        var refused = await member.PostAsync($"{Goals}/{proposalId}/accept", null);
+        refused.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await refused.Content.ReadAsStringAsync()).Should().Contain("goal_owner_only");
+
+        var accepted = await owner.PostAsync($"{Goals}/{proposalId}/accept", null);
+        accepted.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await accepted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString().Should().Be("Active");
+
+        var asOwner = await owner.GetFromJsonAsync<JsonElement>(Goals);
+        asOwner.GetProperty("canSet").GetBoolean().Should().BeTrue();
+        asOwner.GetProperty("canPropose").GetBoolean().Should().BeFalse();
+        asOwner.GetProperty("goals").EnumerateArray().Select(g => g.GetProperty("state").GetString())
+            .Should().Equal("Active", "Active");
+    }
+
+    public static TheoryData<string, string, object> Refusals => new()
+    {
+        { "an unknown fact", "field", new { dataset = "glucose_statistics", field = "noSuchFact", days = 14, comparison = "AtLeast", value = 70 } },
+        { "a live fact", "field", new { dataset = "current_status", field = "hoursSinceReading", days = 14, comparison = "AtMost", value = 2 } },
+        { "no days", "days", new { dataset = "glucose_statistics", field = "timeInRangePercent", days = 0, comparison = "AtLeast", value = 70 } },
+        { "more than 90 days", "days", new { dataset = "glucose_statistics", field = "timeInRangePercent", days = 91, comparison = "AtLeast", value = 70 } },
+        { "a percent over 100", "value", new { dataset = "glucose_statistics", field = "timeInRangePercent", days = 14, comparison = "AtLeast", value = 101 } },
+        { "a negative value", "value", new { dataset = "glucose_statistics", field = "mean", days = 14, comparison = "AtMost", value = -1 } },
+    };
+
+    [Theory]
+    [MemberData(nameof(Refusals))]
+    public async Task A_refused_goal_names_its_field_and_is_not_stored(string because, string key, object body)
+    {
+        using var owner = await OwnerClientAsync("Goal Refused");
+
+        var response = await owner.PostAsJsonAsync(Goals, body);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, because);
+        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").EnumerateObject()
+            .Select(p => p.Name).Should().Equal([key], because);
+        (await owner.GetFromJsonAsync<JsonElement>(Goals)).GetProperty("goals").GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_member_without_goals_write_cannot_propose()
+    {
+        using var member = await MemberClientAsync("Goal Reader", [Scope.GlucoseRead, Scope.ReportsRead]);
+
+        (await member.PostAsJsonAsync(Goals, TimeInRange(70))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var listed = await member.GetFromJsonAsync<JsonElement>(Goals);
+        listed.GetProperty("canSet").GetBoolean().Should().BeFalse();
+        listed.GetProperty("canPropose").GetBoolean().Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task An_owners_credential_holding_goals_write_without_full_access_only_proposes()
+    {
+        using var owner = await OwnerClientAsync("Goal Narrow Owner Setter");
+        using var narrow = await OwnerClientAsync(
+            "Goal Narrow Owner", [Scope.GlucoseRead, Scope.ReportsRead, Scope.GoalsWrite]);
+        var active = await IdOfAsync(await owner.PostAsJsonAsync(Goals, TimeInRange(70)));
+
+        var proposed = await narrow.PostAsJsonAsync(Goals,
+            new { dataset = "glucose_statistics", field = "cv", days = 14, comparison = "AtMost", value = 36 });
+        proposed.StatusCode.Should().Be(HttpStatusCode.Created);
+        var proposal = await proposed.Content.ReadFromJsonAsync<JsonElement>();
+        proposal.GetProperty("state").GetString().Should().Be("Proposed");
+        var proposalId = proposal.GetProperty("id").GetGuid();
+
+        foreach (var answer in new[] { $"{proposalId}/accept", $"{proposalId}/decline", $"{active}/retire" })
+        {
+            var refused = await narrow.PostAsync($"{Goals}/{answer}", null);
+            refused.StatusCode.Should().Be(HttpStatusCode.Forbidden, answer);
+            (await refused.Content.ReadAsStringAsync()).Should().Contain("goal_owner_only", answer);
+        }
+
+        var listed = await narrow.GetFromJsonAsync<JsonElement>(Goals);
+        listed.GetProperty("canSet").GetBoolean().Should().BeFalse();
+        listed.GetProperty("canPropose").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Of_two_waiting_next_steps_only_the_first_accepted_takes_effect()
+    {
+        using var owner = await OwnerClientAsync("Goal Steps Owner");
+        using var member = await MemberClientAsync("Goal Steps Member", [Scope.GlucoseRead, Scope.ReportsRead, Scope.GoalsWrite]);
+
+        var first = await IdOfAsync(await owner.PostAsJsonAsync(Goals, TimeInRange(70)));
+
+        var plain = await member.PostAsJsonAsync(Goals, TimeInRange(75));
+        plain.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await plain.Content.ReadAsStringAsync()).Should().Contain("goal_active_for_fact");
+
+        object Step(double value) => new { days = 14, comparison = "AtLeast", value };
+        var stepA = await IdOfAsync(await member.PostAsJsonAsync($"{Goals}/{first}/next-step", Step(72)));
+        var stepB = await IdOfAsync(await member.PostAsJsonAsync($"{Goals}/{first}/next-step", Step(75)));
+
+        (await owner.PostAsync($"{Goals}/{stepA}/accept", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var second = await owner.PostAsync($"{Goals}/{stepB}/accept", null);
+
+        second.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await second.Content.ReadAsStringAsync()).Should().Contain("goal_predecessor_replaced");
+        var states = (await owner.GetFromJsonAsync<JsonElement>(Goals)).GetProperty("goals").EnumerateArray()
+            .ToDictionary(g => g.GetProperty("id").GetGuid(), g => g.GetProperty("state").GetString());
+        states.Should().Equal(new Dictionary<Guid, string?>
+        {
+            [first] = "Retired",
+            [stepA] = "Active",
+            [stepB] = "Proposed",
+        });
+    }
+
+    [Fact]
+    public async Task A_24_hour_reader_sees_no_reached_date_and_no_progress()
+    {
+        using var owner = await OwnerClientAsync("Goal Clamp Owner");
+        var goal = await IdOfAsync(await owner.PostAsJsonAsync(Goals, TimeInRange(70)));
+        await WithTenantScopeAsync(sp => sp.GetRequiredService<IGoalRepository>()
+            .RecordReachedAsync(goal, DateTime.UtcNow, CancellationToken.None));
+        using var clamped = await CreateHistoryClampedClientAsync("Goal Clamped Reader");
+
+        var asOwner = (await owner.GetFromJsonAsync<JsonElement>(Goals)).GetProperty("goals")[0];
+        var asClamped = (await clamped.GetFromJsonAsync<JsonElement>(Goals)).GetProperty("goals")[0];
+
+        asOwner.GetProperty("reachedAt").ValueKind.Should().Be(JsonValueKind.String);
+        Kinds(asOwner).Should().Contain("Reached");
+        asClamped.GetProperty("state").GetString().Should().Be("Active");
+        asClamped.GetProperty("reachedAt").ValueKind.Should().Be(JsonValueKind.Null);
+        Kinds(asClamped).Should().NotContain("Reached");
+        asClamped.GetProperty("uncheckable").GetString().Should().Be("HistoryLimited");
+        asClamped.GetProperty("progress").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task A_24_hour_reader_sees_a_goal_replaced_by_a_next_step_as_replaced_whether_or_not_it_was_reached()
+    {
+        using var owner = await OwnerClientAsync("Goal Replaced Owner");
+        var reached = await IdOfAsync(await owner.PostAsJsonAsync(Goals, TimeInRange(70)));
+        var unreached = await IdOfAsync(await owner.PostAsJsonAsync(Goals,
+            new { dataset = "glucose_statistics", field = "cv", days = 14, comparison = "AtMost", value = 36 }));
+        await WithTenantScopeAsync(sp => sp.GetRequiredService<IGoalRepository>()
+            .RecordReachedAsync(reached, DateTime.UtcNow, CancellationToken.None));
+        object Step(string comparison, double value) => new { days = 14, comparison, value };
+        await IdOfAsync(await owner.PostAsJsonAsync($"{Goals}/{reached}/next-step", Step("AtLeast", 75)));
+        await IdOfAsync(await owner.PostAsJsonAsync($"{Goals}/{unreached}/next-step", Step("AtMost", 33)));
+        using var clamped = await CreateHistoryClampedClientAsync("Goal Replaced Clamped Reader");
+
+        JsonElement ById(JsonElement list, Guid id) =>
+            list.GetProperty("goals").EnumerateArray().Single(g => g.GetProperty("id").GetGuid() == id);
+        var asOwner = await owner.GetFromJsonAsync<JsonElement>(Goals);
+        var asClamped = await clamped.GetFromJsonAsync<JsonElement>(Goals);
+
+        ById(asOwner, reached).GetProperty("state").GetString().Should().Be("Reached");
+        ById(asOwner, unreached).GetProperty("state").GetString().Should().Be("Retired");
+        foreach (var id in new[] { reached, unreached })
+        {
+            var goal = ById(asClamped, id);
+            goal.GetProperty("state").GetString().Should().Be("Replaced");
+            Kinds(goal).Should().Equal("Replaced", "Set");
+            goal.GetProperty("reachedAt").ValueKind.Should().Be(JsonValueKind.Null);
+        }
+    }
+
+    [Fact]
+    public async Task The_facts_say_which_fields_the_caller_may_check()
+    {
+        using var reader = await MemberClientAsync("Goal Facts Reader", [Scope.ReportsRead]);
+        using var clamped = await CreateHistoryClampedClientAsync("Goal Facts Clamped");
+
+        var facts = await reader.GetFromJsonAsync<JsonElement>($"{Goals}/facts");
+        var timeInRange = facts.GetProperty("facts").EnumerateArray().Single(f =>
+            f.GetProperty("dataset").GetString() == "glucose_statistics"
+            && f.GetProperty("field").GetProperty("name").GetString() == "timeInRangePercent");
+
+        timeInRange.GetProperty("field").GetProperty("permitted").GetBoolean().Should().BeFalse();
+        timeInRange.GetProperty("scopes").EnumerateArray().Select(s => s.GetString()).Should().Contain(Scope.GlucoseRead);
+        facts.GetProperty("historyLimited").GetBoolean().Should().BeFalse();
+        (await clamped.GetFromJsonAsync<JsonElement>($"{Goals}/facts")).GetProperty("historyLimited").GetBoolean()
+            .Should().BeTrue();
+    }
+
+    private static IEnumerable<string?> Kinds(JsonElement goal) =>
+        goal.GetProperty("record").EnumerateArray().Select(e => e.GetProperty("kind").GetString());
+
+    private static async Task<Guid> IdOfAsync(HttpResponseMessage response)
+    {
+        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+    }
+
+    /// <summary>
+    /// A member holding the site's Owner role, whose token carries every scope, or only <paramref name="scopes"/>.
+    /// </summary>
+    private async Task<HttpClient> OwnerClientAsync(string name, string[]? scopes = null)
+    {
+        await using var conn = await OpenPostgresAsync();
+        var (subject, token) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, Fixture.TenantId, name);
+        if (scopes is not null)
+        {
+            await using var transaction = await conn.BeginTransactionAsync();
+            await conn.PinTenantAsync(Fixture.TenantId, local: true);
+            await conn.ExecuteAsync(
+                "UPDATE oauth_grants SET scopes = @scopes WHERE subject_id = @subject;", ("scopes", scopes), ("subject", subject));
+            await transaction.CommitAsync();
+        }
+        var ownerRole = await AuthTestHelpers.GetTenantRoleIdAsync(conn, Fixture.TenantId, RoleSeeds.Owner);
+        await conn.ExecuteAsync(
+            """
+            INSERT INTO tenant_member_roles (id, tenant_member_id, tenant_role_id)
+            SELECT gen_random_uuid(), id, @roleId FROM tenant_members WHERE tenant_id = @tenantId AND subject_id = @subjectId;
+            """,
+            ("subjectId", subject), ("tenantId", Fixture.TenantId), ("roleId", ownerRole));
+        return AuthTestHelpers.CreateAuthenticatedSubjectClient(Fixture, token);
+    }
+
+    private async Task<HttpClient> MemberClientAsync(string name, IReadOnlyList<string> permissions)
+    {
+        await using var conn = await OpenPostgresAsync();
+        var (_, token) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, Fixture.TenantId, name, permissions);
+        return AuthTestHelpers.CreateAuthenticatedSubjectClient(Fixture, token);
+    }
+}

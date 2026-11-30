@@ -434,6 +434,8 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "notes",
         "rejected_uploads",
         "report_specs",
+        "goal_events",
+        "goals",
         "device_events",
         "state_spans",
         "profile_activations",

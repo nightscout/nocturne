@@ -39,6 +39,7 @@ public class ValidatorColumnCapTests
     private static readonly Dictionary<string, string[]> EntityStemsByRequestStem = new()
     {
         ["Meal"] = ["Bolus", "CarbIntake"],
+        ["GoalNextStep"] = ["Goal"],
         ["PageView"] = ["PageViewCount"],
         ["ReservoirReport"] = ["PumpSnapshot", "DeviceEvent"],
         ["Activity"] = ["StateSpan"],

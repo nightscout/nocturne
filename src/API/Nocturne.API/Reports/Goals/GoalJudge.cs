@@ -1,0 +1,181 @@
+using System.Text.Json;
+using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Goals;
+
+namespace Nocturne.API.Reports.Goals;
+
+/// <summary>Who a goal is judged for: the scopes they hold on the person's site, and whether they read only its last 24 hours.</summary>
+internal sealed record GoalReader(IReadOnlySet<string> Granted, bool HistoryLimited);
+
+/// <summary>One goal judged for one reader.</summary>
+/// <param name="Judgement">The judgement now; null when the goal was not judged.</param>
+/// <param name="Previous">The judgement over the period before; null when the goal was not judged.</param>
+/// <param name="Uncheckable">Why the reader cannot check the goal's fact; null when they can.</param>
+internal sealed record GoalJudging(
+    FlagFactCondition? Condition,
+    FlagJudgement? Judgement,
+    FlagJudgement? Previous,
+    GoalUncheckableReason? Uncheckable,
+    string? MissingScope)
+{
+    public bool CanCheck => Uncheckable is null;
+
+    /// <summary>
+    /// Whether the reader sees what the judging of the fact over history recorded: the reached entries and date, and
+    /// whether a replaced goal was reached. Hidden from a reader the scopes or the 24-hour limit keep from the fact; a
+    /// fact the engine no longer has hides nothing, since the record needs no new read.
+    /// </summary>
+    public bool ShowsRecord => Uncheckable is not (GoalUncheckableReason.HistoryLimited or GoalUncheckableReason.MissingScope);
+}
+
+/// <summary>Goals as a reader sees them, judged by the reports engine (<see cref="GoalJudge"/>).</summary>
+public interface IGoalJudge
+{
+    /// <summary>
+    /// <paramref name="goals"/> as a reader holding <paramref name="granted"/> on the person's site sees them, judged in
+    /// <paramref name="services"/> (the request's scope of that site) at <paramref name="now"/>, in order.
+    /// <paramref name="all"/> is every goal of the site, which the steps of each are found in. What the judging read is
+    /// written to the site's read audit, when it audits reads, with <paramref name="status"/>, the status the views go out
+    /// with.
+    /// </summary>
+    Task<IReadOnlyList<GoalView>> ViewAsync(
+        IReadOnlyList<Goal> goals,
+        IReadOnlyList<Goal> all,
+        IReadOnlySet<string> granted,
+        bool historyLimited,
+        IServiceProvider services,
+        DateTimeOffset now,
+        int status,
+        CancellationToken ct);
+}
+
+/// <summary>
+/// Judges goals by the reports engine, for one reader in one scope of the person's site: each fact is read by its
+/// dataset over the goal's days to now, and again over the days before them, exactly as a flag fact is read
+/// (<see cref="FlagFactEvaluator.ReadAsync"/>), so a goal and a flag rule on one fact, days and value agree. Goals whose
+/// facts share a read share it. A reader who cannot check a fact (<see cref="FlagFactEvaluator.Uncheckable(IEnumerable{string}, bool, FlagFactCondition)"/>)
+/// is not read for at all.
+/// </summary>
+internal sealed class GoalJudge(GoalCatalogue catalogue) : IGoalJudge
+{
+    /// <summary>The endpoint a goal read's audit row names: a goal's progress goes out on its GET and on every write.</summary>
+    internal const string AuditEndpoint = "service:goals";
+
+    public async Task<IReadOnlyList<GoalView>> ViewAsync(
+        IReadOnlyList<Goal> goals,
+        IReadOnlyList<Goal> all,
+        IReadOnlySet<string> granted,
+        bool historyLimited,
+        IServiceProvider services,
+        DateTimeOffset now,
+        int status,
+        CancellationToken ct)
+    {
+        var reads = new List<ReportReadLog>();
+        var judgings = await JudgeAsync(goals, new GoalReader(granted, historyLimited), services, now, ct, all, reads);
+        await AuditAsync(services, goals, judgings, ReportReadLog.Of(reads), now, status, ct);
+        var byId = all.ToDictionary(g => g.Id);
+        return [.. goals.Select((goal, i) => GoalViews.Of(goal, judgings[i], byId))];
+    }
+
+    /// <summary>
+    /// Each of <paramref name="goals"/> judged for <paramref name="reader"/>, read in <paramref name="services"/> (a scope of
+    /// the person's tenant) at <paramref name="now"/>, in order. Only an active or proposed goal is read; an ended one
+    /// says only whether the reader could check it. Given <paramref name="all"/> (every goal of the site), a proposal an
+    /// owner can no longer accept (<see cref="GoalViews.CanAccept"/>) is not read either. Each read's log is added to
+    /// <paramref name="reads"/>.
+    /// </summary>
+    public async Task<IReadOnlyList<GoalJudging>> JudgeAsync(
+        IReadOnlyList<Goal> goals,
+        GoalReader reader,
+        IServiceProvider services,
+        DateTimeOffset now,
+        CancellationToken ct,
+        IReadOnlyList<Goal>? all = null,
+        List<ReportReadLog>? reads = null)
+    {
+        var byId = all?.ToDictionary(g => g.Id);
+        var judgings = new GoalJudging[goals.Count];
+        var open = new List<(int Index, FlagFactCondition Condition)>();
+        for (var i = 0; i < goals.Count; i++)
+        {
+            var goal = goals[i];
+            if (catalogue.CheckFact(goal.Dataset, goal.Field, goal.Days, goal.Comparison, goal.Value).Condition is not { } condition)
+            {
+                // The 24-hour limit holds whatever the fact, so it wins over a fact the engine no longer has.
+                judgings[i] = new GoalJudging(
+                    null, null, null,
+                    reader.HistoryLimited ? GoalUncheckableReason.HistoryLimited : GoalUncheckableReason.UnknownFact, null);
+                continue;
+            }
+
+            if (FlagFactEvaluator.Uncheckable(reader.Granted, reader.HistoryLimited, condition) is { } uncheckable)
+            {
+                judgings[i] = new GoalJudging(
+                    condition, null, null,
+                    uncheckable.Uncheckable == FlagUncheckable.HistoryLimited ? GoalUncheckableReason.HistoryLimited : GoalUncheckableReason.MissingScope,
+                    uncheckable.MissingScope);
+                continue;
+            }
+
+            if (goal.State == GoalState.Active
+                || (goal.State == GoalState.Proposed && (byId is null || GoalViews.CanAccept(goal, byId))))
+                open.Add((i, condition));
+            else
+                judgings[i] = new GoalJudging(condition, null, null, null, null);
+        }
+
+        foreach (var group in open.GroupBy(o => o.Condition.ReadKey))
+        {
+            var shared = group.Select(o => o.Condition).ToList();
+            var shape = new ReportReadShape([.. shared.Select(c => c.Field.Name).Distinct(StringComparer.Ordinal)]);
+            var granted = shared.SelectMany(c => FlagFacts.Scopes(c.Dataset, c.Field)).ToHashSet(StringComparer.Ordinal);
+            var days = shared[0].Days!.Value;
+            var current = await FlagFactEvaluator.ReadAsync(shared[0], shape, granted, services, now, ct);
+            var previous = await FlagFactEvaluator.ReadAsync(shared[0], shape, granted, services, now.AddDays(-days), ct);
+            reads?.Add(current.ReadLog);
+            reads?.Add(previous.ReadLog);
+            foreach (var (index, condition) in group)
+            {
+                judgings[index] = new GoalJudging(
+                    condition,
+                    FlagFactEvaluator.JudgeOf(condition, current),
+                    FlagFactEvaluator.JudgeOf(condition, previous),
+                    null,
+                    null);
+            }
+        }
+
+        return judgings;
+    }
+
+    /// <summary>
+    /// The reader's read-audit row for <paramref name="readLog"/>, naming the facts of the goals that were judged; none
+    /// when nothing was read.
+    /// </summary>
+    private static async Task AuditAsync(
+        IServiceProvider services,
+        IReadOnlyList<Goal> goals,
+        IReadOnlyList<GoalJudging> judgings,
+        ReportReadLog readLog,
+        DateTimeOffset now,
+        int status,
+        CancellationToken ct)
+    {
+        if (readLog.Datasets.Count == 0)
+            return;
+
+        var facts = goals.Where((_, i) => judgings[i].Judgement is not null)
+            .Select(g => $"{g.Dataset}.{g.Field} over {g.Days} days")
+            .Distinct().ToList();
+        var json = JsonSerializer.Serialize(new Dictionary<string, object> { ["facts"] = facts });
+        var arguments = json.Length <= ReportReadAudit.MaxArgumentsLength
+            ? json
+            : JsonSerializer.Serialize(new Dictionary<string, object> { ["facts"] = ReportReadAudit.Filtered });
+        var audit = services.GetRequiredService<IAuditContext>();
+        var http = services.GetService<IHttpContextAccessor>()?.HttpContext;
+        await ReportReadAudit.WriteAsync(services, services.GetRequiredService<ITenantAccessor>().TenantId, AuditEndpoint, id =>
+            ReportReadAudit.BuildEntry(id, AuditEndpoint, arguments, status, readLog, audit, http, now.UtcDateTime), ct);
+    }
+}

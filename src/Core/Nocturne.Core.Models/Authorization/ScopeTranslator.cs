@@ -72,6 +72,7 @@ public static class ScopeTranslator
         new("sleep", [Scope.SleepRead], [Scope.SleepReadWrite]),
         new("notifications", [Scope.AlertsRead], [Scope.AlertsReadWrite]),
         new("reports", [Scope.ReportsRead], []),
+        new("goals", [], [Scope.GoalsWrite]),
         new("identity", [Scope.IdentityRead], []),
         new("sharing", [], [Scope.SharingReadWrite]),
         new("connectors", [Scope.ConnectorsRead], [Scope.ConnectorsReadWrite]),

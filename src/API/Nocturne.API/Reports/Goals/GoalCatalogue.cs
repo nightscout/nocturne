@@ -1,0 +1,187 @@
+using System.ComponentModel.DataAnnotations;
+using Nocturne.API.Reports.Datasets;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Goals;
+
+namespace Nocturne.API.Reports.Goals;
+
+/// <summary>One goal of a preset set: a fact, its days and a value.</summary>
+/// <param name="Value">In the fact's own unit.</param>
+public sealed record GoalPreset(
+    [property: Required] string Dataset,
+    [property: Required] string Field,
+    [property: Required] int Days,
+    [property: Required] GoalComparison Comparison,
+    [property: Required] double Value);
+
+/// <summary>A set of goals a published consensus recommends, which the editor offers first.</summary>
+/// <param name="Id">Stable; the frontend keys the set's words by it.</param>
+/// <param name="Source">The consensus the set comes from, by name.</param>
+public sealed record GoalPresetSet(
+    [property: Required] string Id,
+    [property: Required] string Source,
+    [property: Required] IReadOnlyList<GoalPreset> Goals);
+
+/// <summary>The facts a goal may name, and the consensus sets the editor offers first.</summary>
+/// <param name="Facts">Every period fact, each field permitted or not by the caller's scopes, with the scopes it needs.</param>
+/// <param name="HistoryLimited">The caller reads only the last 24 hours of the person, so can check no goal's progress.</param>
+public sealed record GoalFactsResponse(
+    [property: Required] IReadOnlyList<GoalPresetSet> Presets,
+    [property: Required] IReadOnlyList<CustomReportFlagFact> Facts,
+    [property: Required] bool HistoryLimited);
+
+/// <summary>The facts a goal may name, the consensus presets, and the checks a goal takes before it is saved.</summary>
+public interface IGoalCatalogue
+{
+    /// <summary>Every period flag fact, as the custom reports catalogue lists them. A live fact is not a goal.</summary>
+    IReadOnlyList<CustomReportFlagFact> Facts { get; }
+
+    /// <summary><see cref="Facts"/>, each field permitted or not by <paramref name="granted"/>.</summary>
+    IReadOnlyList<CustomReportFlagFact> FactsFor(IReadOnlySet<string> granted);
+
+    /// <summary>The consensus preset sets, each naming its source.</summary>
+    IReadOnlyList<GoalPresetSet> Presets { get; }
+
+    /// <summary>
+    /// What is wrong with a goal's fact and terms, keyed <c>dataset</c>, <c>field</c>, <c>days</c> or <c>value</c>; empty
+    /// when it checks.
+    /// </summary>
+    IReadOnlyDictionary<string, string[]> Check(string dataset, string field, int days, GoalComparison comparison, double value);
+}
+
+/// <inheritdoc cref="IGoalCatalogue"/>
+internal sealed class GoalCatalogue(IReportDatasetRegistry registry, ReportSpecValidator validator) : IGoalCatalogue
+{
+    private const string Statistics = GlucoseStatisticsParameters.Name;
+
+    /// <summary>The consensus judges 14 days of sensor data.</summary>
+    internal const int PresetDays = 14;
+
+    internal const string ConsensusId = "consensus-2019";
+    internal const string OlderAdultsId = "consensus-2019-older-or-high-risk";
+
+    internal static readonly IReadOnlyList<GoalPresetSet> PresetSets =
+    [
+        new(ConsensusId, "International consensus on time in range, 2019",
+        [
+            new(Statistics, "timeInRangePercent", PresetDays, GoalComparison.AtLeast, 70),
+            new(Statistics, "timeBelow", PresetDays, GoalComparison.AtMost, 4),
+            new(Statistics, "timeAbove", PresetDays, GoalComparison.AtMost, 25),
+            new(Statistics, "cv", PresetDays, GoalComparison.AtMost, 36),
+        ]),
+        new(OlderAdultsId, "International consensus on time in range, 2019: older or high-risk adults",
+        [
+            new(Statistics, "timeInRangePercent", PresetDays, GoalComparison.AtLeast, 50),
+            new(Statistics, "timeBelow", PresetDays, GoalComparison.AtMost, 1),
+        ]),
+    ];
+
+    private static readonly IReadOnlySet<string> AnyScope = new HashSet<string> { Scope.FullAccess };
+
+    /// <summary>
+    /// The top of each period fact's pin bar, in the fact's own unit. A percent runs to 100 unless a lower top shows its
+    /// goals better: time below range to 10, time very low to 5, time very high to 25, CV to 60. A glucose figure is in
+    /// mg/dL: mean to 250, SD to 100. GMI runs to 12%, insulin per day to 100 U and carbs per day to 300 g.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<(string Dataset, string Field), double> ScaleMaxes =
+        new Dictionary<(string, string), double>
+        {
+            [(Statistics, "timeInRangePercent")] = 100,
+            [(Statistics, "timeBelow")] = 10,
+            [(Statistics, "timeVeryLow")] = 5,
+            [(Statistics, "timeAbove")] = 100,
+            [(Statistics, "timeVeryHigh")] = 25,
+            [(Statistics, "timeInOwnRange")] = 100,
+            [(Statistics, "timeBelowOwnRange")] = 10,
+            [(Statistics, "timeAboveOwnRange")] = 100,
+            [(Statistics, "mean")] = 250,
+            [(Statistics, "sd")] = 100,
+            [(Statistics, "cv")] = 60,
+            [(Statistics, "gmi")] = 12,
+            [(Statistics, GlucoseStatisticsDataset.CoverageField)] = 100,
+            [(Statistics, "tdd")] = 100,
+            [(Statistics, "basalPercent")] = 100,
+            [(Statistics, "carbsPerDay")] = 300,
+        };
+
+    /// <summary>The top of <paramref name="condition"/>'s pin bar: its entry in <see cref="ScaleMaxes"/>, else 100 for a percent.</summary>
+    internal static double? ScaleMaxOf(FlagFactCondition condition) =>
+        ScaleMaxes.TryGetValue((condition.Dataset.Name, condition.Field.Name), out var max) ? max
+        : condition.Field.Unit == "%" ? 100 : null;
+
+    public IReadOnlyList<CustomReportFlagFact> Facts { get; } = PeriodFacts(registry, AnyScope);
+
+    public IReadOnlyList<CustomReportFlagFact> FactsFor(IReadOnlySet<string> granted) => PeriodFacts(registry, granted);
+
+    private static IReadOnlyList<CustomReportFlagFact> PeriodFacts(IReportDatasetRegistry registry, IReadOnlySet<string> granted) =>
+        [.. ReportCatalogue.FlagFactEntries(registry, granted)
+            .Where(f => f.Kind == EnumWireNames<ReportFlagFactKind>.Of(ReportFlagFactKind.Period))];
+
+    public IReadOnlyList<GoalPresetSet> Presets => PresetSets;
+
+    /// <summary>
+    /// The goal's fact as the reports engine checks it, or what is wrong with it keyed <c>dataset</c>, <c>field</c>,
+    /// <c>days</c> or <c>value</c>: a period fact only, over <see cref="GoalLimits.MinDays"/> to
+    /// <see cref="GoalLimits.MaxDays"/> days, and a value no fact can hold refused (below zero, or over 100 for a percent).
+    /// </summary>
+    public IReadOnlyDictionary<string, string[]> Check(string dataset, string field, int days, GoalComparison comparison, double value) =>
+        CheckFact(dataset, field, days, comparison, value).Errors;
+
+    internal (FlagFactCondition? Condition, IReadOnlyDictionary<string, string[]> Errors) CheckFact(
+        string dataset, string field, int days, GoalComparison comparison, double value)
+    {
+        var errors = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        void Error(string key, string message)
+        {
+            if (!errors.TryGetValue(key, out var list))
+                errors[key] = list = [];
+            if (!list.Contains(message))
+                list.Add(message);
+        }
+
+        if (registry.Find(dataset) is { } named
+            && FlagFacts.Of(named).FirstOrDefault(f => f.Name == field) is { FlagFact.Kind: ReportFlagFactKind.Live } live)
+        {
+            return (null, new Dictionary<string, string[]>
+            {
+                ["field"] = [$"{live.Label} is a value as it is now. A goal needs a figure over a period."],
+            });
+        }
+
+        if (days is < GoalLimits.MinDays or > GoalLimits.MaxDays)
+            Error("days", $"Send the last N days as a whole number, {GoalLimits.MinDays} to {GoalLimits.MaxDays}.");
+
+        var (condition, found) = FlagFactEvaluator.CheckRule(registry, validator, dataset, field, days, EngineComparison(comparison), value);
+        foreach (var error in found)
+            Error(KeyOf(error.Path), error.Message);
+
+        if (condition is not null)
+        {
+            if (value < 0)
+                Error("value", $"Send a value of {condition.Field.Label} of 0 or more.");
+            else if (condition.Field.Unit == "%" && value > 100)
+                Error("value", $"Send a value of {condition.Field.Label} from 0 to 100.");
+        }
+
+        return errors.Count == 0
+            ? (condition, new Dictionary<string, string[]>())
+            : (null, errors.ToDictionary(e => e.Key, e => e.Value.ToArray()));
+    }
+
+    /// <summary>The engine's comparison for a goal's: both include the value.</summary>
+    internal static FlagComparison EngineComparison(GoalComparison comparison) => comparison switch
+    {
+        GoalComparison.AtLeast => FlagComparison.AtLeast,
+        GoalComparison.AtMost => FlagComparison.AtMost,
+        _ => throw new ArgumentOutOfRangeException(nameof(comparison), comparison, null),
+    };
+
+    /// <summary>The goal's key an error of the condition check names.</summary>
+    private static string KeyOf(string path) => path switch
+    {
+        _ when path.StartsWith("dataset", StringComparison.Ordinal) => "dataset",
+        "field" or "days" or "value" => path,
+        _ => "field",
+    };
+}

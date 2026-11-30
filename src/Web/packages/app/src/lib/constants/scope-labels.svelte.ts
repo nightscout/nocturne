@@ -36,6 +36,7 @@ export function scopeLabels(): Record<Scope, string> {
     "alerts.readwrite": "Manage alerts",
     "alerts.acknowledge": "Silence an alarm for all members for a time",
     "reports.read": "View reports and analytics",
+    "goals.write": "Propose goals. Only an owner can set, accept, decline or retire a goal",
     "identity.read": "View basic account info",
     "sharing.readwrite": "Manage sharing settings",
     "heartrate.read": "View heart rate data",
@@ -125,6 +126,12 @@ export function scopeCategories(): ScopeCategory[] {
       description: `Generated reports and data exports, and statistics: time in range, ${a1cLabel(true)} estimates, and averages`,
       group: "record",
       read: "reports.read",
+    },
+    {
+      label: "Propose goals",
+      description: labels["goals.write"],
+      group: "record",
+      full: "goals.write",
     },
     {
       label: "Treatment profile",

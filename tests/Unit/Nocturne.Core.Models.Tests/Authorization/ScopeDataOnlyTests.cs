@@ -21,7 +21,7 @@ public class ScopeDataOnlyTests
         Scope.SleepRead, Scope.SleepReadWrite,
         Scope.FoodRead, Scope.FoodReadWrite,
         Scope.ConnectorsRead, Scope.ConnectorsReadWrite,
-        Scope.ReportsRead,
+        Scope.ReportsRead, Scope.GoalsWrite,
         Scope.TherapyRead, Scope.TherapyReadWrite,
         Scope.AlertsRead, Scope.AlertsReadWrite, Scope.AlertsAcknowledge,
         Scope.IdentityRead,
