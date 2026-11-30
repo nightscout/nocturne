@@ -29,6 +29,12 @@ export const MAX_QUICK_RELEASES = 5;
 /** The wait before asking again after the first quick release; it doubles for each one after. */
 export const RETRY_AFTER_MS = 1000;
 
+/**
+ * How often a page that is shown asks again for a lock the browser refused or kept letting go of,
+ * as a screen left on for days may never be hidden.
+ */
+export const REFUSED_RETRY_MS = 5 * 60_000;
+
 export type ScreenWakeLockStatus = "unsupported" | "waiting" | "held" | "refused";
 
 /**
@@ -79,7 +85,7 @@ export class ScreenWakeLock {
     if (!this.running) return;
     this.quickReleases = Date.now() - this.heldAt < QUICK_RELEASE_MS ? this.quickReleases + 1 : 0;
     if (this.quickReleases >= MAX_QUICK_RELEASES) {
-      this.status = "refused";
+      this.refuse();
       return;
     }
     this.status = "waiting";
@@ -87,12 +93,21 @@ export class ScreenWakeLock {
       void this.acquire();
       return;
     }
+    this.retryAfter(RETRY_AFTER_MS * 2 ** (this.quickReleases - 1));
+  };
+
+  private refuse(): void {
+    this.status = "refused";
+    this.retryAfter(REFUSED_RETRY_MS);
+  }
+
+  private retryAfter(delay: number): void {
     this.cancelRetry();
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
       void this.acquire();
-    }, RETRY_AFTER_MS * 2 ** (this.quickReleases - 1));
-  };
+    }, delay);
+  }
 
   private cancelRetry(): void {
     if (this.retryTimer) clearTimeout(this.retryTimer);
@@ -114,7 +129,7 @@ export class ScreenWakeLock {
       return;
     }
     if (!sentinel) {
-      this.status = "refused";
+      this.refuse();
       return;
     }
     // Let go of while the request was answered, as when the page was hidden in between.

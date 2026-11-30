@@ -12,8 +12,10 @@ vi.mock("#lib/api/browser-clients.js", () => ({
   clockFaceDataClient: () => ({ getClockFaceData, getClockFaceChart }),
 }));
 
-const { PublicClockStore, FACE_NOT_FOUND_CODE, MISSING_AFTER_MS, MISSING_POLL_INTERVAL_MS } = await import(
-  "./public-clock-store.svelte"
+const { ClockFaceAlertsClient, ClockFacesClient } = await import("@nocturne/api-client");
+const { PublicClockStore } = await import("./public-clock-store.svelte");
+const { FACE_NOT_FOUND_CODE, MISSING_AFTER_MS, MISSING_POLL_INTERVAL_MS, isFaceNotFound } = await import(
+  "./clock-face-not-found.js"
 );
 
 const MILLS = Date.UTC(2026, 11, 31, 14, 5);
@@ -233,14 +235,38 @@ describe("PublicClockStore", () => {
 });
 
 describe("PublicClockStore when its face cannot be found", () => {
-  /** The API's own answer that no face has the id, as NSwag throws it. */
+  /** The API's own answer that no face has the id. */
   const faceNotFound = () =>
-    Object.assign(new Error("Not Found"), {
-      status: 404,
-      response: JSON.stringify({ status: 404, title: "Not Found", code: FACE_NOT_FOUND_CODE }),
-    });
+    new Response(
+      JSON.stringify({
+        type: "https://tools.ietf.org/html/rfc9110#section-15.5.5",
+        title: "Not Found",
+        status: 404,
+        detail: "No clock face has this id.",
+        code: FACE_NOT_FOUND_CODE,
+        traceId: "00-trace",
+      }),
+      { status: 404, headers: { "content-type": "application/problem+json" } }
+    );
   /** A 404 from a proxy or from tenant resolution, which names no face. */
-  const bareNotFound = () => Object.assign(new Error("Not Found"), { status: 404, response: "" });
+  const bareNotFound = () => new Response("", { status: 404 });
+  /** A proxy's own 404 page. */
+  const htmlNotFound = () =>
+    new Response("<html><body>404 page not found</body></html>", {
+      status: 404,
+      headers: { "content-type": "text/html" },
+    });
+
+  /** Each read throws what the generated client throws for `answer`. */
+  function serve(answer: () => Response) {
+    const http = { fetch: async () => answer() };
+    getGlucose.mockImplementation((id: string, visible?: boolean) =>
+      new ClockFacesClient("", http).getGlucose(id, visible)
+    );
+    getClockAlerts.mockImplementation((id: string) =>
+      new ClockFaceAlertsClient("", http).getClockAlerts(id)
+    );
+  }
 
   async function sounding() {
     getGlucose.mockResolvedValueOnce([{ mgdl: 120, mills: MILLS }]);
@@ -254,12 +280,14 @@ describe("PublicClockStore when its face cannot be found", () => {
     return store;
   }
 
-  it("keeps its alarm through a bare 404 that lasts", async () => {
+  it.each([
+    ["an empty 404", bareNotFound],
+    ["a 404 page", htmlNotFound],
+  ])("keeps its alarm through %s that lasts", async (_, answer) => {
     vi.useFakeTimers();
     const store = await sounding();
     try {
-      getGlucose.mockRejectedValue(bareNotFound());
-      getClockAlerts.mockRejectedValue(bareNotFound());
+      serve(answer);
       await vi.advanceTimersByTimeAsync(5 * 60_000);
 
       expect(store.missing).toBe(false);
@@ -275,8 +303,7 @@ describe("PublicClockStore when its face cannot be found", () => {
     vi.useFakeTimers();
     const store = await sounding();
     try {
-      getGlucose.mockRejectedValue(faceNotFound());
-      getClockAlerts.mockRejectedValue(faceNotFound());
+      serve(faceNotFound);
       await vi.advanceTimersByTimeAsync(MISSING_AFTER_MS - 10_000);
 
       expect(store.missing).toBe(false);
@@ -291,7 +318,9 @@ describe("PublicClockStore when its face cannot be found", () => {
     vi.useFakeTimers();
     const store = await sounding();
     try {
-      getClockAlerts.mockRejectedValue(faceNotFound());
+      getClockAlerts.mockImplementation((id: string) =>
+        new ClockFaceAlertsClient("", { fetch: async () => faceNotFound() }).getClockAlerts(id)
+      );
       await vi.advanceTimersByTimeAsync(40_000);
       getClockAlerts.mockResolvedValueOnce([{ id: "a", sounding: true }]);
       await vi.advanceTimersByTimeAsync(10_000);
@@ -309,8 +338,7 @@ describe("PublicClockStore when its face cannot be found", () => {
     vi.useFakeTimers();
     const store = await sounding();
     try {
-      getGlucose.mockRejectedValue(faceNotFound());
-      getClockAlerts.mockRejectedValue(faceNotFound());
+      serve(faceNotFound);
       await vi.advanceTimersByTimeAsync(MISSING_AFTER_MS + 10_000);
 
       expect(store.missing).toBe(true);
@@ -332,11 +360,12 @@ describe("PublicClockStore when its face cannot be found", () => {
     vi.useFakeTimers();
     const store = await sounding();
     try {
-      getGlucose.mockRejectedValue(faceNotFound());
-      getClockAlerts.mockRejectedValue(faceNotFound());
+      serve(faceNotFound);
       await vi.advanceTimersByTimeAsync(MISSING_AFTER_MS + 10_000);
       expect(store.missing).toBe(true);
 
+      getGlucose.mockReset();
+      getClockAlerts.mockReset();
       getGlucose.mockResolvedValue([{ mgdl: 130, mills: MILLS }]);
       getClockAlerts.mockResolvedValue([{ id: "b", sounding: true }]);
       await vi.advanceTimersByTimeAsync(MISSING_POLL_INTERVAL_MS);
@@ -367,5 +396,48 @@ describe("PublicClockStore when its face cannot be found", () => {
 
     expect(store.missing).toBe(false);
     expect(store.currentBG).toBe(120);
+  });
+});
+
+describe("isFaceNotFound", () => {
+  const thrown = async (response: Response) => {
+    try {
+      await new ClockFacesClient("", { fetch: async () => response }).getGlucose("clock-id");
+    } catch (err) {
+      return err;
+    }
+    throw new Error("the client did not throw");
+  };
+  const coded = (status: number) =>
+    new Response(JSON.stringify({ title: "Not Found", status, code: FACE_NOT_FOUND_CODE }), {
+      status,
+      headers: { "content-type": "application/problem+json" },
+    });
+
+  it("reads the code from the body the client parsed for the declared 404", async () => {
+    expect(isFaceNotFound(await thrown(coded(404)))).toBe(true);
+  });
+
+  it("reads the code a remote query carries in its HttpError", () => {
+    expect(isFaceNotFound({ status: 404, body: { message: "Not found", code: FACE_NOT_FOUND_CODE } })).toBe(
+      true
+    );
+  });
+
+  it("reads the code from a body the client left as text", () => {
+    const apiException = Object.assign(new Error("A server side error occurred."), {
+      status: 404,
+      response: JSON.stringify({ status: 404, code: FACE_NOT_FOUND_CODE }),
+    });
+    expect(isFaceNotFound(apiException)).toBe(true);
+  });
+
+  it("does not read a 404 with no body, a 404 page or another status as the face gone", async () => {
+    expect(isFaceNotFound(await thrown(new Response("", { status: 404 })))).toBe(false);
+    expect(
+      isFaceNotFound(await thrown(new Response("<html>404</html>", { status: 404, headers: { "content-type": "text/html" } })))
+    ).toBe(false);
+    expect(isFaceNotFound(await thrown(new Response("", { status: 502 })))).toBe(false);
+    expect(isFaceNotFound({ status: 409, body: { code: FACE_NOT_FOUND_CODE } })).toBe(false);
   });
 });

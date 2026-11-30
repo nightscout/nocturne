@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_QUICK_RELEASES,
   QUICK_RELEASE_MS,
+  REFUSED_RETRY_MS,
   RETRY_AFTER_MS,
   ScreenWakeLock,
   requestScreenWakeLock,
@@ -129,7 +130,7 @@ describe("ScreenWakeLock", () => {
 
       const last = await request.mock.results[MAX_QUICK_RELEASES - 1].value;
       await last.release();
-      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.advanceTimersByTimeAsync(REFUSED_RETRY_MS - 1);
       expect(lock.status).toBe("refused");
       expect(request).toHaveBeenCalledTimes(MAX_QUICK_RELEASES);
 
@@ -137,6 +138,32 @@ describe("ScreenWakeLock", () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(request).toHaveBeenCalledTimes(MAX_QUICK_RELEASES + 1);
       expect(lock.status).toBe("held");
+    } finally {
+      lock.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks again every few minutes while refused on a page that is never hidden", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    request.mockRejectedValue(new DOMException("Battery saver", "NotAllowedError"));
+    const lock = new ScreenWakeLock();
+    try {
+      lock.start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(lock.status).toBe("refused");
+
+      await vi.advanceTimersByTimeAsync(REFUSED_RETRY_MS);
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(lock.status).toBe("refused");
+
+      request.mockImplementation(async () => new FakeSentinel());
+      await vi.advanceTimersByTimeAsync(REFUSED_RETRY_MS);
+      expect(request).toHaveBeenCalledTimes(3);
+      expect(lock.status).toBe("held");
+
+      await vi.advanceTimersByTimeAsync(REFUSED_RETRY_MS);
+      expect(request).toHaveBeenCalledTimes(3);
     } finally {
       lock.stop();
       vi.useRealTimers();
