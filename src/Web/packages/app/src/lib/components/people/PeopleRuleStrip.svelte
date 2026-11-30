@@ -9,7 +9,7 @@
   import type { FlagRuleSummary, PeopleFilter, TenantOverviewRuleTeam } from "@nocturne/api-client";
   import { demoSubjectAccess } from "#lib/authorization/demo-subject.js";
   import { Button } from "#lib/components/ui/button/index.js";
-  import { toggleVariants } from "#lib/components/ui/toggle/index.js";
+  import { Toggle } from "#lib/components/ui/toggle/index.js";
   import * as Tooltip from "#lib/components/ui/tooltip/index.js";
   import { formatList } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
@@ -64,6 +64,7 @@
    */
   const chips = $derived.by((): Chip[] => {
     const facts = factsQuery.current?.facts ?? [];
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a value built and returned, never state
     const byKey = new Map<string, Chip>();
     const add = (summary: FlagRuleSummary, team: TenantOverviewRuleTeam | null) => {
       const rule = summary.rule;
@@ -184,18 +185,15 @@
                   <Tooltip.Root>
                     <Tooltip.Trigger>
                       {#snippet child({ props })}
-                        <button
+                        <Toggle
                           {...props}
                           type="button"
-                          class={[
-                            toggleVariants({ variant: "outline", size: "xs" }),
-                            "gap-1 aria-pressed:bg-accent aria-pressed:text-accent-foreground",
-                            blocked && "text-muted-foreground",
-                          ]}
-                          aria-pressed={pressed}
+                          variant="outline"
+                          size="xs"
+                          bind:pressed={() => pressed, () => {}}
+                          onPressedChange={() => toggle(chip, blocked)}
                           aria-disabled={blocked ? "true" : undefined}
                           aria-describedby="{id}-rule-{index}"
-                          onclick={() => toggle(chip, blocked)}
                           data-testid="people-rule-chip"
                         >
                           {#if pressed}
@@ -205,11 +203,11 @@
                           {#if isYours(chip)}
                             <span class="font-normal text-muted-foreground" data-testid="people-rule-yours">Yours</span>
                           {/if}
-                        </button>
+                        </Toggle>
                       {/snippet}
                     </Tooltip.Trigger>
-                    <Tooltip.Content class="max-w-72 space-y-1 text-left" data-testid="people-rule-tooltip">
-                      {@render details(chip, blocked)}
+                    <Tooltip.Content class="max-w-72 text-left" data-testid="people-rule-tooltip">
+                      <span class="flex flex-col gap-1">{@render details(chip, blocked)}</span>
                     </Tooltip.Content>
                   </Tooltip.Root>
                   <span id="{id}-rule-{index}" class="sr-only">{@render details(chip, blocked)}</span>
