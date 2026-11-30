@@ -60,12 +60,17 @@ public class GlookoConnectorConfiguration : BaseConnectorConfiguration
     public string Password { get; init; } = string.Empty;
 
     /// <summary>
-    ///     Glooko server region.
+    ///     Glooko server region, or <see cref="GlookoConstants.RegionAuto"/> to ask Glooko which
+    ///     server holds the account.
     /// </summary>
     [ConnectorProperty(ConnectorPropertyKey.Server,
-        DefaultValue = GlookoConstants.RegionUS,
-        AllowedValues = [GlookoConstants.RegionCA, GlookoConstants.RegionDEFR, GlookoConstants.RegionEU, GlookoConstants.RegionUS])]
-    public string Server { get; init; } = GlookoConstants.RegionUS;
+        DefaultValue = GlookoConstants.RegionAuto,
+        AllowedValues =
+        [
+            GlookoConstants.RegionAuto, GlookoConstants.RegionCA, GlookoConstants.RegionDEFR,
+            GlookoConstants.RegionEU, GlookoConstants.RegionUS,
+        ])]
+    public string Server { get; init; } = GlookoConstants.RegionAuto;
 
     /// <summary>
     ///     Use v3 API for additional data types (alarms, automatic boluses, consumables).

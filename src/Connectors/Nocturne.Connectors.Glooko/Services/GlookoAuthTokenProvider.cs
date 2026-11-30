@@ -1,3 +1,5 @@
+using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -32,6 +34,12 @@ public class GlookoAuthTokenProvider(
 {
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
+    /// <summary>
+    ///     The session metadata entry naming the region the session signed in on. The session cookie
+    ///     belongs to that region's server, so every request made with it goes there.
+    /// </summary>
+    internal const string RegionMetadataKey = "Region";
+
     protected override string SignInSettings => "the email, password, and server region";
 
     protected override async Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
@@ -39,6 +47,7 @@ public class GlookoAuthTokenProvider(
     {
         var maxRetries = LoginAttempts(config);
         IReadOnlyDictionary<string, string>? metadata = null;
+        var region = await ResolveRegionAsync(config, cancellationToken);
 
         var sessionCookie = await ExecuteWithRetryAsync<string>(
             async attempt =>
@@ -47,9 +56,9 @@ public class GlookoAuthTokenProvider(
                 // unclamped.
                 _logger.LogInformation(
                     "Authenticating with Glooko server: {BaseUrl} (v3={UseV3}, attempt {Attempt}/{MaxRetries})",
-                    GlookoConstants.ResolveBaseUrl(config.Server), config.UseV3Api, attempt + 1, maxRetries);
+                    GlookoConstants.ResolveBaseUrl(region), config.UseV3Api, attempt + 1, maxRetries);
 
-                var (cookie, sessionMetadata, shouldRetry) = await SignInAsync(config, cancellationToken);
+                var (cookie, sessionMetadata, shouldRetry) = await SignInAsync(config, region, cancellationToken);
                 if (cookie == null)
                     return (null, shouldRetry);
 
@@ -68,14 +77,70 @@ public class GlookoAuthTokenProvider(
     }
 
     /// <summary>
-    ///     Performs one sign-in attempt, returning the session cookie and the metadata cached with it,
-    ///     or null plus whether the failure is worth another attempt.
+    ///     The region the sign-in uses: the configured one, or for <see cref="GlookoConstants.RegionAuto"/>
+    ///     the one Glooko's lookup names, else <see cref="GlookoConstants.DefaultRegion"/>.
+    /// </summary>
+    private async Task<string> ResolveRegionAsync(GlookoConnectorConfiguration config, CancellationToken cancellationToken)
+    {
+        if (!GlookoConstants.IsAutoRegion(config.Server))
+            return config.Server;
+
+        var region = await LookUpRegionAsync(config, cancellationToken);
+        if (region is null)
+            _logger.LogWarning(
+                "Glooko's region lookup named no known region; signing in on {Region}", GlookoConstants.DefaultRegion);
+
+        return region ?? GlookoConstants.DefaultRegion;
+    }
+
+    /// <summary>
+    ///     Asks Glooko which region holds the account (<see cref="GlookoConstants.RegionLookupUrl"/>).
+    ///     Null when the lookup fails or names a host this connector has no region for: the lookup
+    ///     only chooses a server, so the sign-in goes ahead on the fallback.
+    /// </summary>
+    private async Task<string?> LookUpRegionAsync(GlookoConnectorConfiguration config, CancellationToken cancellationToken)
+    {
+        var emailHash = Convert.ToHexStringLower(
+            SHA256.HashData(Encoding.UTF8.GetBytes(config.Email.Trim().ToLowerInvariant())));
+
+        try
+        {
+            using var request = new HttpRequestMessage(
+                HttpMethod.Get, $"{GlookoConstants.RegionLookupUrl}?emailHash={emailHash}");
+            request.Headers.TryAddWithoutValidation("Accept", "application/json");
+            request.Headers.TryAddWithoutValidation("User-Agent", GlookoConstants.UserAgent);
+
+            using var response = await SendSignInRequestAsync(request, config, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Glooko's region lookup failed: {StatusCode}", response.StatusCode);
+                return null;
+            }
+
+            var apiBase = JsonSerializer.Deserialize<GlookoRegionResponse>(
+                await GlookoHttpHelper.ReadResponseAsync(response, cancellationToken))?.Urls?.ApiBase;
+            var region = GlookoConstants.RegionForApiBase(apiBase);
+            if (region is null)
+                _logger.LogWarning("Glooko's region lookup named a server with no known region: {ApiBase}", apiBase);
+
+            return region;
+        }
+        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
+        {
+            _logger.LogWarning(ex, "Glooko's region lookup failed");
+            return null;
+        }
+    }
+
+    /// <summary>
+    ///     Performs one sign-in attempt on <paramref name="region"/>, returning the session cookie and
+    ///     the metadata cached with it, or null plus whether the failure is worth another attempt.
     /// </summary>
     private async Task<(string? SessionCookie, IReadOnlyDictionary<string, string>? Metadata, bool ShouldRetry)> SignInAsync(
-        GlookoConnectorConfiguration config, CancellationToken cancellationToken)
+        GlookoConnectorConfiguration config, string region, CancellationToken cancellationToken)
     {
-        var baseUrl = GlookoConstants.ResolveBaseUrl(config.Server);
-        var webOrigin = GlookoConstants.ResolveWebOrigin(config.Server);
+        var baseUrl = GlookoConstants.ResolveBaseUrl(region);
+        var webOrigin = GlookoConstants.ResolveWebOrigin(region);
 
         string signInPath;
         string loginJson;
@@ -129,6 +194,9 @@ public class GlookoAuthTokenProvider(
             else
                 _logger.LogError("Glooko authentication failed with non-retryable error: {StatusCode}",
                     response.StatusCode);
+
+            if (response.StatusCode == HttpStatusCode.Unauthorized && !GlookoConstants.IsAutoRegion(config.Server))
+                await LogRegionMismatchAsync(config, region, cancellationToken);
 
             return (null, null, shouldRetry);
         }
@@ -209,11 +277,30 @@ public class GlookoAuthTokenProvider(
                 return (null, null, profileShouldRetry);
         }
 
-        var metadata = new Dictionary<string, string> { ["SessionCookie"] = sessionCookie };
+        var metadata = new Dictionary<string, string>
+        {
+            ["SessionCookie"] = sessionCookie,
+            [RegionMetadataKey] = region,
+        };
         if (userData != null)
             metadata["UserData"] = JsonSerializer.Serialize(userData);
 
         return (sessionCookie, metadata, false);
+    }
+
+    /// <summary>
+    ///     Logs the region Glooko's lookup names for an account a configured region refused, when it
+    ///     differs: a sign-in on the wrong server is answered 401, like a wrong password. The lookup
+    ///     also answers for an email Glooko does not know, so this is a hint, not a diagnosis.
+    /// </summary>
+    private async Task LogRegionMismatchAsync(
+        GlookoConnectorConfiguration config, string region, CancellationToken cancellationToken)
+    {
+        var lookedUp = await LookUpRegionAsync(config, cancellationToken);
+        if (lookedUp is not null && !string.Equals(lookedUp, region.Trim(), StringComparison.OrdinalIgnoreCase))
+            _logger.LogWarning(
+                "Glooko refused the sign-in on {BaseUrl}, and its region lookup names {LookedUpRegion} for this email",
+                GlookoConstants.ResolveBaseUrl(region), lookedUp);
     }
 
     /// <summary>
@@ -265,4 +352,17 @@ public class GlookoUserData
 public class GlookoUserLogin
 {
     [JsonPropertyName("glookoCode")] public string? GlookoCode { get; set; }
+}
+
+/// <summary>
+///     The part of Glooko's region lookup answer the connector reads.
+/// </summary>
+internal sealed class GlookoRegionResponse
+{
+    [JsonPropertyName("urls")] public GlookoRegionUrls? Urls { get; set; }
+}
+
+internal sealed class GlookoRegionUrls
+{
+    [JsonPropertyName("apiBase")] public string? ApiBase { get; set; }
 }
