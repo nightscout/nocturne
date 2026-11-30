@@ -77,6 +77,10 @@ public class GlookoConnectorService
             context.UserData = JsonSerializer.Deserialize<GlookoUserData>(userDataJson);
         }
 
+        if (cached?.Metadata != null
+            && cached.Metadata.TryGetValue(GlookoAuthTokenProvider.RegionMetadataKey, out var region))
+            context.Region = region;
+
         TrackSuccessfulRequest();
     }
 
@@ -100,12 +104,12 @@ public class GlookoConnectorService
 
     /// <summary>
     ///     Sends a GET request to a Glooko API endpoint with standard headers.
-    ///     Relative paths are resolved against the configured server region.
+    ///     Relative paths are resolved against the region the session signed in on.
     /// </summary>
     private async Task<JsonElement?> FetchFromGlookoEndpoint(GlookoSyncContext context, string url)
     {
-        var baseUrl = GlookoConstants.ResolveBaseUrl(context.Config.Server);
-        var webOrigin = GlookoConstants.ResolveWebOrigin(context.Config.Server);
+        var baseUrl = GlookoConstants.ResolveBaseUrl(context.ServerRegion);
+        var webOrigin = GlookoConstants.ResolveWebOrigin(context.ServerRegion);
         var absoluteUrl = url.StartsWith("http", StringComparison.OrdinalIgnoreCase)
             ? url
             : $"{baseUrl}{url}";

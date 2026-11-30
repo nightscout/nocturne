@@ -210,8 +210,10 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
 
     private readonly TimeProvider _clock;
     private readonly bool _refuses;
+    private readonly string? _region;
 
-    public StaticGlookoTokenProvider(TimeProvider? clock = null, bool refuses = false)
+    /// <param name="region">The region the session records it signed in on; null records none.</param>
+    public StaticGlookoTokenProvider(TimeProvider? clock = null, bool refuses = false, string? region = null)
         : base(
             new HttpClient(),
             new ConnectorTokenCache(clock),
@@ -223,6 +225,7 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
     {
         _clock = clock ?? TimeProvider.System;
         _refuses = refuses;
+        _region = region;
     }
 
     protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
@@ -240,12 +243,16 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
         var userData = JsonSerializer.Serialize(
             new GlookoUserData { User = new GlookoUserLogin { GlookoCode = GlookoSyncHarness.PatientCode } });
 
+        var metadata = new Dictionary<string, string>
+        {
+            ["SessionCookie"] = cookie,
+            ["UserData"] = userData,
+        };
+        if (_region is not null)
+            metadata[RegionMetadataKey] = _region;
+
         return Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
-            (cookie, _clock.GetUtcNow().UtcDateTime.AddHours(1), new Dictionary<string, string>
-            {
-                ["SessionCookie"] = cookie,
-                ["UserData"] = userData,
-            }));
+            (cookie, _clock.GetUtcNow().UtcDateTime.AddHours(1), metadata));
     }
 }
 
@@ -304,6 +311,7 @@ internal sealed class GlookoEndpointHandler(
     private readonly Func<int, int> _recordsPerWindow = recordsPerWindow ?? (_ => 1);
     private readonly List<(string Start, string End)> _windows = [];
     private readonly List<string> _requested = [];
+    private readonly HashSet<string> _hosts = new(StringComparer.OrdinalIgnoreCase);
     private readonly Lock _gate = new();
     private bool _forbiddenIssued;
     private int _expiredRequests;
@@ -328,6 +336,12 @@ internal sealed class GlookoEndpointHandler(
         get { lock (_gate) return [.. _windows]; }
     }
 
+    /// <summary>The hosts every request went to.</summary>
+    public IReadOnlyCollection<string> Hosts
+    {
+        get { lock (_gate) return [.. _hosts]; }
+    }
+
     /// <summary>How many times an endpoint was asked, over every date window and sync pass.</summary>
     public int RequestsFor(string endpoint)
     {
@@ -343,6 +357,7 @@ internal sealed class GlookoEndpointHandler(
         lock (_gate)
         {
             _requested.Add(path);
+            _hosts.Add(request.RequestUri?.Host ?? string.Empty);
             healed = recoversAfterForbidden && _forbiddenIssued;
         }
 

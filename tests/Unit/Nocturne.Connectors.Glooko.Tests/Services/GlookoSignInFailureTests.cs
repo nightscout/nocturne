@@ -62,7 +62,10 @@ public class GlookoSignInFailureTests
 
         return await service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.Glucose] },
-            new GlookoConnectorConfiguration { Email = "someone@example.com", Password = "hunter2" },
+            new GlookoConnectorConfiguration
+            {
+                Email = "someone@example.com", Password = "hunter2", Server = GlookoConstants.RegionUS,
+            },
             CancellationToken.None);
     }
 

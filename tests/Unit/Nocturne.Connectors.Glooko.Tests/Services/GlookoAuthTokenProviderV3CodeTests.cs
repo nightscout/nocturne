@@ -127,6 +127,7 @@ public class GlookoAuthTokenProviderV3CodeTests
         {
             Email = "someone@example.com",
             Password = "hunter2",
+            Server = GlookoConstants.RegionUS,
             UseV3Api = true,
             MaxRetryAttempts = maxRetryAttempts,
         };
