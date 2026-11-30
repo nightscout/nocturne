@@ -115,7 +115,7 @@ describe("the goal of a figure", () => {
 });
 
 describe("the strip facts", () => {
-  const facts = (goalFacts as GoalFactsResponse).facts;
+  const facts = (goalFacts as GoalFactsResponse).facts.map((listed) => listed.fact);
 
   it.each(Object.entries(STRIP_FACTS))("names %s as a period fact the API lists for goals", (_, strip) => {
     const fact = facts.find((f) => f.dataset === strip.dataset && f.field.name === strip.field);

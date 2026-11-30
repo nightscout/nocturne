@@ -137,9 +137,11 @@ public class GoalCatalogueTests
             f => $"{f.Dataset}.{f.Field.Name}", f => JsonSerializer.SerializeToNode(f, options)!);
 
         fixture.Should().NotBeEmpty();
-        var differing = fixture
-            .Select(fact => $"{fact!["dataset"]}.{fact["field"]!["name"]}")
-            .Where((key, i) => !listed.TryGetValue(key, out var api) || !JsonNode.DeepEquals(fixture[i], api))
+        fixture.Should().OnlyContain(item => item!["goalInForceId"] == null, "the fixture is a person with no goals");
+        var facts = fixture.Select(item => item!["fact"]!).ToList();
+        var differing = facts
+            .Select(fact => $"{fact["dataset"]}.{fact["field"]!["name"]}")
+            .Where((key, i) => !listed.TryGetValue(key, out var api) || !JsonNode.DeepEquals(facts[i], api))
             .Select(key => listed.TryGetValue(key, out var api) ? api.ToJsonString() : $"{key} is not listed");
         differing.Should().BeEmpty("each fixture fact is the API's");
     }
