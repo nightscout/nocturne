@@ -28,7 +28,7 @@ public class AlarmAckHandlerTests
         var snooze = new AlertSnoozeService(
             _tenant.Contexts.AsNocturneFactory(),
             _tenant.Accessor,
-            Mock.Of<IAlertRepository>(),
+            new Mock<IAlertRepository>().RecordingSnoozesIn(_tenant.Contexts.AsNocturneFactory()).Object,
             _tenant.Broadcast.Object,
             relay,
             new AlertRenotifier(

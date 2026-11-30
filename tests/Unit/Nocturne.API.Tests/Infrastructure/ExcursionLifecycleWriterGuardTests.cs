@@ -8,8 +8,8 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// <summary>
 /// The engine decides an open excursion's acknowledgement, snooze, silence and repeats
 /// (docs/alerts/engine-semantics.md §6.5), and the host stores only what an engine action or
-/// evaluation returned: <c>ExcursionLifecycle.Store</c> for a tracked row, and the lapse, silence and
-/// repeat writes of <c>AlertRepository</c>, which persist a decision under a compare-and-set on the row
+/// evaluation returned: <c>ExcursionLifecycle.Store</c> for a tracked row, and the snooze, lapse, silence
+/// and repeat writes of <c>AlertRepository</c>, which persist a decision under a compare-and-set on the row
 /// the decision read. Each member that writes <c>acknowledged_at</c>, <c>acknowledged_by</c>,
 /// <c>snoozed_until</c>, <c>snooze_count</c>, <c>renotified_at</c>, <c>renotify_count</c>,
 /// <c>renotify_level</c>, <c>renotify_cause</c>, <c>silenced_at</c> or <c>renotify_from</c> is listed
@@ -39,7 +39,7 @@ public partial class ExcursionLifecycleWriterGuardTests
     private static readonly Dictionary<string, string> Writers = new()
     {
         [$"{Api}/Services/Alerts/ExcursionLifecycle.cs: ExcursionLifecycle.Store ({Assign})"] =
-            "writes the post-state an engine action returned onto the tracked excursion or instance",
+            "writes the acknowledgement an engine action returned onto the tracked excursion",
         [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.EndLapsedSnoozeAsync ({Set})"] =
             "ends a lapse the engine did not extend, while the snooze still holds the lapse that was decided, with the re-notification it owes in the same write",
         [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.SilenceExcursionAsync ({Set})"] =
@@ -50,6 +50,8 @@ public partial class ExcursionLifecycleWriterGuardTests
             "opens the excursion the engine's evaluation opened, silent from its opening when the evaluation found it silent",
         [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.ExtendLapsedSnoozeAsync ({Set})"] =
             "writes the extension the engine decided, while the snooze still holds the lapse that was decided",
+        [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.RecordSnoozeAsync ({Set})"] =
+            "writes the snooze the engine decided, while the instance still holds the snooze and count that were decided",
         [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.RecordRepeatAsync ({Set})"] =
             "records the interval repeat the engine decided, with the send it owes in the same write, while every value the decision read still holds",
         [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.StartRepeatClockAsync ({Set})"] =

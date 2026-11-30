@@ -53,7 +53,7 @@ public class AlertSnoozeEndpointTests
         var snoozeService = new AlertSnoozeService(
             TestDbContextFactory.ForOptions(_options, _tenantId),
             tenantAccessor,
-            Mock.Of<IAlertRepository>(),
+            new Mock<IAlertRepository>().RecordingSnoozesIn(TestDbContextFactory.ForOptions(_options, _tenantId)).Object,
             Mock.Of<ISignalRBroadcastService>(),
             Mock.Of<IEngineAlarmRelay>(),
             new AlertRenotifier(

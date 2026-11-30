@@ -46,6 +46,7 @@ public class AlertSnoozeServiceTests
     public AlertSnoozeServiceTests()
     {
         _factory = TestDbContextFactory.ForInMemoryDatabase(_store, Tenant);
+        _repository.RecordingSnoozesIn(_factory.AsNocturneFactory());
         _enricher
             .Setup(e => e.EnrichAsync(It.IsAny<SensorContext>(), It.IsAny<IEnumerable<AlertRuleSnapshot>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((SensorContext ctx, IEnumerable<AlertRuleSnapshot> _, CancellationToken _) => ctx);
@@ -328,6 +329,28 @@ public class AlertSnoozeServiceTests
         var outcome = await CreateService().SnoozeAsync(seeded.InstanceId, 15, actingFor: null, at: null, CancellationToken.None);
 
         outcome.Result.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task A_snooze_that_loses_every_claim_fails_and_quiets_nothing()
+    {
+        var seeded = await SeedAsync();
+        _repository
+            .Setup(r => r.RecordSnoozeAsync(
+                It.IsAny<Guid>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<int>(),
+                It.IsAny<AlertActor>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        var snooze = () => CreateService().SnoozeAsync(seeded.InstanceId, 15, actingFor: null, at: null, CancellationToken.None);
+
+        await snooze.Should().ThrowAsync<DbUpdateConcurrencyException>();
+        _repository.Verify(r => r.RecordSnoozeAsync(
+            seeded.InstanceId, null, 0, Now.AddMinutes(15), 1, It.IsAny<AlertActor>(), Now, It.IsAny<CancellationToken>()),
+            Times.Exactly(3), "each attempt decides again from a fresh read");
+        _repository.Verify(r => r.ExpirePendingDeliveriesAsync(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
+        _alarmRelay.Verify(
+            r => r.ClearIfQuietAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     // ---- ResumeAsync ----

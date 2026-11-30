@@ -14,7 +14,7 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// request body.
 /// </remarks>
 [Table("alert_excursion_events")]
-public class AlertExcursionEventEntity : ITenantScoped
+public class AlertExcursionEventEntity : ITenantScoped, IIdentified
 {
     [Key]
     public Guid Id { get; set; }

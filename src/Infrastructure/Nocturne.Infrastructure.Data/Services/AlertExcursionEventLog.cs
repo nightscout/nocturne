@@ -78,7 +78,7 @@ public static class AlertExcursionEventLog
     }
 
     /// <summary>Adds an event to <paramref name="db"/>, to be saved with the change it records.</summary>
-    public static void Add(
+    public static AlertExcursionEventEntity Add(
         NocturneDbContext db,
         Guid tenantId,
         Guid excursionId,
@@ -100,7 +100,7 @@ public static class AlertExcursionEventLog
             ActorLabel = actor.Label,
             GrantId = actor.GrantId,
             SnoozedUntil = snoozedUntil,
-        });
+        }).Entity;
 
     /// <summary>
     /// The events of <paramref name="excursionIds"/>, oldest first, read in a batch with the names of
