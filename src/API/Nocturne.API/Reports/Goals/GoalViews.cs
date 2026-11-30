@@ -37,6 +37,40 @@ public enum GoalUncheckableReason
     UnknownFact,
 }
 
+/// <summary>Why a reader cannot put a goal in force.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<GoalAcceptRefusal>))]
+public enum GoalAcceptRefusal
+{
+    /// <summary>The goal is not a proposal.</summary>
+    NotProposed,
+
+    /// <summary>The goal it is the next step of is no longer in force.</summary>
+    PredecessorReplaced,
+
+    /// <summary>It follows no goal, and its fact now has a goal in force.</summary>
+    FactHasActiveGoal,
+
+    /// <summary>An owner could accept it, and the reader does not act as one.</summary>
+    NotOwner,
+}
+
+/// <summary>Why a reader cannot set a goal, and can at most propose one.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<GoalSetRefusal>))]
+public enum GoalSetRefusal
+{
+    /// <summary>The reader does not hold <c>goals.write</c>.</summary>
+    NoWriteAccess,
+
+    /// <summary>The reader is not an owner of the site.</summary>
+    NotOwner,
+
+    /// <summary>
+    /// The reader is an owner, on a delegated credential that does not hold full access: they set goals from a sign-in
+    /// session.
+    /// </summary>
+    OwnerNeedsOwnSession,
+}
+
 /// <summary>A range of time a figure was read over.</summary>
 public sealed record GoalPeriod([property: Required] DateTimeOffset From, [property: Required] DateTimeOffset To);
 
@@ -118,10 +152,7 @@ public sealed record GoalStep(
 /// <param name="Progress">For an active or proposed goal the reader can check; else null.</param>
 /// <param name="Uncheckable">Why the reader cannot check the goal's fact, and so gets no progress and no reached entry.</param>
 /// <param name="MissingScope">The scope the reader lacks, when <see cref="Uncheckable"/> is a missing scope.</param>
-/// <param name="CanAccept">
-/// A proposal an owner may put in force now: false for a next step of a goal no longer active, and for a goal that follows
-/// none on a fact that now has an active goal. An owner may still decline it. False for any goal not proposed.
-/// </param>
+/// <param name="CanAccept">Whether the reader may put the goal in force now: <see cref="CannotAccept"/> is null.</param>
 /// <param name="Label">The fact's label; the stored field name for a fact the engine no longer has.</param>
 /// <param name="Color">The fact's colour; null for a fact with none.</param>
 /// <param name="ScaleMax">
@@ -135,6 +166,11 @@ public sealed record GoalStep(
 /// <param name="Overdue">
 /// The goal is in force and its due date is before today on the person's calendar. It says nothing of whether the goal
 /// is met: <see cref="Progress"/> does.
+/// </param>
+/// <param name="CannotAccept">
+/// Why the reader cannot put the goal in force; null when they can. What keeps an owner from it comes before the reader
+/// not being one: the goal is not a proposal, it is a next step of a goal no longer active, or it follows none on a fact
+/// that now has an active goal. An owner may still decline it.
 /// </param>
 public sealed record GoalView(
     [property: Required] Guid Id,
@@ -163,7 +199,8 @@ public sealed record GoalView(
     ChartColor? Color,
     double? ScaleMax,
     GoalRange? Range,
-    [property: Required] bool Overdue);
+    [property: Required] bool Overdue,
+    GoalAcceptRefusal? CannotAccept = null);
 
 /// <summary>The person's goals for the reader, oldest first, and the writes the reader may make.</summary>
 /// <param name="CanSet">
@@ -171,10 +208,55 @@ public sealed record GoalView(
 /// set, accept, decline and retire goals.
 /// </param>
 /// <param name="CanPropose">The reader holds <c>goals.write</c> but is not an owner: a goal they write waits for an owner.</param>
+/// <param name="CannotSet">Why <see cref="CanSet"/> is false; null when it is true.</param>
 public sealed record GoalsResponse(
     [property: Required] IReadOnlyList<GoalView> Goals,
     [property: Required] bool CanSet,
-    [property: Required] bool CanPropose);
+    [property: Required] bool CanPropose,
+    GoalSetRefusal? CannotSet = null);
+
+/// <summary>How much data a fact's figure stands on.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<GoalFigureData>))]
+public enum GoalFigureData
+{
+    /// <summary>The data covers enough of the period to judge a goal on.</summary>
+    Enough,
+
+    /// <summary>The fact has no value over the period.</summary>
+    NoData,
+
+    /// <summary>The data covers too little of the period to judge a goal on; the figure is of the data there is.</summary>
+    TooLittleData,
+}
+
+/// <summary>
+/// A fact's figure over the last days, for a reader who is writing a goal on it: what the goal would be compared with
+/// now, and how its pin draws. It states nothing about any goal.
+/// </summary>
+/// <param name="Unit">The unit of <see cref="Value"/>: the fact's own, mg/dL for glucose; null for a fact without one.</param>
+/// <param name="ScaleMax">The top of the pin's bar, in <see cref="Unit"/>.</param>
+/// <param name="Range">The glucose the fact counts, as <see cref="GoalView.Range"/> gives it.</param>
+/// <param name="Value">The figure over <see cref="Period"/>; null when there is none, or the reader cannot check the fact.</param>
+/// <param name="Period">The range the figure was read over; null when nothing was read.</param>
+/// <param name="Data">How much data the figure stands on; null when nothing was read.</param>
+/// <param name="Coverage">For a fact with a coverage field, the percent of the period the data covers.</param>
+/// <param name="Uncheckable">Why the reader cannot check the fact, and so gets no figure.</param>
+/// <param name="MissingScope">The scope the reader lacks, when <see cref="Uncheckable"/> is a missing scope.</param>
+public sealed record GoalFigure(
+    [property: Required] string Dataset,
+    [property: Required] string Field,
+    [property: Required] int Days,
+    [property: Required] string Label,
+    string? Unit,
+    ChartColor? Color,
+    double? ScaleMax,
+    GoalRange? Range,
+    double? Value,
+    GoalPeriod? Period,
+    GoalFigureData? Data,
+    double? Coverage,
+    GoalUncheckableReason? Uncheckable,
+    string? MissingScope);
 
 /// <summary>Goals and their judgings as the API returns them.</summary>
 internal static class GoalViews
@@ -218,7 +300,51 @@ internal static class GoalViews
             judging.Condition?.Field.Color,
             judging.Condition is { } condition ? GoalCatalogue.ScaleMaxOf(condition) : null,
             RangeOf(judging),
-            today is { } date && IsOverdue(goal, date));
+            today is { } date && IsOverdue(goal, date),
+            AcceptRefusalOf(goal, all));
+    }
+
+    /// <summary>
+    /// <paramref name="views"/> as a reader who acts as an owner of the site, or does not, gets them: one who does not
+    /// can accept nothing, and a goal an owner could accept says so (<see cref="GoalAcceptRefusal.NotOwner"/>).
+    /// </summary>
+    public static IReadOnlyList<GoalView> ForReader(IReadOnlyList<GoalView> views, bool actsAsOwner) =>
+        actsAsOwner
+            ? views
+            : [.. views.Select(v => v with { CanAccept = false, CannotAccept = v.CannotAccept ?? GoalAcceptRefusal.NotOwner })];
+
+    /// <summary>Why the reader cannot set a goal; null when they can.</summary>
+    public static GoalSetRefusal? SetRefusalOf(bool holdsGoalsWrite, bool hasOwnerMembership, bool credentialActsAsOwner) =>
+        !holdsGoalsWrite ? GoalSetRefusal.NoWriteAccess
+        : !hasOwnerMembership ? GoalSetRefusal.NotOwner
+        : !credentialActsAsOwner ? GoalSetRefusal.OwnerNeedsOwnSession
+        : null;
+
+    /// <summary>The figure <paramref name="judging"/> read for <paramref name="unsaved"/>, a goal that is not stored, without its judgement.</summary>
+    public static GoalFigure FigureOf(Goal unsaved, GoalJudging judging)
+    {
+        var read = judging.Judgement;
+        return new GoalFigure(
+            unsaved.Dataset,
+            unsaved.Field,
+            unsaved.Days,
+            judging.Condition?.Field.Label ?? unsaved.Field,
+            judging.Condition?.Field.Unit,
+            judging.Condition?.Field.Color,
+            judging.Condition is { } condition ? GoalCatalogue.ScaleMaxOf(condition) : null,
+            RangeOf(judging),
+            read?.Value,
+            read?.Window is { } window ? PeriodOf(window) : null,
+            read?.Outcome switch
+            {
+                null => null,
+                FlagOutcome.NoData => GoalFigureData.NoData,
+                FlagOutcome.TooLittleData => GoalFigureData.TooLittleData,
+                _ => GoalFigureData.Enough,
+            },
+            read?.Coverage,
+            judging.Uncheckable,
+            judging.MissingScope);
     }
 
     /// <summary>
@@ -253,11 +379,22 @@ internal static class GoalViews
     /// Whether an owner may put <paramref name="goal"/> in force now, as <paramref name="all"/> (every goal of the site)
     /// stands: a proposal whose predecessor is active, or that follows none on a fact with no active goal.
     /// </summary>
-    internal static bool CanAccept(Goal goal, IReadOnlyDictionary<Guid, Goal> all) =>
-        goal.State == GoalState.Proposed
-        && (goal.PreviousGoalId is { } previous
-            ? all.GetValueOrDefault(previous) is { State: GoalState.Active }
-            : !all.Values.Any(g => g.State == GoalState.Active && g.Dataset == goal.Dataset && g.Field == goal.Field));
+    internal static bool CanAccept(Goal goal, IReadOnlyDictionary<Guid, Goal> all) => AcceptRefusalOf(goal, all) is null;
+
+    /// <summary>Why no owner may put <paramref name="goal"/> in force now; null when one may (<see cref="CanAccept"/>).</summary>
+    internal static GoalAcceptRefusal? AcceptRefusalOf(Goal goal, IReadOnlyDictionary<Guid, Goal> all)
+    {
+        if (goal.State != GoalState.Proposed)
+            return GoalAcceptRefusal.NotProposed;
+        if (goal.PreviousGoalId is { } previous)
+            return all.GetValueOrDefault(previous) is { State: GoalState.Active } ? null : GoalAcceptRefusal.PredecessorReplaced;
+
+        return ActiveOn(goal.Dataset, goal.Field, all.Values) is null ? null : GoalAcceptRefusal.FactHasActiveGoal;
+    }
+
+    /// <summary>The goal in force on the fact <paramref name="field"/> of <paramref name="dataset"/>, if it has one.</summary>
+    internal static Goal? ActiveOn(string dataset, string field, IEnumerable<Goal> all) =>
+        all.FirstOrDefault(g => g.State == GoalState.Active && g.Dataset == dataset && g.Field == field);
 
     /// <summary>
     /// The state a reader sees: one kept from the record (<see cref="GoalJudging.ShowsRecord"/>) sees a replacement, not

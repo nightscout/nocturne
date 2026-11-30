@@ -48,6 +48,8 @@ declare global {
 			issues?: RustValidationIssue[];
 			/** The stable machine code of the problem, when the rejection carried one. */
 			code?: string;
+			/** The server's messages for each field it refused, keyed as the API names the field. */
+			fields?: Record<string, string[]>;
 		}
 		type TenantStatus = TenantStatusResponse;
 		/** How this request's status call settled: its body, or the failure the client threw. */

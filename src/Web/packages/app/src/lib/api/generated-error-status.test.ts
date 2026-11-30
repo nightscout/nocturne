@@ -7,6 +7,7 @@ import config from "../../../../../remote-codegen.config";
 import {
   describeSubmitError,
   errorCode,
+  errorFields,
   errorIssues,
   errorMessage,
   errorStatus,
@@ -14,7 +15,7 @@ import {
 import { missingItemError, rateLimitedError } from "../forms/submit-messages.svelte";
 import { remoteErrorMessage } from "./remote-error";
 import { signInAddressForRequest } from "#lib/server/request-sign-in.js";
-import { parseCode, parseErrorBody, parseIssues } from "./error-body";
+import { parseCode, parseErrorBody, parseFieldErrors, parseIssues } from "./error-body";
 import {
   EmailConfirmationClient,
   TotpSetupFailure,
@@ -41,7 +42,7 @@ import {
  */
 async function crossTheBoundary(thrown: unknown): Promise<unknown> {
   const compiled = await transformWithEsbuild(
-    `(err, status, error, parseErrorBody, parseIssues, parseCode) => { ${config.errorHandling.on500("get invite info")}; }`,
+    `(err, status, error, parseErrorBody, parseIssues, parseCode, parseFieldErrors) => { ${config.errorHandling.on500("get invite info")}; }`,
     "on500.ts",
     { loader: "ts" }
   );
@@ -54,11 +55,12 @@ async function crossTheBoundary(thrown: unknown): Promise<unknown> {
     error: typeof import("@sveltejs/kit").error,
     parseErrorBody: typeof import("./error-body").parseErrorBody,
     parseIssues: typeof import("./error-body").parseIssues,
-    parseCode: typeof import("./error-body").parseCode
+    parseCode: typeof import("./error-body").parseCode,
+    parseFieldErrors: typeof import("./error-body").parseFieldErrors
   ) => never = new Function(`return ${source}`)();
 
   try {
-    flatten(thrown, errorStatus(thrown), error, parseErrorBody, parseIssues, parseCode);
+    flatten(thrown, errorStatus(thrown), error, parseErrorBody, parseIssues, parseCode, parseFieldErrors);
   } catch (crossed) {
     return crossed;
   }
@@ -376,6 +378,34 @@ describe("the problem code a generated remote function forwards", () => {
 
     expect(errorMessage(crossed)).toBe("Too many requests");
     expect(errorCode(crossed)).toBe("github_rate_limited");
+  });
+
+  it("forwards the messages of each refused field on a 400, beside the flattened message", async () => {
+    const crossed = await crossTheBoundary({
+      status: 400,
+      title: "One or more validation errors occurred.",
+      errors: { value: ["Send a value of Time in range from 0 to 100."], days: ["Send the last N days.", 7], bad: 3 },
+    });
+
+    expect(errorStatus(crossed)).toBe(400);
+    expect(errorFields(crossed)).toEqual({
+      value: ["Send a value of Time in range from 0 to 100."],
+      days: ["Send the last N days."],
+    });
+    expect(errorMessage(crossed)).toContain("Send a value of Time in range from 0 to 100.");
+  });
+
+  it("forwards the refused fields of a body NSwag left unparsed, and none where the body has none", async () => {
+    const unparsed = await crossTheBoundary({
+      status: 400,
+      message: UNDECLARED_STATUS_MESSAGE,
+      response: JSON.stringify({ errors: { field: ["CV is a value as it is now."] } }),
+    });
+    const coded = await crossTheBoundary({ status: 409, detail: "This fact already has a goal in force.", code: "goal_active_for_fact" });
+
+    expect(errorFields(unparsed)).toEqual({ field: ["CV is a value as it is now."] });
+    expect(errorFields(coded)).toBeUndefined();
+    expect(errorFields(new Error("offline"))).toBeUndefined();
   });
 
   it("keeps the issues beside the code on a 400", async () => {

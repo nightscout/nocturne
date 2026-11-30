@@ -23,12 +23,26 @@ public sealed record GoalPresetSet(
     [property: Required] string Source,
     [property: Required] IReadOnlyList<GoalPreset> Goals);
 
+/// <summary>A fact a goal may name, and its goal in force.</summary>
+/// <param name="Fact">The fact as the custom reports catalogue lists it, its field permitted or not by the caller's scopes.</param>
+/// <param name="GoalInForceId">
+/// The goal in force on the fact; null when it has none. A fact with one takes no new goal, only that goal's next step.
+/// </param>
+public sealed record GoalFact([property: Required] CustomReportFlagFact Fact, Guid? GoalInForceId)
+{
+    /// <summary><paramref name="fact"/> with the goal of <paramref name="goals"/> that is in force on it.</summary>
+    public static GoalFact Of(CustomReportFlagFact fact, IReadOnlyList<Goal> goals) =>
+        new(fact, GoalViews.ActiveOn(fact.Dataset, fact.Field.Name, goals)?.Id);
+}
+
 /// <summary>The facts a goal may name, and the consensus sets the editor offers first.</summary>
-/// <param name="Facts">Every period fact, each field permitted or not by the caller's scopes, with the scopes it needs.</param>
+/// <param name="Facts">
+/// Every period fact, each field permitted or not by the caller's scopes, with the scopes it needs and its goal in force.
+/// </param>
 /// <param name="HistoryLimited">The caller reads only the last 24 hours of the person, so can check no goal's progress.</param>
 public sealed record GoalFactsResponse(
     [property: Required] IReadOnlyList<GoalPresetSet> Presets,
-    [property: Required] IReadOnlyList<CustomReportFlagFact> Facts,
+    [property: Required] IReadOnlyList<GoalFact> Facts,
     [property: Required] bool HistoryLimited);
 
 /// <summary>The facts a goal may name, the consensus presets, and the checks a goal takes before it is saved.</summary>
@@ -48,6 +62,12 @@ public interface IGoalCatalogue
     /// when it checks.
     /// </summary>
     IReadOnlyDictionary<string, string[]> Check(string dataset, string field, int days, GoalComparison comparison, double value);
+
+    /// <summary>
+    /// What is wrong with a fact and days a figure is asked for, keyed as <see cref="Check"/> keys it; empty when a goal
+    /// may name them.
+    /// </summary>
+    IReadOnlyDictionary<string, string[]> CheckFigure(string dataset, string field, int days);
 }
 
 /// <inheritdoc cref="IGoalCatalogue"/>
@@ -137,6 +157,9 @@ internal sealed class GoalCatalogue(IReportDatasetRegistry registry, ReportSpecV
     /// </summary>
     public IReadOnlyDictionary<string, string[]> Check(string dataset, string field, int days, GoalComparison comparison, double value) =>
         CheckFact(dataset, field, days, comparison, value).Errors;
+
+    public IReadOnlyDictionary<string, string[]> CheckFigure(string dataset, string field, int days) =>
+        Check(dataset, field, days, GoalComparison.AtLeast, 0);
 
     internal (FlagFactCondition? Condition, IReadOnlyDictionary<string, string[]> Errors) CheckFact(
         string dataset, string field, int days, GoalComparison comparison, double value)

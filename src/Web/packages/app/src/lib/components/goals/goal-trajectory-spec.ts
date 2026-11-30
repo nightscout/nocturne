@@ -1,4 +1,5 @@
 import type { ReportResult } from "@nocturne/charts/core";
+import type { GoalView } from "@nocturne/api-client";
 
 /** The longest range `rolling_figures` and `goals` read: the API refuses a longer one. */
 export const MAX_TRAJECTORY_DAYS = 183;
@@ -16,6 +17,19 @@ export interface GoalTrajectoryRequest {
   days: number;
   /** When the goal's first step came into force, in Unix milliseconds. */
   since: number;
+}
+
+/** The request for a goal's trajectory: the goal's own fact and days, from the start of its first step. */
+export function trajectoryRequest(
+  goal: Pick<GoalView, "id" | "dataset" | "field" | "days" | "steps" | "agreedAt" | "createdAt">
+): GoalTrajectoryRequest {
+  return {
+    goalId: goal.id,
+    dataset: goal.dataset,
+    field: goal.field,
+    days: goal.days,
+    since: Date.parse(goal.steps[0]?.agreedAt ?? goal.agreedAt ?? goal.createdAt),
+  };
 }
 
 /**

@@ -4,6 +4,7 @@ import {
   GoalOutcome,
   GoalState,
   GoalUncheckableReason,
+  type GoalProgress,
   type GoalRecordEntry,
   type GoalView,
 } from "@nocturne/api-client";
@@ -205,8 +206,16 @@ export function uncheckableLine(goal: Pick<GoalView, "uncheckable" | "missingSco
   }
 }
 
+/**
+ * What a pin draws: a goal's terms and scale, and the figure it stands on. A goal that is not saved has a figure
+ * without a judgement.
+ */
+export type PinnedGoal = Pick<GoalView, "unit" | "comparison" | "value" | "dueOn" | "state" | "scaleMax" | "color"> & {
+  progress?: Partial<Pick<GoalProgress, "value" | "outcome" | "met">>;
+};
+
 /** Whether the page states a met or not met judgement for the goal: only for a goal in force with a judged figure. */
-export function isJudged(goal: GoalView): boolean {
+export function isJudged(goal: Pick<PinnedGoal, "state" | "progress">): boolean {
   const outcome = goal.progress?.outcome;
   return goal.state === GoalState.Active && (outcome === GoalOutcome.Met || outcome === GoalOutcome.NotMet);
 }
@@ -244,13 +253,39 @@ export function recordLine(goal: RuledGoal, entry: GoalRecordEntry, viewerId: st
   }
 }
 
-/** A proposal that waits for an owner: who proposed a goal for which fact, the goal's terms, and when. */
+/**
+ * The terms of the goal a next step follows, in brackets after a sentence's words for that goal: " (at most 36%)". Empty
+ * where the goal's steps do not hold the goal it follows.
+ */
+function followedTerms(goal: Pick<GoalView, "previousGoalId" | "steps" | "unit">): string {
+  const followed = goal.steps.find((step) => step.goalId === goal.previousGoalId);
+  return followed ? ` (${ruleInSentence({ unit: goal.unit, comparison: followed.comparison, value: followed.value, dueOn: undefined })})` : "";
+}
+
+/**
+ * A proposal that waits for an owner: who proposed a goal for which fact, the goal's terms, and when. A proposal that
+ * is the next step of a goal says so, with the terms of the goal it follows: accepting it ends that goal.
+ */
 export function proposalLine(goal: GoalView, viewerId: string | undefined): string {
   const proposed = goal.record.find((entry) => entry.kind === GoalEventKind.Proposed);
   const who = memberName(goal.proposedBy ?? proposed, viewerId);
   const days = formatNumber(goal.days);
   const on = formatMediumDate(proposed?.at ?? goal.createdAt);
-  return `${who} proposed a goal for ${measureName(goal)}. The goal is ${ruleInSentence(goal)}, for the last ${days} days. Proposed ${on}.`;
+  const terms = `${ruleInSentence(goal)}, for the last ${days} days. Proposed ${on}.`;
+  return goal.previousGoalId
+    ? `${who} proposed the next step of the goal for ${measureName(goal)}${followedTerms(goal)}. The next step is ${terms}`
+    : `${who} proposed a goal for ${measureName(goal)}. The goal is ${terms}`;
+}
+
+/** What accepting a next step does to the goal it follows, for the confirmation an owner gets. */
+export function acceptStepLine(goal: Pick<GoalView, "previousGoalId" | "steps" | "unit">): string {
+  return `The goal in force${followedTerms(goal)} moves to Past goals. Its record stays.`;
+}
+
+/** What an owner's next step does to the goal it follows: the sentence `acceptStepLine` gives for a proposal. */
+export function setStepLine(follows: Pick<GoalView, "unit" | "comparison" | "value">): string {
+  const terms = ruleInSentence({ unit: follows.unit, comparison: follows.comparison, value: follows.value, dueOn: undefined });
+  return `The goal in force (${terms}) moves to Past goals. Its record stays.`;
 }
 
 /** How a goal that is no longer in force ended. */
@@ -276,7 +311,7 @@ export function declinedLine(goal: Pick<GoalView, "record" | "state" | "endedAt"
 }
 
 /** What a screen reader says for the bar and its pin. */
-export function pinLabel(goal: GoalView): string {
+export function pinLabel(goal: PinnedGoal): string {
   const rule = ruleInSentence(goal);
   if (goal.state === GoalState.Proposed) return `Goal: ${rule}. Proposed. Not in force.`;
   const value = goal.progress?.value;
@@ -284,4 +319,9 @@ export function pinLabel(goal: GoalView): string {
   const figure = measureValue(goal, value);
   if (!isJudged(goal)) return `${figure}. Goal: ${rule}.`;
   return `${figure}. Goal: ${rule}. ${goal.progress?.met ? "Met" : "Not met"}.`;
+}
+
+/** The unit a reader enters and reads a fact's values in: the reader's glucose unit, or the fact's own. */
+export function unitLabel(goal: Pick<GoalView, "unit">): string {
+  return isGlucose(goal) ? bgLabel() : (goal.unit ?? "");
 }

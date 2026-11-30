@@ -1,10 +1,15 @@
 import {
   ChartColor,
+  GoalAcceptRefusal,
   GoalComparison,
   GoalEventKind,
   GoalOutcome,
   GoalState,
+  GoalFigureData,
   type CustomReportRunResponse,
+  type GoalFact,
+  type GoalFactsResponse,
+  type GoalFigure,
   type GoalProgress,
   type GoalView,
   type GoalsResponse,
@@ -71,6 +76,7 @@ export function makeGoal(over: Partial<GoalView> = {}): GoalView {
     ],
     progress: makeProgress(),
     canAccept: false,
+    cannotAccept: GoalAcceptRefusal.NotProposed,
     overdue: false,
     ...over,
   };
@@ -165,5 +171,80 @@ export function makeTrajectoryRun(over: { measured?: number[]; timeZone?: string
         },
       ],
     },
+  };
+}
+
+function fact(name: string, label: string, unit: string, scopes: string[], permitted = true): GoalFact {
+  return {
+    fact: {
+      dataset: "glucose_statistics",
+      field: { name, label, kind: unit === "%" ? "percent" : "number", unit, description: label, permitted, setting: false },
+      kind: "period",
+      scopes,
+      maxDays: 90,
+    },
+  };
+}
+
+/**
+ * The goal facts as the API answers them: the two consensus sets, and six period facts. The reader holds no
+ * `therapy.read`, so time in own range is not permitted.
+ */
+export function makeFacts(over: Partial<GoalFactsResponse> = {}): GoalFactsResponse {
+  const general = ["glucose.read", "reports.read"];
+  const at = (field: string, comparison: GoalComparison, value: number) => ({
+    dataset: "glucose_statistics",
+    field,
+    days: 14,
+    comparison,
+    value,
+  });
+  return {
+    presets: [
+      {
+        id: "consensus-2019",
+        source: "International consensus on time in range, 2019",
+        goals: [
+          at("timeInRangePercent", GoalComparison.AtLeast, 70),
+          at("timeBelow", GoalComparison.AtMost, 4),
+          at("timeAbove", GoalComparison.AtMost, 25),
+          at("cv", GoalComparison.AtMost, 36),
+        ],
+      },
+      {
+        id: "consensus-2019-older-or-high-risk",
+        source: "International consensus on time in range, 2019: older or high-risk adults",
+        goals: [at("timeInRangePercent", GoalComparison.AtLeast, 50), at("timeBelow", GoalComparison.AtMost, 1)],
+      },
+    ],
+    facts: [
+      fact("timeInRangePercent", "Time in consensus range", "%", general),
+      fact("timeBelow", "Time below consensus range", "%", general),
+      fact("timeAbove", "Time above consensus range", "%", general),
+      fact("cv", "CV", "%", general),
+      fact("mean", "Mean glucose", "mg/dL", general),
+      fact("timeInOwnRange", "Time in own range", "%", [...general, "therapy.read"], false),
+    ],
+    historyLimited: false,
+    ...over,
+  };
+}
+
+/** A fact's figure as the API answers it for the editor's preview: time in consensus range, 54% over 14 days. */
+export function makeFigure(over: Partial<GoalFigure> = {}): GoalFigure {
+  return {
+    dataset: "glucose_statistics",
+    field: "timeInRangePercent",
+    days: 14,
+    label: "Time in consensus range",
+    unit: "%",
+    color: ChartColor.GlucoseInRange,
+    scaleMax: 100,
+    range: { low: 70, high: 180, variesOverDay: false },
+    value: 54,
+    period: { from: "2026-11-15T12:00:00Z", to: "2026-11-29T12:00:00Z" },
+    data: GoalFigureData.Enough,
+    coverage: 96,
+    ...over,
   };
 }

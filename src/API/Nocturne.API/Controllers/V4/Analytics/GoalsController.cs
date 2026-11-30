@@ -97,27 +97,59 @@ public class GoalsController(
     public async Task<ActionResult<GoalsResponse>> GetGoals([FromQuery] bool progress = true, CancellationToken ct = default)
     {
         var all = await goals.GetAllAsync(ct);
-        var views = progress
-            ? await ViewsAsync(all, all, StatusCodes.Status200OK, ct)
-            : judge.ViewTerms(
-                all, all, HttpContext.GetGrantedScopes(), HttpContext.IsCallerHistoryClamped(),
-                await GoalJudge.TodayAsync(HttpContext.RequestServices, time.GetUtcNow(), ct));
         var mayWrite = HttpContext.HasScope(Scope.GoalsWrite);
-        var owner = mayWrite && await CallerIsOwnerAsync(ct);
-        return Ok(new GoalsResponse(views, CanSet: owner, CanPropose: mayWrite && !owner));
+        var cannotSet = GoalViews.SetRefusalOf(mayWrite, mayWrite && await CallerHasOwnerMembershipAsync(ct), CredentialActsAsOwner());
+        var owner = cannotSet is null;
+        var views = progress
+            ? await ViewsAsync(all, all, owner, StatusCodes.Status200OK, ct)
+            : GoalViews.ForReader(
+                judge.ViewTerms(
+                    all, all, HttpContext.GetGrantedScopes(), HttpContext.IsCallerHistoryClamped(),
+                    await GoalJudge.TodayAsync(HttpContext.RequestServices, time.GetUtcNow(), ct)),
+                owner);
+        return Ok(new GoalsResponse(views, CanSet: owner, CanPropose: mayWrite && !owner, cannotSet));
     }
 
     /// <summary>
     /// The consensus preset sets, each naming its source, and every period fact a goal may name, each field permitted or
-    /// not by the caller's scopes, with the scopes it needs. Reads no data.
+    /// not by the caller's scopes, with the scopes it needs and its goal in force. Reads the goals, and no figure.
     /// </summary>
     [HttpGet("facts")]
     [RequireScope(Scope.ReportsRead)]
     [RemoteQuery]
     [ProducesResponseType(typeof(GoalFactsResponse), StatusCodes.Status200OK)]
-    public ActionResult<GoalFactsResponse> GetGoalFacts() =>
-        Ok(new GoalFactsResponse(
-            catalogue.Presets, catalogue.FactsFor(HttpContext.GetGrantedScopes()), HttpContext.IsCallerHistoryClamped()));
+    public async Task<ActionResult<GoalFactsResponse>> GetGoalFacts(CancellationToken ct)
+    {
+        var all = await goals.GetAllAsync(ct);
+        return Ok(new GoalFactsResponse(
+            catalogue.Presets,
+            [.. catalogue.FactsFor(HttpContext.GetGrantedScopes()).Select(fact => GoalFact.Of(fact, all))],
+            HttpContext.IsCallerHistoryClamped()));
+    }
+
+    /// <summary>
+    /// The figure of a period fact over the last days, as a goal on it would be compared with now, for the editor's
+    /// preview. Judges no goal and stores nothing. A caller who cannot check the fact gets the reason and no figure.
+    /// </summary>
+    /// <param name="days">The last N days the figure covers, 1 to 90.</param>
+    /// <param name="dataset">The dataset of the fact, as the goal facts list names it.</param>
+    /// <param name="field">The fact: a period fact of the dataset.</param>
+    [HttpGet("figure")]
+    [RequireScope(Scope.ReportsRead)]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(GoalFigure), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<GoalFigure>> GetGoalFigure(
+        [FromQuery, Required] int days, [FromQuery, Required] string dataset, [FromQuery, Required] string field, CancellationToken ct)
+    {
+        var errors = catalogue.CheckFigure(dataset, field, days);
+        if (errors.Count > 0)
+            return ValidationProblem(new ValidationProblemDetails(errors.ToDictionary(e => e.Key, e => e.Value)));
+
+        return Ok(await judge.FigureAsync(
+            dataset, field, days, HttpContext.GetGrantedScopes(), HttpContext.IsCallerHistoryClamped(), HttpContext.RequestServices,
+            time.GetUtcNow(), ct));
+    }
 
     /// <summary>
     /// Sets a goal, in force at once, when the caller is an owner; else proposes it, and it waits for an owner. Refused
@@ -125,7 +157,7 @@ public class GoalsController(
     /// </summary>
     [HttpPost]
     [RequireScope(Scope.GoalsWrite)]
-    [RemoteCommand(Invalidates = ["GetGoals"])]
+    [RemoteCommand(Invalidates = ["GetGoals", "GetGoalFacts"])]
     [ProducesResponseType(typeof(GoalView), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
@@ -139,7 +171,7 @@ public class GoalsController(
     /// </summary>
     [HttpPost("{goalId:guid}/next-step")]
     [RequireScope(Scope.GoalsWrite)]
-    [RemoteCommand(Invalidates = ["GetGoals"])]
+    [RemoteCommand(Invalidates = ["GetGoals", "GetGoalFacts"])]
     [ProducesResponseType(typeof(GoalView), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -154,7 +186,7 @@ public class GoalsController(
     /// <summary>Puts a proposal in force. Owners only.</summary>
     [HttpPost("{goalId:guid}/accept")]
     [RequireScope(Scope.GoalsWrite)]
-    [RemoteCommand(Invalidates = ["GetGoals"])]
+    [RemoteCommand(Invalidates = ["GetGoals", "GetGoalFacts"])]
     [ProducesResponseType(typeof(GoalView), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -165,7 +197,7 @@ public class GoalsController(
     /// <summary>Declines a proposal. Owners only.</summary>
     [HttpPost("{goalId:guid}/decline")]
     [RequireScope(Scope.GoalsWrite)]
-    [RemoteCommand(Invalidates = ["GetGoals"])]
+    [RemoteCommand(Invalidates = ["GetGoals", "GetGoalFacts"])]
     [ProducesResponseType(typeof(GoalView), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -176,7 +208,7 @@ public class GoalsController(
     /// <summary>Retires a goal in force. Owners only.</summary>
     [HttpPost("{goalId:guid}/retire")]
     [RequireScope(Scope.GoalsWrite)]
-    [RemoteCommand(Invalidates = ["GetGoals"])]
+    [RemoteCommand(Invalidates = ["GetGoals", "GetGoalFacts"])]
     [ProducesResponseType(typeof(GoalView), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -196,9 +228,10 @@ public class GoalsController(
             return ValidationProblem(new ValidationProblemDetails(errors.ToDictionary(e => e.Key, e => e.Value)));
 
         var draft = new GoalDraft(dataset, field, days, comparison, value, terms.DueOn, previousGoalId);
-        var write = await goals.CreateAsync(draft, subjectId, await CallerIsOwnerAsync(ct), time.GetUtcNow().UtcDateTime, ct);
+        var owner = await CallerIsOwnerAsync(ct);
+        var write = await goals.CreateAsync(draft, subjectId, owner, time.GetUtcNow().UtcDateTime, ct);
         return write.Change == GoalChange.Changed
-            ? StatusCode(StatusCodes.Status201Created, await ViewAsync(write.Goal!, StatusCodes.Status201Created, ct))
+            ? StatusCode(StatusCodes.Status201Created, await ViewAsync(write.Goal!, owner, StatusCodes.Status201Created, ct))
             : Refusal(write.Change);
     }
 
@@ -221,7 +254,7 @@ public class GoalsController(
 
         var write = await change(subjectId);
         return write.Change == GoalChange.Changed
-            ? Ok(await ViewAsync(write.Goal!, StatusCodes.Status200OK, ct))
+            ? Ok(await ViewAsync(write.Goal!, actsAsOwner: true, StatusCodes.Status200OK, ct))
             : Refusal(write.Change);
     }
 
@@ -251,14 +284,16 @@ public class GoalsController(
     };
 
     /// <summary>A goal just written, as the caller reads it, sent with <paramref name="status"/>.</summary>
-    private async Task<GoalView> ViewAsync(Goal goal, int status, CancellationToken ct) =>
-        (await ViewsAsync([goal], await goals.GetAllAsync(ct), status, ct))[0];
+    private async Task<GoalView> ViewAsync(Goal goal, bool actsAsOwner, int status, CancellationToken ct) =>
+        (await ViewsAsync([goal], await goals.GetAllAsync(ct), actsAsOwner, status, ct))[0];
 
-    private Task<IReadOnlyList<GoalView>> ViewsAsync(
-        IReadOnlyList<Goal> some, IReadOnlyList<Goal> all, int status, CancellationToken ct) =>
-        judge.ViewAsync(
-            some, all, HttpContext.GetGrantedScopes(), HttpContext.IsCallerHistoryClamped(), HttpContext.RequestServices,
-            time.GetUtcNow(), status, ct);
+    private async Task<IReadOnlyList<GoalView>> ViewsAsync(
+        IReadOnlyList<Goal> some, IReadOnlyList<Goal> all, bool actsAsOwner, int status, CancellationToken ct) =>
+        GoalViews.ForReader(
+            await judge.ViewAsync(
+                some, all, HttpContext.GetGrantedScopes(), HttpContext.IsCallerHistoryClamped(), HttpContext.RequestServices,
+                time.GetUtcNow(), status, ct),
+            actsAsOwner);
 
     /// <summary>
     /// Whether the caller acts as an owner of the site: they hold <see cref="Scope.GoalsWrite"/>, have an owner

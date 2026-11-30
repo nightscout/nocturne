@@ -42,6 +42,13 @@ vi.mock("#lib/api/generated/goals.generated.remote.js", () => ({
       return goals.error;
     },
   }),
+  getGoalFacts: () => ({ current: undefined, error: undefined }),
+  getGoalFigure: () => ({ current: undefined, error: undefined }),
+  createGoal: vi.fn(),
+  proposeNextStep: vi.fn(),
+  acceptGoal: vi.fn(),
+  declineGoal: vi.fn(),
+  retireGoal: vi.fn(),
 }));
 
 vi.mock("#lib/api/goal-trajectory.remote.js", () => ({
@@ -320,8 +327,8 @@ describe("the Goals page's proposals", () => {
     expect(above & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("is read-only: no button answers a proposal, whatever the reader may write", async () => {
-    goals.data = makeGoals(fourGoals(), { canSet: true, canPropose: true });
+  it("is read-only for a reader who cannot write goals: no button answers a proposal", async () => {
+    goals.data = makeGoals(fourGoals());
     render(GoalsPage);
 
     await expect.element(page.getByTestId("goal-proposal")).toBeVisible();
