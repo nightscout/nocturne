@@ -8,6 +8,10 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Moq;
+using Nocturne.Alerts.Corpus;
+using Nocturne.API.Services.Alerts.Engines;
+using Nocturne.API.Tests.Services.BackgroundServices;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Alerts;
@@ -24,16 +28,21 @@ public class ClockAlertOfferTests
     private static readonly IReadOnlySet<string> ChangesAlerts = new HashSet<string> { Scope.AlertsReadWrite };
     private static readonly IReadOnlySet<string> ReadsAlerts = new HashSet<string> { Scope.AlertsRead };
 
-    private static readonly IClockAlertActions Actions = new ClockAlertActions(
+    private readonly AlertEngineErrors _engineErrors = new(new TestMeterFactory(), TimeProvider.System);
+    private readonly ListLogger<ClockAlertActions> _log = new();
+
+    private IClockAlertActions Actions => new ClockAlertActions(
         Mock.Of<INocturneDbContextFactory>(MockBehavior.Strict),
         Mock.Of<IAlertAcknowledgementService>(MockBehavior.Strict),
         Mock.Of<IAlertSnoozeService>(MockBehavior.Strict),
-        Lifecycles.Engine(),
+        new ExcursionLifecycle(_engineErrors),
         Mock.Of<ITenantAccessor>(MockBehavior.Strict),
-        TimeProvider.System);
+        TimeProvider.System,
+        _log);
 
     private static ClockFace Face(bool acknowledge, bool snooze, bool showAlerts = true) => new()
     {
+        Id = Guid.CreateVersion7(),
         Name = "Kitchen",
         Config = new ClockFaceConfig
         {
@@ -64,7 +73,7 @@ public class ClockAlertOfferTests
         return excursion;
     }
 
-    private static ClockAlertOffer Offer(ClockFace face, IReadOnlySet<string> owner, AlertExcursionEntity alarm) =>
+    private ClockAlertOffer Offer(ClockFace face, IReadOnlySet<string> owner, AlertExcursionEntity alarm) =>
         Actions.Offer(face, owner, alarm, Now);
 
     [Fact]
@@ -112,6 +121,30 @@ public class ClockAlertOfferTests
         Offer(Face(true, true), ChangesAlerts, Alarm(clientConfiguration: twoSnoozes, snoozeCounts: [0, 2]))
             .Should().Be(new ClockAlertOffer(true, null, ClockSnoozeRefusal.LimitReached),
                 "a clock snoozes every instance of the alarm or none");
+    }
+
+    [NativeFact]
+    public void An_alarm_the_engine_cannot_check_is_offered_nothing_and_the_others_keep_their_offer()
+    {
+        var face = Face(true, true);
+        var refused = Alarm(snoozeCounts: [-1]);
+
+        Offer(face, ChangesAlerts, refused).Should().Be(new ClockAlertOffer(false, null, null));
+        Offer(face, ChangesAlerts, Alarm()).Should().Be(new ClockAlertOffer(true, 15, null));
+        _log.Warnings.Should().ContainSingle().Which.Should().Contain(refused.Id.ToString());
+        _log.Text.Should().NotContain(t => t.Contains(face.Id.ToString()));
+    }
+
+    [NativeFact]
+    public void An_offer_check_is_not_counted_with_the_engine_calls_that_decide_an_alarm()
+    {
+        var face = Face(true, true);
+
+        Offer(face, ChangesAlerts, Alarm());
+        Offer(face, ChangesAlerts, Alarm(snoozeCounts: [-1]));
+
+        _engineErrors.Window().Should().Be((0L, 0L));
+        _engineErrors.Latest.Should().BeNull();
     }
 
     [Fact]

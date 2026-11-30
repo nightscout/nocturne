@@ -78,7 +78,8 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
             Lifecycles.Engine(_time),
             _ackLog,
             _time);
-        return new ClockAlertActions(contexts, acknowledgements, Snoozes(tenant), Lifecycles.Engine(_time), tenantAccessor, _time);
+        return new ClockAlertActions(contexts, acknowledgements, Snoozes(tenant), Lifecycles.Engine(_time), tenantAccessor, _time,
+            NullLogger<ClockAlertActions>.Instance);
     }
 
     private AlertSnoozeService Snoozes(Guid tenant)

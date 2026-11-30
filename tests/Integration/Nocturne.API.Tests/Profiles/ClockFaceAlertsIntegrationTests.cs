@@ -233,6 +233,29 @@ public class ClockFaceAlertsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task AnAlarmTheEngineCannotCheck_IsStillListed_WithNoActions()
+    {
+        var faceId = await CreateFaceAsync(showAlerts: true, allowAcknowledge: true, allowSnooze: true);
+        var refused = await SeedWarningAsync(null, snoozeCounts: [-1]);
+        var open = await SeedWarningAsync(null, snoozeCounts: [0]);
+        using var viewer = Fixture.CreateHttpClient(new HttpClientHandler());
+
+        using var shown = await viewer.GetAsync($"/api/v4/clockfaces/{faceId}/alerts");
+        var body = await shown.Content.ReadAsStringAsync();
+        shown.StatusCode.Should().Be(HttpStatusCode.OK, body);
+
+        var alerts = JsonNode.Parse(body)!.AsArray()
+            .ToDictionary(a => Guid.Parse(a!["id"]!.GetValue<string>()), a => a!);
+        alerts.Keys.Should().BeEquivalentTo([_excursionId, refused, open]);
+        alerts[refused]["canAcknowledge"]!.GetValue<bool>().Should().BeFalse();
+        alerts[refused]["snoozeMinutes"].Should().BeNull();
+        alerts[refused]["snoozeRefused"].Should().BeNull();
+        alerts[open]["canAcknowledge"]!.GetValue<bool>().Should().BeTrue();
+        alerts[open]["snoozeMinutes"]!.GetValue<int>().Should().Be(15);
+        alerts[_excursionId]["snoozeRefused"]!.GetValue<string>().Should().Be("urgent");
+    }
+
+    [Fact]
     public async Task AFacesPresses_AreLimitedToAFewAMinute()
     {
         var faceId = await CreateFaceAsync(showAlerts: true);

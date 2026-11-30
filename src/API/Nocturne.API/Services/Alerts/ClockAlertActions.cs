@@ -86,7 +86,8 @@ internal sealed class ClockAlertActions(
     IAlertSnoozeService snoozes,
     ExcursionLifecycle lifecycle,
     ITenantAccessor tenant,
-    TimeProvider timeProvider) : IClockAlertActions
+    TimeProvider timeProvider,
+    ILogger<ClockAlertActions> logger) : IClockAlertActions
 {
     /// <summary>The longest snooze one press on a clock makes.</summary>
     public const int MaxSnoozeMinutes = 15;
@@ -109,9 +110,21 @@ internal sealed class ClockAlertActions(
             return new ClockAlertOffer(canAcknowledge, null, null);
 
         var action = AlertSnoozeService.SnoozeAction(MaxSnoozeMinutes, excursion.AlertRule?.ClientConfiguration);
-        var refusals = unresolved
-            .Select(i => lifecycle.Act(AlertSnoozeService.TrackerOf(i, excursion, now), action, now).Transition!.Refusal)
-            .ToList();
+        List<RustLifecycleRefusal?> refusals;
+        try
+        {
+            refusals = unresolved
+                .Select(i => lifecycle.Ask(AlertSnoozeService.TrackerOf(i, excursion, now), action, now).Transition!.Refusal)
+                .ToList();
+        }
+        catch (RustAlertEngineException ex)
+        {
+            // The alarm is still listed; only what the face may do to it is withheld.
+            logger.LogWarning(ex,
+                "The alert engine refused the snooze check of excursion {ExcursionId}; a clock offers no action on it",
+                excursion.Id);
+            return new ClockAlertOffer(false, null, null);
+        }
         if (refusals.Contains(RustLifecycleRefusal.SnoozeLimit))
             return new ClockAlertOffer(canAcknowledge, null, ClockSnoozeRefusal.LimitReached);
         return refusals.All(r => r is null)
