@@ -6,13 +6,11 @@ using Microsoft.EntityFrameworkCore;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Nocturne.API.Helpers;
-using Nocturne.API.Multitenancy;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
 using NightscoutAddress = Nocturne.Connectors.Nightscout.Services.NightscoutAddress;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
-using Nocturne.Core.Contracts.Auth;
 using AuthRole = Nocturne.Core.Models.Authorization.Role;
 using Nocturne.Core.Models.Authorization;
 using DecompositionResult = Nocturne.Core.Models.V4.DecompositionResult;
@@ -798,16 +796,21 @@ internal class MigrationJob
 
             if (!_paused)
             {
+                ct.ThrowIfCancellationRequested();
+
                 // A run that got some collections through stays Completed rather than gaining a state
                 // the UI's badge switch does not know; the summary is what stops it reading as a clean
                 // import.
                 var summary = FailureSummary();
                 lock (_statusLock)
                 {
-                    _errorMessage = summary;
-                    _progressPercentage = 100;
-                    _completedAt = UtcNow;
-                    _state = MigrationJobState.Completed;
+                    if (_state.IsLive())
+                    {
+                        _errorMessage = summary;
+                        _progressPercentage = 100;
+                        _completedAt = UtcNow;
+                        _state = MigrationJobState.Completed;
+                    }
                 }
             }
         }
@@ -815,8 +818,11 @@ internal class MigrationJob
         {
             lock (_statusLock)
             {
-                _completedAt = UtcNow;
-                _state = MigrationJobState.Cancelled;
+                if (_state.IsLive())
+                {
+                    _completedAt = UtcNow;
+                    _state = MigrationJobState.Cancelled;
+                }
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -831,9 +837,12 @@ internal class MigrationJob
             };
             lock (_statusLock)
             {
-                _errorMessage = message;
-                _completedAt = UtcNow;
-                _state = MigrationJobState.Failed;
+                if (_state.IsLive())
+                {
+                    _errorMessage = message;
+                    _completedAt = UtcNow;
+                    _state = MigrationJobState.Failed;
+                }
             }
             _logger.LogError(ex, "Migration job {JobId} failed", _id);
         }
