@@ -195,15 +195,21 @@ describe("selecting a person", () => {
     await expect.poll(() => reads.refreshed, { timeout: 9_000 }).toContain("id-bob");
   }, 15_000);
 
-  it("asks the list for goals only in the Review lens, which shows them", async () => {
+  it("asks the list for goals only while the Review lens shows the Goals column", async () => {
     openAt("");
     await expect.element(page.getByText("Amy").first()).toBeVisible();
     expect(reads.overviews.length).toBeGreaterThan(0);
     expect(reads.overviews.every((request) => request.goals === undefined)).toBe(true);
   });
 
-  it("asks the list for goals in the Review lens", async () => {
+  it("asks the list for no goals in the Review lens's own columns", async () => {
     openAt("?lens=review");
+    await expect.element(page.getByText("Amy").first()).toBeVisible();
+    expect(reads.overviews.every((request) => request.goals === undefined)).toBe(true);
+  });
+
+  it("asks the list for goals in the Review lens with the Goals column", async () => {
+    openAt("?lens=review&cols=time-in-ranges.goals");
     await expect.element(page.getByText("Amy").first()).toBeVisible();
     expect(reads.overviews.at(-1)?.goals).toBe(true);
   });

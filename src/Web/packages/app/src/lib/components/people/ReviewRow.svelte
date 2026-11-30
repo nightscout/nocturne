@@ -231,7 +231,7 @@
       {@render goalsCell()}
     {/if}
     {#if noticeSpan > 0}
-      <div role="cell" aria-colspan={noticeSpan} style:grid-column={noticeLines}>
+      <div role="cell" aria-colspan={noticeSpan} class="@2xl:col-(--notice-lines)" style:--notice-lines={noticeLines}>
         {#if cell.kind !== "read-failed"}
           <ReviewNotice {cell} />
         {/if}
@@ -241,7 +241,12 @@
       {@render goalsCell()}
     {/if}
     {#if afterGoals > 0}
-      <div role="cell" aria-colspan={afterGoals} class="hidden @2xl:block" style:grid-column="{3 + goalsAt} / -1"></div>
+      <div
+        role="cell"
+        aria-colspan={afterGoals}
+        class="hidden @2xl:col-(--after-goals) @2xl:block"
+        style:--after-goals="{3 + goalsAt} / -1"
+      ></div>
     {/if}
   {/if}
 </div>
