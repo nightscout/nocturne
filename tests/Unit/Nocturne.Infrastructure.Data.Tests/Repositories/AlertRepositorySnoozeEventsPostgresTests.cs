@@ -1,8 +1,10 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
@@ -154,6 +156,132 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
 
         fault.Fired.Should().BeTrue();
         (await EventsAsync(tenant)).Should().ContainSingle(e => e.Kind == AlertExcursionEventKind.SnoozeEnded);
+    }
+
+    private (AlertRepository Repository, FirstTransactionFault Fault) LosingItsCommit(
+        Guid tenant, TransactionFault at, Func<Task>? beforeFault = null)
+    {
+        var fault = new FirstTransactionFault(at, beforeFault);
+        var repository = new AlertRepository(new SuppliedContextFactory(() => TestContexts.Context(
+            database.AppConnectionString, tenant, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d)))
+            .ActingAs(Sweep)));
+        return (repository, fault);
+    }
+
+    private async Task<AlertInstanceEntity> InstanceAsync(Guid tenant, Guid instance)
+    {
+        await using var db = Context(tenant);
+        return await db.AlertInstances.AsNoTracking().SingleAsync(i => i.Id == instance);
+    }
+
+    [Fact]
+    public async Task A_release_whose_commit_reports_failure_but_landed_is_landed_though_a_silence_followed()
+    {
+        var (tenant, excursion, instance) = await SeedSnoozedAsync();
+        var silencedSince = Lapsed.AddMinutes(-2);
+        var renotifyAt = Lapsed.AddMinutes(1);
+        var silencedAgain = Lapsed.AddMinutes(2);
+        await using (var seed = Context(tenant))
+            await seed.AlertExcursions.Where(e => e.Id == excursion)
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.SilencedAt, silencedSince));
+        var (repository, fault) = LosingItsCommit(tenant, TransactionFault.AfterCommit, () =>
+            Repository(tenant).SilenceExcursionAsync(excursion, silencedAgain, CancellationToken.None));
+
+        (await repository.EndSilenceAsync(excursion, silencedSince, hysteresisStartedAt: null, renotifyAt, level: 0, renotifyFrom: null, CancellationToken.None))
+            .Should().Be(QuietEnd.EndedHoldingOpening);
+
+        fault.Fired.Should().BeTrue();
+        (await InstanceAsync(tenant, instance)).RenotifiedAt.Should().Be(renotifyAt);
+        await using var db = Context(tenant);
+        var stored = await db.AlertExcursions.AsNoTracking().SingleAsync(e => e.Id == excursion);
+        (stored.OpenedOwedAt, stored.SilencedAt).Should().Be(((DateTime?)renotifyAt, (DateTime?)silencedAgain));
+    }
+
+    [Fact]
+    public async Task A_repeat_whose_commit_reports_failure_but_landed_is_landed_though_another_write_followed()
+    {
+        var (tenant, excursion, instance) = await SeedSnoozedAsync();
+        var at = Lapsed.AddMinutes(1);
+        var read = new RepeatCandidate(excursion, Guid.NewGuid(), instance, "5m", null, null, 0, null, Lapsed, 1);
+        var overtaken = Lapsed.AddMinutes(3);
+        var (repository, fault) = LosingItsCommit(tenant, TransactionFault.AfterCommit, async () =>
+        {
+            await using var writer = Context(tenant);
+            await writer.AlertInstances.Where(i => i.Id == instance)
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.RenotifiedAt, overtaken).SetProperty(i => i.RenotifyCount, 2));
+        });
+
+        (await repository.RecordRepeatAsync(read, count: 1, level: 0, at, renotifyFrom: at, CancellationToken.None))
+            .Should().Be(QuietEnd.EndedHoldingOpening);
+
+        fault.Fired.Should().BeTrue();
+        await using var db = Context(tenant);
+        (await db.AlertExcursions.AsNoTracking().SingleAsync(e => e.Id == excursion)).OpenedOwedAt.Should().Be(at);
+    }
+
+    [Fact]
+    public async Task A_release_whose_commit_was_rolled_back_is_written_by_its_replay()
+    {
+        var (tenant, excursion, instance) = await SeedSnoozedAsync();
+        var silencedSince = Lapsed.AddMinutes(-2);
+        var renotifyAt = Lapsed.AddMinutes(1);
+        await using (var seed = Context(tenant))
+            await seed.AlertExcursions.Where(e => e.Id == excursion)
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.SilencedAt, silencedSince));
+        var (repository, fault) = LosingItsCommit(tenant, TransactionFault.BeforeCommit);
+
+        (await repository.EndSilenceAsync(excursion, silencedSince, hysteresisStartedAt: null, renotifyAt, level: 0, renotifyFrom: null, CancellationToken.None))
+            .Should().Be(QuietEnd.EndedHoldingOpening);
+
+        fault.Fired.Should().BeTrue();
+        (await InstanceAsync(tenant, instance)).RenotifiedAt.Should().Be(renotifyAt);
+        await using var db = Context(tenant);
+        var stored = await db.AlertExcursions.AsNoTracking().SingleAsync(e => e.Id == excursion);
+        (stored.OpenedOwedAt, stored.SilencedAt).Should().Be(((DateTime?)renotifyAt, (DateTime?)null));
+    }
+
+    [Fact]
+    public async Task A_repeat_whose_commit_was_rolled_back_is_written_by_its_replay()
+    {
+        var (tenant, excursion, instance) = await SeedSnoozedAsync();
+        var at = Lapsed.AddMinutes(1);
+        var read = new RepeatCandidate(excursion, Guid.NewGuid(), instance, "5m", null, null, 0, null, Lapsed, 1);
+        var (repository, fault) = LosingItsCommit(tenant, TransactionFault.BeforeCommit);
+
+        (await repository.RecordRepeatAsync(read, count: 1, level: 0, at, renotifyFrom: at, CancellationToken.None))
+            .Should().Be(QuietEnd.EndedHoldingOpening);
+
+        fault.Fired.Should().BeTrue();
+        var stored = await InstanceAsync(tenant, instance);
+        (stored.RenotifiedAt, stored.RenotifyCount).Should().Be(((DateTime?)at, 1));
+        await using var db = Context(tenant);
+        (await db.AlertExcursions.AsNoTracking().SingleAsync(e => e.Id == excursion)).OpenedOwedAt.Should().Be(at);
+    }
+
+    [Theory]
+    [InlineData(TransactionFault.AfterCommit, 1)]
+    [InlineData(TransactionFault.BeforeCommit, 2)]
+    public async Task A_commit_that_reports_failure_is_judged_by_its_transaction(TransactionFault at, int attempts)
+    {
+        var (tenant, _, instance) = await SeedSnoozedAsync();
+        var fault = new FirstTransactionFault(at);
+        await using var db = TestContexts.Context(
+            database.AppConnectionString, tenant, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d)));
+        var ran = 0;
+
+        var wrote = await db.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                ran++;
+                return await db.AlertInstances.Where(i => i.Id == instance)
+                    .ExecuteUpdateAsync(s => s.SetProperty(i => i.SnoozeCount, i => i.SnoozeCount + 1), token) == 1;
+            },
+            standsWithoutCheck: wrote => !wrote);
+
+        wrote.Should().BeTrue();
+        fault.Fired.Should().BeTrue();
+        ran.Should().Be(attempts);
+        (await InstanceAsync(tenant, instance)).SnoozeCount.Should().Be(2, "the increment is written once");
     }
 
     [Fact]
