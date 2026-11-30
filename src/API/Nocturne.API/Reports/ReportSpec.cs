@@ -50,8 +50,11 @@ internal sealed record ReportSpec
         return bytes <= MaxSpecBytes;
     }
 
-    /// <summary>The longest range any dataset covers; each dataset may allow less.</summary>
-    public const int MaxRangeHours = V4ReadLimits.MaxAnalyticsSpanDays * 24;
+    /// <summary>
+    /// The longest range any dataset covers: a <c>rolling_figures</c> series. Each dataset may allow less
+    /// (<see cref="IReportDataset.MaxRange"/>); most cover <see cref="V4ReadLimits.MaxAnalyticsSpanDays"/> days.
+    /// </summary>
+    public const int MaxRangeHours = RollingFiguresParameters.MaxRangeDays * 24;
 
     [Description("The spec format version. Send 1.")]
     [JsonRequired]
@@ -436,6 +439,7 @@ internal static class ReportAxes
 [JsonDerivedType(typeof(MeterGlucoseParameters), MeterGlucoseParameters.Name)]
 [JsonDerivedType(typeof(CompressionLowsParameters), CompressionLowsParameters.Name)]
 [JsonDerivedType(typeof(GlucoseEpisodesParameters), GlucoseEpisodesParameters.Name)]
+[JsonDerivedType(typeof(RollingFiguresParameters), RollingFiguresParameters.Name)]
 internal abstract record ReportDatasetParameters
 {
     [JsonIgnore]

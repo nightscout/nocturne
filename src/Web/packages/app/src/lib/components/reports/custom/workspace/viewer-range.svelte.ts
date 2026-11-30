@@ -91,7 +91,7 @@ export function viewerRange(
   const panels = (Array.isArray(spec.panels) ? spec.panels : []).map((p) => asObject(p) ?? {});
   const follows = followsReport(saved, spec);
   const following = panels.filter(follows);
-  const max = following.length === 0 ? catalogue.maxRangeHours : Math.min(...following.map((p) => givenMaxHours(catalogue, p)));
+  const max = following.length === 0 ? catalogue.workspace.maxRangeHours : Math.min(...following.map((p) => givenMaxHours(catalogue, p)));
   const presets = catalogue.workspace.rangePresets;
   const options = [
     { id: SAVED_RANGE, label: "As saved", reason: null },

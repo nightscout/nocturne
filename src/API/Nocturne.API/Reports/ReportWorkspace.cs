@@ -18,6 +18,10 @@ namespace Nocturne.API.Reports;
 /// which figures apply to which events, mark slots, parameter defaults) is referenced, not restated.
 /// </summary>
 /// <param name="Lenses">The lenses, in the order the workspace offers them: timeline, typical_day, event, daily, against.</param>
+/// <param name="MaxRangeHours">
+/// The longest range any signal's data covers: the most a chart of signals draws. At most the longest range a report
+/// covers (<see cref="CustomReportCatalogue.MaxRangeHours"/>), which a dataset no signal draws may set.
+/// </param>
 /// <param name="CombineOps">The derived ops that combine two signals of one lens (difference, ratio).</param>
 /// <param name="AgainstGridMinutes">The grid, in minutes, a scatter or lag correlation of two signals pairs its sources on.</param>
 /// <param name="TimelineGrids">
@@ -43,6 +47,7 @@ public sealed record CustomReportWorkspace(
     [property: Required] IReadOnlyList<CustomReportWorkspaceLeaveOut> LeaveOuts,
     [property: Required] IReadOnlyList<CustomReportWorkspaceRangePreset> RangePresets,
     [property: Required] int DefaultReportHours,
+    [property: Required] double MaxRangeHours,
     [property: Required] IReadOnlyList<string> CombineOps,
     [property: Required] int AgainstGridMinutes,
     [property: Required] IReadOnlyList<int> TimelineGrids,
@@ -599,6 +604,7 @@ internal static class ReportWorkspace
                 l.Id, ParameterOf(l.Property), LeaveOutScopes(l.Property), Holds(LeaveOutScopes(l.Property))))],
             [.. RangeTable.Select(r => new CustomReportWorkspaceRangePreset(r.Id, r.Hours))],
             DefaultReportHours,
+            cells.Max(c => c.MaxRangeHours),
             [DifferenceSpec.Name, RatioSpec.Name],
             AgainstGridMinutes,
             TimelineGrids,

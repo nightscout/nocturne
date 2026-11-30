@@ -124,7 +124,10 @@ internal sealed class GlucoseStatisticsDataset : IReportDataset
         public const string VariesField = ReportFlagFact.OwnRangeVariesField;
     }
 
-    /// <summary>The fields read from insulin and carb records, left out without <see cref="Scope.TreatmentsRead"/>.</summary>
+    /// <summary>
+    /// The fields read from insulin and carb records, left out without <see cref="Scope.TreatmentsRead"/>. The records are
+    /// read only for a read that names one of them, or names no fields (<see cref="WantsInsulin"/>).
+    /// </summary>
     internal static readonly IReadOnlyList<string> InsulinFields = ["tdd", "basalPercent", "carbsPerDay"];
 
     /// <summary>
@@ -136,12 +139,25 @@ internal sealed class GlucoseStatisticsDataset : IReportDataset
     internal static readonly IReadOnlyList<string> OwnRangeFields =
         ["timeInOwnRange", "timeBelowOwnRange", "timeAboveOwnRange", OwnRange.LowField, OwnRange.HighField, OwnRange.VariesField];
 
+    /// <summary>A panel that names its columns reads the own-range and insulin fields among them; one that names none reads the default.</summary>
     public ReportReadShape PanelShape(IReadOnlyList<string> columns) =>
-        columns.Where(OwnRangeFields.Contains).ToList() is { Count: > 0 } own ? new ReportReadShape(own) : ReportReadShape.Panel;
+        columns.Count == 0
+            ? ReportReadShape.Panel
+            : new ReportReadShape([.. columns.Where(c => OwnRangeFields.Contains(c) || InsulinFields.Contains(c))]);
 
-    public string? ReadVariant(ReportReadShape shape) => WantsOwnRange(shape.Fields) ? "own-range" : null;
+    public string? ReadVariant(ReportReadShape shape) =>
+        (WantsOwnRange(shape.Fields), WantsInsulin(shape.Fields)) switch
+        {
+            (true, true) => "own-range",
+            (true, false) => "own-range,no-insulin",
+            (false, false) => "no-insulin",
+            _ => null,
+        };
 
     private static bool WantsOwnRange(IReadOnlyList<string>? fields) => fields?.Any(OwnRangeFields.Contains) == true;
+
+    /// <summary>Whether a read of <paramref name="fields"/> reads the insulin and carb records: it names one of <see cref="InsulinFields"/>, or no fields.</summary>
+    internal static bool WantsInsulin(IReadOnlyList<string>? fields) => fields is null || fields.Any(InsulinFields.Contains);
 
     public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.StatTiles, ReportPanelKind.Table];
 
@@ -206,7 +222,8 @@ internal sealed class GlucoseStatisticsDataset : IReportDataset
         }
 
         var treatments = request.HasScope(Scope.TreatmentsRead);
-        if (treatments)
+        var insulinRead = treatments && WantsInsulin(request.Fields);
+        if (insulinRead)
         {
             var insulin = await InsulinAsync(request, cancellationToken);
             row["tdd"] = insulin is null ? null : ScaledRounding.Round(insulin.Tdd, 1);
@@ -225,7 +242,7 @@ internal sealed class GlucoseStatisticsDataset : IReportDataset
             Rows = [row],
             Summary = Summarise(row, request.From, request.To, useMmol, [.. omitted.Select(o => o.Field)], request.Clock),
             Facts = FactsOf(row, useMmol),
-            Sentence = SentenceOf(row, useMmol, treatments),
+            Sentence = SentenceOf(row, useMmol, insulinRead),
             Context = $"{ReportFacts.Window(request.From, request.To, request.Clock)}. {ReportFacts.Plural(count, "reading")}.",
             Omitted = omitted,
         };
@@ -242,9 +259,13 @@ internal sealed class GlucoseStatisticsDataset : IReportDataset
 
     /// <summary>
     /// The target range schedule in force (<see cref="ActiveTargetRange"/>), or null when none is set or the store could
-    /// not be read. A failed read empties only the own-range fields, as range analytics treats it.
+    /// not be read, read once per run (<see cref="ReportRunCache.ScheduleAsync"/>). A failed read empties only the
+    /// own-range fields, as range analytics treats it.
     /// </summary>
-    private static async Task<TargetRangeSchedule?> ScheduleAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    private static Task<TargetRangeSchedule?> ScheduleAsync(ReportDatasetRequest request, CancellationToken cancellationToken) =>
+        request.Cache.ScheduleAsync(request, () => ReadScheduleAsync(request, cancellationToken));
+
+    private static async Task<TargetRangeSchedule?> ReadScheduleAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         var services = request.Services;
         try
@@ -279,16 +300,18 @@ internal sealed class GlucoseStatisticsDataset : IReportDataset
             time);
     }
 
-    /// <summary>The insulin delivery figures over the range, or null when no insulin or carb record is in it.</summary>
+    /// <summary>
+    /// The insulin delivery figures over the range, or null when no insulin or carb record is in it. The records are read
+    /// through the run's cache (<see cref="ReportRunCache.InsulinAsync"/>), which records them for the audit.
+    /// </summary>
     internal static async Task<InsulinDeliveryStatistics?> InsulinAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         var from = request.From.UtcDateTime;
         var to = request.To.UtcDateTime;
-        var records = await InsulinRecords.ReadAsync(request.Services, from, to, cancellationToken);
+        var records = await request.Cache.InsulinAsync(request, cancellationToken);
         if (records.Count == 0)
             return null;
 
-        request.ReadLog.Record("treatments", records.Count);
         var now = request.Services.GetRequiredService<TimeProvider>().GetUtcNow();
         return request.Services.GetRequiredService<IStatisticsService>().CalculateInsulinDeliveryStatistics(
             records.ManualBoluses, records.AlgorithmBoluses, records.TempBasals, records.Carbs,

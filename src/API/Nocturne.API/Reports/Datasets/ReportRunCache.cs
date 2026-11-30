@@ -19,8 +19,9 @@ namespace Nocturne.API.Reports.Datasets;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The readings of a range inside one already read are taken from that read (<see cref="GlucoseAsync"/>); the
-/// other reads are shared only by an exact key or range.
+/// The readings, and the insulin and carb records, of a range inside one already read are taken from that read
+/// (<see cref="GlucoseAsync"/>, <see cref="InsulinAsync"/>); the target range schedule in force is read once
+/// (<see cref="ScheduleAsync"/>); the other reads are shared only by an exact key or range.
 /// </para>
 /// <para>
 /// No key names the reader, so a cache serves one: the first request binds it to its
@@ -40,16 +41,41 @@ internal sealed class ReportRunCache
     private readonly HashSet<string> _counted = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Task<EventResponseDataset.EventRun>> _events = new(StringComparer.Ordinal);
     /// <summary>
-    /// The longest span one database read of the readings covers: the <see cref="IReportDataset.MaxRange"/> of every
-    /// dataset that reads them here. A longer range is read in spans of it.
+    /// The longest span one database read of the readings covers. A longer range, such as the span of a
+    /// <c>rolling_figures</c> series, is read in spans of it.
     /// </summary>
     internal static readonly TimeSpan MaxGlucoseReadSpan = TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
 
+    /// <summary>
+    /// The most raw glucose readings one run holds (<see cref="GlucoseAsync"/>), counted over every read it keeps. It is
+    /// sized for the longest read a run makes, a <c>rolling_figures</c> range of
+    /// <see cref="RollingFiguresParameters.MaxRangeDays"/> days and a window of <see cref="RollingFiguresParameters.MaxWindowDays"/>
+    /// (273 days), from a sensor that reads each minute, with one more day of readings for the read's inclusive ends and
+    /// a sensor that reads a little more often. A read that would hold more is refused (<see cref="ReportReadTooLargeException"/>).
+    /// </summary>
+    /// <remarks>
+    /// It bounds this list only. The chart payload (<see cref="ChartAsync"/>), the dataset outputs and the insulin and
+    /// carb records are held outside it. A pump records insulin and carbs at most each few minutes, and counting them
+    /// would refuse the read the limit is sized for, for a reader of treatments.
+    /// </remarks>
+    internal const int MaxHeldReadings = (RollingFiguresParameters.MaxRangeDays + RollingFiguresParameters.MaxWindowDays + 1) * 24 * 60;
+
+    private readonly int _maxHeldReadings;
     private readonly List<GlucoseRead> _glucose = [];
+    private readonly List<InsulinRead> _insulin = [];
+    private Task<TargetRangeSchedule?>? _schedule;
     private readonly Dictionary<(long From, long To), ExtendedGlucoseAnalytics> _analysis = [];
     private readonly Dictionary<(long From, long To), DashboardChartData> _chart = [];
     private TenantClock? _clock;
     private IServiceProvider? _reader;
+
+    public ReportRunCache()
+        : this(MaxHeldReadings)
+    {
+    }
+
+    /// <param name="maxHeldReadings">The most readings the cache holds, less than <see cref="MaxHeldReadings"/> only in a test.</param>
+    internal ReportRunCache(int maxHeldReadings) => _maxHeldReadings = maxHeldReadings;
 
     /// <summary>The dataset reads made so far, reads that share their costly part (<see cref="IReportDataset.SharedRead"/>) once.</summary>
     public int Reads => _counted.Count;
@@ -96,6 +122,8 @@ internal sealed class ReportRunCache
     /// <see cref="ReportDatasetRequest.MaxWholeRows"/> rows. Every row filter the repository applies is a property of the
     /// row alone, so the rows of a range inside a read are the rows a read of that range returns.
     /// </remarks>
+    /// <exception cref="ReportReadTooLargeException">The read, with the reads it does not replace, holds more than
+    /// <see cref="MaxHeldReadings"/> readings.</exception>
     public async Task<IReadOnlyList<SensorGlucose>> GlucoseAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         var services = ReaderOf(request);
@@ -104,7 +132,9 @@ internal sealed class ReportRunCache
         if (_glucose.Find(r => r.From <= from && to <= r.To) is { } held)
             return held.Slice(from, to);
 
-        var rows = await ReadGlucoseAsync(services.GetRequiredService<ISensorGlucoseRepository>(), from, to, cancellationToken);
+        var kept = _glucose.Where(r => !(from <= r.From && r.To <= to)).Sum(r => r.Rows.Length);
+        var rows = await ReadGlucoseAsync(
+            services.GetRequiredService<ISensorGlucoseRepository>(), from, to, _maxHeldReadings - kept, cancellationToken);
         if (rows.Length > 0)
             request.ReadLog.Record("glucose", rows.Length);
         _glucose.RemoveAll(r => from <= r.From && r.To <= to);
@@ -125,10 +155,10 @@ internal sealed class ReportRunCache
     /// <summary>
     /// The canonical readings over [<paramref name="from"/>, <paramref name="to"/>] in observation order, read a span
     /// and a page at a time. Each page resumes after the last row read, so a row at a span's end is read once, and its
-    /// window starts at that row's time, which the index seeks to.
+    /// window starts at that row's time, which the index seeks to. Refused once it passes <paramref name="most"/> rows.
     /// </summary>
     private static async Task<SensorGlucose[]> ReadGlucoseAsync(
-        ISensorGlucoseRepository repository, DateTime from, DateTime to, CancellationToken cancellationToken)
+        ISensorGlucoseRepository repository, DateTime from, DateTime to, int most, CancellationToken cancellationToken)
     {
         var rows = new List<SensorGlucose>();
         var start = from;
@@ -143,6 +173,8 @@ internal sealed class ReportRunCache
                     afterTimestamp: last?.Timestamp, afterId: last?.Id, ct: cancellationToken,
                     streams: GlucoseStreams.Canonical)).ToList();
                 rows.AddRange(page);
+                if (rows.Count > most)
+                    throw new ReportReadTooLargeException();
                 if (page.Count < ReportDatasetRequest.MaxWholeRows)
                     break;
             }
@@ -184,6 +216,57 @@ internal sealed class ReportRunCache
             }
             return low;
         }
+    }
+
+    /// <summary>
+    /// The insulin and carb records over the request's range as <see cref="InsulinRecords.ReadAsync"/> reads them. A range
+    /// inside one already read is taken from that read; any other is read, and recorded for the audit, once.
+    /// </summary>
+    /// <remarks>
+    /// Each repository bounds its read by the record's own time, both ends inclusive, and temp basals from
+    /// <see cref="StatisticsService.TempBasalReadStart"/>, which is earlier for an earlier start, so a read holds the
+    /// records of every range inside it.
+    /// </remarks>
+    public async Task<InsulinRecords> InsulinAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    {
+        var from = AtDatabasePrecision(request.From.UtcDateTime);
+        var to = AtDatabasePrecision(request.To.UtcDateTime);
+        var services = ReaderOf(request);
+        if (_insulin.Find(r => r.From <= from && to <= r.To) is { } held)
+            return held.Slice(from, to);
+
+        var records = await InsulinRecords.ReadAsync(services, from, to, cancellationToken);
+        if (records.Count > 0)
+            request.ReadLog.Record("treatments", records.Count);
+        _insulin.RemoveAll(r => from <= r.From && r.To <= to);
+        _insulin.Add(new InsulinRead(from, to, records));
+        return records;
+    }
+
+    /// <summary>One read of the insulin and carb records: its inclusive bounds and its records.</summary>
+    private sealed record InsulinRead(DateTime From, DateTime To, InsulinRecords Records)
+    {
+        public InsulinRecords Slice(DateTime from, DateTime to)
+        {
+            List<T> Within<T>(IReadOnlyList<T> records, Func<T, DateTime> at, DateTime start) =>
+                [.. records.Where(r => at(r) >= start && at(r) <= to)];
+            return new InsulinRecords(
+                Within(Records.ManualBoluses, b => b.Timestamp, from),
+                Within(Records.AlgorithmBoluses, b => b.Timestamp, from),
+                Within(Records.TempBasals, t => t.StartTimestamp, StatisticsService.TempBasalReadStart(from)),
+                Within(Records.BasalInjections, i => i.Timestamp, from),
+                Within(Records.Carbs, c => c.Timestamp, from));
+        }
+    }
+
+    /// <summary>
+    /// The target range schedule in force, read by <paramref name="read"/> once: the schedule active now, which no range
+    /// changes.
+    /// </summary>
+    public Task<TargetRangeSchedule?> ScheduleAsync(ReportDatasetRequest request, Func<Task<TargetRangeSchedule?>> read)
+    {
+        ReaderOf(request);
+        return _schedule ??= read();
     }
 
     /// <summary>

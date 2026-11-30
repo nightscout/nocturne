@@ -548,7 +548,7 @@ export function givenReads(panel: Json): string[] {
 
 /** The longest range every dataset the panel reads can cover, in hours. */
 export function givenMaxHours(catalogue: CustomReportCatalogue, panel: Json): number {
-  const limits = givenReads(panel).map((r) => datasetOf(catalogue, JSON.parse(r))?.maxRangeHours ?? catalogue.maxRangeHours);
+  const limits = givenReads(panel).map((r) => datasetOf(catalogue, JSON.parse(r))?.maxRangeHours ?? catalogue.workspace.maxRangeHours);
   return Math.min(catalogue.maxRangeHours, ...limits);
 }
 
