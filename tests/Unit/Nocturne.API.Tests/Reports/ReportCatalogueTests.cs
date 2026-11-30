@@ -448,6 +448,8 @@ public class ReportCatalogueTests(AuthenticationTestFactory factory) : IClassFix
         ["rolling_figures.timeInRangePercent"] = "glucose_statistics.timeInRangePercent over each step's window.",
         ["rolling_figures.timeBelow"] = "glucose_statistics.timeBelow over each step's window.",
         ["rolling_figures.timeAbove"] = "glucose_statistics.timeAbove over each step's window.",
+        ["rolling_figures.timeVeryLow"] = "glucose_statistics.timeVeryLow over each step's window.",
+        ["rolling_figures.timeVeryHigh"] = "glucose_statistics.timeVeryHigh over each step's window.",
         ["rolling_figures.timeInOwnRange"] = "glucose_statistics.timeInOwnRange over each step's window.",
         ["rolling_figures.timeBelowOwnRange"] = "glucose_statistics.timeBelowOwnRange over each step's window.",
         ["rolling_figures.timeAboveOwnRange"] = "glucose_statistics.timeAboveOwnRange over each step's window.",
