@@ -42,7 +42,7 @@
     randomNonAxialAngle,
     type Vec2,
   } from "#lib/components/clock/screensaver-math.js";
-  import ScreensaverPulse, { PULSE_DURATION_MS } from "#lib/components/clock/ScreensaverPulse.svelte";
+  import ScreensaverPulse from "#lib/components/clock/ScreensaverPulse.svelte";
   import { isClockReadingStale } from "#lib/components/clock/staleness.js";
 
   interface Props {
@@ -139,9 +139,10 @@
   function emitPulse(x: number, y: number) {
     const id = ++pulseSeq;
     pulses = [...pulses, { id, x, y }];
-    setTimeout(() => {
-      pulses = pulses.filter((p) => p.id !== id);
-    }, PULSE_DURATION_MS + 100);
+  }
+
+  function removePulse(id: number) {
+    pulses = pulses.filter((p) => p.id !== id);
   }
 
   function pickCorner(): Vec2 {
@@ -251,6 +252,7 @@
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", updateViewport);
+      pulses = [];
     };
   });
 </script>
@@ -391,7 +393,7 @@
       </div>
     </div>
     {#each pulses as p (p.id)}
-      <ScreensaverPulse x={p.x} y={p.y} />
+      <ScreensaverPulse x={p.x} y={p.y} ondone={() => removePulse(p.id)} />
     {/each}
   </div>
 {:else}

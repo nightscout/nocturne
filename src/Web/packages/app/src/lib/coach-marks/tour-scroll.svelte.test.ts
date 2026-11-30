@@ -3,7 +3,15 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import type { CoachMarkContext } from "@nocturne/coach";
 import { afterScroll } from "#lib/test-stubs/after-scroll.js";
+import { motion } from "#lib/test-stubs/reduced-motion.svelte.js";
 import Harness from "./TourScrollHarness.test.svelte";
+
+vi.mock("svelte/motion", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("svelte/motion")>()),
+  prefersReducedMotion: (
+    await import("#lib/test-stubs/reduced-motion.svelte.js")
+  ).prefersReducedMotion,
+}));
 
 type Layout = "tour" | "far-only" | "two-tours" | "parts";
 
@@ -29,6 +37,7 @@ describe("coach mark scrolling", () => {
   });
 
   afterEach(() => {
+    motion.reduced = false;
     vi.restoreAllMocks();
   });
 
@@ -81,10 +90,7 @@ describe("coach mark scrolling", () => {
   });
 
   it("jumps without a smooth scroll when the reader asks for reduced motion", async () => {
-    const matchMedia = window.matchMedia.bind(window);
-    vi.spyOn(window, "matchMedia").mockImplementation((query) =>
-      query === "(prefers-reduced-motion: reduce)" ? { ...matchMedia(query), matches: true } : matchMedia(query),
-    );
+    motion.reduced = true;
     await open("tour");
     await readNear();
 

@@ -14,7 +14,7 @@
   },
   "peerDependencies": {
     "@nocturne/ui": ">=0.1.0",
-    "svelte": ">=5.0.0"
+    "svelte": ">=5.7.0"
   },
   "dependencies": {
     "@floating-ui/dom": "^1.6.0",
