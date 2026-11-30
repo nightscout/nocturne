@@ -543,6 +543,7 @@ msgstr "Verification code"
 #: src/lib/components/people/PeopleFilters.svelte
 #: src/lib/components/people/PeoplePage.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
+#: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/profile/ProfileCreateDialog.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/profile/ProfileSwitchDialog.svelte
@@ -646,7 +647,7 @@ msgstr "No explicit permissions"
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/engine/point-inspection.svelte.ts
 #: src/lib/components/entries/BGCheckSection.svelte
-#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-sort-text.svelte.ts
 #: src/lib/components/reports/RetrospectiveStats.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
@@ -822,7 +823,8 @@ msgstr "Update role details and permissions."
 #: src/lib/components/members/RolesSection.svelte
 #: src/lib/components/members/RolesSection.svelte
 #: src/lib/components/people/PeoplePage.svelte
-#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/PeopleViewsManager.svelte
+#: src/lib/components/people/people-sort-text.svelte.ts
 #: src/lib/components/reports/custom/workspace/SaveControl.svelte
 #: src/lib/components/trackers/TrackerEditorDialog.svelte
 #: src/lib/components/trackers/wizard/TrackerSettingsStep.svelte
@@ -3305,7 +3307,7 @@ msgstr "Insulins"
 #: src/lib/components/alerts/factText.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/people/PeopleRoster.svelte
-#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-sort-text.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/constants/scope-labels.svelte.ts
 #: src/lib/navigation/app-navigation.svelte.ts
@@ -4513,6 +4515,7 @@ msgstr "Showing:"
 
 #: src/lib/components/meals/MealSuggestionRow.svelte
 #: src/lib/components/people/PeoplePage.svelte
+#: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/ui/toggle-group/SegmentedHarness.test.svelte
 msgid "Review"
 msgstr "Review"
@@ -5856,6 +5859,7 @@ msgstr "<0/> Try again"
 #: src/lib/components/people/PeoplePage.svelte
 #: src/lib/components/people/PeopleWall.svelte
 #: src/lib/components/people/PersonPanel.svelte
+#: src/lib/components/people/PersonProfile.svelte
 #: src/lib/components/reports/ResourceGuard.svelte
 #: src/routes/(authenticated)/calendar/+page.svelte
 #: src/routes/(authenticated)/reports/+page.svelte
@@ -7136,8 +7140,8 @@ msgstr "Cannula"
 #: src/lib/components/alerts/factText.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/people/PeopleRoster.svelte
-#: src/lib/components/people/PeopleRoster.svelte
 #: src/lib/components/people/PersonStatusLine.svelte
+#: src/lib/components/people/people-sort-text.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/trackers/TrackerEditorDialog.svelte
 #: src/lib/components/trackers/legacy-kind-label.svelte.ts
@@ -7840,6 +7844,7 @@ msgstr "Auto-detecting..."
 #~ msgstr "Avg Response Time"
 
 #: src/lib/components/people/PeopleFilters.svelte
+#: src/lib/components/people/PeopleViewsManager.svelte
 #: src/routes/(authenticated)/compatibility/+page.svelte
 #: src/routes/(authenticated)/reports/+layout.svelte
 #: src/routes/(authenticated)/reports/+layout.svelte
@@ -8268,6 +8273,7 @@ msgstr "Delete <0/>? <1/>"
 #~ msgstr "No subcategory"
 
 #: src/lib/components/members/MemberCard.svelte
+#: src/lib/components/people/PeopleFilters.svelte
 #: src/routes/(authenticated)/food/InlineEditor.svelte
 msgid "<0/> Save changes"
 msgstr "<0/> Save changes"
@@ -11440,6 +11446,7 @@ msgstr "per night"
 #~ msgstr "sessions"
 
 #: src/lib/components/people/PeoplePage.svelte
+#: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/reports/print/ReportPrintHeader.svelte
 #: src/routes/(authenticated)/reports/steps/+page.svelte
 msgid "Period"
@@ -18173,7 +18180,7 @@ msgstr "All features"
 #~ msgid "Ambulatory Glucose Profile"
 #~ msgstr "Ambulatory Glucose Profile"
 
-#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-sort-text.svelte.ts
 msgid "Glycemia Risk Index"
 msgstr "Glycemia Risk Index"
 
@@ -19713,7 +19720,7 @@ msgstr "{0} · last 14 days"
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/dashboard/widgets/TirChartWidget.svelte
-#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-sort-text.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/utils/insight-messages.svelte.ts
 #: src/routes/(authenticated)/reports/+page.svelte
@@ -19889,7 +19896,7 @@ msgstr "standardised summary for your care team"
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/components/alerts/factText.svelte.ts
 #: src/lib/components/people/PeopleRoster.svelte
-#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-sort-text.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/trackers/TrackerCoversField.svelte
 #: src/lib/components/trackers/legacy-kind-label.svelte.ts
@@ -21449,9 +21456,9 @@ msgstr "Elevated"
 #: src/lib/components/alerts/alert-labels.svelte.ts
 #: src/lib/components/calendar/CalendarHeader.svelte
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
-#: src/lib/components/people/PeopleRoster.svelte
 #: src/lib/components/people/WallLegend.svelte
 #: src/lib/components/people/attention-phrases.svelte.ts
+#: src/lib/components/people/people-sort-text.svelte.ts
 #: src/lib/components/reports/TIRStackedChart.svelte
 #: src/routes/(authenticated)/reports/ehba1c/+page.svelte
 #: src/routes/(authenticated)/reports/glucose-distribution/+page.svelte
@@ -22760,14 +22767,14 @@ msgid "Above {0}%"
 msgstr "Above {0}%"
 
 #: src/lib/components/people/PeopleRoster.svelte
-#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-sort-text.svelte.ts
 #: src/lib/components/reports/loop-analysis/EventList.svelte
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "Below range"
 msgstr "Below range"
 
-#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-sort-text.svelte.ts
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "Above range"
@@ -23408,9 +23415,9 @@ msgstr "No lows lasting 15 minutes or more during this session"
 #: src/lib/components/calendar/CalendarHeader.svelte
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/people/PeopleRoster.svelte
-#: src/lib/components/people/PeopleRoster.svelte
 #: src/lib/components/people/WallLegend.svelte
 #: src/lib/components/people/attention-phrases.svelte.ts
+#: src/lib/components/people/people-sort-text.svelte.ts
 #: src/lib/components/reports/TIRStackedChart.svelte
 #: src/lib/components/reports/sleep/single-night/OvernightLowsCard.svelte
 #: src/routes/(authenticated)/reports/glucose-distribution/+page.svelte
@@ -26614,6 +26621,8 @@ msgstr "Time not used: {0}."
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 #: src/lib/components/alerts/wizard/templates.svelte.ts
 #: src/lib/components/people/PeoplePage.svelte
+#: src/lib/components/people/PeopleViewsManager.svelte
+#: src/lib/components/people/PersonProfile.svelte
 #: src/lib/components/people/attention-phrases.svelte.ts
 #: src/lib/components/people/flag-rule-text.svelte.ts
 #: src/lib/components/reports/custom/workspace/given.svelte.ts
@@ -31837,6 +31846,7 @@ msgstr "Send a test alert"
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
 #: src/lib/components/entries/EntryEditDialog.svelte
+#: src/lib/components/people/PeopleFilters.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/treatments/TreatmentEditDialog.svelte
 #: src/routes/(authenticated)/settings/patient/+page.svelte
@@ -43071,7 +43081,7 @@ msgstr "Your changes replace the version of \"{0}\" saved on {1}. The changes in
 msgid "Your changes replace the saved version of \"{0}\". The changes in that version are lost."
 msgstr "Your changes replace the saved version of \"{0}\". The changes in that version are lost."
 
-#: src/lib/components/people/PeoplePage.svelte
+#: src/lib/components/people/PeopleFilters.svelte
 #: src/lib/components/reports/custom/workspace/DraftNotice.svelte
 #: src/routes/(authenticated)/reports/custom/[id]/edit/+page.svelte
 msgid "Discard changes"
@@ -45393,7 +45403,7 @@ msgid "Glucose, {0}"
 msgstr "Glucose, {0}"
 
 #: src/lib/components/people/PeopleRoster.svelte
-#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-sort-text.svelte.ts
 msgid "Reading age"
 msgstr "Reading age"
 
@@ -45414,14 +45424,14 @@ msgstr "Other people"
 msgid "You do not have access to this person's alerts"
 msgstr "You do not have access to this person's alerts"
 
-#: src/lib/components/people/PersonAlerts.svelte
-msgid "Active alerts:"
-msgstr "Active alerts:"
+#~ msgid "Active alerts:"
+#~ msgstr "Active alerts:"
 
 #~ msgid "3 h ago"
 #~ msgstr "3 h ago"
 
 #: src/lib/components/people/PeoplePage.svelte
+#: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/people/PersonPanel.svelte
 #: src/lib/components/ui/toggle-group/SegmentedHarness.test.svelte
 msgid "Now"
@@ -45538,6 +45548,7 @@ msgstr "{0} due in {1}"
 msgid "Active alert"
 msgstr "Active alert"
 
+#: src/lib/components/people/PersonAlerts.svelte
 #: src/lib/components/people/attention-phrases.svelte.ts
 msgid "# active alert"
 msgid_plural "# active alerts"
@@ -45554,6 +45565,7 @@ msgstr "Connect, change and remove data sources. Data from a connected source is
 
 #: src/lib/components/people/LimitedData.svelte
 #: src/lib/components/people/LimitedData.svelte
+#: src/lib/components/people/ReviewBar.svelte
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "Limited data"
 msgstr "Limited data"
@@ -45577,6 +45589,7 @@ msgid "View"
 msgstr "View"
 
 #: src/lib/components/people/PeoplePage.svelte
+#: src/lib/components/people/PersonProfile.svelte
 #: src/lib/components/people/ReviewNotice.svelte
 msgid "The statistics did not load."
 msgstr "The statistics did not load."
@@ -45584,11 +45597,8 @@ msgstr "The statistics did not load."
 #~ msgid "Distribution"
 #~ msgstr "Distribution"
 
-#: src/lib/components/people/PeopleRoster.svelte
-#: src/lib/components/people/PeopleRoster.svelte
-#: src/lib/components/people/ReviewRow.svelte
-msgid "Wear"
-msgstr "Wear"
+#~ msgid "Wear"
+#~ msgstr "Wear"
 
 #: src/lib/components/people/ReviewNotice.svelte
 msgid "Loading statistics"
@@ -45663,8 +45673,11 @@ msgstr "Down {0} from the previous {1} days."
 msgid "No change from the previous {0} days."
 msgstr "No change from the previous {0} days."
 
-#~ msgid "Sensor wear"
-#~ msgstr "Sensor wear"
+#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/ReviewRow.svelte
+#: src/lib/components/people/people-sort-text.svelte.ts
+msgid "Sensor wear"
+msgstr "Sensor wear"
 
 #: src/lib/components/people/PersonDayTrace.svelte
 msgid "Glucose over the last 24 hours"
@@ -45691,7 +45704,8 @@ msgstr "Open {0}'s site <0/>"
 msgid "This person's data did not load."
 msgstr "This person's data did not load."
 
-#: src/lib/components/people/PersonPanel.svelte
+#: src/lib/components/people/PersonEntries.svelte
+#: src/lib/components/people/PersonEntries.svelte
 msgid "Recent entries"
 msgstr "Recent entries"
 
@@ -50939,7 +50953,6 @@ msgstr "Could not add the group. Try again."
 msgid "Could not rename the group. Try again."
 msgstr "Could not rename the group. Try again."
 
-#: src/lib/components/people/PeopleTabs.svelte
 #: src/lib/components/teams/TeamGroupsSection.svelte
 #: src/lib/components/teams/TeamGroupsSection.svelte
 msgid "Groups"
@@ -52190,7 +52203,7 @@ msgstr "A date range with no start date gets all of the history."
 
 #. 0: rule.team.name
 #. 0: rule.team.name
-#. 0: team.name
+#. 0: names[0]
 #. 0: rule.team.name
 #: src/lib/components/people/AttentionReasons.svelte
 #: src/lib/components/people/AttentionReasons.svelte
@@ -52542,6 +52555,7 @@ msgstr "Save rule"
 
 #: src/lib/components/people/PeoplePage.svelte
 #: src/lib/components/people/PeoplePage.svelte
+#: src/lib/components/people/PeopleViewsManager.svelte
 msgid "Could not save the view. Try again."
 msgstr "Could not save the view. Try again."
 
@@ -52557,11 +52571,10 @@ msgstr "This view has an \"In a group\" filter for a group you are no longer in.
 msgid "This view has a \"Followed through a team\" filter. You follow no one through that team, so that filter matches no one."
 msgstr "This view has a \"Followed through a team\" filter. You follow no one through that team, so that filter matches no one."
 
-#: src/lib/components/people/PeoplePage.svelte
-msgid "You changed this view. The changes are not saved."
-msgstr "You changed this view. The changes are not saved."
+#~ msgid "You changed this view. The changes are not saved."
+#~ msgstr "You changed this view. The changes are not saved."
 
-#: src/lib/components/people/PeoplePage.svelte
+#: src/lib/components/people/PeopleViewsManager.svelte
 msgid "Save view"
 msgstr "Save view"
 
@@ -52570,9 +52583,7 @@ msgstr "Save view"
 msgid "Save as new view"
 msgstr "Save as new view"
 
-#. 0: viewLimit
 #. 0: limit
-#: src/lib/components/people/PeopleTabs.svelte
 #: src/lib/components/people/people-views.svelte.ts
 msgid "You have {0} views, the maximum. Delete a view to save a new view."
 msgstr "You have {0} views, the maximum. Delete a view to save a new view."
@@ -52591,7 +52602,7 @@ msgstr "No people match"
 msgid "Change the search or the filters to see more people."
 msgstr "Change the search or the filters to see more people."
 
-#: src/lib/components/people/PeopleTabs.svelte
+#: src/lib/components/people/PeopleFilters.svelte
 msgid "<0/> Manage views"
 msgstr "<0/> Manage views"
 
@@ -52655,13 +52666,11 @@ msgstr "In the group <0/>"
 msgid "The list of figures did not load. The data filters show no values."
 msgstr "The list of figures did not load. The data filters show no values."
 
-#: src/lib/components/people/PeopleFilters.svelte
-msgid "Choose a filter"
-msgstr "Choose a filter"
+#~ msgid "Choose a filter"
+#~ msgstr "Choose a filter"
 
-#: src/lib/components/people/PeopleFilters.svelte
-msgid "Filter by"
-msgstr "Filter by"
+#~ msgid "Filter by"
+#~ msgstr "Filter by"
 
 #: src/lib/components/people/PeopleFilters.svelte
 msgid "The list of figures did not load."
@@ -52710,6 +52719,7 @@ msgstr "<0/> Add a filter"
 
 #: src/lib/components/people/PeopleSearch.svelte
 #: src/lib/components/people/PeopleSearch.svelte
+#: src/lib/components/people/PeopleViewsManager.svelte
 msgid "Search by name"
 msgstr "Search by name"
 
@@ -52725,8 +52735,6 @@ msgstr "Could not move the view. Try again."
 msgid "Could not delete the view. Try again."
 msgstr "Could not delete the view. Try again."
 
-#: src/lib/components/people/PeopleTabs.svelte
-#: src/lib/components/people/PeopleTabs.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
 msgid "Your views"
@@ -52735,7 +52743,7 @@ msgstr "Your views"
 #~ msgid "Only you see your views. The tabs show them in this order."
 #~ msgstr "Only you see your views. The tabs show them in this order."
 
-#: src/lib/components/people/PeopleTabs.svelte
+#: src/lib/components/people/PeopleFilters.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
 msgid "You have no views."
 msgstr "You have no views."
@@ -52761,15 +52769,15 @@ msgstr "Delete view"
 #~ msgid "The tab of this view goes away. The people in it and their data do not change."
 #~ msgstr "The tab of this view goes away. The people in it and their data do not change."
 
-#: src/lib/components/people/PeopleTabs.svelte
+#: src/lib/components/people/PeopleFilters.svelte
 msgid "Group gone, no one through team"
 msgstr "Group gone, no one through team"
 
-#: src/lib/components/people/PeopleTabs.svelte
+#: src/lib/components/people/PeopleFilters.svelte
 msgid "Group gone"
 msgstr "Group gone"
 
-#: src/lib/components/people/PeopleTabs.svelte
+#: src/lib/components/people/PeopleFilters.svelte
 msgid "No one through team"
 msgstr "No one through team"
 
@@ -53338,8 +53346,9 @@ msgstr "Demo, Demotown Diabetes Clinic, synthetic data"
 msgid "Demo, synthetic data"
 msgstr "Demo, synthetic data"
 
-#: src/lib/components/people/PeoplePage.svelte
-#: src/lib/components/people/PeopleTabs.svelte
+#: src/lib/components/people/PeopleFilters.svelte
+#: src/lib/components/people/PeopleFilters.svelte
+#: src/lib/components/people/people-views.svelte.ts
 msgid "You cannot save views in the demo."
 msgstr "You cannot save views in the demo."
 
@@ -53575,10 +53584,8 @@ msgstr "Resets in {0}"
 msgid "Yours"
 msgstr "Yours"
 
-#. 0: ruleReasonPhrase(flag)
-#: src/lib/components/people/FlagMark.svelte
-msgid "Flagged: {0}."
-msgstr "Flagged: {0}."
+#~ msgid "Flagged: {0}."
+#~ msgstr "Flagged: {0}."
 
 #: src/lib/components/people/FlagRulePreviewCount.svelte
 msgid "Could not count the people this rule flags."
@@ -53606,37 +53613,38 @@ msgid "<0/> Flag rules"
 msgstr "<0/> Flag rules"
 
 #: src/lib/components/people/PeoplePage.svelte
+#: src/lib/components/people/PeopleViewsManager.svelte
 msgid "Now or review"
 msgstr "Now or review"
 
 #: src/lib/components/people/PeopleRoster.svelte
-#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-sort-text.svelte.ts
 msgid "TIR change"
 msgstr "TIR change"
 
-#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-sort-text.svelte.ts
 msgid "Flagged first, then by name"
 msgstr "Flagged first, then by name"
 
-#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-sort-text.svelte.ts
 msgid "By name"
 msgstr "By name"
 
-#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-sort-text.svelte.ts
 msgid "Name, A to Z"
 msgstr "Name, A to Z"
 
-#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-sort-text.svelte.ts
 msgid "Name, Z to A"
 msgstr "Name, Z to A"
 
 #. 0: name
-#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-sort-text.svelte.ts
 msgid "{0}, lowest first"
 msgstr "{0}, lowest first"
 
 #. 0: name
-#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-sort-text.svelte.ts
 msgid "{0}, highest first"
 msgstr "{0}, highest first"
 
@@ -53669,6 +53677,7 @@ msgid "TIR change: the change in time in range from the previous period, in poin
 msgstr "TIR change: the change in time in range from the previous period, in points"
 
 #: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/PersonProfile.svelte
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "Glucose by hour"
 msgstr "Glucose by hour"
@@ -53681,12 +53690,11 @@ msgstr "GMI, glucose management indicator"
 msgid "CV, coefficient of variation"
 msgstr "CV, coefficient of variation"
 
-#. 0: wholePercent(thresholds.sufficientWear)
-#: src/lib/components/people/PeopleRoster.svelte
-msgid "Wear, shown when under {0}"
-msgstr "Wear, shown when under {0}"
+#~ msgid "Wear, shown when under {0}"
+#~ msgstr "Wear, shown when under {0}"
 
 #: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/PeopleViewsManager.svelte
 msgid "Sort"
 msgstr "Sort"
 
@@ -53704,45 +53712,42 @@ msgid_plural "# flag rules"
 msgstr[0] "# flag rule"
 msgstr[1] "# flag rules"
 
-#. 0: group.team?.name
+#. 0: team.name
 #: src/lib/components/people/PeopleRuleStrip.svelte
 msgid "The rules of {0} did not load."
 msgstr "The rules of {0} did not load."
 
-#. 0: chip.cannotCheckCount
-#: src/lib/components/people/PeopleRuleStrip.svelte
-msgid "· {0} not checked"
-msgstr "· {0} not checked"
+#~ msgid "· {0} not checked"
+#~ msgstr "· {0} not checked"
 
+#: src/lib/components/people/PeopleRuleStrip.svelte
 #: src/lib/components/people/PeopleRuleStrip.svelte
 msgid "Edit flag rules"
 msgstr "Edit flag rules"
 
 #: src/lib/components/people/PeopleRuleStrip.svelte
+#: src/lib/components/people/PeopleRuleStrip.svelte
 msgid "See flag rules"
 msgstr "See flag rules"
 
-#: src/lib/components/people/PeopleTabs.svelte
+#: src/lib/components/people/people-views.svelte.ts
 msgid "First add a search, a filter or a sort, or select Review."
 msgstr "First add a search, a filter or a sort, or select Review."
 
-#: src/lib/components/people/PeopleTabs.svelte
-msgid "Views:"
-msgstr "Views:"
+#~ msgid "Views:"
+#~ msgstr "Views:"
 
-#: src/lib/components/people/PeopleTabs.svelte
-msgid "Views"
-msgstr "Views"
+#~ msgid "Views"
+#~ msgstr "Views"
 
-#: src/lib/components/people/PeopleTabs.svelte
-msgid "Save or manage views"
-msgstr "Save or manage views"
+#~ msgid "Save or manage views"
+#~ msgstr "Save or manage views"
 
-#: src/lib/components/people/PeopleTabs.svelte
+#: src/lib/components/people/PeopleFilters.svelte
 msgid "You cannot change views in the demo."
 msgstr "You cannot change views in the demo."
 
-#: src/lib/components/people/PeopleTabs.svelte
+#: src/lib/components/people/PeopleFilters.svelte
 msgid "<0/> Save as new view"
 msgstr "<0/> Save as new view"
 
@@ -53750,13 +53755,11 @@ msgstr "<0/> Save as new view"
 msgid "List:"
 msgstr "List:"
 
-#: src/lib/components/people/PeopleViewsManager.svelte
-msgid "Only you see your views. The Views menu shows them in this order."
-msgstr "Only you see your views. The Views menu shows them in this order."
+#~ msgid "Only you see your views. The Views menu shows them in this order."
+#~ msgstr "Only you see your views. The Views menu shows them in this order."
 
-#: src/lib/components/people/PeopleViewsManager.svelte
-msgid "The view goes away from the Views menu. The people in it and their data do not change."
-msgstr "The view goes away from the Views menu. The people in it and their data do not change."
+#~ msgid "The view goes away from the Views menu. The people in it and their data do not change."
+#~ msgstr "The view goes away from the Views menu. The people in it and their data do not change."
 
 #. 0: label; 1: value; 2: threshold
 #: src/lib/components/people/flag-rule-text.svelte.ts
@@ -53815,7 +53818,11 @@ msgstr "Above own range"
 msgid "Limited data: sensor worn {0}% of the time"
 msgstr "Limited data: sensor worn {0}% of the time"
 
+#. 0: line.levelWord
+#. 0: word
 #. 0: ruleLevelLabel(level)
+#: src/lib/components/people/FlagTrigger.svelte
+#: src/lib/components/people/PersonAlerts.svelte
 #: src/lib/components/people/flag-rule-text.svelte.ts
 msgid "Level: {0}"
 msgstr "Level: {0}"
@@ -53886,6 +53893,7 @@ msgstr "Lowest median at {0}"
 msgid "Highest 95th percentile at {0}"
 msgstr "Highest 95th percentile at {0}"
 
+#: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/ui/toggle-group/SegmentedHarness.test.svelte
 msgid "Lens"
 msgstr "Lens"
@@ -53979,3 +53987,179 @@ msgstr "The clock face is not saved."
 #: src/routes/(authenticated)/clock/config/[id]/+page.svelte
 msgid "Link not copied"
 msgstr "Link not copied"
+
+#: src/lib/components/people/FlagTrigger.svelte
+msgid "# flag"
+msgid_plural "# flags"
+msgstr[0] "# flag"
+msgstr[1] "# flags"
+
+#: src/lib/components/people/PeopleFilters.svelte
+msgid "Loading your views…"
+msgstr "Loading your views…"
+
+#: src/lib/components/people/PeopleFilters.svelte
+msgid "Your views did not load."
+msgstr "Your views did not load."
+
+#: src/lib/components/people/PeopleFilters.svelte
+msgid "Filter"
+msgstr "Filter"
+
+#: src/lib/components/people/PeopleFilters.svelte
+#: src/lib/components/people/PeopleFilters.svelte
+msgid "Add a filter"
+msgstr "Add a filter"
+
+#: src/lib/components/people/PeopleFilters.svelte
+#: src/lib/components/people/PeopleFilters.svelte
+msgid "Saved views"
+msgstr "Saved views"
+
+#: src/lib/components/people/PeopleFilters.svelte
+msgid "This filter is active."
+msgstr "This filter is active."
+
+#: src/lib/components/people/PeopleFilters.svelte
+msgid "View:"
+msgstr "View:"
+
+#: src/lib/components/people/PeopleFilters.svelte
+msgid "Changes not saved"
+msgstr "Changes not saved"
+
+#. 0: wholePercent(thresholds.sufficientWear)
+#: src/lib/components/people/PeopleRoster.svelte
+msgid "Sensor wear, limited data under {0}"
+msgstr "Sensor wear, limited data under {0}"
+
+#: src/lib/components/people/PeopleViewsManager.svelte
+msgid "New view"
+msgstr "New view"
+
+#: src/lib/components/people/PeopleViewsManager.svelte
+msgid "A view starts from everyone you follow. It keeps a search, filters, a sort and a lens."
+msgstr "A view starts from everyone you follow. It keeps a search, filters, a sort and a lens."
+
+#: src/lib/components/people/PeopleViewsManager.svelte
+msgid "Only you see your views. The Filter menu shows them in this order."
+msgstr "Only you see your views. The Filter menu shows them in this order."
+
+#: src/lib/components/people/PeopleViewsManager.svelte
+msgid "<0/> New view"
+msgstr "<0/> New view"
+
+#: src/lib/components/people/PeopleViewsManager.svelte
+msgid "The view goes away from the Filter menu. The people in it and their data do not change."
+msgstr "The view goes away from the Filter menu. The people in it and their data do not change."
+
+#. 0: formatList(names)
+#: src/lib/components/people/PeopleRuleStrip.svelte
+msgid "Teams: {0}"
+msgstr "Teams: {0}"
+
+#: src/lib/components/people/PeopleRuleStrip.svelte
+msgid "Shows all the people in this list that match this condition."
+msgstr "Shows all the people in this list that match this condition."
+
+#. 0: MAX_FILTERS
+#: src/lib/components/people/PeopleRuleStrip.svelte
+msgid "You have {0} filters, the maximum. Remove a filter to add this filter."
+msgstr "You have {0} filters, the maximum. Remove a filter to add this filter."
+
+#: src/lib/components/people/PeopleRuleStrip.svelte
+msgid "Filter the list by the condition of a flag rule"
+msgstr "Filter the list by the condition of a flag rule"
+
+#. 0: word
+#: src/lib/components/people/PersonAlerts.svelte
+msgid "Highest level: {0}"
+msgstr "Highest level: {0}"
+
+#: src/lib/components/people/PersonEntries.svelte
+msgid "<0/> Recent entries <1/>"
+msgstr "<0/> Recent entries <1/>"
+
+#. 0: plural(days, ["# day", "# days"]); 1: bgLabel()
+#: src/lib/components/people/PersonProfile.svelte
+msgid "Last {0} · {1}"
+msgstr "Last {0} · {1}"
+
+#: src/lib/components/people/PersonProfile.svelte
+msgid "Not enough readings in this period."
+msgstr "Not enough readings in this period."
+
+#. 0: short; 1: threshold
+#: src/lib/components/people/flag-rule-text.svelte.ts
+msgid "{0}. Your rule: below {1}"
+msgstr "{0}. Your rule: below {1}"
+
+#. 0: short; 1: threshold
+#: src/lib/components/people/flag-rule-text.svelte.ts
+msgid "{0}. Your rule: above {1}"
+msgstr "{0}. Your rule: above {1}"
+
+#. 0: short; 1: threshold
+#: src/lib/components/people/flag-rule-text.svelte.ts
+msgid "{0}. Rule: below {1}"
+msgstr "{0}. Rule: below {1}"
+
+#. 0: short; 1: threshold
+#: src/lib/components/people/flag-rule-text.svelte.ts
+msgid "{0}. Rule: above {1}"
+msgstr "{0}. Rule: above {1}"
+
+#. 0: bgText(veryHigh); 1: figure(percentages.veryHigh)
+#: src/lib/components/people/review-phrases.svelte.ts
+msgid "Very high, above {0}: {1}"
+msgstr "Very high, above {0}: {1}"
+
+#. 0: figure(percentages.veryHigh)
+#: src/lib/components/people/review-phrases.svelte.ts
+msgid "Very high: {0}"
+msgstr "Very high: {0}"
+
+#. 0: bgText(high); 1: bgText(veryHigh); 2: figure(percentages.high)
+#: src/lib/components/people/review-phrases.svelte.ts
+msgid "High, above {0} to {1}: {2}"
+msgstr "High, above {0} to {1}: {2}"
+
+#. 0: figure(percentages.high)
+#: src/lib/components/people/review-phrases.svelte.ts
+msgid "High: {0}"
+msgstr "High: {0}"
+
+#. 0: bgText(low); 1: bgText(high); 2: figure(percentages.target)
+#: src/lib/components/people/review-phrases.svelte.ts
+msgid "In range, {0} to {1}: {2}"
+msgstr "In range, {0} to {1}: {2}"
+
+#. 0: figure(percentages.target)
+#: src/lib/components/people/review-phrases.svelte.ts
+msgid "In range: {0}"
+msgstr "In range: {0}"
+
+#. 0: figure(percentages.tightTarget)
+#: src/lib/components/people/review-phrases.svelte.ts
+msgid "Tight range: {0}"
+msgstr "Tight range: {0}"
+
+#. 0: bgText(veryLow); 1: bgText(low); 2: figure(percentages.low)
+#: src/lib/components/people/review-phrases.svelte.ts
+msgid "Low, {0} to below {1}: {2}"
+msgstr "Low, {0} to below {1}: {2}"
+
+#. 0: figure(percentages.low)
+#: src/lib/components/people/review-phrases.svelte.ts
+msgid "Low: {0}"
+msgstr "Low: {0}"
+
+#. 0: bgText(veryLow); 1: figure(percentages.veryLow)
+#: src/lib/components/people/review-phrases.svelte.ts
+msgid "Very low, below {0}: {1}"
+msgstr "Very low, below {0}: {1}"
+
+#. 0: figure(percentages.veryLow)
+#: src/lib/components/people/review-phrases.svelte.ts
+msgid "Very low: {0}"
+msgstr "Very low: {0}"
