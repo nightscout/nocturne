@@ -15,6 +15,8 @@
     saveAsNew: SaveAsNew;
     /** The most views the viewer may hold. */
     limit: number;
+    /** Why the views are not read: their read runs, or it failed. Null once they are read. */
+    unread: "loading" | "failed" | null;
     onOpen: (viewId: string) => void;
     onSaveAsNew: () => void;
     onSave: () => void;
@@ -50,7 +52,7 @@
   import GroupName from "./GroupName.svelte";
   import { findFact } from "./flag-rule-form.js";
   import { THERAPY_TYPES, filterSentence, therapyLabel } from "./people-filter-text.svelte.js";
-  import { MAX_FILTERS, factFilterOf } from "./people-query.js";
+  import { MAX_FILTERS, factFilterOf, hasFilter } from "./people-query.js";
   import { saveAsNewReason } from "./people-views.svelte.js";
 
   interface Props {
@@ -164,10 +166,30 @@
     return filter.kind === PeopleFilterKind.InGroup ? entryIn(groups, filter.groupId) : undefined;
   }
 
+  /** The whole filter of each kind that takes no value. */
+  const INSTANT: Partial<Record<Choice, PeopleFilter>> = {
+    flagged: { kind: PeopleFilterKind.Flagged },
+    direct: { kind: PeopleFilterKind.SourceDirect },
+  };
+
+  /** A kind that takes no value has one filter, which the list holds already. */
+  function isActive(kind: Choice): boolean {
+    const whole = INSTANT[kind];
+    return !!whole && hasFilter(filters, whole);
+  }
+
+  const unreadReason = $derived(
+    views?.unread === "loading" ? "Loading your views…" : views?.unread === "failed" ? "Your views did not load." : undefined
+  );
+
   /** Adds the filter of a kind that takes no value, or opens the editor for the value of any other kind. */
   function start(next: Choice) {
-    if (next === "flagged") return onChange([...filters, { kind: PeopleFilterKind.Flagged }]);
-    if (next === "direct") return onChange([...filters, { kind: PeopleFilterKind.SourceDirect }]);
+    const whole = INSTANT[next];
+    if (whole) {
+      choice = null;
+      if (!isActive(next)) onChange([...filters, whole]);
+      return;
+    }
     choice = next;
     years = null;
     therapyTypes = [];
@@ -276,7 +298,9 @@
           {:else}
             <DropdownMenu.Group>
               <DropdownMenu.GroupHeading>Saved views</DropdownMenu.GroupHeading>
-              <p class="px-2 py-1.5 text-sm text-muted-foreground">You have no views.</p>
+              <p class="px-2 py-1.5 text-sm text-muted-foreground" data-testid="people-views-none">
+                {unreadReason ?? "You have no views."}
+              </p>
             </DropdownMenu.Group>
           {/if}
           <DropdownMenu.Separator />
@@ -292,7 +316,14 @@
               <DropdownMenu.GroupHeading>Add a filter</DropdownMenu.GroupHeading>
             {/if}
             {#each CHOICES as each (each)}
-              <DropdownMenu.Item onSelect={() => start(each)}>{choiceLabel(each)}</DropdownMenu.Item>
+              {@const active = isActive(each)}
+              <DropdownMenu.Item
+                disabled={active}
+                reason={active ? "This filter is active." : undefined}
+                onSelect={() => start(each)}
+              >
+                {choiceLabel(each)}
+              </DropdownMenu.Item>
             {/each}
           </DropdownMenu.Group>
         {/if}
@@ -317,8 +348,8 @@
             Save as new view
           </DropdownMenu.Item>
           <DropdownMenu.Item
-            disabled={!views.canKeep}
-            reason={views.canKeep ? undefined : "You cannot change views in the demo."}
+            disabled={!views.canKeep || !!unreadReason}
+            reason={views.canKeep ? unreadReason : "You cannot change views in the demo."}
             onSelect={views.onManage}
           >
             <Settings2 aria-hidden="true" />

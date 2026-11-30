@@ -125,6 +125,8 @@ describe("PeopleRuleStrip", () => {
     await expect.element(tooltip).toBeVisible();
     await expect.element(tooltip).toHaveTextContent("Time below consensus range in the last 14 days is above 4%");
     await expect.element(tooltip).toHaveTextContent("Team: Ward 4");
+    await expect.element(tooltip).toHaveTextContent("Shows all the people in this list that match this condition.");
+    expect(page.getByRole("list", { name: "Filter the list by the condition of a flag rule" }).elements()).toHaveLength(1);
     await userEvent.unhover(chips().first());
     await userEvent.keyboard("{Escape}");
     await expect.poll(() => tooltip.elements()).toHaveLength(0);
@@ -134,6 +136,7 @@ describe("PeopleRuleStrip", () => {
     await expect.element(tooltip).toBeVisible();
     await expect.element(tooltip).toHaveTextContent("Mean glucose in the last 14 days is above 200 mg/dL");
     await expect.element(tooltip).toHaveTextContent("Your rule");
+    expect(tooltip.element().textContent).not.toContain("Shows all the people");
   });
 
   it("keeps the people a rule cannot be checked for out of the chip, in the tooltip and the description", async () => {
@@ -148,6 +151,7 @@ describe("PeopleRuleStrip", () => {
     expect(descriptionOf(team)).toEqual([
       "Time below consensus range in the last 14 days is above 4%",
       "Team: Ward 4",
+      "Shows all the people in this list that match this condition.",
       "Cannot be checked for 2 of the people this team follows that you can see.",
     ]);
     expect(descriptionOf(own)).toEqual([
@@ -259,6 +263,7 @@ describe("PeopleRuleStrip", () => {
     expect(descriptionOf(chips().first().element())).toEqual([
       "Time below consensus range in the last 14 days is above 4%",
       "Teams: Ward 4 and Clinic",
+      "Shows all the people in this list that match this condition.",
       "Ward 4: Cannot be checked for 1 of the people this team follows that you can see.",
     ]);
   });

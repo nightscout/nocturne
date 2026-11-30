@@ -124,6 +124,9 @@
 {#snippet details(chip: Chip, blocked: boolean)}
   <span class="block">{chip.sentence}</span>
   <span class="block">{ownerLine(chip)}</span>
+  {#if !isYours(chip)}
+    <span class="block">Shows all the people in this list that match this condition.</span>
+  {/if}
   {#each cannotCheckLines(chip) as line, at (at)}
     <span class="block">{line}</span>
   {/each}
@@ -170,7 +173,7 @@
           data-testid="people-rule-chips"
         >
           {#if chips.length > 0}
-            <ul class="flex flex-wrap items-center gap-1.5" aria-label="Filter the list by a flag rule">
+            <ul class="flex flex-wrap items-center gap-1.5" aria-label="Filter the list by the condition of a flag rule">
               <li class="hidden @2xl:block" aria-hidden="true">
                 <Flag class="size-4 text-muted-foreground" />
               </li>

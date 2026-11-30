@@ -63,7 +63,7 @@ export function sortColumnName(column: PeopleSortColumn, thresholds?: TenantRevi
     case PeopleSortColumn.Cv:
       return "CV";
     case PeopleSortColumn.Wear:
-      return "Wear";
+      return "Sensor wear";
     case PeopleSortColumn.TimeBelow:
       return thresholds?.low != null ? belowLabel(thresholds.low) : "Below range";
     case PeopleSortColumn.TimeVeryLow:

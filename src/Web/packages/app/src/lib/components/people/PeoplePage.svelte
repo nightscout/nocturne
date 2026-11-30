@@ -526,6 +526,9 @@
     get limit() {
       return viewLimit;
     },
+    get unread() {
+      return viewsQuery.current ? null : viewsQuery.error ? "failed" : "loading";
+    },
     onOpen: (id) => choose({ kind: "view", id }),
     onSaveAsNew: startNaming,
     onSave: saveView,
@@ -791,7 +794,7 @@
 <PeopleViewsManager
   bind:open={managing}
   {views}
-  limit={viewLimit}
+  limit={viewsQuery.current?.limit}
   groups={groupsQuery.current}
   onDeleting={(viewId) => (deletingView = viewId)}
   onDeleted={deleted}

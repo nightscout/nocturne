@@ -14,6 +14,7 @@
   import * as Select from "#lib/components/ui/select/index.js";
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { tick } from "svelte";
   import { plural } from "#lib/utils/plural.js";
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
@@ -47,8 +48,8 @@
     open: boolean;
     /** The viewer's views, in their order. */
     views: PeopleViewSummary[];
-    /** The most views the viewer may hold. */
-    limit: number;
+    /** The most views the viewer may hold, undefined while the views are not read. */
+    limit: number | undefined;
     /** The viewer's groups, undefined until they load, for the group filter of a new view. */
     groups: StaffGroup[] | undefined;
     /** Called as a delete starts: the list the delete refreshes may no longer hold the view before it ends. */
@@ -71,7 +72,9 @@
   let draft = $state<Shown | null>(null);
   let draftName = $state("");
 
-  const atLimit = $derived(views.length >= limit);
+  const atLimit = $derived(limit !== undefined && views.length >= limit);
+  let nameInput = $state<HTMLElement | null>(null);
+  let newButton = $state<HTMLElement | null>(null);
   const draftSort = $derived(draft ? encodeSort(draft.query.sort) : "");
   const flaggedFirst = $derived(!!draft && hasDefaultOrder({ ...draft.query, sort: null }));
   const draftKept = $derived(!!draft && isWorthKeeping(draft));
@@ -88,7 +91,7 @@
       await command();
       return true;
     } catch (err) {
-      const message = describeSubmitError(err, failure, viewProblemMessages(limit));
+      const message = describeSubmitError(err, failure, viewProblemMessages(limit ?? 0));
       problem = { message, nameTaken: isNameTaken(err), atName };
       return false;
     } finally {
@@ -97,10 +100,18 @@
   }
 
   function startNew() {
+    if (atLimit) return;
     problem = null;
     renaming = null;
     draftName = "";
     draft = PLAIN;
+    void tick().then(() => nameInput?.focus());
+  }
+
+  /** Back to the list, with the focus on the button the draft opened from. */
+  function closeDraft() {
+    draft = null;
+    void tick().then(() => newButton?.focus());
   }
 
   function filterDraft(filters: PeopleFilter[]) {
@@ -111,7 +122,7 @@
     event.preventDefault();
     if (!draft || !draftKept || draftName.trim() === "") return;
     const request = viewRequest(draftName, draft);
-    if (await run("Could not save the view. Try again.", () => createPeopleView(request), true)) draft = null;
+    if (await run("Could not save the view. Try again.", () => createPeopleView(request), true)) closeDraft();
   }
 
   function startRename(view: PeopleView) {
@@ -166,6 +177,7 @@
             maxlength={VIEW_NAME_MAX_LENGTH}
             aria-invalid={nameProblem?.nameTaken ? true : undefined}
             aria-describedby={nameProblem ? `${uid}-name-error` : undefined}
+            bind:ref={nameInput}
             bind:value={draftName}
           />
           {#if nameProblem}
@@ -249,7 +261,7 @@
         {/if}
       </div>
       <Dialog.Footer>
-        <Button type="button" variant="ghost" onclick={() => (draft = null)}>Cancel</Button>
+        <Button type="button" variant="ghost" onclick={closeDraft}>Cancel</Button>
         <Button type="submit" form="{uid}-new" disabled={busy || !draftKept || draftName.trim() === ""}>
           Save view
         </Button>
@@ -261,12 +273,21 @@
       </Dialog.Header>
 
       <div class="flex flex-wrap items-center gap-2">
-        <Button variant="outline" size="sm" disabled={atLimit} onclick={startNew}>
+        <Button
+          bind:ref={newButton}
+          variant="outline"
+          size="sm"
+          aria-disabled={atLimit ? "true" : undefined}
+          aria-describedby={atLimit ? `${uid}-limit` : undefined}
+          onclick={startNew}
+        >
           <Plus aria-hidden="true" />
           New view
         </Button>
-        {#if atLimit}
-          <p class="text-sm text-muted-foreground" data-testid="people-views-limit">{viewLimitMessage(limit)}</p>
+        {#if atLimit && limit !== undefined}
+          <p id="{uid}-limit" class="text-sm text-muted-foreground" data-testid="people-views-limit">
+            {viewLimitMessage(limit)}
+          </p>
         {/if}
       </div>
 

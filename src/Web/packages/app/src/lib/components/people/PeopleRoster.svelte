@@ -25,10 +25,10 @@
   import { Reveal, setReveal } from "./reveal.js";
   import { keepUnchanged, splitFlagged } from "./person.js";
   import { decodeSort, encodeSort, nextSort } from "./people-query.js";
-  import { RANGE_SORTS, SORT_CHOICES, sortChoiceLabel, sortColumnName } from "./people-sort-text.svelte.js";
+  import { RANGE_SORTS, SORT_CHOICES, sortChoiceLabel } from "./people-sort-text.svelte.js";
   import { reviewCell, type ReviewCell, type ReviewState } from "./review-lens.js";
   import { hourOfDay, wholePercent } from "./review-format.js";
-  import { aboveLabel, belowLabel } from "./review-phrases.svelte.js";
+  import { belowLabel } from "./review-phrases.svelte.js";
   import { REVIEW_ROW_GRID, ROW_GRID } from "./row-grid.js";
 
   interface Props {
@@ -78,7 +78,6 @@
 
   const thresholds = $derived(review?.status === "ready" ? review.response.thresholds : undefined);
 
-  const columnName = (column: PeopleSortColumn) => sortColumnName(column, thresholds);
   const sortLabel = (choice: PeopleSort | null) => sortChoiceLabel(choice, flaggedFirst, thresholds);
 
   const lens = $derived(review ? "review" : "now");

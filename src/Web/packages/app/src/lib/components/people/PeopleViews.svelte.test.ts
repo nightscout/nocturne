@@ -525,7 +525,7 @@ describe("the tab strip and the filter control", () => {
     expect(page.getByRole("menuitemradio").elements()).toHaveLength(0);
     await menuItem(/^Manage views/).click();
     await expect.element(page.getByTestId("people-views-manager")).toHaveTextContent("You have no views.");
-    await expect.element(page.getByRole("button", { name: "New view" })).toBeEnabled();
+    expect(page.getByRole("button", { name: "New view" }).element().hasAttribute("aria-disabled")).toBe(false);
   });
 
   it("says in a view's name that its group is gone, and why it matches no one", async () => {
@@ -572,6 +572,22 @@ describe("the tab strip and the filter control", () => {
     expect(nav.address.searchParams.has("view")).toBe(false);
     expect(calls.groupReads).toBe(0);
     expect(calls.overview.every((args) => !("group" in args))).toBe(true);
+  });
+
+  it("offers no Manage views, and says why, while the views are read and when they did not load", async () => {
+    state.views = undefined;
+    openAt("");
+    await openFilterMenu();
+    await expect.element(menuItem(/^Manage views/)).toHaveAttribute("aria-disabled", "true");
+    await expect.element(menuItem(/^Manage views/)).toHaveAccessibleDescription("Loading your views…");
+    await expect.element(page.getByTestId("people-views-none")).toHaveTextContent("Loading your views…");
+    await menuItem(/^Manage views/).click({ force: true });
+    expect(page.getByTestId("people-views-manager").elements()).toHaveLength(0);
+
+    state.viewsError = new Error("down");
+    await expect.element(menuItem(/^Manage views/)).toHaveAccessibleDescription("Your views did not load.");
+    await expect.element(page.getByTestId("people-views-none")).toHaveTextContent("Your views did not load.");
+    expect(page.getByText(/You have 0 views/).elements()).toHaveLength(0);
   });
 
   it("falls back to everyone when the views do not load", async () => {
@@ -812,6 +828,34 @@ describe("the filters", () => {
     ]);
     expect(nav.address.searchParams.get("filters")).toBe(`flagged,direct,team.${TEAM},group.${BIRCH}`);
     expect(PeopleOverviewRequestSchema.safeParse(lastOverview()).success).toBe(true);
+  });
+
+  it("offers a kind that takes no value only once, and says why it is not offered again", async () => {
+    openAt("?filters=flagged");
+    await openFilterMenu();
+
+    const flaggedOnly = menuItem(/^Flagged only/);
+    await expect.element(flaggedOnly).toHaveAttribute("aria-disabled", "true");
+    await expect.element(flaggedOnly).toHaveAccessibleDescription("This filter is active.");
+    expect(menuItem(/^Followed directly/).element().getAttribute("aria-disabled")).not.toBe("true");
+    await flaggedOnly.click({ force: true });
+    await userEvent.keyboard("{Escape}");
+    expect(nav.address.searchParams.get("filters")).toBe("flagged");
+    expect(page.getByTestId("people-filter").elements()).toHaveLength(1);
+
+    await page.getByRole("button", { name: "Remove the filter: Flagged only" }).click();
+    await openFilterMenu();
+    expect(menuItem(/^Flagged only/).element().getAttribute("aria-disabled")).not.toBe("true");
+  });
+
+  it("closes an open editor when a kind that takes no value is picked", async () => {
+    openAt("");
+    await chooseFilter("Age at least");
+    await expect.element(page.getByTestId("people-filter-editor")).toBeVisible();
+
+    await chooseFilter("Followed directly");
+    await expect.element(page.getByTestId("people-filter")).toHaveTextContent("Followed directly");
+    expect(page.getByTestId("people-filter-editor").elements()).toHaveLength(0);
   });
 
   it("names a group whose name another group shares with its team, on the option and the chip", async () => {
@@ -1458,6 +1502,7 @@ describe("managing views", () => {
     await manage();
     await page.getByRole("button", { name: "New view" }).click();
     await expect.element(page.getByTestId("people-view-draft")).toBeVisible();
+    await expect.element(dialog().getByRole("textbox", { name: "Name" })).toHaveFocus();
   }
 
   it("makes a new view with a name, a search, a filter, the Review lens, a period and a sort, and lists it", async () => {
@@ -1510,6 +1555,7 @@ describe("managing views", () => {
     expect(PeopleViewRequestSchema.safeParse(request).success).toBe(true);
     await expect.poll(() => page.getByTestId("people-view-row").elements().length).toBe(3);
     expect(page.getByTestId("people-view-draft").elements()).toHaveLength(0);
+    await expect.element(page.getByRole("button", { name: "New view" })).toHaveFocus();
     expect(nav.address.search).toBe("");
   });
 
@@ -1521,6 +1567,7 @@ describe("managing views", () => {
     await dialog().getByRole("button", { name: "Cancel" }).click();
 
     await expect.element(dialog().getByRole("heading", { name: "Your views" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "New view" })).toHaveFocus();
     expect(calls.create).not.toHaveBeenCalled();
     await page.getByRole("button", { name: "New view" }).click();
     await expect.element(dialog().getByRole("textbox", { name: "Name" })).toHaveValue("");
@@ -1546,10 +1593,17 @@ describe("managing views", () => {
     openAt("");
     await manage();
 
-    await expect.element(page.getByRole("button", { name: "New view" })).toBeDisabled();
+    const create = page.getByRole("button", { name: "New view" });
+    await expect.element(create).toHaveAttribute("aria-disabled", "true");
+    await expect
+      .element(create)
+      .toHaveAccessibleDescription("You have 2 views, the maximum. Delete a view to save a new view.");
     await expect.element(page.getByTestId("people-views-limit")).toHaveTextContent(
       "You have 2 views, the maximum. Delete a view to save a new view."
     );
+    create.element().focus();
+    await userEvent.keyboard("{Enter}");
+    expect(page.getByTestId("people-view-draft").elements()).toHaveLength(0);
   });
 
   it("renames a view, keeping its query and lens", async () => {
