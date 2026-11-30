@@ -6,14 +6,12 @@
 <script lang="ts">
   import { fade } from "svelte/transition";
   import { prefersReducedMotion } from "svelte/motion";
-  import { browser } from "$app/env";
   import { page } from "$app/state";
   import Target from "@lucide/svelte/icons/target";
   import History from "@lucide/svelte/icons/history";
   import Plus from "@lucide/svelte/icons/plus";
   import { GoalState, GoalUncheckableReason, type GoalView } from "@nocturne/api-client";
   import { getGoals, retireGoal } from "#lib/api/generated/goals.generated.remote.js";
-  import { getGoalTrajectory } from "#lib/api/goal-trajectory.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import {
@@ -36,21 +34,21 @@
   import GoalRecord from "./GoalRecord.svelte";
   import GoalStrip from "./GoalStrip.svelte";
   import GoalTrajectory from "./GoalTrajectory.svelte";
+  import type { GoalsFirstRead } from "./goals-first-read.js";
   import { cannotSetLine, goalRefusals, missingScopeLine } from "./goal-editor-phrases.svelte.js";
   import { declinedLine, endedLine, goalRule, measureName, uncheckableLine } from "./goal-phrases.svelte.js";
-  import { trajectoryRequest } from "./goal-trajectory-spec.js";
-  import { settled } from "./settled.js";
 
+  interface Props {
+    /** What the route's load read on the server, which says why the page does not await it. */
+    first?: GoalsFirstRead;
+  }
+
+  const { first }: Props = $props();
+
+  // A query's `current` is empty on the server, and reading it there is what gives the browser its first value.
   const goalsQuery = getGoals();
-  // The server waits for the goals, so its render holds the strip, or the error where the read failed. A query's
-  // `current` is empty on the server, and reading it there is what gives the browser its first value.
-  const awaited = browser ? undefined : await settled(goalsQuery);
-  // The server waits for the chart of the goal its render selects too. Here, and not in GoalTrajectory, which says why.
-  const firstGoal = awaited?.value?.goals.find((g) => g.state === GoalState.Active);
-  const firstRun =
-    firstGoal && !firstGoal.uncheckable ? await settled(getGoalTrajectory(trajectoryRequest(firstGoal))) : undefined;
-  const response = $derived(goalsQuery.current ?? awaited?.value);
-  const failure = $derived(goalsQuery.error ?? awaited?.error);
+  const response = $derived(goalsQuery.current ?? first?.goals.value);
+  const failure = $derived(goalsQuery.error ?? first?.goals.error);
   const goals = $derived(response?.goals ?? []);
   const viewerId = $derived(page.data.user?.subjectId);
 
@@ -189,7 +187,7 @@
                   {#if unchecked}
                     <p class="py-12 text-center text-sm text-muted-foreground" data-testid="goal-unchecked">{unchecked}</p>
                   {:else}
-                    <GoalTrajectory goal={selectedGoal} first={selectedGoal.id === firstGoal?.id ? firstRun : undefined} />
+                    <GoalTrajectory goal={selectedGoal} first={selectedGoal.id === first?.goalId ? first?.run : undefined} />
                   {/if}
                 </CardContent>
               </div>

@@ -31,6 +31,10 @@ vi.mock("#lib/api/goal-trajectory.remote.js", () => ({
 }));
 
 const { default: GoalsPage } = await import("./GoalsPage.svelte");
+const { load } = await import("../../../routes/(authenticated)/goals/+page.js");
+
+/** The page as the server renders it: the route's load first, then the page with what the load read. */
+const renderPage = async () => render(GoalsPage, { props: await load() });
 
 /** What the kit's `error(status)` rejects a query with. */
 const refused = (status: number) => Promise.reject({ status, body: { message: "Too many requests" } });
@@ -43,7 +47,7 @@ beforeEach(() => {
 
 describe("the Goals page in the server's render", () => {
   it("holds the strip, the record and the chart: the line, the steps, the reached mark, today and the due date", async () => {
-    const { body } = await render(GoalsPage);
+    const { body } = await renderPage();
 
     expect(body).toContain('role="tablist"');
     expect(body.match(/data-testid="goal-cell"/g)).toHaveLength(1);
@@ -70,9 +74,9 @@ describe("the Goals page in the server's render", () => {
   it("waits for no chart for a goal the reader cannot check, and none where no goal is in force", async () => {
     reads.goals = async () =>
       makeGoals([makeGoal({ progress: undefined, uncheckable: GoalUncheckableReason.HistoryLimited })]);
-    const unchecked = await render(GoalsPage);
+    const unchecked = await renderPage();
     reads.goals = async () => makeGoals([]);
-    const empty = await render(GoalsPage);
+    const empty = await renderPage();
 
     expect(unchecked.body).toContain('data-testid="goal-unchecked"');
     expect(empty.body).toContain('data-testid="goals-empty"');
@@ -80,7 +84,7 @@ describe("the Goals page in the server's render", () => {
   });
 
   it("shows the 720 px plot only where the chart's own box is wide enough for it, and keeps the box's height where it is not", async () => {
-    const { body } = await render(GoalsPage);
+    const { body } = await renderPage();
 
     const box = body.match(/<div class="([^"]*)"[^>]*data-testid="report-layered-chart"/)?.[1] ?? "";
     expect(box).toContain("@max-3xl:invisible");
@@ -95,7 +99,7 @@ describe("the Goals page in the server's render", () => {
   it("keeps the strip and the record, and says the chart could not be read, when the run fails", async () => {
     reads.trajectory = () => refused(429);
 
-    const { body } = await render(GoalsPage);
+    const { body } = await renderPage();
 
     expect(body).toContain('role="tablist"');
     expect(body.match(/data-testid="goal-cell"/g)).toHaveLength(1);
@@ -108,7 +112,7 @@ describe("the Goals page in the server's render", () => {
   it("shows the page's error state, with its heading, when the goals cannot be read", async () => {
     reads.goals = () => refused(500);
 
-    const { body } = await render(GoalsPage);
+    const { body } = await renderPage();
 
     expect(body).toContain('data-testid="goals-error"');
     expect(body).toContain('role="alert"');

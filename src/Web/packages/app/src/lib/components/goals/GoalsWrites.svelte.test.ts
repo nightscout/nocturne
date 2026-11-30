@@ -851,6 +851,9 @@ describe("retiring a goal", () => {
 
 // Each write here changes the page's state as soon as its command returns, with the goals the command refreshed
 // already on the page and a new goal's panel, and its chart, just mounted.
+/** Short, so a page that hangs on the swap of the selected goal (#4753) fails its test and not the run. */
+const NEXT_STEP_TIMEOUT_MS = 10_000;
+
 describe("a write whose refresh puts another goal in the panel", () => {
   it("closes the sheet on the goal an owner set, selects it, and keeps every control", async () => {
     goals.data = makeGoals([makeGoal({ id: TIR })], owner);
@@ -889,7 +892,7 @@ describe("a write whose refresh puts another goal in the panel", () => {
     await expect.element(page.getByTestId("goal-actions").getByRole("button", { name: "Set the next step" })).toBeEnabled();
     await page.getByRole("button", { name: "Add goal", exact: true }).click();
     await expect.element(editor("Add a goal")).toBeVisible();
-  });
+  }, NEXT_STEP_TIMEOUT_MS);
 
   it("takes an accepted proposal off the list, selects it in the strip, and keeps every control", async () => {
     const accepted = proposal({
@@ -928,7 +931,7 @@ describe("a write whose refresh puts another goal in the panel", () => {
     await expect.element(page.getByRole("button", { name: "Past goals (1)" })).toBeVisible();
     await page.getByTestId("goal-actions").getByRole("button", { name: "Retire goal" }).click();
     await expect.element(page.getByRole("alertdialog", { name: "Retire this goal?" })).toBeVisible();
-  });
+  }, NEXT_STEP_TIMEOUT_MS);
 
   it("takes a declined proposal off the list, and keeps the goal in force and its controls", async () => {
     const declined = proposal({ state: GoalState.Declined, endedAt: "2026-11-29T12:00:00Z", canAccept: false });

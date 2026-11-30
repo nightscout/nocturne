@@ -5,9 +5,7 @@
   pin is on the strip, and the line of a fact with no colour is in muted ink, so the two are never one ink. A run that
   fails says so here, and the page around it stays.
 
-  It awaits nothing: the page mounts one for each goal the reader selects, a goal write's refresh among them, and a
-  component that awaits holds the update that mounted it open while the write's own state changes arrive. The server's
-  render gets the run from the page (`first`).
+  It awaits nothing, for the reason `readGoalsFirst` gives. The server's render gets the run from the page (`first`).
 -->
 <script lang="ts">
   import { ReportView } from "@nocturne/charts";
