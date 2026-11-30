@@ -120,6 +120,30 @@ public class GoalsController(
             catalogue.Presets, catalogue.FactsFor(HttpContext.GetGrantedScopes()), HttpContext.IsCallerHistoryClamped()));
 
     /// <summary>
+    /// The figure of a period fact over the last days, as a goal on it would be compared with now, for the editor's
+    /// preview. Judges no goal and stores nothing. A caller who cannot check the fact gets the reason and no figure.
+    /// </summary>
+    /// <param name="days">The last N days the figure covers, 1 to 90.</param>
+    /// <param name="dataset">The dataset of the fact, as the goal facts list names it.</param>
+    /// <param name="field">The fact: a period fact of the dataset.</param>
+    [HttpGet("figure")]
+    [RequireScope(Scope.ReportsRead)]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(GoalFigure), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<GoalFigure>> GetGoalFigure(
+        [FromQuery, Required] int days, [FromQuery, Required] string dataset, [FromQuery, Required] string field, CancellationToken ct)
+    {
+        var errors = catalogue.CheckFigure(dataset, field, days);
+        if (errors.Count > 0)
+            return ValidationProblem(new ValidationProblemDetails(errors.ToDictionary(e => e.Key, e => e.Value)));
+
+        return Ok(await judge.FigureAsync(
+            dataset, field, days, HttpContext.GetGrantedScopes(), HttpContext.IsCallerHistoryClamped(), HttpContext.RequestServices,
+            time.GetUtcNow(), ct));
+    }
+
+    /// <summary>
     /// Sets a goal, in force at once, when the caller is an owner; else proposes it, and it waits for an owner. Refused
     /// with 409 while the fact has a goal in force: propose its next step instead.
     /// </summary>

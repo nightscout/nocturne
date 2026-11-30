@@ -176,6 +176,49 @@ public sealed record GoalsResponse(
     [property: Required] bool CanSet,
     [property: Required] bool CanPropose);
 
+/// <summary>How much data a fact's figure stands on.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<GoalFigureData>))]
+public enum GoalFigureData
+{
+    /// <summary>The data covers enough of the period to judge a goal on.</summary>
+    Enough,
+
+    /// <summary>The fact has no value over the period.</summary>
+    NoData,
+
+    /// <summary>The data covers too little of the period to judge a goal on; the figure is of the data there is.</summary>
+    TooLittleData,
+}
+
+/// <summary>
+/// A fact's figure over the last days, for a reader who is writing a goal on it: what the goal would be compared with
+/// now, and how its pin draws. It states nothing about any goal.
+/// </summary>
+/// <param name="Unit">The unit of <see cref="Value"/>: the fact's own, mg/dL for glucose; null for a fact without one.</param>
+/// <param name="ScaleMax">The top of the pin's bar, in <see cref="Unit"/>.</param>
+/// <param name="Range">The glucose the fact counts, as <see cref="GoalView.Range"/> gives it.</param>
+/// <param name="Value">The figure over <see cref="Period"/>; null when there is none, or the reader cannot check the fact.</param>
+/// <param name="Period">The range the figure was read over; null when nothing was read.</param>
+/// <param name="Data">How much data the figure stands on; null when nothing was read.</param>
+/// <param name="Coverage">For a fact with a coverage field, the percent of the period the data covers.</param>
+/// <param name="Uncheckable">Why the reader cannot check the fact, and so gets no figure.</param>
+/// <param name="MissingScope">The scope the reader lacks, when <see cref="Uncheckable"/> is a missing scope.</param>
+public sealed record GoalFigure(
+    [property: Required] string Dataset,
+    [property: Required] string Field,
+    [property: Required] int Days,
+    [property: Required] string Label,
+    string? Unit,
+    ChartColor? Color,
+    double? ScaleMax,
+    GoalRange? Range,
+    double? Value,
+    GoalPeriod? Period,
+    GoalFigureData? Data,
+    double? Coverage,
+    GoalUncheckableReason? Uncheckable,
+    string? MissingScope);
+
 /// <summary>Goals and their judgings as the API returns them.</summary>
 internal static class GoalViews
 {
@@ -219,6 +262,33 @@ internal static class GoalViews
             judging.Condition is { } condition ? GoalCatalogue.ScaleMaxOf(condition) : null,
             RangeOf(judging),
             today is { } date && IsOverdue(goal, date));
+    }
+
+    /// <summary>The figure <paramref name="judging"/> read for <paramref name="unsaved"/>, a goal that is not stored, without its judgement.</summary>
+    public static GoalFigure FigureOf(Goal unsaved, GoalJudging judging)
+    {
+        var read = judging.Judgement;
+        return new GoalFigure(
+            unsaved.Dataset,
+            unsaved.Field,
+            unsaved.Days,
+            judging.Condition?.Field.Label ?? unsaved.Field,
+            judging.Condition?.Field.Unit,
+            judging.Condition?.Field.Color,
+            judging.Condition is { } condition ? GoalCatalogue.DrawingOf(condition)?.ScaleMax : null,
+            RangeOf(judging),
+            read?.Value,
+            read?.Window is { } window ? PeriodOf(window) : null,
+            read?.Outcome switch
+            {
+                null => null,
+                FlagOutcome.NoData => GoalFigureData.NoData,
+                FlagOutcome.TooLittleData => GoalFigureData.TooLittleData,
+                _ => GoalFigureData.Enough,
+            },
+            read?.Coverage,
+            judging.Uncheckable,
+            judging.MissingScope);
     }
 
     /// <summary>

@@ -603,6 +603,110 @@ public partial class FlagFactEvaluatorTests
         harness.GlucoseReads.Should().Be(0);
     }
 
+    // ---- the figure a goal would be compared with ----
+
+    private static async Task<GoalFigure> FigureAsync(
+        Harness harness, GlucoseReadTenant person, string field, int days, bool historyLimited = false)
+    {
+        await using var scope = TenantOverviewService.OpenTenantScope(harness.Request, person.Tenant, historyClamped: false, "test");
+        return await JudgeOf(harness).FigureAsync(
+            "glucose_statistics", field, days, Reports, historyLimited, scope.ServiceProvider, harness.Time.GetUtcNow(), CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task A_figure_is_the_value_a_goal_on_the_fact_is_judged_on_with_how_its_pin_draws()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(i => i < 14 * 288 ? 100 : 60, TimeSpan.FromDays(30)));
+        var goal = GoalOn("timeBelow", GoalComparison.AtMost, 4);
+        var judged = GoalViews.ProgressOf(goal, (await JudgeGoalsAsync(harness, person, new GoalReader(Reports, false), goal)).Single())!;
+        var readsOfAGoal = harness.GlucoseReads;
+
+        var figure = await FigureAsync(harness, person, "timeBelow", 14);
+
+        figure.Value.Should().Be(judged.Value);
+        figure.Period.Should().Be(judged.Period);
+        figure.Coverage.Should().Be(judged.Coverage);
+        figure.Data.Should().Be(GoalFigureData.Enough);
+        figure.Should().BeEquivalentTo(new
+        {
+            Dataset = "glucose_statistics",
+            Field = "timeBelow",
+            Days = 14,
+            Unit = "%",
+            ScaleMax = 10.0,
+            Range = new GoalRange(null, 70, false),
+            Uncheckable = (GoalUncheckableReason?)null,
+            MissingScope = (string?)null,
+        });
+        figure.Label.Should().NotBe("timeBelow", "the label is the fact's, not its field name");
+        figure.Color.Should().NotBeNull();
+        (harness.GlucoseReads - readsOfAGoal).Should().Be(1, "the days before are not read for a figure");
+    }
+
+    [Fact]
+    public async Task A_figure_on_too_little_data_says_so_and_one_with_no_data_has_no_value()
+    {
+        var thin = new Harness();
+        var few = await FigureAsync(thin, thin.Follow(new Person(Pattern, TimeSpan.FromDays(3))), "timeBelow", 14);
+        var empty = new Harness();
+        var none = await FigureAsync(empty, empty.Follow(new Person(Pattern, TimeSpan.Zero)), "timeBelow", 14);
+
+        few.Data.Should().Be(GoalFigureData.TooLittleData);
+        few.Value.Should().NotBeNull();
+        few.Coverage.Should().BeLessThan(70);
+        none.Data.Should().Be(GoalFigureData.NoData);
+        none.Value.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_figure_writes_the_read_audit_row_a_goals_read_writes()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+
+        await FigureAsync(harness, person, "cv", 30);
+
+        var row = (await harness.AuditRowsAsync()).Should().ContainSingle().Which;
+        row.Endpoint.Should().Be(GoalJudge.AuditEndpoint);
+        row.TenantId.Should().Be(person.Tenant.Id);
+        row.ActorSubjectId.Should().Be(Viewer);
+        row.QueryParametersJson.Should().Contain("glucose_statistics.cv over 30 days");
+        row.StatusCode.Should().Be(200);
+    }
+
+    [Fact]
+    public async Task A_reader_limited_to_24_hours_gets_no_figure_and_nothing_is_read_or_audited()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+
+        var figure = await FigureAsync(harness, person, "timeBelow", 14, historyLimited: true);
+
+        figure.Uncheckable.Should().Be(GoalUncheckableReason.HistoryLimited);
+        figure.Value.Should().BeNull();
+        figure.Data.Should().BeNull();
+        figure.Period.Should().BeNull();
+        figure.Label.Should().NotBeNullOrEmpty();
+        harness.GlucoseReads.Should().Be(0);
+        (await harness.AuditRowsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_reader_without_the_facts_scope_gets_no_figure_and_the_scope_they_lack()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+
+        var figure = await FigureAsync(harness, person, "timeBelowOwnRange", 14);
+
+        figure.Uncheckable.Should().Be(GoalUncheckableReason.MissingScope);
+        figure.MissingScope.Should().Be(Scope.TherapyRead);
+        figure.Value.Should().BeNull();
+        figure.Range.Should().BeNull("an own range is the judgement's to read");
+        harness.GlucoseReads.Should().Be(0);
+    }
+
     [Fact]
     public void Goal_terms_of_a_fact_the_engine_no_longer_has_say_so()
     {
@@ -670,5 +774,15 @@ public partial class FlagFactEvaluatorTests
         // The dataset gives a percent to one place and mg/dL whole, as the strip rounds them for display.
         var tolerance = figure == "mean" ? 0.5 : 0.05;
         ((double)row[field]!).Should().BeApproximately(shown, tolerance, $"{field} is the strip's {figure}").And.BeGreaterThan(0);
+    }
+
+    [Fact]
+    public void A_figure_takes_any_fact_and_days_a_goal_takes_and_names_what_is_wrong_with_the_rest()
+    {
+        var catalogue = new GoalCatalogue(ReportSpecValidatorTests.Registry, new Harness().Validator);
+
+        catalogue.CheckFigure("glucose_statistics", "mean", 90).Should().BeEmpty();
+        catalogue.CheckFigure("glucose_statistics", "mean", 91).Keys.Should().Equal("days");
+        catalogue.CheckFigure("glucose_statistics", "noSuchFact", 14).Keys.Should().Equal("field");
     }
 }

@@ -59,6 +59,22 @@ public interface IGoalJudge
     /// </summary>
     IReadOnlyList<GoalView> ViewTerms(
         IReadOnlyList<Goal> goals, IReadOnlyList<Goal> all, IReadOnlySet<string> granted, bool historyLimited, DateOnly today);
+
+    /// <summary>
+    /// The figure of the fact <paramref name="field"/> of <paramref name="dataset"/> over the last
+    /// <paramref name="days"/> days, as a goal on it would be judged for the reader now: the same gate, read and audit row
+    /// as <see cref="ViewAsync"/>, with no goal and nothing stored. The fact and days must check
+    /// (<see cref="IGoalCatalogue.CheckFigure"/>).
+    /// </summary>
+    Task<GoalFigure> FigureAsync(
+        string dataset,
+        string field,
+        int days,
+        IReadOnlySet<string> granted,
+        bool historyLimited,
+        IServiceProvider services,
+        DateTimeOffset now,
+        CancellationToken ct);
 }
 
 /// <summary>
@@ -110,6 +126,29 @@ internal sealed class GoalJudge(GoalCatalogue catalogue) : IGoalJudge
         return [.. goals.Select(goal => GoalViews.Of(goal, Gate(goal, reader), byId, today))];
     }
 
+    public async Task<GoalFigure> FigureAsync(
+        string dataset,
+        string field,
+        int days,
+        IReadOnlySet<string> granted,
+        bool historyLimited,
+        IServiceProvider services,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        // A goal that is never stored, with terms every fact takes: the figure does not depend on them.
+        IReadOnlyList<Goal> unsaved =
+        [
+            new(Guid.Empty, dataset, field, days, GoalComparison.AtLeast, 0, null, GoalState.Proposed, null, null, null, null, null,
+                now.UtcDateTime, []),
+        ];
+        var reads = new List<ReportReadLog>();
+        var judgings = await JudgeAsync(
+            unsaved, new GoalReader(granted, historyLimited), services, now, ct, reads: reads, previousPeriod: false);
+        await AuditAsync(services, unsaved, judgings, ReportReadLog.Of(reads), now, StatusCodes.Status200OK, ct);
+        return GoalViews.FigureOf(unsaved[0], judgings[0]);
+    }
+
     /// <summary>
     /// The goal's fact as the reports engine checks it, and why <paramref name="reader"/> cannot check it, if they cannot:
     /// the fact is gone, the reader is limited to 24 hours, or lacks a scope the fact needs. Reads nothing, and judges
@@ -141,7 +180,8 @@ internal sealed class GoalJudge(GoalCatalogue catalogue) : IGoalJudge
     /// the person's tenant) at <paramref name="now"/>, in order. Only an active or proposed goal is read; an ended one
     /// says only whether the reader could check it. Given <paramref name="all"/> (every goal of the site), a proposal an
     /// owner can no longer accept (<see cref="GoalViews.CanAccept"/>) is not read either. Each read's log is added to
-    /// <paramref name="reads"/>.
+    /// <paramref name="reads"/>. Without <paramref name="previousPeriod"/> the days before are not read, and no judging
+    /// has a previous judgement.
     /// </summary>
     public async Task<IReadOnlyList<GoalJudging>> JudgeAsync(
         IReadOnlyList<Goal> goals,
@@ -150,7 +190,8 @@ internal sealed class GoalJudge(GoalCatalogue catalogue) : IGoalJudge
         DateTimeOffset now,
         CancellationToken ct,
         IReadOnlyList<Goal>? all = null,
-        List<ReportReadLog>? reads = null)
+        List<ReportReadLog>? reads = null,
+        bool previousPeriod = true)
     {
         var byId = all?.ToDictionary(g => g.Id);
         var judgings = new GoalJudging[goals.Count];
@@ -173,15 +214,18 @@ internal sealed class GoalJudge(GoalCatalogue catalogue) : IGoalJudge
             var granted = shared.SelectMany(c => FlagFacts.Scopes(c.Dataset, c.Field)).ToHashSet(StringComparer.Ordinal);
             var days = shared[0].Days!.Value;
             var current = await FlagFactEvaluator.ReadAsync(shared[0], shape, granted, services, now, ct);
-            var previous = await FlagFactEvaluator.ReadAsync(shared[0], shape, granted, services, now.AddDays(-days), ct);
+            var previous = previousPeriod
+                ? await FlagFactEvaluator.ReadAsync(shared[0], shape, granted, services, now.AddDays(-days), ct)
+                : null;
             reads?.Add(current.ReadLog);
-            reads?.Add(previous.ReadLog);
+            if (previous is not null)
+                reads?.Add(previous.ReadLog);
             foreach (var (index, condition) in group)
             {
                 judgings[index] = new GoalJudging(
                     condition,
                     FlagFactEvaluator.JudgeOf(condition, current),
-                    FlagFactEvaluator.JudgeOf(condition, previous),
+                    previous is null ? null : FlagFactEvaluator.JudgeOf(condition, previous),
                     null,
                     null);
             }

@@ -231,6 +231,38 @@ public class GoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
     }
 
     [Fact]
+    public async Task The_figure_of_a_fact_is_read_for_the_caller_and_stores_nothing()
+    {
+        const string figure = $"{Goals}/figure?dataset=glucose_statistics&field=timeInRangePercent&days=14";
+        using var owner = await OwnerClientAsync("Goal Figure Owner");
+        using var reader = await MemberClientAsync("Goal Figure Reader", [Scope.ReportsRead]);
+        using var clamped = await CreateHistoryClampedClientAsync("Goal Figure Clamped");
+
+        var asOwner = await owner.GetFromJsonAsync<JsonElement>(figure);
+        var asReader = await reader.GetFromJsonAsync<JsonElement>(figure);
+        var asClamped = await clamped.GetFromJsonAsync<JsonElement>(figure);
+        var refused = await owner.GetAsync($"{Goals}/figure?dataset=glucose_statistics&field=timeInRangePercent&days=91");
+
+        asOwner.GetProperty("uncheckable").ValueKind.Should().Be(JsonValueKind.Null);
+        asOwner.GetProperty("data").GetString().Should().Be("NoData", "the site holds no glucose");
+        asOwner.GetProperty("value").ValueKind.Should().Be(JsonValueKind.Null);
+        asOwner.GetProperty("period").ValueKind.Should().Be(JsonValueKind.Object);
+        asOwner.GetProperty("unit").GetString().Should().Be("%");
+        asOwner.GetProperty("scaleMax").GetDouble().Should().Be(100);
+        asOwner.GetProperty("range").GetProperty("low").GetDouble().Should().Be(70);
+        asOwner.GetProperty("range").GetProperty("high").GetDouble().Should().Be(180);
+        asReader.GetProperty("uncheckable").GetString().Should().Be("MissingScope");
+        asReader.GetProperty("missingScope").GetString().Should().Be(Scope.GlucoseRead);
+        asReader.GetProperty("data").ValueKind.Should().Be(JsonValueKind.Null);
+        asClamped.GetProperty("uncheckable").GetString().Should().Be("HistoryLimited");
+        asClamped.GetProperty("period").ValueKind.Should().Be(JsonValueKind.Null);
+        refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").EnumerateObject()
+            .Select(p => p.Name).Should().Equal("days");
+        (await owner.GetFromJsonAsync<JsonElement>(Goals)).GetProperty("goals").GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_custom_report_draws_the_goals_as_steps_and_a_24_hour_reader_gets_no_reached_date()
     {
         using var owner = await OwnerClientAsync("Goal Report Owner");

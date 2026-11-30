@@ -395,4 +395,37 @@ public class GoalsControllerTests
         body.Presets.Should().BeSameAs(presets);
         body.Facts.Should().BeSameAs(facts);
     }
+
+    // ---- the figure a goal would be compared with ----
+
+    [Fact]
+    public async Task The_figure_is_the_judges_for_the_callers_scopes_and_history_limit()
+    {
+        var figure = new GoalFigure(
+            "glucose_statistics", "cv", 30, "CV", "%", null, 60, null, 34.5, null, GoalFigureData.Enough, 96, null, null);
+        _catalogue.Setup(c => c.CheckFigure("glucose_statistics", "cv", 30)).Returns(new Dictionary<string, string[]>());
+        _judge.Setup(j => j.FigureAsync(
+                "glucose_statistics", "cv", 30, Proposer, true, It.IsAny<IServiceProvider>(), _time.GetUtcNow(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(figure);
+
+        var result = await Controller(Proposer, clamped: true).GetGoalFigure(30, "glucose_statistics", "cv", CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(figure);
+        _goals.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task A_figure_of_a_fact_the_catalogue_refuses_names_the_field_and_reads_nothing()
+    {
+        _catalogue.Setup(c => c.CheckFigure("glucose_statistics", "cv", 91))
+            .Returns(new Dictionary<string, string[]> { ["days"] = ["Send the last N days as a whole number, 1 to 90."] });
+
+        var result = await Controller(Proposer).GetGoalFigure(91, "glucose_statistics", "cv", CancellationToken.None);
+
+        result.Result.Should().BeAssignableTo<ObjectResult>().Which.Value.Should().BeOfType<ValidationProblemDetails>()
+            .Which.Errors.Keys.Should().Equal("days");
+        _judge.Verify(j => j.FigureAsync(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<bool>(),
+            It.IsAny<IServiceProvider>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
 }

@@ -48,6 +48,12 @@ public interface IGoalCatalogue
     /// when it checks.
     /// </summary>
     IReadOnlyDictionary<string, string[]> Check(string dataset, string field, int days, GoalComparison comparison, double value);
+
+    /// <summary>
+    /// What is wrong with a fact and days a figure is asked for, keyed as <see cref="Check"/> keys it; empty when a goal
+    /// may name them.
+    /// </summary>
+    IReadOnlyDictionary<string, string[]> CheckFigure(string dataset, string field, int days);
 }
 
 /// <inheritdoc cref="IGoalCatalogue"/>
@@ -137,6 +143,9 @@ internal sealed class GoalCatalogue(IReportDatasetRegistry registry, ReportSpecV
     /// </summary>
     public IReadOnlyDictionary<string, string[]> Check(string dataset, string field, int days, GoalComparison comparison, double value) =>
         CheckFact(dataset, field, days, comparison, value).Errors;
+
+    public IReadOnlyDictionary<string, string[]> CheckFigure(string dataset, string field, int days) =>
+        Check(dataset, field, days, GoalComparison.AtLeast, 0);
 
     internal (FlagFactCondition? Condition, IReadOnlyDictionary<string, string[]> Errors) CheckFact(
         string dataset, string field, int days, GoalComparison comparison, double value)
