@@ -2,6 +2,7 @@ using System.Text.Json;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Goals;
 
@@ -114,8 +115,7 @@ internal sealed class GoalJudge(GoalCatalogue catalogue) : IGoalJudge
     internal static async Task<DateOnly> TodayAsync(
         IServiceProvider services, DateTimeOffset now, CancellationToken ct, TimeZoneInfo? known = null)
     {
-        var zone = known ?? (services.GetService<TenantClockResolver>() is { } clock ? (await clock.ResolveAsync(ct)).Zone : null);
-        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone ?? TimeZoneInfo.Utc).DateTime);
+        return TodayIn(known ?? await ZoneAsync(services, ct), now);
     }
 
     public IReadOnlyList<GoalView> ViewTerms(
@@ -148,6 +148,14 @@ internal sealed class GoalJudge(GoalCatalogue catalogue) : IGoalJudge
         await AuditAsync(services, unsaved, judgings, ReportReadLog.Of(reads), now, StatusCodes.Status200OK, ct);
         return GoalViews.FigureOf(unsaved[0], judgings[0]);
     }
+
+    /// <summary>The site's time zone as <see cref="TodayAsync"/> reads it; null for a site with none.</summary>
+    internal static async Task<TimeZoneInfo?> ZoneAsync(IServiceProvider services, CancellationToken ct) =>
+        services.GetService<TenantClockResolver>() is { } clock ? (await clock.ResolveAsync(ct)).Zone : null;
+
+    /// <summary>The date at <paramref name="now"/> in <paramref name="zone"/>, and in UTC with none.</summary>
+    internal static DateOnly TodayIn(TimeZoneInfo? zone, DateTimeOffset now) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone ?? TimeZoneInfo.Utc).DateTime);
 
     /// <summary>
     /// The goal's fact as the reports engine checks it, and why <paramref name="reader"/> cannot check it, if they cannot:

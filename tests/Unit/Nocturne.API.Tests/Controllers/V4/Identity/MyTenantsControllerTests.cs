@@ -142,6 +142,55 @@ public class MyTenantsControllerTests
             Times.Never);
     }
 
+    [Theory]
+    [InlineData(false, null, false)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, null, false)]
+    [InlineData(true, true, true)]
+    public async Task An_overview_carries_goals_only_when_the_request_asks_for_them(bool ofAGroup, bool? asked, bool expected)
+    {
+        var group = Guid.CreateVersion7();
+        var overview = new TenantOverviewResponse([], ofAGroup ? 0 : null, 0, []);
+        _overviewService
+            .Setup(s => s.GetOverviewAsync(
+                _subjectId, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie, OverviewRuleSet.Fixed, It.IsAny<PeopleQuery>(), false,
+                It.IsAny<CancellationToken>(), expected))
+            .ReturnsAsync(overview);
+        _overviewService
+            .Setup(s => s.GetGroupOverviewAsync(
+                _subjectId, group, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie, OverviewRuleSet.Fixed, It.IsAny<PeopleQuery>(), false,
+                It.IsAny<CancellationToken>(), expected))
+            .ReturnsAsync(overview);
+
+        var result = await CreateController(Member())
+            .GetOverview(new(ofAGroup ? group : null, null, null) { Goals = asked }, CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().Be(overview);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_person_read_carries_goals_only_when_asked(bool goals)
+    {
+        var tenantId = Guid.NewGuid();
+        var detail = new TenantPersonDetail(
+            new TenantOverviewItem(
+                tenantId, "family", "Family", null, null, GlucoseStatus.Unknown,
+                new TenantOverviewThresholds(55, 80, 180, 260), null, null, [], null, null, null, [], null),
+            [], null, default, default);
+        _overviewService
+            .Setup(s => s.GetPersonAsync(
+                _subjectId, tenantId, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie,
+                OverviewRuleSet.Fixed, false, It.IsAny<CancellationToken>(), goals))
+            .ReturnsAsync(detail);
+
+        var result = await CreateController(Member()).GetPerson(tenantId, null, goals, CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().Be(detail);
+    }
+
     public static TheoryData<bool, OverviewRuleSet?, OverviewRuleSet> RuleSets => new()
     {
         { false, null, OverviewRuleSet.Fixed },
@@ -247,7 +296,7 @@ public class MyTenantsControllerTests
                 OverviewRuleSet.Fixed, false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(detail);
 
-        var result = await CreateController(Member()).GetPerson(tenantId, null, CancellationToken.None);
+        var result = await CreateController(Member()).GetPerson(tenantId, null, ct: CancellationToken.None);
 
         result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().Be(detail);
     }
@@ -272,7 +321,7 @@ public class MyTenantsControllerTests
                 expected, false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(detail);
 
-        var result = await CreateController(Member()).GetPerson(tenantId, rules, CancellationToken.None);
+        var result = await CreateController(Member()).GetPerson(tenantId, rules, ct: CancellationToken.None);
 
         result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().Be(detail);
     }
@@ -281,7 +330,7 @@ public class MyTenantsControllerTests
     public async Task A_person_is_refused_to_an_unauthenticated_caller_and_nothing_is_read()
     {
         var result = await CreateController(AuthContext.Unauthenticated())
-            .GetPerson(Guid.NewGuid(), null, CancellationToken.None);
+            .GetPerson(Guid.NewGuid(), null, ct: CancellationToken.None);
 
         result.Result.Should().BeOfType<UnauthorizedResult>();
         VerifyNoPersonRead();
@@ -290,7 +339,7 @@ public class MyTenantsControllerTests
     [Fact]
     public async Task A_person_with_no_tenant_id_is_a_bad_request_and_nothing_is_read()
     {
-        var result = await CreateController(Member()).GetPerson(Guid.Empty, null, CancellationToken.None);
+        var result = await CreateController(Member()).GetPerson(Guid.Empty, null, ct: CancellationToken.None);
 
         result.Result.Should().BeOfType<ObjectResult>()
             .Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
@@ -300,7 +349,7 @@ public class MyTenantsControllerTests
     [Fact]
     public async Task A_person_the_service_does_not_return_is_not_found()
     {
-        var result = await CreateController(Member()).GetPerson(Guid.NewGuid(), null, CancellationToken.None);
+        var result = await CreateController(Member()).GetPerson(Guid.NewGuid(), null, ct: CancellationToken.None);
 
         result.Result.Should().BeOfType<ObjectResult>()
             .Which.StatusCode.Should().Be(StatusCodes.Status404NotFound);
@@ -313,7 +362,7 @@ public class MyTenantsControllerTests
     {
         var tenantId = Guid.NewGuid();
 
-        var result = await CreateController(Subjectless(authType)).GetPerson(tenantId, null, CancellationToken.None);
+        var result = await CreateController(Subjectless(authType)).GetPerson(tenantId, null, ct: CancellationToken.None);
 
         result.Result.Should().BeOfType<ObjectResult>()
             .Which.StatusCode.Should().Be(StatusCodes.Status404NotFound);

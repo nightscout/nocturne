@@ -4,6 +4,7 @@ using Moq;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Reports.Goals;
+using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Goals;
 using Xunit;

@@ -4,6 +4,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Reports.Goals;
+using Nocturne.API.Services.Caching;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Models.Authorization;
@@ -60,7 +61,7 @@ public interface IGoalTerms
 /// progress and the reason
 /// (<see cref="GoalViews.Of"/>). Reads never write: the daily judging (<see cref="GoalJudgingJob"/>) records when a
 /// goal is reached. Share and guest links are refused, and the tables are hidden from shares too. Nothing is cached:
-/// progress is per reader.
+/// progress is per reader. A write clears the goals the People overview keeps (<see cref="TenantCacheFamily.Goals"/>).
 /// </remarks>
 [ApiController]
 [Tags("Analytics")]
@@ -70,6 +71,7 @@ public interface IGoalTerms
 [ClientPropertyName("goals")]
 [ErrorEnvelope]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+[ClearsTenantCache(TenantCacheFamily.Goals)]
 public class GoalsController(
     IGoalRepository goals,
     IGoalCatalogue catalogue,

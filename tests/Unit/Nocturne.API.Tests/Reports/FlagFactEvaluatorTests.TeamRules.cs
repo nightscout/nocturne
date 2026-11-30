@@ -74,7 +74,7 @@ public partial class FlagFactEvaluatorTests
         var reasons = await JudgedTwiceAsync(harness, OverviewRuleSet.Team, personal, [(ward, ofTeam)], [person]);
         var onlyPersonal = await Rules(harness, harness.Evaluator, personal, [])
             .BeginAsync(Viewer, OverviewRuleSet.Team, [], [person], false, CancellationToken.None);
-        await new ViewerFlagRules(rules, TeamsOf(harness, [ward]), harness.Evaluator, harness.Time)
+        await new ViewerFlagRules(rules, TeamsOf(harness, [ward]), harness.Evaluator, JudgeOf(harness), harness.Time)
             .BeginAsync(Viewer, OverviewRuleSet.Team, [], [person], false, CancellationToken.None);
 
         reasons.Single().Should().ContainSingle().Which.Rule!.Source.Should().Be(FlagRuleSource.Team);

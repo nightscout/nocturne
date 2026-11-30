@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Goals;
+using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Reports;
@@ -265,6 +266,27 @@ public partial class FlagFactEvaluatorTests
         goals.Verify(g => g.RecordReachedAsync(met.Id, Start.UtcDateTime, It.IsAny<CancellationToken>()), Times.Once);
         goals.Verify(g => g.RecordReachedAsync(It.Is<Guid>(id => id != met.Id), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
         outcome.Should().Be(JobOutcome.Resume(null, Start + GoalJudgingJob.Interval));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_daily_job_clears_the_goals_the_people_overview_keeps_only_when_it_records_a_goal_reached(bool recorded)
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+        var goals = new Mock<IGoalRepository>();
+        goals.Setup(g => g.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([GoalOn("timeBelow", GoalComparison.AtMost, 50)]);
+        goals.Setup(g => g.RecordReachedAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(recorded);
+        const string key = TenantCacheFamily.Goals + ":overview";
+        await using (var before = TenantOverviewService.OpenTenantScope(harness.Request, person.Tenant, historyClamped: false, "test"))
+            await before.ServiceProvider.GetRequiredService<ITenantCache>().GetOrSetAsync(key, () => Task.FromResult("kept"), TimeSpan.FromMinutes(5));
+
+        await RunJobAsync(harness, person, goals.Object);
+
+        await using var after = TenantOverviewService.OpenTenantScope(harness.Request, person.Tenant, historyClamped: false, "test");
+        var held = await after.ServiceProvider.GetRequiredService<ITenantCache>().GetOrSetAsync(key, () => Task.FromResult("read again"), TimeSpan.FromMinutes(5));
+        held.Should().Be(recorded ? "read again" : "kept");
     }
 
     [Fact]

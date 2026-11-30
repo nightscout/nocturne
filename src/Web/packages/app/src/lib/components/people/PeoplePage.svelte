@@ -11,7 +11,7 @@
   } from "#lib/api/generated/peopleViews.generated.remote.js";
   import {
     OverviewRuleSet,
-    type PeopleColumn,
+    PeopleColumn,
     type PeopleFilter,
     type PeopleSort,
     type TenantOverviewItem,
@@ -140,7 +140,8 @@
       void groupsQuery.refresh().catch(() => {});
       void viewsQuery.refresh().catch(() => {});
     },
-    OverviewRuleSet.All
+    OverviewRuleSet.All,
+    () => lens === "review" && (shown?.columns ?? []).includes(PeopleColumn.Goals)
   );
   const overviewQuery = $derived(overview.query);
   const clock = new Now();

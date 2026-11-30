@@ -29,26 +29,31 @@ public partial class TenantOverviewService
         OverviewRuleSet rules,
         PeopleQuery query,
         bool credentialLimitTo24Hours,
+        bool goals,
         CancellationToken ct)
     {
         var people = await NarrowAsync(subjectId, glucoseReadTenants, query, credentialLimitTo24Hours, ct);
-        var run = await BeginRulesAsync(subjectId, rules, query, people, credentialLimitTo24Hours, ct);
-        return await KeepAsync(people, run, query, credentialLimitTo24Hours, ct);
+        var run = await BeginRulesAsync(subjectId, rules, query, people, credentialLimitTo24Hours, goals, ct);
+        return await KeepAsync(people, run, query, credentialLimitTo24Hours, goals, ct);
     }
 
-    /// <summary>The items of <paramref name="people"/>, judged by <paramref name="run"/>, that <paramref name="query"/> keeps, in its order.</summary>
+    /// <summary>
+    /// The items of <paramref name="people"/>, judged by <paramref name="run"/>, that <paramref name="query"/> keeps, in
+    /// its order, with each person's goals when <paramref name="goals"/> asks for them.
+    /// </summary>
     private async Task<KeptItems> KeepAsync(
         IReadOnlyList<GlucoseReadTenant> people,
         IViewerFlagRuleRun? run,
         PeopleQuery query,
         bool credentialLimitTo24Hours,
+        bool goals,
         CancellationToken ct)
     {
         var hasFactFilters = query.AllFilters.Any(f => f.Kind == PeopleFilterKind.Fact);
         List<(TenantOverviewItem Item, bool MatchesFilters)> built;
         try
         {
-            built = await BuildItemsAsync(people, run, hasFactFilters, credentialLimitTo24Hours, ct);
+            built = await BuildItemsAsync(people, run, hasFactFilters, credentialLimitTo24Hours, goals, ct);
         }
         finally
         {
@@ -81,12 +86,12 @@ public partial class TenantOverviewService
     {
         var query = new PeopleQuery(null, [fact], null);
         var narrowed = await NarrowAsync(subjectId, people, query, credentialLimitTo24Hours, ct);
-        var run = await BeginRulesAsync(subjectId, OverviewRuleSet.Fixed, query, narrowed, credentialLimitTo24Hours, ct);
+        var run = await BeginRulesAsync(subjectId, OverviewRuleSet.Fixed, query, narrowed, credentialLimitTo24Hours, goals: false, ct);
         if (run is null)
             return new FactFilterCount(0, 0);
         if (run.NeedsLiveReads)
         {
-            var kept = await KeepAsync(narrowed, run, query, credentialLimitTo24Hours, ct);
+            var kept = await KeepAsync(narrowed, run, query, credentialLimitTo24Hours, goals: false, ct);
             return new FactFilterCount(kept.Items.Count, kept.Pending);
         }
 

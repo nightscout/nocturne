@@ -6,10 +6,12 @@ import {
   GlucoseStatus,
   OverviewRuleSet,
   TenantOverviewAttentionKind,
+  TenantOverviewGoalsState,
   TenantPersonEntryKind,
   type TenantOverviewResponse,
   type TenantPersonDetail,
 } from "@nocturne/api-client";
+import { makeGoal, makeProgress } from "#lib/components/goals/goal-fixtures.js";
 import { makeDetail, makePerson, minutesAgo } from "./people-fixtures.js";
 
 const overview = $state<{ data: TenantOverviewResponse | undefined }>({
@@ -27,6 +29,8 @@ const reads = vi.hoisted(() => ({
   refreshed: [] as string[],
   rules: [] as unknown[],
   reviews: [] as { tenantId: string; days: number }[],
+  goals: [] as unknown[],
+  overviews: [] as { goals?: boolean }[],
 }));
 
 const nav = vi.hoisted(() => ({ address: new URL("http://localhost/") }));
@@ -42,14 +46,17 @@ vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-sock
 
 vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
   getGroups: () => ({ current: [], error: undefined, loading: false, refresh: async () => {} }),
-  getOverview: () => ({
-    get current() {
-      return overview.data;
-    },
-    error: undefined,
-    loading: false,
-    refresh: async () => {},
-  }),
+  getOverview: (request: { goals?: boolean }) => {
+    reads.overviews.push(request);
+    return {
+      get current() {
+        return overview.data;
+      },
+      error: undefined,
+      loading: false,
+      refresh: async () => {},
+    };
+  },
   getReview: () => ({
     current: undefined,
     error: undefined,
@@ -60,9 +67,10 @@ vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
     reads.reviews.push(args);
     return { current: undefined, error: undefined, loading: true, refresh: async () => {} };
   },
-  getPerson: ({ tenantId, rules }: { tenantId: string; rules?: unknown }) => {
+  getPerson: ({ tenantId, rules, goals }: { tenantId: string; rules?: unknown; goals?: unknown }) => {
     reads.opened.push(tenantId);
     reads.rules.push(rules);
+    reads.goals.push(goals);
     return {
       get current() {
         return response.data;
@@ -118,6 +126,8 @@ beforeEach(async () => {
   reads.refreshed = [];
   reads.rules = [];
   reads.reviews = [];
+  reads.goals = [];
+  reads.overviews = [];
 });
 
 afterEach(() => {
@@ -153,6 +163,49 @@ describe("selecting a person", () => {
 
     await expect.element(panel()).toBeVisible();
     expect(row("bob").getAttribute("aria-current")).toBe("true");
+  });
+
+  it("reads the open person with their goals, and lists each goal with its value, distance and change", async () => {
+    const goal = makeGoal({ value: 70, progress: makeProgress({ value: 54, distance: -16, previousValue: 66, change: -12 }) });
+    response.data = makeDetail({
+      ...bob,
+      goals: { state: TenantOverviewGoalsState.Judged, goals: [goal], met: 0, judged: 1, notJudged: 0 },
+    });
+    openAt("?person=bob");
+
+    await expect.element(panel().getByRole("heading", { name: "Goals" })).toBeVisible();
+    await expect
+      .element(panel().getByTestId("person-goal-statement"))
+      .toHaveTextContent("54%. 16 points below the goal. Down 12 points from the previous 14 days.");
+    await expect.element(panel().getByTestId("goal-pin")).toHaveAttribute("data-head", "hollow");
+    expect(reads.goals.length).toBeGreaterThan(0);
+    expect(reads.goals).toEqual(reads.goals.map(() => true));
+  });
+
+  it("reads the open person again soon while their goals are still being read", async () => {
+    const goal = makeGoal({ progress: undefined });
+    response.data = makeDetail({
+      ...bob,
+      goals: { state: TenantOverviewGoalsState.Pending, goals: [goal], met: 0, judged: 0, notJudged: 1 },
+    });
+    openAt("?person=bob");
+
+    await expect.element(panel().getByText("Loading progress…")).toBeVisible();
+    expect(reads.refreshed).toEqual([]);
+    await expect.poll(() => reads.refreshed, { timeout: 9_000 }).toContain("id-bob");
+  }, 15_000);
+
+  it("asks the list for goals only in the Review lens, which shows them", async () => {
+    openAt("");
+    await expect.element(page.getByText("Amy").first()).toBeVisible();
+    expect(reads.overviews.length).toBeGreaterThan(0);
+    expect(reads.overviews.every((request) => request.goals === undefined)).toBe(true);
+  });
+
+  it("asks the list for goals in the Review lens", async () => {
+    openAt("?lens=review");
+    await expect.element(page.getByText("Amy").first()).toBeVisible();
+    expect(reads.overviews.at(-1)?.goals).toBe(true);
   });
 
   it("reads the open person with the viewer's own flag rules, as the list does", async () => {

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Identity;
@@ -19,7 +20,9 @@ namespace Nocturne.Core.Contracts.Multitenancy;
 /// everyone the caller follows.
 /// </param>
 /// <param name="PeopleWithRulesPending">
-/// How many people the flag rules or the fact filters the read judges are still being checked for. Those people carry
+/// How many people the flag rules or the fact filters the read judges are still being checked for. A person whose goals
+/// are still being read is not counted here: that is the state of their goals (<see cref="TenantOverviewGoals.State"/>),
+/// and it changes neither their reasons nor whether a filter keeps them. Those people carry
 /// only the fixed reasons until a later read, and while the query has a fact filter they are left out of it, since a
 /// person still being checked matches none. A page re-reads sooner while this is above zero. Zero when the read judges
 /// neither.
@@ -88,7 +91,50 @@ public record TenantOverviewItem(
     TenantOverviewDevices? Devices,
     List<V4TrackerStatus>? Trackers,
     List<TenantOverviewAttention> Attention,
-    Guid? FirstGroupId);
+    Guid? FirstGroupId)
+{
+    /// <summary>
+    /// The person's goals in force, as the caller reads them there. Null when the read did not ask for goals, and when
+    /// the caller's scopes there do not satisfy reports read. A person whose reads failed has
+    /// the failed state and no goals.
+    /// </summary>
+    public TenantOverviewGoals? Goals { get; init; }
+}
+
+/// <summary>Whether a person's goals have their figures.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<TenantOverviewGoalsState>))]
+public enum TenantOverviewGoalsState
+{
+    /// <summary>Every goal the caller can check has its progress.</summary>
+    Judged,
+
+    /// <summary>A figure is still being read. The goals carry no progress until a later read, which a page makes soon.</summary>
+    Pending,
+
+    /// <summary>A figure, or the goals themselves, could not be read. The goals carry no progress.</summary>
+    Failed,
+}
+
+/// <summary>
+/// A person's goals in force for the caller, whoever set them, each judged under the caller's scopes on the person's
+/// tenant as the person's own goals read judges it. A proposal and a goal no longer in force are not listed.
+/// </summary>
+/// <param name="Goals">
+/// The goals, oldest first. A goal the caller cannot check carries the reason and no progress
+/// (<see cref="GoalView.Uncheckable"/>).
+/// </param>
+/// <param name="Met">How many of <paramref name="Judged"/> are met.</param>
+/// <param name="Judged">How many goals were judged met or not met.</param>
+/// <param name="NotJudged">
+/// How many goals have neither judgement: the caller cannot check the fact, the period has no data or too little, or
+/// <paramref name="State"/> is not judged. They are in neither <paramref name="Met"/> nor <paramref name="Judged"/>.
+/// </param>
+public sealed record TenantOverviewGoals(
+    TenantOverviewGoalsState State,
+    IReadOnlyList<GoalView> Goals,
+    int Met,
+    int Judged,
+    int NotJudged);
 
 /// <summary>A glucose reading on the overview trace.</summary>
 public record TenantOverviewPoint(DateTime Timestamp, double Mgdl);

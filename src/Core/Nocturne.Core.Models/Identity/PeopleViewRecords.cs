@@ -55,6 +55,9 @@ public enum PeopleColumn
     /// <summary>Time in range less that of the period before, in points.</summary>
     TimeInRangeChange,
 
+    /// <summary>How many of the person's goals are met, each judged over its own days rather than the review period.</summary>
+    Goals,
+
     /// <summary>The glucose percentiles of each hour of the day.</summary>
     HourlyProfile,
 
@@ -91,6 +94,7 @@ public static class PeopleColumns
         PeopleColumn.TimeBelow,
         PeopleColumn.TimeAbove,
         PeopleColumn.TimeInRangeChange,
+        PeopleColumn.Goals,
         PeopleColumn.HourlyProfile,
         PeopleColumn.Gmi,
         PeopleColumn.Cv,

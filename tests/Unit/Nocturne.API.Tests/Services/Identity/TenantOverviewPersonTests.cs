@@ -12,12 +12,14 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Goals;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
@@ -467,6 +469,34 @@ public class TenantOverviewPersonTests
         public IReadOnlyList<CarbIntake>? Intakes { get; init; }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_person_read_carries_the_goals_only_when_asked(bool goals)
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var tenantId = SeedMembership(options, subjectId, "person", [Scope.GlucoseRead, Scope.ReportsRead]);
+        var stated = new TenantOverviewGoals(TenantOverviewGoalsState.Judged, [], 1, 2, 0);
+        var harness = new Harness(options)
+        {
+            Goals =
+            [
+                new Goal(Guid.NewGuid(), "glucose_statistics", "timeInRangePercent", 14, GoalComparison.AtLeast, 70, null,
+                    GoalState.Active, null, null, null, null, null, DateTime.UnixEpoch, []),
+            ],
+        };
+        harness.Rules.Goals[tenantId] = stated;
+
+        var detail = await harness.Service.GetPersonAsync(
+            subjectId, tenantId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.Fixed, goals: goals);
+
+        detail!.Person.Goals.Should().Be(goals ? stated : null);
+        harness.GoalReads.Should().Be(goals ? 1 : 0);
+        harness.Rules.GoalsBegunFor.Should().Equal(goals ? [true] : []);
+        harness.Rules.FinishedAfter.Should().Be(goals ? 1 : null, "the background reads of the goals start with the person read");
+    }
+
     private sealed class Harness
     {
         public Dictionary<Guid, TenantData> Data { get; } = [];
@@ -487,6 +517,11 @@ public class TenantOverviewPersonTests
         public int OnBoardReads => _onBoardReads;
         public ScriptedRules Rules { get; } = new();
         public TenantOverviewService Service { get; }
+
+        /// <summary>Every goal of every person's site, and how many times it was read.</summary>
+        public IReadOnlyList<Goal> Goals { get; set; } = [];
+
+        public int GoalReads { get; private set; }
 
         public Harness(DbContextOptions<NocturneDbContext> options)
         {
@@ -586,6 +621,14 @@ public class TenantOverviewPersonTests
             trackers.Setup(r => r.GetActiveInstancesAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(Array.Empty<TrackerInstance>());
             services.AddScoped(_ => trackers.Object);
+            var goals = new Mock<IGoalRepository>();
+            goals.Setup(g => g.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
+            {
+                GoalReads++;
+                return Goals;
+            });
+            services.AddScoped(_ => goals.Object);
+            AddTenantCache(services);
             var provider = services.BuildServiceProvider();
 
             Service = new TenantOverviewService(

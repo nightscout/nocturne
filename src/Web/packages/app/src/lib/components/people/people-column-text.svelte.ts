@@ -31,6 +31,8 @@ export function columnName(column: PeopleColumn, thresholds?: TenantReviewThresh
       return thresholds?.high != null ? aboveLabel(thresholds.high) : "Above range";
     case PeopleColumn.TimeInRangeChange:
       return "TIR change";
+    case PeopleColumn.Goals:
+      return "Goals";
     case PeopleColumn.HourlyProfile:
       return "Glucose by hour";
     case PeopleColumn.Gmi:

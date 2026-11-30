@@ -5,6 +5,7 @@ using Nocturne.API.Reports;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Goals;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.V4;
@@ -136,7 +137,7 @@ public partial class TenantOverviewServiceTests
 
         public Task<IViewerFlagRuleRun?> BeginAsync(
             Guid subjectId, OverviewRuleSet rules, IReadOnlyList<PeopleFilter> facts, IReadOnlyList<GlucoseReadTenant> people,
-            bool credentialLimitTo24Hours, CancellationToken ct) =>
+            bool credentialLimitTo24Hours, CancellationToken ct, bool goals = false) =>
             Task.FromResult<IViewerFlagRuleRun?>(new Run(this));
 
         private sealed class Run(HoldProbingRules owner) : IViewerFlagRuleRun
@@ -149,7 +150,8 @@ public partial class TenantOverviewServiceTests
 
             public async Task<ViewerJudgement> JudgeAsync(
                 GlucoseReadTenant person, IServiceProvider personScope, SensorGlucose? latest,
-                IReadOnlyList<TrackerInstance>? activeTrackers, PumpSnapshot? pump, OnBoardFigures? onBoard, CancellationToken ct)
+                IReadOnlyList<TrackerInstance>? activeTrackers, PumpSnapshot? pump, OnBoardFigures? onBoard, CancellationToken ct,
+                IReadOnlyList<Goal>? goals = null, DateOnly? today = null)
             {
                 try
                 {
@@ -221,7 +223,7 @@ public partial class TenantOverviewServiceTests
 
         public Task<IViewerFlagRuleRun?> BeginAsync(
             Guid subjectId, OverviewRuleSet rules, IReadOnlyList<PeopleFilter> facts, IReadOnlyList<GlucoseReadTenant> people,
-            bool credentialLimitTo24Hours, CancellationToken ct)
+            bool credentialLimitTo24Hours, CancellationToken ct, bool goals = false)
         {
             BegunFor.AddRange(people.Select(p => p.Tenant.Id));
             return Task.FromResult<IViewerFlagRuleRun?>(new Run(this));
@@ -237,7 +239,8 @@ public partial class TenantOverviewServiceTests
 
             public async Task<ViewerJudgement> JudgeAsync(
                 GlucoseReadTenant person, IServiceProvider personScope, SensorGlucose? latest,
-                IReadOnlyList<TrackerInstance>? activeTrackers, PumpSnapshot? pump, OnBoardFigures? onBoard, CancellationToken ct)
+                IReadOnlyList<TrackerInstance>? activeTrackers, PumpSnapshot? pump, OnBoardFigures? onBoard, CancellationToken ct,
+                IReadOnlyList<Goal>? goals = null, DateOnly? today = null)
             {
                 var judging = Interlocked.Increment(ref owner._judging);
                 owner.MostJudgingAtOnce = Math.Max(owner.MostJudgingAtOnce, judging);
