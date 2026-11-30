@@ -139,21 +139,14 @@ public interface IAlertRepository
         DateTime? renotifyFrom, CancellationToken ct);
 
     /// <summary>
-    /// Stores the snooze the engine decided on <paramref name="instanceId"/>, until
-    /// <paramref name="snoozedUntil"/> and counted as <paramref name="snoozeCount"/>, while it still
-    /// holds <paramref name="readUntil"/> and <paramref name="readCount"/>, the snooze the decision
-    /// read, and is still open (unresolved, its excursion not ended), so of two snoozes decided from one
-    /// read only one is stored, the rule's cap holds and a closed alarm is not snoozed. The snooze is on
-    /// the alarm's timeline at <paramref name="snoozedAt"/> as <paramref name="actor"/>. False when the
-    /// instance no longer holds what was read; nothing changes.
-    /// </summary>
-    Task<bool> RecordSnoozeAsync(
-        Guid instanceId, DateTime? readUntil, int readCount, DateTime snoozedUntil, int snoozeCount, AlertActor actor,
-        DateTime snoozedAt, CancellationToken ct);
-
-    /// <summary>
-    /// <see cref="RecordSnoozeAsync"/> for several instances in one transaction: every claim holds and
-    /// each snooze is stored with its event, or none is and nothing changes.
+    /// Stores the snoozes the engine decided, each claim's instance until its
+    /// <see cref="SnoozeClaim.SnoozedUntil"/> and counted as its <see cref="SnoozeClaim.SnoozeCount"/>,
+    /// while it still holds the <see cref="SnoozeClaim.ReadUntil"/> and <see cref="SnoozeClaim.ReadCount"/>
+    /// the decision read, and is still open (unresolved, its excursion not ended), so of two snoozes
+    /// decided from one read only one is stored, the rule's cap holds and a closed alarm is not snoozed.
+    /// Every claim holds and each snooze is stored with its event on the alarm's timeline at
+    /// <paramref name="snoozedAt"/> as <paramref name="actor"/>, in one transaction, or none is and
+    /// nothing changes. False when an instance no longer holds what was read.
     /// </summary>
     Task<bool> RecordSnoozesAsync(
         IReadOnlyList<SnoozeClaim> claims, AlertActor actor, DateTime snoozedAt, CancellationToken ct);
