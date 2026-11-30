@@ -522,6 +522,26 @@ public class CareLinkConnectorServiceTests
         store.Offered[nameof(DeviceEvent)].Should().Be(1, "later syncs see no further rise");
     }
 
+    /// <summary>
+    /// A 780G captured through a reservoir change: the pump reports 0 U while it rewinds, then the
+    /// filled reservoir. The change is dated at the last reading of the old reservoir, 26 seconds
+    /// before the rewind began.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_ThroughARewindThatReportsZero_PublishesOneChangeAtTheLastLevelOfTheOldReservoir()
+    {
+        var publisher = new ReservoirPublisher();
+        var lastOldLevel = new DateTimeOffset(2026, 11, 30, 13, 47, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var rewinding = new DateTimeOffset(2026, 11, 30, 13, 48, 37, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var filled = new DateTimeOffset(2026, 11, 30, 13, 52, 59, TimeSpan.Zero).ToUnixTimeMilliseconds();
+
+        await SyncAsync(publisher, 51.8, lastOldLevel);
+        await SyncAsync(publisher, 0, rewinding);
+        await SyncAsync(publisher, 280.1, filled);
+
+        publisher.Published.Should().ContainSingle().Which.Change.Mills.Should().Be(lastOldLevel);
+    }
+
     [Fact]
     public async Task SyncDataAsync_WithDeviceEventsSwitchedOff_PublishesNoReservoirChangeAndRemembersNoLevel()
     {
