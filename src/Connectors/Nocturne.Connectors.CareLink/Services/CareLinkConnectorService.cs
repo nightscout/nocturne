@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.CareLink.Configurations;
@@ -9,10 +8,10 @@ using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
-using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Timezones;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.CareLink.Services;
 
@@ -395,7 +394,7 @@ public class CareLinkConnectorService
             if (seeded)
                 _logger.LogInformation("[{ConnectorSource}] Seeded timezone timeline origin: {Zone}", ConnectorSource, iana);
         }
-        catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, ct))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             // Never fail a sync over timeline setup.
             _logger.LogWarning(ex, "[{ConnectorSource}] Failed to configure timezone timeline", ConnectorSource);

@@ -4,12 +4,11 @@ using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
-using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Mappers;
 using Nocturne.Connectors.Twiist.Models;
 using Nocturne.Connectors.Twiist.Utilities;
-using Nocturne.Core.Models.V4;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Twiist.Services;
 
@@ -99,7 +98,7 @@ public class TwiistConnectorService
                 await SyncTempBasalsAsync(package.Status, result, activeTypes, config, cancellationToken);
             }
         }
-        catch (OperationCanceledException ex) when (!ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (OperationCanceledException ex) when (!CallerCancellation.IsTimeout(ex, cancellationToken))
         {
             _logger.LogInformation("Twiist sync was canceled");
             throw;

@@ -3,7 +3,6 @@ using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
-using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Mappers;
 using Nocturne.Connectors.Tidepool.Models;
@@ -79,7 +78,7 @@ public class TidepoolConnectorService
                         _sensorGlucoseMapper.MapBgValues(bgValues).ToList(), config, cancellationToken);
                 }
             }
-            catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
                 RecordTypeSyncError(result, "Glucose", ex);
             }
@@ -117,7 +116,7 @@ public class TidepoolConnectorService
                     await PublishRecordTypeAsync(result, activeTypes,
                         mappedCarbs, config, cancellationToken);
             }
-            catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
                 RecordTypeSyncError(result, "Treatments", ex);
             }
