@@ -44,11 +44,8 @@
   </p>
 {:else}
   <Collapsible.Root>
-    <h3>
-      <Collapsible.Trigger
-        class="group flex w-full items-center gap-2 rounded-sm text-sm font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-        data-testid="person-entries-trigger"
-      >
+    <h3 class="text-sm font-semibold">
+      <Collapsible.Trigger class="group flex w-full items-center gap-2" data-testid="person-entries-trigger">
         <ChevronRight
           class="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90"
           aria-hidden="true"

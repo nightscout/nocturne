@@ -232,8 +232,11 @@
     {#if hatch}
       <div
         aria-hidden="true"
-        class={["pointer-events-none absolute bg-(image:--hatch) bg-size-(--hatch-size)", full && "opacity-40 dark:invert"]}
-        style:inset="{padding.top}px {padding.right}px {padding.bottom}px {padding.left}px"
+        class={[
+          "pointer-events-none absolute inset-(--plot-inset) bg-(image:--hatch) bg-size-(--hatch-size)",
+          full && "opacity-40 dark:invert",
+        ]}
+        style:--plot-inset="{padding.top}px {padding.right}px {padding.bottom}px {padding.left}px"
         style:--hatch={hatch.image}
         style:--hatch-size={hatch.size}
       ></div>
