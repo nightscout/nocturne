@@ -106,6 +106,7 @@ public class CareLinkConnectorService
         await PublishSensorGlucoseStepAsync(data, config, activeTypes, isStale, result, cancellationToken);
         await PublishDeviceStatusStepAsync(data, config, activeTypes, result, cancellationToken);
         await PublishAlarmStepAsync(data, config, activeTypes, result, cancellationToken);
+        await PublishReservoirChangeStepAsync(data, config, activeTypes, result, cancellationToken);
         await PublishTreatmentsStepAsync(data, config, activeTypes, result, cancellationToken);
 
         return result;
@@ -321,6 +322,67 @@ public class CareLinkConnectorService
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Error publishing alarm event", ConnectorSource);
         }
+    }
+
+    /// <summary>
+    ///     Publishes a reservoir change when the level rose since the last pump upload the connector
+    ///     remembers (<see cref="CareLinkReservoirChangeMapper"/>), then remembers this one. A change
+    ///     that did not reach the tenant leaves the remembered reading alone, so the next sync offers
+    ///     it again. Without a state store there is no earlier reading and nothing is published.
+    /// </summary>
+    private async Task PublishReservoirChangeStepAsync(
+        CareLinkData data,
+        CareLinkConnectorConfiguration config,
+        HashSet<SyncDataType> activeTypes,
+        SyncResult result,
+        CancellationToken cancellationToken)
+    {
+        if (!activeTypes.Contains(SyncDataType.DeviceEvents))
+            return;
+
+        if (CareLinkReservoirChangeMapper.Read(data) is not { } current)
+            return;
+
+        var previous = await ReadStateBestEffortAsync(
+            "read the last reservoir level; recording no reservoir change",
+            null,
+            () => VendorStateAsync<CareLinkReservoirReading>(CareLinkReservoirChangeMapper.StateKey, cancellationToken),
+            cancellationToken);
+
+        if (!CareLinkReservoirChangeMapper.IsNewer(previous, current))
+            return;
+
+        if (CareLinkReservoirChangeMapper.Map(previous, current, data.MedicalDeviceFamily) is { } change)
+        {
+            try
+            {
+                var published = await PublishRecordTypeAsync(result, activeTypes,
+                    new List<Nocturne.Core.Models.V4.DeviceEvent> { change }, config, cancellationToken,
+                    context: "from a rise in the reservoir level");
+                if (!published)
+                    return;
+            }
+            catch (HttpRequestException ex)
+            {
+                _logger.LogError(ex, "[{ConnectorSource}] Error publishing the reservoir change", ConnectorSource);
+                result.Success = false;
+                result.Errors.Add($"Reservoir change error: {ex.Message}");
+                return;
+            }
+            catch (InvalidOperationException ex)
+            {
+                _logger.LogError(ex, "[{ConnectorSource}] Error publishing the reservoir change", ConnectorSource);
+                result.Success = false;
+                result.Errors.Add($"Reservoir change error: {ex.Message}");
+                return;
+            }
+        }
+
+        if (CareLinkReservoirChangeMapper.ShouldRemember(previous, current))
+            await WriteStateBestEffortAsync(
+                "record the reservoir level",
+                () => SetVendorStateAsync(CareLinkReservoirChangeMapper.StateKey, current, cancellationToken),
+                cancellationToken);
     }
 
     /// <summary>

@@ -462,6 +462,77 @@ public class CareLinkConnectorServiceTests
         store.Stored.Values.OfType<SystemEvent>().Count(e => e.Code == "816").Should().Be(1);
     }
 
+    private static CareLinkFakeHandler ReservoirHandler(double units, long uploadedAt) => new()
+    {
+        MonitorDataJson = string.Create(System.Globalization.CultureInfo.InvariantCulture, $$"""
+            {
+              "currentServerTime": {{uploadedAt}},
+              "lastMedicalDeviceDataUpdateServerTime": {{uploadedAt}},
+              "medicalDeviceFamily": "BLE",
+              "lastSG": {},
+              "reservoirRemainingUnits": {{units}}
+            }
+            """)
+    };
+
+    private static CareLinkConnectorConfiguration DeviceEventsOnlyConfiguration(bool syncDeviceEvents = true) => new()
+    {
+        Username = "user@example.com",
+        Server = "EU",
+        SyncGlucose = false,
+        SyncDeviceStatus = false,
+        SyncBoluses = false,
+        SyncCarbIntake = false,
+        SyncTempBasals = false,
+        SyncDeviceEvents = syncDeviceEvents,
+    };
+
+    private static async Task SyncAsync(
+        StoringConnectorPublisher store, double units, long uploadedAt, bool syncDeviceEvents = true)
+    {
+        var fixture = new ServiceFixture(
+            ReservoirHandler(units, uploadedAt), DeviceEventsOnlyConfiguration(syncDeviceEvents), store: store);
+        (await fixture.Service.SyncDataAsync(new SyncRequest(), fixture.Config, CancellationToken.None))
+            .Success.Should().BeTrue();
+    }
+
+    private const long FirstUpload = 1767261600000;
+    private const long FiveMinutes = 300_000;
+
+    /// <summary>
+    /// The service is created per sync, so the earlier level has to come back from the connector's
+    /// stored state for a rise to be seen at all.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenTheReservoirLevelRisesBetweenSyncs_PublishesOneReservoirChange()
+    {
+        var store = new StoringConnectorPublisher();
+
+        await SyncAsync(store, 12, FirstUpload);
+        store.Stored.Values.OfType<DeviceEvent>().Should().BeEmpty("one reading shows no change");
+
+        await SyncAsync(store, 300, FirstUpload + FiveMinutes);
+        await SyncAsync(store, 300, FirstUpload + FiveMinutes);
+        await SyncAsync(store, 299, FirstUpload + 2 * FiveMinutes);
+
+        var change = store.Stored.Values.OfType<DeviceEvent>().Should().ContainSingle().Subject;
+        change.EventType.Should().Be(DeviceEventType.ReservoirChange);
+        change.Mills.Should().Be(FirstUpload + FiveMinutes);
+        store.Offered[nameof(DeviceEvent)].Should().Be(1, "later syncs see no further rise");
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WithDeviceEventsSwitchedOff_PublishesNoReservoirChangeAndRemembersNoLevel()
+    {
+        var store = new StoringConnectorPublisher();
+
+        await SyncAsync(store, 12, FirstUpload, syncDeviceEvents: false);
+        await SyncAsync(store, 300, FirstUpload + FiveMinutes, syncDeviceEvents: false);
+
+        store.Offered.Should().NotContainKey(nameof(DeviceEvent));
+        ((InMemoryConnectorStateStore)store.State).Vendor.Should().BeEmpty();
+    }
+
     /// <summary>Leaves only the glucose step able to publish.</summary>
     private static CareLinkConnectorConfiguration GlucoseOnlyConfiguration() => new()
     {
