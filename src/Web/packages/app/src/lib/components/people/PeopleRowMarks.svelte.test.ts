@@ -81,6 +81,21 @@ function textOf(el: Element | null | undefined) {
   return el?.textContent?.replace(/\s+/g, " ").trim();
 }
 
+/**
+ * Waits until a click at the centre of `target` reaches `reaches`. A row is `content-visibility: auto` (ROW_ITEM), so
+ * until the first rendering update after it mounts its content is skipped and a click on it reaches the row itself. A
+ * pointer cannot click a row before it is drawn; a forced click can.
+ */
+async function untilAClickOn(target: Element, reaches: Element) {
+  await expect
+    .poll(() => {
+      const box = target.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return hit != null && reaches.contains(hit);
+    })
+    .toBe(true);
+}
+
 beforeEach(async () => {
   await page.viewport(1440, 900);
 });
@@ -211,6 +226,7 @@ describe("A row's flag trigger", () => {
 
     const reason = page.getByText("No data for 23 h");
     await expect.element(reason).toBeVisible();
+    await untilAClickOn(reason.element(), page.getByTestId("person-row").first().element());
     await reason.click({ force: true });
 
     expect(onSelect).toHaveBeenCalledTimes(1);
@@ -446,9 +462,11 @@ describe("The time in ranges bar", () => {
 
   it("opens the person on a click on the bar or its figure", async () => {
     const onSelect = renderReview({});
-    await expect.element(page.getByTestId("review-bar").first()).toBeVisible();
+    const bar = page.getByTestId("review-bar").first();
+    await expect.element(bar).toBeVisible();
+    await untilAClickOn(bar.element(), page.getByTestId("review-ranges-group").first().element());
 
-    await page.getByTestId("review-bar").first().click({ force: true });
+    await bar.click({ force: true });
 
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(onSelect.mock.calls[0][0].slug).toBe("person0");
