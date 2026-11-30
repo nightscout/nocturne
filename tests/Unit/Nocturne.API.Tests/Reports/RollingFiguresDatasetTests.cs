@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
@@ -313,23 +314,28 @@ public class RollingFiguresDatasetTests
     }
 
     [Fact]
-    public async Task A_series_that_runs_past_the_report_time_limit_stops_and_the_panel_says_it_ran_out_of_time()
+    public async Task A_series_whose_time_runs_out_while_its_span_is_read_stops_before_its_first_window_and_says_so()
     {
         var harness = Arrange();
-        var (runner, context, _) = harness.Arrange(AllScopes);
-        runner = new ReportSpecRunner(ReportSpecValidatorTests.Registry, new RecordDatasetTests.FixedTime(Now)) { Timeout = TimeSpan.FromMilliseconds(300) };
+        var (_, context, _) = harness.Arrange(AllScopes);
+        var time = new FakeTimeProvider(Now);
+        var runner = new ReportSpecRunner(ReportSpecValidatorTests.Registry, time);
+        harness.Carbs.Setup(c => c.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), It.IsAny<int>(),
+                It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .Callback(() => time.Advance(runner.Timeout))
+            .ReturnsAsync([]);
         var validation = RecordDatasetTests.Validator.Validate(JsonDocument.Parse("""
             { "version": 1, "range": { "hours": 4392 }, "panels": [
               { "kind": "table", "dataset": { "name": "rolling_figures", "windowDays": 90, "every": "day" } } ] }
             """).RootElement);
         validation.Errors.Should().BeEmpty();
-        var clock = System.Diagnostics.Stopwatch.StartNew();
 
         var result = await runner.RunAsync(validation.Spec!, context, CancellationToken.None);
 
-        result.Panels.Single().Status.Should().Be(ReportPanelStatus.TimedOut, "sixty windows of 90 days are more than the time limit allows");
+        harness.Carbs.Invocations.Should().ContainSingle("the span's carb records are its last read, and the report's time runs out during it");
+        result.Panels.Single().Status.Should().Be(ReportPanelStatus.TimedOut, "the series checks the time before each window");
+        result.Panels.Single().Summary.Should().Be("Not shown: the report ran out of time before this was read.");
         result.Panels.Single().Rows.Should().BeEmpty();
-        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10), "the series stops between windows when the time runs out");
     }
 
     [Fact]
