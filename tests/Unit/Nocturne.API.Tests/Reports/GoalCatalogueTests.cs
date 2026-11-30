@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Reports;
@@ -120,4 +123,36 @@ public class GoalCatalogueTests
     [Fact]
     public void An_unknown_comparison_is_a_defect() =>
         FluentActions.Invoking(() => GoalCatalogue.EngineComparison((GoalComparison)9)).Should().Throw<ArgumentOutOfRangeException>();
+
+    /// <summary>
+    /// The web app's fixture of <c>GET /api/v4/goals/facts</c>, which its strip fact test checks the report figure strips
+    /// against: each fact in it is the API's own, as the API writes it. A renamed or dropped fact fails here.
+    /// </summary>
+    [Fact]
+    public void The_web_apps_goal_facts_fixture_is_what_the_api_lists()
+    {
+        var fixture = JsonNode.Parse(File.ReadAllText(WebFixture("goal-facts.fixture.json")))!["facts"]!.AsArray();
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+        var listed = Catalogue.Facts.ToDictionary(
+            f => $"{f.Dataset}.{f.Field.Name}", f => JsonSerializer.SerializeToNode(f, options)!);
+
+        fixture.Should().NotBeEmpty();
+        var differing = fixture
+            .Select(fact => $"{fact!["dataset"]}.{fact["field"]!["name"]}")
+            .Where((key, i) => !listed.TryGetValue(key, out var api) || !JsonNode.DeepEquals(fixture[i], api))
+            .Select(key => listed.TryGetValue(key, out var api) ? api.ToJsonString() : $"{key} is not listed");
+        differing.Should().BeEmpty("each fixture fact is the API's");
+    }
+
+    private static string WebFixture(string name)
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var path = Path.Combine(dir.FullName, "src", "Web", "packages", "app", "src", "lib", "components", "reports", name);
+            if (File.Exists(path))
+                return path;
+        }
+
+        throw new FileNotFoundException($"No {name} above {AppContext.BaseDirectory}");
+    }
 }

@@ -520,4 +520,98 @@ public partial class FlagFactEvaluatorTests
 
         (await harness.AuditRowsAsync()).Should().BeEmpty();
     }
+
+    // ---- the terms alone ----
+
+    [Fact]
+    public async Task Goal_terms_read_nothing_and_write_no_read_audit_row()
+    {
+        var harness = new Harness();
+        harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+        var mean = GoalOn("mean", GoalComparison.AtMost, 154);
+        var proposed = GoalOn("cv", GoalComparison.AtMost, 36, state: GoalState.Proposed);
+
+        var views = JudgeOf(harness).ViewTerms([mean, proposed], [mean, proposed], Reports, false);
+
+        harness.GlucoseReads.Should().Be(0);
+        (await harness.AuditRowsAsync()).Should().BeEmpty();
+        views.Should().AllSatisfy(v => v.Progress.Should().BeNull());
+        views.Should().AllSatisfy(v => v.Uncheckable.Should().BeNull());
+        views[0].Unit.Should().Be("mg/dL", "a glucose goal is stated in mg/dL");
+        views[0].State.Should().Be(GoalState.Active);
+        views[1].CanAccept.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true, GoalUncheckableReason.HistoryLimited, null)]
+    [InlineData(false, GoalUncheckableReason.MissingScope, Scope.GlucoseRead)]
+    public void Goal_terms_say_why_a_reader_cannot_check_the_fact(bool historyLimited, GoalUncheckableReason reason, string? missing)
+    {
+        var harness = new Harness();
+        var goal = GoalOn("timeInRangePercent", GoalComparison.AtLeast, 70);
+        var granted = historyLimited ? Reports : new HashSet<string> { Scope.ReportsRead };
+
+        var view = JudgeOf(harness).ViewTerms([goal], [goal], granted, historyLimited).Single();
+
+        view.Uncheckable.Should().Be(reason);
+        view.MissingScope.Should().Be(missing);
+        harness.GlucoseReads.Should().Be(0);
+    }
+
+    [Fact]
+    public void Goal_terms_of_a_fact_the_engine_no_longer_has_say_so()
+    {
+        var harness = new Harness();
+        var goal = GoalOn("removed", GoalComparison.AtLeast, 70);
+
+        JudgeOf(harness).ViewTerms([goal], [goal], Reports, false).Single().Uncheckable.Should().Be(GoalUncheckableReason.UnknownFact);
+    }
+
+    // ---- the report figure strips ----
+
+    /// <summary>
+    /// The facts the executive summary and AGP figure strips state a goal for (<c>STRIP_FACTS</c> in the web app), with
+    /// the range analytics figure each strip shows for it.
+    /// </summary>
+    public static TheoryData<string, string> StripFacts => new()
+    {
+        { "timeInRangePercent", "target" },
+        { "timeBelow", "belowRange" },
+        { "timeAbove", "aboveRange" },
+        { "cv", "cv" },
+        { "mean", "mean" },
+    };
+
+    [Theory]
+    [MemberData(nameof(StripFacts))]
+    public void A_strip_fact_is_a_period_fact_of_glucose_statistics(string field, string _)
+    {
+        var dataset = ReportSpecValidatorTests.Registry.Find(GlucoseStatisticsParameters.Name)!;
+
+        dataset.Fields.Should().ContainSingle(f => f.Name == field)
+            .Which.FlagFact!.Kind.Should().Be(ReportFlagFactKind.Period);
+    }
+
+    [Theory]
+    [MemberData(nameof(StripFacts))]
+    public async Task A_strip_fact_is_the_figure_range_analytics_gives_the_strip(string field, string figure)
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(i => (i % 4) switch { 0 => 60, 1 => 110, 2 => 200, _ => 280 }, TimeSpan.FromDays(30)));
+        var row = await harness.ReportAsync(person, GlucoseStatisticsParameters.Name, 14 * 24);
+        var analysis = (await harness.RangeAnalyticsAsync(person, Start.AddDays(-14), Start)).Analysis;
+
+        var shown = figure switch
+        {
+            "target" => analysis.TimeInRange.Percentages.Target,
+            "belowRange" => analysis.TimeInRange.Percentages.BelowRange,
+            "aboveRange" => analysis.TimeInRange.Percentages.AboveRange,
+            "cv" => analysis.GlycemicVariability.CoefficientOfVariation,
+            _ => analysis.BasicStats.Mean,
+        };
+
+        // The dataset gives a percent to one place and mg/dL whole, as the strip rounds them for display.
+        var tolerance = figure == "mean" ? 0.5 : 0.05;
+        ((double)row[field]!).Should().BeApproximately(shown, tolerance, $"{field} is the strip's {figure}").And.BeGreaterThan(0);
+    }
 }

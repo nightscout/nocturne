@@ -1,0 +1,249 @@
+import type {} from "@vitest/browser-playwright";
+import { render } from "vitest-browser-svelte";
+import { cdp, page } from "vitest/browser";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Component } from "svelte";
+import { page as pageState } from "$app/state";
+import { GoalComparison, GoalState, GoalUncheckableReason, type GoalsResponse, type GoalView } from "@nocturne/api-client";
+import { applyPreferences } from "#lib/stores/appearance-store.svelte.js";
+import { formatMediumDateRange } from "#lib/utils/formatting.js";
+import { remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
+import { getGoals } from "#lib/api/generated/goals.generated.remote.js";
+import { makeGoal } from "./goal-fixtures.js";
+
+/** Midday on 30 Nov 2026, in the browser's time zone. */
+const NOW = new Date(2026, 10, 30, 12).getTime();
+
+const DEFAULT_RANGE = { from: new Date(2026, 10, 17), to: new Date(2026, 10, 30, 23, 59, 59, 999), dayCount: 14 };
+const PAST_RANGE = { from: new Date(2026, 9, 1), to: new Date(2026, 9, 14, 23, 59, 59, 999), dayCount: 14 };
+const LONGER_RANGE = { from: new Date(2026, 9, 31), to: new Date(2026, 10, 30, 23, 59, 59, 999), dayCount: 30 };
+
+const report = vi.hoisted(() => ({ date: { from: new Date(0), to: new Date(0), dayCount: 14 } }));
+
+vi.mock("#lib/api/reports.remote.js", () => ({ getReadingCount: vi.fn(), getReportsAnalysis: vi.fn() }));
+vi.mock("#lib/api/generated/goals.generated.remote.js", () => ({ getGoals: vi.fn() }));
+vi.mock("#lib/hooks/date-params.svelte.js", () => ({
+  requireDateParamsContext: () => ({ dateRangeInput: {} }),
+}));
+vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
+  useResourceContext: () => {},
+  contextResource: () => ({
+    date: report.date,
+    current: {
+      readingCount: 4000,
+      averagedStats: [],
+      analysis: {
+        basicStats: { mean: 154 },
+        glycemicVariability: { coefficientOfVariation: 31.6, coefficientOfVariationTarget: 36 },
+        timeInRange: {
+          thresholds: { veryLow: 54, low: 70, targetBottom: 70, targetTop: 180, high: 180, veryHigh: 250 },
+          percentages: { target: 68, low: 3, veryLow: 1, belowRange: 4, high: 22, veryHigh: 6, aboveRange: 28 },
+        },
+      },
+    },
+  }),
+}));
+
+import ExecutiveSummary from "../../../routes/(authenticated)/reports/executive-summary/+page.svelte";
+import Agp from "../../../routes/(authenticated)/reports/agp/+page.svelte";
+import ReportPrintHarness, { printContexts } from "./ReportPrintHarness.test.svelte";
+
+const READER = ["glucose.read", "reports.read"];
+const USER = { subjectId: "0193b6a0-0000-7000-8000-0000000000c1", name: "Reader" };
+
+const answer = (goals: GoalView[]) => remoteQuery<GoalsResponse>(() => ({ goals, canSet: false, canPropose: false }));
+
+/**
+ * A goals read that stays pending until `settle`, and re-renders what read it when it settles, as a remote query does.
+ */
+function pendingGoals() {
+  const state = $state<{ current?: GoalsResponse }>({});
+  let resolve!: (response: GoalsResponse) => void;
+  const settled = new Promise<GoalsResponse>((r) => (resolve = r));
+  const query = {
+    get current() {
+      return state.current;
+    },
+    get loading() {
+      return state.current == null;
+    },
+    get ready() {
+      return state.current != null;
+    },
+    error: undefined,
+    then: settled.then.bind(settled),
+  };
+  return {
+    query,
+    settle(goals: GoalView[]) {
+      const response = { goals, canSet: false, canPropose: false };
+      state.current = response;
+      resolve(response);
+    },
+  };
+}
+
+/** The captions in the figure strip, the report's first definition list, as they read now. */
+const stripNotes = () =>
+  [...(document.querySelector("dl")?.querySelectorAll("p") ?? [])].map((p) => p.textContent?.trim() ?? "");
+
+const showsNote = (text: string) => expect.poll(stripNotes).toContain(text);
+
+const showsNoNote = (pattern: RegExp) => expect.poll(() => stripNotes().filter((text) => pattern.test(text))).toEqual([]);
+
+beforeEach(() => {
+  report.date = DEFAULT_RANGE;
+  vi.spyOn(Date, "now").mockReturnValue(NOW);
+  pageState.data = { user: USER, effectivePermissions: READER };
+  vi.mocked(getGoals).mockReset();
+  vi.mocked(getGoals).mockImplementation((() => answer([])) as unknown as typeof getGoals);
+  applyPreferences({ glucoseUnits: "mg/dl", a1cName: "HbA1c", a1cUnits: "percent" });
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  pageState.data = {};
+  printContexts.length = 0;
+  await cdp().send("Emulation.setEmulatedMedia", { media: "screen" });
+});
+
+function withGoals(...goals: GoalView[]) {
+  vi.mocked(getGoals).mockImplementation((() => answer(goals)) as unknown as typeof getGoals);
+}
+
+function withPending() {
+  const pending = pendingGoals();
+  vi.mocked(getGoals).mockImplementation((() => pending.query) as unknown as typeof getGoals);
+  return pending;
+}
+
+describe.each([
+  { name: "executive summary", report: ExecutiveSummary as Component },
+  { name: "AGP", report: Agp as Component },
+])("the $name figure strip", ({ report: Report }) => {
+  it("reads the goals' terms only, with no progress", async () => {
+    render(Report);
+
+    await showsNote("Target: ≥70%");
+    expect(getGoals).toHaveBeenCalledWith({ progress: false });
+  });
+
+  it("states the goal in place of the consensus target over the default range, the goal's window", async () => {
+    withGoals(makeGoal({ value: 60, days: 14 }));
+    render(Report);
+
+    await showsNote("Goal: at least 60%, last 14 days");
+    await showsNoNote(/^Target: ≥70%$/);
+    await showsNote("Target: <4%");
+  });
+
+  it("states the report's dates over a past range of the goal's days", async () => {
+    report.date = PAST_RANGE;
+    withGoals(makeGoal({ value: 60, days: 14 }));
+    render(Report);
+
+    const dates = formatMediumDateRange(PAST_RANGE.from, PAST_RANGE.to);
+    await showsNote(`Goal: at least 60%, last 14 days. This report shows ${dates}.`);
+  });
+
+  it("states the report's dates over a range of other days, and judges nothing", async () => {
+    report.date = LONGER_RANGE;
+    withGoals(makeGoal({ field: "timeBelow", comparison: GoalComparison.AtMost, value: 3, days: 14 }));
+    render(Report);
+
+    const dates = formatMediumDateRange(LONGER_RANGE.from, LONGER_RANGE.to);
+    await showsNote(`Goal: at most 3%, last 14 days. This report shows ${dates}.`);
+    await showsNoNote(/^Target: <4%$/);
+    await expect.element(page.getByText(/Goal (not )?met/)).not.toBeInTheDocument();
+  });
+
+  it("keeps every consensus target with no goal", async () => {
+    render(Report);
+
+    await showsNote("Target: ≥70%");
+    await showsNote("Target: <4%");
+    await showsNote("Target: <25%");
+    await showsNote("Target: ≤36%");
+    await showsNoNote(/^Goal:/);
+  });
+
+  it("keeps the consensus target for a goal that is only proposed", async () => {
+    withGoals(makeGoal({ state: GoalState.Proposed }));
+    render(Report);
+
+    await showsNote("Target: ≥70%");
+    await showsNoNote(/^Goal:/);
+  });
+
+  it.each([
+    { reason: GoalUncheckableReason.MissingScope, missingScope: "glucose.read" },
+    { reason: GoalUncheckableReason.HistoryLimited, missingScope: undefined },
+  ])("gives no goal note to a reader who cannot see the figure ($reason)", async ({ reason, missingScope }) => {
+    withGoals(makeGoal({ uncheckable: reason, missingScope }));
+    render(Report);
+
+    await showsNote("Target: ≥70%");
+    await showsNoNote(/^Goal:/);
+  });
+
+  it.each([
+    { reader: "without reports.read", data: { user: USER, effectivePermissions: ["glucose.read"] } },
+    { reader: "on a share or guest link", data: { user: null, effectivePermissions: READER } },
+  ])("reads no goals for a reader $reader", async ({ data }) => {
+    pageState.data = data;
+    withGoals(makeGoal());
+    render(Report);
+
+    await showsNote("Target: ≥70%");
+    await showsNoNote(/^Goal:/);
+    expect(getGoals).not.toHaveBeenCalled();
+  });
+
+  it("keeps the consensus targets when the goals cannot be read", async () => {
+    vi.mocked(getGoals).mockImplementation((() => remoteQueryError(new Error("Forbidden"))) as unknown as typeof getGoals);
+    render(Report);
+
+    await showsNote("Target: ≥70%");
+    await showsNoNote(/^Goal:/);
+  });
+
+  it("converts a glucose goal for a mmol/L reader", async () => {
+    applyPreferences({ glucoseUnits: "mmol" });
+    withGoals(makeGoal({ field: "mean", comparison: GoalComparison.AtMost, value: 154, unit: "mg/dL" }));
+    render(Report);
+
+    await showsNote("Goal: at most 8.5 mmol/L, last 14 days");
+  });
+
+  it("shows no consensus target while the goals are read, then the goal", async () => {
+    const pending = withPending();
+    render(Report);
+
+    await expect.element(page.getByText("Time in range", { exact: true }).first()).toBeVisible();
+    await showsNoNote(/^Target:/);
+    await showsNoNote(/^Goal:/);
+
+    pending.settle([makeGoal({ value: 60 })]);
+
+    await showsNote("Goal: at least 60%, last 14 days");
+    await showsNote("Target: <4%");
+  });
+
+  it("prints the goal note once the goals are read", async () => {
+    const pending = withPending();
+    render(ReportPrintHarness, { report: Report });
+
+    let prepared = false;
+    const preparing = printContexts[0].prepare().then(() => (prepared = true));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(prepared, "the print waits for the goals").toBe(false);
+
+    pending.settle([makeGoal({ value: 60 })]);
+    await preparing;
+    await cdp().send("Emulation.setEmulatedMedia", { media: "print" });
+
+    await showsNote("Goal: at least 60%, last 14 days");
+    const printed = [...document.querySelectorAll("dl p")].find((p) => p.textContent?.trim() === "Goal: at least 60%, last 14 days");
+    await expect.element(page.elementLocator(printed!)).toBeVisible();
+  });
+});

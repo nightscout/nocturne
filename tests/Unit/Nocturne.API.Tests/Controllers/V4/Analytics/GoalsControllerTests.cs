@@ -162,7 +162,7 @@ public class GoalsControllerTests
         _goals.Verify(g => g.CreateAsync(It.IsAny<GoalDraft>(), _subjectId, false, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()));
         answers.Should().AllSatisfy(a => CodeOf(a).Should().Be(GoalsController.OwnerOnlyCode));
         answers.Should().AllSatisfy(a => DetailOf(a).Should().StartWith("This credential can only propose goals."));
-        var list = (await controller.GetGoals(CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>().Which.Value
+        var list = (await controller.GetGoals(ct: CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>().Which.Value
             .Should().BeOfType<GoalsResponse>().Which;
         list.CanSet.Should().BeFalse();
         list.CanPropose.Should().BeTrue();
@@ -341,7 +341,7 @@ public class GoalsControllerTests
         IsMember(owner);
         var scopes = goalsWrite ? (owner ? Owner : Proposer) : new HashSet<string> { Scope.ReportsRead };
 
-        var result = await Controller(scopes).GetGoals(CancellationToken.None);
+        var result = await Controller(scopes).GetGoals(ct: CancellationToken.None);
 
         var body = result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<GoalsResponse>().Which;
         body.CanSet.Should().Be(canSet);
@@ -354,13 +354,30 @@ public class GoalsControllerTests
         var goal = GoalOf(GoalState.Active);
         _goals.Setup(g => g.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([goal]);
 
-        var result = await Controller(Proposer, clamped: true).GetGoals(CancellationToken.None);
+        var result = await Controller(Proposer, clamped: true).GetGoals(ct: CancellationToken.None);
 
         result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<GoalsResponse>()
             .Which.Goals.Should().ContainSingle().Which.Id.Should().Be(goal.Id);
         _judge.Verify(j => j.ViewAsync(
             It.Is<IReadOnlyList<Goal>>(g => g.Single() == goal), It.IsAny<IReadOnlyList<Goal>>(), Proposer, true,
             It.IsAny<IServiceProvider>(), _time.GetUtcNow(), StatusCodes.Status200OK, It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
+    public async Task The_list_without_progress_states_the_terms_and_judges_nothing()
+    {
+        var goal = GoalOf(GoalState.Active);
+        _goals.Setup(g => g.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([goal]);
+        _judge.Setup(j => j.ViewTerms(It.IsAny<IReadOnlyList<Goal>>(), It.IsAny<IReadOnlyList<Goal>>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<bool>()))
+            .Returns((IReadOnlyList<Goal> some, IReadOnlyList<Goal> _, IReadOnlySet<string> _, bool _) => [.. some.Select(View)]);
+
+        var result = await Controller(Proposer, clamped: true).GetGoals(progress: false, CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<GoalsResponse>()
+            .Which.Goals.Should().ContainSingle().Which.Id.Should().Be(goal.Id);
+        _judge.Verify(j => j.ViewTerms(It.Is<IReadOnlyList<Goal>>(g => g.Single() == goal), It.IsAny<IReadOnlyList<Goal>>(), Proposer, true));
+        _judge.Verify(j => j.ViewAsync(It.IsAny<IReadOnlyList<Goal>>(), It.IsAny<IReadOnlyList<Goal>>(), It.IsAny<IReadOnlySet<string>>(),
+            It.IsAny<bool>(), It.IsAny<IServiceProvider>(), It.IsAny<DateTimeOffset>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
