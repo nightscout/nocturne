@@ -242,7 +242,7 @@ public class GoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
             new { dataset = "glucose_statistics", field = "cv", days = 14, comparison = "AtMost", value = 36 }));
 
         var facts = (await member.GetFromJsonAsync<JsonElement>($"{Goals}/facts")).GetProperty("facts").EnumerateArray()
-            .Where(f => f.GetProperty("dataset").GetString() == "glucose_statistics")
+            .Where(f => f.GetProperty("fact").GetProperty("dataset").GetString() == "glucose_statistics")
             .ToDictionary(f => f.GetProperty("fact").GetProperty("field").GetProperty("name").GetString()!, f => f.GetProperty("goalInForceId"));
         var asOwner = await owner.GetFromJsonAsync<JsonElement>(Goals);
         var asNarrow = await narrow.GetFromJsonAsync<JsonElement>(Goals);
