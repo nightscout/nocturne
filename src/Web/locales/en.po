@@ -54430,3 +54430,29 @@ msgstr "Propose goals. Only an owner can set, accept, decline or retire a goal"
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Propose goals"
 msgstr "Propose goals"
+
+#: src/lib/components/reports/goal-note.svelte.ts
+msgid "last # day"
+msgid_plural "last # days"
+msgstr[0] "last # day"
+msgstr[1] "last # days"
+
+#. 0: value; 1: window
+#: src/lib/components/reports/goal-note.svelte.ts
+msgid "Goal: at most {0}, {1}"
+msgstr "Goal: at most {0}, {1}"
+
+#. 0: value; 1: window
+#: src/lib/components/reports/goal-note.svelte.ts
+msgid "Goal: at least {0}, {1}"
+msgstr "Goal: at least {0}, {1}"
+
+#. 0: value; 1: window; 2: shown
+#: src/lib/components/reports/goal-note.svelte.ts
+msgid "Goal: at most {0}, {1}. This report shows {2}."
+msgstr "Goal: at most {0}, {1}. This report shows {2}."
+
+#. 0: value; 1: window; 2: shown
+#: src/lib/components/reports/goal-note.svelte.ts
+msgid "Goal: at least {0}, {1}. This report shows {2}."
+msgstr "Goal: at least {0}, {1}. This report shows {2}."

@@ -55369,3 +55369,29 @@ msgstr ""
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Propose goals"
 msgstr ""
+
+#: src/lib/components/reports/goal-note.svelte.ts
+msgid "last # day"
+msgid_plural "last # days"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: value; 1: window
+#: src/lib/components/reports/goal-note.svelte.ts
+msgid "Goal: at most {0}, {1}"
+msgstr ""
+
+#. 0: value; 1: window
+#: src/lib/components/reports/goal-note.svelte.ts
+msgid "Goal: at least {0}, {1}"
+msgstr ""
+
+#. 0: value; 1: window; 2: shown
+#: src/lib/components/reports/goal-note.svelte.ts
+msgid "Goal: at most {0}, {1}. This report shows {2}."
+msgstr ""
+
+#. 0: value; 1: window; 2: shown
+#: src/lib/components/reports/goal-note.svelte.ts
+msgid "Goal: at least {0}, {1}. This report shows {2}."
+msgstr ""
