@@ -15,6 +15,7 @@
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
+  import * as Tooltip from "#lib/components/ui/tooltip/index.js";
   import { bgLabel } from "#lib/utils/formatting.js";
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
@@ -219,18 +220,27 @@
 {#snippet heading(
   label: string,
   column: PeopleSortColumn,
-  options: { align?: string; first?: PeopleSortDirection; name?: string; columns?: PeopleSortColumn[]; sub?: string } = {}
+  options: {
+    align?: string;
+    first?: PeopleSortDirection;
+    name?: string;
+    columns?: PeopleSortColumn[];
+    sub?: string;
+    /** For a label wider than its column: it takes two lines, as a heading with a `sub` does. */
+    wrap?: boolean;
+  } = {}
 )}
   {@const columns = options.columns ?? [column]}
-  <div role="columnheader" class="flex items-center {options.align ?? ''}" aria-sort={ariaSort(columns)}>
+  <div role="columnheader" class="flex min-w-0 items-center {options.align ?? ''}" aria-sort={ariaSort(columns)}>
     {#if onSort}
       <Button
         variant="subtle"
         size="inline-xs"
+        class={options.wrap ? "shrink text-right whitespace-normal" : undefined}
         aria-label={options.name}
         onclick={() => sortBy(column, options.first)}
       >
-        <span class="flex flex-col {options.sub ? 'items-end' : ''}">
+        <span class="flex flex-col {options.sub ? 'items-end' : ''} {options.wrap ? 'leading-tight' : ''}">
           <span class="inline-flex items-center gap-1">
             {label}
             {@render arrow(!!sort && columns.includes(sort.column))}
@@ -241,7 +251,10 @@
         </span>
       </Button>
     {:else}
-      <span class="flex flex-col {options.sub ? 'items-end' : ''}" aria-label={options.name}>
+      <span
+        class="flex flex-col {options.sub ? 'items-end' : ''} {options.wrap ? 'text-right leading-tight' : ''}"
+        aria-label={options.name}
+      >
         <span>{label}</span>
         {#if options.sub}<span class="text-2xs">{options.sub}</span>{/if}
       </span>
@@ -339,11 +352,12 @@
           align: "justify-end",
           name: "CV, coefficient of variation",
         })}
-        {@render heading("Wear", PeopleSortColumn.Wear, {
+        {@render heading("Sensor wear", PeopleSortColumn.Wear, {
           align: "justify-end",
+          wrap: true,
           name:
             thresholds?.sufficientWear != null
-              ? `Wear, shown when under ${wholePercent(thresholds.sufficientWear)}`
+              ? `Sensor wear, limited data under ${wholePercent(thresholds.sufficientWear)}`
               : undefined,
         })}
       {:else}
@@ -388,22 +402,24 @@
   <div role="table" aria-labelledby={labelledby} data-testid="people-table">
     {@render headings()}
     <div role="rowgroup">
-      {#each lines as line (line.key)}
-        {#if line.kind === "title"}
-          <div role="row">
-            <div role="cell" aria-colspan={columnCount} class="px-3 pt-5 pb-1">
-              <h2 class="text-sm font-semibold">
-                {line.title}
-                <span class="font-normal text-muted-foreground tabular-nums">{line.count}</span>
-              </h2>
+      <Tooltip.Provider delayDuration={150}>
+        {#each lines as line (line.key)}
+          {#if line.kind === "title"}
+            <div role="row">
+              <div role="cell" aria-colspan={columnCount} class="px-3 pt-5 pb-1">
+                <h2 class="text-sm font-semibold">
+                  {line.title}
+                  <span class="font-normal text-muted-foreground tabular-nums">{line.count}</span>
+                </h2>
+              </div>
             </div>
-          </div>
-        {:else if review}
-          <ReviewRow person={line.person} cell={cellOf(line.person)} />
-        {:else}
-          <PersonRow person={line.person} />
-        {/if}
-      {/each}
+          {:else if review}
+            <ReviewRow person={line.person} cell={cellOf(line.person)} />
+          {:else}
+            <PersonRow person={line.person} />
+          {/if}
+        {/each}
+      </Tooltip.Provider>
     </div>
   </div>
 </div>

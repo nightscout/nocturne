@@ -4,7 +4,6 @@
   import PersonAlerts from "./PersonAlerts.svelte";
   import PersonCell from "./PersonCell.svelte";
   import PersonGlucose from "./PersonGlucose.svelte";
-  import PersonSelect from "./PersonSelect.svelte";
   import PersonTrace from "./PersonTrace.svelte";
   import ReadingAge from "./ReadingAge.svelte";
   import { ROW_GRID, ROW_ITEM } from "./row-grid.js";
@@ -32,9 +31,7 @@
   data-row={person.slug}
 >
   <div role="rowheader" class="min-w-0 basis-full @2xl:basis-auto">
-    <PersonSelect {person}>
-      <PersonCell {person} class="relative" />
-    </PersonSelect>
+    <PersonCell {person} />
   </div>
   <div role="cell">
     <PersonGlucose {person} size="xs" />

@@ -12,6 +12,7 @@ import {
   ruleChipText,
   ruleLevelLabel,
   ruleReasonDetails,
+  ruleReasonLine,
   ruleReasonLines,
   ruleReasonPhrase,
   ruleReasonShort,
@@ -134,6 +135,25 @@ describe("short rule reasons", () => {
   it("states one fact over two periods as two figures, each with its period", () => {
     expect(ruleReasonShort(makeRuleReason({ value: 2, days: 1 }), FLAG_FACTS[0])).toBe("Below 70 2% (1 day)");
     expect(ruleReasonShort(makeRuleReason({ value: 6.2, days: 14 }), FLAG_FACTS[0])).toBe("Below 70 6.2% (14 days)");
+  });
+
+  it("states a flag list line as the short phrase, then the rule, and whose only for the viewer's own", () => {
+    const team = { id: "0193b6a0-0000-7000-8000-0000000000b1", name: "Ward 4" };
+    const tir = makeRuleReason({
+      field: "timeInRangePercent",
+      value: 43.6,
+      comparison: FlagRuleComparison.Below,
+      ruleValue: 50,
+    });
+
+    expect(ruleReasonLine({ ...tir, source: FlagRuleSource.Team, team }, BAND_FACTS.timeInRangePercent)).toBe(
+      "TIR 43.6% (14 days). Rule: below 50%"
+    );
+    expect(ruleReasonLine(tir, BAND_FACTS.timeInRangePercent)).toBe("TIR 43.6% (14 days). Your rule: below 50%");
+    expect(ruleReasonLine(makeRuleReason(), FLAG_FACTS[0])).toBe("Below 70 6.5% (14 days). Your rule: above 4%");
+    expect(ruleReasonLine(makeRuleReason({ source: FlagRuleSource.Team, team }), undefined)).toBe(
+      "Time below consensus range 6.5% (14 days). Rule: above 4%"
+    );
   });
 
   it("names a live fact by its label, with no period", () => {

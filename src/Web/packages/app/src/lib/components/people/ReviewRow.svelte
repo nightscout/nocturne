@@ -1,16 +1,13 @@
 <script lang="ts">
   import type { TenantOverviewItem } from "@nocturne/api-client";
-  import FlagMark from "./FlagMark.svelte";
   import LimitedData from "./LimitedData.svelte";
   import NoFigure from "./NoFigure.svelte";
   import PersonCell from "./PersonCell.svelte";
-  import PersonSelect from "./PersonSelect.svelte";
   import ReviewBar from "./ReviewBar.svelte";
   import ReviewChange from "./ReviewChange.svelte";
   import ReviewNotice from "./ReviewNotice.svelte";
   import ReviewProfile from "./ReviewProfile.svelte";
   import { onePlacePercent, wholePercent } from "./review-format.js";
-  import { cellFlags } from "./review-flags.js";
   import { isNotReliable, type ReviewCell } from "./review-lens.js";
   import { belowLabel } from "./review-phrases.svelte.js";
   import { REVIEW_ROW_GRID, ROW_ITEM } from "./row-grid.js";
@@ -25,7 +22,19 @@
   /** Every column of the review, for a notice that spans the figures. */
   const FIGURE_COLUMNS = 7;
 
-  const flags = $derived(cell.kind === "figures" ? cellFlags(person, cell.days) : {});
+  let row = $state<HTMLElement>();
+  /** The person's link has keyboard focus: the time in ranges tooltip shows for it (ReviewBar). */
+  let linkFocused = $state(false);
+
+  const LINK = "a[data-person]";
+
+  /**
+   * A click on the time in ranges goes to the person's link, which is under it, so the link decides as it does for
+   * the rest of the row: a plain click opens the panel, a modified or a middle click a new tab.
+   */
+  function toLink(event: MouseEvent) {
+    row?.querySelector(LINK)?.dispatchEvent(new MouseEvent(event.type, event));
+  }
 </script>
 
 {#snippet figure(value: number | undefined | null, digits: "whole" | "one")}
@@ -41,11 +50,13 @@
   class="{ROW_ITEM} flex flex-wrap items-center gap-x-3 gap-y-1 {REVIEW_ROW_GRID}"
   data-testid="review-row"
   data-row={person.slug}
+  bind:this={row}
+  onfocusin={(event) =>
+    (linkFocused = event.target instanceof Element && event.target.matches(`${LINK}:focus-visible`))}
+  onfocusout={() => (linkFocused = false)}
 >
   <div role="rowheader" class="min-w-0 basis-full @2xl:basis-auto">
-    <PersonSelect {person}>
-      <PersonCell {person} class="relative" />
-    </PersonSelect>
+    <PersonCell {person} alerts />
   </div>
   {#if cell.kind === "figures"}
     {@const statistics = cell.statistics}
@@ -55,22 +66,28 @@
     {@const lowWear = statistics.lowWear === true}
     <div role="cell" class="flex min-w-0 items-center gap-2" data-testid="review-ranges">
       {#if timeInRange?.target != null}
-        <FlagMark flags={flags.ranges}>
+        <ReviewBar
+          percentages={timeInRange}
+          {thresholds}
+          reliable={!notReliable}
+          class="w-16 @2xl:w-auto @2xl:flex-1"
+          onclick={toLink}
+          onauxclick={toLink}
+          bind:linkFocused
+        >
           <span class="text-sm tabular-nums @2xl:w-9 @2xl:text-right" aria-hidden="true">
             {wholePercent(timeInRange.target)}
           </span>
-        </FlagMark>
-        <span class="text-xs text-muted-foreground @2xl:hidden" aria-hidden="true">in range</span>
-        <ReviewBar
-          percentages={timeInRange}
-          reliable={!notReliable}
-          class="pointer-events-none w-16 @2xl:w-auto @2xl:flex-1"
-        />
+          <span class="text-xs text-muted-foreground @2xl:hidden" aria-hidden="true">in range</span>
+        </ReviewBar>
       {:else}
         <span class="text-sm text-muted-foreground"><NoFigure /></span>
       {/if}
       {#if notReliable}
         <LimitedData iconOnly />
+      {:else}
+        <!-- The mark's place, kept in every row on the grid so that each bar has the same width. -->
+        <span class="hidden w-3.5 shrink-0 @2xl:block"></span>
       {/if}
     </div>
     <div
@@ -80,14 +97,14 @@
     >
       {#if statistics.timeBelowRange != null}
         <span class="inline-flex items-baseline gap-1">
-          <FlagMark flags={flags.below}>{onePlacePercent(statistics.timeBelowRange)}</FlagMark>
+          {onePlacePercent(statistics.timeBelowRange)}
           {#if thresholds.low != null}
             <span class="text-xs text-muted-foreground @2xl:hidden">{belowLabel(thresholds.low, true)}</span>
           {/if}
         </span>
         {#if statistics.timeVeryLow != null}
           <span class="inline-flex items-baseline gap-1 text-xs text-muted-foreground">
-            <FlagMark flags={flags.veryLow}>{onePlacePercent(statistics.timeVeryLow)}</FlagMark>
+            {onePlacePercent(statistics.timeVeryLow)}
             {#if thresholds.veryLow != null}
               <span class="@2xl:sr-only">{belowLabel(thresholds.veryLow, true)}</span>
             {/if}
@@ -97,7 +114,8 @@
         <NoFigure />
       {/if}
     </div>
-    <div role="cell" class="@2xl:text-right">
+    <!-- Half the line below the grid, so the change starts the last line of every row, with the wear at its end. -->
+    <div role="cell" class="basis-1/2 @2xl:text-right">
       <ReviewChange change={statistics.timeInRangeChange} days={cell.days} />
     </div>
     <div role="cell" class="hidden @4xl:block">
@@ -111,20 +129,23 @@
       {/if}
     </div>
     <div role="cell" class="hidden text-right text-sm tabular-nums @2xl:block" data-testid="review-gmi">
-      <FlagMark flags={flags.gmi}>{@render figure(statistics.gmi, "one")}</FlagMark>
+      {@render figure(statistics.gmi, "one")}
     </div>
     <div role="cell" class="hidden text-right text-sm tabular-nums @2xl:block" data-testid="review-cv">
-      <FlagMark flags={flags.cv}>{@render figure(statistics.coefficientOfVariation, "whole")}</FlagMark>
+      {@render figure(statistics.coefficientOfVariation, "whole")}
     </div>
     <div
       role="cell"
-      class="ml-auto flex items-center justify-end gap-1 text-sm tabular-nums @2xl:ml-0"
+      class="ml-auto flex items-center justify-end gap-1 text-sm tabular-nums @2xl:ml-0 {lowWear
+        ? 'font-medium'
+        : 'text-muted-foreground'}"
       data-testid="review-wear"
     >
-      {#if lowWear || flags.wear}
-        <span class="text-xs text-muted-foreground @2xl:sr-only">Wear</span>
-        <FlagMark flags={flags.wear}>{@render figure(statistics.cgmActivePercent, "whole")}</FlagMark>
+      <span class="text-xs font-normal text-muted-foreground @2xl:sr-only">Sensor wear</span>
+      {#if lowWear}
+        <LimitedData iconOnly />
       {/if}
+      {@render figure(statistics.cgmActivePercent, "whole")}
     </div>
   {:else}
     <div role="cell" aria-colspan={FIGURE_COLUMNS} class="@2xl:col-[2/-1]">

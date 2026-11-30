@@ -170,6 +170,36 @@ describe("AttentionReasons", () => {
     expect(summary.className).toContain("truncate");
   });
 
+  it("states only the live reasons in a roster row, which shows the flags and the alerts as marks", async () => {
+    const tracker: TenantOverviewAttention = {
+      kind: TenantOverviewAttentionKind.TrackerDue,
+      level: NotificationUrgency.Warn,
+      trackerName: "Sensor",
+      hoursUntilEvent: 3,
+    };
+    const alert: TenantOverviewAttention = {
+      kind: TenantOverviewAttentionKind.ActiveAlert,
+      level: NotificationUrgency.Warn,
+      alertNames: ["High"],
+    };
+    const both = render(AttentionReasons, {
+      props: {
+        person: makePerson({ attention: [ruleAttention(makeRuleReason()), alert, tracker], activeAlertCount: 1 }),
+        row: true,
+      },
+    });
+
+    await expect.element(page.getByText("Sensor due in 3 h")).toBeVisible();
+    expect(page.getByRole("listitem").elements()).toHaveLength(1);
+    expect(page.getByTestId("attention-flags").elements()).toHaveLength(0);
+    await both.unmount();
+
+    render(AttentionReasons, {
+      props: { person: makePerson({ attention: [ruleAttention(makeRuleReason()), alert], activeAlertCount: 1 }), row: true },
+    });
+    expect(page.getByTestId("attention-reasons").elements()).toHaveLength(0);
+  });
+
   it("states each flag in full with its details and links the team's page where it may link", async () => {
     const reason = makeRuleReason({ source: FlagRuleSource.Team, team: ward, bound: { low: 70, high: 180, variesOverDay: false } });
     render(AttentionReasons, {

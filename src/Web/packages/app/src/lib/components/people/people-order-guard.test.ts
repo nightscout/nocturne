@@ -15,9 +15,11 @@ const ALLOWED_FILTERS: Record<string, { lines: string[]; reason: string }> = {
   "lib/components/people/AttentionReasons.svelte": {
     lines: [
       ".filter((reason) => reason.kind !== TenantOverviewAttentionKind.FlagRule)",
+      ".filter((reason) => !(row && reason.kind === TenantOverviewAttentionKind.ActiveAlert))",
       '.filter((entry) => entry.phrase !== "")',
     ],
-    reason: "parts one person's reasons into live reasons and flags, and drops a reason that has no phrase",
+    reason:
+      "parts one person's reasons into live reasons and flags, leaves out the alert a roster row shows as a mark, and drops a reason that has no phrase",
   },
   "lib/components/people/PeopleRuleStrip.svelte": {
     lines: [
