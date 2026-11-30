@@ -13,7 +13,8 @@ public enum PeopleLens
 
 /// <summary>
 /// The columns the People page's table can show beside the person: the Now lens's, then the Review lens's. Each shows
-/// figures the overview or the review read already holds, so a choice of columns changes no read.
+/// figures the overview or the review read already holds, so a choice of columns changes no read, except
+/// <see cref="Goals"/>: the overview reads each person's goals only while it is shown.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<PeopleColumn>))]
 public enum PeopleColumn

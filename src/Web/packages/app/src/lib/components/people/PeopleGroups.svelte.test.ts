@@ -319,6 +319,7 @@ describe("PeoplePage group tabs", () => {
 
     await expect.element(tab("Oak cabin")).toHaveAttribute("aria-selected", "true");
     expect(calls.overview).toContainEqual({ group: "0193b6a0-0000-7000-8000-000000000002", rules: OverviewRuleSet.All });
+    expect(calls.overview.filter((call) => "goals" in call), "the Review lens's own columns have no goals").toHaveLength(0);
 
     await tab("Everyone").click();
     await expect.element(tab("Everyone")).toHaveAttribute("aria-selected", "true");

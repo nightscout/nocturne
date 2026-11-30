@@ -171,6 +171,11 @@ describe("the Review lens", () => {
     const notice = amy.getByTestId("review-notice");
     await expect.element(notice).toHaveTextContent("No readings in this period.");
     expect(notice.element().closest("[role=cell]")?.getAttribute("aria-colspan")).toBe(String(WITH_GOALS.indexOf(PeopleColumn.Goals)));
+    const spanned = [...amy.element().querySelectorAll(":scope > [role=cell]")].reduce(
+      (sum, cell) => sum + Number(cell.getAttribute("aria-colspan") ?? 1),
+      0
+    );
+    expect(spanned, "the row's cells span every column the headings name").toBe(WITH_GOALS.length);
     await expect.element(amy.getByRole("img", { name: /^1 of 2 goals met\./ })).toBeVisible();
     await expect.element(row("Ben").getByTestId("goals-count")).toHaveTextContent("None set");
   });

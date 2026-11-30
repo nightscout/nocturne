@@ -50,12 +50,13 @@
   /**
    * Where the goals column is among the columns shown; -1 where it is not shown. The goals are judged over their own
    * days on a read of their own, so a notice in place of the period's figures leaves the goals cell in its column: the
-   * notice spans the columns before it, or those after it where it is the first.
+   * notice spans the columns before it, or those after it where it is the first, and an empty cell spans the rest.
    */
   const goalsAt = $derived(columns.indexOf(PeopleColumn.Goals));
   const goalsFirst = $derived(goalsAt === 0);
   const noticeSpan = $derived(goalsAt < 0 ? columns.length : goalsFirst ? columns.length - 1 : goalsAt);
   const noticeLines = $derived(goalsAt < 0 || goalsFirst ? `${goalsFirst ? 3 : 2} / -1` : `2 / ${2 + goalsAt}`);
+  const afterGoals = $derived(goalsAt > 0 ? columns.length - goalsAt - 1 : 0);
 </script>
 
 {#snippet goalsCell()}
@@ -238,6 +239,9 @@
     {/if}
     {#if goalsAt > 0}
       {@render goalsCell()}
+    {/if}
+    {#if afterGoals > 0}
+      <div role="cell" aria-colspan={afterGoals} class="hidden @2xl:block" style:grid-column="{3 + goalsAt} / -1"></div>
     {/if}
   {/if}
 </div>
