@@ -86,7 +86,7 @@ public class InstanceKeyChangeService(
             logger.LogInformation("Every stored secret decrypts under the instance key");
             return true;
         }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             logger.LogError(ex, "Error checking the stored secrets against the instance key");
             return false;

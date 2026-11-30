@@ -41,8 +41,6 @@ public partial class CallerCancellationFilterRuleTests
             "the lease renewal ends with its run, and the clause after it returns quietly"),
         new("src/Infrastructure/Nocturne.Infrastructure.Data/Services/Deduplication/DeduplicationAdmin.cs", 1,
             "a fault while the job stops is not recorded as the run failing"),
-        new("src/API/Nocturne.API/Services/Platform/InstanceKey/InstanceKeyChangeService.cs", 1,
-            "auth site, decided in its own change"),
     ];
 
     private const string Cancelled = @"(?:System\s*\.\s*)?OperationCanceledException";
