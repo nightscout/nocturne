@@ -298,6 +298,19 @@ public static class ServiceRegistrationExtensions
         $"{context.Request.Host.Host.ToLowerInvariant()}|{RouteId(context)}";
 
     /// <summary>
+    /// Rate-limiting policy for the acknowledge and snooze presses on a public clock face, which
+    /// change an alarm for everyone.
+    /// </summary>
+    public const string ClockAlertActionsRateLimitPolicy = "clock-alert-actions";
+
+    /// <summary>
+    /// Partition key for <see cref="ClockAlertActionsRateLimitPolicy"/>: the request host, lowered, and
+    /// the clock face in the route, so every screen showing one face shares its bucket.
+    /// </summary>
+    internal static string ClockAlertActionsPartitionKey(HttpContext context) =>
+        ClockFaceDataPartitionKey(context);
+
+    /// <summary>
     /// Rate-limiting policy for the per-session translation draft store.
     /// </summary>
     public const string TranslationDraftsRateLimitPolicy = "translation-drafts";
@@ -357,6 +370,7 @@ public static class ServiceRegistrationExtensions
             [TranslationDraftsRateLimitPolicy] = TranslationDraftPartitionKey,
             [NoAccountAlertsRateLimitPolicy] = NoAccountAlertsPartitionKey,
             [ClockFaceDataRateLimitPolicy] = ClockFaceDataPartitionKey,
+            [ClockAlertActionsRateLimitPolicy] = ClockAlertActionsPartitionKey,
         };
         foreach (var (policy, _, _) in ClientAddressPolicies)
             keys[policy] = clientRateLimitKey.Resolve;
@@ -591,6 +605,22 @@ public static class ServiceRegistrationExtensions
                         factory: _ => new FixedWindowRateLimiterOptions
                         {
                             PermitLimit = 120,
+                            Window = TimeSpan.FromMinutes(1),
+                            QueueLimit = 0,
+                        }
+                    )
+            );
+
+            // A press is a person at the screen holding a button, so a face gets a few presses for each
+            // alarm, not the polling budget of NoAccountAlertsRateLimitPolicy.
+            options.AddPolicy(
+                ClockAlertActionsRateLimitPolicy,
+                context =>
+                    RateLimitPartition.GetFixedWindowLimiter(
+                        partitionKey: partitionKeys[ClockAlertActionsRateLimitPolicy](context),
+                        factory: _ => new FixedWindowRateLimiterOptions
+                        {
+                            PermitLimit = 30,
                             Window = TimeSpan.FromMinutes(1),
                             QueueLimit = 0,
                         }
@@ -1207,6 +1237,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IAlertDeliveryService, AlertDeliveryService>();
         services.AddScoped<IAlertAcknowledgementService, AlertAcknowledgementService>();
         services.AddScoped<AlertReceiptService>();
+        services.AddScoped<IClockAlertActions, ClockAlertActions>();
         services.AddScoped<IAlertSnoozeService, AlertSnoozeService>();
         services.AddScoped<AlertRenotifier>();
         services.AddScoped<IAlertSupersessionCheck, AlertSupersessionCheck>();

@@ -4,7 +4,8 @@
   import Check from "@lucide/svelte/icons/check";
   import Eye from "@lucide/svelte/icons/eye";
   import { Button } from "#lib/components/ui/button/index.js";
-  import type { ClockAlertDto } from "#lib/api/index.js";
+  import HoldButton from "./HoldButton.svelte";
+  import { ClockSnoozeRefusal, type ClockAlertDto } from "#lib/api/index.js";
   import { severity } from "#lib/components/alerts/severity.js";
   import { severityLabel } from "#lib/components/alerts/severityLabel.svelte.js";
   import { formatDateTimeCompact, relativeAge, toDate } from "#lib/utils/formatting.js";
@@ -15,11 +16,52 @@
     now: number;
     /** Records that someone here saw the alarm; absent when the face's owner did not allow it. */
     onSeen?: (excursionId: string) => Promise<void>;
+    /** Acknowledges the alarm for everyone; the band offers it only where the alert says it may. */
+    onAcknowledge?: (excursionId: string) => Promise<boolean>;
+    /** Snoozes the alarm for everyone; the band offers it only where the alert says it may. */
+    onSnooze?: (excursionId: string, minutes: number) => Promise<boolean>;
+    /** How long a press must last before an acknowledge or a snooze is made. */
+    holdMs?: number;
   }
 
-  let { alerts, now, onSeen }: Props = $props();
+  let { alerts, now, onSeen, onAcknowledge, onSnooze, holdMs }: Props = $props();
 
   let recording = $state<string | null>(null);
+  let acting = $state<string | null>(null);
+  let notice = $state<{ id: string; text: string } | null>(null);
+  let noticeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  async function act(id: string, action: () => Promise<boolean>, done: string) {
+    acting = id;
+    try {
+      const ok = await action();
+      show(id, ok ? done : "The clock did not do this. Try again.");
+    } finally {
+      acting = null;
+    }
+  }
+
+  function snooze(id: string, minutes: number) {
+    const handler = onSnooze;
+    if (!handler) return;
+    return act(id, () => handler(id, minutes), `Snoozed for all people for ${minutes} minutes.`);
+  }
+
+  function acknowledge(id: string) {
+    const handler = onAcknowledge;
+    if (!handler) return;
+    return act(id, () => handler(id), "Acknowledged for all people.");
+  }
+
+  function show(id: string, text: string) {
+    if (noticeTimer) clearTimeout(noticeTimer);
+    notice = { id, text };
+    noticeTimer = setTimeout(() => (notice = null), 8000);
+  }
+
+  $effect(() => () => {
+    if (noticeTimer) clearTimeout(noticeTimer);
+  });
 
   async function seen(id: string) {
     if (!onSeen) return;
@@ -36,7 +78,7 @@
   <div class="fixed inset-x-0 top-0 z-40 space-y-1 p-3" role="alert">
     {#each alerts as alert (alert.id)}
       <div
-        class="mx-auto flex max-w-3xl items-center gap-3 rounded-lg border bg-black/80 px-4 py-3 {severity(
+        class="mx-auto flex max-w-3xl flex-wrap items-center gap-3 rounded-lg border bg-black/80 px-4 py-3 {severity(
           alert.severity,
           'strip'
         )}"
@@ -56,6 +98,31 @@
             {relativeAge(alert.startedAt, { now, fallback: "Unknown" })}
           </div>
         </div>
+        {#if (onAcknowledge && alert.canAcknowledge) || (onSnooze && alert.snoozeMinutes)}
+          <div class="flex flex-wrap items-center gap-2">
+            {#if onSnooze && alert.snoozeMinutes}
+              {@const minutes = alert.snoozeMinutes}
+              <HoldButton
+                label={`Hold to snooze for ${minutes} minutes`}
+                {holdMs}
+                disabled={acting === alert.id}
+                onHeld={() => snooze(alert.id ?? "", minutes)}
+              >
+                {#snippet icon()}<BellOff class="size-4" />{/snippet}
+              </HoldButton>
+            {/if}
+            {#if onAcknowledge && alert.canAcknowledge}
+              <HoldButton
+                label="Hold to acknowledge"
+                {holdMs}
+                disabled={acting === alert.id}
+                onHeld={() => acknowledge(alert.id ?? "")}
+              >
+                {#snippet icon()}<Check class="size-4" />{/snippet}
+              </HoldButton>
+            {/if}
+          </div>
+        {/if}
         {#if onSeen && !alert.seenHere}
           <Button
             variant="overlay"
@@ -86,6 +153,18 @@
             <BellOff class="size-4" />
             Silent
           </span>
+        {/if}
+        {#if onSnooze && alert.snoozeRefused === ClockSnoozeRefusal.Urgent}
+          <p class="w-full text-sm text-white/70" data-testid="clock-alert-no-snooze">
+            You cannot snooze an urgent alert from a clock.
+          </p>
+        {:else if onSnooze && alert.snoozeRefused === ClockSnoozeRefusal.LimitReached}
+          <p class="w-full text-sm text-white/70" data-testid="clock-alert-no-snooze">
+            This alert was snoozed the most times it allows.
+          </p>
+        {/if}
+        {#if notice && notice.id === alert.id}
+          <p class="w-full text-sm font-medium" role="status">{notice.text}</p>
         {/if}
       </div>
     {/each}

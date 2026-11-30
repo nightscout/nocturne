@@ -182,7 +182,7 @@ internal sealed class AlertAcknowledgementService(
 
         var actor = ReferenceEquals(caller, AlertAcknowledgementAuthority.System)
             ? AlertActor.System(acknowledgedBy)
-            : AlertExcursionEventLog.ActorOf(db.AuditContext, caller.SubjectId);
+            : caller.Actor ?? AlertExcursionEventLog.ActorOf(db.AuditContext, caller.SubjectId);
         ApplyAcknowledgement(db, excursion, instances, acknowledgedBy, actor, now);
 
         try

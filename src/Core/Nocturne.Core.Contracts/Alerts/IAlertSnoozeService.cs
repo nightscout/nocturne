@@ -27,6 +27,14 @@ public interface IAlertSnoozeService
         Guid instanceId, int minutes, AlertActor? actingFor, DateTime? at, CancellationToken ct);
 
     /// <summary>
+    /// Snoozes every one of <paramref name="instanceIds"/> as <see cref="SnoozeAsync"/> does, in one
+    /// transaction: when any of them cannot be snoozed (not found, not active, or at its snooze limit), none
+    /// is, and the outcome is that refusal. Each snoozed instance has its own timeline event.
+    /// </summary>
+    Task<SnoozeOutcome> SnoozeTogetherAsync(
+        IReadOnlyCollection<Guid> instanceIds, int minutes, AlertActor? actingFor, DateTime? at, CancellationToken ct);
+
+    /// <summary>
     /// Ends the lapsed snooze of <paramref name="instanceId"/>, and re-dispatches the instance to its
     /// rule's channels when the alert still stands: excursion open and out of hysteresis,
     /// unacknowledged, rule enabled and evaluated (no stored value its engine cannot read), not

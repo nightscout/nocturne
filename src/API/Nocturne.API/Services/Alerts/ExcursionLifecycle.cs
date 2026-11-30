@@ -49,6 +49,15 @@ internal sealed class ExcursionLifecycle(AlertEngineErrors errors)
             }
             : null;
 
+    /// <summary>
+    /// <see cref="Act"/> as a question whose answer is stored nowhere, such as what a clock face may
+    /// offer on an alarm each time it is polled. It is not counted in <see cref="AlertEngineErrors"/>,
+    /// whose figures are of the calls that decide an alarm, and a rejection reaches the caller
+    /// unrecorded.
+    /// </summary>
+    public RustTrackerActResponse Ask(RustTrackerState? tracker, RustLifecycleAction action, DateTime now) =>
+        RustAlertEngine.TrackerAct(new RustTrackerActRequest { Tracker = tracker, Now = Utc(now), Action = action });
+
     /// <param name="ruleId">The excursion's rule; required by an action that carries a supersession.</param>
     /// <param name="renotify">The rule's repeat policy, which a repeat and every re-notification's level read.</param>
     public RustTrackerActResponse Act(

@@ -2,11 +2,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const getGlucose = vi.fn();
 const getClockAlerts = vi.fn();
+const acknowledgeClockAlert = vi.fn();
+const snoozeClockAlert = vi.fn();
 const getClockFaceData = vi.fn();
 const getClockFaceChart = vi.fn();
 vi.mock("#lib/api/browser-clients.js", () => ({
   clockFacesClient: () => ({ getGlucose }),
-  clockFaceAlertsClient: () => ({ getClockAlerts }),
+  clockFaceAlertsClient: () => ({ getClockAlerts, acknowledgeClockAlert, snoozeClockAlert }),
   clockFaceDataClient: () => ({ getClockFaceData, getClockFaceChart }),
 }));
 
@@ -40,6 +42,8 @@ beforeEach(() => {
   vi.stubGlobal("document", page);
   getGlucose.mockReset();
   getClockAlerts.mockReset();
+  acknowledgeClockAlert.mockReset();
+  snoozeClockAlert.mockReset();
   getClockFaceData.mockReset();
   getClockFaceChart.mockReset();
 });
@@ -200,5 +204,28 @@ describe("PublicClockStore", () => {
     store.stop();
     page.show("hidden");
     expect(getGlucose).toHaveBeenCalledTimes(3);
+  });
+  it("acknowledges and snoozes through the face, then shows its answer", async () => {
+    acknowledgeClockAlert.mockResolvedValue(undefined);
+    snoozeClockAlert.mockResolvedValue(undefined);
+    getClockAlerts.mockResolvedValue([{ id: "e", acknowledged: true }]);
+    const store = new PublicClockStore("clock-id");
+
+    expect(await store.snooze("e", 15)).toBe(true);
+    expect(await store.acknowledge("e")).toBe(true);
+
+    expect(snoozeClockAlert).toHaveBeenCalledWith("clock-id", "e", { minutes: 15 });
+    expect(acknowledgeClockAlert).toHaveBeenCalledWith("clock-id", "e");
+    expect(store.alerts).toEqual([{ id: "e", acknowledged: true }]);
+  });
+
+  it("reports an action the face refused, and still shows its answer", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    acknowledgeClockAlert.mockRejectedValue(new Error("404"));
+    getClockAlerts.mockResolvedValue([]);
+    const store = new PublicClockStore("clock-id");
+
+    expect(await store.acknowledge("e")).toBe(false);
+    expect(getClockAlerts).toHaveBeenCalled();
   });
 });

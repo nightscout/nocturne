@@ -152,6 +152,13 @@ public interface IAlertRepository
         DateTime snoozedAt, CancellationToken ct);
 
     /// <summary>
+    /// <see cref="RecordSnoozeAsync"/> for several instances in one transaction: every claim holds and
+    /// each snooze is stored with its event, or none is and nothing changes.
+    /// </summary>
+    Task<bool> RecordSnoozesAsync(
+        IReadOnlyList<SnoozeClaim> claims, AlertActor actor, DateTime snoozedAt, CancellationToken ct);
+
+    /// <summary>
     /// Extends the snooze of <paramref name="instanceId"/> to <paramref name="snoozedUntil"/>, counted
     /// as <paramref name="snoozeCount"/>, while it still holds the lapsed value
     /// <paramref name="lapsedUntil"/>, so an extension never re-snoozes an alert a resume or a new

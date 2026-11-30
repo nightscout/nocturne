@@ -12,6 +12,7 @@ using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
@@ -19,9 +20,9 @@ using Nocturne.Infrastructure.Data.Mappers;
 namespace Nocturne.API.Controllers.V4.Profiles;
 
 /// <summary>
-/// Alerts shown on a public clock face whose owner has chosen to show them. Read the alerts, and
-/// record that someone at the clock saw an alert. Recording this does not acknowledge or mute the
-/// alert. These endpoints need no sign-in: the id of the clock face gives access.
+/// Alerts shown on a public clock face whose owner has chosen to show them. Read the alerts, record
+/// that someone at the clock saw an alert, and, where the owner allowed each, acknowledge or snooze
+/// one. These endpoints need no sign-in: the id of the clock face gives access.
 /// </summary>
 /// <remarks>
 /// Shown when <see cref="ClockSettings.ShowAlerts"/> is on for the face.
@@ -40,6 +41,7 @@ public class ClockFaceAlertsController(
     IClockFaceService clockFaces,
     INocturneDbContextFactory contexts,
     AlertReceiptService receipts,
+    IClockAlertActions actions,
     ITenantMemberService members,
     ITenantAccessor tenant) : ControllerBase
 {
@@ -55,7 +57,8 @@ public class ClockFaceAlertsController(
         if (face is null)
             return NotFound();
 
-        if (!face.Config.Settings.ShowAlerts || !await OwnerReadsAlertsAsync(face, ct))
+        var owner = await HttpContext.ReadAsOwnerAsync(members, tenant.TenantId, face, ct);
+        if (!face.Config.Settings.ShowAlerts || !Scope.Satisfies(owner, Scope.AlertsRead))
             return Ok(Array.Empty<ClockAlertDto>());
 
         await using var db = await contexts.CreateAsync(ct);
@@ -69,9 +72,16 @@ public class ClockFaceAlertsController(
             .OrderByDescending(e => e.StartedAt)
             .ToListAsync(ct);
         var seen = await AlertReceiptService.ReadAsync(
-            db, excursions.Select(e => e.Id).ToList(), Actor(face), ct);
+            db, excursions.Select(e => e.Id).ToList(), ClockAlertActions.Actor(face), ct);
 
-        return Ok(excursions.Select(e => new ClockAlertDto
+        return Ok(excursions.Select(e => ToDto(e, face, owner, seen[e.Id].Any(), now)).ToArray());
+    }
+
+    private ClockAlertDto ToDto(
+        AlertExcursionEntity e, ClockFace face, IReadOnlySet<string> owner, bool seenHere, DateTime now)
+    {
+        var offer = actions.Offer(face, owner, e, now);
+        return new ClockAlertDto
         {
             Id = e.Id,
             RuleName = e.AlertRule?.Name ?? string.Empty,
@@ -79,13 +89,16 @@ public class ClockFaceAlertsController(
             ConditionType = AlertRuleMapper.Readable(e.AlertRule?.ConditionType ?? AlertConditionType.Threshold),
             StartedAt = e.StartedAt,
             Acknowledged = e.AcknowledgedAt is not null,
-            SeenHere = seen[e.Id].Any(),
+            SeenHere = seenHere,
             SnoozedUntil = e.Instances
                 .Where(i => i.ResolvedAt == null)
                 .Select(i => AlertSnooze.ActiveUntil(i.SnoozedUntil, now))
                 .Max(),
             SilencedAt = e.SilencedAt,
-        }).ToArray());
+            CanAcknowledge = offer.CanAcknowledge,
+            SnoozeMinutes = offer.SnoozeMinutes,
+            SnoozeRefused = offer.SnoozeRefused,
+        };
     }
 
     /// <summary>
@@ -102,16 +115,81 @@ public class ClockFaceAlertsController(
         var ct = HttpContext.RequestAborted;
         var face = await clockFaces.GetByIdAsync(id, ct);
         if (face is null || !face.Config.Settings.ShowAlerts || !face.Config.Settings.AllowMarkSeen
-            || !await OwnerReadsAlertsAsync(face, ct))
+            || !Scope.Satisfies(await HttpContext.ReadAsOwnerAsync(members, tenant.TenantId, face, ct), Scope.AlertsRead))
             return NotFound();
 
-        return await receipts.RecordAsync(excursionId, Actor(face), ct) ? NoContent() : NotFound();
+        return await receipts.RecordAsync(excursionId, ClockAlertActions.Actor(face), ct) ? NoContent() : NotFound();
     }
 
-    private async Task<bool> OwnerReadsAlertsAsync(ClockFace face, CancellationToken ct) =>
-        Scope.Satisfies(
-            await HttpContext.ReadAsOwnerAsync(members, tenant.TenantId, face, ct), Scope.AlertsRead);
+    /// <summary>
+    /// Acknowledge a firing alarm for everyone, from the clock, for a face whose owner set
+    /// <see cref="ClockSettings.AllowAcknowledge"/> and may still give <c>alerts.readwrite</c>
+    /// (<see cref="ClockAlertActions"/>). The alarm's timeline names the face.
+    /// </summary>
+    [HttpPost("{excursionId:guid}/acknowledge")]
+    [EnableRateLimiting(ServiceRegistrationExtensions.ClockAlertActionsRateLimitPolicy)]
+    [RemoteCommand(Invalidates = [nameof(GetClockAlerts)])]
+    [RequestSizeLimit(ClockFacesController.MaxBodyBytes)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult> AcknowledgeClockAlert([CredentialRouteValue] Guid id, Guid excursionId)
+    {
+        var ct = HttpContext.RequestAborted;
+        if (await clockFaces.GetByIdAsync(id, ct) is not { } face)
+            return NotFound();
 
-    private static AlertActor Actor(ClockFace face) =>
-        new(AlertActorKind.Clock, face.Id, face.Name);
+        var owner = await HttpContext.ReadAsOwnerAsync(members, tenant.TenantId, face, ct);
+        return Answer(await actions.AcknowledgeAsync(face, owner, excursionId, ct));
+    }
+
+    /// <summary>
+    /// Snooze a firing alarm that is not urgent for everyone, on every channel, for at most
+    /// <see cref="ClockAlertActions.MaxSnoozeMinutes"/> minutes, from the clock, for a face whose owner
+    /// set <see cref="ClockSettings.AllowSnooze"/> and may still give <c>alerts.readwrite</c>
+    /// (<see cref="ClockAlertActions"/>). The alarm's timeline names the face.
+    /// </summary>
+    [HttpPost("{excursionId:guid}/snooze")]
+    [EnableRateLimiting(ServiceRegistrationExtensions.ClockAlertActionsRateLimitPolicy)]
+    [RemoteCommand(Invalidates = [nameof(GetClockAlerts)])]
+    [RequestSizeLimit(ClockFacesController.MaxBodyBytes)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult> SnoozeClockAlert(
+        [CredentialRouteValue] Guid id, Guid excursionId, [FromBody] ClockSnoozeRequest request)
+    {
+        var ct = HttpContext.RequestAborted;
+        if (await clockFaces.GetByIdAsync(id, ct) is not { } face)
+            return NotFound();
+
+        var owner = await HttpContext.ReadAsOwnerAsync(members, tenant.TenantId, face, ct);
+        return Answer(await actions.SnoozeAsync(face, owner, excursionId, request.Minutes, ct));
+    }
+
+    /// <summary>
+    /// An action the face does not offer reads as not found, as <see cref="MarkClockAlertSeen"/> does,
+    /// so a link holder learns nothing of an alarm or a setting the face does not show.
+    /// </summary>
+    private ActionResult Answer(ClockAlertActionResult result) => result switch
+    {
+        ClockAlertActionResult.Done => NoContent(),
+        ClockAlertActionResult.InvalidDuration => Problem(
+            detail: $"A clock snoozes an alarm for 1 to {ClockAlertActions.MaxSnoozeMinutes} minutes.",
+            statusCode: StatusCodes.Status400BadRequest, title: "Bad Request"),
+        ClockAlertActionResult.Urgent => Problem(
+            detail: "A clock cannot snooze an urgent alarm.",
+            statusCode: StatusCodes.Status409Conflict, title: "Conflict"),
+        ClockAlertActionResult.LimitReached => Problem(
+            detail: "This alarm was snoozed the most times its rule allows.",
+            statusCode: StatusCodes.Status409Conflict, title: "Conflict"),
+        _ => NotFound(),
+    };
+}
+
+/// <summary>How long a clock snoozes an alarm for.</summary>
+public class ClockSnoozeRequest
+{
+    /// <summary>Minutes, from 1 to <see cref="ClockAlertActions.MaxSnoozeMinutes"/>.</summary>
+    public int Minutes { get; set; } = ClockAlertActions.MaxSnoozeMinutes;
 }

@@ -43,6 +43,17 @@ public enum SnoozeResult
 public sealed record SnoozeOutcome(SnoozeResult Result, DateTime? SnoozedUntil = null);
 
 /// <summary>
+/// A snooze the engine decided on one instance, stored only while the instance still holds the snooze
+/// the decision read (<c>IAlertRepository.RecordSnoozesAsync</c>).
+/// </summary>
+/// <param name="ReadUntil">The snoozed-until the decision read.</param>
+/// <param name="ReadCount">The snooze count the decision read.</param>
+/// <param name="SnoozedUntil">The snoozed-until the engine decided.</param>
+/// <param name="SnoozeCount">The snooze count the engine decided.</param>
+public sealed record SnoozeClaim(
+    Guid InstanceId, DateTime? ReadUntil, int ReadCount, DateTime SnoozedUntil, int SnoozeCount);
+
+/// <summary>
 /// What ending a lapsed snooze or a silence did (<c>IAlertRepository.EndLapsedSnoozeAsync</c>,
 /// <c>IAlertRepository.EndSilenceAsync</c>).
 /// </summary>
