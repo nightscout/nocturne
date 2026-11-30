@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
@@ -53,10 +54,11 @@ public interface IGoalJudge
     /// <summary>
     /// <paramref name="goals"/> as a reader holding <paramref name="granted"/> sees their terms, with no progress: nothing
     /// is read and nothing is audited. Whether the reader can check each goal's fact is still stated, since it needs no
-    /// read.
+    /// read. <paramref name="today"/> is the date on the person's calendar (<see cref="GoalJudge.TodayAsync"/>), so the
+    /// terms say a goal is overdue exactly as its judged view does.
     /// </summary>
     IReadOnlyList<GoalView> ViewTerms(
-        IReadOnlyList<Goal> goals, IReadOnlyList<Goal> all, IReadOnlySet<string> granted, bool historyLimited);
+        IReadOnlyList<Goal> goals, IReadOnlyList<Goal> all, IReadOnlySet<string> granted, bool historyLimited, DateOnly today);
 }
 
 /// <summary>
@@ -85,15 +87,27 @@ internal sealed class GoalJudge(GoalCatalogue catalogue) : IGoalJudge
         var judgings = await JudgeAsync(goals, new GoalReader(granted, historyLimited), services, now, ct, all, reads);
         await AuditAsync(services, goals, judgings, ReportReadLog.Of(reads), now, status, ct);
         var byId = all.ToDictionary(g => g.Id);
-        return [.. goals.Select((goal, i) => GoalViews.Of(goal, judgings[i], byId))];
+        var today = await TodayAsync(services, now, ct);
+        return [.. goals.Select((goal, i) => GoalViews.Of(goal, judgings[i], byId, today))];
+    }
+
+    /// <summary>
+    /// The date at <paramref name="now"/> on the person's calendar: in the site's time zone, as the goals dataset places
+    /// a due date (<see cref="Datasets.GoalsDataset"/>), and in UTC for a site with none.
+    /// </summary>
+    internal static async Task<DateOnly> TodayAsync(
+        IServiceProvider services, DateTimeOffset now, CancellationToken ct, TimeZoneInfo? known = null)
+    {
+        var zone = known ?? (services.GetService<TenantClockResolver>() is { } clock ? (await clock.ResolveAsync(ct)).Zone : null);
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone ?? TimeZoneInfo.Utc).DateTime);
     }
 
     public IReadOnlyList<GoalView> ViewTerms(
-        IReadOnlyList<Goal> goals, IReadOnlyList<Goal> all, IReadOnlySet<string> granted, bool historyLimited)
+        IReadOnlyList<Goal> goals, IReadOnlyList<Goal> all, IReadOnlySet<string> granted, bool historyLimited, DateOnly today)
     {
         var reader = new GoalReader(granted, historyLimited);
         var byId = all.ToDictionary(g => g.Id);
-        return [.. goals.Select(goal => GoalViews.Of(goal, Gate(goal, reader), byId))];
+        return [.. goals.Select(goal => GoalViews.Of(goal, Gate(goal, reader), byId, today))];
     }
 
     /// <summary>

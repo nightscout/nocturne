@@ -31,6 +31,7 @@ import HeartPulse from "@lucide/svelte/icons/heart-pulse";
 import Syringe from "@lucide/svelte/icons/syringe";
 import Wrench from "@lucide/svelte/icons/wrench";
 import Users from "@lucide/svelte/icons/users";
+import Target from "@lucide/svelte/icons/target";
 import PlayCircle from "@lucide/svelte/icons/circle-play";
 import HistoryIcon from "@lucide/svelte/icons/history";
 import { satisfiesScope } from "#lib/authorization/scopes.js";
@@ -47,6 +48,7 @@ export type NavItemId =
   | "calendar"
   | "time-spans"
   | "reports"
+  | "goals"
   | "clock"
   | "people"
   | "food"
@@ -202,6 +204,13 @@ export function buildAppNavigation(viewer: NavViewer): NavItem[] {
           anonymous: !viewer.user,
         }),
       ],
+    },
+    {
+      id: "goals",
+      title: "Goals",
+      href: "/goals",
+      icon: Target,
+      scope: "reports.read",
     },
     {
       id: "clock",

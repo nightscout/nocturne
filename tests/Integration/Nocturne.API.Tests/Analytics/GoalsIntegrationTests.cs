@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
@@ -17,8 +18,8 @@ namespace Nocturne.API.Tests.Integration.Analytics;
 /// A person's goals over HTTP on the tenant against the real database: an owner sets and a member with
 /// <c>goals.write</c> proposes, as does an owner's credential that holds it without full access; a goal is refused with
 /// the field named; only an owner accepts; of several waiting next steps only the first accepted takes effect; a 24-hour
-/// reader sees no reached date and a replaced goal as replaced; the facts say which the caller may check; and a custom
-/// report draws the goals as steps.
+/// reader sees no reached date and a replaced goal as replaced; the facts say which the caller may check; a custom
+/// report draws the goals as steps; and the Goals page's spec draws a fact each week and its goal on one chart.
 /// </summary>
 [Collection(ApiIntegrationShards.One)]
 [Trait("Category", "Integration")]
@@ -333,6 +334,117 @@ public class GoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
         {
             (await owner.PutAsJsonAsync("/api/v4/audit/config", new { readAuditEnabled = false })).StatusCode.Should().Be(HttpStatusCode.OK);
         }
+    }
+
+    /// <summary>
+    /// The spec the Goals page sends for a goal's trajectory, as the web's <c>goal-trajectory-spec.test.ts</c> keeps it
+    /// in <c>goal-trajectory-spec.fixture.json</c>, with this test's goal and the fixture's own span, ending now. The
+    /// fixture holds the longest range the page sends, 183 days to the millisecond, so the validator takes the limit.
+    /// </summary>
+    [Fact]
+    public async Task The_goals_page_spec_draws_time_in_range_each_week_and_its_goal_as_steps_on_one_chart()
+    {
+        using var owner = await OwnerClientAsync("Goal Trajectory Owner");
+        foreach (var (sgv, daysAgo) in new[] { (140, 0), (250, 3), (65, 9), (120, 16), (180, 25) })
+        {
+            var at = DateTimeOffset.UtcNow.AddDays(-daysAgo).AddMinutes(-5);
+            var posted = await owner.PostAsJsonAsync("/api/v1/entries", new[]
+            {
+                new { type = "sgv", sgv, direction = "Flat", date = at.ToUnixTimeMilliseconds(), dateString = at.UtcDateTime.ToString("o") },
+            });
+            posted.StatusCode.Should().Be(HttpStatusCode.OK, await posted.Content.ReadAsStringAsync());
+        }
+        var goal = await IdOfAsync(await owner.PostAsJsonAsync(Goals, TimeInRange(70)));
+        await WithTenantScopeAsync(sp => sp.GetRequiredService<IGoalRepository>()
+            .RecordReachedAsync(goal, DateTime.UtcNow, CancellationToken.None));
+
+        var spec = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(RepositoryRoot(), GoalsPageSpecPath)))!.AsObject();
+        var now = DateTimeOffset.UtcNow;
+        var span = spec["range"]!["to"]!.GetValue<DateTimeOffset>() - spec["range"]!["from"]!.GetValue<DateTimeOffset>();
+        span.Should().Be(TimeSpan.FromDays(183), "the fixture is the page's spec at the longest range it sends");
+        spec["range"] = new JsonObject { ["from"] = (now - span).ToString("o"), ["to"] = now.ToString("o") };
+        var layers = spec["panels"]![0]!["tracks"]![0]!["layers"]!.AsArray();
+        layers[1]!["dataset"]!["goal"] = goal.ToString();
+
+        var response = await owner.PostAsJsonAsync("/api/v4/reports/custom/run", new { spec });
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        response.StatusCode.Should().Be(HttpStatusCode.OK, body.ToString());
+        body.GetProperty("errors").GetArrayLength().Should().Be(0, body.ToString());
+
+        var tracks = body.GetProperty("result").GetProperty("panels")[0].GetProperty("tracks");
+        tracks.GetArrayLength().Should().Be(1, "the measure and its goal share one chart");
+        var measure = tracks[0].GetProperty("layers")[0];
+        var steps = tracks[0].GetProperty("layers")[1];
+        measure.GetProperty("status").GetString().Should().Be("ok", body.ToString());
+        steps.GetProperty("status").GetString().Should().Be("ok", body.ToString());
+
+        measure.GetProperty("mark").GetString().Should().Be("line");
+        var points = measure.GetProperty("rows").EnumerateArray().ToList();
+        points.Should().HaveCountGreaterThanOrEqualTo(26, "a point each week over 183 days");
+        points.Select(r => r.GetProperty("time").GetInt64()).Should().BeInAscendingOrder();
+        points[^1].GetProperty("timeInRangePercent").ValueKind.Should().Be(JsonValueKind.Number);
+
+        steps.GetProperty("mark").GetString().Should().Be("steps");
+        var step = steps.GetProperty("rows").EnumerateArray().Single();
+        step.GetProperty("timeInRangePercent").GetDouble().Should().Be(70);
+        step.GetProperty("reached").ValueKind.Should().Be(JsonValueKind.Number);
+        step.GetProperty("end").GetInt64().Should().Be(steps.GetProperty("window").GetProperty("to").GetInt64(),
+            "a step still in force ends where the range ends, which the page runs on to the due date");
+
+        ColorOf(measure).Should().Be("glucose-in-range", "the measure is drawn in its fact's colour");
+        ColorOf(steps).Should().Be("glucose-in-range", "a goal's steps keep their fact's colour; the page draws them in its own ink");
+
+        steps.GetProperty("unit").GetString().Should().Be(measure.GetProperty("unit").GetString());
+        steps.GetProperty("side").GetString().Should().Be(measure.GetProperty("side").GetString(), "one value axis");
+    }
+
+    /// <summary>The colour of a layer's time in range field, or null when it has none.</summary>
+    private static string? ColorOf(JsonElement layer)
+    {
+        var field = layer.GetProperty("fields").EnumerateArray().Single(f => f.GetProperty("name").GetString() == "timeInRangePercent");
+        return field.TryGetProperty("color", out var color) && color.ValueKind == JsonValueKind.String ? color.GetString() : null;
+    }
+
+    private const string GoalsPageSpecPath = "src/Web/packages/app/src/lib/components/goals/goal-trajectory-spec.fixture.json";
+
+    private static string RepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            if (Directory.Exists(Path.Combine(directory.FullName, "tests", "Integration")))
+                return directory.FullName;
+            directory = directory.Parent;
+        }
+
+        throw new InvalidOperationException("Repository root not found above " + AppContext.BaseDirectory);
+    }
+
+    [Fact]
+    public async Task A_goal_in_force_past_its_due_date_is_overdue_and_one_due_later_is_not()
+    {
+        using var owner = await OwnerClientAsync("Goal Due Owner");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var past = await IdOfAsync(await owner.PostAsJsonAsync(Goals, new
+        {
+            dataset = "glucose_statistics", field = "timeBelow", days = 14, comparison = "AtMost", value = 4,
+            dueOn = today.AddDays(-3).ToString("yyyy-MM-dd"),
+        }));
+        var ahead = await IdOfAsync(await owner.PostAsJsonAsync(Goals, new
+        {
+            dataset = "glucose_statistics", field = "cv", days = 14, comparison = "AtMost", value = 36,
+            dueOn = today.AddDays(30).ToString("yyyy-MM-dd"),
+        }));
+
+        var goals = (await owner.GetFromJsonAsync<JsonElement>(Goals)).GetProperty("goals").EnumerateArray().ToList();
+
+        goals.Single(g => g.GetProperty("id").GetGuid() == past).GetProperty("overdue").GetBoolean().Should().BeTrue();
+        goals.Single(g => g.GetProperty("id").GetGuid() == ahead).GetProperty("overdue").GetBoolean().Should().BeFalse();
+
+        (await owner.PostAsJsonAsync($"{Goals}/{past}/retire", new { })).EnsureSuccessStatusCode();
+        var retired = (await owner.GetFromJsonAsync<JsonElement>(Goals)).GetProperty("goals").EnumerateArray()
+            .Single(g => g.GetProperty("id").GetGuid() == past);
+        retired.GetProperty("overdue").GetBoolean().Should().BeFalse("a goal that ended is not overdue");
     }
 
     private static IEnumerable<string?> Kinds(JsonElement goal) =>

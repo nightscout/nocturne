@@ -6,7 +6,7 @@
 import { area, curveMonotoneX, curveStepAfter, line } from "d3";
 import { scaleLinear } from "d3-scale";
 import { resolveChartColor } from "../../colors.js";
-import { isChartColor } from "../../enums.js";
+import { isChartColor, type ChartColor } from "../../enums.js";
 import type { ChartFormat } from "../../format.js";
 import { textureKey, type TextureKey } from "../../print/patterns.js";
 import { cohortBands, type BandColors } from "../percentile-bands.js";
@@ -171,6 +171,71 @@ export function xExtent(panel: Pick<ReportPanel, "tracks" | "window" | "xKind">)
     return [min - pad, max + pad];
   }
   return [min, max];
+}
+
+/**
+ * Time after the panel's own range that a host shows on a time axis: nothing is measured there, so the axis runs on
+ * to `until`, `now` is marked with the host's word and the time after it is shaded.
+ */
+export interface ChartHorizon {
+  /** The instant the panel's data ends at, in Unix milliseconds. */
+  now: number;
+  /** Where the axis ends, in Unix milliseconds; a horizon that ends at or before the panel's range changes nothing. */
+  until: number;
+  /** The word at the mark of `now`. */
+  nowLabel: string;
+  /**
+   * A time the host names, such as a due date: a dashed rule there, with the host's words over it. A time after the
+   * end of the axis has no rule: its words are at the axis's end.
+   */
+  mark?: { at: number; label: string };
+}
+
+/**
+ * The colour a host draws a layer in, by the layer's id, in place of the API's: a chart colour, or null for the chart's
+ * own ink. For a host whose page gives a layer a meaning that the colour must carry, such as a goal drawn as the same
+ * mark across a page. A layer not named keeps the API's colours.
+ */
+export type LayerColors = Record<string, ChartColor | null>;
+
+/** The panel with each layer `colors` names drawn in the colour it gives: every field of the layer takes it. */
+export function withLayerColors(panel: ReportPanel, colors: LayerColors | undefined): ReportPanel {
+  if (!colors) return panel;
+  return {
+    ...panel,
+    tracks: panel.tracks.map((track) => ({
+      ...track,
+      layers: track.layers.map((layer) => {
+        if (!(layer.id in colors)) return layer;
+        return {
+          ...layer,
+          color: colors[layer.id] ?? undefined,
+          fields: layer.fields.map((field) => ({ ...field, color: undefined })),
+        };
+      }),
+    })),
+  };
+}
+
+/**
+ * The panel with its time axis run on to the horizon's end. A step that ends where the panel's range ends is still
+ * in force, so it runs on too.
+ */
+export function withHorizon(panel: ReportPanel, horizon: ChartHorizon | undefined): ReportPanel {
+  if (!horizon || (panel.xKind ?? "time") !== "time" || horizon.until <= panel.window.to) return panel;
+  const end = panel.window.to;
+  return {
+    ...panel,
+    window: { ...panel.window, to: horizon.until },
+    tracks: panel.tracks.map((track) => ({
+      ...track,
+      layers: track.layers.map((layer) => {
+        const field = layer.bindings.end;
+        if (layer.mark !== "steps" || !field) return layer;
+        return { ...layer, rows: layer.rows.map((row) => (row[field] === end ? { ...row, [field]: horizon.until } : row)) };
+      }),
+    })),
+  };
 }
 
 /** The least distance between two distinct values: the width of a slot that starts at each. */

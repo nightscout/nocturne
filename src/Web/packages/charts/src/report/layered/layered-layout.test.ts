@@ -29,6 +29,8 @@ import {
   tipEntries,
   toDomain,
   trackBands,
+  withHorizon,
+  withLayerColors,
   xExtent,
 } from "./layered-layout.js";
 import { COHORT_HUES, cohortBands } from "../percentile-bands.js";
@@ -709,3 +711,67 @@ describe("a steps layer", () => {
   });
 });
 
+describe("a chart's horizon", () => {
+  const bindings = { start: "start", end: "end", y: ["glucose"], reached: "reached" };
+  const steps = layer({
+    mark: "steps",
+    bindings,
+    rows: [
+      { start: 0, end: 400, glucose: 50, reached: 300 },
+      { start: 400, end: 1000, glucose: 60, reached: null },
+    ],
+  });
+  const line = layer({ id: "m", rows: [{ time: 1000, glucose: 54 }] });
+  const panel = { id: "p", kind: "chart", status: "ok", summary: "", fields: [], rows: [], xKind: "time", window: { from: 0, to: 1000 }, tracks: [track([line, steps])] } as ReportPanel;
+  const horizon = { now: 1000, until: 1600, nowLabel: "Today" };
+
+  it("runs the time axis and the step still in force on to its end, and leaves measured rows and ended steps alone", () => {
+    const shown = withHorizon(panel, horizon);
+
+    expect(xExtent(shown)).toEqual([0, 1600]);
+    expect(shown.tracks[0].layers[1].rows).toEqual([
+      { start: 0, end: 400, glucose: 50, reached: 300 },
+      { start: 400, end: 1600, glucose: 60, reached: null },
+    ]);
+    expect(shown.tracks[0].layers[0].rows).toEqual(line.rows);
+    expect(panel.window.to).toBe(1000);
+  });
+
+  it("changes nothing with no horizon, a horizon inside the range, or an axis that is not time", () => {
+    expect(withHorizon(panel, undefined)).toBe(panel);
+    expect(withHorizon(panel, { ...horizon, until: 1000 })).toBe(panel);
+    const byHour = { ...panel, xKind: "time_of_day" } as ReportPanel;
+    expect(withHorizon(byHour, horizon)).toBe(byHour);
+  });
+
+  it("leaves a steps layer with no end field as it is", () => {
+    const open = { ...panel, tracks: [track([layer({ mark: "steps", bindings: { start: "start", y: ["glucose"] }, rows: steps.rows })])] };
+    expect(withHorizon(open, horizon).tracks[0].layers[0].rows).toEqual(steps.rows);
+  });
+});
+
+describe("a host's layer colours", () => {
+  const measure = layer({ id: "m", color: "insulin-bolus", rows: [{ time: 1, glucose: 54 }] });
+  const goal = layer({ id: "g", mark: "steps", color: "carbs", rows: [{ start: 0, end: 1, glucose: 60 }] });
+  const panel = { id: "p", kind: "chart", status: "ok", summary: "", fields: [], rows: [], xKind: "time", window: { from: 0, to: 1 }, tracks: [track([measure, goal])] } as ReportPanel;
+
+  it("draws a named layer in the chart's ink for null, and in the colour given, and leaves an unnamed layer alone", () => {
+    const inked = withLayerColors(panel, { g: null }).tracks[0].layers;
+    expect(inked[0]).toBe(measure);
+    expect(inked[1].color).toBeUndefined();
+    expect(inked[1].fields.every((f) => f.color === undefined)).toBe(true);
+    expect(inked[1].rows).toBe(goal.rows);
+
+    const coloured = withLayerColors(panel, { m: "muted-foreground" }).tracks[0].layers;
+    expect(coloured[0].color).toBe("muted-foreground");
+    expect(coloured[0].fields.every((f) => f.color === undefined)).toBe(true);
+    expect(coloured[1]).toBe(goal);
+  });
+
+  it("changes nothing with no colours, and does not change the panel it is given", () => {
+    expect(withLayerColors(panel, undefined)).toBe(panel);
+    withLayerColors(panel, { g: null });
+    expect(goal.color).toBe("carbs");
+    expect(goal.fields.some((f) => f.color !== undefined)).toBe(true);
+  });
+});

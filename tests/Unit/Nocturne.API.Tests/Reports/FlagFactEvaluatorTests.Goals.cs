@@ -1,3 +1,4 @@
+using System.Globalization;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -105,6 +106,50 @@ public partial class FlagFactEvaluatorTests
             GoalOn("timeBelow", GoalComparison.AtMost, 4), GoalOn("timeAbove", GoalComparison.AtMost, 25), GoalOn("cv", GoalComparison.AtMost, 36));
 
         harness.GlucoseReads.Should().Be(2, "the period and the period before, once each for every goal over the same days");
+    }
+
+    [Theory]
+    [InlineData(GoalState.Active, 1, true)]
+    [InlineData(GoalState.Active, 0, false)]
+    [InlineData(GoalState.Active, -1, false)]
+    [InlineData(GoalState.Proposed, 30, false)]
+    [InlineData(GoalState.Reached, 30, false)]
+    [InlineData(GoalState.Retired, 30, false)]
+    [InlineData(GoalState.Declined, 30, false)]
+    public void A_goal_is_overdue_from_the_day_after_its_due_date_and_only_while_it_is_in_force(GoalState state, int daysPast, bool overdue)
+    {
+        var today = new DateOnly(2026, 11, 30);
+        var goal = GoalOn("timeBelow", GoalComparison.AtMost, 4, state: state) with { DueOn = today.AddDays(-daysPast) };
+        var judging = new GoalJudging(null, null, null, null, null);
+
+        GoalViews.Of(goal, judging, new Dictionary<Guid, Goal> { [goal.Id] = goal }, today).Overdue.Should().Be(overdue);
+    }
+
+    [Fact]
+    public void A_goal_with_no_due_date_is_never_overdue_and_no_goal_is_without_the_persons_date()
+    {
+        var today = new DateOnly(2026, 11, 30);
+        var open = GoalOn("timeBelow", GoalComparison.AtMost, 4);
+        var past = open with { DueOn = today.AddDays(-30) };
+        var judging = new GoalJudging(null, null, null, null, null);
+        var all = new Dictionary<Guid, Goal> { [open.Id] = open, [past.Id] = past };
+
+        GoalViews.Of(open, judging, all, today).Overdue.Should().BeFalse();
+        GoalViews.Of(past, judging, all).Overdue.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Pacific/Auckland", "2026-11-30T11:30:00Z", "2026-12-01")]
+    [InlineData("America/Los_Angeles", "2026-11-30T07:30:00Z", "2026-11-29")]
+    [InlineData(null, "2026-11-30T23:30:00Z", "2026-11-30")]
+    public async Task The_persons_date_is_today_in_the_sites_time_zone_and_in_UTC_for_a_site_with_none(string? zone, string now, string today)
+    {
+        var services = new ServiceCollection().BuildServiceProvider();
+        var tz = zone is null ? null : TimeZoneInfo.FindSystemTimeZoneById(zone);
+
+        var date = await GoalJudge.TodayAsync(services, DateTimeOffset.Parse(now, CultureInfo.InvariantCulture), CancellationToken.None, tz);
+
+        date.Should().Be(DateOnly.Parse(today, CultureInfo.InvariantCulture));
     }
 
     [Fact]
@@ -531,7 +576,7 @@ public partial class FlagFactEvaluatorTests
         var mean = GoalOn("mean", GoalComparison.AtMost, 154);
         var proposed = GoalOn("cv", GoalComparison.AtMost, 36, state: GoalState.Proposed);
 
-        var views = JudgeOf(harness).ViewTerms([mean, proposed], [mean, proposed], Reports, false);
+        var views = JudgeOf(harness).ViewTerms([mean, proposed], [mean, proposed], Reports, false, TermsDay);
 
         harness.GlucoseReads.Should().Be(0);
         (await harness.AuditRowsAsync()).Should().BeEmpty();
@@ -551,7 +596,7 @@ public partial class FlagFactEvaluatorTests
         var goal = GoalOn("timeInRangePercent", GoalComparison.AtLeast, 70);
         var granted = historyLimited ? Reports : new HashSet<string> { Scope.ReportsRead };
 
-        var view = JudgeOf(harness).ViewTerms([goal], [goal], granted, historyLimited).Single();
+        var view = JudgeOf(harness).ViewTerms([goal], [goal], granted, historyLimited, TermsDay).Single();
 
         view.Uncheckable.Should().Be(reason);
         view.MissingScope.Should().Be(missing);
@@ -564,8 +609,20 @@ public partial class FlagFactEvaluatorTests
         var harness = new Harness();
         var goal = GoalOn("removed", GoalComparison.AtLeast, 70);
 
-        JudgeOf(harness).ViewTerms([goal], [goal], Reports, false).Single().Uncheckable.Should().Be(GoalUncheckableReason.UnknownFact);
+        JudgeOf(harness).ViewTerms([goal], [goal], Reports, false, TermsDay).Single().Uncheckable.Should().Be(GoalUncheckableReason.UnknownFact);
     }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(0, false)]
+    public void Goal_terms_say_a_goal_is_overdue_as_its_judged_view_does(int daysPast, bool overdue)
+    {
+        var goal = GoalOn("timeBelow", GoalComparison.AtMost, 4) with { DueOn = TermsDay.AddDays(-daysPast) };
+
+        JudgeOf(new Harness()).ViewTerms([goal], [goal], Reports, false, TermsDay).Single().Overdue.Should().Be(overdue);
+    }
+
+    private static readonly DateOnly TermsDay = new(2026, 11, 30);
 
     // ---- the report figure strips ----
 
