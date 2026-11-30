@@ -54163,3 +54163,53 @@ msgstr "Very low, below {0}: {1}"
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "Very low: {0}"
 msgstr "Very low: {0}"
+
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "The clock does not offer this now."
+msgstr "The clock does not offer this now."
+
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "Let viewers acknowledge alerts"
+msgstr "Let viewers acknowledge alerts"
+
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "A person at this clock can hold a button to acknowledge an alert. This stops the alert for all people. The alert history shows the name of this clock."
+msgstr "A person at this clock can hold a button to acknowledge an alert. This stops the alert for all people. The alert history shows the name of this clock."
+
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "Let viewers snooze alerts"
+msgstr "Let viewers snooze alerts"
+
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "A person at this clock can hold a button to snooze an alert for 15 minutes. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
+msgstr "A person at this clock can hold a button to snooze an alert for 15 minutes. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
+
+#: src/lib/components/clock/ClockAlertBand.svelte
+msgid "The clock did not do this. Try again."
+msgstr "The clock did not do this. Try again."
+
+#. 0: minutes
+#: src/lib/components/clock/ClockAlertBand.svelte
+msgid "Snoozed for all people for {0} minutes."
+msgstr "Snoozed for all people for {0} minutes."
+
+#: src/lib/components/clock/ClockAlertBand.svelte
+msgid "Acknowledged for all people."
+msgstr "Acknowledged for all people."
+
+#. 0: minutes
+#: src/lib/components/clock/ClockAlertBand.svelte
+msgid "Hold to snooze for {0} minutes"
+msgstr "Hold to snooze for {0} minutes"
+
+#: src/lib/components/clock/ClockAlertBand.svelte
+msgid "Hold to acknowledge"
+msgstr "Hold to acknowledge"
+
+#: src/lib/components/clock/ClockAlertBand.svelte
+msgid "You cannot snooze an urgent alert from a clock."
+msgstr "You cannot snooze an urgent alert from a clock."
+
+#: src/lib/components/clock/ClockAlertBand.svelte
+msgid "This alert was snoozed the most times it allows."
+msgstr "This alert was snoozed the most times it allows."
