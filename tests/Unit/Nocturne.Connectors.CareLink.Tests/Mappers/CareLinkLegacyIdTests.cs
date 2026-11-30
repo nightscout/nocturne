@@ -51,6 +51,18 @@ public class CareLinkLegacyIdTests
     }
 
     [Fact]
+    public void ReservoirChange()
+    {
+        var change = CareLinkReservoirChangeMapper.Map(
+            new CareLinkReservoirReading(12, 1767261600000, "NG1"),
+            new CareLinkReservoirReading(300, 1767261900000, "NG1"),
+            "BLE")!;
+
+        change.LegacyId.Should().Be("carelink_reservoir_1767261600000");
+        change.SyncIdentifier.Should().Be("carelink_reservoir_1767261600000");
+    }
+
+    [Fact]
     public void AutoBasal()
     {
         var data = new CareLinkData

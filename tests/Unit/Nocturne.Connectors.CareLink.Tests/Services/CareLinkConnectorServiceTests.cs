@@ -462,6 +462,259 @@ public class CareLinkConnectorServiceTests
         store.Stored.Values.OfType<SystemEvent>().Count(e => e.Code == "816").Should().Be(1);
     }
 
+    private static CareLinkFakeHandler ReservoirHandler(double units, long uploadedAt, string serial) => new()
+    {
+        MonitorDataJson = string.Create(System.Globalization.CultureInfo.InvariantCulture, $$"""
+            {
+              "currentServerTime": {{uploadedAt}},
+              "lastMedicalDeviceDataUpdateServerTime": {{uploadedAt}},
+              "medicalDeviceFamily": "BLE",
+              "medicalDeviceSerialNumber": "{{serial}}",
+              "lastSG": {},
+              "reservoirRemainingUnits": {{units}}
+            }
+            """)
+    };
+
+    private static CareLinkConnectorConfiguration DeviceEventsOnlyConfiguration(bool syncDeviceEvents = true) => new()
+    {
+        Username = "user@example.com",
+        Server = "EU",
+        SyncGlucose = false,
+        SyncDeviceStatus = false,
+        SyncBoluses = false,
+        SyncCarbIntake = false,
+        SyncTempBasals = false,
+        SyncDeviceEvents = syncDeviceEvents,
+    };
+
+    private static async Task<SyncResult> SyncAsync(
+        IConnectorPublisher store, double units, long uploadedAt,
+        bool syncDeviceEvents = true, string serial = "NG1234567H")
+    {
+        var fixture = new ServiceFixture(
+            ReservoirHandler(units, uploadedAt, serial), DeviceEventsOnlyConfiguration(syncDeviceEvents), store: store);
+        return await fixture.Service.SyncDataAsync(new SyncRequest(), fixture.Config, CancellationToken.None);
+    }
+
+    private const long FirstUpload = 1767261600000;
+    private const long FiveMinutes = 300_000;
+
+    /// <summary>
+    /// The service is created per sync, so the earlier level has to come back from the connector's
+    /// stored state for a rise to be seen at all.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenTheReservoirLevelRisesBetweenSyncs_PublishesOneReservoirChange()
+    {
+        var store = new StoringConnectorPublisher();
+
+        await SyncAsync(store, 12, FirstUpload);
+        store.Stored.Values.OfType<DeviceEvent>().Should().BeEmpty("one reading shows no change");
+
+        await SyncAsync(store, 300, FirstUpload + FiveMinutes);
+        await SyncAsync(store, 300, FirstUpload + FiveMinutes);
+        await SyncAsync(store, 299, FirstUpload + 2 * FiveMinutes);
+
+        var change = store.Stored.Values.OfType<DeviceEvent>().Should().ContainSingle().Subject;
+        change.EventType.Should().Be(DeviceEventType.ReservoirChange);
+        change.Mills.Should().Be(FirstUpload);
+        store.Offered[nameof(DeviceEvent)].Should().Be(1, "later syncs see no further rise");
+    }
+
+    /// <summary>
+    /// A 780G captured through a reservoir change: the pump reports 0 U while it rewinds, then the
+    /// filled reservoir. The change is dated at the last reading of the old reservoir, 26 seconds
+    /// before the rewind began.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_ThroughARewindThatReportsZero_PublishesOneChangeAtTheLastLevelOfTheOldReservoir()
+    {
+        var publisher = new ReservoirPublisher();
+        var lastOldLevel = new DateTimeOffset(2026, 11, 30, 13, 47, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var rewinding = new DateTimeOffset(2026, 11, 30, 13, 48, 37, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var filled = new DateTimeOffset(2026, 11, 30, 13, 52, 59, TimeSpan.Zero).ToUnixTimeMilliseconds();
+
+        await SyncAsync(publisher, 51.8, lastOldLevel);
+        await SyncAsync(publisher, 0, rewinding);
+        await SyncAsync(publisher, 280.1, filled);
+
+        publisher.Published.Should().ContainSingle().Which.Change.Mills.Should().Be(lastOldLevel);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WithDeviceEventsSwitchedOff_PublishesNoReservoirChangeAndRemembersNoLevel()
+    {
+        var store = new StoringConnectorPublisher();
+
+        await SyncAsync(store, 12, FirstUpload, syncDeviceEvents: false);
+        await SyncAsync(store, 300, FirstUpload + FiveMinutes, syncDeviceEvents: false);
+
+        store.Offered.Should().NotContainKey(nameof(DeviceEvent));
+        ((InMemoryConnectorStateStore)store.State).Vendor.Should().BeEmpty();
+    }
+
+    /// <summary>A care partner who switches patient, or a replaced pump, shows another pump's level.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenAnotherPumpReportsAHigherLevel_PublishesNothingAndFollowsThatPump()
+    {
+        var publisher = new ReservoirPublisher();
+
+        await SyncAsync(publisher, 40, FirstUpload, serial: "PUMP-A");
+        await SyncAsync(publisher, 150, FirstUpload + FiveMinutes, serial: "PUMP-B");
+        publisher.Published.Should().BeEmpty();
+
+        await SyncAsync(publisher, 300, FirstUpload + 2 * FiveMinutes, serial: "PUMP-B");
+        publisher.Published.Should().ContainSingle().Which.Change.Mills.Should().Be(FirstUpload + FiveMinutes);
+    }
+
+    /// <summary>
+    /// A source with no treatments stored publishes its treatment family as a backfill, which starts
+    /// no tracker. A reservoir change is never history.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_PublishesTheReservoirChangeAsALiveWrite_WhenTheSourceHasStoredNoTreatments()
+    {
+        var publisher = new ReservoirPublisher();
+
+        await SyncAsync(publisher, 12, FirstUpload);
+        await SyncAsync(publisher, 300, FirstUpload + FiveMinutes);
+
+        publisher.Published.Should().ContainSingle().Which.Origin.Should().Be(WriteOrigin.Live);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheReservoirChangeIsRejected_FailsAndOffersTheSameChangeNextSync()
+    {
+        var publisher = new ReservoirPublisher { Accepts = false };
+
+        await SyncAsync(publisher, 12, FirstUpload);
+        var rejected = await SyncAsync(publisher, 300, FirstUpload + FiveMinutes);
+        publisher.Accepts = true;
+        var accepted = await SyncAsync(publisher, 298, FirstUpload + 2 * FiveMinutes);
+
+        rejected.Success.Should().BeFalse();
+        rejected.Errors.Should().Contain("DeviceEvents publish failed");
+        accepted.Success.Should().BeTrue();
+        publisher.Published.Should().HaveCount(2);
+        publisher.Published[1].Change.SyncIdentifier.Should().Be(publisher.Published[0].Change.SyncIdentifier);
+        publisher.Published[1].Change.Mills.Should().Be(publisher.Published[0].Change.Mills);
+    }
+
+    /// <summary>
+    /// The store updates a record offered again under its key in place, so a time that moved with
+    /// each offer would move the stored change away from the tracker run it started.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenTheLevelCouldNotBeRemembered_OffersTheChangeAgainWithTheSameTime()
+    {
+        var publisher = new ReservoirPublisher();
+
+        await SyncAsync(publisher, 12, FirstUpload);
+        publisher.Store.FailWrites = true;
+        await SyncAsync(publisher, 300, FirstUpload + FiveMinutes);
+        await SyncAsync(publisher, 298, FirstUpload + 2 * FiveMinutes);
+
+        publisher.Published.Should().HaveCount(2);
+        publisher.Published.Select(p => p.Change.SyncIdentifier).Distinct().Should().ContainSingle();
+        publisher.Published.Select(p => p.Change.Mills).Distinct().Should().Equal(FirstUpload);
+    }
+
+    /// <summary>
+    /// A level read as absent would be replaced by the new one, and the rise from the level before
+    /// it would never be seen.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenTheLastLevelCannotBeRead_KeepsItAndSeesTheRiseNextSync()
+    {
+        var publisher = new ReservoirPublisher();
+
+        await SyncAsync(publisher, 12, FirstUpload);
+        publisher.Store.FailReads = true;
+        (await SyncAsync(publisher, 300, FirstUpload + FiveMinutes)).Success.Should().BeTrue();
+        publisher.Published.Should().BeEmpty();
+
+        publisher.Store.FailReads = false;
+        await SyncAsync(publisher, 298, FirstUpload + 2 * FiveMinutes);
+
+        publisher.Published.Should().ContainSingle().Which.Change.Mills.Should().Be(FirstUpload);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheRiseIsSeenAcrossTooLongAGap_PublishesNothing()
+    {
+        var publisher = new ReservoirPublisher();
+
+        await SyncAsync(publisher, 12, FirstUpload);
+        await SyncAsync(publisher, 300, FirstUpload + 13 * FiveMinutes);
+        await SyncAsync(publisher, 299, FirstUpload + 14 * FiveMinutes);
+
+        publisher.Published.Should().BeEmpty();
+    }
+
+    /// <summary>A publisher that records each reservoir change with its origin and can refuse it.</summary>
+    private sealed class ReservoirPublisher : IConnectorPublisher
+    {
+        private readonly Mock<IDevicePublisher> _device = new();
+
+        internal ReservoirPublisher()
+        {
+            _device
+                .Setup(p => p.PublishDeviceEventsAsync(
+                    It.IsAny<IEnumerable<DeviceEvent>>(), It.IsAny<string>(),
+                    It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                .Returns<IEnumerable<DeviceEvent>, string, WriteOrigin, CancellationToken>((batch, _, origin, _) =>
+                {
+                    Published.AddRange(batch.Select(change => (change, origin)));
+                    return Task.FromResult(Accepts);
+                });
+        }
+
+        internal bool Accepts { get; set; } = true;
+        internal List<(DeviceEvent Change, WriteOrigin Origin)> Published { get; } = [];
+        internal FaultingStateStore Store { get; } = new();
+
+        public bool IsAvailable => true;
+        public IGlucosePublisher Glucose { get; } = Mock.Of<IGlucosePublisher>();
+        public ITreatmentPublisher Treatments { get; } = Mock.Of<ITreatmentPublisher>();
+        public IDevicePublisher Device => _device.Object;
+        public IMetadataPublisher Metadata { get; } = Mock.Of<IMetadataPublisher>();
+        public IConnectorStateStore State => Store;
+        public int SkippedDeleted => 0;
+        public int Refused => 0;
+    }
+
+    /// <summary>A state store whose vendor reads or writes can be made to fail as an unreachable store does.</summary>
+    private sealed class FaultingStateStore : IConnectorStateStore
+    {
+        private readonly InMemoryConnectorStateStore _inner = new();
+
+        internal bool FailReads { get; set; }
+        internal bool FailWrites { get; set; }
+
+        private static ConnectorStoreUnavailableException Unavailable() =>
+            new("The store is unreachable.", new TimeoutException());
+
+        public Task<IReadOnlyDictionary<string, DateTime>> ResumeAsync(
+            string source, CancellationToken cancellationToken = default) =>
+            _inner.ResumeAsync(source, cancellationToken);
+
+        public Task SetResumeAsync(
+            string source, IReadOnlyDictionary<string, DateTime?> changes, CancellationToken cancellationToken = default) =>
+            _inner.SetResumeAsync(source, changes, cancellationToken);
+
+        public Task<System.Text.Json.Nodes.JsonNode?> VendorAsync(
+            string source, string key, CancellationToken cancellationToken = default) =>
+            FailReads ? throw Unavailable() : _inner.VendorAsync(source, key, cancellationToken);
+
+        public Task SetVendorAsync(
+            string source, string key, System.Text.Json.Nodes.JsonNode? value, CancellationToken cancellationToken = default) =>
+            FailWrites ? throw Unavailable() : _inner.SetVendorAsync(source, key, value, cancellationToken);
+
+        public Task ClearAsync(string source, ConnectorStateSlots slots, CancellationToken cancellationToken = default) =>
+            _inner.ClearAsync(source, slots, cancellationToken);
+    }
+
     /// <summary>Leaves only the glucose step able to publish.</summary>
     private static CareLinkConnectorConfiguration GlucoseOnlyConfiguration() => new()
     {
