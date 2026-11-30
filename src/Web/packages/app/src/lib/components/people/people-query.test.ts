@@ -28,6 +28,7 @@ import {
   encodeFilters,
   encodeSort,
   factFilterOf,
+  hasFilter,
   isReviewSort,
   isWorthKeeping,
   nextSort,
@@ -38,6 +39,7 @@ import {
   reviewRequest,
   shownOf,
   shownOfView,
+  toggleFilter,
   unsavedOf,
   viewRequest,
   withLens,
@@ -403,5 +405,33 @@ describe("what a new view can keep", () => {
     expect(isWorthKeeping({ ...PLAIN, query: { ...EMPTY_QUERY, search: "ann" } })).toBe(true);
     expect(isWorthKeeping({ ...PLAIN, query: { ...EMPTY_QUERY, filters: [{ kind: PeopleFilterKind.Flagged }] } })).toBe(true);
     expect(isWorthKeeping(withLens(PLAIN, "review", 14))).toBe(true);
+  });
+});
+
+describe("a filter a chip turns on and off", () => {
+  const flagged: PeopleFilter = { kind: PeopleFilterKind.Flagged };
+  const rule = { dataset: "glucose_statistics", field: "timeBelow", days: 14, comparison: FlagRuleComparison.Above, value: 4 };
+  const below = factFilterOf(rule);
+
+  it("makes of a rule the data filter the address writes, with no level and no id", () => {
+    const filter = factFilterOf({ ...rule, id: "r", level: "Warn", createdAt: "2026-11-27T00:00:00Z" } as typeof rule);
+    expect(filter).toEqual({ kind: PeopleFilterKind.Fact, ...rule });
+    expect(encodeFilters([filter])).toBe("fact.glucose_statistics.timeBelow.14.above.4");
+    expect(decodeFilters(encodeFilters([filter]))).toEqual([filter]);
+  });
+
+  it("finds an equal filter whatever object holds it, and none that differs in any part", () => {
+    expect(hasFilter([flagged, { ...below }], below)).toBe(true);
+    expect(hasFilter([flagged], below)).toBe(false);
+    expect(hasFilter([{ ...below, value: 5 }], below)).toBe(false);
+    expect(hasFilter([{ ...below, days: 30 }], below)).toBe(false);
+    expect(hasFilter([{ ...below, comparison: FlagRuleComparison.Below }], below)).toBe(false);
+    expect(hasFilter([factFilterOf({ ...rule, days: undefined })], below)).toBe(false);
+  });
+
+  it("adds the filter after the others, and takes every equal one away", () => {
+    expect(toggleFilter([flagged], below)).toEqual([flagged, below]);
+    expect(toggleFilter([{ ...below }, flagged, { ...below }], below)).toEqual([flagged]);
+    expect(toggleFilter([], flagged)).toEqual([flagged]);
   });
 });

@@ -28,6 +28,8 @@ public sealed class TenantlessDashboardPathsTests
     [InlineData("/api/v4/me/tenants/overview/groups")]
     // Drives the panel beside the list.
     [InlineData("/api/v4/me/tenants/overview/person")]
+    // Drives the glucose by hour of the same panel.
+    [InlineData("/api/v4/me/tenants/overview/person/review")]
     // Names the tenants whose live changes the same page hears about.
     [InlineData("/api/v4/me/overview-admission")]
     // Drives the navigation and tenant switcher.

@@ -36,6 +36,8 @@
     detailed?: boolean;
     /** In `detailed`, a team rule's team as a link to its page. Off where the reasons are already inside a link. */
     linkTeams?: boolean;
+    /** In a roster row, only the live reasons: the row states the flags and the alerts as marks beside the name. */
+    row?: boolean;
   }
 
   const {
@@ -44,6 +46,7 @@
     compact = false,
     detailed = false,
     linkTeams = false,
+    row = false,
   }: Props = $props();
   const textClass = $derived(
     { sm: "text-xs", lg: "text-base", xl: "text-xl", "2xl": "text-3xl" }[size]
@@ -58,13 +61,14 @@
   const live = $derived(
     (person.attention ?? [])
       .filter((reason) => reason.kind !== TenantOverviewAttentionKind.FlagRule)
+      .filter((reason) => !(row && reason.kind === TenantOverviewAttentionKind.ActiveAlert))
       .map((reason) => ({ reason, phrase: attentionPhrase(reason, person) }))
       .filter((entry) => entry.phrase !== "")
       .slice(0, compact ? 1 : undefined)
   );
   const flags = $derived(flagReasons(person.attention));
   const facts = $derived(flagFacts(flags));
-  const showFlags = $derived(flags.length > 0 && !(compact && live.length > 0));
+  const showFlags = $derived(!row && flags.length > 0 && !(compact && live.length > 0));
   const description = $derived(flags.map(({ rule, level }) => ruleReasonLines(rule, level)));
   /** The fact catalogue names a glucose band by its edge; one read serves every row and the rules strip. */
   const factsQuery = $derived(showFlags && !detailed ? getFlagRuleFacts() : null);

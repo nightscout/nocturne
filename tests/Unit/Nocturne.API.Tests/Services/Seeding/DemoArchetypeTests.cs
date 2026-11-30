@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Demo;
@@ -19,7 +20,8 @@ public class DemoArchetypeTests
     private const int Days = DemoClinic.PersonBackfillDays;
 
     private static readonly DemoClock Sydney = new(
-        TimeProvider.System, TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney"));
+        new FakeTimeProvider(new DateTimeOffset(2026, 11, 30, 0, 0, 0, TimeSpan.Zero)),
+        TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney"));
 
     /// <summary>
     /// Seed ends a few weeks apart, each 19:00 or 18:00 in Sydney, so the 36 hours after each cross a local midnight
@@ -72,11 +74,36 @@ public class DemoArchetypeTests
     private static IEnumerable<Run> RunsOf(string key) => SeedEnds.Select(end =>
         Runs.GetOrAdd((key, end), _ => new Lazy<Run>(() => Simulate(DemoArchetypes.Find(key)!, end))).Value);
 
-    private static double TimeInRange(Look look, TimeSpan window)
+    private static double TimeInRange(Look look, TimeSpan window) => Share(look, window, sgv => sgv is >= 70 and <= 180);
+
+    /// <summary>The percentage of the readings of the <paramref name="window"/> before the look that <paramref name="counted"/> holds for.</summary>
+    private static double Share(Look look, TimeSpan window, Func<double, bool> counted)
     {
         var from = new DateTimeOffset(look.Now - window).ToUnixTimeMilliseconds();
         var readings = look.Readings.Where(r => r.Mills > from).ToList();
-        return 100.0 * readings.Count(r => r.Sgv is >= 70 and <= 180) / readings.Count;
+        return 100.0 * readings.Count(r => counted(r.Sgv!.Value)) / readings.Count;
+    }
+
+    private static readonly TimeSpan TwoWeeks = TimeSpan.FromDays(14);
+
+    /// <summary>Each pair of readings five minutes apart, in order.</summary>
+    private static IEnumerable<(Entry Earlier, Entry Later)> Neighbours(Run run) =>
+        run.Readings.Zip(run.Readings.Skip(1)).Where(pair => pair.Second.Mills - pair.First.Mills == 300_000);
+
+    private static DateTime Local(Entry reading) => Sydney.ToLocal(reading.Mills.ToUtcDateTime());
+
+    /// <summary>The longest run of <paramref name="values"/> in which <paramref name="joins"/> holds for each index after the first.</summary>
+    private static int LongestRun(IReadOnlyList<double> values, Func<int, bool> joins)
+    {
+        var longest = 1;
+        var current = 1;
+        for (var i = 1; i < values.Count; i++)
+        {
+            current = joins(i) ? current + 1 : 1;
+            longest = Math.Max(longest, current);
+        }
+
+        return longest;
     }
 
     private static readonly string[] SteadyKeys = ["john", "paula", "liam", "maddie", "sam", "gus"];
@@ -123,35 +150,374 @@ public class DemoArchetypeTests
                     .Contain(r => r.Sgv < 70, $"a visitor at {look.Now:u} looks at the last 24 hours");
             }
 
-            run.Readings.Where(r => r.Sgv < 70).Select(r => Sydney.ToLocal(r.Mills.ToUtcDateTime()).Hour)
-                .Should().OnlyContain(hour => hour == 3, "her low is at 03:00 local");
+            run.Readings.Where(r => r.Sgv < 70).Select(r => Local(r).TimeOfDay)
+                .Should().OnlyContain(
+                    time => time >= new TimeSpan(1, 30, 0) && time < new TimeSpan(4, 0, 0),
+                    "her low is around 03:00 local, which follows 01:55 on the night the clocks go forward");
         }
     }
 
     [Fact]
-    public void Tom_Belowtarget_is_under_the_time_in_range_target_over_14_days_at_every_look()
+    public void Lena_Lowlastnight_meets_the_low_in_the_last_day_view_and_none_of_the_two_week_low_rules()
+    {
+        foreach (var run in RunsOf("lena"))
+        {
+            foreach (var look in run.Looks().Where(l => l.Now.Minute == 0))
+            {
+                Share(look, TimeSpan.FromDays(1), sgv => sgv < 70).Should().BeGreaterThan(1, $"at {look.Now:u}");
+                Share(look, TwoWeeks, sgv => sgv < 70).Should().BeLessThan(3.5, $"the rule flags over 4, at {look.Now:u}");
+                Share(look, TwoWeeks, sgv => sgv < 54).Should().BeLessThan(0.5, $"the rule flags over 1, at {look.Now:u}");
+            }
+        }
+    }
+
+    /// <summary>Seed ends 11 days and 5 hours 7 minutes apart, so they fall at every time of day, on and off the five-minute grid.</summary>
+    private static readonly DateTime[] ManySeedEnds =
+        [.. Enumerable.Range(0, 20).Select(i => new DateTime(2026, 5, 3, 16, 58, 0, DateTimeKind.Utc).AddDays(11 * i).AddMinutes(307 * i))];
+
+    [Fact]
+    public void Lena_Lowlastnight_is_over_one_percent_low_in_the_last_day_at_every_reading_as_the_view_rounds_it()
+    {
+        var lena = DemoArchetypes.Find("lena")!;
+        foreach (var seedEnd in ManySeedEnds)
+        {
+            var readings = new DemoDataGenerator(
+                    Options.Create(lena.ConfigurationFor(3)), Sydney, NullLogger<DemoDataGenerator>.Instance, NullLoggerFactory.Instance)
+                .ContinueTimeline(Sydney.ToLocal(seedEnd).AddDays(-3).Date, seedEnd)
+                .TakeWhile(step => step.Utc <= seedEnd.AddHours(30))
+                .SelectMany(DemoCoverageSeeds.PrimaryReadings)
+                .ToList();
+
+            for (var now = seedEnd; now <= seedEnd.AddHours(30); now = now.AddMinutes(5))
+            {
+                var to = new DateTimeOffset(now).ToUnixTimeMilliseconds();
+                var day = readings.Where(r => r.Mills > to - 86_400_000 && r.Mills <= to).ToList();
+                ScaledRounding.Round(100.0 * day.Count(r => r.Sgv < 70) / day.Count, 1)
+                    .Should().BeGreaterThan(1, $"the view shows a figure over 1, at {now:u}");
+            }
+        }
+    }
+
+    [Fact]
+    public void Every_night_low_holds_the_same_four_readings_at_its_nadir()
+    {
+        var lena = DemoArchetypes.Find("lena")!;
+        var nights = Enumerable.Range(0, 120).Select(d => lena.NightLowOn(new DateTime(2026, 6, 1).AddDays(d))!).ToList();
+
+        nights.Should().OnlyContain(night => night.NadirAt.TimeOfDay == DemoArchetype.NightLowNadirAt && night.HoldSteps >= 3);
+        nights.Should().OnlyContain(
+            night => night.NadirMgdl + 1.5 + DemoDataGenerator.SensorNoiseLimitMgdl < 69.5,
+            "the nadir reads under 70 with the step's jitter and the sensor's noise on it");
+        nights.Select(night => night.NadirMgdl).Distinct().Should().HaveCountGreaterThan(4);
+        nights.Select(night => night.HoldSteps).Distinct().Should().HaveCountGreaterThan(1);
+    }
+
+    [Fact]
+    public void Lena_Lowlastnight_falls_into_each_low_and_comes_out_of_it_and_no_two_nights_are_the_same()
+    {
+        foreach (var run in RunsOf("lena"))
+        {
+            var nights = run.Readings
+                .Where(r => Local(r).TimeOfDay >= new TimeSpan(1, 0, 0) && Local(r).TimeOfDay < new TimeSpan(4, 30, 0))
+                .GroupBy(r => Local(r).Date)
+                .Where(night => night.Count() == 42)
+                .Select(night => night.Select(r => r.Sgv!.Value).ToList())
+                .ToList();
+
+            nights.Should().HaveCountGreaterThan(25);
+            nights.Select(night => string.Join(',', night)).Should().OnlyHaveUniqueItems();
+            nights.Select(night => night.Min()).Distinct().Should().HaveCountGreaterThan(3, "the depth of the low changes");
+            foreach (var night in nights)
+            {
+                night.Count(sgv => sgv < 70).Should().BeInRange(3, 11);
+                night[0].Should().BeGreaterThan(night.Min() + 10, "she falls into the low");
+                night[^1].Should().BeGreaterThan(night.Min() + 10, "and comes out of it");
+            }
+        }
+    }
+
+    [Fact]
+    public void Tom_Belowtarget_meets_the_time_in_range_rule_over_14_days_at_every_look()
     {
         foreach (var run in RunsOf("tom"))
         {
             foreach (var look in run.Looks().Where(l => l.Now.Minute == 0))
-                TimeInRange(look, TimeSpan.FromDays(14)).Should().BeLessThan(70, $"at {look.Now:u}");
+            {
+                TimeInRange(look, TwoWeeks).Should().BeLessThan(45, $"the rule flags under 50, at {look.Now:u}");
+                Share(look, TwoWeeks, sgv => sgv < 70).Should().BeLessThan(3, $"the rule flags over 4, at {look.Now:u}");
+            }
         }
     }
 
     [Fact]
-    public void Rory_Risingfast_reads_rising_at_nearly_every_look_and_is_under_the_target()
+    public void Rory_Risingfast_runs_high_over_14_days_at_every_look_and_meets_the_range_and_very_high_rules()
     {
         foreach (var run in RunsOf("rory"))
         {
-            var looks = run.Looks().ToList();
-
-            var rising = looks.Count(look => look.Latest!.Direction is "FortyFiveUp" or "SingleUp" or "DoubleUp");
-            ((double)rising / looks.Count).Should().BeGreaterThanOrEqualTo(0.98);
-            looks.Where(look => look.Latest!.Direction is not ("FortyFiveUp" or "SingleUp" or "DoubleUp"))
-                .Select(look => Sydney.ToLocal(look.Now).TimeOfDay.TotalMinutes % DemoArchetype.RiseCycle.TotalMinutes)
-                .Should().OnlyContain(minute => minute < 5);
-            looks.Where(l => l.Now.Minute == 0).Should().OnlyContain(look => TimeInRange(look, TimeSpan.FromDays(14)) < 70);
+            foreach (var look in run.Looks().Where(l => l.Now.Minute == 0))
+            {
+                TimeInRange(look, TwoWeeks).Should().BeInRange(24, 39, $"the rule flags under 50, at {look.Now:u}");
+                Share(look, TwoWeeks, sgv => sgv > 250).Should().BeInRange(26, 38, $"the rule flags over 10, at {look.Now:u}");
+                Share(look, TwoWeeks, sgv => sgv < 70).Should().BeLessThan(1, $"at {look.Now:u}");
+            }
         }
+    }
+
+    [Fact]
+    public void Rory_Risingfast_reads_rising_fast_far_more_often_than_a_steady_person()
+    {
+        static double Rising(Run run) =>
+            (double)run.Readings.Count(r => r.Direction is "SingleUp" or "DoubleUp") / run.Readings.Count;
+
+        foreach (var (rory, sam) in RunsOf("rory").Zip(RunsOf("sam")))
+        {
+            Rising(rory).Should().BeGreaterThan(0.08);
+            Rising(rory).Should().BeGreaterThan(1.5 * Rising(sam));
+        }
+    }
+
+    /// <summary>
+    /// A meal of 40 g or more with no other carbs from an hour before it to four hours after: the glucose before
+    /// it, the peak in those four hours, and the minutes to the peak and from it to half way back down.
+    /// </summary>
+    private sealed record MealResponse(double Before, double Peak, double MinutesToPeak, double? MinutesToHalfWayDown);
+
+    private static List<MealResponse> MealResponses(Run run)
+    {
+        var carbs = run.Steps.Where(step => step.Treatments.Any(t => t.Carbs > 0)).Select(step => step.Utc).ToList();
+        var responses = new List<MealResponse>();
+        for (var i = 0; i < run.Steps.Count; i++)
+        {
+            var at = run.Steps[i].Utc;
+            if (!run.Steps[i].Treatments.Any(t => t.Carbs >= 40)
+                || carbs.Any(other => other != at && other > at.AddHours(-1) && other < at.AddHours(4)))
+                continue;
+
+            var after = run.Steps.Skip(i).TakeWhile(step => step.Utc <= at.AddHours(4)).Select(step => step.Entry.Sgv!.Value).ToList();
+            if (after.Count < 49)
+                continue;
+
+            var peakAt = after.IndexOf(after.Max());
+            var halfWay = after[0] + (after[peakAt] - after[0]) / 2;
+            var downAt = after.FindIndex(peakAt, sgv => sgv <= halfWay);
+            responses.Add(new MealResponse(after[0], after[peakAt], peakAt * 5, downAt < 0 ? null : (downAt - peakAt) * 5));
+        }
+
+        return responses;
+    }
+
+    private static double Median(IEnumerable<double> values)
+    {
+        var sorted = values.Order().ToList();
+        return sorted[sorted.Count / 2];
+    }
+
+    [Fact]
+    public void Rory_Risingfast_climbs_steeply_after_a_meal_and_comes_down_slowly_as_the_insulin_acts()
+    {
+        var meals = RunsOf("rory").SelectMany(MealResponses).ToList();
+        var risen = meals.Where(m => m.Peak - m.Before >= 40).ToList();
+
+        meals.Should().HaveCountGreaterThan(40);
+        risen.Count.Should().BeGreaterThan(meals.Count * 3 / 4, "most meals raise him by 40 mg/dL or more");
+        Median(risen.Select(m => m.Peak - m.Before)).Should().BeInRange(60, 200);
+        Median(risen.Select(m => m.MinutesToPeak)).Should().BeInRange(30, 120);
+        risen.Count(m => m.MinutesToPeak is >= 20 and <= 180).Should().BeGreaterThan(risen.Count * 8 / 10);
+
+        var down = risen.Where(m => m.MinutesToHalfWayDown is not null).Select(m => m.MinutesToHalfWayDown!.Value).ToList();
+        down.Should().HaveCountGreaterThan(risen.Count / 3);
+        down.Should().OnlyContain(minutes => minutes >= 20, "he never drops back at once");
+        Median(down).Should().BeInRange(45, 240);
+    }
+
+    [Fact]
+    public void Rory_Risingfast_rises_at_dawn_after_a_flatter_night()
+    {
+        foreach (var run in RunsOf("rory"))
+        {
+            var dawnFrom = new TimeSpan(3, 30, 0);
+            var dawnTo = new TimeSpan(6, 30, 0);
+            var ateBeforeDawnEnded = run.Steps
+                .Where(step => step.Time.TimeOfDay < dawnTo && step.Treatments.Any(t => t.Carbs > 0))
+                .Select(step => step.Time.Date)
+                .ToHashSet();
+            var byDay = run.Readings.GroupBy(r => Local(r).Date)
+                .Where(day => !ateBeforeDawnEnded.Contains(day.Key))
+                .Select(day => day.ToDictionary(r => Local(r).TimeOfDay, r => r.Sgv!.Value))
+                .Where(day => day.ContainsKey(dawnFrom) && day.ContainsKey(dawnTo))
+                .ToList();
+            double MeanStep(TimeSpan from, TimeSpan to) => Neighbours(run)
+                .Where(pair => Local(pair.Later).TimeOfDay >= from && Local(pair.Later).TimeOfDay < to)
+                .Average(pair => Math.Abs(pair.Later.Sgv!.Value - pair.Earlier.Sgv!.Value));
+
+            byDay.Should().HaveCountGreaterThan(20);
+            byDay.Average(day => day[dawnTo] - day[dawnFrom]).Should().BeGreaterThan(15, "no food is eaten before 06:30 on the days counted");
+            MeanStep(TimeSpan.FromHours(1), TimeSpan.FromHours(4))
+                .Should().BeLessThan(0.6 * MeanStep(TimeSpan.FromHours(8), TimeSpan.FromHours(22)));
+        }
+    }
+
+    [Fact]
+    public void Rory_Risingfast_eats_at_different_times_and_sizes_and_sometimes_corrects()
+    {
+        foreach (var run in RunsOf("rory"))
+        {
+            var meals = run.Steps
+                .SelectMany(step => step.Treatments.Where(t => t.Carbs >= 30).Select(t => (step.Time, Carbs: t.Carbs!.Value)))
+                .ToList();
+            var firstMeals = meals.GroupBy(m => m.Time.Date).Select(day => day.Min(m => m.Time).TimeOfDay.TotalMinutes).ToList();
+            var corrections = run.Steps.SelectMany(step => step.Treatments).Count(t => t.EventType == TreatmentTypes.CorrectionBolus);
+            var days = run.Steps.Select(step => step.Time.Date).Distinct().Count();
+
+            (firstMeals.Max() - firstMeals.Min()).Should().BeGreaterThan(90, "the first meal of the day moves");
+            firstMeals.Distinct().Should().HaveCountGreaterThan(10);
+            meals.Select(m => m.Carbs).Distinct().Should().HaveCountGreaterThan(15);
+            meals.GroupBy(m => m.Time.Date).Select(day => day.Count()).Distinct().Should().HaveCountGreaterThan(1, "a meal is skipped some days");
+            corrections.Should().BeInRange(days / 2, days * 3);
+        }
+    }
+
+    [Fact]
+    public void No_person_moves_faster_than_a_sensor_reports_holds_a_flat_line_or_follows_a_straight_one()
+    {
+        foreach (var archetype in DemoArchetypes.All)
+        {
+            foreach (var run in RunsOf(archetype.Key))
+            {
+                Neighbours(run).Max(pair => Math.Abs(pair.Later.Sgv!.Value - pair.Earlier.Sgv!.Value))
+                    .Should().BeLessThanOrEqualTo(20, $"{archetype.Key} moves no faster than 4 mg/dL a minute");
+
+                var values = run.Readings.Select(r => r.Sgv!.Value).ToList();
+                values.Should().OnlyContain(sgv => sgv >= 40 && sgv <= 400);
+                (100.0 * values.Count(sgv => sgv == 400) / values.Count)
+                    .Should().BeLessThan(1.5, $"{archetype.Key} is seldom at the top of the sensor's range");
+                (100.0 * values.Count(sgv => sgv == 40) / values.Count)
+                    .Should().BeLessThan(0.2, $"{archetype.Key} is seldom at the bottom of the sensor's range");
+                LongestRun(values, i => values[i] == values[i - 1] && values[i] is > 40 and < 400)
+                    .Should().BeLessThan(12, $"{archetype.Key} holds no value for an hour inside the sensor's range");
+                LongestRun(values, i => i >= 2 && Math.Abs(values[i] - values[i - 1]) >= 3 && values[i] - values[i - 1] == values[i - 1] - values[i - 2])
+                    .Should().BeLessThan(12, $"{archetype.Key} climbs or falls along no straight line for an hour");
+            }
+        }
+    }
+
+    [Fact]
+    public void Each_reading_carries_the_change_from_the_reading_before_it_and_the_arrow_of_that_change()
+    {
+        foreach (var archetype in DemoArchetypes.All)
+        {
+            var steps = RunsOf(archetype.Key).First().Steps;
+            foreach (var (earlier, later) in steps.Zip(steps.Skip(1)).Where(pair => pair.Second.Utc - pair.First.Utc == TimeSpan.FromMinutes(5)))
+            {
+                var change = later.Entry.Sgv!.Value - earlier.Entry.Sgv!.Value;
+                Math.Abs(later.Entry.Delta!.Value - change).Should().BeLessThanOrEqualTo(1.1, $"{archetype.Key}'s readings are rounded");
+                if (change >= 7)
+                    later.Entry.Direction.Should().BeOneOf("SingleUp", "DoubleUp");
+                if (change <= -7)
+                    later.Entry.Direction.Should().BeOneOf("SingleDown", "DoubleDown");
+                if (Math.Abs(change) <= 1)
+                    later.Entry.Direction.Should().Be("Flat");
+            }
+        }
+    }
+
+    [Fact]
+    public void No_person_has_two_days_alike()
+    {
+        foreach (var archetype in DemoArchetypes.All)
+        {
+            foreach (var run in RunsOf(archetype.Key))
+            {
+                var days = run.Readings.GroupBy(r => Local(r).Date)
+                    .Where(day => day.Count() == 288)
+                    .OrderBy(day => day.Key)
+                    .Select(day => day.Select(r => r.Sgv!.Value).ToList())
+                    .ToList();
+
+                days.Should().HaveCountGreaterThan(20);
+                days.Select(day => string.Join(',', day)).Should().OnlyHaveUniqueItems();
+                foreach (var (day, next) in days.Zip(days.Skip(1)))
+                {
+                    day.Zip(next, (a, b) => Math.Abs(a - b)).Average()
+                        .Should().BeGreaterThan(5, $"{archetype.Key}'s next day differs at the same time of day");
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Seed ends in Sydney at 18:00, at 03:02 inside a night low and with the evening's insulin on board, and at
+    /// 22:07 around the bedtime check, the last two off the five-minute grid.
+    /// </summary>
+    [Theory]
+    [InlineData(8, 8, 0)]
+    [InlineData(7, 17, 2)]
+    [InlineData(8, 12, 7)]
+    public void The_live_feed_carries_each_person_on_from_the_seed_without_a_jump(int day, int hour, int minute)
+    {
+        var seedEnd = new DateTime(2026, 9, day, hour, minute, 0, DateTimeKind.Utc);
+        foreach (var archetype in DemoArchetypes.All)
+        {
+            DemoDataGenerator Generator() => new(
+                Options.Create(archetype.ConfigurationFor(3)), Sydney, NullLogger<DemoDataGenerator>.Instance, NullLoggerFactory.Instance);
+            var seeded = Generator().GenerateHistoricalTimeline(seedEnd)
+                .Select(step => (step.Utc, step.Entry.Sgv, step.Entry.Direction, step.Iob)).ToList();
+            var carriedOn = Generator().ContinueTimeline(Sydney.ToLocal(seedEnd).AddDays(-3).Date, seedEnd)
+                .Take(seeded.Count + 36)
+                .Select(step => (step.Utc, step.Entry.Sgv, step.Entry.Direction, step.Iob))
+                .ToList();
+
+            carriedOn.Take(seeded.Count).Should().Equal(seeded, $"{archetype.Key}'s feed repeats the seed");
+            carriedOn.Skip(seeded.Count - 1).Zip(carriedOn.Skip(seeded.Count), (a, b) => Math.Abs(b.Sgv!.Value - a.Sgv!.Value))
+                .Should().OnlyContain(step => step <= 20, $"{archetype.Key}'s feed joins the seed and goes on as smoothly");
+        }
+    }
+
+    [Theory]
+    [InlineData(DemoBehaviour.InRange, 30, 85)]
+    [InlineData(DemoBehaviour.InRange, 300, 160)]
+    [InlineData(DemoBehaviour.None, 30, 58)]
+    [InlineData(DemoBehaviour.None, 400, 260)]
+    public void A_person_is_pulled_back_toward_their_bound_and_never_past_it_and_left_alone_inside(
+        DemoBehaviour behaviour, double glucose, double bound)
+    {
+        var person = DemoArchetypes.All[0] with { Behaviour = behaviour };
+
+        var settled = person.Settle(glucose);
+
+        Math.Abs(settled - bound).Should().BeLessThan(Math.Abs(glucose - bound));
+        Math.Sign(settled - bound).Should().Be(Math.Sign(glucose - bound));
+        person.Settle(bound).Should().Be(bound);
+        person.Settle(120).Should().Be(120);
+    }
+
+    [Fact]
+    public void Only_a_person_with_a_daily_low_has_a_night_low_and_it_is_the_same_each_time_it_is_planned()
+    {
+        var night = new DateTime(2026, 10, 12);
+        var lena = DemoArchetypes.Find("lena")!;
+
+        DemoArchetypes.All.Where(a => a.NightLowOn(night) is not null).Should().Equal(lena);
+        lena.NightLowOn(night).Should().Be(lena.NightLowOn(night.AddHours(9)));
+        Enumerable.Range(0, 14).Select(d => lena.NightLowOn(night.AddDays(d))! with { NadirAt = default })
+            .Distinct().Should().HaveCountGreaterThan(7);
+    }
+
+    [Fact]
+    public void A_night_low_falls_along_a_curve_to_its_nadir_holds_there_and_lets_glucose_back_up()
+    {
+        var low = new DemoNightLow(new DateTime(2026, 10, 12, 3, 0, 0), NadirMgdl: 60, HoldSteps: 2, Curve: 1.3);
+        var fall = Enumerable.Range(-DemoNightLow.FallSteps, DemoNightLow.FallSteps).Select(s => low.CeilingAt(s)!.Value).ToList();
+        var drops = fall.Zip(fall.Skip(1), (a, b) => a - b).ToList();
+
+        low.CeilingAt(-DemoNightLow.FallSteps - 1).Should().BeNull();
+        fall.Should().BeInDescendingOrder().And.OnlyContain(ceiling => ceiling > 60);
+        drops.Should().OnlyContain(drop => drop <= DemoNightLow.MaxFallMgdlPerStep);
+        drops.Should().BeInDescendingOrder("the fall slows as it nears the nadir");
+        new[] { 0, 1, 2 }.Select(s => low.CeilingAt(s)).Should().OnlyContain(ceiling => ceiling == 60);
+        Enumerable.Range(3, DemoNightLow.RecoverySteps).Select(s => low.CeilingAt(s)!.Value)
+            .Should().BeInAscendingOrder().And.OnlyContain(ceiling => ceiling > 60);
+        low.CeilingAt(2 + DemoNightLow.RecoverySteps + 1).Should().BeNull();
     }
 
     [Fact]

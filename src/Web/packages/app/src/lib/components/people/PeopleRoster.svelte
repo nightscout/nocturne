@@ -15,6 +15,7 @@
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
+  import * as Tooltip from "#lib/components/ui/tooltip/index.js";
   import { bgLabel } from "#lib/utils/formatting.js";
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
@@ -25,9 +26,10 @@
   import { Reveal, setReveal } from "./reveal.js";
   import { keepUnchanged, splitFlagged } from "./person.js";
   import { decodeSort, encodeSort, nextSort } from "./people-query.js";
+  import { RANGE_SORTS, SORT_CHOICES, sortChoiceLabel } from "./people-sort-text.svelte.js";
   import { reviewCell, type ReviewCell, type ReviewState } from "./review-lens.js";
   import { hourOfDay, wholePercent } from "./review-format.js";
-  import { aboveLabel, belowLabel } from "./review-phrases.svelte.js";
+  import { belowLabel } from "./review-phrases.svelte.js";
   import { REVIEW_ROW_GRID, ROW_GRID } from "./row-grid.js";
 
   interface Props {
@@ -67,13 +69,6 @@
   const ASCENDING = PeopleSortDirection.Ascending;
   const DESCENDING = PeopleSortDirection.Descending;
 
-  /** The sorts the Time in ranges menu offers; a click on the heading itself takes the first. */
-  const RANGE_SORTS: PeopleSort[] = [
-    { column: PeopleSortColumn.Gri, direction: DESCENDING },
-    { column: PeopleSortColumn.TimeInRange, direction: ASCENDING },
-    { column: PeopleSortColumn.TimeBelow, direction: DESCENDING },
-    { column: PeopleSortColumn.TimeAbove, direction: DESCENDING },
-  ];
   const RANGE_COLUMNS = [
     PeopleSortColumn.Gri,
     PeopleSortColumn.TimeInRange,
@@ -82,74 +77,9 @@
   ];
   const BELOW_COLUMNS = [PeopleSortColumn.TimeBelow, PeopleSortColumn.TimeVeryLow];
 
-  /** The sorts the narrow layout's select offers, after the API's own order. */
-  const SORT_CHOICES: Record<"now" | "review", PeopleSort[]> = {
-    now: [
-      { column: PeopleSortColumn.Name, direction: ASCENDING },
-      { column: PeopleSortColumn.Glucose, direction: ASCENDING },
-      { column: PeopleSortColumn.Glucose, direction: DESCENDING },
-      { column: PeopleSortColumn.ReadingAge, direction: DESCENDING },
-      { column: PeopleSortColumn.Alerts, direction: DESCENDING },
-      { column: PeopleSortColumn.Reservoir, direction: ASCENDING },
-      { column: PeopleSortColumn.PumpBattery, direction: ASCENDING },
-    ],
-    review: [
-      { column: PeopleSortColumn.Name, direction: ASCENDING },
-      ...RANGE_SORTS,
-      { column: PeopleSortColumn.TimeVeryLow, direction: DESCENDING },
-      { column: PeopleSortColumn.TimeVeryHigh, direction: DESCENDING },
-      { column: PeopleSortColumn.TimeInRangeChange, direction: ASCENDING },
-      { column: PeopleSortColumn.Wear, direction: ASCENDING },
-    ],
-  };
-
   const thresholds = $derived(review?.status === "ready" ? review.response.thresholds : undefined);
 
-  function columnName(column: PeopleSortColumn): string {
-    switch (column) {
-      case PeopleSortColumn.Name:
-        return "Name";
-      case PeopleSortColumn.Glucose:
-        return "Glucose";
-      case PeopleSortColumn.ReadingAge:
-        return "Reading age";
-      case PeopleSortColumn.Alerts:
-        return "Alerts";
-      case PeopleSortColumn.Reservoir:
-        return "Reservoir";
-      case PeopleSortColumn.PumpBattery:
-        return "Pump battery";
-      case PeopleSortColumn.TimeInRange:
-        return "Time in range";
-      case PeopleSortColumn.TimeInRangeChange:
-        return "TIR change";
-      case PeopleSortColumn.Gmi:
-        return "GMI";
-      case PeopleSortColumn.Cv:
-        return "CV";
-      case PeopleSortColumn.Wear:
-        return "Wear";
-      case PeopleSortColumn.TimeBelow:
-        return thresholds?.low != null ? belowLabel(thresholds.low) : "Below range";
-      case PeopleSortColumn.TimeVeryLow:
-        return thresholds?.veryLow != null ? belowLabel(thresholds.veryLow) : "Very low";
-      case PeopleSortColumn.TimeAbove:
-        return thresholds?.high != null ? aboveLabel(thresholds.high) : "Above range";
-      case PeopleSortColumn.TimeVeryHigh:
-        return thresholds?.veryHigh != null ? aboveLabel(thresholds.veryHigh) : "Very high";
-      case PeopleSortColumn.Gri:
-        return "Glycemia Risk Index";
-    }
-  }
-
-  function sortLabel(choice: PeopleSort | null): string {
-    if (!choice) return flaggedFirst ? "Flagged first, then by name" : "By name";
-    const name = columnName(choice.column);
-    if (choice.column === PeopleSortColumn.Name) {
-      return choice.direction === ASCENDING ? "Name, A to Z" : "Name, Z to A";
-    }
-    return choice.direction === ASCENDING ? `${name}, lowest first` : `${name}, highest first`;
-  }
+  const sortLabel = (choice: PeopleSort | null) => sortChoiceLabel(choice, flaggedFirst, thresholds);
 
   const lens = $derived(review ? "review" : "now");
   const choices = $derived.by(() => {
@@ -290,18 +220,27 @@
 {#snippet heading(
   label: string,
   column: PeopleSortColumn,
-  options: { align?: string; first?: PeopleSortDirection; name?: string; columns?: PeopleSortColumn[]; sub?: string } = {}
+  options: {
+    align?: string;
+    first?: PeopleSortDirection;
+    name?: string;
+    columns?: PeopleSortColumn[];
+    sub?: string;
+    /** For a label wider than its column: it takes two lines, as a heading with a `sub` does. */
+    wrap?: boolean;
+  } = {}
 )}
   {@const columns = options.columns ?? [column]}
-  <div role="columnheader" class="flex items-center {options.align ?? ''}" aria-sort={ariaSort(columns)}>
+  <div role="columnheader" class="flex min-w-0 items-center {options.align ?? ''}" aria-sort={ariaSort(columns)}>
     {#if onSort}
       <Button
         variant="subtle"
         size="inline-xs"
+        class={options.wrap ? "shrink text-right whitespace-normal" : undefined}
         aria-label={options.name}
         onclick={() => sortBy(column, options.first)}
       >
-        <span class="flex flex-col {options.sub ? 'items-end' : ''}">
+        <span class="flex flex-col {options.sub ? 'items-end' : ''} {options.wrap ? 'leading-tight' : ''}">
           <span class="inline-flex items-center gap-1">
             {label}
             {@render arrow(!!sort && columns.includes(sort.column))}
@@ -312,7 +251,10 @@
         </span>
       </Button>
     {:else}
-      <span class="flex flex-col {options.sub ? 'items-end' : ''}" aria-label={options.name}>
+      <span
+        class="flex flex-col {options.sub ? 'items-end' : ''} {options.wrap ? 'text-right leading-tight' : ''}"
+        aria-label={options.name}
+      >
         <span>{label}</span>
         {#if options.sub}<span class="text-2xs">{options.sub}</span>{/if}
       </span>
@@ -410,11 +352,12 @@
           align: "justify-end",
           name: "CV, coefficient of variation",
         })}
-        {@render heading("Wear", PeopleSortColumn.Wear, {
+        {@render heading("Sensor wear", PeopleSortColumn.Wear, {
           align: "justify-end",
+          wrap: true,
           name:
             thresholds?.sufficientWear != null
-              ? `Wear, shown when under ${wholePercent(thresholds.sufficientWear)}`
+              ? `Sensor wear, limited data under ${wholePercent(thresholds.sufficientWear)}`
               : undefined,
         })}
       {:else}
@@ -459,22 +402,24 @@
   <div role="table" aria-labelledby={labelledby} data-testid="people-table">
     {@render headings()}
     <div role="rowgroup">
-      {#each lines as line (line.key)}
-        {#if line.kind === "title"}
-          <div role="row">
-            <div role="cell" aria-colspan={columnCount} class="px-3 pt-5 pb-1">
-              <h2 class="text-sm font-semibold">
-                {line.title}
-                <span class="font-normal text-muted-foreground tabular-nums">{line.count}</span>
-              </h2>
+      <Tooltip.Provider delayDuration={150}>
+        {#each lines as line (line.key)}
+          {#if line.kind === "title"}
+            <div role="row">
+              <div role="cell" aria-colspan={columnCount} class="px-3 pt-5 pb-1">
+                <h2 class="text-sm font-semibold">
+                  {line.title}
+                  <span class="font-normal text-muted-foreground tabular-nums">{line.count}</span>
+                </h2>
+              </div>
             </div>
-          </div>
-        {:else if review}
-          <ReviewRow person={line.person} cell={cellOf(line.person)} />
-        {:else}
-          <PersonRow person={line.person} />
-        {/if}
-      {/each}
+          {:else if review}
+            <ReviewRow person={line.person} cell={cellOf(line.person)} />
+          {:else}
+            <PersonRow person={line.person} />
+          {/if}
+        {/each}
+      </Tooltip.Provider>
     </div>
   </div>
 </div>

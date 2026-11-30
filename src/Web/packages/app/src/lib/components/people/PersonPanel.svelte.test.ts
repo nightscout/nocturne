@@ -26,6 +26,7 @@ const reads = vi.hoisted(() => ({
   opened: [] as string[],
   refreshed: [] as string[],
   rules: [] as unknown[],
+  reviews: [] as { tenantId: string; days: number }[],
 }));
 
 const nav = vi.hoisted(() => ({ address: new URL("http://localhost/") }));
@@ -55,6 +56,10 @@ vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
     loading: true,
     refresh: async () => {},
   }),
+  getPersonReview: (args: { tenantId: string; days: number }) => {
+    reads.reviews.push(args);
+    return { current: undefined, error: undefined, loading: true, refresh: async () => {} };
+  },
   getPerson: ({ tenantId, rules }: { tenantId: string; rules?: unknown }) => {
     reads.opened.push(tenantId);
     reads.rules.push(rules);
@@ -112,6 +117,7 @@ beforeEach(async () => {
   reads.opened = [];
   reads.refreshed = [];
   reads.rules = [];
+  reads.reviews = [];
 });
 
 afterEach(() => {
@@ -324,6 +330,14 @@ describe("what the panel shows", () => {
     response.data = makeDetail(amy);
     openAt("?person=amy");
 
+    const trigger = panel().getByRole("button", { name: /Recent entries/ });
+    await expect.element(trigger).toHaveAttribute("aria-expanded", "false");
+    await expect.element(panel().getByTestId("person-entries-count")).toHaveTextContent("2");
+    await expect.element(panel().getByTestId("person-entries")).not.toBeVisible();
+
+    await trigger.click();
+
+    await expect.element(trigger).toHaveAttribute("aria-expanded", "true");
     const entries = panel().getByTestId("person-entries");
     await expect.element(entries).toBeVisible();
     await expect.element(entries).toHaveTextContent("Bolus");
@@ -344,11 +358,38 @@ describe("what the panel shows", () => {
     });
     openAt("?person=amy");
 
+    await expect.element(panel().getByTestId("person-entries-count")).toHaveTextContent("1");
+    await panel().getByRole("button", { name: /Recent entries/ }).click();
     const entries = panel().getByTestId("person-entries");
     await expect.element(entries).toHaveTextContent("Carbs");
     await expect.element(entries).not.toHaveTextContent("0 g");
     await expect.element(entries).not.toHaveTextContent("9 g");
     expect(entries.element().querySelectorAll("li")).toHaveLength(1);
+  });
+
+  it("opens and closes the recent entries from the keyboard", async () => {
+    response.data = makeDetail(amy);
+    openAt("?person=amy");
+
+    const trigger = panel().getByRole("button", { name: /Recent entries/ });
+    await expect.element(trigger).toBeVisible();
+    (trigger.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(panel().getByTestId("person-entries")).toBeVisible();
+
+    await userEvent.keyboard(" ");
+    await expect.element(trigger).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("reads the person's glucose by hour for 14 days, under the 24-hour chart", async () => {
+    response.data = makeDetail(amy);
+    openAt("?person=amy");
+
+    const profile = panel().getByTestId("person-profile");
+    await expect.element(profile.getByTestId("person-profile-period")).toHaveTextContent("Last 14 days");
+    expect(reads.reviews.at(-1)).toEqual({ tenantId: amy.tenantId, days: 14 });
+    const trace = panel().getByTestId("person-day-trace").element();
+    expect(trace.compareDocumentPosition(profile.element()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("says there are no entries when the list is empty", async () => {
@@ -461,7 +502,7 @@ describe("reading the person", () => {
     ).toHaveLength(0);
 
     response.data = makeDetail(bob);
-    await expect.element(panel().getByTestId("person-entries")).toBeVisible();
+    await expect.element(panel().getByTestId("person-entries-trigger")).toBeVisible();
   });
 
   it("shows the name while the read is pending", async () => {

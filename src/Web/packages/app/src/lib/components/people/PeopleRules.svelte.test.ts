@@ -24,6 +24,7 @@ vi.mock("#lib/api/generated/flagRules.generated.remote.js", async (importOrigina
 vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
 
 vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
+  getPersonReview: () => ({ current: undefined, error: undefined, loading: true, refresh: async () => {} }),
   getGroups: () => ({ current: [], error: undefined, loading: false, refresh: async () => {} }),
   getOverview: (args: unknown) => {
     overview.args.push(args);
@@ -109,6 +110,8 @@ describe("PeoplePage and the viewer's own flag rules", () => {
     render(PeoplePage);
 
     await expect.element(page.getByRole("heading", { name: /Flagged/ })).toBeVisible();
-    await expect.element(page.getByText("Below 70 6.5%")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "1 flag" }))
+      .toHaveAccessibleDescription("Below 70 6.5% (14 days). Your rule: above 4%. Level: Hazard.");
   });
 });

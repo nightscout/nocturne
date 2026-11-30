@@ -570,6 +570,19 @@ public partial class TenantOverviewService : ITenantOverviewService
         return new TenantPersonDetail(person, ThinToBuckets(readings), entries, from, to);
     }
 
+    public async Task<TenantReviewResponse?> GetPersonReviewAsync(
+        Guid? subjectId, Guid tenantId, IReadOnlySet<string> tokenScopes, AuthType authType, int days,
+        bool credentialLimitTo24Hours = false,
+        CancellationToken ct = default)
+    {
+        if (subjectId is not { } subject)
+            return null;
+
+        var readable = (await GetGlucoseReadTenantsAsync(subject, tokenScopes, authType, ct))
+            .FirstOrDefault(t => t.Tenant.Id == tenantId);
+        return readable is null ? null : await ReadReviewAsync([readable], days, credentialLimitTo24Hours, ct);
+    }
+
     private static async Task<List<TenantPersonEntry>> ReadEntriesAsync(
         IServiceProvider services, DateTime from, DateTime to, CancellationToken ct)
     {

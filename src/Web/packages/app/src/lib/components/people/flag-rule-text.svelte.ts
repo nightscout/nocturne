@@ -94,6 +94,22 @@ export function ruleReasonShort(
   return rule.days == null ? figure : `${figure} (${periodText(rule.days)})`;
 }
 
+/**
+ * A rule's reason as one line of a row's flag list: {@link ruleReasonShort}, then the rule it met,
+ * `TIR 43.6% (14 days). Rule: below 50%`. A team's rule is the default, so only the viewer's own says whose it is.
+ */
+export function ruleReasonLine(
+  rule: TenantOverviewRuleReason,
+  fact: Pick<CustomReportFlagFact, "band"> | undefined
+): string {
+  const short = ruleReasonShort(rule, fact);
+  const threshold = factValue(rule.ruleValue ?? 0, rule.unit);
+  const below = rule.comparison === FlagRuleComparison.Below;
+  if (rule.source !== FlagRuleSource.Team)
+    return below ? `${short}. Your rule: below ${threshold}` : `${short}. Your rule: above ${threshold}`;
+  return below ? `${short}. Rule: below ${threshold}` : `${short}. Rule: above ${threshold}`;
+}
+
 /** A rule as a chip: the fact's short name, the comparison as a sign, and the period, `TIR < 50% · 14 days`. */
 export function ruleChipText(
   rule: Pick<FlagRule, "days" | "comparison" | "value">,

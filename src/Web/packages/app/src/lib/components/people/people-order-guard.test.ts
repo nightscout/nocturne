@@ -15,17 +15,19 @@ const ALLOWED_FILTERS: Record<string, { lines: string[]; reason: string }> = {
   "lib/components/people/AttentionReasons.svelte": {
     lines: [
       ".filter((reason) => reason.kind !== TenantOverviewAttentionKind.FlagRule)",
+      ".filter((reason) => !(row && reason.kind === TenantOverviewAttentionKind.ActiveAlert))",
       '.filter((entry) => entry.phrase !== "")',
     ],
-    reason: "parts one person's reasons into live reasons and flags, and drops a reason that has no phrase",
+    reason:
+      "parts one person's reasons into live reasons and flags, leaves out the alert a roster row shows as a mark, and drops a reason that has no phrase",
   },
   "lib/components/people/PeopleRuleStrip.svelte": {
     lines: [
       "teams.filter((team) => team.id).map((team) => ({ team, query: getTeamFlagRules(team.id!) }))",
-      "const yours = (personal.current?.rules ?? []).map(chipOf).filter((chip) => !held.includes(chip.key));",
-      'return [...ofTeam, { key: "yours", team: null, failed: false, chips: yours }].filter(',
+      "const failedTeams = $derived(ofTeams.filter(({ query }) => !query.current).map(({ team }) => team));",
+      ".filter((owner) => owner.cannotCheckCount > 0)",
     ],
-    reason: "the flag rules in effect, by owner, not people",
+    reason: "the flag rules in effect and their owners, not people",
   },
   "lib/components/people/PeopleTabs.svelte": {
     lines: ["const listedGroups = $derived(groups.filter((group): group is StaffGroup & { id: string } => !!group.id));"],
@@ -44,6 +46,10 @@ const ALLOWED_FILTERS: Record<string, { lines: string[]; reason: string }> = {
       ": therapyTypes.filter((each) => each !== type);",
     ],
     reason: "the therapy types a filter being written names",
+  },
+  "lib/components/people/people-query.ts": {
+    lines: ["const others = filters.filter((each) => encodeFilter(each) !== wanted);"],
+    reason: "toggleFilter: the filters the API is asked to apply, without one, not people",
   },
   "lib/components/people/PeopleWall.svelte": {
     lines: [
@@ -97,15 +103,9 @@ const ALLOWED_FLAT_MAPS: Record<string, { lines: string[]; reason: string }> = {
     lines: ['(review?.status === "ready" ? (review.response.people ?? []) : []).flatMap('],
     reason: "indexes the review's entries by person, for each row's review cells",
   },
-  "lib/components/people/PeopleRuleStrip.svelte": {
-    lines: ["const held = ofTeam.flatMap((group) => group.chips.map((chip) => chip.key));"],
-    reason: "the keys of the teams' rules, so a personal rule a team holds the same shows once",
-  },
-  "lib/components/people/PeopleTabs.svelte": {
-    lines: [
-      'views.flatMap((summary) => (summary.view.id ? [{ summary, value: tabValue({ kind: "view", id: summary.view.id }) }] : []))',
-    ],
-    reason: "the viewer's saved views that have a tab, in their order, not people",
+  "lib/components/people/PeopleFilters.svelte": {
+    lines: ["(views?.views ?? []).flatMap((summary) => (summary.view.id ? [{ summary, id: summary.view.id }] : []))"],
+    reason: "the viewer's saved views the menu lists, in their order, not people",
   },
   "lib/components/people/PeopleViewsManager.svelte": {
     lines: ["const ids = views.flatMap((summary) => (summary.view.id ? [summary.view.id] : []));"],

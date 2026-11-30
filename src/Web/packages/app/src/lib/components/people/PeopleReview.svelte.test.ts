@@ -105,20 +105,6 @@ describe("Review rows", () => {
     expect(textOf(cellOf("Person0", "review-below"))).toContain("1.0%");
   });
 
-  it("leaves the wear cell empty when the sensor was worn enough", async () => {
-    renderAll(crowd(5));
-
-    await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
-    expect(textOf(cellOf("Person0", "review-wear"))).toBe("");
-  });
-
-  it("shows the wear when it is under the consensus mark", async () => {
-    renderAll(crowd(5), { cgmActivePercent: 55, lowWear: true });
-
-    await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
-    expect(textOf(cellOf("Person0", "review-wear"))).toBe("Wear 55%");
-  });
-
   it("states an empty figure in words for a screen reader", async () => {
     renderAll(crowd(5), { gmi: undefined, coefficientOfVariation: undefined });
 
@@ -133,7 +119,7 @@ describe("Review rows", () => {
     await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
     const row = rowOf("Person0");
     const words = [...row.querySelectorAll("span")].filter((el) =>
-      ["in range", "below 70", "Wear"].includes(el.textContent?.trim() ?? "")
+      ["in range", "below 70", "Sensor wear"].includes(el.textContent?.trim() ?? "")
     );
     expect(words).toHaveLength(3);
     for (const word of words) {
@@ -151,7 +137,7 @@ describe("Review rows", () => {
     for (const name of ["Person", "Time in ranges", "Glucose by hour"]) {
       await expect.element(page.getByRole("columnheader", { name, exact: true })).toBeVisible();
     }
-    for (const name of [/^Below 70\s*Below 54$/, /^TIR change/, /^GMI/, /^CV/, /^Wear/]) {
+    for (const name of [/^Below 70\s*Below 54$/, /^TIR change/, /^GMI/, /^CV/, /^Sensor wear/]) {
       await expect.element(page.getByRole("columnheader", { name })).toBeVisible();
     }
     expect(page.getByTestId("people-column-labels").element().textContent).not.toContain("Reading age");
@@ -189,19 +175,19 @@ describe("Review rows", () => {
   });
 
   it("flags a person by the viewer's own rule and states the rule's reason, as in the Now lens", async () => {
-    const phrase = "Below 70 6.5%";
     const people = [
       makePerson({ slug: "zoe" }),
       makePerson({ slug: "amy", attention: [ruleAttention(makeRuleReason(), NotificationUrgency.Warn)] }),
       ...crowd(4),
     ];
+    const description = "Below 70 6.5% (14 days). Your rule: above 4%.";
     const now = render(PeopleRoster, { props: { people, split: true } });
-    await expect.element(page.getByText(phrase)).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "1 flag" })).toHaveAccessibleDescription(description);
     await now.unmount();
 
     renderReview(people, ready(people.map((p) => makeReviewEntry(p))), { split: true });
 
-    await expect.element(page.getByTestId("attention-reasons").getByText(phrase)).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "1 flag" })).toHaveAccessibleDescription(description);
     expect(headingNames()).toEqual(["Flagged 1", "Other people 5"]);
   });
 
@@ -230,58 +216,26 @@ describe("Review rows", () => {
   });
 });
 
-describe("Review flag marks", () => {
-  function renderFlagged(field: string, ruleDays = 14, lensDays: ReviewDays = 14) {
-    const people = crowd(5);
-    people[0] = makePerson({
-      slug: "person0",
-      attention: [ruleAttention(makeRuleReason({ field, label: "Flag label", days: ruleDays }))],
-    });
-    renderReview(people, ready(people.map((p) => makeReviewEntry(p)), lensDays));
-  }
+describe("Review flags", () => {
+  it.each(["timeInRangePercent", "timeBelow", "timeVeryLow", "gmi", "cv", "sensorWornPercent"])(
+    "marks no cell for a flag about %s: the trigger beside the name states it",
+    async (field) => {
+      const people = crowd(5);
+      people[0] = makePerson({
+        slug: "person0",
+        attention: [ruleAttention(makeRuleReason({ field, label: "Flag label" }))],
+      });
+      renderReview(people, ready(people.map((p) => makeReviewEntry(p))));
 
-  it("marks the figure a period flag is about and states the flag for a screen reader", async () => {
-    renderFlagged("timeBelow");
-
-    await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
-    const marks = rowOf("Person0").querySelectorAll('[data-testid="flag-mark"]');
-    expect(marks).toHaveLength(1);
-    expect(marks[0].closest('[data-testid="review-below"]')).not.toBeNull();
-    expect(marks[0].querySelector(".lucide-flag")).not.toBeNull();
-    expect(textOf(marks[0])).toContain("Flagged: Flag label: 6.5% in the last 14 days. Your rule: above 4%.");
-    expect(rowOf("Person1").querySelector('[data-testid="flag-mark"]')).toBeNull();
-  });
-
-  it("marks no figure for a flag read over another period, and still states the flag under the name", async () => {
-    renderFlagged("timeBelow", 30, 14);
-
-    await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
-    expect(rowOf("Person0").querySelector('[data-testid="flag-mark"]')).toBeNull();
-    expect(rowOf("Person0").querySelector('[data-testid="attention-reasons"]')?.textContent).toContain(
-      "in the last 30 days"
-    );
-  });
-
-  it("shows the wear a flag is about even when it is over the consensus mark", async () => {
-    renderFlagged("sensorWornPercent");
-
-    await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
-    const wear = cellOf("Person0", "review-wear");
-    expect(wear?.querySelector('[data-testid="flag-mark"]')).not.toBeNull();
-    expect(textOf(wear)).toContain("91%");
-  });
-
-  it.each([
-    ["timeInRangePercent", "review-ranges"],
-    ["timeVeryLow", "review-below"],
-    ["gmi", "review-gmi"],
-    ["cv", "review-cv"],
-  ])("marks the cell of a flag about %s", async (field, testId) => {
-    renderFlagged(field);
-
-    await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
-    expect(cellOf("Person0", testId)?.querySelector('[data-testid="flag-mark"]')).not.toBeNull();
-  });
+      await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
+      const row = rowOf("Person0");
+      expect(row.querySelectorAll(".lucide-flag")).toHaveLength(1);
+      expect(row.querySelector('[role="rowheader"] .lucide-flag')).not.toBeNull();
+      for (const id of ["review-ranges", "review-below", "review-gmi", "review-cv", "review-wear"]) {
+        expect(textOf(cellOf("Person0", id))).toBe(textOf(cellOf("Person1", id)));
+      }
+    }
+  );
 });
 
 describe("Review glucose by hour", () => {

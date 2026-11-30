@@ -140,3 +140,22 @@ export function makeDetail(
     ...overrides,
   };
 }
+
+/** A day that is low overnight, in range by day and very high in the evening, so it reaches every glucose range. */
+export function makeVariedProfile(): TenantReviewHourlyProfile {
+  const hours = (at: (hour: number) => number) => Array.from({ length: 24 }, (_, hour) => at(hour));
+  const evening = (hour: number) => Math.max(0, 1 - Math.abs(hour - 19) / 5);
+  const night = (hour: number) => Math.max(0, 1 - Math.abs(hour - 3) / 3);
+  const median = (hour: number) => Math.round(125 + 95 * evening(hour) - 62 * night(hour));
+  return {
+    p5: hours((hour) => median(hour) - 30 - Math.round(10 * night(hour))),
+    p25: hours((hour) => median(hour) - 15),
+    p50: hours(median),
+    p75: hours((hour) => median(hour) + 25),
+    p95: hours((hour) => median(hour) + 60 + Math.round(40 * evening(hour))),
+    lowestMedianHour: 3,
+    highestP95Hour: 19,
+    lowP5Hours: [1, 2, 3, 4, 5],
+    lowMedianHours: [3],
+  };
+}
