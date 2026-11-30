@@ -40,6 +40,8 @@
     slots,
     toDomain,
     withHorizon,
+    withLayerColors,
+    type LayerColors,
     xExtent,
     xFieldOf,
   } from "./layered/layered-layout.js";
@@ -65,13 +67,15 @@
     keysHint?: string;
     /**
      * Draw the plot in the server's render too. No box is measured there, so it is drawn at {@link SERVER_WIDTH} and its
-     * own height; the browser draws it at its box's size once it has one. Until then the plot is shown only on a
-     * viewport wide enough for that width (Tailwind's `xl`), and its box keeps its height on a narrower one, so a
-     * phone gets no plot wider than its card and nothing moves when the browser draws it.
+     * own height; the browser draws it at its box's size once it has one. Until then the plot is shown only where
+     * the chart's own box is wide enough for that width (a `@3xl` container, 768 px), and the box keeps its height
+     * where it is narrower, so no reader gets a plot wider than its card and nothing moves when the browser draws it.
      */
     ssr?: boolean;
     /** Time after the panel's range that a time axis shows; see {@link ChartHorizon}. */
     horizon?: ChartHorizon;
+    /** The colour the host draws a layer in, in place of the API's; see {@link LayerColors}. */
+    layerColors?: LayerColors;
   }
 
   let {
@@ -86,9 +90,10 @@
     keysHint,
     ssr = false,
     horizon,
+    layerColors,
   }: Props = $props();
 
-  const panel = $derived(withHorizon(given, horizon));
+  const panel = $derived(withLayerColors(withHorizon(given, horizon), layerColors));
 
   const uid = $props.id();
 
@@ -281,11 +286,13 @@
     passes it the arrow keys instead of reading the page with them; the panel's full summary is the
     same values as text.
   -->
+  <!-- The container the server's plot is measured against; see `ssr`. -->
+  <div class="@container" data-testid="report-layered-chart-box">
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div
     class={[
       "h-(--plot-height) w-full rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-      fixed && "overflow-hidden max-xl:invisible",
+      fixed && "overflow-hidden @max-3xl:invisible",
     ]}
     data-server-size={fixed ? "" : undefined}
     style:--plot-height="{height}px"
@@ -332,6 +339,7 @@
         {@render plotArea()}
       </Chart>
     {/if}
+  </div>
   </div>
   {#if keysHint}
     <p class="sr-only" id="{uid}-keys">{keysHint}</p>

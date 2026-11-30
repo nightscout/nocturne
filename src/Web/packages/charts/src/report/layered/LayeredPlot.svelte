@@ -214,6 +214,8 @@
 
   /** The pixels the words of `now` take each side of its rule, which the named time's words keep clear of. */
   const NOW_WORDS = 28;
+  /** About the width of one character of the horizon's words, at their size. */
+  const WORD_PIXELS = 6.5;
 
   /**
    * The horizon's named time: where its rule is, or no rule for a time after the axis ends, and where its words are.
@@ -225,7 +227,13 @@
     if (!Number.isFinite(px) || px < 0) return null;
     if (px > chart.width) return { rule: null, x: chart.width, anchor: "end" as const };
     if (chart.width - px < 48) return { rule: px, x: chart.width, anchor: "end" as const };
-    if (px < nowX) return { rule: px, x: Math.min(px, nowX - NOW_WORDS), anchor: "end" as const };
+    if (px < nowX) {
+      // Words that end at the rule would start before the plot does where the rule is near its left edge.
+      const x = Math.min(px, nowX - NOW_WORDS);
+      return x < horizon.mark.label.length * WORD_PIXELS
+        ? { rule: px, x: px + 4, anchor: "start" as const }
+        : { rule: px, x, anchor: "end" as const };
+    }
     return { rule: px, x: Math.max(px, nowX + NOW_WORDS), anchor: px - nowX < NOW_WORDS * 2 ? ("start" as const) : ("middle" as const) };
   });
 

@@ -128,6 +128,40 @@ describe("a layered chart on the page", () => {
     expect(Number(label.getAttribute("x"))).toBeCloseTo(nowX + 28, 3);
   });
 
+  it("starts the words of a time near the left edge at its rule, so they are not cut off", async () => {
+    const now = goalFrom + 30 * day;
+    render(LayeredChart, {
+      panel: panelOf(goalStepsPanel),
+      format,
+      horizon: { now, until: now + 30 * day, nowLabel: "Today", mark: { at: goalFrom + day / 4, label: "Due 1 Oct 2026" } },
+    });
+
+    const svg = page.getByTestId("report-layered-chart").element();
+    await expect.poll(() => svg.querySelector('[data-testid="report-horizon-mark"]')).not.toBeNull();
+    const rule = Number(svg.querySelector('[data-testid="report-horizon-mark"]')!.getAttribute("x1"));
+    const label = svg.querySelector('[data-testid="report-horizon-mark-label"]')!;
+    expect(rule).toBeLessThan(20);
+    expect(label.getAttribute("text-anchor")).toBe("start");
+    expect(Number(label.getAttribute("x"))).toBeGreaterThanOrEqual(0);
+    expect((label as SVGGraphicsElement).getBBox().x).toBeGreaterThanOrEqual(0);
+  });
+
+  it("draws a layer the host names in the colour the host gives, or in the chart's ink, and leaves the others", async () => {
+    const both = structuredClone(goalStepsPanel);
+    both.tracks[0].layers.push({ ...structuredClone(both.tracks[0].layers[0]), id: "l2" });
+    const view = render(LayeredChart, { panel: panelOf(both), format, layerColors: { l1: null } });
+
+    const strokes = () =>
+      [...page.getByTestId("report-layered-chart").element().querySelectorAll('[data-testid="report-layer-step"]')].map((step) =>
+        step.getAttribute("stroke")
+      );
+    await expect.poll(() => strokes().length).toBe(4);
+    expect(new Set(strokes())).toEqual(new Set(["var(--foreground)", "var(--glucose-in-range)"]));
+
+    await view.rerender({ panel: panelOf(both), format, layerColors: { l1: "muted-foreground", l2: "glucose-high" } });
+    await expect.poll(() => new Set(strokes())).toEqual(new Set(["var(--muted-foreground)", "var(--glucose-high)"]));
+  });
+
   it("names a time after the end of the axis at the axis's end, with no rule", async () => {
     const now = goalFrom + 30 * day;
     render(LayeredChart, {

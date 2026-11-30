@@ -6,7 +6,7 @@
 import { area, curveMonotoneX, curveStepAfter, line } from "d3";
 import { scaleLinear } from "d3-scale";
 import { resolveChartColor } from "../../colors.js";
-import { isChartColor } from "../../enums.js";
+import { isChartColor, type ChartColor } from "../../enums.js";
 import type { ChartFormat } from "../../format.js";
 import { textureKey, type TextureKey } from "../../print/patterns.js";
 import { cohortBands, type BandColors } from "../percentile-bands.js";
@@ -189,6 +189,32 @@ export interface ChartHorizon {
    * end of the axis has no rule: its words are at the axis's end.
    */
   mark?: { at: number; label: string };
+}
+
+/**
+ * The colour a host draws a layer in, by the layer's id, in place of the API's: a chart colour, or null for the chart's
+ * own ink. For a host whose page gives a layer a meaning that the colour must carry, such as a goal drawn as the same
+ * mark across a page. A layer not named keeps the API's colours.
+ */
+export type LayerColors = Record<string, ChartColor | null>;
+
+/** The panel with each layer `colors` names drawn in the colour it gives: every field of the layer takes it. */
+export function withLayerColors(panel: ReportPanel, colors: LayerColors | undefined): ReportPanel {
+  if (!colors) return panel;
+  return {
+    ...panel,
+    tracks: panel.tracks.map((track) => ({
+      ...track,
+      layers: track.layers.map((layer) => {
+        if (!(layer.id in colors)) return layer;
+        return {
+          ...layer,
+          color: colors[layer.id] ?? undefined,
+          fields: layer.fields.map((field) => ({ ...field, color: undefined })),
+        };
+      }),
+    })),
+  };
 }
 
 /**
