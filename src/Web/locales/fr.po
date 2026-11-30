@@ -647,6 +647,7 @@ msgstr ""
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/engine/point-inspection.svelte.ts
 #: src/lib/components/entries/BGCheckSection.svelte
+#: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/components/people/people-sort-text.svelte.ts
 #: src/lib/components/reports/RetrospectiveStats.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
@@ -3310,6 +3311,7 @@ msgstr ""
 #: src/lib/components/alerts/factText.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/components/people/people-sort-text.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/constants/scope-labels.svelte.ts
@@ -5583,6 +5585,7 @@ msgstr ""
 #. 0: bolusCalc.carbInput
 #. 0: carbs.toFixed(0)
 #. 0: formatCarbDisplay(entry.grams)
+#. 0: Math.round(cob)
 #. 0: Math.round(therapy.cob ?? 0)
 #. 0: formatCarbDisplay(treatmentSummary?.totals?.food?.carbs)
 #. 0: formatCarbDisplay(treatmentSummary?.totals?.food?.protein)
@@ -5596,6 +5599,7 @@ msgstr ""
 #: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
 #: src/lib/components/dashboard/widgets/TddWidget.svelte
 #: src/lib/components/people/PersonEntries.svelte
+#: src/lib/components/people/PersonRow.svelte
 #: src/lib/components/people/PersonStatusLine.svelte
 #: src/lib/components/reports/DailyInsulinSummary.svelte
 #: src/lib/components/reports/DailyInsulinSummary.svelte
@@ -7145,6 +7149,7 @@ msgstr ""
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/people/PeopleRoster.svelte
 #: src/lib/components/people/PersonStatusLine.svelte
+#: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/components/people/people-sort-text.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/trackers/TrackerEditorDialog.svelte
@@ -9494,6 +9499,8 @@ msgstr ""
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/dashboard/widgets/TrackersWidget.svelte
+#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/settings/DashboardRailConfigurator.svelte
 #: src/lib/navigation/app-navigation.svelte.ts
@@ -19906,6 +19913,7 @@ msgstr ""
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/components/alerts/factText.svelte.ts
 #: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/components/people/people-sort-text.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/trackers/TrackerCoversField.svelte
@@ -21467,6 +21475,7 @@ msgstr ""
 #: src/lib/components/alerts/alert-labels.svelte.ts
 #: src/lib/components/calendar/CalendarHeader.svelte
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+#: src/lib/components/people/PeopleRoster.svelte
 #: src/lib/components/people/WallLegend.svelte
 #: src/lib/components/people/attention-phrases.svelte.ts
 #: src/lib/components/people/people-sort-text.svelte.ts
@@ -22778,6 +22787,7 @@ msgid "Above {0}%"
 msgstr ""
 
 #: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/components/people/people-sort-text.svelte.ts
 #: src/lib/components/reports/loop-analysis/EventList.svelte
 #: src/routes/(authenticated)/reports/agp/+page.svelte
@@ -22785,6 +22795,8 @@ msgstr ""
 msgid "Below range"
 msgstr ""
 
+#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/components/people/people-sort-text.svelte.ts
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
@@ -44533,6 +44545,7 @@ msgid "Meter"
 msgstr ""
 
 #: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 msgid "Time in ranges"
 msgstr ""
@@ -45405,7 +45418,6 @@ msgid "When a person gives you access to their data, they show here."
 msgstr ""
 
 #: src/lib/components/people/PeopleRoster.svelte
-#: src/lib/components/people/PeopleRoster.svelte
 msgid "Person"
 msgstr ""
 
@@ -45417,11 +45429,13 @@ msgid "Glucose, {0}"
 msgstr ""
 
 #: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/components/people/people-sort-text.svelte.ts
 msgid "Reading age"
 msgstr ""
 
 #: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-column-text.svelte.ts
 msgid "Last 3 hours"
 msgstr ""
 
@@ -45696,6 +45710,7 @@ msgstr ""
 
 #: src/lib/components/people/PeopleRoster.svelte
 #: src/lib/components/people/ReviewRow.svelte
+#: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/components/people/people-sort-text.svelte.ts
 msgid "Sensor wear"
 msgstr ""
@@ -52627,16 +52642,16 @@ msgstr ""
 msgid "<0/> Manage views"
 msgstr ""
 
-#: src/lib/components/people/PeoplePage.svelte
-msgid "The view keeps the search, the filters, the sort and the lens. Only you see your views."
-msgstr ""
+#~ msgid "The view keeps the search, the filters, the sort and the lens. Only you see your views."
+#~ msgstr ""
 
 #: src/lib/components/people/PeoplePage.svelte
 msgid "A view starts from everyone you follow, not only this group. To keep to this group, add the filter \"In a group\"."
 msgstr ""
 
-#~ msgid "Columns"
-#~ msgstr ""
+#: src/lib/components/people/PeopleViewsManager.svelte
+msgid "Columns"
+msgstr ""
 
 #: src/lib/components/people/PeopleFilters.svelte
 msgid "A figure of their data"
@@ -53639,6 +53654,7 @@ msgid "Now or review"
 msgstr ""
 
 #: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/components/people/people-sort-text.svelte.ts
 msgid "TIR change"
 msgstr ""
@@ -53699,15 +53715,18 @@ msgstr ""
 
 #: src/lib/components/people/PeopleRoster.svelte
 #: src/lib/components/people/PersonProfile.svelte
+#: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "Glucose by hour"
 msgstr ""
 
 #: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-column-text.svelte.ts
 msgid "GMI, glucose management indicator"
 msgstr ""
 
 #: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-column-text.svelte.ts
 msgid "CV, coefficient of variation"
 msgstr ""
 
@@ -53751,9 +53770,8 @@ msgstr ""
 msgid "See flag rules"
 msgstr ""
 
-#: src/lib/components/people/people-views.svelte.ts
-msgid "First add a search, a filter or a sort, or select Review."
-msgstr ""
+#~ msgid "First add a search, a filter or a sort, or select Review."
+#~ msgstr ""
 
 #~ msgid "Views:"
 #~ msgstr ""
@@ -54717,4 +54735,61 @@ msgstr ""
 #. 0: figure; 1: rule; 2: goal.progress?.met ? "Met" \\: "Not met"
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "{0}. Goal: {1}. {2}."
+msgstr ""
+
+#: src/lib/components/people/PeopleColumnsMenu.svelte
+msgid "<0/> Columns <1/>"
+msgstr ""
+
+#: src/lib/components/people/PeopleColumnsMenu.svelte
+msgid "Review columns"
+msgstr ""
+
+#: src/lib/components/people/PeopleColumnsMenu.svelte
+msgid "Now columns"
+msgstr ""
+
+#: src/lib/components/people/PeopleColumnsMenu.svelte
+msgid "The table shows one column or more."
+msgstr ""
+
+#: src/lib/components/people/PeopleColumnsMenu.svelte
+msgid "The table shows the default columns."
+msgstr ""
+
+#: src/lib/components/people/PeopleColumnsMenu.svelte
+msgid "Show the default columns"
+msgstr ""
+
+#: src/lib/components/people/PeoplePage.svelte
+msgid "The view keeps the search, the filters, the sort, the lens and the columns. Only you see your views."
+msgstr ""
+
+#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-column-text.svelte.ts
+msgid "IOB, insulin on board"
+msgstr ""
+
+#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-column-text.svelte.ts
+msgid "COB, carbs on board"
+msgstr ""
+
+#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/people-column-text.svelte.ts
+msgid "GRI, Glycemia Risk Index"
+msgstr ""
+
+#: src/lib/components/people/PersonRow.svelte
+#: src/lib/components/people/PersonRow.svelte
+msgid "You do not have access to this person's treatments"
+msgstr ""
+
+#: src/lib/components/people/PersonTrackers.svelte
+#: src/lib/components/people/PersonTrackers.svelte
+msgid "You do not have access to this person's trackers"
+msgstr ""
+
+#: src/lib/components/people/people-views.svelte.ts
+msgid "First add a search, a filter or a sort, select Review, or change the columns."
 msgstr ""
