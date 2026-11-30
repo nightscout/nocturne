@@ -2208,6 +2208,7 @@ msgstr "Benutzerdefiniertes CSS"
 #: ../portal/src/lib/components/features/AlarmsDemo.svelte
 #: src/lib/components/alerts/DndPanel.svelte
 #: src/lib/components/alerts/RuleSidebar.svelte
+#: src/lib/components/clock/ClockScreenControls.svelte
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 msgid "On"
 msgstr "Ein"
@@ -2216,6 +2217,7 @@ msgstr "Ein"
 #: src/lib/components/alerts/DndPanel.svelte
 #: src/lib/components/alerts/RuleSidebar.svelte
 #: src/lib/components/alerts/alert-labels.svelte.ts
+#: src/lib/components/clock/ClockScreenControls.svelte
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/connectors/ConnectionStatusLabel.svelte
 #: src/lib/components/dashboard/PredictionSettings.svelte
@@ -5840,6 +5842,7 @@ msgstr "Gesamt:"
 #~ msgid "Fat average:"
 #~ msgstr "Fett-Durchschnitt:"
 
+#: src/lib/components/clock/ClockScreenControls.svelte
 #: src/lib/components/reports/ResourceGuard.svelte
 #: src/lib/components/reports/RetrospectiveStats.svelte
 #: src/routes/(authenticated)/reports/custom/[id]/+page.svelte
@@ -17452,9 +17455,8 @@ msgstr "Den Eintrag mit {0} kg vom {1} entfernen."
 msgid "Clock face has no configuration"
 msgstr "Zifferblatt hat keine Konfiguration"
 
-#: src/routes/(unauthenticated)/clock/[id]/+page@.svelte
-msgid "Clock face not found"
-msgstr "Zifferblatt nicht gefunden"
+#~ msgid "Clock face not found"
+#~ msgstr "Zifferblatt nicht gefunden"
 
 #~ msgid "Are you sure you want to delete this tracker definition? This action cannot be undone. Any active instances using this definition will remain, but you won't be able to start new ones."
 #~ msgstr ""
@@ -20133,6 +20135,7 @@ msgid "Failed to load preview"
 msgstr "Vorschau konnte nicht geladen werden"
 
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
 #: src/lib/components/members/GuestLinksSection.svelte
 msgid "Copy link"
 msgstr "Link kopieren"
@@ -53976,6 +53979,7 @@ msgid "The browser did not copy the link. Copy it from here:"
 msgstr ""
 
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "Clock link"
 msgstr ""
 
@@ -54180,9 +54184,8 @@ msgstr ""
 msgid "Let viewers snooze alerts"
 msgstr ""
 
-#: src/lib/components/clock-builder/DisplaySettings.svelte
-msgid "A person at this clock can hold a button to snooze an alert for 15 minutes. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
-msgstr ""
+#~ msgid "A person at this clock can hold a button to snooze an alert for 15 minutes. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
+#~ msgstr ""
 
 #: src/lib/components/clock/ClockAlertBand.svelte
 msgid "The clock did not do this. Try again."
@@ -54212,4 +54215,210 @@ msgstr ""
 
 #: src/lib/components/clock/ClockAlertBand.svelte
 msgid "This alert was snoozed the most times it allows."
+msgstr ""
+
+#: src/lib/components/clock-builder/ClockBuilderHeader.svelte
+msgid "Save and set up a screen"
+msgstr ""
+
+#: src/lib/components/clock-builder/ClockBuilderHeader.svelte
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "Set up a screen"
+msgstr ""
+
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "A person at this clock can hold a button to snooze an alert. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
+msgstr ""
+
+#. 0: snoozeMinutes
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "A person at this clock can hold a button to snooze an alert for {0} minutes. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
+msgstr ""
+
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "It cannot stop an alert."
+msgstr ""
+
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "The clock shows the alerts that fire. <0/> It makes a sound only after a person selects Sound on this screen on the device. Sound plays only while the clock page is open and the screen is on."
+msgstr ""
+
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "A person at this clock can select Seen. This records that the clock saw the alert. It does not stop the alert."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenControls.svelte
+msgid "<0/> Screen stays on"
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenControls.svelte
+msgid "This browser cannot keep the screen on."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenControls.svelte
+msgid "The browser did not let the clock keep the screen on."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenControls.svelte
+msgid "Screen can sleep. <0/> Set the sleep time on this device."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenControls.svelte
+msgid "The browser did not start the sound."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenControls.svelte
+msgid "<0/> Sound on this screen <1/>"
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenControls.svelte
+msgid "Sound plays only while this page is open and the screen is on."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "A person at the screen cannot stop the alert."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "A person can select Seen. This records that the clock saw the alert. It does not stop the alert."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "A person can hold a button to acknowledge the alert. This stops the alert for all people, also on their phones."
+msgstr ""
+
+#. 0: acknowledgeOff
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "The clock does not offer acknowledge now. {0}"
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "A person can hold a button to snooze the alert."
+msgstr ""
+
+#. 0: snoozeMinutes
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "A person can hold a button to snooze the alert for {0} minutes for each press."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "<0/> Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed."
+msgstr ""
+
+#. 0: snoozeOff
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "The clock does not offer snooze now. {0}"
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "The screen shows the alert."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "The screen makes a sound only after a person selects Sound on this screen on the device. Sound plays only while the clock page is open and the screen is on."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "Open this on the device. It does not need to sign in."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "QR code of the clock link"
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "Could not make the QR code. Use the link."
+msgstr ""
+
+#. 0: faceName
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "The screen shows the clock face \"{0}\" with live data."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "The screen shows this clock face with live data."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "It also shows the alerts that fire."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "It does not show alerts."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "What the screen shows"
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "If the browser lets it, the clock keeps the screen on while the clock is open."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "Who can see it"
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "Anyone with this link can see the clock. They do not need an account."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "Could not read what the clock can do when an alert fires. Close this window and try again."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "When an alert fires"
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "To stop the alerts on the screen, clear \"Show firing alerts\" in the display settings of the clock face."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "How to stop it"
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "To stop all screens, delete this clock face. The link then stops working. In about one minute, each open screen shows that the clock cannot be found."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "Could not read the settings of this clock face. Close this window and try again."
+msgstr ""
+
+#: src/lib/components/clock/ClockSoundNotice.svelte
+msgid "The browser stopped the sound on this screen."
+msgstr ""
+
+#: src/lib/components/clock/ClockSoundNotice.svelte
+msgid "The sound on this screen was on before the page loaded again."
+msgstr ""
+
+#: src/lib/components/clock/ClockSoundNotice.svelte
+msgid "<0/> Start the sound again"
+msgstr ""
+
+#: src/lib/components/clock/ClockSoundNotice.svelte
+msgid "<0/> The screen can sleep. The sound stops when the screen sleeps."
+msgstr ""
+
+#: src/routes/(authenticated)/clock/+page.svelte
+msgid "<0/> Set up a screen"
+msgstr ""
+
+#: src/routes/(unauthenticated)/clock/[id]/+page@.svelte
+msgid "This clock cannot be found."
+msgstr ""
+
+#: src/routes/(unauthenticated)/clock/[id]/+page@.svelte
+msgid "This screen tries again each minute. If the clock does not show again, ask the owner of the clock for a new link."
+msgstr ""
+
+#: src/routes/(unauthenticated)/clock/[id]/+page@.svelte
+msgid "The clock did not load. This screen tries again in 10 seconds."
+msgstr ""
+
+#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
+msgid "The screen setup did not open"
 msgstr ""
