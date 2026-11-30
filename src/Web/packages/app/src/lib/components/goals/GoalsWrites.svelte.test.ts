@@ -621,6 +621,8 @@ describe("retiring a goal", () => {
     });
     goals.data = makeGoals([makeGoal({ id: TIR }), above], owner);
     calls.retire.mockImplementation(async () => {
+      // As the command does: the goals it refreshes arrive after a round trip, never in the tick of the click.
+      await new Promise((resolve) => setTimeout(resolve, 20));
       goals.data = makeGoals([makeGoal({ id: TIR }), { ...above, state: GoalState.Retired, endedAt: "2026-11-29T12:00:00Z" }], owner);
       return above;
     });
