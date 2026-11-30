@@ -90,6 +90,15 @@ public interface ITenantOverviewService
         CancellationToken ct = default);
 
     /// <summary>
+    /// <see cref="GetReviewAsync"/> for the one person of <paramref name="tenantId"/>, under the same access, clamp
+    /// and cache. Null where <see cref="GetPersonAsync"/> is null, and then nothing of the tenant is read.
+    /// </summary>
+    Task<TenantReviewResponse?> GetPersonReviewAsync(
+        Guid? subjectId, Guid tenantId, IReadOnlySet<string> tokenScopes, AuthType authType, int days,
+        bool credentialLimitTo24Hours = false,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// How many of <paramref name="people"/>, a subset of what <see cref="GetGlucoseReadTenantsAsync"/> returns,
     /// <paramref name="fact"/>, a fact filter (<see cref="PeopleFilterKind.Fact"/>), keeps as <see cref="GetOverviewAsync"/>
     /// judges it with no flag rules: where a rule on the same fact would give a reason. Like the overview it never waits

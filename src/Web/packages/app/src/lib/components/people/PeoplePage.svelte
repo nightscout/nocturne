@@ -758,6 +758,8 @@
                   {baseDomain}
                   placement="side"
                   onClose={closePanel}
+                  {review}
+                  {days}
                 />
               </aside>
             {/if}
@@ -776,6 +778,8 @@
                   {baseDomain}
                   placement="sheet"
                   onClose={closePanel}
+                  {review}
+                  {days}
                 />
               </Sheet.Content>
             </Sheet.Root>

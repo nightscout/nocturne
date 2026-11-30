@@ -24,6 +24,7 @@ vi.mock("#lib/api/generated/flagRules.generated.remote.js", async (importOrigina
 vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
 
 vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
+  getPersonReview: () => ({ current: undefined, error: undefined, loading: true, refresh: async () => {} }),
   getGroups: () => ({ current: [], error: undefined, loading: false, refresh: async () => {} }),
   getOverview: (args: unknown) => {
     overview.args.push(args);

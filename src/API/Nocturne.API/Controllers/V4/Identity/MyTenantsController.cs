@@ -173,10 +173,7 @@ public class MyTenantsController : ControllerBase
 
         var days = request.Days;
         if (!TenantReviewPeriods.IsSupported(days))
-            return Problem(
-                detail: $"The period must be one of {string.Join(", ", TenantReviewPeriods.Days)} days.",
-                statusCode: StatusCodes.Status400BadRequest,
-                title: "Bad Request");
+            return UnsupportedPeriod();
 
         var query = request.Query ?? PeopleQuery.Empty;
         if (FactRefusal(query) is { } refusal)
@@ -206,6 +203,12 @@ public class MyTenantsController : ControllerBase
         _catalogue.CheckFacts(query) is { Count: > 0 } errors
             ? ValidationProblem(new ValidationProblemDetails(errors.ToDictionary(e => e.Key, e => e.Value)))
             : null;
+
+    private ObjectResult UnsupportedPeriod() =>
+        Problem(
+            detail: $"The period must be one of {string.Join(", ", TenantReviewPeriods.Days)} days.",
+            statusCode: StatusCodes.Status400BadRequest,
+            title: "Bad Request");
 
     /// <summary>A group the caller is not in as current staff reads as one that does not exist.</summary>
     private ObjectResult NoSuchGroup() =>
@@ -242,6 +245,42 @@ public class MyTenantsController : ControllerBase
                 statusCode: StatusCodes.Status404NotFound,
                 title: "Not Found")
             : Ok(person);
+    }
+
+    /// <inheritdoc cref="ITenantOverviewService.GetPersonReviewAsync"/>
+    /// <param name="tenantId">The person's tenant.</param>
+    /// <param name="days">The length of the period: 14, 30 or 90.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    [HttpGet("overview/person/review")]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(TenantReviewResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<TenantReviewResponse>> GetPersonReview(
+        [FromQuery] Guid tenantId, [FromQuery] int days, CancellationToken ct = default)
+    {
+        var caller = HttpContext.GetAuthContext() ?? AuthContext.Unauthenticated();
+        if (!caller.IsAuthenticated)
+            return Unauthorized();
+
+        if (tenantId == Guid.Empty)
+            return Problem(
+                detail: "A tenant id is required.",
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "Bad Request");
+
+        if (!TenantReviewPeriods.IsSupported(days))
+            return UnsupportedPeriod();
+
+        var review = await _overviewService.GetPersonReviewAsync(
+            caller.SubjectId, tenantId, HttpContext.GetTenantlessTokenScopes(caller), caller.AuthType, days,
+            caller.LimitTo24Hours, ct);
+        return review is null
+            ? Problem(
+                detail: "No such person.",
+                statusCode: StatusCodes.Status404NotFound,
+                title: "Not Found")
+            : Ok(review);
     }
 
     /// <inheritdoc cref="ITenantService.CreateAsync"/>

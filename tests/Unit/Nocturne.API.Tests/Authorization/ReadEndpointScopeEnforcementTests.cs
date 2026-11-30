@@ -127,6 +127,7 @@ public class ReadEndpointScopeEnforcementTests
             ["TeamsController.GetStaffInviteInfo"] = V4Reason.CapabilityToken,
             ["TeamsController.GetAccessLinkInfo"] = V4Reason.CapabilityToken,
             ["MyTenantsController.GetPerson"] = V4Reason.ActionChecksAccess,
+            ["MyTenantsController.GetPersonReview"] = V4Reason.ActionChecksAccess,
             ["MyTenantsController.GetGroups"] = V4Reason.OwnData,
             ["OverviewAdmissionController.GetOverviewAdmission"] = V4Reason.ActionChecksAccess,
             ["PlatformController.GetTenants"] = V4Reason.OwnData,

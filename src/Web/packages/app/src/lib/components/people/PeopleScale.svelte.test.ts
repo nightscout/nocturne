@@ -60,6 +60,7 @@ vi.mock("#lib/api/generated/peopleViews.generated.remote.js", () => ({
 }));
 
 vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
+  getPersonReview: () => ({ current: undefined, error: undefined, loading: true, refresh: async () => {} }),
   getGroups: () => ({ current: [], error: undefined, loading: false, refresh: async () => {} }),
   getPerson: () => {
     throw new Error("No person is open");

@@ -98,6 +98,8 @@ public class TenantResolutionMiddleware
         new TenantlessPath("/api/v4/me/tenants/overview/groups", HttpMethods.Get),
         // One person of the same aggregation, read for the panel beside the list.
         new TenantlessPath("/api/v4/me/tenants/overview/person", HttpMethods.Get),
+        // That person's period statistics, for the same panel.
+        new TenantlessPath("/api/v4/me/tenants/overview/person/review", HttpMethods.Get),
         // The tenants whose live changes the same page hears about, which the web app signs into
         // the bridge's overview ticket. Keyed on SubjectId and refused to every credential issued
         // for one tenant.
