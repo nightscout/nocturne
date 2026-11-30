@@ -491,7 +491,8 @@ describe("a proposal", () => {
     render(GoalsPage);
 
     const row = page.getByTestId("goal-proposal");
-    await expect.element(row).toHaveTextContent("Dr. Lena Ortiz proposed a goal: Time above range, over 180 mg/dL, at most 30%");
+    await expect.element(row).toHaveTextContent("Dr. Lena Ortiz proposed a goal for Time above range, over 180 mg/dL.");
+    await expect.element(row).toHaveTextContent("at most 30%");
     await expect.element(row).toHaveTextContent(`Proposed ${formatMediumDate("2026-11-20T09:00:00Z")}`);
     const strip = page.getByRole("tablist", { name: "Goals" }).element();
     expect(row.element().compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -548,7 +549,7 @@ describe("a proposal", () => {
 
     const row = page.getByTestId("goal-proposal");
     await expect.element(row.getByTestId("goal-proposal-status")).toHaveTextContent("Waiting for an owner of this site to answer");
-    await expect.element(row).toHaveTextContent("You proposed a goal: Time above range");
+    await expect.element(row).toHaveTextContent("You proposed a goal for Time above range");
     expect(row.getByRole("button").elements()).toHaveLength(0);
   });
 
@@ -608,18 +609,29 @@ describe("retiring a goal", () => {
   });
 
   it("moves on to another goal when the retired goal leaves the strip", async () => {
-    const cv = makeGoal({ id: CV, field: "cv", label: "CV", color: undefined, range: undefined, steps: [] });
-    goals.data = makeGoals([makeGoal({ id: TIR }), cv], owner);
+    const above = makeGoal({
+      id: TAR,
+      field: "timeAbove",
+      label: "Time above range",
+      color: ChartColor.GlucoseHigh,
+      range: { low: 180, variesOverDay: false },
+      comparison: GoalComparison.AtMost,
+      value: 25,
+      steps: [],
+    });
+    goals.data = makeGoals([makeGoal({ id: TIR }), above], owner);
     calls.retire.mockImplementation(async () => {
-      goals.data = makeGoals([makeGoal({ id: TIR }), { ...cv, state: GoalState.Retired, endedAt: "2026-11-29T12:00:00Z" }], owner);
-      return cv;
+      goals.data = makeGoals([makeGoal({ id: TIR }), { ...above, state: GoalState.Retired, endedAt: "2026-11-29T12:00:00Z" }], owner);
+      return above;
     });
     render(GoalsPage);
 
-    await page.getByRole("tab", { name: /^CV/ }).click();
-    await expect.element(page.getByRole("tab", { name: /^CV/ })).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("tab", { name: /Time above range/ }).click();
+    await expect.element(page.getByRole("tab", { name: /Time above range/ })).toHaveAttribute("aria-selected", "true");
     await page.getByRole("button", { name: "Retire goal" }).click();
-    await page.getByRole("alertdialog").getByRole("button", { name: "Retire goal" }).click();
+    const confirm = page.getByRole("alertdialog", { name: "Retire this goal?" });
+    await expect.element(confirm).toHaveTextContent("Time above range, over 180 mg/dL: At most 25%.");
+    await confirm.getByRole("button", { name: "Retire goal" }).click();
 
     await vi.waitFor(() => expect(page.getByRole("alertdialog").elements()).toHaveLength(0));
     await expect.element(page.getByRole("tab", { name: /Time in consensus range/ })).toHaveAttribute("aria-selected", "true");
@@ -649,6 +661,6 @@ describe("retiring a goal", () => {
     await expect
       .element(page.getByTestId("goal-actions").getByRole("alert"))
       .toHaveTextContent("The goal changed after this page got it. Try again.");
-    expect(page.getByRole("alertdialog").elements()).toHaveLength(0);
+    await vi.waitFor(() => expect(page.getByRole("alertdialog").elements()).toHaveLength(0));
   });
 });
