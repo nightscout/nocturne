@@ -1,7 +1,6 @@
 import {
   GoalComparison,
-  GoalState,
-  type CustomReportFlagFact,
+  type GoalFact,
   type GoalNextStepRequest,
   type GoalPreset,
   type GoalRequest,
@@ -41,28 +40,43 @@ export interface GoalDraft {
   dueOn: string;
   /** The goal this one is the next step of. */
   followsId?: string;
+  /**
+   * The value the draft opened with, where the reader's unit cannot hold it exactly: as the API stores it, and as the
+   * field shows it. While the field still holds `shown`, the draft's value is `stored`, so a goal the reader does not
+   * change is sent as it was.
+   */
+  opened?: { stored: number; shown: number };
 }
 
-export function measureOfFact(fact: CustomReportFlagFact): GoalMeasure {
+export function measureOfFact(fact: GoalFact): GoalMeasure {
   return { dataset: fact.dataset, field: fact.field.name, label: fact.field.label, unit: fact.field.unit };
 }
 
 export function findGoalFact(
-  facts: CustomReportFlagFact[],
+  facts: GoalFact[],
   dataset: string,
   field: string
-): CustomReportFlagFact | undefined {
+): GoalFact | undefined {
   return facts.find((fact) => fact.dataset === dataset && fact.field.name === field);
 }
 
-/** A value in the fact's unit as the reader enters it: glucose in the reader's unit. */
+/**
+ * A value in the fact's unit as the reader enters it: glucose for a reader in mmol/L is converted, to one decimal
+ * place. Any other value, a glucose value in mg/dL too, is the API's own number.
+ */
 export function toDisplayValue(value: number, unit: string | undefined, units: GlucoseUnits): number {
-  return unit === GLUCOSE_UNIT ? convertToDisplayUnits(value, units) : value;
+  return entersTenths(unit, units) ? convertToDisplayUnits(value, units) : value;
 }
 
 /** A value the reader entered, in the fact's unit: glucose in mg/dL. */
 export function fromDisplayValue(value: number, unit: string | undefined, units: GlucoseUnits): number {
-  return unit === GLUCOSE_UNIT ? convertFromDisplayUnits(value, units) : value;
+  return entersTenths(unit, units) ? convertFromDisplayUnits(value, units) : value;
+}
+
+/** A stored value as a draft opens with it: what the field shows, and the stored value where the two differ. */
+function opening(stored: number, unit: string | undefined, units: GlucoseUnits): Pick<GoalDraft, "value" | "opened"> {
+  const shown = toDisplayValue(stored, unit, units);
+  return shown === stored ? { value: shown } : { value: shown, opened: { stored, shown } };
 }
 
 /** Whether the reader enters the fact's values in mmol/L, which takes one decimal place. */
@@ -70,19 +84,19 @@ export function entersTenths(unit: string | undefined, units: GlucoseUnits): boo
   return unit === GLUCOSE_UNIT && units === "mmol";
 }
 
-export function draftOfPreset(preset: GoalPreset, fact: CustomReportFlagFact, units: GlucoseUnits): GoalDraft {
+export function draftOfPreset(preset: GoalPreset, fact: GoalFact, units: GlucoseUnits): GoalDraft {
   const measure = measureOfFact(fact);
   return {
     measure,
     comparison: preset.comparison,
-    value: toDisplayValue(preset.value, measure.unit, units),
+    ...opening(preset.value, measure.unit, units),
     days: preset.days,
     dueOn: "",
   };
 }
 
 /** A new draft for a fact picked from the full list. The reader gives the comparison and the value. */
-export function draftOfFact(fact: CustomReportFlagFact): GoalDraft {
+export function draftOfFact(fact: GoalFact): GoalDraft {
   return {
     measure: measureOfFact(fact),
     comparison: GoalComparison.AtLeast,
@@ -97,7 +111,7 @@ export function draftOfNextStep(goal: GoalView, units: GlucoseUnits): GoalDraft 
   return {
     measure: { dataset: goal.dataset, field: goal.field, label: goal.label, unit: goal.unit },
     comparison: goal.comparison,
-    value: toDisplayValue(goal.value, goal.unit, units),
+    ...opening(goal.value, goal.unit, units),
     days: goal.days,
     dueOn: "",
     followsId: goal.id,
@@ -114,9 +128,17 @@ export function isComplete(draft: GoalDraft): draft is GoalDraft & { value: numb
   return draft.value != null && Number.isFinite(draft.value);
 }
 
-/** The draft's value in the fact's unit, as the API stores it; null until the reader gives one. */
+/**
+ * The draft's value in the fact's unit, as the API stores it; null until the reader gives one. A value the reader has
+ * not changed is the one the draft opened with (`GoalDraft.opened`), not that value converted there and back.
+ */
 export function storedValue(draft: GoalDraft, units: GlucoseUnits): number | null {
-  return isComplete(draft) ? fromDisplayValue(draft.value, draft.measure.unit, units) : null;
+  return isComplete(draft) ? sentValue(draft, units) : null;
+}
+
+function sentValue(draft: GoalDraft & { value: number }, units: GlucoseUnits): number {
+  if (draft.opened && draft.value === draft.opened.shown) return draft.opened.stored;
+  return fromDisplayValue(draft.value, draft.measure.unit, units);
 }
 
 /** The terms the API takes for a draft: the value in the fact's unit. */
@@ -124,7 +146,7 @@ export function termsOf(draft: GoalDraft & { value: number }, units: GlucoseUnit
   return {
     days: draft.days,
     comparison: draft.comparison,
-    value: fromDisplayValue(draft.value, draft.measure.unit, units),
+    value: sentValue(draft, units),
     dueOn: draft.dueOn || undefined,
   };
 }
@@ -138,14 +160,9 @@ export function requestOf(draft: GoalDraft & { value: number }, units: GlucoseUn
  * The first scope the fact needs that the reader does not hold, or null when the reader may check the fact. A fact
  * the API does not permit names a scope even when the reader's scopes do not show which.
  */
-export function missingScopeOf(fact: CustomReportFlagFact, granted: readonly string[]): string | null {
+export function missingScopeOf(fact: GoalFact, granted: readonly string[]): string | null {
   if (fact.field.permitted) return null;
   return fact.scopes.find((scope) => !satisfiesScope(granted, scope)) ?? fact.scopes[0] ?? "";
-}
-
-/** The goal in force on a fact, which a new goal on that fact can only follow. */
-export function goalInForce(goals: GoalView[], dataset: string, field: string): GoalView | undefined {
-  return goals.find((goal) => goal.state === GoalState.Active && goal.dataset === dataset && goal.field === field);
 }
 
 /** The API's messages for a refused goal, at the part of the form each belongs to. */

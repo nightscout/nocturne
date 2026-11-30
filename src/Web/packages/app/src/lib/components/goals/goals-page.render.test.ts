@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "svelte/server";
+import { GoalUncheckableReason } from "@nocturne/api-client";
 import { LayeredChart } from "@nocturne/charts";
 import { readReport } from "@nocturne/charts/core";
 import { makeGoal, makeGoals, makeTrajectoryRun } from "./goal-fixtures.js";
@@ -16,10 +17,18 @@ function serverQuery<T>(read: () => Promise<T>) {
 const reads = vi.hoisted(() => ({
   goals: (): Promise<unknown> => Promise.resolve(undefined),
   trajectory: (): Promise<unknown> => Promise.resolve(undefined),
+  /** Each request a trajectory was awaited for. */
+  awaited: [] as unknown[],
 }));
 
 vi.mock("#lib/api/generated/goals.generated.remote.js", () => ({ getGoals: () => serverQuery(() => reads.goals()) }));
-vi.mock("#lib/api/goal-trajectory.remote.js", () => ({ getGoalTrajectory: () => serverQuery(() => reads.trajectory()) }));
+vi.mock("#lib/api/goal-trajectory.remote.js", () => ({
+  getGoalTrajectory: (request: unknown) =>
+    serverQuery(() => {
+      reads.awaited.push(request);
+      return reads.trajectory();
+    }),
+}));
 
 const { default: GoalsPage } = await import("./GoalsPage.svelte");
 
@@ -29,6 +38,7 @@ const refused = (status: number) => Promise.reject({ status, body: { message: "T
 beforeEach(() => {
   reads.goals = async () => makeGoals([makeGoal({ dueOn: "2027-03-01" })]);
   reads.trajectory = async () => makeTrajectoryRun();
+  reads.awaited.length = 0;
 });
 
 describe("the Goals page in the server's render", () => {
@@ -46,6 +56,27 @@ describe("the Goals page in the server's render", () => {
     expect(body).toContain('data-testid="report-horizon-now-label"');
     expect(body).toContain('data-testid="report-horizon-mark-label"');
     expect(body).not.toContain('data-slot="skeleton"');
+    expect(reads.awaited, "the page waits once, for the goal its render selects").toEqual([
+      {
+        goalId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        dataset: "glucose_statistics",
+        field: "timeInRangePercent",
+        days: 14,
+        since: Date.parse("2026-08-10T09:00:00Z"),
+      },
+    ]);
+  });
+
+  it("waits for no chart for a goal the reader cannot check, and none where no goal is in force", async () => {
+    reads.goals = async () =>
+      makeGoals([makeGoal({ progress: undefined, uncheckable: GoalUncheckableReason.HistoryLimited })]);
+    const unchecked = await render(GoalsPage);
+    reads.goals = async () => makeGoals([]);
+    const empty = await render(GoalsPage);
+
+    expect(unchecked.body).toContain('data-testid="goal-unchecked"');
+    expect(empty.body).toContain('data-testid="goals-empty"');
+    expect(reads.awaited).toEqual([]);
   });
 
   it("shows the 720 px plot only where the chart's own box is wide enough for it, and keeps the box's height where it is not", async () => {

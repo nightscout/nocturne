@@ -524,6 +524,77 @@ public partial class FlagFactEvaluatorTests
         GoalViews.CanAccept(GoalOn("timeBelow", GoalComparison.AtMost, 3, state: GoalState.Proposed) with { PreviousGoalId = active.Id }, byId)
             .Should().BeTrue();
         GoalViews.CanAccept(active, byId).Should().BeFalse("only a proposal is accepted");
+        views.Select(v => v.CannotAccept).Should().Equal(GoalAcceptRefusal.PredecessorReplaced, GoalAcceptRefusal.FactHasActiveGoal);
+    }
+
+    [Fact]
+    public void A_goal_says_why_no_owner_can_accept_it_and_a_reader_who_is_not_one_why_they_cannot()
+    {
+        var judging = new GoalJudging(null, null, null, null, null);
+        var active = GoalOn("cv", GoalComparison.AtMost, 36);
+        var retired = GoalOn("timeBelow", GoalComparison.AtMost, 6, state: GoalState.Retired);
+        var blocked = GoalOn("cv", GoalComparison.AtMost, 33, state: GoalState.Proposed);
+        var stranded = GoalOn("timeBelow", GoalComparison.AtMost, 4, state: GoalState.Proposed) with { PreviousGoalId = retired.Id };
+        var orphan = GoalOn("timeBelow", GoalComparison.AtMost, 4, state: GoalState.Proposed) with { PreviousGoalId = Guid.NewGuid() };
+        var nextStep = GoalOn("cv", GoalComparison.AtMost, 33, state: GoalState.Proposed) with { PreviousGoalId = active.Id };
+        var open = GoalOn("timeAbove", GoalComparison.AtMost, 25, state: GoalState.Proposed);
+        IReadOnlyList<Goal> goals = [active, retired, blocked, stranded, orphan, nextStep, open];
+        var all = goals.ToDictionary(g => g.Id);
+
+        IReadOnlyList<GoalView> views = [.. goals.Select(g => GoalViews.Of(g, judging, all))];
+
+        views.Select(v => v.CannotAccept).Should().Equal(
+            GoalAcceptRefusal.NotProposed,
+            GoalAcceptRefusal.NotProposed,
+            GoalAcceptRefusal.FactHasActiveGoal,
+            GoalAcceptRefusal.PredecessorReplaced,
+            GoalAcceptRefusal.PredecessorReplaced,
+            null,
+            null);
+        views.Should().AllSatisfy(v => v.CanAccept.Should().Be(v.CannotAccept is null));
+        GoalViews.ForReader(views, actsAsOwner: true).Should().BeSameAs(views);
+        GoalViews.ForReader(views, actsAsOwner: false).Select(v => v.CannotAccept).Should().Equal(
+            GoalAcceptRefusal.NotProposed,
+            GoalAcceptRefusal.NotProposed,
+            GoalAcceptRefusal.FactHasActiveGoal,
+            GoalAcceptRefusal.PredecessorReplaced,
+            GoalAcceptRefusal.PredecessorReplaced,
+            GoalAcceptRefusal.NotOwner,
+            GoalAcceptRefusal.NotOwner);
+    }
+
+    [Theory]
+    [InlineData(true, true, true, null)]
+    [InlineData(false, true, true, GoalSetRefusal.NoWriteAccess)]
+    [InlineData(true, false, true, GoalSetRefusal.NotOwner)]
+    [InlineData(true, false, false, GoalSetRefusal.NotOwner)]
+    [InlineData(true, true, false, GoalSetRefusal.OwnerNeedsOwnSession)]
+    public void A_reader_cannot_set_a_goal_without_the_scope_an_owner_membership_and_a_credential_that_acts_as_owner(
+        bool goalsWrite, bool ownerMembership, bool credentialActsAsOwner, GoalSetRefusal? refusal) =>
+        GoalViews.SetRefusalOf(goalsWrite, ownerMembership, credentialActsAsOwner).Should().Be(refusal);
+
+    [Fact]
+    public void A_fact_names_its_goal_in_force_and_no_goal_that_is_proposed_ended_or_on_another_fact()
+    {
+        var fact = new CustomReportFlagFact(
+            "glucose_statistics",
+            new CustomReportField("cv", "CV", "percent", "%", "CV", null, true, null, null, false),
+            "period", null, [Scope.GlucoseRead, Scope.ReportsRead], 90);
+        var active = GoalOn("cv", GoalComparison.AtMost, 36);
+        IReadOnlyList<Goal> others =
+        [
+            GoalOn("cv", GoalComparison.AtMost, 40, state: GoalState.Retired),
+            GoalOn("cv", GoalComparison.AtMost, 33, state: GoalState.Proposed),
+            GoalOn("timeBelow", GoalComparison.AtMost, 4),
+            GoalOn("cv", GoalComparison.AtMost, 36) with { Dataset = "other" },
+        ];
+
+        GoalFact.Of(fact, others).GoalInForceId.Should().BeNull();
+        var inForce = GoalFact.Of(fact, [.. others, active]);
+
+        inForce.GoalInForceId.Should().Be(active.Id);
+        (inForce.Dataset, inForce.Field, inForce.Kind, inForce.Range, inForce.Scopes, inForce.MaxDays, inForce.Band)
+            .Should().Be((fact.Dataset, fact.Field, fact.Kind, fact.Range, fact.Scopes, fact.MaxDays, fact.Band));
     }
 
     // ---- the read audit ----

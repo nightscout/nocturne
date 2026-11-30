@@ -253,13 +253,33 @@ export function recordLine(goal: RuledGoal, entry: GoalRecordEntry, viewerId: st
   }
 }
 
-/** A proposal that waits for an owner: who proposed a goal for which fact, the goal's terms, and when. */
+/**
+ * The terms of the goal a next step follows, in brackets after a sentence's words for that goal: " (at most 36%)". Empty
+ * where the goal's steps do not hold the goal it follows.
+ */
+function followedTerms(goal: Pick<GoalView, "previousGoalId" | "steps" | "unit">): string {
+  const followed = goal.steps.find((step) => step.goalId === goal.previousGoalId);
+  return followed ? ` (${ruleInSentence({ unit: goal.unit, comparison: followed.comparison, value: followed.value, dueOn: undefined })})` : "";
+}
+
+/**
+ * A proposal that waits for an owner: who proposed a goal for which fact, the goal's terms, and when. A proposal that
+ * is the next step of a goal says so, with the terms of the goal it follows: accepting it ends that goal.
+ */
 export function proposalLine(goal: GoalView, viewerId: string | undefined): string {
   const proposed = goal.record.find((entry) => entry.kind === GoalEventKind.Proposed);
   const who = memberName(goal.proposedBy ?? proposed, viewerId);
   const days = formatNumber(goal.days);
   const on = formatMediumDate(proposed?.at ?? goal.createdAt);
-  return `${who} proposed a goal for ${measureName(goal)}. The goal is ${ruleInSentence(goal)}, for the last ${days} days. Proposed ${on}.`;
+  const terms = `${ruleInSentence(goal)}, for the last ${days} days. Proposed ${on}.`;
+  return goal.previousGoalId
+    ? `${who} proposed the next step of the goal for ${measureName(goal)}${followedTerms(goal)}. The next step is ${terms}`
+    : `${who} proposed a goal for ${measureName(goal)}. The goal is ${terms}`;
+}
+
+/** What accepting a next step does to the goal it follows, for the confirmation an owner gets. */
+export function acceptStepLine(goal: Pick<GoalView, "previousGoalId" | "steps" | "unit">): string {
+  return `The goal in force${followedTerms(goal)} moves to Past goals. Its record stays.`;
 }
 
 /** How a goal that is no longer in force ended. */

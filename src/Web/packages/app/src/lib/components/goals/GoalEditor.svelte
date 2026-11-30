@@ -11,14 +11,12 @@
     open: boolean;
     /** An owner sets a goal, in force at once; any other reader proposes one. */
     isOwner: boolean;
-    /** The site's goals: a fact with a goal in force takes no new goal, only that goal's next step. */
-    goals: GoalView[];
     /** The goal the editor writes the next step of; none for a new goal. */
     follows?: GoalView | null;
     onsaved?: (goal: GoalView) => void;
   }
 
-  let { open = $bindable(), isOwner, goals, follows = null, onsaved }: Props = $props();
+  let { open = $bindable(), isOwner, follows = null, onsaved }: Props = $props();
 
   const title = $derived.by(() => {
     if (follows) return isOwner ? "Set the next step" : "Propose the next step";
@@ -38,7 +36,6 @@
     </Sheet.Header>
     <GoalEditorForm
       {isOwner}
-      {goals}
       {follows}
       {action}
       onsaved={(goal) => {

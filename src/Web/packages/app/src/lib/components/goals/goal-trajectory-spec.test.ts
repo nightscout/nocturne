@@ -2,8 +2,14 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { readReport } from "@nocturne/charts/core";
-import { makeTrajectoryRun } from "./goal-fixtures.js";
-import { forCard, goalTrajectorySpec, MAX_TRAJECTORY_DAYS, trajectoryAhead } from "./goal-trajectory-spec.js";
+import { makeGoal, makeTrajectoryRun } from "./goal-fixtures.js";
+import {
+  forCard,
+  goalTrajectorySpec,
+  MAX_TRAJECTORY_DAYS,
+  trajectoryAhead,
+  trajectoryRequest,
+} from "./goal-trajectory-spec.js";
 
 const FIXTURE = fileURLToPath(new URL("./goal-trajectory-spec.fixture.json", import.meta.url));
 const DAY_MS = 86_400_000;
@@ -61,6 +67,25 @@ describe("a goal's trajectory spec", () => {
 
   it("reaches no further back for a goal with a long time to its due date: the time before the goal is not its own", () => {
     expect(daysBack(goalTrajectorySpec({ ...request, since: now - 10 * DAY_MS }, now))).toBe(28);
+  });
+});
+
+describe("the request for a goal's trajectory", () => {
+  it("names the goal, its fact and days, from the start of its first step", () => {
+    const goal = makeGoal({ days: 30 });
+
+    expect(trajectoryRequest(goal)).toEqual({
+      goalId: goal.id,
+      dataset: "glucose_statistics",
+      field: "timeInRangePercent",
+      days: 30,
+      since: Date.parse("2026-08-10T09:00:00Z"),
+    });
+  });
+
+  it("starts at the goal's own agreement, or where it was written, for a goal with no steps", () => {
+    expect(trajectoryRequest(makeGoal({ steps: [] })).since).toBe(Date.parse("2026-11-14T09:00:00Z"));
+    expect(trajectoryRequest(makeGoal({ steps: [], agreedAt: undefined })).since).toBe(Date.parse("2026-11-13T09:00:00Z"));
   });
 });
 

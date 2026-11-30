@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GoalComparison, GoalState } from "@nocturne/api-client";
+import { GoalComparison } from "@nocturne/api-client";
 import { GoalNextStepRequestSchema, GoalRequestSchema } from "@nocturne/api-client/schemas";
 import { makeFacts, makeGoal } from "./goal-fixtures.js";
 import {
@@ -12,7 +12,6 @@ import {
   fieldErrorsOf,
   findGoalFact,
   fromDisplayValue,
-  goalInForce,
   isComplete,
   measureOfFact,
   missingScopeOf,
@@ -58,6 +57,45 @@ describe("a goal's value in the reader's unit", () => {
     draft.value = 8;
     expect(isComplete(draft) && termsOf(draft, "mmol").value).toBe(144);
     expect(toDisplayValue(144, "mg/dL", "mmol")).toBe(8);
+  });
+
+  it("sends a glucose value the reader did not change as the API stores it, not converted there and back", () => {
+    const goal = makeGoal({ field: "mean", label: "Mean glucose", unit: "mg/dL", comparison: GoalComparison.AtMost, value: 161 });
+
+    const draft = draftOfNextStep(goal, "mmol");
+
+    expect(draft.value).toBe(8.9);
+    expect(draft.opened).toEqual({ stored: 161, shown: 8.9 });
+    expect(fromDisplayValue(8.9, "mg/dL", "mmol"), "the value converted back is another").toBe(160);
+    expect(storedValue(draft, "mmol")).toBe(161);
+    expect(isComplete(draft) && termsOf(draft, "mmol").value).toBe(161);
+
+    draft.value = 9;
+    expect(storedValue(draft, "mmol")).toBe(162);
+    expect(isComplete(draft) && termsOf(draft, "mmol").value).toBe(162);
+    draft.value = 8.9;
+    expect(storedValue(draft, "mmol"), "the value it opened with, entered again").toBe(161);
+  });
+
+  it("keeps the decimal places of a glucose value for a reader in mg/dL", () => {
+    const goal = makeGoal({ field: "sd", label: "SD", unit: "mg/dL", comparison: GoalComparison.AtMost, value: 40.5 });
+
+    const draft = draftOfNextStep(goal, "mg/dl");
+
+    expect(draft.value).toBe(40.5);
+    expect(draft.opened).toBeUndefined();
+    expect(isComplete(draft) && termsOf(draft, "mg/dl").value).toBe(40.5);
+    expect(toDisplayValue(40.5, "mg/dL", "mg/dl")).toBe(40.5);
+    expect(fromDisplayValue(40.5, "mg/dL", "mg/dl")).toBe(40.5);
+  });
+
+  it("opens a glucose preset for a mmol/L reader on the preset's own value", () => {
+    const preset = { dataset: "glucose_statistics", field: "mean", days: 14, comparison: GoalComparison.AtMost, value: 154 };
+
+    const draft = draftOfPreset(preset, mean, "mmol");
+
+    expect(draft.value).toBe(8.5);
+    expect(isComplete(draft) && requestOf(draft, "mmol").value).toBe(154);
   });
 });
 
@@ -139,15 +177,6 @@ describe("which facts a reader can write a goal on", () => {
   it("still names a scope when the reader's scopes do not show which is missing", () => {
     expect(missingScopeOf(ownRange, ["*"])).toBe("glucose.read");
     expect(missingScopeOf({ ...ownRange, scopes: [] }, [])).toBe("");
-  });
-
-  it("finds the goal in force on a fact, and none for a proposal or another fact", () => {
-    const active = makeGoal();
-    const proposal = makeGoal({ id: "p", field: "cv", state: GoalState.Proposed });
-
-    expect(goalInForce([proposal, active], "glucose_statistics", "timeInRangePercent")).toBe(active);
-    expect(goalInForce([proposal, active], "glucose_statistics", "cv")).toBeUndefined();
-    expect(goalInForce([proposal, active], "other", "timeInRangePercent")).toBeUndefined();
   });
 });
 

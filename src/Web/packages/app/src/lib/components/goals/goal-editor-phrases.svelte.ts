@@ -1,4 +1,10 @@
-import { GoalFigureData, type GoalFigure, type GoalPresetSet, type GoalView } from "@nocturne/api-client";
+import {
+  GoalAcceptRefusal,
+  GoalFigureData,
+  GoalSetRefusal,
+  type GoalFigure,
+  type GoalPresetSet,
+} from "@nocturne/api-client";
 import { scopeLabels } from "#lib/constants/scope-labels.svelte.js";
 import type { ProblemCodeMessages } from "#lib/forms/submit-error.js";
 import { wholePercent } from "#lib/components/people/review-format.js";
@@ -74,9 +80,25 @@ export function goalRefusals(isOwner: boolean): ProblemCodeMessages {
   };
 }
 
-/** Why an owner cannot accept a proposal now. The owner can still decline it. */
-export function cannotAcceptLine(goal: Pick<GoalView, "previousGoalId">): string {
-  return goal.previousGoalId
-    ? "You cannot accept this step. The goal that it follows is no longer in force."
-    : "You cannot accept this proposal. This measure has a goal in force.";
+/** The sentence for each reason the API gives that the reader cannot accept a goal. An owner can still decline it. */
+const CANNOT_ACCEPT: Record<GoalAcceptRefusal, string> = {
+  [GoalAcceptRefusal.NotProposed]: "You cannot accept this goal. It is not a proposal.",
+  [GoalAcceptRefusal.PredecessorReplaced]: "You cannot accept this step. The goal that it follows is no longer in force.",
+  [GoalAcceptRefusal.FactHasActiveGoal]: "You cannot accept this proposal. This measure has a goal in force.",
+  [GoalAcceptRefusal.NotOwner]: "Only an owner of this site can accept a proposal.",
+};
+
+/** Why the reader cannot accept a goal, as the API's reason says; null when the API gives none. */
+export function cannotAcceptLine(reason: GoalAcceptRefusal | undefined): string | null {
+  return reason ? CANNOT_ACCEPT[reason] : null;
+}
+
+/**
+ * What the page tells a reader who can only propose, from the API's reason. Only an owner on a credential that cannot
+ * act as one gets a sentence: any other reader who proposes has nothing to do about it.
+ */
+export function cannotSetLine(reason: GoalSetRefusal | undefined): string | null {
+  return reason === GoalSetRefusal.OwnerNeedsOwnSession
+    ? "You are an owner of this site. To set goals, sign in to this site."
+    : null;
 }

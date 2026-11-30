@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { GoalFigureData, GoalUncheckableReason } from "@nocturne/api-client";
+import { GoalAcceptRefusal, GoalFigureData, GoalSetRefusal, GoalUncheckableReason } from "@nocturne/api-client";
 import { makeFacts, makeFigure } from "./goal-fixtures.js";
 import {
   cannotAcceptLine,
+  cannotSetLine,
   figureNote,
   goalRefusals,
   inForceLine,
@@ -69,11 +70,23 @@ describe("the editor's words", () => {
     expect(owner.goal_predecessor_replaced).toBe("The goal that this step follows is no longer in force.");
   });
 
-  it("says why an owner cannot accept a proposal", () => {
-    expect(cannotAcceptLine({ previousGoalId: "a" })).toBe(
-      "You cannot accept this step. The goal that it follows is no longer in force."
+  it("has a sentence for each reason the API gives that a reader cannot accept a goal, and none without a reason", () => {
+    expect(Object.values(GoalAcceptRefusal).map((reason) => [reason, cannotAcceptLine(reason)])).toEqual([
+      [GoalAcceptRefusal.NotProposed, "You cannot accept this goal. It is not a proposal."],
+      [GoalAcceptRefusal.PredecessorReplaced, "You cannot accept this step. The goal that it follows is no longer in force."],
+      [GoalAcceptRefusal.FactHasActiveGoal, "You cannot accept this proposal. This measure has a goal in force."],
+      [GoalAcceptRefusal.NotOwner, "Only an owner of this site can accept a proposal."],
+    ]);
+    expect(cannotAcceptLine(undefined)).toBeNull();
+  });
+
+  it("tells only an owner on a credential that cannot act as one why they can only propose", () => {
+    expect(cannotSetLine(GoalSetRefusal.OwnerNeedsOwnSession)).toBe(
+      "You are an owner of this site. To set goals, sign in to this site."
     );
-    expect(cannotAcceptLine({})).toBe("You cannot accept this proposal. This measure has a goal in force.");
+    expect(cannotSetLine(GoalSetRefusal.NotOwner)).toBeNull();
+    expect(cannotSetLine(GoalSetRefusal.NoWriteAccess)).toBeNull();
+    expect(cannotSetLine(undefined)).toBeNull();
   });
 
   it("labels a glucose fact with the reader's unit and any other fact with its own", () => {

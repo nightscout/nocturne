@@ -1,12 +1,13 @@
 import {
   ChartColor,
+  GoalAcceptRefusal,
   GoalComparison,
   GoalEventKind,
   GoalOutcome,
   GoalState,
   GoalFigureData,
-  type CustomReportFlagFact,
   type CustomReportRunResponse,
+  type GoalFact,
   type GoalFactsResponse,
   type GoalFigure,
   type GoalProgress,
@@ -75,6 +76,7 @@ export function makeGoal(over: Partial<GoalView> = {}): GoalView {
     ],
     progress: makeProgress(),
     canAccept: false,
+    cannotAccept: GoalAcceptRefusal.NotProposed,
     overdue: false,
     ...over,
   };
@@ -172,7 +174,7 @@ export function makeTrajectoryRun(over: { measured?: number[]; timeZone?: string
   };
 }
 
-function fact(name: string, label: string, unit: string, scopes: string[], permitted = true): CustomReportFlagFact {
+function fact(name: string, label: string, unit: string, scopes: string[], permitted = true): GoalFact {
   return {
     dataset: "glucose_statistics",
     field: { name, label, kind: unit === "%" ? "percent" : "number", unit, description: label, permitted, setting: false },

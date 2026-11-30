@@ -363,6 +363,38 @@ public class GoalsControllerTests
             It.IsAny<IServiceProvider>(), _time.GetUtcNow(), StatusCodes.Status200OK, It.IsAny<CancellationToken>()));
     }
 
+    [Theory]
+    [InlineData(true, true, AuthType.SessionCookie, null)]
+    [InlineData(true, true, AuthType.OAuthAccessToken, GoalSetRefusal.OwnerNeedsOwnSession)]
+    [InlineData(true, true, AuthType.DirectGrant, GoalSetRefusal.OwnerNeedsOwnSession)]
+    [InlineData(false, true, AuthType.SessionCookie, GoalSetRefusal.NotOwner)]
+    [InlineData(true, false, AuthType.SessionCookie, GoalSetRefusal.NoWriteAccess)]
+    public async Task The_list_says_why_the_caller_cannot_set_a_goal(bool owner, bool goalsWrite, AuthType authType, GoalSetRefusal? cannotSet)
+    {
+        IsMember(owner);
+        var scopes = goalsWrite ? Proposer : new HashSet<string> { Scope.ReportsRead };
+
+        var result = await Controller(scopes, authType: authType).GetGoals(ct: CancellationToken.None);
+
+        var body = result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<GoalsResponse>().Which;
+        body.CannotSet.Should().Be(cannotSet);
+        body.CanSet.Should().Be(cannotSet is null);
+    }
+
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, GoalAcceptRefusal.NotOwner)]
+    public async Task A_goal_an_owner_can_accept_says_that_a_caller_who_is_not_one_cannot(bool owner, GoalAcceptRefusal? cannotAccept)
+    {
+        IsMember(owner);
+        _goals.Setup(g => g.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([GoalOf(GoalState.Proposed)]);
+
+        var result = await Controller(Proposer).GetGoals(ct: CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<GoalsResponse>()
+            .Which.Goals.Should().ContainSingle().Which.CannotAccept.Should().Be(cannotAccept);
+    }
+
     [Fact]
     public async Task The_list_without_progress_states_the_terms_and_judges_nothing()
     {
@@ -381,19 +413,38 @@ public class GoalsControllerTests
     }
 
     [Fact]
-    public void The_facts_are_the_catalogues_for_the_callers_scopes()
+    public async Task A_proposal_a_member_writes_comes_back_as_one_they_cannot_accept()
+    {
+        IsMember(owner: false);
+        Creates(byOwner: false);
+
+        var result = await Controller(Proposer).CreateGoal(Request, CancellationToken.None);
+
+        result.Should().BeOfType<ObjectResult>().Which.Value.Should().BeOfType<GoalView>()
+            .Which.CannotAccept.Should().Be(GoalAcceptRefusal.NotOwner);
+    }
+
+    [Fact]
+    public async Task The_facts_are_the_catalogues_for_the_callers_scopes_each_with_its_goal_in_force()
     {
         IReadOnlyList<GoalPresetSet> presets = [new("set", "Source", [])];
-        IReadOnlyList<CustomReportFlagFact> facts = [];
+        static CustomReportFlagFact Fact(string field) => new(
+            "glucose_statistics",
+            new CustomReportField(field, field, "percent", "%", field, null, true, null, null, false),
+            "period", null, [Scope.GlucoseRead], 90);
+        var active = GoalOf(GoalState.Active);
+        var proposed = GoalOf(GoalState.Proposed) with { Field = "cv" };
         _catalogue.Setup(c => c.Presets).Returns(presets);
-        _catalogue.Setup(c => c.FactsFor(Proposer)).Returns(facts);
+        _catalogue.Setup(c => c.FactsFor(Proposer)).Returns([Fact("timeInRangePercent"), Fact("cv")]);
+        _goals.Setup(g => g.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([proposed, active]);
 
-        var body = Controller(Proposer, clamped: true).GetGoalFacts().Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<GoalFactsResponse>().Which;
+        var result = await Controller(Proposer, clamped: true).GetGoalFacts(CancellationToken.None);
 
+        var body = result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<GoalFactsResponse>().Which;
         body.HistoryLimited.Should().BeTrue();
-
         body.Presets.Should().BeSameAs(presets);
-        body.Facts.Should().BeSameAs(facts);
+        body.Facts.Select(f => (f.Field.Name, f.GoalInForceId)).Should().Equal(("timeInRangePercent", active.Id), ("cv", null));
+        body.Facts.Should().OnlyContain(f => f.Dataset == "glucose_statistics" && f.Kind == "period" && f.MaxDays == 90 && f.Scopes.Single() == Scope.GlucoseRead);
     }
 
     // ---- the figure a goal would be compared with ----

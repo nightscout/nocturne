@@ -11,8 +11,9 @@
   import Target from "@lucide/svelte/icons/target";
   import History from "@lucide/svelte/icons/history";
   import Plus from "@lucide/svelte/icons/plus";
-  import { GoalState, type GoalView } from "@nocturne/api-client";
+  import { GoalState, GoalUncheckableReason, type GoalView } from "@nocturne/api-client";
   import { getGoals, retireGoal } from "#lib/api/generated/goals.generated.remote.js";
+  import { getGoalTrajectory } from "#lib/api/goal-trajectory.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import {
@@ -35,15 +36,19 @@
   import GoalRecord from "./GoalRecord.svelte";
   import GoalStrip from "./GoalStrip.svelte";
   import GoalTrajectory from "./GoalTrajectory.svelte";
-  import { afterGoalWrite } from "./after-write.js";
-  import { goalRefusals } from "./goal-editor-phrases.svelte.js";
+  import { cannotSetLine, goalRefusals, missingScopeLine } from "./goal-editor-phrases.svelte.js";
   import { declinedLine, endedLine, goalRule, measureName, uncheckableLine } from "./goal-phrases.svelte.js";
+  import { trajectoryRequest } from "./goal-trajectory-spec.js";
   import { settled } from "./settled.js";
 
   const goalsQuery = getGoals();
   // The server waits for the goals, so its render holds the strip, or the error where the read failed. A query's
   // `current` is empty on the server, and reading it there is what gives the browser its first value.
   const awaited = browser ? undefined : await settled(goalsQuery);
+  // The server waits for the chart of the goal its render selects too. Here, and not in GoalTrajectory, which says why.
+  const firstGoal = awaited?.value?.goals.find((g) => g.state === GoalState.Active);
+  const firstRun =
+    firstGoal && !firstGoal.uncheckable ? await settled(getGoalTrajectory(trajectoryRequest(firstGoal))) : undefined;
   const response = $derived(goalsQuery.current ?? awaited?.value);
   const failure = $derived(goalsQuery.error ?? awaited?.error);
   const goals = $derived(response?.goals ?? []);
@@ -77,6 +82,13 @@
 
   const canSet = $derived(response?.canSet ?? false);
   const canWrite = $derived(canSet || (response?.canPropose ?? false));
+  const cannotSet = $derived(cannotSetLine(response?.cannotSet));
+  /** Why the reader cannot write the selected goal's next step: their access does not include the goal's data. */
+  const noNextStep = $derived(
+    selectedGoal?.uncheckable === GoalUncheckableReason.MissingScope
+      ? missingScopeLine(selectedGoal.missingScope ?? "")
+      : null
+  );
 
   let editorOpen = $state(false);
   /** The goal the editor writes the next step of; null for a new goal. */
@@ -92,18 +104,13 @@
   let retireBusy = $state(false);
   let retireFailure = $state<string | null>(null);
 
-  /**
-   * The confirmation stays open until the page has taken the retire in. The retired goal leaves the strip, and its
-   * panel, which the confirmation was opened from, goes with it: a confirmation that closes while that panel is
-   * replaced leaves the page without its controls.
-   */
+  /** The confirmation stays open, and busy, until the retire is done. */
   async function retire() {
     if (!retiring || retireBusy) return;
     retireBusy = true;
     retireFailure = null;
     try {
       await retireGoal(retiring.id);
-      await afterGoalWrite();
       retiring = null;
     } catch (err) {
       retireFailure = describeSubmitError(err, "Could not retire the goal. Try again.", goalRefusals(true));
@@ -111,7 +118,7 @@
     retireBusy = false;
   }
 
-  /** Selects a goal a write put in force. Its callers wait for the page first (`afterGoalWrite`). */
+  /** Selects a goal a write put in force. */
   function select(goal: GoalView) {
     picked = goal.id;
   }
@@ -139,6 +146,9 @@
         </Button>
       {/if}
     </div>
+    {#if cannotSet}
+      <p class="basis-full text-end text-xs text-muted-foreground" data-testid="goal-cannot-set">{cannotSet}</p>
+    {/if}
   </div>
 
   {#if failure && !response}
@@ -179,7 +189,7 @@
                   {#if unchecked}
                     <p class="py-12 text-center text-sm text-muted-foreground" data-testid="goal-unchecked">{unchecked}</p>
                   {:else}
-                    <GoalTrajectory goal={selectedGoal} />
+                    <GoalTrajectory goal={selectedGoal} first={selectedGoal.id === firstGoal?.id ? firstRun : undefined} />
                   {/if}
                 </CardContent>
               </div>
@@ -194,7 +204,13 @@
                 {#if canWrite}
                   {@const goal = selectedGoal}
                   <CardFooter class="flex flex-wrap gap-2 border-t" data-testid="goal-actions">
-                    <Button variant="outline" size="sm" onclick={() => openEditor(goal)}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={noNextStep !== null}
+                      aria-describedby={noNextStep ? "goal-no-next-step" : undefined}
+                      onclick={() => openEditor(goal)}
+                    >
                       {#if canSet}Set the next step{:else}Propose the next step{/if}
                     </Button>
                     {#if canSet}
@@ -208,6 +224,11 @@
                       >
                         Retire goal
                       </Button>
+                    {/if}
+                    {#if noNextStep}
+                      <p id="goal-no-next-step" class="basis-full text-xs text-pretty" data-testid="goal-no-next-step">
+                        {noNextStep}
+                      </p>
                     {/if}
                   </CardFooter>
                 {/if}
@@ -276,7 +297,6 @@
   <GoalEditor
     bind:open={editorOpen}
     isOwner={canSet}
-    {goals}
     follows={following}
     onsaved={select}
   />

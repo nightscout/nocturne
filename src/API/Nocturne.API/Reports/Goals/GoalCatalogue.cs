@@ -23,12 +23,41 @@ public sealed record GoalPresetSet(
     [property: Required] string Source,
     [property: Required] IReadOnlyList<GoalPreset> Goals);
 
+/// <summary>A fact a goal may name, as the custom reports catalogue lists it, and its goal in force.</summary>
+/// <param name="Dataset">The dataset that has the field.</param>
+/// <param name="Field">The field, permitted or not by the caller's scopes.</param>
+/// <param name="Kind">The kind of the fact; a goal names a period fact.</param>
+/// <param name="Range">The range the fact is judged over, as the catalogue names it.</param>
+/// <param name="Scopes">Every scope the fact needs.</param>
+/// <param name="MaxDays">The most days a goal on the fact may cover.</param>
+/// <param name="Band">The glucose band a time figure is the share of the time of.</param>
+/// <param name="GoalInForceId">
+/// The goal in force on the fact; null when it has none. A fact with one takes no new goal, only that goal's next step.
+/// </param>
+public sealed record GoalFact(
+    [property: Required] string Dataset,
+    [property: Required] CustomReportField Field,
+    [property: Required] string Kind,
+    string? Range,
+    [property: Required] IReadOnlyList<string> Scopes,
+    int? MaxDays,
+    CustomReportFlagFactBand? Band,
+    Guid? GoalInForceId)
+{
+    /// <summary><paramref name="fact"/> with the goal of <paramref name="goals"/> that is in force on it.</summary>
+    public static GoalFact Of(CustomReportFlagFact fact, IReadOnlyList<Goal> goals) => new(
+        fact.Dataset, fact.Field, fact.Kind, fact.Range, fact.Scopes, fact.MaxDays, fact.Band,
+        GoalViews.ActiveOn(fact.Dataset, fact.Field.Name, goals)?.Id);
+}
+
 /// <summary>The facts a goal may name, and the consensus sets the editor offers first.</summary>
-/// <param name="Facts">Every period fact, each field permitted or not by the caller's scopes, with the scopes it needs.</param>
+/// <param name="Facts">
+/// Every period fact, each field permitted or not by the caller's scopes, with the scopes it needs and its goal in force.
+/// </param>
 /// <param name="HistoryLimited">The caller reads only the last 24 hours of the person, so can check no goal's progress.</param>
 public sealed record GoalFactsResponse(
     [property: Required] IReadOnlyList<GoalPresetSet> Presets,
-    [property: Required] IReadOnlyList<CustomReportFlagFact> Facts,
+    [property: Required] IReadOnlyList<GoalFact> Facts,
     [property: Required] bool HistoryLimited);
 
 /// <summary>The facts a goal may name, the consensus presets, and the checks a goal takes before it is saved.</summary>

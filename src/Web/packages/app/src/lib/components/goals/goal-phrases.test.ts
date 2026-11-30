@@ -15,6 +15,7 @@ import {
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { CLINICIAN, VIEWER, makeGoal, makeProgress } from "./goal-fixtures.js";
 import {
+  acceptStepLine,
   changeLine,
   declinedLine,
   dueDate,
@@ -353,6 +354,45 @@ describe("what the page states for a goal", () => {
       "Dr. Lena Ortiz proposed a goal for Time above consensus range, over 180 mg/dL. The goal is at most 25% by Apr 1, 2027, for the last 14 days. Proposed Nov 27, 2026."
     );
     expect(proposalLine(proposal, CLINICIAN)).toMatch(/^You proposed a goal for /);
+  });
+
+  it("states a proposal that is a next step as one, with the terms of the goal it follows", () => {
+    const step = makeGoal({
+      id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      field: "cv",
+      label: "CV",
+      range: undefined,
+      state: GoalState.Proposed,
+      comparison: GoalComparison.AtMost,
+      value: 33,
+      previousGoalId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      proposedBy: { subjectId: CLINICIAN, name: "Dr. Lena Ortiz" },
+      record: [{ kind: GoalEventKind.Proposed, subjectId: CLINICIAN, name: "Dr. Lena Ortiz", at: "2026-11-27T15:00:00Z" }],
+      steps: [
+        { goalId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", comparison: GoalComparison.AtMost, value: 36, state: GoalState.Active },
+        { goalId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", comparison: GoalComparison.AtMost, value: 33, state: GoalState.Proposed },
+      ],
+    });
+
+    expect(proposalLine(step, VIEWER)).toBe(
+      "Dr. Lena Ortiz proposed the next step of the goal for CV (at most 36%). The next step is at most 33%, for the last 14 days. Proposed Nov 27, 2026."
+    );
+    expect(acceptStepLine(step)).toBe("The goal in force (at most 36%) moves to Past goals. Its record stays.");
+  });
+
+  it("states a next step without the terms of the goal it follows where the reader was not given that goal", () => {
+    const step = makeGoal({
+      label: "CV",
+      range: undefined,
+      state: GoalState.Proposed,
+      comparison: GoalComparison.AtMost,
+      value: 33,
+      previousGoalId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      steps: [],
+    });
+
+    expect(proposalLine(step, CLINICIAN)).toMatch(/^You proposed the next step of the goal for CV\. The next step is at most 33%, /);
+    expect(acceptStepLine(step)).toBe("The goal in force moves to Past goals. Its record stays.");
   });
 
   it("states a proposal from its record, or its own start, where the API names no proposer", () => {

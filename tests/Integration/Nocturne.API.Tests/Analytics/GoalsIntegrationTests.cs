@@ -18,7 +18,8 @@ namespace Nocturne.API.Tests.Integration.Analytics;
 /// A person's goals over HTTP on the tenant against the real database: an owner sets and a member with
 /// <c>goals.write</c> proposes, as does an owner's credential that holds it without full access; a goal is refused with
 /// the field named; only an owner accepts; of several waiting next steps only the first accepted takes effect; a 24-hour
-/// reader sees no reached date and a replaced goal as replaced; the facts say which the caller may check; a custom
+/// reader sees no reached date and a replaced goal as replaced; the facts say which the caller may check and which
+/// have a goal in force; a share link and a guest link are refused the figure; a custom
 /// report draws the goals as steps; and the Goals page's spec draws a fact each week and its goal on one chart.
 /// </summary>
 [Collection(ApiIntegrationShards.One)]
@@ -228,6 +229,62 @@ public class GoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
         facts.GetProperty("historyLimited").GetBoolean().Should().BeFalse();
         (await clamped.GetFromJsonAsync<JsonElement>($"{Goals}/facts")).GetProperty("historyLimited").GetBoolean()
             .Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task The_facts_name_the_goal_in_force_on_each_and_the_list_says_why_a_reader_cannot_set_or_accept()
+    {
+        using var owner = await OwnerClientAsync("Goal In Force Owner");
+        using var narrow = await OwnerClientAsync("Goal In Force Narrow Owner", [Scope.GlucoseRead, Scope.ReportsRead, Scope.GoalsWrite]);
+        using var member = await MemberClientAsync("Goal In Force Member", [Scope.GlucoseRead, Scope.ReportsRead, Scope.GoalsWrite]);
+        var active = await IdOfAsync(await owner.PostAsJsonAsync(Goals, TimeInRange(70)));
+        var proposal = await IdOfAsync(await member.PostAsJsonAsync(Goals,
+            new { dataset = "glucose_statistics", field = "cv", days = 14, comparison = "AtMost", value = 36 }));
+
+        var facts = (await member.GetFromJsonAsync<JsonElement>($"{Goals}/facts")).GetProperty("facts").EnumerateArray()
+            .Where(f => f.GetProperty("dataset").GetString() == "glucose_statistics")
+            .ToDictionary(f => f.GetProperty("field").GetProperty("name").GetString()!, f => f.GetProperty("goalInForceId"));
+        var asOwner = await owner.GetFromJsonAsync<JsonElement>(Goals);
+        var asNarrow = await narrow.GetFromJsonAsync<JsonElement>(Goals);
+        var asMember = await member.GetFromJsonAsync<JsonElement>(Goals);
+
+        facts["timeInRangePercent"].GetGuid().Should().Be(active);
+        facts["cv"].ValueKind.Should().Be(JsonValueKind.Null, "a proposal is not in force");
+        asOwner.GetProperty("cannotSet").ValueKind.Should().Be(JsonValueKind.Null);
+        asNarrow.GetProperty("cannotSet").GetString().Should().Be("OwnerNeedsOwnSession");
+        asMember.GetProperty("cannotSet").GetString().Should().Be("NotOwner");
+        CannotAccept(asOwner, proposal).ValueKind.Should().Be(JsonValueKind.Null);
+        CannotAccept(asOwner, active).GetString().Should().Be("NotProposed");
+        CannotAccept(asNarrow, proposal).GetString().Should().Be("NotOwner");
+        CannotAccept(asMember, proposal).GetString().Should().Be("NotOwner");
+
+        static JsonElement CannotAccept(JsonElement listed, Guid id) =>
+            listed.GetProperty("goals").EnumerateArray().Single(g => g.GetProperty("id").GetGuid() == id).GetProperty("cannotAccept");
+    }
+
+    [Fact]
+    public async Task A_share_link_and_a_guest_link_are_refused_the_figure()
+    {
+        const string figure = $"{Goals}/figure?dataset=glucose_statistics&field=timeInRangePercent&days=14";
+        string[] scopes = [Scope.GlucoseRead, Scope.ReportsRead];
+        using var owner = AuthTestHelpers.CreateBearerClient(
+            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
+
+        var link = await (await owner.PostAsync("/api/v4/share/rotate", null))
+            .EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        (await owner.PutAsJsonAsync("/api/v4/share/scopes", new { scopes })).EnsureSuccessStatusCode();
+        using var share = Fixture.CreateApexClient();
+        share.DefaultRequestHeaders.Host = new Uri(link.GetProperty("url").GetString()!).Authority;
+
+        var created = await (await owner.PostAsJsonAsync("/api/v4/guest-links", new { label = "Goal figure", scopes }))
+            .EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        using var guest = Fixture.CreateHttpClient(new HttpClientHandler { UseCookies = true });
+        (await guest.PostAsJsonAsync("/api/v4/guest-links/activate", new { code = created.GetProperty("code").GetString() }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await owner.GetAsync(figure)).StatusCode.Should().Be(HttpStatusCode.OK, "the owner reads the figure the links are refused");
+        (await share.GetAsync(figure)).StatusCode.Should().Be(HttpStatusCode.Forbidden, "a share link holds reports.read and has no account");
+        (await guest.GetAsync(figure)).StatusCode.Should().Be(HttpStatusCode.Forbidden, "a guest link holds reports.read and has no account");
     }
 
     [Fact]

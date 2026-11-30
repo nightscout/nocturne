@@ -1,6 +1,6 @@
 <!--
   The body of the goal editor: the consensus presets first, each with its source, then every period fact, then the
-  goal's terms. Presets and facts are the API's. The preview shows the fact's value now beside the goal's pin. It states
+  goal's terms. Presets and facts are the API's, and so is which fact has a goal in force. The preview shows the fact's value now beside the goal's pin. It states
   no judgement: that is the API's, of a saved goal. It starts again each time the sheet mounts it.
 -->
 <script lang="ts">
@@ -12,7 +12,7 @@
     GoalFigureData,
     GoalOutcome,
     GoalState,
-    type CustomReportFlagFact,
+    type GoalFact,
     type GoalPreset,
     type GoalView,
   } from "@nocturne/api-client";
@@ -34,7 +34,6 @@
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { formatNumber } from "#lib/utils/formatting.js";
   import GoalPin from "./GoalPin.svelte";
-  import { afterGoalWrite } from "./after-write.js";
   import {
     figureNote,
     goalRefusals,
@@ -51,7 +50,6 @@
     entersTenths,
     fieldErrorsOf,
     findGoalFact,
-    goalInForce,
     isComplete,
     missingScopeOf,
     requestOf,
@@ -65,8 +63,6 @@
   interface Props {
     /** An owner sets a goal, in force at once; any other reader proposes one. */
     isOwner: boolean;
-    /** The site's goals: a fact with a goal in force takes no new goal, only that goal's next step. */
-    goals: GoalView[];
     /** The goal the form writes the next step of; null for a new goal. */
     follows: GoalView | null;
     /** What the submit button says, which is the sheet's title for a next step. */
@@ -75,7 +71,7 @@
     oncancel: () => void;
   }
 
-  const { isOwner, goals, follows, action, onsaved, oncancel }: Props = $props();
+  const { isOwner, follows, action, onsaved, oncancel }: Props = $props();
 
   // The form edits its own draft, from the goal it was mounted to follow.
   // svelte-ignore state_referenced_locally
@@ -88,11 +84,14 @@
   const catalogue = $derived(factsQuery?.current);
   const granted = $derived(page.data.effectivePermissions ?? []);
 
-  /** Why the reader cannot write a new goal on the fact, or null when they can. */
-  function unavailable(fact: CustomReportFlagFact): string | null {
+  /**
+   * Why the reader cannot write a new goal on the fact, or null when they can. A fact with a goal in force takes only
+   * that goal's next step.
+   */
+  function unavailable(fact: GoalFact): string | null {
     const scope = missingScopeOf(fact, granted);
     if (scope !== null) return missingScopeLine(scope);
-    return goalInForce(goals, fact.dataset, fact.field.name) ? inForceLine(isOwner) : null;
+    return fact.goalInForceId ? inForceLine(isOwner) : null;
   }
 
   const presetSets = $derived(
@@ -105,7 +104,7 @@
     }))
   );
 
-  function presetRule(preset: GoalPreset, fact: CustomReportFlagFact): string {
+  function presetRule(preset: GoalPreset, fact: GoalFact): string {
     return goalRule({ unit: fact.field.unit, comparison: preset.comparison, value: preset.value, dueOn: undefined });
   }
 
@@ -149,7 +148,6 @@
       const saved = draft.followsId
         ? await proposeNextStep({ goalId: draft.followsId, request: termsOf(draft, units) })
         : await createGoal(requestOf(draft, units));
-      await afterGoalWrite();
       onsaved(saved);
     } catch (err) {
       fieldErrors = fieldErrorsOf(err);
@@ -167,7 +165,7 @@
   {/if}
 {/snippet}
 
-{#snippet factRow(fact: CustomReportFlagFact, detail: { rule: string } | { unit: string }, onpick: () => void, testid: string)}
+{#snippet factRow(fact: GoalFact, detail: { rule: string } | { unit: string }, onpick: () => void, testid: string)}
   {@const reason = unavailable(fact)}
   {@const reasonId = `${testid}-${fact.dataset}-${fact.field.name}-unavailable`}
   <li>

@@ -4,12 +4,15 @@
   today shaded and the due date named. Every value is the API's. The goal's steps are in the chart's own ink, as the
   pin is on the strip, and the line of a fact with no colour is in muted ink, so the two are never one ink. A run that
   fails says so here, and the page around it stays.
+
+  It awaits nothing: the page mounts one for each goal the reader selects, a goal write's refresh among them, and a
+  component that awaits holds the update that mounted it open while the write's own state changes arrive. The server's
+  render gets the run from the page (`first`).
 -->
 <script lang="ts">
-  import { browser } from "$app/env";
   import { ReportView } from "@nocturne/charts";
   import { readReport, type ChartHorizon, type LayerColors } from "@nocturne/charts/core";
-  import type { GoalView } from "@nocturne/api-client";
+  import type { CustomReportRunResponse, GoalView } from "@nocturne/api-client";
   import { getGoalTrajectory } from "#lib/api/goal-trajectory.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { customReportLabels } from "#lib/components/reports/custom/custom-report-labels.svelte.js";
@@ -18,24 +21,19 @@
   import { chartFormat } from "#lib/utils/formatting.js";
   import { getLocalDayBoundariesUtc } from "#lib/utils/timezone.js";
   import { dueDate } from "./goal-phrases.svelte.js";
-  import { forCard, GOAL_LAYER, MEASURE_LAYER, trajectoryAhead } from "./goal-trajectory-spec.js";
-  import { settled } from "./settled.js";
+  import { forCard, GOAL_LAYER, MEASURE_LAYER, trajectoryAhead, trajectoryRequest } from "./goal-trajectory-spec.js";
 
   interface Props {
     goal: GoalView;
+    /** What the goal's run came to where the page waited for it: on the server, whose queries hold no `current`. */
+    first?: { value?: CustomReportRunResponse; error?: unknown };
   }
 
-  const { goal }: Props = $props();
+  const { goal, first }: Props = $props();
 
-  const since = $derived(Date.parse(goal.steps[0]?.agreedAt ?? goal.agreedAt ?? goal.createdAt));
-  const query = $derived(
-    getGoalTrajectory({ goalId: goal.id, dataset: goal.dataset, field: goal.field, days: goal.days, since })
-  );
-  // As GoalsPage reads the goals: the server waits for the run, so its render holds the chart or why there is none.
-  // svelte-ignore state_referenced_locally -- the server renders once, with the first goal's run
-  const awaited = browser ? undefined : await settled(query);
-  const run = $derived(query.current ?? awaited?.value);
-  const failure = $derived(query.error ?? awaited?.error);
+  const query = $derived(getGoalTrajectory(trajectoryRequest(goal)));
+  const run = $derived(query.current ?? first?.value);
+  const failure = $derived(query.error ?? first?.error);
   const read = $derived(run ? readReport(run.result) : null);
   const report = $derived(read ? forCard(read) : null);
   const errors = $derived(run?.errors ?? []);
