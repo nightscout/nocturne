@@ -1,5 +1,5 @@
 import { render } from "vitest-browser-svelte";
-import { cdp, commands, page } from "vitest/browser";
+import { cdp, commands, page, userEvent } from "vitest/browser";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import type {
@@ -287,6 +287,15 @@ async function rosterQuiet() {
   }
 }
 
+/**
+ * Moves the pointer to the search box. The browser keeps the pointer where the last test to move it left it, and a
+ * row that comes to rest under it opens its tooltip (ReviewBar, RowDisclosure), which changes that row with no
+ * render by the sort or the poll.
+ */
+async function pointerOffTheRoster() {
+  await userEvent.hover(page.getByTestId("people-search"));
+}
+
 /** The people whose rows `mutations` touched: inside a row, or a row added or removed. */
 function touchedRows(mutations: MutationRecord[]) {
   const touched = new Set<string>();
@@ -357,6 +366,7 @@ describe.each(RATES)("a 300-person roster at %ix CPU", (rate) => {
       },
       () => slugsShown().indexOf(newlyFlagged.slug) < PEOPLE / 3 + 1
     );
+    await pointerOffTheRoster();
     await rosterQuiet();
 
     const sorted = sortedBy(polled, (person) => person.latest?.mgdl ?? 0);
@@ -421,6 +431,7 @@ describe.each(RATES)("a 300-person roster at %ix CPU", (rate) => {
       },
       () => slugsShown().indexOf(newlyFlagged.slug) < PEOPLE / 3 + 1
     );
+    await pointerOffTheRoster();
     await rosterQuiet();
 
     const byGmi = sortedBy(polled, (person) => crowdIndex(person) % 50);
@@ -503,7 +514,8 @@ describe("a poll answer for a 300-person roster", () => {
     overviews = { [NO_SORT]: answerOf(people) };
     render(PeoplePage);
     await expect.poll(() => rows().length, { timeout: 60_000 }).toBe(PEOPLE);
-    await frame();
+    await pointerOffTheRoster();
+    await rosterQuiet();
 
     const unflagged = people.filter((person) => !person.attention?.length);
     const changed = unflagged.slice(0, 10).map((person) => person.slug!);
