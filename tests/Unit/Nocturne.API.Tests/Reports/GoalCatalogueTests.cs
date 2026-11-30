@@ -137,7 +137,7 @@ public class GoalCatalogueTests
             f => $"{f.Dataset}.{f.Field.Name}", f => JsonSerializer.SerializeToNode(f, options)!);
 
         fixture.Should().NotBeEmpty();
-        fixture.Should().OnlyContain(item => item!["goalInForceId"] == null, "the fixture is a person with no goals");
+        fixture.Should().OnlyContain(item => item!["goalInForceId"] == null, "the fixture is a person with no goals, whose facts state no goal in force");
         var facts = fixture.Select(item => item!["fact"]!).ToList();
         var differing = facts
             .Select(fact => $"{fact["dataset"]}.{fact["field"]!["name"]}")
