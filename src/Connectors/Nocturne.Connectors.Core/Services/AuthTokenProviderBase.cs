@@ -5,8 +5,8 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
-using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Core.Services;
 
@@ -178,7 +178,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
             return null;
         }
         // A withdrawn run is not a failed sign-in, so its cancellation travels instead of becoming a null token.
-        catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogError(ex, "Error acquiring token for {ProviderName}", GetType().Name);
             if (RethrowTokenAcquisitionExceptions)
@@ -226,7 +226,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
 
             return ConnectorCredentialVerificationResult.Failed(SignInFailureReason);
         }
-        catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Credential verification failed for {ProviderName}", GetType().Name);
             return ConnectorCredentialVerificationResult.Failed(SignInFailureReason);
@@ -405,7 +405,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
 
                     return RetryStep<T>.Complete(default);
                 }
-                catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
+                catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
                 {
                     _logger.LogError(
                         ex,

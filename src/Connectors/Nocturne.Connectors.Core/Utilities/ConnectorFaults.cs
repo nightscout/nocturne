@@ -9,7 +9,7 @@ namespace Nocturne.Connectors.Core.Utilities;
 ///     lets the run go on takes a failure of the source (<see cref="IsSourceFailure"/>,
 ///     <see cref="IsMalformedRecord"/>); anything else is a defect in the connector and fails the run
 ///     so it is seen. A catch that fails or records the whole type or run takes everything but the
-///     caller's cancellation (<see cref="IsNotCallerCancellation"/>).
+///     caller's cancellation (<see cref="CallerCancellation.IsNot"/>).
 /// </summary>
 public static class ConnectorFaults
 {
@@ -28,12 +28,6 @@ public static class ConnectorFaults
             or JsonException;
 
     /// <summary>
-    ///     A request that ran out of time; see <see cref="CallerCancellation.IsTimeout"/>.
-    /// </summary>
-    public static bool IsTimeout(Exception ex, CancellationToken cancellationToken) =>
-        CallerCancellation.IsTimeout(ex, cancellationToken);
-
-    /// <summary>
     ///     A source that did not answer usably: unreachable, refused, timed out, or answered with a
     ///     payload that will not read. A fetch catches these to report its types as not fetched and let
     ///     the rest of the run continue. A cancellation the caller asked for through
@@ -42,17 +36,8 @@ public static class ConnectorFaults
     /// </summary>
     public static bool IsSourceFailure(Exception ex, CancellationToken cancellationToken) =>
         ex is HttpRequestException or TimeoutException or IOException or InvalidDataException
-        || IsTimeout(ex, cancellationToken)
+        || CallerCancellation.IsTimeout(ex, cancellationToken)
         || IsMalformedRecord(ex);
-
-    /// <summary>
-    ///     Every exception except a cancellation the caller asked for; see
-    ///     <see cref="CallerCancellation.IsNot"/>. Use this for a catch that fails or records the whole
-    ///     type or run. A catch that skips one lookup, page or fetch and lets the run go on uses
-    ///     <see cref="IsSourceFailure"/>, so a defect there is not swallowed.
-    /// </summary>
-    public static bool IsNotCallerCancellation(Exception ex, CancellationToken cancellationToken) =>
-        CallerCancellation.IsNot(ex, cancellationToken);
 
     /// <summary>
     ///     The elements of a vendor array a mapper can map. A <c>null</c> element is a malformed record

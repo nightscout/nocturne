@@ -10,7 +10,6 @@ using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Outbound;
 
@@ -120,7 +119,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         // reported as one. DNS, a refused connection, dropped packets and a client timeout all land
         // here. OutboundRefusedException carries its own wording and names more than "unreachable"
         // can. A cancellation the caller asked for is the run being withdrawn, not a failure.
-        catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             TrackFailedAuthentication(ex switch
             {
@@ -223,7 +222,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
 
                 RecordPublishOutcome(result, SyncDataType.Glucose, outcome.Count, outcome.Success);
             }
-            catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
                 RecordTypeSyncError(result, "Glucose", ex);
             }
@@ -270,7 +269,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 foreach (var treatmentType in TreatmentTypes.Where(activeTypes.Contains))
                     RecordPublishOutcome(result, treatmentType, outcome.Count, outcome.Success);
             }
-            catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
                 RecordTypeSyncError(result, "Treatments", ex);
             }
@@ -284,7 +283,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 await PublishRecordTypeAsync(result, activeTypes,
                     profiles.ToList(), config, cancellationToken);
             }
-            catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
                 RecordTypeSyncError(result, "Profiles", ex);
             }
@@ -317,7 +316,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
 
                 RecordPublishOutcome(result, SyncDataType.DeviceStatus, outcome.Count, outcome.Success);
             }
-            catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
                 RecordTypeSyncError(result, "DeviceStatus", ex);
             }
@@ -331,7 +330,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 await PublishRecordTypeAsync(result, activeTypes,
                     foods.ToList(), config, cancellationToken);
             }
-            catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
                 RecordTypeSyncError(result, "Food", ex);
             }
@@ -364,7 +363,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
 
                 RecordPublishOutcome(result, SyncDataType.Activity, outcome.Count, outcome.Success);
             }
-            catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
                 RecordTypeSyncError(result, "Activity", ex);
             }

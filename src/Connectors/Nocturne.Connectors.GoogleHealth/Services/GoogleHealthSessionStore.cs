@@ -1,11 +1,11 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
-using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.GoogleHealth.Configurations;
 using Nocturne.Connectors.GoogleHealth.Models;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.GoogleHealth.Services;
 
@@ -225,7 +225,7 @@ public sealed class GoogleHealthSessionStore(
         {
             return false;
         }
-        catch (OperationCanceledException ex) when (ConnectorFaults.IsTimeout(ex, ct))
+        catch (OperationCanceledException ex) when (CallerCancellation.IsTimeout(ex, ct))
         {
             return false;
         }

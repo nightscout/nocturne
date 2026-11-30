@@ -1,7 +1,4 @@
 using System.Text.RegularExpressions;
-using FluentAssertions;
-using Nocturne.Core.Models;
-using Xunit;
 
 namespace Nocturne.API.Tests.Infrastructure;
 
@@ -125,7 +122,6 @@ public partial class CallerCancellationFilterRuleTests
     [InlineData("catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))")]
     [InlineData("catch (Exception ex) when (!(ct.IsCancellationRequested && ex is OperationCanceledException))")]
     [InlineData("catch (Exception ex) when (ex is not OperationCanceledException || CallerCancellation.IsTimeout(ex, ct))")]
-    [InlineData("catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, ct))")]
     [InlineData("catch (Exception ex) when (ex is not OperationCanceledException || IsTimeout(ex, ct))")]
     [InlineData("catch (Exception ex) when (CallerCancellation.IsTimeout(ex, ct) || ex is not OperationCanceledException)")]
     [InlineData("catch (Exception ex) when (IsTimeout(ex, ct) || ex is not OperationCanceledException)")]
@@ -140,7 +136,6 @@ public partial class CallerCancellationFilterRuleTests
 
     [Theory]
     [InlineData("catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))")]
-    [InlineData("catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, ct))")]
     [InlineData("catch (Exception ex) when (ex is not OperationCanceledException)")]
     [InlineData("catch (OperationCanceledException) when (!ct.IsCancellationRequested)")]
     [InlineData("catch (OperationCanceledException) when (ct.IsCancellationRequested)")]
