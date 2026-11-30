@@ -307,11 +307,11 @@
       <Button
         variant="subtle"
         size="inline-xs"
-        class={options.wrap ? "shrink text-right leading-tight whitespace-normal" : undefined}
+        class={options.wrap ? "shrink text-right whitespace-normal" : undefined}
         aria-label={options.name}
         onclick={() => sortBy(column, options.first)}
       >
-        <span class="flex flex-col {options.sub ? 'items-end' : ''}">
+        <span class="flex flex-col {options.sub ? 'items-end' : ''} {options.wrap ? 'leading-tight' : ''}">
           <span class="inline-flex items-center gap-1">
             {label}
             {@render arrow(!!sort && columns.includes(sort.column))}

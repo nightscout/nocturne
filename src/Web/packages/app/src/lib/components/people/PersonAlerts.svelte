@@ -31,7 +31,7 @@
     const word = ruleLevelLabel(reason.level);
     return (count ?? 0) > 1 ? `Highest level: ${word}` : `Level: ${word}`;
   });
-  const tone = $derived(VALUE_TONE[alertLevel(reason?.level ?? null)] || "text-muted-foreground");
+  const tone = $derived(VALUE_TONE[alertLevel(reason?.level ?? null)]);
 </script>
 
 {#if count == null}
@@ -47,14 +47,13 @@
   <RowDisclosure
     label={reason ? activeAlertPhrase(reason, person) : heading}
     description={levelLine ? `${heading}. ${levelLine}.` : `${heading}.`}
-    class={tone}
     testid="alert-badge"
   >
     {#snippet trigger()}
       {#if count > 1}
-        <span aria-hidden="true" data-testid="alert-count">{formatNumber(count)}</span>
+        <span class="tabular-nums {tone}" aria-hidden="true" data-testid="alert-count">{formatNumber(count)}</span>
       {/if}
-      <TriangleAlert class="size-4" aria-hidden="true" />
+      <TriangleAlert class="size-4 {tone}" aria-hidden="true" data-testid="alert-mark" />
     {/snippet}
     {#snippet detail()}
       <div class="space-y-1" data-testid="alert-list">

@@ -404,7 +404,7 @@ describe("a person's row", () => {
 
     const badge = row().getByTestId("alert-badge");
     await expect.element(badge).toHaveTextContent("3");
-    await expect.element(badge).toHaveClass(/text-severity-hazard/);
+    await expect.element(badge.getByTestId("alert-mark")).toHaveClass(/text-severity-hazard/);
     expect(row().getByTitle(noAccessTitle).elements()).toHaveLength(0);
   });
 

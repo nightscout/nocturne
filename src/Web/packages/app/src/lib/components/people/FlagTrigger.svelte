@@ -46,12 +46,11 @@
   <RowDisclosure
     label={plural(lines.length, ["# flag", "# flags"])}
     description="{description}."
-    class="text-muted-foreground hover:text-foreground"
     testid="flag-trigger"
   >
     {#snippet trigger()}
       {#if lines.length > 1}
-        <span aria-hidden="true" data-testid="flag-count">{formatNumber(lines.length)}</span>
+        <span class="tabular-nums" aria-hidden="true" data-testid="flag-count">{formatNumber(lines.length)}</span>
       {/if}
       <Flag class="size-3.5" aria-hidden="true" />
     {/snippet}

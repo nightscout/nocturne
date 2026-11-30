@@ -72,6 +72,11 @@ function rowOf(slug: string): HTMLElement {
   return row;
 }
 
+/** The classes of the alert icon inside its button, which carry the severity colour. */
+function alertTone(trigger: Element): string {
+  return trigger.querySelector('[data-testid="alert-mark"]')!.getAttribute("class") ?? "";
+}
+
 function textOf(el: Element | null | undefined) {
   return el?.textContent?.replace(/\s+/g, " ").trim();
 }
@@ -225,7 +230,7 @@ describe("A row's active alerts", () => {
     await expect.element(trigger).toBeVisible();
     await expect.element(trigger).toHaveAccessibleDescription("1 active alert. Level: Hazard.");
     expect(trigger.element().querySelector("svg.lucide-triangle-alert")).not.toBeNull();
-    expect(trigger.element().className).toContain("text-severity-hazard");
+    expect(alertTone(trigger.element())).toContain("text-severity-hazard");
     expect(page.getByTestId("alert-count").elements()).toHaveLength(0);
     expect(trigger.element().closest('[role="cell"]')).not.toBeNull();
   });
@@ -247,7 +252,8 @@ describe("A row's active alerts", () => {
     const trigger = page.getByRole("button", { name: "Alerts: Urgent low, Signal loss", exact: true });
     await expect.element(trigger).toBeVisible();
     expect(textOf(trigger.element())).toBe("2");
-    expect(trigger.element().className).toContain("text-severity-urgent");
+    expect(alertTone(trigger.element())).toContain("text-severity-urgent");
+    expect(trigger.element().querySelector('[data-testid="alert-count"]')?.className).toContain("text-severity-urgent");
 
     await trigger.hover();
     const tooltip = page.getByTestId("row-disclosure-tooltip");
@@ -279,7 +285,7 @@ describe("A row's active alerts", () => {
     await expect.element(trigger).toBeVisible();
     await expect.element(trigger).toHaveAccessibleDescription("3 active alerts.");
     expect(trigger.element().className).toContain("text-muted-foreground");
-    expect(trigger.element().className).not.toMatch(/severity/);
+    expect(alertTone(trigger.element())).not.toMatch(/severity/);
   });
 
   it("shows the alerts beside the name in the Review lens, which has no column for them", async () => {
@@ -288,7 +294,7 @@ describe("A row's active alerts", () => {
     const trigger = page.getByRole("button", { name: "Alert: High", exact: true });
     await expect.element(trigger).toBeVisible();
     expect(trigger.element().closest('[role="rowheader"]')).not.toBeNull();
-    expect(trigger.element().className).toContain("text-severity-info");
+    expect(alertTone(trigger.element())).toContain("text-severity-info");
     const flag = page.getByTestId("flag-trigger").element().getBoundingClientRect();
     expect(trigger.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(flag.right);
     expect(page.getByTestId("attention-reasons").elements()).toHaveLength(0);

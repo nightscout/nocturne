@@ -7,6 +7,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { mergeProps } from "bits-ui";
+  import { Button } from "#lib/components/ui/button/index.js";
   import * as Popover from "#lib/components/ui/popover/index.js";
   import * as Tooltip from "#lib/components/ui/tooltip/index.js";
 
@@ -14,13 +15,12 @@
     /** The button's accessible name. */
     label: string;
     description: string;
-    class?: string;
     testid?: string;
     trigger: Snippet;
     detail: Snippet;
   }
 
-  const { label, description, class: className = "", testid, trigger, detail }: Props = $props();
+  const { label, description, testid, trigger, detail }: Props = $props();
 
   const descriptionId = $props.id();
   let open = $state(false);
@@ -34,33 +34,35 @@
       {#snippet child({ props: tooltipProps })}
         <Popover.Trigger>
           {#snippet child({ props: popoverProps })}
-            <button
+            <!-- The negative margin keeps a row with a mark as tall as a row with none. -->
+            <Button
               {...mergeProps(tooltipProps, popoverProps, {
                 onclick: (event: MouseEvent) => event.stopPropagation(),
               })}
-              type="button"
+              variant="ghost-muted"
+              size="xs"
               aria-label={label}
               aria-describedby={descriptionId}
               data-testid={testid}
-              class="relative -my-0.5 inline-flex h-6 min-w-6 shrink-0 items-center justify-center gap-0.5 rounded-sm px-1 text-xs font-medium tabular-nums outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-accent {className}"
+              class="relative -my-1 shrink-0"
             >
               {@render trigger()}
-            </button>
+            </Button>
           {/snippet}
         </Popover.Trigger>
       {/snippet}
     </Tooltip.Trigger>
-    <Tooltip.Content variant="popover" class="max-w-80 text-xs" data-testid="row-disclosure-tooltip">
+    <Tooltip.Content variant="popover" class="max-w-80" data-testid="row-disclosure-tooltip">
       {@render detail()}
     </Tooltip.Content>
   </Tooltip.Root>
   <Popover.Content
     aria-label={label}
     align="start"
-    class="w-auto max-w-80 p-3 text-xs"
+    class="w-auto max-w-80 p-3"
     data-testid="row-disclosure-popover"
   >
-    {@render detail()}
+    <div class="text-sm">{@render detail()}</div>
   </Popover.Content>
 </Popover.Root>
 <span id={descriptionId} hidden>{description}</span>

@@ -72,7 +72,7 @@
       </div>
     {/snippet}
   </Tooltip.Trigger>
-  <Tooltip.Content variant="popover" class="text-xs" data-testid="review-bar-tooltip">
+  <Tooltip.Content variant="popover" data-testid="review-bar-tooltip">
     <ul class="space-y-0.5 tabular-nums">
       {#each bands as band (band.key)}
         <li class="flex items-center gap-1.5">
