@@ -23,7 +23,6 @@ const request = {
   field: "cv",
   days: 30,
   since: NOW - 40 * 86_400_000,
-  dueOn: "2027-03-01",
 };
 
 describe("getGoalTrajectory", () => {
@@ -47,12 +46,6 @@ describe("getGoalTrajectory", () => {
     expect(spec.panels[0].tracks[0].layers[0].dataset).toMatchObject({ windowDays: 30 });
   });
 
-  it("takes a goal with no due date", async () => {
-    const { dueOn: _, ...open } = request;
-
-    await expect(getGoalTrajectory(open)).resolves.toBeDefined();
-  });
-
   it.each([
     ["a goal id that is not a UUID", { goalId: "1 OR 1=1" }],
     ["more days than a goal covers", { days: 91 }],
@@ -61,10 +54,9 @@ describe("getGoalTrajectory", () => {
     ["a dataset name longer than the API takes", { dataset: "x".repeat(65) }],
     ["an empty field", { field: "" }],
     ["a start before 1970", { since: -1 }],
-    ["a due date with a time", { dueOn: "2027-03-01T00:00:00Z" }],
-    ["a due date that is no date", { dueOn: "2027-02-30" }],
+    ["a start that is no number", { since: "2026-11-01" }],
   ])("refuses %s, and runs nothing", async (_, wrong) => {
-    await expect(getGoalTrajectory({ ...request, ...wrong })).rejects.toThrow();
+    await expect(getGoalTrajectory({ ...request, ...wrong } as typeof request)).rejects.toThrow();
     expect(runCustomReport).not.toHaveBeenCalled();
   });
 

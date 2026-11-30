@@ -1,13 +1,14 @@
 <!--
   A goal over time, as a custom report the API runs: the goal's fact over its own number of days, at each week, as a
   line, and the goal as dashed steps with each reached step marked. The chart runs on past today, with the time after
-  today shaded and the due date named. Every value and colour is the API's. A run that fails says so here, and the
-  page around it stays.
+  today shaded and the due date named. Every value is the API's. The goal's steps are in the chart's own ink, as the
+  pin is on the strip, and the line of a fact with no colour is in muted ink, so the two are never one ink. A run that
+  fails says so here, and the page around it stays.
 -->
 <script lang="ts">
   import { browser } from "$app/env";
   import { ReportView } from "@nocturne/charts";
-  import { readReport, type ChartHorizon } from "@nocturne/charts/core";
+  import { readReport, type ChartHorizon, type LayerColors } from "@nocturne/charts/core";
   import type { GoalView } from "@nocturne/api-client";
   import { getGoalTrajectory } from "#lib/api/goal-trajectory.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
@@ -17,7 +18,7 @@
   import { chartFormat } from "#lib/utils/formatting.js";
   import { getLocalDayBoundariesUtc } from "#lib/utils/timezone.js";
   import { dueDate } from "./goal-phrases.svelte.js";
-  import { forCard, trajectoryAhead } from "./goal-trajectory-spec.js";
+  import { forCard, GOAL_LAYER, MEASURE_LAYER, trajectoryAhead } from "./goal-trajectory-spec.js";
   import { settled } from "./settled.js";
 
   interface Props {
@@ -28,14 +29,7 @@
 
   const since = $derived(Date.parse(goal.steps[0]?.agreedAt ?? goal.agreedAt ?? goal.createdAt));
   const query = $derived(
-    getGoalTrajectory({
-      goalId: goal.id,
-      dataset: goal.dataset,
-      field: goal.field,
-      days: goal.days,
-      since,
-      dueOn: goal.dueOn?.slice(0, 10),
-    })
+    getGoalTrajectory({ goalId: goal.id, dataset: goal.dataset, field: goal.field, days: goal.days, since })
   );
   // As GoalsPage reads the goals: the server waits for the run, so its render holds the chart or why there is none.
   // svelte-ignore state_referenced_locally -- the server renders once, with the first goal's run
@@ -46,16 +40,22 @@
   const report = $derived(read ? forCard(read) : null);
   const errors = $derived(run?.errors ?? []);
 
+  const layerColors = $derived<LayerColors>({
+    [GOAL_LAYER]: null,
+    ...(goal.color ? {} : { [MEASURE_LAYER]: "muted-foreground" }),
+  });
+
   const horizon = $derived.by((): ChartHorizon | undefined => {
-    const now = report?.panels[0]?.window.to;
-    if (now == null) return undefined;
+    const window = report?.panels[0]?.window;
+    if (!window) return undefined;
+    const now = window.to;
     // The API puts a due date at the start of that day in the person's time zone, which the report names.
     const due = goal.dueOn
       ? getLocalDayBoundariesUtc(goal.dueOn.slice(0, 10), report?.timeZone).start.getTime()
       : undefined;
     return {
       now,
-      until: now + trajectoryAhead(due, now),
+      until: now + trajectoryAhead(due, now, now - window.from),
       nowLabel: "Today",
       mark: due !== undefined && goal.dueOn ? { at: due, label: `Due ${dueDate(goal.dueOn)}` } : undefined,
     };
@@ -70,7 +70,7 @@
   {:else if errors.length > 0}
     <SpecErrorList {errors} spec={run.spec} />
   {:else if report}
-    <ReportView {report} format={chartFormat()} labels={customReportLabels()} headingLevel={3} facts={false} legend={false} ssr {horizon} />
+    <ReportView {report} format={chartFormat()} labels={customReportLabels()} headingLevel={3} facts={false} legend={false} ssr {horizon} {layerColors} />
   {:else}
     <p class="text-sm text-muted-foreground" role="alert">The report data has a form that this page cannot show.</p>
   {/if}

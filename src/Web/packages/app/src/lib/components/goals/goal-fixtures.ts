@@ -13,8 +13,6 @@ import {
 export const DAY_MS = 86_400_000;
 /** The instant the fixtures' run ended at. */
 export const NOW = Date.UTC(2026, 10, 29, 12);
-/** The person's calendar date at that instant. */
-export const TODAY = "2026-11-29";
 export const VIEWER = "11111111-1111-4111-8111-111111111111";
 export const CLINICIAN = "22222222-2222-4222-8222-222222222222";
 
@@ -73,6 +71,7 @@ export function makeGoal(over: Partial<GoalView> = {}): GoalView {
     ],
     progress: makeProgress(),
     canAccept: false,
+    overdue: false,
     ...over,
   };
 }
@@ -82,7 +81,7 @@ export function makeGoals(goals: GoalView[], over: Partial<GoalsResponse> = {}):
 }
 
 const time = () => ({ name: "time", label: "Time", kind: "time" });
-/** The fact's field: in its own colour as the measure, and with no colour as a goal's value. */
+/** The fact's field, in the fact's colour: the measure's line and the goal's steps both carry it. */
 const tir = (color?: string): { name: string; label: string; kind: string; unit: string; color?: string } => ({
   name: "timeInRangePercent",
   label: "Time in consensus range",
@@ -152,7 +151,7 @@ export function makeTrajectoryRun(over: { measured?: number[]; timeZone?: string
                   fields: [
                     { name: "start", label: "Start", kind: "time" },
                     { name: "end", label: "End", kind: "time" },
-                    tir(),
+                    tir("glucose-in-range"),
                     { name: "reached", label: "Reached", kind: "time" },
                   ],
                   rows: [

@@ -17,7 +17,6 @@ import {
   CLINICIAN,
   DAY_MS,
   NOW,
-  TODAY,
   VIEWER,
   makeGoal,
   makeGoals,
@@ -30,9 +29,8 @@ const trajectory = $state<{ data: CustomReportRunResponse | undefined; error: un
   data: undefined,
   error: undefined,
 });
-const today = $state<{ date: string | undefined }>({ date: undefined });
 const asked = vi.hoisted(() => ({
-  requests: [] as { goalId: string; field: string; days: number; since: number; dueOn?: string }[],
+  requests: [] as { goalId: string; field: string; days: number; since: number }[],
 }));
 
 vi.mock("#lib/api/generated/goals.generated.remote.js", () => ({
@@ -43,15 +41,6 @@ vi.mock("#lib/api/generated/goals.generated.remote.js", () => ({
     get error() {
       return goals.error;
     },
-  }),
-}));
-
-vi.mock("#lib/api/reports.remote.js", () => ({
-  getReportsToday: () => ({
-    get current() {
-      return today.date;
-    },
-    error: undefined,
   }),
 }));
 
@@ -149,7 +138,6 @@ beforeEach(async () => {
   goals.error = undefined;
   trajectory.data = makeTrajectoryRun();
   trajectory.error = undefined;
-  today.date = TODAY;
   asked.requests.length = 0;
 });
 
@@ -238,7 +226,7 @@ describe("the Goals page", () => {
     expect(asked.requests.at(-1)).toMatchObject({ goalId: TBR, field: "timeBelow", days: 14 });
   });
 
-  it("asks for the trajectory from the start of the goal's first step, with its due date as a calendar date", async () => {
+  it("asks for the trajectory from the start of the goal's first step", async () => {
     render(GoalsPage);
 
     await expect.element(page.getByTestId("goal-trajectory")).toBeVisible();
@@ -248,7 +236,6 @@ describe("the Goals page", () => {
       field: "timeInRangePercent",
       days: 14,
       since: Date.parse("2026-08-10T09:00:00Z"),
-      dueOn: "2027-03-01",
     });
   });
 
@@ -327,7 +314,7 @@ describe("the Goals page's proposals", () => {
     await expect
       .element(line)
       .toHaveTextContent(
-        `Dr. Lena Ortiz proposed a goal: Time above range, over 180 mg/dL, at most 30% by Apr 1, 2027, over the last 14 days. Proposed ${formatMediumDate("2026-11-27T09:00:00Z")}.`
+        `Dr. Lena Ortiz proposed a goal for Time above range, over 180 mg/dL. The goal is at most 30% by Apr 1, 2027, for the last 14 days. Proposed ${formatMediumDate("2026-11-27T09:00:00Z")}.`
       );
     const above = line.element().compareDocumentPosition(page.getByRole("tablist").element());
     expect(above & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -450,25 +437,34 @@ describe("the Goals page's trajectory", () => {
     expect(svg.querySelector('[data-testid="report-layer-reached-date"]')!.textContent).toMatch(/12/);
   });
 
-  it("draws each layer in the colour the API gives it: the measure's own, and the chart's ink for a goal with none", async () => {
+  it("draws the goal's steps in the chart's own ink, as the pin, and the measure in its fact's colour, with no key", async () => {
     render(GoalsPage);
 
     const svg = await chartSvg();
     await expect.poll(() => svg.querySelectorAll('[data-testid="report-layer-step"]').length).toBe(2);
     expect(svg.querySelector('[data-testid="report-layer-line"]')!.getAttribute("stroke")).toBe("var(--glucose-in-range)");
     expect(svg.querySelector('[data-testid="report-layer-step"]')!.getAttribute("stroke")).toBe("var(--foreground)");
+    expect(svg.querySelector('[data-testid="report-layer-reached"]')!.getAttribute("fill")).toBe("var(--foreground)");
     expect(page.getByTestId("report-legend").elements()).toHaveLength(0);
   });
 
-  it("keeps a colour the API gives the goal's steps", async () => {
+  it("draws the line of a fact with no colour in muted ink, so it is not the ink of the goal's steps", async () => {
+    // As the API runs a goal of CV: neither its line nor its steps have a colour.
     const run = makeTrajectoryRun();
-    run.result.panels[0].tracks[0].layers[1].fields[2].color = "glucose-high";
+    for (const layer of run.result.panels[0].tracks[0].layers) for (const field of layer.fields) delete field.color;
     trajectory.data = run;
+    goals.data = makeGoals([makeGoal({ id: CV, label: "CV", color: undefined, range: undefined })]);
     render(GoalsPage);
 
     const svg = await chartSvg();
     await expect.poll(() => svg.querySelectorAll('[data-testid="report-layer-step"]').length).toBe(2);
-    expect(svg.querySelector('[data-testid="report-layer-step"]')!.getAttribute("stroke")).toBe("var(--glucose-high)");
+    const line = svg.querySelector('[data-testid="report-layer-line"]')!;
+    const step = svg.querySelector('[data-testid="report-layer-step"]')!;
+    expect(line.getAttribute("stroke")).toBe("var(--muted-foreground)");
+    expect(step.getAttribute("stroke")).toBe("var(--foreground)");
+    expect(getComputedStyle(line).stroke).not.toBe(getComputedStyle(step).stroke);
+    expect(step.getAttribute("stroke-dasharray")).toBe("6 4");
+    expect(line.getAttribute("stroke-dasharray")).toBeNull();
   });
 
   it("marks today, shades the time after it, and names the due date at the start of that day in the person's zone", async () => {
@@ -506,7 +502,7 @@ describe("the Goals page's trajectory", () => {
     expect(attr(svg, "report-horizon", "width") / attr(svg, "report-horizon-now", "x1")).toBeCloseTo(28 / 100, 1);
   });
 
-  it("shows at most 183 days after today for a due date two years ahead, and names it at the right edge with no rule", async () => {
+  it("shows no more time after today than before it for a due date two years ahead, and names it at the right edge with no rule", async () => {
     goals.data = makeGoals([makeGoal({ id: TIR, dueOn: "2028-11-29" })]);
     render(GoalsPage);
 
@@ -515,15 +511,15 @@ describe("the Goals page's trajectory", () => {
     expect(svg.querySelector('[data-testid="report-horizon-mark"]')).toBeNull();
     const nowX = attr(svg, "report-horizon-now", "x1");
     const shaded = attr(svg, "report-horizon", "width");
-    // The measured past keeps 100 of the axis's 283 days: it is not squeezed to a sliver.
-    expect(shaded / nowX).toBeCloseTo(183 / 100, 1);
+    // The run is 100 days long, so the axis shows 100 days after today: the measured part is half of it.
+    expect(shaded / nowX).toBeCloseTo(1, 1);
     const label = svg.querySelector('[data-testid="report-horizon-mark-label"]')!;
     expect(label.getAttribute("text-anchor")).toBe("end");
     expect(Number(label.getAttribute("x"))).toBeCloseTo(nowX + shaded, 0);
   });
 
-  it("marks a due date that has passed, and the cell says it is due and not met", async () => {
-    goals.data = makeGoals([makeGoal({ id: TIR, dueOn: "2026-11-01" })]);
+  it("marks a due date that has passed, and the cell of a goal the API says is overdue says it is due and not met", async () => {
+    goals.data = makeGoals([makeGoal({ id: TIR, dueOn: "2026-11-01", overdue: true })]);
     render(GoalsPage);
 
     const svg = await chartSvg();
@@ -536,17 +532,51 @@ describe("the Goals page's trajectory", () => {
       .toHaveTextContent("Due Nov 1, 2026. Not met. 6 points below the goal.");
   });
 
-  it("says a met goal past its due date is due and met, and says nothing of a due date without the person's date", async () => {
+  it("says a met goal the API says is overdue is due and met", async () => {
     const met = makeProgress({ outcome: GoalOutcome.Met, met: true, value: 64, distance: 4 });
-    goals.data = makeGoals([makeGoal({ id: TIR, dueOn: "2026-11-01", progress: met })]);
-    const view = render(GoalsPage);
-    await expect.element(cell(/Time in consensus range/)).toHaveTextContent("Due Nov 1, 2026. Met.");
-    view.unmount();
-
-    today.date = undefined;
+    goals.data = makeGoals([makeGoal({ id: TIR, dueOn: "2026-11-01", overdue: true, progress: met })]);
     render(GoalsPage);
-    await expect.element(cell(/Time in consensus range/)).toBeVisible();
-    expect(cell(/Time in consensus range/).getByTestId("goal-standing").element().textContent).toMatch(/^Met\./);
+
+    await expect.element(cell(/Time in consensus range/)).toHaveTextContent("Due Nov 1, 2026. Met.");
+  });
+
+  it("does not decide overdue itself: a goal with a due date long past says nothing of it unless the API does", async () => {
+    goals.data = makeGoals([makeGoal({ id: TIR, dueOn: "2020-01-01", overdue: false })]);
+    render(GoalsPage);
+
+    const standing = cell(/Time in consensus range/).getByTestId("goal-standing");
+    await expect.element(standing).toHaveTextContent("6 points below the goal.");
+    expect(standing.element().textContent).not.toMatch(/Due|Not met/);
+  });
+
+  it("writes a glucose goal in the reader's unit the same in the cell, the record and the past goals", async () => {
+    // A goal set at 8.5 mmol/L, stored as 153.1547 mg/dL.
+    const mean = {
+      field: "mean",
+      label: "Mean glucose",
+      unit: "mg/dL",
+      color: undefined,
+      scaleMax: 250,
+      range: undefined,
+      comparison: GoalComparison.AtMost,
+      value: 153.1547,
+    };
+    goals.data = makeGoals([
+      makeGoal({ id: TIR, ...mean, progress: makeProgress({ value: 171, distance: 17.8453, change: 0.3 }) }),
+      makeGoal({ id: CV, ...mean, state: GoalState.Retired, endedAt: "2026-09-02T09:00:00Z", progress: undefined }),
+    ]);
+    render(GoalsPage);
+
+    const only = cell(/Mean glucose/);
+    await expect.element(only.getByTestId("goal-figure")).toHaveTextContent(/^171$/);
+    await expect.element(only).toHaveTextContent("At most 153 mg/dL");
+    await expect
+      .element(only)
+      .toHaveTextContent("18 mg/dL above the goal. Up less than 1 mg/dL from the previous 14 days.");
+    await expect.element(page.getByTestId("goal-record")).toHaveTextContent("at most 153 mg/dL.");
+    await page.getByRole("button", { name: "Past goals (1)" }).click();
+    await expect.element(page.getByTestId("past-goals")).toHaveTextContent("At most 153 mg/dL.");
+    expect(page.getByTestId("goals-page").element().textContent).not.toContain("153.1");
   });
 
   it("draws the plot at its box's size once the browser has one, with nothing left of the server's size", async () => {

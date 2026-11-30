@@ -73,35 +73,43 @@ describe("a goal's value in words", () => {
     expect(pinLabel(goal)).toBe("69.6%. Goal: at least 70%. Not met.");
   });
 
-  it("writes a glucose value in mg/dL at the API's places", () => {
+  it("writes a glucose value as the app writes glucose: a whole mg/dL, or mmol/L to one place", () => {
     expect(measureValue({ unit: "mg/dL", value: 154 }, 162)).toBe("162 mg/dL");
-    expect(measureValue({ unit: "mg/dL", value: 154 }, 154.3)).toBe("154.3 mg/dL");
-    expect(figureParts({ unit: "mg/dL", value: 154 }, 154.3)).toEqual({ value: "154.3", unit: "mg/dL" });
-  });
-
-  it("writes a glucose value in mmol/L to one place", () => {
+    expect(figureParts({ unit: "mg/dL", value: 154 }, 162)).toEqual({ value: "162", unit: "mg/dL" });
     glucoseUnits.current = "mmol";
     expect(measureValue({ unit: "mg/dL", value: 154 }, 162)).toBe("9.0 mmol/L");
     expect(figureParts({ unit: "mg/dL", value: 154 }, 162)).toEqual({ value: "9.0", unit: "mmol/L" });
   });
 
-  it("gives a mmol/L reader more places where one place reads a figure as the goal it does not meet", () => {
-    glucoseUnits.current = "mmol";
-    // 153.4 mg/dL is 8.5136 mmol/L and 153 mg/dL is 8.4914: both 8.5 to one place.
-    const goal = mean({ value: 153, progress: makeProgress({ value: 153.4, distance: 0.4, change: 0.4 }) });
+  it("reads a goal set at 8.5 mmol/L as 8.5 for a mmol/L reader and 153 for a mg/dL reader, in every place", () => {
+    // 8.5 mmol/L is stored as 153.1547 mg/dL; the figure is the API's whole mg/dL.
+    const goal = mean({ value: 153.1547, progress: makeProgress({ value: 171, distance: 17.8453, change: -18 }) });
+    const record = { kind: GoalEventKind.Set, subjectId: VIEWER, at: "2026-11-14T09:00:00Z" };
 
-    expect(figureParts(goal, 153.4)).toEqual({ value: "8.51", unit: "mmol/L" });
-    expect(goalRule(goal)).toBe("At most 8.49 mmol/L");
-    expect(standing(goal)).toBe("0.02 mmol/L above the goal.");
-    expect(changeLine(goal)).toBe("Up 0.02 mmol/L from the previous 14 days.");
-    expect(pinLabel(goal)).toBe("8.51 mmol/L. Goal: at most 8.49 mmol/L. Not met.");
+    expect(goalRule(goal)).toBe("At most 153 mg/dL");
+    expect(recordLine(goal, record, VIEWER)).toBe("You set at most 153 mg/dL.");
+    expect(pinLabel(goal)).toBe("171 mg/dL. Goal: at most 153 mg/dL. Not met.");
+    expect(standing(goal)).toBe("18 mg/dL above the goal.");
+    expect(proposalLine({ ...goal, state: GoalState.Proposed }, VIEWER)).toContain("The goal is at most 153 mg/dL,");
+
+    glucoseUnits.current = "mmol";
+    expect(goalRule(goal)).toBe("At most 8.5 mmol/L");
+    expect(recordLine(goal, record, VIEWER)).toBe("You set at most 8.5 mmol/L.");
+    expect(pinLabel(goal)).toBe("9.5 mmol/L. Goal: at most 8.5 mmol/L. Not met.");
+    expect(figureParts(goal, 171)).toEqual({ value: "9.5", unit: "mmol/L" });
+    expect(standing(goal)).toBe("1.0 mmol/L above the goal.");
+    expect(changeLine(goal)).toBe("Down 1.0 mmol/L from the previous 14 days.");
+    expect(proposalLine({ ...goal, state: GoalState.Proposed }, VIEWER)).toContain("The goal is at most 8.5 mmol/L,");
   });
 
-  it("keeps a mmol/L goal at one place where the figure is clear of it, or there is none", () => {
+  it("writes a glucose amount too small for the reader's places as less than the least they hold, never as zero", () => {
+    const goal = mean({ value: 153.1547, progress: makeProgress({ value: 154, distance: 0.8453, change: 0.3 }) });
+
+    expect(standing(goal)).toBe("1 mg/dL above the goal.");
+    expect(changeLine(goal)).toBe("Up less than 1 mg/dL from the previous 14 days.");
     glucoseUnits.current = "mmol";
-    expect(goalRule(mean({ progress: makeProgress({ value: 171, distance: 17 }) }))).toBe("At most 8.5 mmol/L");
-    expect(goalRule(mean({ progress: undefined }))).toBe("At most 8.5 mmol/L");
-    expect(goalRule(mean({ progress: makeProgress({ value: 154, distance: 0 }) }))).toBe("At most 8.5 mmol/L");
+    expect(standing(goal)).toBe("Less than 0.1 mmol/L above the goal.");
+    expect(changeLine(goal)).toBe("Up less than 0.1 mmol/L from the previous 14 days.");
   });
 
   it("writes any other unit after the number, and no unit for a fact without one", () => {
@@ -171,11 +179,7 @@ describe("where a goal stands", () => {
     );
   });
 
-  it("states a glucose distance and change at the API's places, never as zero", () => {
-    const goal = mean({ progress: makeProgress({ value: 154.3, distance: 0.3, change: 0.3 }) });
-    expect(standing(goal)).toBe("0.3 mg/dL above the goal.");
-    expect(changeLine(goal)).toBe("Up 0.3 mg/dL from the previous 14 days.");
-
+  it("states a glucose distance and change in the reader's unit", () => {
     const far = mean({ progress: makeProgress({ value: 171, distance: 17, change: -18 }) });
     expect(standing(far)).toBe("17 mg/dL above the goal.");
     expect(changeLine(far)).toBe("Down 18 mg/dL from the previous 14 days.");
@@ -220,38 +224,33 @@ describe("where a goal stands", () => {
   });
 });
 
-describe("a goal whose due date has passed", () => {
-  const due = { dueOn: "2027-03-01" };
+describe("a goal the API says is overdue", () => {
+  const overdue = { dueOn: "2027-03-01", overdue: true };
 
   it("says so first, with not met, for a goal that is not met", () => {
-    expect(standing(makeGoal(due), "2027-03-02")).toBe("Due Mar 1, 2027. Not met. 6 points below the goal.");
-    expect(standing(makeGoal({ ...due, progress: makeProgress({ distance: undefined }) }), "2027-03-02")).toBe(
+    expect(standing(makeGoal(overdue))).toBe("Due Mar 1, 2027. Not met. 6 points below the goal.");
+    expect(standing(makeGoal({ ...overdue, progress: makeProgress({ distance: undefined }) }))).toBe(
       "Due Mar 1, 2027. Not met."
     );
   });
 
   it("says so first for a goal that is met, and for one with too little data or none", () => {
     const met = makeProgress({ outcome: GoalOutcome.Met, met: true, value: 64, distance: 4 });
-    expect(standing(makeGoal({ ...due, progress: met }), "2027-03-02")).toBe("Due Mar 1, 2027. Met.");
+    expect(standing(makeGoal({ ...overdue, progress: met }))).toBe("Due Mar 1, 2027. Met.");
+    expect(standing(makeGoal({ ...overdue, progress: makeProgress({ outcome: GoalOutcome.NoData, value: undefined }) }))).toBe(
+      "Due Mar 1, 2027. No data in the last 14 days."
+    );
     expect(
-      standing(makeGoal({ ...due, progress: makeProgress({ outcome: GoalOutcome.NoData, value: undefined }) }), "2027-03-02")
-    ).toBe("Due Mar 1, 2027. No data in the last 14 days.");
-    expect(
-      standing(makeGoal({ ...due, progress: makeProgress({ outcome: GoalOutcome.TooLittleData, coverage: 41 }) }), "2027-03-02")
+      standing(makeGoal({ ...overdue, progress: makeProgress({ outcome: GoalOutcome.TooLittleData, coverage: 41 }) }))
     ).toBe("Due Mar 1, 2027. Too little data. The sensor data covers 41% of the last 14 days.");
     expect(
-      standing(
-        makeGoal({ ...due, progress: makeProgress({ outcome: GoalOutcome.TooLittleData, coverage: undefined }) }),
-        "2027-03-02"
-      )
+      standing(makeGoal({ ...overdue, progress: makeProgress({ outcome: GoalOutcome.TooLittleData, coverage: undefined }) }))
     ).toBe("Due Mar 1, 2027. Too little data in the last 14 days.");
   });
 
-  it("says nothing of the due date on the day itself, before it, without today, or for a goal with none", () => {
-    expect(standing(makeGoal(due), "2027-03-01")).toBe("6 points below the goal.");
-    expect(standing(makeGoal(due), "2027-02-28")).toBe("6 points below the goal.");
-    expect(standing(makeGoal(due))).toBe("6 points below the goal.");
-    expect(standing(makeGoal(), "2027-03-02")).toBe("6 points below the goal.");
+  it("says nothing of the due date for a goal the API does not say is overdue, whatever its date", () => {
+    expect(standing(makeGoal({ dueOn: "2020-01-01", overdue: false }))).toBe("6 points below the goal.");
+    expect(standing(makeGoal({ dueOn: undefined, overdue: true }))).toBe("6 points below the goal.");
   });
 });
 
@@ -351,9 +350,9 @@ describe("what the page states for a goal", () => {
     });
 
     expect(proposalLine(proposal, VIEWER)).toBe(
-      "Dr. Lena Ortiz proposed a goal: Time above consensus range, over 180 mg/dL, at most 25% by Apr 1, 2027, over the last 14 days. Proposed Nov 27, 2026."
+      "Dr. Lena Ortiz proposed a goal for Time above consensus range, over 180 mg/dL. The goal is at most 25% by Apr 1, 2027, for the last 14 days. Proposed Nov 27, 2026."
     );
-    expect(proposalLine(proposal, CLINICIAN)).toMatch(/^You proposed a goal: /);
+    expect(proposalLine(proposal, CLINICIAN)).toMatch(/^You proposed a goal for /);
   });
 
   it("states a proposal from its record, or its own start, where the API names no proposer", () => {
@@ -363,11 +362,11 @@ describe("what the page states for a goal", () => {
       proposedBy: undefined,
       record: [{ kind: GoalEventKind.Proposed, subjectId: CLINICIAN, name: "Dr. Lena Ortiz", at }],
     });
-    expect(proposalLine(fromRecord, VIEWER)).toMatch(/^Dr\. Lena Ortiz proposed a goal: .* Proposed Nov 27, 2026\.$/);
+    expect(proposalLine(fromRecord, VIEWER)).toMatch(/^Dr\. Lena Ortiz proposed a goal for .* Proposed Nov 27, 2026\.$/);
 
     const bare = makeGoal({ state: GoalState.Proposed, proposedBy: undefined, record: [], createdAt: at });
     expect(proposalLine(bare, VIEWER)).toMatch(
-      /^A person whose account was deleted proposed a goal: .* Proposed Nov 27, 2026\.$/
+      /^A person whose account was deleted proposed a goal for .* Proposed Nov 27, 2026\.$/
     );
   });
 

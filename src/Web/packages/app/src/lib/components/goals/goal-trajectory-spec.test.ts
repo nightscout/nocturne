@@ -20,7 +20,7 @@ const daysBack = (spec: ReturnType<typeof goalTrajectorySpec>) => (now - Date.pa
 describe("a goal's trajectory spec", () => {
   // The API's GoalsIntegrationTests posts this file's spec, with its own goal and a range of the same length to now.
   it("is the spec the fixture holds, at the longest range, which the API's integration test runs", () => {
-    const spec = goalTrajectorySpec({ ...request, since: now - 400 * DAY_MS, dueOn: "2028-11-29" }, now);
+    const spec = goalTrajectorySpec({ ...request, since: now - 400 * DAY_MS }, now);
     if (process.env.UPDATE_FIXTURES === "1") writeFileSync(FIXTURE, `${JSON.stringify(spec, null, 2)}\n`);
     const fixture: unknown = existsSync(FIXTURE) ? JSON.parse(readFileSync(FIXTURE, "utf8")) : null;
     expect(fixture, "Out of date: rewrite it with UPDATE_FIXTURES=1").toEqual(spec);
@@ -42,55 +42,52 @@ describe("a goal's trajectory spec", () => {
     });
   });
 
-  it("runs from the first step's start to now", () => {
+  it("runs from one window of the goal's days before the first step's start, to now", () => {
     expect(goalTrajectorySpec(request, now).range).toEqual({
-      from: new Date(now - 60 * DAY_MS).toISOString(),
+      from: new Date(now - 74 * DAY_MS).toISOString(),
       to: new Date(now).toISOString(),
     });
   });
 
   it("starts no earlier than the longest range the datasets read", () => {
     expect(daysBack(goalTrajectorySpec({ ...request, since: now - 400 * DAY_MS }, now))).toBe(MAX_TRAJECTORY_DAYS);
+    expect(daysBack(goalTrajectorySpec({ ...request, since: now - 180 * DAY_MS }, now))).toBe(MAX_TRAJECTORY_DAYS);
   });
 
-  it("reaches back at least four weeks, the least time the chart shows after now", () => {
+  it("is at least four weeks long, for a goal set today", () => {
     expect(daysBack(goalTrajectorySpec({ ...request, since: now }, now))).toBe(28);
-  });
-
-  it("reaches back at least one window of the goal's days", () => {
     expect(daysBack(goalTrajectorySpec({ ...request, days: 60, since: now }, now))).toBe(60);
   });
 
-  it("reaches back as far as the due date is ahead, so the measured line is not a stub beside the time after now", () => {
-    // 2027-03-01 is 91.5 days after noon on 2026-11-29.
-    expect(daysBack(goalTrajectorySpec({ ...request, since: now - 10 * DAY_MS, dueOn: "2027-03-01" }, now))).toBe(91.5);
-  });
-
-  it("keeps to the longest range for a due date two years ahead", () => {
-    expect(daysBack(goalTrajectorySpec({ ...request, since: now, dueOn: "2028-11-29" }, now))).toBe(MAX_TRAJECTORY_DAYS);
+  it("reaches no further back for a goal with a long time to its due date: the time before the goal is not its own", () => {
+    expect(daysBack(goalTrajectorySpec({ ...request, since: now - 10 * DAY_MS }, now))).toBe(28);
   });
 });
 
 describe("how far a goal's trajectory runs after now", () => {
-  it("runs to a due date that is more than four weeks and less than the longest range ahead", () => {
-    expect(trajectoryAhead(now + 92 * DAY_MS, now)).toBe(92 * DAY_MS);
+  const past = 74 * DAY_MS;
+
+  it("runs to a due date that is more than four weeks ahead and no further than the past shown", () => {
+    expect(trajectoryAhead(now + 60 * DAY_MS, now, past)).toBe(60 * DAY_MS);
   });
 
   it("runs four weeks for a nearer or past due date, and for none", () => {
-    expect(trajectoryAhead(now + 3 * DAY_MS, now)).toBe(28 * DAY_MS);
-    expect(trajectoryAhead(now - 3 * DAY_MS, now)).toBe(28 * DAY_MS);
-    expect(trajectoryAhead(undefined, now)).toBe(28 * DAY_MS);
+    expect(trajectoryAhead(now + 3 * DAY_MS, now, past)).toBe(28 * DAY_MS);
+    expect(trajectoryAhead(now - 3 * DAY_MS, now, past)).toBe(28 * DAY_MS);
+    expect(trajectoryAhead(undefined, now, past)).toBe(28 * DAY_MS);
   });
 
-  it("runs no further than the longest past the chart shows, for a due date two years ahead", () => {
-    expect(trajectoryAhead(now + 730 * DAY_MS, now)).toBe(MAX_TRAJECTORY_DAYS * DAY_MS);
+  it("runs no further than the past the chart shows, for a due date two years ahead", () => {
+    expect(trajectoryAhead(now + 730 * DAY_MS, now, past)).toBe(past);
+    expect(trajectoryAhead(now + 730 * DAY_MS, now, 183 * DAY_MS)).toBe(183 * DAY_MS);
   });
 
-  it("is never longer than the past the spec asks for", () => {
-    for (const dueOn of [undefined, "2026-12-05", "2027-03-01", "2028-11-29"]) {
-      const due = dueOn ? Date.parse(`${dueOn}T00:00:00Z`) : undefined;
-      const spec = goalTrajectorySpec({ ...request, since: now, dueOn }, now);
-      expect(trajectoryAhead(due, now)).toBeLessThanOrEqual(now - Date.parse(spec.range.from));
+  it("is never longer than the past of any spec the page sends", () => {
+    for (const since of [now, now - 10 * DAY_MS, now - 60 * DAY_MS, now - 400 * DAY_MS]) {
+      const spec = goalTrajectorySpec({ ...request, since }, now);
+      const shown = now - Date.parse(spec.range.from);
+      for (const due of [undefined, now + 5 * DAY_MS, now + 92 * DAY_MS, now + 730 * DAY_MS])
+        expect(trajectoryAhead(due, now, shown)).toBeLessThanOrEqual(shown);
     }
   });
 });

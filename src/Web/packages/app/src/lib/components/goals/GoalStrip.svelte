@@ -23,17 +23,15 @@
 
   interface Props {
     goals: GoalView[];
-    /** The person's calendar date, as `YYYY-MM-DD`: a goal due before it says so. */
-    today?: string;
   }
 
-  const { goals, today }: Props = $props();
+  const { goals }: Props = $props();
 
   /** What the cell states under the rule: why there is no progress, or where the figure stands. */
   function statement(goal: GoalView): string {
     const unchecked = uncheckableLine(goal);
     if (unchecked) return unchecked;
-    return [reachedLine(goal), standing(goal, today), changeLine(goal)].filter(Boolean).join(" ");
+    return [reachedLine(goal), standing(goal), changeLine(goal)].filter(Boolean).join(" ");
   }
 </script>
 

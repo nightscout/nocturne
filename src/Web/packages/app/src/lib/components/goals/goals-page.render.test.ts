@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "svelte/server";
 import { LayeredChart } from "@nocturne/charts";
 import { readReport } from "@nocturne/charts/core";
-import { TODAY, makeGoal, makeGoals, makeTrajectoryRun } from "./goal-fixtures.js";
+import { makeGoal, makeGoals, makeTrajectoryRun } from "./goal-fixtures.js";
 
 /** A query as the server has it: nothing in `current`, and its value, or its rejection, for whoever awaits it. */
 function serverQuery<T>(read: () => Promise<T>) {
@@ -16,12 +16,10 @@ function serverQuery<T>(read: () => Promise<T>) {
 const reads = vi.hoisted(() => ({
   goals: (): Promise<unknown> => Promise.resolve(undefined),
   trajectory: (): Promise<unknown> => Promise.resolve(undefined),
-  today: (): Promise<unknown> => Promise.resolve(undefined),
 }));
 
 vi.mock("#lib/api/generated/goals.generated.remote.js", () => ({ getGoals: () => serverQuery(() => reads.goals()) }));
 vi.mock("#lib/api/goal-trajectory.remote.js", () => ({ getGoalTrajectory: () => serverQuery(() => reads.trajectory()) }));
-vi.mock("#lib/api/reports.remote.js", () => ({ getReportsToday: () => serverQuery(() => reads.today()) }));
 
 const { default: GoalsPage } = await import("./GoalsPage.svelte");
 
@@ -31,7 +29,6 @@ const refused = (status: number) => Promise.reject({ status, body: { message: "T
 beforeEach(() => {
   reads.goals = async () => makeGoals([makeGoal({ dueOn: "2027-03-01" })]);
   reads.trajectory = async () => makeTrajectoryRun();
-  reads.today = async () => TODAY;
 });
 
 describe("the Goals page in the server's render", () => {
@@ -51,14 +48,17 @@ describe("the Goals page in the server's render", () => {
     expect(body).not.toContain('data-slot="skeleton"');
   });
 
-  it("shows the 720 px plot only on a viewport wide enough for it, and keeps its box's height on a narrower one", async () => {
+  it("shows the 720 px plot only where the chart's own box is wide enough for it, and keeps the box's height where it is not", async () => {
     const { body } = await render(GoalsPage);
 
     const box = body.match(/<div class="([^"]*)"[^>]*data-testid="report-layered-chart"/)?.[1] ?? "";
-    expect(box).toContain("max-xl:invisible");
+    expect(box).toContain("@max-3xl:invisible");
+    expect(box).not.toContain("max-xl:invisible");
     expect(box).toContain("overflow-hidden");
     expect(box).toContain("h-(--plot-height)");
     expect(body).toContain("data-server-size");
+    // The container the gate is measured against is the chart's own box, not the viewport.
+    expect(body).toMatch(/<div class="@container" data-testid="report-layered-chart-box">/);
   });
 
   it("keeps the strip and the record, and says the chart could not be read, when the run fails", async () => {
@@ -84,17 +84,6 @@ describe("the Goals page in the server's render", () => {
     expect(body).toContain("<h1");
     expect(body).not.toContain('role="tablist"');
     expect(body).not.toContain('data-testid="goals-empty"');
-  });
-
-  // The words are not asserted here: this suite runs the translation transform with no catalogue loaded.
-  it("renders the goals when the person's date cannot be read", async () => {
-    reads.today = () => refused(500);
-
-    const { body } = await render(GoalsPage);
-
-    expect(body).toContain('role="tablist"');
-    expect(body).toContain('data-testid="report-layered-chart"');
-    expect(body).not.toContain('data-testid="goals-error"');
   });
 
   // layerchart draws nothing on the server unless it is told to, which is why the page passes `ssr`.

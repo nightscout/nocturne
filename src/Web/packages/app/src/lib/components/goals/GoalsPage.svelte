@@ -12,7 +12,6 @@
   import History from "@lucide/svelte/icons/history";
   import { GoalState } from "@nocturne/api-client";
   import { getGoals } from "#lib/api/generated/goals.generated.remote.js";
-  import { getReportsToday } from "#lib/api/reports.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import {
@@ -34,14 +33,11 @@
   import { settled } from "./settled.js";
 
   const goalsQuery = getGoals();
-  const todayQuery = getReportsToday();
   // The server waits for the goals, so its render holds the strip, or the error where the read failed. A query's
   // `current` is empty on the server, and reading it there is what gives the browser its first value.
-  const [awaited, awaitedToday] = browser ? [] : await Promise.all([settled(goalsQuery), settled(todayQuery)]);
+  const awaited = browser ? undefined : await settled(goalsQuery);
   const response = $derived(goalsQuery.current ?? awaited?.value);
   const failure = $derived(goalsQuery.error ?? awaited?.error);
-  /** The person's calendar date, which says whether a due date has passed. Without it no goal says so. */
-  const today = $derived(todayQuery.current ?? awaitedToday?.value);
   const goals = $derived(response?.goals ?? []);
   const viewerId = $derived(page.data.user?.subjectId);
 
@@ -100,7 +96,7 @@
     {#if selectedGoal}
       <!-- Manual: the arrow keys move between the cells, and Enter or Space selects one. Each selection runs a report. -->
       <Tabs.Root value={selectedGoal.id} onValueChange={(id) => (picked = id)} activationMode="manual" class="gap-6">
-        <GoalStrip goals={inForce} {today} />
+        <GoalStrip goals={inForce} />
 
         <Tabs.Content value={selectedGoal.id} class="grid gap-6 @5xl:grid-cols-[minmax(0,1fr)_20rem]">
           {#key selectedGoal.id}
