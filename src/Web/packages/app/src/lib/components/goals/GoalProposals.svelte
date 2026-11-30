@@ -1,6 +1,6 @@
 <!--
   The proposals that wait for an owner's answer, each as one line: who proposed it, the goal and when. `actions` is
-  where a host puts what a reader can do with a proposal.
+  where a host puts what a reader can do with a proposal: an owner's answer. A reader given none sees that it waits.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -26,7 +26,13 @@
         <Card variant="muted" size="sm" data-testid="goal-proposal">
           <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
             <div class="min-w-48 flex-1 space-y-0.5">
-              <p class="text-xs text-muted-foreground">Waiting for an owner of this site to answer</p>
+              <p class="text-xs text-muted-foreground" data-testid="goal-proposal-status">
+                {#if actions}
+                  Waiting for your answer
+                {:else}
+                  Waiting for an owner of this site to answer
+                {/if}
+              </p>
               <p class="text-sm text-pretty">{proposalLine(proposal, viewerId)}</p>
             </div>
             {@render actions?.(proposal)}

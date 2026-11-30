@@ -5,12 +5,12 @@
 -->
 <script lang="ts">
   import CircleDashed from "@lucide/svelte/icons/circle-dashed";
-  import { GoalOutcome, type GoalView } from "@nocturne/api-client";
+  import { GoalOutcome } from "@nocturne/api-client";
   import { textureBackground } from "@nocturne/charts/core";
-  import { isJudged, pinLabel } from "./goal-phrases.svelte.js";
+  import { isJudged, pinLabel, type PinnedGoal } from "./goal-phrases.svelte.js";
 
   interface Props {
-    goal: GoalView;
+    goal: PinnedGoal;
     /** The words beside the pin say the same, so it has no label of its own: a cell of the strip. */
     decorative?: boolean;
     class?: string;

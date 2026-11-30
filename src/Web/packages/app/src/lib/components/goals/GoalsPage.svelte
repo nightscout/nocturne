@@ -1,7 +1,7 @@
 <!--
   The person's goals: each proposal that waits for an answer, then every goal in force in one strip, and below it the
   selected goal's trajectory and record. Goals that ended, and proposals that were declined, are in a side sheet.
-  Whether a goal is met, its distance and its change are the API's.
+  Whether a goal is met, its distance and its change are the API's, and so is who may set, propose, answer and retire.
 -->
 <script lang="ts">
   import { fade } from "svelte/transition";
@@ -10,25 +10,33 @@
   import { page } from "$app/state";
   import Target from "@lucide/svelte/icons/target";
   import History from "@lucide/svelte/icons/history";
-  import { GoalState } from "@nocturne/api-client";
-  import { getGoals } from "#lib/api/generated/goals.generated.remote.js";
+  import Plus from "@lucide/svelte/icons/plus";
+  import { GoalState, type GoalView } from "@nocturne/api-client";
+  import { getGoals, retireGoal } from "#lib/api/generated/goals.generated.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import {
     Card,
     CardContent,
     CardDescription,
+    CardFooter,
     CardHeader,
     CardTitle,
   } from "#lib/components/ui/card/index.js";
+  import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import * as Sheet from "#lib/components/ui/sheet/index.js";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
   import * as Tabs from "#lib/components/ui/tabs/index.js";
+  import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { formatNumber } from "#lib/utils/formatting.js";
+  import GoalEditor from "./GoalEditor.svelte";
+  import GoalProposalAnswer from "./GoalProposalAnswer.svelte";
   import GoalProposals from "./GoalProposals.svelte";
   import GoalRecord from "./GoalRecord.svelte";
   import GoalStrip from "./GoalStrip.svelte";
   import GoalTrajectory from "./GoalTrajectory.svelte";
+  import { afterGoalWrite } from "./after-write.js";
+  import { goalRefusals } from "./goal-editor-phrases.svelte.js";
   import { declinedLine, endedLine, goalRule, measureName, uncheckableLine } from "./goal-phrases.svelte.js";
   import { settled } from "./settled.js";
 
@@ -66,6 +74,51 @@
   });
   const stepReached = $derived(selectedGoal?.steps.some((step) => step.reachedAt) ?? false);
   const fadeIn = $derived({ duration: prefersReducedMotion.current ? 0 : 180 });
+
+  const canSet = $derived(response?.canSet ?? false);
+  const canWrite = $derived(canSet || (response?.canPropose ?? false));
+
+  let editorOpen = $state(false);
+  /** The goal the editor writes the next step of; null for a new goal. */
+  let following = $state<GoalView | null>(null);
+
+  function openEditor(follows: GoalView | null) {
+    following = follows;
+    editorOpen = true;
+  }
+
+  /** The goal the confirmation asks about. */
+  let retiring = $state<GoalView | null>(null);
+  let retireBusy = $state(false);
+  /** The goal a retire was refused for, and why, shown beside its button. */
+  let retireFailure = $state<{ goalId: string; message: string } | null>(null);
+
+  /**
+   * The confirmation closes before the goal is retired: the retired goal leaves the strip, and its panel, which the
+   * confirmation was opened from, goes with it.
+   */
+  async function retire() {
+    const goal = retiring;
+    if (!goal || retireBusy) return;
+    retiring = null;
+    retireBusy = true;
+    retireFailure = null;
+    try {
+      await retireGoal(goal.id);
+    } catch (err) {
+      retireFailure = {
+        goalId: goal.id,
+        message: describeSubmitError(err, "Could not retire the goal. Try again.", goalRefusals(true)),
+      };
+    }
+    await afterGoalWrite();
+    retireBusy = false;
+  }
+
+  /** Selects a goal a write put in force. Its callers wait for the page first (`afterGoalWrite`). */
+  function select(goal: GoalView) {
+    picked = goal.id;
+  }
 </script>
 
 <div class="@container container mx-auto space-y-6 p-4 @md:p-6" data-testid="goals-page">
@@ -77,11 +130,19 @@
       <h1 class="text-2xl font-bold">Goals</h1>
       <p class="text-sm text-muted-foreground">Each goal compares one measure with a value over a number of days.</p>
     </div>
-    {#if ended.length + declined.length > 0}
-      <Button variant="outline" onclick={() => (pastOpen = true)}>
-        <History aria-hidden="true" />Past goals ({formatNumber(ended.length + declined.length)})
-      </Button>
-    {/if}
+    <div class="flex flex-wrap gap-2">
+      {#if ended.length + declined.length > 0}
+        <Button variant="outline" onclick={() => (pastOpen = true)}>
+          <History aria-hidden="true" />Past goals ({formatNumber(ended.length + declined.length)})
+        </Button>
+      {/if}
+      {#if canWrite}
+        <Button onclick={() => openEditor(null)} data-testid="goal-add">
+          <Plus aria-hidden="true" />
+          {#if canSet}Add goal{:else}Propose goal{/if}
+        </Button>
+      {/if}
+    </div>
   </div>
 
   {#if failure && !response}
@@ -91,7 +152,10 @@
   {:else if !response}
     <Skeleton class="h-36 w-full" />
   {:else}
-    <GoalProposals {proposals} {viewerId} />
+    {#snippet answer(proposal: GoalView)}
+      <GoalProposalAnswer goal={proposal} onaccepted={select} />
+    {/snippet}
+    <GoalProposals {proposals} {viewerId} actions={canSet ? answer : undefined} />
 
     {#if selectedGoal}
       <!-- Manual: the arrow keys move between the cells, and Enter or Space selects one. Each selection runs a report. -->
@@ -131,6 +195,32 @@
                   <CardDescription>{goalRule(selectedGoal)}</CardDescription>
                 </CardHeader>
                 <CardContent><GoalRecord goals={chain} {viewerId} /></CardContent>
+                {#if canWrite}
+                  {@const goal = selectedGoal}
+                  <CardFooter class="flex flex-wrap gap-2 border-t" data-testid="goal-actions">
+                    <Button variant="outline" size="sm" onclick={() => openEditor(goal)}>
+                      {#if canSet}Set the next step{:else}Propose the next step{/if}
+                    </Button>
+                    {#if canSet}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={retireBusy}
+                        onclick={() => {
+                          retireFailure = null;
+                          retiring = goal;
+                        }}
+                      >
+                        Retire goal
+                      </Button>
+                    {/if}
+                    {#if retireFailure?.goalId === goal.id}
+                      <p class="basis-full text-sm text-destructive" role="alert" data-testid="goal-retire-error">
+                        {retireFailure.message}
+                      </p>
+                    {/if}
+                  </CardFooter>
+                {/if}
               </div>
             </Card>
           {/key}
@@ -143,6 +233,11 @@
           <p class="max-w-prose text-sm text-muted-foreground">
             A goal that an owner of this site sets or accepts shows here.
           </p>
+          {#if canWrite}
+            <Button onclick={() => openEditor(null)} data-testid="goal-add-empty">
+              {#if canSet}Add goal{:else}Propose goal{/if}
+            </Button>
+          {/if}
         </CardContent>
       </Card>
     {/if}
@@ -172,9 +267,43 @@
           <li class="space-y-0.5 px-4 py-3">
             <p class="text-sm font-medium">{measureName(goal)}</p>
             <p class="text-xs text-muted-foreground">{goalRule(goal)}. {declinedLine(goal, viewerId)}</p>
+            <details class="pt-1">
+              <summary
+                class="w-fit cursor-pointer rounded-sm text-xs text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                Record
+              </summary>
+              <div class="pt-2"><GoalRecord goals={[goal]} {viewerId} /></div>
+            </details>
           </li>
         {/each}
       </ul>
     {/if}
   </Sheet.Content>
 </Sheet.Root>
+
+{#if canWrite}
+  <GoalEditor
+    bind:open={editorOpen}
+    isOwner={canSet}
+    {goals}
+    follows={following}
+    onsaved={select}
+  />
+{/if}
+
+<ConfirmDialog
+  open={retiring !== null}
+  onOpenChange={(open) => {
+    if (!open) retiring = null;
+  }}
+  title="Retire this goal?"
+  confirmLabel="Retire goal"
+  onConfirm={retire}
+>
+  {#snippet description()}
+    {#if retiring}
+      {measureName(retiring)}: {goalRule(retiring)}. The goal moves to Past goals. Its record stays.
+    {/if}
+  {/snippet}
+</ConfirmDialog>
