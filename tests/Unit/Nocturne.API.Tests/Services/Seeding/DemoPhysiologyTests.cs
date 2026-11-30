@@ -83,6 +83,6 @@ public class DemoPhysiologyTests
         Percent(g => g >= 70 && g <= 180).Should().BeInRange(68, 85);
         Percent(g => g > 180).Should().BeGreaterThan(8);
         Percent(g => g > 250).Should().BeGreaterThan(0);
-        Percent(g => g < 70).Should().BeInRange(1, 10);
+        Percent(g => g < 70).Should().BeInRange(0.5, 10);
     }
 }

@@ -307,8 +307,7 @@ public class DemoDataGenerator : IDemoDataGenerator
                 _loggerFactory.CreateLogger<OrefPhysiologySimulator>(),
                 orefProfile
             );
-            // The host's days each start with nothing on board, which its recorded timeline is pinned to.
-            if (previousSimulator is not null && _config.Archetype is not null)
+            if (previousSimulator is not null)
                 simulator.CarryOverFrom(previousSimulator);
             previousSimulator = simulator;
 

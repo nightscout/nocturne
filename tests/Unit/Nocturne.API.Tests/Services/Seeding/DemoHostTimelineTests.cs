@@ -4,6 +4,7 @@ using System.Text;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Seeding;
 using Nocturne.Services.Demo.Services;
 using Xunit;
@@ -11,14 +12,16 @@ using Xunit;
 namespace Nocturne.API.Tests.Services.Seeding;
 
 /// <summary>
-/// The demo host's generated history, which no archetype may change: it is the one person the
-/// demo has always shown, and its realtime stream continues from this history. Each digest was
-/// taken before any archetype existed and must hold for a seed with none.
+/// The demo host's generated history, which no archetype may change: the host is the person a dev
+/// seed and the demo show with no archetype, and the live feed continues from this history. Each
+/// digest pins what a seed with no archetype generates, so a change made for an archetype that
+/// reaches the host shows here. A deliberate change to the host's own model takes new digests.
 /// </summary>
 public class DemoHostTimelineTests
 {
-    private static readonly DemoClock Sydney = new(
-        TimeProvider.System, TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney"));
+    private static readonly FakeTimeProvider Time = new(new DateTimeOffset(2026, 11, 30, 0, 0, 0, TimeSpan.Zero));
+
+    private static readonly DemoClock Sydney = new(Time, TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney"));
 
     private static readonly DateTime End = new(2026, 10, 20, 8, 0, 0, DateTimeKind.Utc);
 
@@ -31,7 +34,7 @@ public class DemoHostTimelineTests
         .ToList();
 
     [Fact]
-    public void The_host_timeline_of_a_seed_is_the_one_it_has_always_been()
+    public void The_host_timeline_of_a_seed_is_the_pinned_one()
     {
         var text = new StringBuilder();
         foreach (var step in Timeline())
@@ -44,14 +47,14 @@ public class DemoHostTimelineTests
             }
         }
 
-        Digest(text).Should().Be("61B30DC08C53272274E59100D56D2152CB1CF91B489E0951A2D062043BF507D4");
+        Digest(text).Should().Be("5B842024520BB0CE51919033031ECC3BFC2F3F422D9D16D4DAA9842BAB094BC5");
     }
 
     [Fact]
-    public void The_host_records_of_a_seed_are_the_ones_they_have_always_been()
+    public void The_host_records_of_a_seed_are_the_pinned_ones()
     {
         var config = SampleDataSeeder.ConfigurationFor(5);
-        var clock = SeedingClock.Resolve("Australia/Sydney", TimeProvider.System);
+        var clock = SeedingClock.Resolve("Australia/Sydney", Time);
         var text = new StringBuilder();
         foreach (var step in Timeline())
         {
@@ -67,11 +70,11 @@ public class DemoHostTimelineTests
             }
         }
 
-        Digest(text).Should().Be("5913B8C630DF6700B216AA73CB25DD29B0BCE188D427A3E6E172F25B0312D0D8");
+        Digest(text).Should().Be("626CAB948638EB7AEE9290F5A11F7CB53E91A234CD1A5B22C4B09D94321EFF71");
     }
 
     [Fact]
-    public void The_host_days_are_the_ones_they_have_always_been()
+    public void The_host_days_are_the_pinned_ones()
     {
         var text = new StringBuilder();
         var first = new DateTime(2026, 6, 1);
@@ -102,6 +105,24 @@ public class DemoHostTimelineTests
             text.Append(CultureInfo.InvariantCulture, $"{interruption.State}|{interruption.Start:o}|{interruption.End:o};");
 
         Digest(text).Should().Be("A2867F0C5C4FF0CAAF4AFE4160A3D875262366555494169D439F67DCD94F91E6");
+    }
+
+    [Fact]
+    public void The_hosts_insulin_and_carbs_on_board_keep_acting_past_each_local_midnight()
+    {
+        var steps = Timeline();
+        var midnights = steps.Zip(steps.Skip(1))
+            .Where(pair => pair.Second.Time.TimeOfDay == TimeSpan.Zero && pair.First.Time.Date < pair.Second.Time.Date)
+            .ToList();
+
+        midnights.Should().HaveCount(5);
+        midnights.Should().Contain(pair => pair.First.Iob > 0.5, "a late-evening bolus is still on board at 23:55");
+        midnights.Should().Contain(pair => pair.First.Cob > 1, "a late snack is still being absorbed at 23:55");
+        foreach (var (before, after) in midnights)
+        {
+            after.Iob.Should().BeGreaterThanOrEqualTo(before.Iob * 0.85 - 0.05, $"at {after.Time:u}");
+            after.Cob.Should().BeGreaterThanOrEqualTo(before.Cob * 0.7 - 1, $"at {after.Time:u}");
+        }
     }
 
     private static string Digest(StringBuilder text) =>
