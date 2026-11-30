@@ -25,6 +25,7 @@
   import { Reveal, setReveal } from "./reveal.js";
   import { keepUnchanged, splitFlagged } from "./person.js";
   import { decodeSort, encodeSort, nextSort } from "./people-query.js";
+  import { RANGE_SORTS, SORT_CHOICES, sortChoiceLabel, sortColumnName } from "./people-sort-text.svelte.js";
   import { reviewCell, type ReviewCell, type ReviewState } from "./review-lens.js";
   import { hourOfDay, wholePercent } from "./review-format.js";
   import { aboveLabel, belowLabel } from "./review-phrases.svelte.js";
@@ -67,13 +68,6 @@
   const ASCENDING = PeopleSortDirection.Ascending;
   const DESCENDING = PeopleSortDirection.Descending;
 
-  /** The sorts the Time in ranges menu offers; a click on the heading itself takes the first. */
-  const RANGE_SORTS: PeopleSort[] = [
-    { column: PeopleSortColumn.Gri, direction: DESCENDING },
-    { column: PeopleSortColumn.TimeInRange, direction: ASCENDING },
-    { column: PeopleSortColumn.TimeBelow, direction: DESCENDING },
-    { column: PeopleSortColumn.TimeAbove, direction: DESCENDING },
-  ];
   const RANGE_COLUMNS = [
     PeopleSortColumn.Gri,
     PeopleSortColumn.TimeInRange,
@@ -82,74 +76,10 @@
   ];
   const BELOW_COLUMNS = [PeopleSortColumn.TimeBelow, PeopleSortColumn.TimeVeryLow];
 
-  /** The sorts the narrow layout's select offers, after the API's own order. */
-  const SORT_CHOICES: Record<"now" | "review", PeopleSort[]> = {
-    now: [
-      { column: PeopleSortColumn.Name, direction: ASCENDING },
-      { column: PeopleSortColumn.Glucose, direction: ASCENDING },
-      { column: PeopleSortColumn.Glucose, direction: DESCENDING },
-      { column: PeopleSortColumn.ReadingAge, direction: DESCENDING },
-      { column: PeopleSortColumn.Alerts, direction: DESCENDING },
-      { column: PeopleSortColumn.Reservoir, direction: ASCENDING },
-      { column: PeopleSortColumn.PumpBattery, direction: ASCENDING },
-    ],
-    review: [
-      { column: PeopleSortColumn.Name, direction: ASCENDING },
-      ...RANGE_SORTS,
-      { column: PeopleSortColumn.TimeVeryLow, direction: DESCENDING },
-      { column: PeopleSortColumn.TimeVeryHigh, direction: DESCENDING },
-      { column: PeopleSortColumn.TimeInRangeChange, direction: ASCENDING },
-      { column: PeopleSortColumn.Wear, direction: ASCENDING },
-    ],
-  };
-
   const thresholds = $derived(review?.status === "ready" ? review.response.thresholds : undefined);
 
-  function columnName(column: PeopleSortColumn): string {
-    switch (column) {
-      case PeopleSortColumn.Name:
-        return "Name";
-      case PeopleSortColumn.Glucose:
-        return "Glucose";
-      case PeopleSortColumn.ReadingAge:
-        return "Reading age";
-      case PeopleSortColumn.Alerts:
-        return "Alerts";
-      case PeopleSortColumn.Reservoir:
-        return "Reservoir";
-      case PeopleSortColumn.PumpBattery:
-        return "Pump battery";
-      case PeopleSortColumn.TimeInRange:
-        return "Time in range";
-      case PeopleSortColumn.TimeInRangeChange:
-        return "TIR change";
-      case PeopleSortColumn.Gmi:
-        return "GMI";
-      case PeopleSortColumn.Cv:
-        return "CV";
-      case PeopleSortColumn.Wear:
-        return "Wear";
-      case PeopleSortColumn.TimeBelow:
-        return thresholds?.low != null ? belowLabel(thresholds.low) : "Below range";
-      case PeopleSortColumn.TimeVeryLow:
-        return thresholds?.veryLow != null ? belowLabel(thresholds.veryLow) : "Very low";
-      case PeopleSortColumn.TimeAbove:
-        return thresholds?.high != null ? aboveLabel(thresholds.high) : "Above range";
-      case PeopleSortColumn.TimeVeryHigh:
-        return thresholds?.veryHigh != null ? aboveLabel(thresholds.veryHigh) : "Very high";
-      case PeopleSortColumn.Gri:
-        return "Glycemia Risk Index";
-    }
-  }
-
-  function sortLabel(choice: PeopleSort | null): string {
-    if (!choice) return flaggedFirst ? "Flagged first, then by name" : "By name";
-    const name = columnName(choice.column);
-    if (choice.column === PeopleSortColumn.Name) {
-      return choice.direction === ASCENDING ? "Name, A to Z" : "Name, Z to A";
-    }
-    return choice.direction === ASCENDING ? `${name}, lowest first` : `${name}, highest first`;
-  }
+  const columnName = (column: PeopleSortColumn) => sortColumnName(column, thresholds);
+  const sortLabel = (choice: PeopleSort | null) => sortChoiceLabel(choice, flaggedFirst, thresholds);
 
   const lens = $derived(review ? "review" : "now");
   const choices = $derived.by(() => {
