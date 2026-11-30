@@ -308,7 +308,7 @@ public class AlertRepository : IAlertRepository
         var at = renotifyAt is { } value ? NocturneDbContext.AtStoredPrecision(value) : (DateTime?)null;
         var from = renotifyFrom is { } clock ? NocturneDbContext.AtStoredPrecision(clock) : (DateTime?)null;
 
-        return await context.ExecuteInTransactionAsync(async token =>
+        var (end, _) = await context.ExecuteInTransactionAsync<(QuietEnd End, AlertExcursionEventEntity? Event)>(async token =>
         {
             var excursion = context.AlertExcursions.OfCondition(includeTest: true)
                 .Where(e => e.Instances.Any(i => i.Id == instanceId));
@@ -318,7 +318,7 @@ public class AlertRepository : IAlertRepository
                 && await excursion.Where(e => e.SilencedAt == silencedAt && e.EndedAt == null
                                               && e.AcknowledgedAt == null && e.HysteresisStartedAt == null)
                     .ExecuteUpdateAsync(s => s.SetProperty(e => e.SilencedAt, e => e.SilencedAt), token) == 0)
-                return QuietEnd.Lost;
+                return (QuietEnd.Lost, null);
 
             var instance = context.AlertInstances.OfCondition(includeTest: true)
                 .Where(i => i.Id == instanceId && i.SnoozedUntil == lapsedUntil && (at == null || i.ResolvedAt == null));
@@ -330,11 +330,11 @@ public class AlertRepository : IAlertRepository
                     .SetProperty(i => i.RenotifyLevel, level)
                     .SetProperty(i => i.RenotifyCause, AlertRenotifyCauses.SnoozeLapse), token);
             if (ended == 0)
-                return QuietEnd.Lost;
+                return (QuietEnd.Lost, null);
             if (at is null)
-                return QuietEnd.Ended;
+                return (QuietEnd.Ended, null);
 
-            await AppendSnoozeEventAsync(
+            var ending = await AppendSnoozeEventAsync(
                 context, instanceId, AlertExcursionEventKind.SnoozeEnded, Sweep(context), at.Value, snoozedUntil: null,
                 token);
 
@@ -344,13 +344,18 @@ public class AlertRepository : IAlertRepository
                 await excursion.ExecuteUpdateAsync(s => s.SetProperty(e => e.RenotifyFrom, from), token);
             var held = await excursion.Where(e => e.OpenedOwedAt == null)
                 .ExecuteUpdateAsync(s => s.SetProperty(e => e.OpenedOwedAt, at), token);
-            return held == 1 ? QuietEnd.EndedHoldingOpening : QuietEnd.Ended;
+            return (held == 1 ? QuietEnd.EndedHoldingOpening : QuietEnd.Ended, ending);
         },
-        verifySucceeded: async (end, token) =>
-            end == QuietEnd.Lost
-            || await context.AlertInstances.OfCondition(includeTest: true).AnyAsync(
-                i => i.Id == instanceId && i.SnoozedUntil == null && (at == null || i.RenotifiedAt == at), token),
+        // A plain end writes no event, so it is judged by the row. A snooze that lands after the commit
+        // can only make it report Lost, which every caller of a plain end ignores.
+        verifySucceeded: async (result, token) =>
+            result.End == QuietEnd.Lost
+            || (result.Event is not null
+                ? await context.AnyLandedAsync([result.Event], token)
+                : await context.AlertInstances.OfCondition(includeTest: true).AnyAsync(
+                    i => i.Id == instanceId && i.SnoozedUntil == null, token)),
         ct: ct);
+        return end;
     }
 
     /// <inheritdoc/>
