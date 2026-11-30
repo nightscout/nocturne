@@ -636,6 +636,7 @@
         onOpenChange={(open) => settingsOpen = open}
         onSettingsChange={(settings) => config.settings = settings}
         onReset={resetToDefault}
+        {parts}
       />
     </ClockBuilderHeader>
 

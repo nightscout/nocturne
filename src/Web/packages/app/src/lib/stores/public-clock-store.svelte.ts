@@ -194,6 +194,34 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
     await this.pollAlerts();
   }
 
+  /** Acknowledge an alarm for everyone from the clock, then show the face's answer. */
+  async acknowledge(excursionId: string): Promise<boolean> {
+    return this.actOnAlert(() =>
+      clockFaceAlertsClient().acknowledgeClockAlert(this.clockId, excursionId),
+    );
+  }
+
+  /** Snooze an alarm for everyone from the clock, then show the face's answer. */
+  async snooze(excursionId: string, minutes: number): Promise<boolean> {
+    return this.actOnAlert(() =>
+      clockFaceAlertsClient().snoozeClockAlert(this.clockId, excursionId, { minutes }),
+    );
+  }
+
+  private async actOnAlert(action: () => Promise<void>): Promise<boolean> {
+    let done = false;
+    try {
+      await action();
+      done = true;
+    } catch (err) {
+      // The alarm closed, the owner turned the action off, or the press was throttled; the poll
+      // below shows the face's answer.
+      console.error("Failed to act on a clock alert:", err);
+    }
+    await this.pollAlerts();
+    return done;
+  }
+
   private async pollAlerts(): Promise<void> {
     try {
       this.alerts = (await clockFaceAlertsClient().getClockAlerts(this.clockId)) ?? [];

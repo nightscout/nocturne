@@ -1207,6 +1207,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IAlertDeliveryService, AlertDeliveryService>();
         services.AddScoped<IAlertAcknowledgementService, AlertAcknowledgementService>();
         services.AddScoped<AlertReceiptService>();
+        services.AddScoped<ClockAlertActions>();
         services.AddScoped<IAlertSnoozeService, AlertSnoozeService>();
         services.AddScoped<AlertRenotifier>();
         services.AddScoped<IAlertSupersessionCheck, AlertSupersessionCheck>();

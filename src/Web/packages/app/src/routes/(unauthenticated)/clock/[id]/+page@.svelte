@@ -158,6 +158,12 @@
       onSeen={clockConfig.settings?.allowMarkSeen
         ? (excursionId) => clockStore.markSeen(excursionId)
         : undefined}
+      onAcknowledge={clockConfig.settings?.allowAcknowledge
+        ? (excursionId) => clockStore.acknowledge(excursionId)
+        : undefined}
+      onSnooze={clockConfig.settings?.allowSnooze
+        ? (excursionId, minutes) => clockStore.snooze(excursionId, minutes)
+        : undefined}
     />
   </ClockScreen>
 {/if}

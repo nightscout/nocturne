@@ -137,12 +137,74 @@ public class ClockFaceAlertsIntegrationTests : ApiIntegrationTestBase
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
-    private async Task<Guid> CreateFaceAsync(bool showAlerts, bool allowMarkSeen = false)
+    [Fact]
+    public async Task AFaceAllowedToAcknowledge_AcknowledgesForEveryone_AndTheTimelineNamesTheFaceAndNotItsLink()
+    {
+        var faceId = await CreateFaceAsync(showAlerts: true, allowAcknowledge: true, allowSnooze: true);
+        using var viewer = Fixture.CreateHttpClient(new HttpClientHandler());
+
+        using var shown = await viewer.GetAsync($"/api/v4/clockfaces/{faceId}/alerts");
+        var offered = JsonNode.Parse(await shown.Content.ReadAsStringAsync())!.AsArray().Single()!;
+        offered["canAcknowledge"]!.GetValue<bool>().Should().BeTrue();
+        offered["snoozeMinutes"].Should().BeNull("the alarm is urgent");
+        offered["snoozeRefusedAsUrgent"]!.GetValue<bool>().Should().BeTrue();
+
+        using var snooze = await viewer.PostAsJsonAsync(
+            $"/api/v4/clockfaces/{faceId}/alerts/{_excursionId}/snooze", new { minutes = 15 });
+        snooze.StatusCode.Should().Be(HttpStatusCode.Conflict, "a clock never snoozes an urgent alarm");
+
+        using var acknowledge = await viewer.PostAsync($"/api/v4/clockfaces/{faceId}/alerts/{_excursionId}/acknowledge", null);
+        acknowledge.StatusCode.Should().Be(HttpStatusCode.NoContent, await acknowledge.Content.ReadAsStringAsync());
+
+        await using (var conn = await OpenPostgresAsync())
+        {
+            await conn.PinTenantAsync(Fixture.TenantId);
+            (await conn.ScalarAsync<string>(
+                    $"SELECT actor_kind || ':' || actor_label FROM alert_excursion_events WHERE alert_excursion_id = '{_excursionId}'"))
+                .Should().Be("Clock:Kitchen");
+            await conn.ExecuteAsync($"UPDATE alert_excursions SET ended_at = now() WHERE id = '{_excursionId}'");
+        }
+
+        using var history = await _owner.GetAsync("/api/v4/alerts/history");
+        var body = await history.Content.ReadAsStringAsync();
+        history.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        body.Should().NotContain(faceId.ToString(), "a clock face's id is its public link");
+        var entry = JsonNode.Parse(body)!["items"]!.AsArray()
+            .Single(e => e!["id"]!.GetValue<string>() == _excursionId.ToString())!["timeline"]!.AsArray()
+            .Single(t => t!["kind"]!.GetValue<string>() == "acknowledged")!;
+        entry["actorKind"]!.GetValue<string>().Should().Be("clock");
+        entry["actorName"]!.GetValue<string>().Should().Be("Kitchen");
+    }
+
+    [Fact]
+    public async Task AFaceNotAllowedToAcknowledge_CannotAcknowledgeOrSnooze()
+    {
+        var faceId = await CreateFaceAsync(showAlerts: true, allowMarkSeen: true);
+        using var viewer = Fixture.CreateHttpClient(new HttpClientHandler());
+
+        (await viewer.PostAsync($"/api/v4/clockfaces/{faceId}/alerts/{_excursionId}/acknowledge", null))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await viewer.PostAsJsonAsync($"/api/v4/clockfaces/{faceId}/alerts/{_excursionId}/snooze", new { minutes = 5 }))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        await using var conn = await OpenPostgresAsync();
+        await conn.PinTenantAsync(Fixture.TenantId);
+        (await conn.ScalarAsync<bool>(
+                $"SELECT acknowledged_at IS NULL FROM alert_excursions WHERE id = '{_excursionId}'"))
+            .Should().BeTrue();
+    }
+
+    private async Task<Guid> CreateFaceAsync(
+        bool showAlerts, bool allowMarkSeen = false, bool allowAcknowledge = false, bool allowSnooze = false)
     {
         using var response = await _owner.PostAsJsonAsync("/api/v4/clockfaces", new
         {
             name = "Kitchen",
-            config = new { rows = Array.Empty<object>(), settings = new { showAlerts, allowMarkSeen } },
+            config = new
+            {
+                rows = Array.Empty<object>(),
+                settings = new { showAlerts, allowMarkSeen, allowAcknowledge, allowSnooze },
+            },
         });
         var body = await response.Content.ReadAsStringAsync();
         response.StatusCode.Should().Be(HttpStatusCode.Created, body);

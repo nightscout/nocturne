@@ -80,6 +80,32 @@ public class ClockFaceServiceAuditTests : IDisposable
     }
 
     [Fact]
+    public async Task Turning_on_acknowledge_and_snooze_from_the_clock_is_recorded_under_the_member()
+    {
+        var face = await _service.CreateAsync(MemberId.ToString(), new CreateClockFaceRequest
+        {
+            Name = "Kitchen",
+            Config = new ClockFaceConfig { Settings = new ClockSettings { ShowAlerts = true } },
+        });
+
+        await _service.UpdateAsync(face.Id, MemberId.ToString(), new UpdateClockFaceRequest
+        {
+            Config = new ClockFaceConfig
+            {
+                Settings = new ClockSettings { ShowAlerts = true, AllowAcknowledge = true, AllowSnooze = true },
+            },
+        });
+
+        var update = await _db.MutationAuditLog.AsNoTracking().SingleAsync(r => r.Action == "update");
+        update.ActorSubjectId.Should().Be(MemberId);
+        update.EntityId.Should().Be(_key.Of("ClockFace", face.Id));
+        var changes = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(update.ChangesJson!)!;
+        changes.Keys.Should().BeEquivalentTo("ConfigJson/settings/allowAcknowledge", "ConfigJson/settings/allowSnooze");
+        changes["ConfigJson/settings/allowAcknowledge"].GetProperty("old").GetString().Should().Be("false");
+        changes["ConfigJson/settings/allowAcknowledge"].GetProperty("new").GetString().Should().Be("true");
+    }
+
+    [Fact]
     public async Task Renaming_a_face_alone_records_only_its_name()
     {
         var face = await _service.CreateAsync(MemberId.ToString(), new CreateClockFaceRequest
