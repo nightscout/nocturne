@@ -8,7 +8,8 @@
       "kind": "period",
       "range": "consensus",
       "scopes": ["glucose.read", "reports.read"],
-      "maxDays": 90
+      "maxDays": 90,
+      "band": { "kind": "inRange", "fromMgdl": 70, "toMgdl": 180 }
     },
     {
       "dataset": "glucose_statistics",
@@ -16,7 +17,8 @@
       "kind": "period",
       "range": "consensus",
       "scopes": ["glucose.read", "reports.read"],
-      "maxDays": 90
+      "maxDays": 90,
+      "band": { "kind": "below", "toMgdl": 70 }
     },
     {
       "dataset": "glucose_statistics",
@@ -24,7 +26,8 @@
       "kind": "period",
       "range": "consensus",
       "scopes": ["glucose.read", "reports.read"],
-      "maxDays": 90
+      "maxDays": 90,
+      "band": { "kind": "above", "fromMgdl": 180 }
     },
     {
       "dataset": "glucose_statistics",
