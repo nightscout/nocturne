@@ -613,6 +613,11 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     Detail about this batch — where it came from, or what it held — appended to the success log
     ///     in parentheses.
     /// </param>
+    /// <param name="origin">
+    ///     The origin to write with in place of the route's family origin, for a batch the connector
+    ///     knows is current however little the source has stored: a first sync's
+    ///     <see cref="WriteOrigin.Backfill"/> would keep it from what reacts to live writes.
+    /// </param>
     /// <returns>
     ///     Whether the batch reached the tenant. An inactive type, an empty batch and a rejected
     ///     publish are alike <c>false</c>: no record was accepted in any of them.
@@ -624,7 +629,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         TConfig config,
         CancellationToken cancellationToken,
         string? context = null,
-        SyncDataType? dataType = null) where T : class
+        SyncDataType? dataType = null,
+        WriteOrigin? origin = null) where T : class
     {
         var route = PublishRoutes.For<T>();
         var type = dataType ?? route.DefaultDataType;
@@ -644,7 +650,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             new() { ["count"] = records.Count.ToString(), ["dataType"] = type.ToString() },
             cancellationToken);
 
-        var success = await PublishByRouteAsync(records, config, cancellationToken);
+        var success = await PublishByRouteAsync(records, config, cancellationToken, origin);
         RecordPublishOutcome(result, type, records.Count, success, context);
         return success;
     }
@@ -657,11 +663,13 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     protected async Task<bool> PublishByRouteAsync<T>(
         IEnumerable<T> records,
         TConfig config,
-        CancellationToken cancellationToken) where T : class
+        CancellationToken cancellationToken,
+        WriteOrigin? origin = null) where T : class
     {
         var route = PublishRoutes.For<T>();
         return await DispatchAsync(route, records, config, false,
-            (publisher, origin) => route.Publish(publisher, records, ConnectorSource, origin, cancellationToken));
+            (publisher, resolved) => route.Publish(publisher, records, ConnectorSource, resolved, cancellationToken),
+            origin);
     }
 
     /// <summary>
@@ -707,7 +715,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         IEnumerable<T> records,
         TConfig config,
         TOut unavailable,
-        Func<IConnectorPublisher, WriteOrigin, Task<TOut>> publish) where T : class
+        Func<IConnectorPublisher, WriteOrigin, Task<TOut>> publish,
+        WriteOrigin? originOverride = null) where T : class
     {
         if (_publisher is not { IsAvailable: true } publisher)
         {
@@ -722,7 +731,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             route.Prepare?.Invoke(record, config);
         }
 
-        var origin = route.Origin switch
+        var origin = originOverride ?? route.Origin switch
         {
             PublishOriginFamily.Glucose => await GlucosePublishOriginAsync(),
             PublishOriginFamily.Treatment => await TreatmentPublishOriginAsync(),

@@ -11,6 +11,7 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Timezones;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.CareLink.Services;
@@ -326,10 +327,15 @@ public class CareLinkConnectorService
 
     /// <summary>
     ///     Publishes a reservoir change when the level rose since the last pump upload the connector
-    ///     remembers (<see cref="CareLinkReservoirChangeMapper"/>), then remembers this one. A change
-    ///     that did not reach the tenant leaves the remembered reading alone, so the next sync offers
-    ///     it again. Without a state store there is no earlier reading and nothing is published.
+    ///     remembers (<see cref="CareLinkReservoirChangeMapper"/>), then remembers this one. Without a
+    ///     state store there is no earlier reading and nothing is published.
     /// </summary>
+    /// <remarks>
+    ///     The remembered reading moves on only once the change it shows has reached the tenant, and
+    ///     not at all when it could not be read: writing then would put the new level over the one
+    ///     the rise is measured from. The change is written as live whatever the source has stored,
+    ///     because it is always a current one and a backfill write starts no tracker.
+    /// </remarks>
     private async Task PublishReservoirChangeStepAsync(
         CareLinkData data,
         CareLinkConnectorConfiguration config,
@@ -343,22 +349,28 @@ public class CareLinkConnectorService
         if (CareLinkReservoirChangeMapper.Read(data) is not { } current)
             return;
 
-        var previous = await ReadStateBestEffortAsync(
+        var (wasRead, previous) = await ReadStateBestEffortAsync<(bool, CareLinkReservoirReading?)>(
             "read the last reservoir level; recording no reservoir change",
-            null,
-            () => VendorStateAsync<CareLinkReservoirReading>(CareLinkReservoirChangeMapper.StateKey, cancellationToken),
+            (false, null),
+            async () => (true, await VendorStateAsync<CareLinkReservoirReading>(
+                CareLinkReservoirChangeMapper.StateKey, cancellationToken)),
             cancellationToken);
 
-        if (!CareLinkReservoirChangeMapper.IsNewer(previous, current))
+        if (!wasRead || !CareLinkReservoirChangeMapper.IsNewer(previous, current))
             return;
 
         if (CareLinkReservoirChangeMapper.Map(previous, current, data.MedicalDeviceFamily) is { } change)
         {
+            _logger.LogInformation(
+                "[{ConnectorSource}] Reservoir level rose from {Before} U to {After} U; recording a reservoir change",
+                ConnectorSource, previous!.Units, current.Units);
+
             try
             {
                 var published = await PublishRecordTypeAsync(result, activeTypes,
                     new List<Nocturne.Core.Models.V4.DeviceEvent> { change }, config, cancellationToken,
-                    context: "from a rise in the reservoir level");
+                    context: "from a rise in the reservoir level",
+                    origin: WriteOrigin.Live);
                 if (!published)
                     return;
             }

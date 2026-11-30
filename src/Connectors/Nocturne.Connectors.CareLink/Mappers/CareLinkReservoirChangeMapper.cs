@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json.Serialization;
 using Nocturne.Connectors.CareLink.Configurations;
 using Nocturne.Connectors.CareLink.Models;
@@ -8,24 +7,32 @@ using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.CareLink.Mappers;
 
-/// <summary>The reservoir level a pump upload reported, and when CareLink received that upload.</summary>
+/// <summary>
+/// The reservoir level a pump upload reported, the pump that reported it, and when CareLink
+/// received that upload.
+/// </summary>
 public sealed record CareLinkReservoirReading(
     [property: JsonPropertyName("units")] double Units,
-    [property: JsonPropertyName("observedAt")] long ObservedAtMills);
+    [property: JsonPropertyName("observedAt")] long ObservedAtMills,
+    [property: JsonPropertyName("pump")] string? PumpSerial);
 
 /// <summary>
-/// Reads a reservoir change off two reservoir levels. The periodic payload carries no rewind or
-/// fill event, only the level, and a level only rises when a reservoir is fitted or refilled.
+/// Reads a reservoir change off two reservoir levels of one pump. The periodic payload carries no
+/// rewind or fill event, only the level, and a level only rises when a reservoir is fitted or
+/// refilled.
 /// </summary>
 /// <remarks>
-/// The change happened somewhere between the two readings and is dated at the second, so the
-/// readings must be close: a tracker started late shows a reservoir younger than it is and reminds
-/// late. A rise seen across a longer gap (<see cref="MaxGap"/>) records nothing, and the tracker
-/// then runs over and asks for the change to be entered.
+/// The change happened somewhere between the two readings and is dated at the first: that time
+/// does not move when the same change is offered again, and it can only make the reservoir read
+/// older than it is, so a reminder comes early and never late. A rise seen across a longer gap
+/// (<see cref="MaxGap"/>) records nothing, and the tracker then runs over and asks for the change
+/// to be entered.
 /// </remarks>
 public static class CareLinkReservoirChangeMapper
 {
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<CareLinkConnectorConfiguration>();
+
+    private const string GuardianFamily = "Guardian";
 
     /// <summary>The vendor state key holding the last <see cref="CareLinkReservoirReading"/>.</summary>
     public const string StateKey = "reservoir:last";
@@ -36,8 +43,14 @@ public static class CareLinkReservoirChangeMapper
     /// </summary>
     public const double MinimumRiseUnits = 10;
 
+    /// <summary>
+    /// The largest level read as a level. MiniMed reservoirs hold 300 U at most, and CareLink fills
+    /// a number it does not know with the largest value of its field.
+    /// </summary>
+    public const double MaximumUnits = 400;
+
     /// <summary>The longest time between two readings across which a rise is dated.</summary>
-    public static readonly TimeSpan MaxGap = TimeSpan.FromHours(3);
+    public static readonly TimeSpan MaxGap = TimeSpan.FromHours(1);
 
     /// <summary>
     /// How old the remembered reading may grow while the level holds, which bounds how far a
@@ -45,39 +58,57 @@ public static class CareLinkReservoirChangeMapper
     /// </summary>
     public static readonly TimeSpan RememberEvery = TimeSpan.FromMinutes(30);
 
-    /// <summary>The payload's reservoir reading, or null when it has no level or no upload time.</summary>
+    /// <summary>
+    /// The payload's reservoir reading, or null when it does not hold one: no pump serial to tell
+    /// one pump's level from another's, no upload time, or a level outside what a reservoir holds.
+    /// </summary>
+    /// <remarks>
+    /// An empty reservoir reads as no reading, since a pump that is out of reach may report zero.
+    /// The level before the reservoir ran out stays remembered, so its refill is still a rise.
+    /// </remarks>
     public static CareLinkReservoirReading? Read(CareLinkData data)
     {
-        if (data.ReservoirRemainingUnits is not (>= 0 and var units) || !double.IsFinite(units))
+        if (data.MedicalDeviceFamily?.Contains(GuardianFamily, StringComparison.OrdinalIgnoreCase) == true)
             return null;
 
-        return data.LastMedicalDeviceDataUpdateServerTime > 0
-            ? new CareLinkReservoirReading(units, data.LastMedicalDeviceDataUpdateServerTime)
-            : null;
+        if (data.ReservoirRemainingUnits is not (> 0 and <= MaximumUnits and var units))
+            return null;
+
+        if (string.IsNullOrWhiteSpace(data.MedicalDeviceSerialNumber)
+            || data.LastMedicalDeviceDataUpdateServerTime <= 0)
+            return null;
+
+        return new CareLinkReservoirReading(
+            units, data.LastMedicalDeviceDataUpdateServerTime, data.MedicalDeviceSerialNumber.Trim());
     }
 
-    /// <summary>Whether <paramref name="current"/> comes from a later pump upload than <paramref name="previous"/>.</summary>
+    /// <summary>
+    /// Whether <paramref name="current"/> says something <paramref name="previous"/> did not: a
+    /// later upload of the same pump, or any upload of another.
+    /// </summary>
     public static bool IsNewer(CareLinkReservoirReading? previous, CareLinkReservoirReading current) =>
-        previous is null || current.ObservedAtMills > previous.ObservedAtMills;
+        previous is null
+        || !SamePump(previous, current)
+        || current.ObservedAtMills > previous.ObservedAtMills;
 
     /// <summary>Whether <paramref name="current"/> replaces the remembered reading.</summary>
     public static bool ShouldRemember(CareLinkReservoirReading? previous, CareLinkReservoirReading current) =>
         previous is null
+        || !SamePump(previous, current)
         || current.Units != previous.Units
         || current.ObservedAtMills - previous.ObservedAtMills >= RememberEvery.TotalMilliseconds;
 
     /// <summary>
-    /// The reservoir change between two readings, or null when the level did not rise by
-    /// <see cref="MinimumRiseUnits"/> or the readings are further apart than <see cref="MaxGap"/>.
+    /// The reservoir change between two readings, or null when they are of different pumps, the
+    /// level did not rise by <see cref="MinimumRiseUnits"/>, or the readings are further apart than
+    /// <see cref="MaxGap"/>.
     /// </summary>
-    /// <remarks>
-    /// Keyed on the earlier reading, so a sync that published the change and could not store the
-    /// later reading offers the same record again.
-    /// </remarks>
     public static DeviceEvent? Map(
         CareLinkReservoirReading? previous, CareLinkReservoirReading current, string? medicalDeviceFamily)
     {
-        if (previous is null || current.Units - previous.Units < MinimumRiseUnits)
+        if (previous is null
+            || !SamePump(previous, current)
+            || current.Units - previous.Units < MinimumRiseUnits)
             return null;
 
         var gapMs = current.ObservedAtMills - previous.ObservedAtMills;
@@ -87,14 +118,14 @@ public static class CareLinkReservoirChangeMapper
         var key = LegacyIds.Of("reservoir", previous.ObservedAtMills);
         return new DeviceEvent
         {
-            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(current.ObservedAtMills).UtcDateTime,
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(previous.ObservedAtMills).UtcDateTime,
             Device = $"CareLink {medicalDeviceFamily ?? "Unknown"}",
             SyncIdentifier = key,
             LegacyId = key,
             EventType = DeviceEventType.ReservoirChange,
-            Notes = string.Create(
-                CultureInfo.InvariantCulture,
-                $"Reservoir level rose from {previous.Units:0.#} U to {current.Units:0.#} U"),
         };
     }
+
+    private static bool SamePump(CareLinkReservoirReading a, CareLinkReservoirReading b) =>
+        string.Equals(a.PumpSerial, b.PumpSerial, StringComparison.OrdinalIgnoreCase);
 }
