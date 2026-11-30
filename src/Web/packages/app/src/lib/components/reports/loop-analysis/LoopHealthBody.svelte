@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
   import { Rule } from "layerchart";
   import {
     LoopAnalysisSeries,
@@ -100,14 +101,10 @@
   function duration(minutes: number | null | undefined): string {
     if (minutes == null) return "–";
     const m = Math.round(minutes);
-    if (m < 60) return plural(m, ["# min", "# min"]);
-    if (m >= 48 * 60) {
-      const d = Math.floor(m / (24 * 60));
-      const h = Math.round((m - d * 24 * 60) / 60);
-      return h === 0 ? plural(d, ["# day", "# days"]) : `${plural(d, ["# day", "# days"])} ${plural(h, ["# h", "# h"])}`;
-    }
-    const h = Math.floor(m / 60);
-    return m % 60 === 0 ? plural(h, ["# h", "# h"]) : `${plural(h, ["# h", "# h"])} ${plural(m % 60, ["# min", "# min"])}`;
+    if (m < 48 * 60) return formatMinutesDuration(m);
+    const d = Math.floor(m / (24 * 60));
+    const h = Math.round((m - d * 24 * 60) / 60);
+    return h === 0 ? plural(d, ["# day", "# days"]) : `${plural(d, ["# day", "# days"])} ${formatMinutesDuration(h * 60)}`;
   }
 
   /** A figure's note, with the comparison's value after it when there is one. */

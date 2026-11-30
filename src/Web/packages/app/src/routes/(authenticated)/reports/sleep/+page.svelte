@@ -21,7 +21,7 @@
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { resolve } from "$app/paths";
   import { bgDelta, bgLabel } from "#lib/utils/formatting.js";
-  import { formatMinutesDuration } from "#lib/utils/duration.js";
+  import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
   import FigureStrip, { type Figure } from "#lib/components/reports/FigureStrip.svelte";
   import SleepCompositionChart from "#lib/components/reports/sleep/SleepCompositionChart.svelte";
   import SleepWeeklyBreakdown from "#lib/components/reports/sleep/SleepWeeklyBreakdown.svelte";

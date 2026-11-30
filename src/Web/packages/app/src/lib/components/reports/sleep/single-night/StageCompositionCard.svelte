@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import ChartPie from "@lucide/svelte/icons/chart-pie";
-  import { formatMinutesDuration } from "#lib/utils/duration.js";
+  import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
   import type { SleepStageBreakdown } from "#lib/api/index.js";
 
   interface Props {

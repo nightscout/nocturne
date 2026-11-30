@@ -16,7 +16,7 @@
   import HistoryIcon from "@lucide/svelte/icons/history";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import { EmptyState } from "#lib/components/shared/index.js";
-  import { formatElapsedDuration } from "#lib/utils/duration.js";
+  import { formatElapsedDuration } from "#lib/utils/duration.svelte.js";
   import { formatDateTimeCompact } from "#lib/utils/formatting.js";
   import { severity } from "#lib/components/alerts/severity.js";
   import { severityLabel } from "#lib/components/alerts/severityLabel.svelte.js";
