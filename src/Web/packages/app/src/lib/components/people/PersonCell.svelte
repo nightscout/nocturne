@@ -16,11 +16,13 @@
     person: TenantOverviewItem;
     /** The active alerts beside the name, for a row with no column for them. */
     alerts?: boolean;
+    /** With `alerts`, also the lock that says the viewer has no access to the person's alerts. */
+    alertsLock?: boolean;
     /** The limited data mark beside the name, for a row with no column that carries it. */
     limitedData?: boolean;
   }
 
-  const { person, alerts = false, limitedData = false }: Props = $props();
+  const { person, alerts = false, alertsLock = false, limitedData = false }: Props = $props();
 
   const name = $derived(personName(person));
 </script>
@@ -31,7 +33,7 @@
       <p class="relative truncate text-sm font-medium" title={name}>{name}</p>
     </PersonSelect>
     <FlagTrigger {person} />
-    {#if alerts && (person.activeAlertCount ?? 0) > 0}
+    {#if alerts && ((person.activeAlertCount ?? 0) > 0 || (alertsLock && person.activeAlertCount == null))}
       <PersonAlerts {person} />
     {/if}
     {#if limitedData}

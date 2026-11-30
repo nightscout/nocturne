@@ -239,9 +239,12 @@
    * they are a view's, which stay with the view.
    */
   function choose(next: PeopleTab) {
-    const columns = shown && tab.kind !== "view" ? shown.columns : DEFAULT_COLUMNS[lens];
+    const columns =
+      shown && tab.kind !== "view"
+        ? { columns: shown.columns, otherColumns: shown.otherColumns }
+        : { columns: DEFAULT_COLUMNS[lens], otherColumns: undefined };
     const carried: Unsaved =
-      next.kind !== "view" && shown ? unsavedOf(PLAIN, { ...shown, query: EMPTY_QUERY, columns }) : {};
+      next.kind !== "view" && shown ? unsavedOf(PLAIN, { ...shown, query: EMPTY_QUERY, ...columns }) : {};
     tab = next;
     unsaved = carried;
     fellBack = null;

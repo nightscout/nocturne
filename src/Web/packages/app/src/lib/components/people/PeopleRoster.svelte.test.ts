@@ -223,7 +223,7 @@ describe("PeopleRoster table", () => {
 
     await expect.element(page.getByTestId("people-column-labels")).toBeVisible();
     const table = page.getByTestId("people-table").element() as HTMLElement;
-    expect(table.style.getPropertyValue("--people-columns")).toBe("minmax(8rem,1fr) 9rem 3.5rem");
+    expect(table.style.getPropertyValue("--people-columns")).toBe("minmax(8rem,1fr) 9rem 4.5rem");
     const tracks = (el: Element) => getComputedStyle(el).gridTemplateColumns.split(" ").length;
     expect(tracks(page.getByTestId("people-column-labels").element())).toBe(3);
     expect(tracks(rowOf("person0").element())).toBe(3);
@@ -507,6 +507,26 @@ describe("PeopleRoster insulin and carbs on board", () => {
     }
   });
 
+  it("dims a figure beside a reading that is not current", async () => {
+    const people = crowd(5);
+    people[0] = makePerson({ slug: "person0", status: GlucoseStatus.Stale, lastReadingAt: minutesAgo(120) });
+    renderRoster(people);
+
+    await expect.element(rowOf("person0").getByTestId("iob-cell")).toHaveClass(/opacity-60/);
+    await expect.element(rowOf("person0").getByTestId("cob-cell")).toHaveClass(/opacity-60/);
+    expect(rowOf("person1").getByTestId("iob-cell").element().className).not.toMatch(/opacity-60/);
+  });
+
+  it("says so when the viewer has no access to a person's treatments", async () => {
+    const people = crowd(5);
+    people[0] = makePerson({ slug: "person0", therapy: undefined });
+    renderRoster(people);
+
+    await expect
+      .element(rowOf("person0").getByTestId("iob-cell").getByTitle("You do not have access to this person's treatments"))
+      .toBeVisible();
+  });
+
   it("labels each figure below the wide layout, where no heading names it", async () => {
     await page.viewport(375, 900);
     renderRoster(crowd(5));
@@ -524,6 +544,15 @@ describe("PeopleRoster with the alerts column off", () => {
 
     await expect.element(rowOf("person0").getByRole("rowheader").getByTestId("alert-badge")).toBeVisible();
     expect(rowOf("person1").getByTestId("alert-badge").elements()).toHaveLength(0);
+  });
+
+  it("keeps the lock of a person whose alerts the viewer cannot read beside their name", async () => {
+    const people = crowd(5);
+    people[0] = makePerson({ slug: "person0", activeAlertCount: undefined });
+    renderRoster(people, { columns: [PeopleColumn.Glucose] });
+
+    await expect.element(rowOf("person0").getByRole("rowheader").getByTitle(noAccessTitle)).toBeVisible();
+    expect(rowOf("person1").getByTitle(noAccessTitle).elements()).toHaveLength(0);
   });
 });
 

@@ -18,8 +18,8 @@ namespace Nocturne.API.Controllers.V4.Identity;
 /// <param name="Lens">Required. Nullable so a body without it is refused, not read as the first lens.</param>
 /// <param name="ReviewDays">For the Review lens, the period it opens on: 14, 30 or 90 days. Left out for the Now lens.</param>
 /// <param name="Columns">
-/// The columns of the view's lens its table shows, each once and at least one. Left out for the columns the page shows
-/// the lens with when none are chosen.
+/// The columns of the view's lens (<see cref="PeopleColumns.Of"/>) the view shows, each once and at least one. Left
+/// out for a view that names none.
 /// </param>
 public sealed record PeopleViewRequest(
     [property: Required] string Name,

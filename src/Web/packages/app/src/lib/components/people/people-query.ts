@@ -45,6 +45,8 @@ export interface Shown {
   days: ReviewDays;
   /** At least one column of `lens`, in the table's order. */
   columns: readonly PeopleColumn[];
+  /** The columns the viewer chose for the other lens, which a switch of lens shows again; left out when they chose none. */
+  otherColumns?: readonly PeopleColumn[];
 }
 
 /**
@@ -57,7 +59,7 @@ export interface Unsaved {
   sort?: PeopleSort | null;
   lens?: Lens;
   days?: ReviewDays;
-  /** Read for the lens shown: columns of the other lens count for nothing. */
+  /** The columns chosen for either lens, each lens reading its own. */
   columns?: readonly PeopleColumn[];
 }
 
@@ -173,6 +175,15 @@ function ownColumns(own: Shown, lens: Lens): readonly PeopleColumn[] {
   return lens === own.lens ? own.columns : DEFAULT_COLUMNS[lens];
 }
 
+function otherLens(lens: Lens): Lens {
+  return lens === "now" ? "review" : "now";
+}
+
+/** `columns` where they are a choice for `lens`: one or more, and not what the tab shows in that lens already. */
+function chosenFor(own: Shown, lens: Lens, columns: readonly PeopleColumn[]): readonly PeopleColumn[] | undefined {
+  return columns.length > 0 && encodeColumns(columns) !== encodeColumns(ownColumns(own, lens)) ? columns : undefined;
+}
+
 /** What a saved view shows. */
 export function shownOfView(view: PeopleView): Shown {
   const review = view.lens === PeopleLens.Review;
@@ -202,6 +213,7 @@ export function shownOf(own: Shown, unsaved: Unsaved): Shown {
     lens,
     days: unsaved.lens ? (unsaved.days ?? DEFAULT_REVIEW_DAYS) : own.days,
     columns: columnsOr(lens, unsaved.columns, ownColumns(own, lens)),
+    otherColumns: chosenFor(own, otherLens(lens), columnsIn(otherLens(lens), unsaved.columns ?? [])),
   };
 }
 
@@ -221,7 +233,11 @@ export function unsavedOf(own: Shown, shown: Shown): Unsaved {
     unsaved.lens = shown.lens;
     if (shown.lens === "review") unsaved.days = shown.days;
   }
-  if (encodeColumns(shown.columns) !== encodeColumns(ownColumns(own, shown.lens))) unsaved.columns = shown.columns;
+  const columns = [
+    ...(chosenFor(own, shown.lens, shown.columns) ?? []),
+    ...(chosenFor(own, otherLens(shown.lens), shown.otherColumns ?? []) ?? []),
+  ];
+  if (columns.length > 0) unsaved.columns = [...columnsIn("now", columns), ...columnsIn("review", columns)];
   return unsaved;
 }
 
@@ -230,15 +246,19 @@ export function hasUnsaved(unsaved: Unsaved): boolean {
 }
 
 /**
- * `shown` with `lens`, dropping a sort the new lens does not show. Another lens has other columns: those of `own`,
- * the tab as saved, where given.
+ * `shown` with `lens`, dropping a sort the new lens does not show. Another lens has other columns: those the viewer
+ * chose for it, else those of `own`, the tab as saved, where given. The columns it leaves are kept for the way back.
  */
 export function withLens(shown: Shown, lens: Lens, days: ReviewDays, own?: Shown): Shown {
+  const query = { ...shown.query, sort: sortIn(shown.query.sort, lens) };
+  if (lens === shown.lens) return { ...shown, query, days };
+  const saved = own ?? { ...PLAIN, lens };
   return {
-    query: { ...shown.query, sort: sortIn(shown.query.sort, lens) },
+    query,
     lens,
     days,
-    columns: lens === shown.lens ? shown.columns : own ? ownColumns(own, lens) : DEFAULT_COLUMNS[lens],
+    columns: shown.otherColumns ?? ownColumns(saved, lens),
+    otherColumns: chosenFor(saved, shown.lens, shown.columns),
   };
 }
 

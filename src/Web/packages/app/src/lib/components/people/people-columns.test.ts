@@ -80,8 +80,8 @@ describe("the columns of each lens", () => {
 describe("the grid of the columns shown", () => {
   it("has a track for the person and for each column, and leaves a chart column to the widest layout", () => {
     const columns = [PeopleColumn.Glucose, PeopleColumn.RecentGlucose, PeopleColumn.Iob];
-    expect(rowGrid(columns, true).template).toBe("minmax(8rem,1fr) 9rem 10rem 3.5rem");
-    expect(rowGrid(columns, false).template).toBe("minmax(8rem,1fr) 9rem 3.5rem");
+    expect(rowGrid(columns, true).template).toBe("minmax(8rem,1fr) 9rem 10rem 4.5rem");
+    expect(rowGrid(columns, false).template).toBe("minmax(8rem,1fr) 9rem 4.5rem");
   });
 
   it("fits the default columns of each lens in the width its layout starts at", () => {
@@ -136,6 +136,24 @@ describe("the columns a tab shows", () => {
     const back = withLens(review, "now", 14, own);
     expect(back.columns).toEqual(chosen);
     expect(unsavedOf(own, back)).toEqual({});
+  });
+
+  it("keeps a choice of columns for each lens through a switch of lens and the address", () => {
+    const now = withColumns(PLAIN, chosen);
+    const review = withColumns(withLens(now, "review", 14, PLAIN), [PeopleColumn.Gri]);
+    expect(review.columns).toEqual([PeopleColumn.Gri]);
+
+    const unsaved = unsavedOf(PLAIN, review);
+    expect(unsaved.columns).toEqual([...chosen, PeopleColumn.Gri]);
+    const url = writeUnsaved(new URL("http://localhost/people"), unsaved);
+    expect(url.searchParams.get("cols")).toBe("glucose.iob.gri");
+
+    const read = shownOf(PLAIN, readUnsaved(url.searchParams));
+    expect(read.columns).toEqual([PeopleColumn.Gri]);
+    const back = withLens(read, "now", 14, PLAIN);
+    expect(back.columns).toEqual(chosen);
+    expect(unsavedOf(PLAIN, back)).toEqual({ columns: [...chosen, PeopleColumn.Gri] });
+    expect(viewRequest("On board", back).columns).toEqual(chosen);
   });
 
   it("reads the address's columns for the lens shown only", () => {

@@ -96,7 +96,7 @@ const WIDTHS: Record<PeopleColumn, readonly [number, number]> = {
   [PeopleColumn.ReadingAge]: [6.5, 6.5],
   [PeopleColumn.RecentGlucose]: [10, 10],
   [PeopleColumn.Alerts]: [3, 3],
-  [PeopleColumn.Iob]: [3.5, 3.5],
+  [PeopleColumn.Iob]: [4.5, 4.5],
   [PeopleColumn.Cob]: [3, 3],
   [PeopleColumn.Reservoir]: [4, 4],
   [PeopleColumn.PumpBattery]: [4.5, 4.5],

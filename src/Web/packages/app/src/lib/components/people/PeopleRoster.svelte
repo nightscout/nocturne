@@ -74,12 +74,6 @@
   const ASCENDING = PeopleSortDirection.Ascending;
   const DESCENDING = PeopleSortDirection.Descending;
 
-  const RANGE_COLUMNS = [
-    PeopleSortColumn.Gri,
-    PeopleSortColumn.TimeInRange,
-    PeopleSortColumn.TimeAbove,
-    PeopleSortColumn.TimeVeryHigh,
-  ];
   const BELOW_COLUMNS = [PeopleSortColumn.TimeBelow, PeopleSortColumn.TimeVeryLow];
   const ABOVE_COLUMNS = [PeopleSortColumn.TimeAbove, PeopleSortColumn.TimeVeryHigh];
 
@@ -91,6 +85,12 @@
   const columns = $derived(chosenColumns ?? DEFAULT_COLUMNS[lens]);
   const grid = $derived(rowGrid(columns, false));
   const wideGrid = $derived(rowGrid(columns, true));
+  /** The sorts the Time in ranges heading marks as its own: each that no column shown has a heading for. */
+  const RANGE_COLUMNS = $derived([
+    PeopleSortColumn.TimeInRange,
+    ...(columns.includes(PeopleColumn.Gri) ? [] : [PeopleSortColumn.Gri]),
+    ...(columns.includes(PeopleColumn.TimeAbove) ? [] : ABOVE_COLUMNS),
+  ]);
   const choices = $derived.by(() => {
     const listed = SORT_CHOICES[lens];
     const shown = sort && !listed.some((choice) => encodeSort(choice) === encodeSort(sort)) ? [sort] : [];

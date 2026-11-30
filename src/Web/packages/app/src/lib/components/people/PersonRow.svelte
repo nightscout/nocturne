@@ -1,6 +1,7 @@
 <script lang="ts">
   import { PeopleColumn, type TenantOverviewItem } from "@nocturne/api-client";
   import { formatInsulinDisplay, relativeAge, toDate } from "#lib/utils/formatting.js";
+  import Lock from "@lucide/svelte/icons/lock";
   import PersonAlerts from "./PersonAlerts.svelte";
   import PersonCell from "./PersonCell.svelte";
   import PersonGlucose from "./PersonGlucose.svelte";
@@ -35,13 +36,27 @@
 {/snippet}
 
 {#snippet onBoard(label: string, value: string | null, testid: string)}
-  <!-- Below the grid the headings are hidden, so the figure carries its own label and an empty one takes no place. -->
+  <!--
+    Below the grid the headings are hidden, so the figure carries its own label and an empty one takes no place. A
+    figure beside a reading that is not current is dimmed, as the person's panel dims it (PersonStatusLine).
+  -->
   <div
     role="cell"
-    class="items-baseline gap-1 text-sm tabular-nums @2xl:flex {value == null ? 'hidden' : 'flex'}"
+    class="items-baseline gap-1 text-sm tabular-nums @2xl:flex {value == null ? 'hidden' : 'flex'} {notCurrent
+      ? 'opacity-60'
+      : ''}"
     data-testid={testid}
   >
-    {#if value != null}
+    {#if therapy == null}
+      <span
+        role="img"
+        title="You do not have access to this person's treatments"
+        aria-label="You do not have access to this person's treatments"
+        class="relative inline-flex self-center text-muted-foreground"
+      >
+        <Lock class="size-4" aria-hidden="true" />
+      </span>
+    {:else if value != null}
       <span class="text-xs text-muted-foreground @2xl:hidden">{label}</span>
       <span>{value}</span>
     {/if}
@@ -54,7 +69,7 @@
   data-row={person.slug}
 >
   <div role="rowheader" class="min-w-0 basis-full @2xl:basis-auto">
-    <PersonCell {person} alerts={!columns.includes(PeopleColumn.Alerts)} />
+    <PersonCell {person} alerts={!columns.includes(PeopleColumn.Alerts)} alertsLock />
   </div>
   {#each columns as column (column)}
     {#if column === PeopleColumn.Glucose}
