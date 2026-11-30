@@ -653,16 +653,14 @@ describe("retiring a goal", () => {
     expect(calls.retire).not.toHaveBeenCalled();
   });
 
-  it("shows a refusal beside the Retire goal button, where the owner acted", async () => {
+  it("shows a refusal in the confirmation, and keeps it open", async () => {
     calls.retire.mockRejectedValue(rejection(409, { code: "goal_wrong_state" }));
     render(GoalsPage);
 
     await page.getByRole("button", { name: "Retire goal" }).click();
-    await page.getByRole("alertdialog", { name: "Retire this goal?" }).getByRole("button", { name: "Retire goal" }).click();
+    const confirm = page.getByRole("alertdialog", { name: "Retire this goal?" });
+    await confirm.getByRole("button", { name: "Retire goal" }).click();
 
-    await expect
-      .element(page.getByTestId("goal-actions").getByRole("alert"))
-      .toHaveTextContent("The goal changed after this page got it. Try again.");
-    await vi.waitFor(() => expect(page.getByRole("alertdialog").elements()).toHaveLength(0));
+    await expect.element(confirm.getByRole("alert")).toHaveTextContent("The goal changed after this page got it. Try again.");
   });
 });

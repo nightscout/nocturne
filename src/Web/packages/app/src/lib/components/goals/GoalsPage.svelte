@@ -90,28 +90,24 @@
   /** The goal the confirmation asks about. */
   let retiring = $state<GoalView | null>(null);
   let retireBusy = $state(false);
-  /** The goal a retire was refused for, and why, shown beside its button. */
-  let retireFailure = $state<{ goalId: string; message: string } | null>(null);
+  let retireFailure = $state<string | null>(null);
 
   /**
-   * The confirmation closes before the goal is retired: the retired goal leaves the strip, and its panel, which the
-   * confirmation was opened from, goes with it.
+   * The confirmation stays open until the page has taken the retire in. The retired goal leaves the strip, and its
+   * panel, which the confirmation was opened from, goes with it: a confirmation that closes while that panel is
+   * replaced leaves the page without its controls.
    */
   async function retire() {
-    const goal = retiring;
-    if (!goal || retireBusy) return;
-    retiring = null;
+    if (!retiring || retireBusy) return;
     retireBusy = true;
     retireFailure = null;
     try {
-      await retireGoal(goal.id);
+      await retireGoal(retiring.id);
+      await afterGoalWrite();
+      retiring = null;
     } catch (err) {
-      retireFailure = {
-        goalId: goal.id,
-        message: describeSubmitError(err, "Could not retire the goal. Try again.", goalRefusals(true)),
-      };
+      retireFailure = describeSubmitError(err, "Could not retire the goal. Try again.", goalRefusals(true));
     }
-    await afterGoalWrite();
     retireBusy = false;
   }
 
@@ -205,7 +201,6 @@
                       <Button
                         variant="ghost"
                         size="sm"
-                        disabled={retireBusy}
                         onclick={() => {
                           retireFailure = null;
                           retiring = goal;
@@ -213,11 +208,6 @@
                       >
                         Retire goal
                       </Button>
-                    {/if}
-                    {#if retireFailure?.goalId === goal.id}
-                      <p class="basis-full text-sm text-destructive" role="alert" data-testid="goal-retire-error">
-                        {retireFailure.message}
-                      </p>
                     {/if}
                   </CardFooter>
                 {/if}
@@ -295,10 +285,11 @@
 <ConfirmDialog
   open={retiring !== null}
   onOpenChange={(open) => {
-    if (!open) retiring = null;
+    if (!open && !retireBusy) retiring = null;
   }}
   title="Retire this goal?"
   confirmLabel="Retire goal"
+  busy={retireBusy}
   onConfirm={retire}
 >
   {#snippet description()}
@@ -306,4 +297,7 @@
       {measureName(retiring)}: {goalRule(retiring)}. The goal moves to Past goals. Its record stays.
     {/if}
   {/snippet}
+  {#if retireFailure}
+    <p class="text-sm text-destructive" role="alert">{retireFailure}</p>
+  {/if}
 </ConfirmDialog>
