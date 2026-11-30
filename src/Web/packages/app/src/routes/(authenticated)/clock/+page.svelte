@@ -240,7 +240,9 @@
     faceId={setupFace.id}
     faceName={setupFace.name || undefined}
     settings={setupFaceQuery?.current?.config?.settings}
+    settingsFailed={!!setupFaceQuery?.error}
     parts={setupPartsQuery?.current}
+    partsFailed={!!setupPartsQuery?.error}
   />
 {/if}
 

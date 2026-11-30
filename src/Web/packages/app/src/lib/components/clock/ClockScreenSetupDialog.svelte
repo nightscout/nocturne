@@ -1,7 +1,7 @@
 <!--
   What a member needs to put a clock face on another device: its link as a QR code and as text, and
   what that device shows, who can see it, what it can do when an alert fires, and how to stop it.
-  What it says about alerts follows the face's saved settings.
+  What it says about alerts follows the face's saved settings and what its owner may give now.
 -->
 <script lang="ts">
   import QRCode from "qrcode";
@@ -11,7 +11,11 @@
   import CopyButton from "#lib/components/members/CopyButton.svelte";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import type { ClockPartAccessDto, ClockSettings } from "#lib/api/index.js";
-  import { missingScopeFor, missingScopeReason } from "./clock-face-data.svelte.js";
+  import {
+    clockSnoozeMinutes,
+    missingScopeFor,
+    missingScopeReason,
+  } from "./clock-face-data.svelte.js";
 
   interface Props {
     open: boolean;
@@ -20,11 +24,24 @@
     faceName?: string;
     /** The face's saved settings; undefined while they load. */
     settings?: ClockSettings;
+    /** The settings could not be read. */
+    settingsFailed?: boolean;
     /** What the owner may give a face, as the API reports it; undefined until it answers. */
     parts?: readonly ClockPartAccessDto[];
+    /** What the owner may give could not be read. */
+    partsFailed?: boolean;
   }
 
-  let { open, onOpenChange, faceId, faceName, settings, parts }: Props = $props();
+  let {
+    open,
+    onOpenChange,
+    faceId,
+    faceName,
+    settings,
+    settingsFailed = false,
+    parts,
+    partsFailed = false,
+  }: Props = $props();
 
   const link = $derived(`${page.url.origin}/clock/${faceId}`);
 
@@ -37,17 +54,51 @@
   type ClockAction = "allowAcknowledge" | "allowSnooze";
 
   /** Why the face does not offer an action it has turned on; null when it offers it. */
-  function notOffered(action: ClockAction): string | null {
-    const missing = parts ? missingScopeFor(parts, "settings", action) : null;
+  function notOffered(loaded: readonly ClockPartAccessDto[], action: ClockAction): string | null {
+    const missing = missingScopeFor(loaded, "settings", action);
     return missing === null ? null : missingScopeReason(missing);
   }
 
   const showsAlerts = $derived(settings?.showAlerts ?? false);
-  const acknowledgeOff = $derived(notOffered("allowAcknowledge"));
-  const snoozeOff = $derived(notOffered("allowSnooze"));
-  const canAcknowledge = $derived(!!settings?.allowAcknowledge && acknowledgeOff === null);
-  const canSnooze = $derived(!!settings?.allowSnooze && snoozeOff === null);
 </script>
+
+{#snippet alertActions(face: ClockSettings, loaded: readonly ClockPartAccessDto[])}
+  {@const acknowledgeOff = notOffered(loaded, "allowAcknowledge")}
+  {@const snoozeOff = notOffered(loaded, "allowSnooze")}
+  {@const canAcknowledge = !!face.allowAcknowledge && acknowledgeOff === null}
+  {@const canSnooze = !!face.allowSnooze && snoozeOff === null}
+  {@const snoozeMinutes = clockSnoozeMinutes(loaded)}
+  <ul class="list-disc space-y-1 pl-5 text-muted-foreground">
+    <li>The screen shows the alert.</li>
+    {#if !canAcknowledge && !canSnooze}
+      <li>A person at the screen cannot stop the alert.</li>
+    {/if}
+    {#if face.allowMarkSeen}
+      <li>A person can select Seen. This records that the clock saw the alert. It does not stop the alert.</li>
+    {/if}
+    {#if canAcknowledge}
+      <li>
+        A person can hold a button to acknowledge the alert. This stops the alert for all people,
+        also on their phones.
+      </li>
+    {:else if face.allowAcknowledge && acknowledgeOff}
+      <li>The clock does not offer acknowledge now. {acknowledgeOff}</li>
+    {/if}
+    {#if canSnooze}
+      <li>
+        A person can hold a button to snooze the alert for {snoozeMinutes} minutes for each press.
+        Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be
+        snoozed.
+      </li>
+    {:else if face.allowSnooze && snoozeOff}
+      <li>The clock does not offer snooze now. {snoozeOff}</li>
+    {/if}
+    <li>
+      The screen makes a sound only after a person selects Sound on this screen on the device. Sound
+      plays only while the clock page is open and the screen is on.
+    </li>
+  </ul>
+{/snippet}
 
 <Dialog.Root {open} {onOpenChange}>
   <Dialog.Content class="max-h-[90dvh] overflow-y-auto sm:max-w-lg" data-testid="clock-screen-setup">
@@ -104,54 +155,37 @@
         {#if showsAlerts}
           <section class="space-y-1" data-testid="clock-screen-setup-alerts">
             <h3 class="font-medium">When an alert fires</h3>
-            <ul class="list-disc space-y-1 pl-5 text-muted-foreground">
-              <li>The screen shows the alert.</li>
-              {#if !canAcknowledge && !canSnooze}
-                <li>A person at the screen cannot stop the alert.</li>
-              {/if}
-              {#if settings.allowMarkSeen}
-                <li>
-                  A person can select Seen. This records that the clock saw the alert. It does not
-                  stop the alert.
-                </li>
-              {/if}
-              {#if canAcknowledge}
-                <li>
-                  A person can hold a button to acknowledge the alert. This stops the alert for all
-                  people, also on their phones.
-                </li>
-              {:else if settings.allowAcknowledge && acknowledgeOff}
-                <li>The clock does not offer acknowledge now. {acknowledgeOff}</li>
-              {/if}
-              {#if canSnooze}
-                <li>
-                  A person can hold a button to snooze the alert for 15 minutes for each press.
-                  Urgent alerts cannot be snoozed.
-                </li>
-              {:else if settings.allowSnooze && snoozeOff}
-                <li>The clock does not offer snooze now. {snoozeOff}</li>
-              {/if}
-              <li>
-                The screen makes a sound only after a person selects Sound on this screen on the
-                device.
-              </li>
-            </ul>
+            {#if parts}
+              {@render alertActions(settings, parts)}
+            {:else if partsFailed}
+              <p class="text-muted-foreground" data-testid="clock-screen-setup-parts-failed">
+                Could not read what the clock can do when an alert fires. Close this window and try
+                again.
+              </p>
+            {:else}
+              <Loader2 class="size-5 animate-spin text-muted-foreground" />
+            {/if}
           </section>
         {/if}
 
         <section class="space-y-1">
           <h3 class="font-medium">How to stop it</h3>
           <p class="text-muted-foreground">
-            To stop all screens, delete this clock face. The link then stops working.
+            To stop all screens, delete this clock face. The link then stops working, and each open
+            screen shows that the clock was deleted.
           </p>
           {#if showsAlerts}
             <p class="text-muted-foreground">
-              To stop the alerts on the screen, clear "Show firing alerts" in the display
-              settings of the clock face.
+              To stop the alerts on the screen, clear "Show firing alerts" in the display settings
+              of the clock face.
             </p>
           {/if}
         </section>
       </div>
+    {:else if settingsFailed}
+      <p class="text-sm text-muted-foreground" data-testid="clock-screen-setup-settings-failed">
+        Could not read the settings of this clock face. Close this window and try again.
+      </p>
     {:else}
       <div class="flex justify-center py-2">
         <Loader2 class="size-5 animate-spin text-muted-foreground" />

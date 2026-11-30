@@ -20,6 +20,7 @@
   import { setClockFaceDataSource } from "#lib/components/clock/clock-face-data.svelte.js";
   import ClockAlertBand from "#lib/components/clock/ClockAlertBand.svelte";
   import ClockScreenControls from "#lib/components/clock/ClockScreenControls.svelte";
+  import ClockSoundNotice from "#lib/components/clock/ClockSoundNotice.svelte";
   import { ClockAlarmSound } from "#lib/components/clock/clock-alarm-sound.svelte.js";
   import { ScreenWakeLock } from "#lib/utils/screen-wake-lock.svelte.js";
   import type { ClockFaceConfig } from "#lib/api/index.js";
@@ -58,6 +59,13 @@
 
   $effect(() => {
     sound.update(clockStore.alerts);
+  });
+
+  // A deleted face shows nothing more, so the screen may sleep and nothing sounds.
+  $effect(() => {
+    if (!clockStore.deleted) return;
+    sound.stop();
+    wakeLock.stop();
   });
 
   const demoMode = $derived(clockStore.demoMode);
@@ -136,6 +144,11 @@
       Back to clock faces
     </Button>
   </div>
+{:else if clockStore.deleted}
+  <div class="fixed inset-0 flex flex-col items-center justify-center gap-4 bg-black text-white" data-testid="clock-deleted">
+    <ClockIcon class="size-12 text-white/30" />
+    <p class="text-lg">This clock was deleted.</p>
+  </div>
 {:else if clockConfig}
   {#if !embed}
   <!-- Navigation overlay: shows on hover, or for a few seconds after a tap. -->
@@ -172,6 +185,13 @@
       </div>
     </RevealableOverlay>
   {/if}
+
+  <ClockSoundNotice
+    wakeLock={wakeLock.status}
+    sound={sound.status}
+    {showsAlerts}
+    onSoundOn={() => void sound.enable()}
+  />
 
   <ClockScreen config={clockConfig}>
     <ClockAlertBand

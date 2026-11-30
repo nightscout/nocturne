@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 
@@ -122,8 +123,17 @@ public static class ClockFaceReadScopes
         foreach (var (feature, chart) in ChartFeatures)
             yield return new ClockPartAccessDto { Type = "chart", Feature = feature, MissingScope = Missing(OfChart(chart)) };
 
-        foreach (var setting in new[] { AllowAcknowledge, AllowSnooze })
-            yield return new ClockPartAccessDto { Type = SettingsPart, Feature = setting.Part, MissingScope = Missing([setting]) };
+        yield return new ClockPartAccessDto
+        {
+            Type = SettingsPart, Feature = AllowAcknowledge.Part, MissingScope = Missing([AllowAcknowledge]),
+        };
+        yield return new ClockPartAccessDto
+        {
+            Type = SettingsPart,
+            Feature = AllowSnooze.Part,
+            MissingScope = Missing([AllowSnooze]),
+            SnoozeMinutes = ClockAlertActions.MaxSnoozeMinutes,
+        };
     }
 
     /// <summary>Whether a reader holding <paramref name="held"/> may be served the element.</summary>

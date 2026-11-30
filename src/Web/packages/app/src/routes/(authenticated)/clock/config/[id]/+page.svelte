@@ -626,6 +626,7 @@
     faceName={clockName}
     settings={config.settings}
     {parts}
+    partsFailed={!!partsQuery.error}
   />
 {/if}
 

@@ -131,3 +131,28 @@ describe("DisplaySettings: the limits of a clock beside each alert setting", () 
       .toBeEnabled();
   });
 });
+
+describe("DisplaySettings: the snooze a press makes", () => {
+  beforeEach(() => {
+    pageState.data = { effectivePermissions: ["alerts.read"] };
+  });
+
+  it("names the snooze length the API reports", async () => {
+    show({
+      parts: [
+        { type: "settings", feature: "allowAcknowledge" },
+        { type: "settings", feature: "allowSnooze", snoozeMinutes: 12 },
+      ],
+    });
+
+    await expect
+      .element(page.getByText(/snooze an alert for 12 minutes\./))
+      .toBeVisible();
+  });
+
+  it("names no length until the API answers", async () => {
+    show({ parts: undefined });
+
+    await expect.element(page.getByText(/hold a button to snooze an alert\. This stops/)).toBeVisible();
+  });
+});

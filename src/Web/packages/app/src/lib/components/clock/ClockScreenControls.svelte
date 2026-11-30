@@ -1,6 +1,7 @@
 <!--
   What the device showing a public clock does for the room: whether it keeps its screen on, and the
-  sound it plays for an alarm, which a person at the device turns on.
+  sound it plays for an alarm, which a person at the device turns on. It sits in the clock's toolbar;
+  `ClockSoundNotice` says what must not wait for the toolbar.
 -->
 <script lang="ts">
   import Sun from "@lucide/svelte/icons/sun";
@@ -29,14 +30,14 @@
       <Sun class="size-4" aria-hidden="true" />
       Screen stays on
     </span>
-  {:else if wakeLock === "refused" || wakeLock === "unsupported"}
+  {:else}
     <span class="inline-flex max-w-xs items-start gap-1.5 text-sm text-white/80" data-testid="clock-wake-lock" data-state={wakeLock}>
       <MoonStar class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
       <span>
         Screen can sleep.
         {#if wakeLock === "unsupported"}
           This browser cannot keep the screen on.
-        {:else}
+        {:else if wakeLock === "refused"}
           The browser did not let the clock keep the screen on.
         {/if}
         Set the sleep time on this device.
@@ -47,23 +48,33 @@
   {#if showsAlerts}
     {#if sound === "unavailable"}
       <span class="text-sm text-white/80" data-testid="clock-sound-unavailable">
-        This browser cannot play sound.
+        The browser did not start the sound.
       </span>
-    {:else}
-      <Button
-        variant="overlay"
-        size="sm"
-        aria-pressed={sound === "on"}
-        onclick={() => (sound === "on" ? onSoundOff() : onSoundOn())}
-      >
-        {#if sound === "on"}
-          <Volume2 class="size-4" />
-        {:else}
-          <VolumeOff class="size-4" />
-        {/if}
-        Sound on this screen
-        <span class="text-white/60" aria-hidden="true">{sound === "on" ? "On" : "Off"}</span>
+      <Button variant="overlay" size="sm" onclick={onSoundOn}>
+        <Volume2 class="size-4" />
+        Try again
       </Button>
+    {:else}
+      <div class="flex flex-col items-end gap-1">
+        <Button
+          variant="overlay"
+          size="sm"
+          aria-pressed={sound === "on"}
+          aria-describedby="clock-sound-limits"
+          onclick={() => (sound === "on" ? onSoundOff() : onSoundOn())}
+        >
+          {#if sound === "on"}
+            <Volume2 class="size-4" />
+          {:else}
+            <VolumeOff class="size-4" />
+          {/if}
+          Sound on this screen
+          <span class="text-white/60" aria-hidden="true">{sound === "on" ? "On" : "Off"}</span>
+        </Button>
+        <span id="clock-sound-limits" class="text-xs text-white/70">
+          Sound plays only while this page is open and the screen is on.
+        </span>
+      </div>
     {/if}
   {/if}
 </div>

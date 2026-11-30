@@ -47,21 +47,65 @@ describe("ScreenWakeLock", () => {
     lock.stop();
   });
 
-  it("asks again when the page is shown after the browser let go of the lock", async () => {
+  it("asks again when the page is shown after the browser let go of the lock as it was hidden", async () => {
     const lock = new ScreenWakeLock();
     lock.start();
     await settle();
     const first = await request.mock.results[0].value;
 
+    visibility = "hidden";
     await first.release();
     setVisibility("hidden");
     expect(lock.status).toBe("waiting");
+    expect(request).toHaveBeenCalledOnce();
 
     setVisibility("visible");
     await settle();
 
     expect(request).toHaveBeenCalledTimes(2);
     expect(lock.status).toBe("held");
+    lock.stop();
+  });
+
+  it("asks again at once when the browser lets go of the lock while the page is shown", async () => {
+    const lock = new ScreenWakeLock();
+    lock.start();
+    await settle();
+    const first = await request.mock.results[0].value;
+
+    await first.release();
+    await settle();
+
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(lock.status).toBe("held");
+    lock.stop();
+  });
+
+  it("says the screen can sleep when asking again after a release is refused", async () => {
+    const lock = new ScreenWakeLock();
+    lock.start();
+    await settle();
+    const first = await request.mock.results[0].value;
+    request.mockRejectedValueOnce(new DOMException("Battery saver", "NotAllowedError"));
+
+    await first.release();
+    await settle();
+
+    expect(lock.status).toBe("refused");
+    lock.stop();
+  });
+
+  it("does not hold a lock the browser let go of while it answered", async () => {
+    request.mockImplementationOnce(async () => {
+      const sentinel = new FakeSentinel();
+      sentinel.released = true;
+      return sentinel;
+    });
+    const lock = new ScreenWakeLock();
+    lock.start();
+    await settle();
+
+    expect(lock.status).toBe("waiting");
     lock.stop();
   });
 

@@ -507,6 +507,9 @@ public class ClockPartAccessDto
 
     /// <summary>The scope the caller lacks to add the part, or null when the caller may add it.</summary>
     public string? MissingScope { get; set; }
+
+    /// <summary>For the <c>allowSnooze</c> setting, the longest snooze one press on a clock makes, in minutes; else null.</summary>
+    public int? SnoozeMinutes { get; set; }
 }
 
 /// <summary>
@@ -633,6 +636,28 @@ public class ClockAlertDto
 
     /// <summary>Why the face, which offers snoozing, does not offer it on this alarm; null otherwise.</summary>
     public ClockSnoozeRefusal? SnoozeRefused { get; set; }
+
+    /// <summary>
+    /// Whether the alarm sounds now, as the tenant's in-app alarm does: a screen that plays sound
+    /// plays it while this is true.
+    /// </summary>
+    public bool Sounding { get; set; }
+
+    /// <summary>The sound a screen plays for it while <see cref="Sounding"/>; null when it does not sound.</summary>
+    public ClockAlarmSound? Sound { get; set; }
+}
+
+/// <summary>Which sound a clock plays for an alarm that sounds.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ClockAlarmSound>))]
+public enum ClockAlarmSound
+{
+    /// <summary>An urgent alarm.</summary>
+    [EnumMember(Value = "urgent"), JsonStringEnumMemberName("urgent")]
+    Urgent,
+
+    /// <summary>Any other alarm that sounds.</summary>
+    [EnumMember(Value = "alarm"), JsonStringEnumMemberName("alarm")]
+    Alarm,
 }
 
 /// <summary>Why a clock face that offers snoozing does not offer it on an alarm.</summary>

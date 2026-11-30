@@ -8,6 +8,7 @@ vi.mock("#lib/stores/public-clock-store.svelte.js", () => ({
   PublicClockStore: class {
     demoMode = false;
     alerts = [];
+    deleted = false;
     watchAlerts() {}
     watchFace() {}
     start() {}

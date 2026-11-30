@@ -17,6 +17,7 @@ import type {
   ClockGlucoseDto,
 } from "#lib/api/index.js";
 import { toPredictionData } from "#lib/api/prediction-data.js";
+import { errorStatus } from "#lib/forms/submit-error.js";
 import {
   resolveChartThresholds,
   transformChartData,
@@ -75,6 +76,12 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
   /** True once the first poll has completed (success or failure), to gate the loading UI. */
   loaded = $state(false);
 
+  /**
+   * True once the API says the face does not exist: its owner deleted it. The store then holds
+   * nothing and polls no more, so a screen left open does not show the last answers as current.
+   */
+  deleted = $state(false);
+
   constructor(clockId: string) {
     this.clockId = clockId;
   }
@@ -98,6 +105,7 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
     if (typeof window === "undefined") return;
     document.addEventListener("visibilitychange", this.onVisibilityChange);
     await this.poll();
+    if (this.deleted) return;
     this.pollTimer = setInterval(() => this.poll(), POLL_INTERVAL_MS);
   }
 
@@ -110,7 +118,7 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
 
   /** Poll the face's firing alarms while `enabled`, as its owner set it. No-op during SSR. */
   watchAlerts(enabled: boolean): void {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || this.deleted) return;
     if (this.alertTimer) clearInterval(this.alertTimer);
     this.alertTimer = null;
     if (!enabled) {
@@ -126,7 +134,7 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
    * during SSR.
    */
   watchFace(config: ClockFaceConfig | null): void {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || this.deleted) return;
     this.stopFace();
     if (faceReadsData(config ?? undefined)) {
       void this.pollData();
@@ -162,6 +170,7 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
       this.data = await clockFaceDataClient().getClockFaceData(this.clockId);
       this.failedDataPolls = 0;
     } catch (err) {
+      if (this.endIfDeleted(err)) return;
       // Keep the last values through a short outage, so one failed poll does not blank the clock.
       console.error("Failed to load public clock values:", err);
       if (++this.failedDataPolls >= STALE_AFTER_FAILED_POLLS) this.data = null;
@@ -175,6 +184,7 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
       this.predictions = read.predictions ? toPredictionData(read.predictions) : null;
       this.failedChartPolls = 0;
     } catch (err) {
+      if (this.endIfDeleted(err)) return;
       console.error("Failed to load public clock chart:", err);
       if (++this.failedChartPolls >= STALE_AFTER_FAILED_POLLS) {
         this.chart = null;
@@ -226,9 +236,26 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
     try {
       this.alerts = (await clockFaceAlertsClient().getClockAlerts(this.clockId)) ?? [];
     } catch (err) {
+      if (this.endIfDeleted(err)) return;
       // Keep showing the last answer: an alarm must not vanish on one failed poll.
       console.error("Failed to load public clock alerts:", err);
     }
+  }
+
+  /**
+   * The alert endpoints also answer 404 for an alarm that closed, so only a 404 on a read of the face
+   * itself, which every caller here is, ends the clock.
+   */
+  private endIfDeleted(err: unknown): boolean {
+    if (errorStatus(err) !== 404) return false;
+    this.stop();
+    this.deleted = true;
+    this.readings = [];
+    this.alerts = [];
+    this.data = null;
+    this.chart = null;
+    this.predictions = null;
+    return true;
   }
 
   private async poll(): Promise<void> {
@@ -237,6 +264,7 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
       const data = await clockFacesClient().getGlucose(this.clockId, visible);
       this.readings = data ?? [];
     } catch (err) {
+      if (this.endIfDeleted(err)) return;
       // A transient failure shouldn't blank the clock; keep the last good readings.
       console.error("Failed to load public clock glucose:", err);
     } finally {

@@ -1,36 +1,61 @@
-import { AlertRuleSeverity, type ClockAlertDto } from "#lib/api/index.js";
-import { playAlarmSound, stopAlarmSound, unlockAlarmAudio } from "#lib/audio/alarm-sounds.js";
+import { ClockAlarmSound as Sound, type ClockAlertDto } from "#lib/api/index.js";
+import {
+  playAlarmSound,
+  stopAlarmSound,
+  unlockAlarmAudio,
+  watchAlarmAudio,
+} from "#lib/audio/alarm-sounds.js";
 
-/** The quiet between two plays of the sound while an alarm stays loud. */
+/** The quiet between two plays of the sound while an alarm sounds. */
 const REPEAT_PAUSE_MS = 2000;
 
+/** Whether this device had the sound on, kept across a reload. It names no clock face. */
+export const SOUND_ON_KEY = "nocturne:clock-sound-on";
+
+const SOUNDS: Record<Sound, string> = {
+  [Sound.Urgent]: "alarm-urgent",
+  [Sound.Alarm]: "alarm-default",
+};
+
+/** The clock plays its own sound; the wake lock and vibration are the page's concern. */
+const PLAY_OPTIONS = { preventSleep: false, vibrate: false } as const;
+
 /**
- * Whether an alarm the clock shows is still loud: nobody acknowledged it, it is not snoozed or
- * silent, and nobody marked it seen at this clock.
+ * - `off`: a person has not turned the sound on.
+ * - `on`: the sound plays while the clock shows an alarm the API says sounds.
+ * - `interrupted`: the browser stopped the page's audio; a press starts it again.
+ * - `restore`: the sound was on before the page loaded; a press starts it again.
+ * - `unavailable`: the browser did not start audio; a press tries again.
  */
-export function isSounding(alert: ClockAlertDto): boolean {
-  return !alert.acknowledged && !alert.snoozedUntil && !alert.silencedAt && !alert.seenHere;
-}
+export type ClockSoundStatus = "off" | "on" | "interrupted" | "restore" | "unavailable";
 
-function soundFor(alerts: readonly ClockAlertDto[]): string | null {
-  const loud = alerts.filter(isSounding);
-  if (loud.length === 0) return null;
-  if (loud.some((a) => a.severity === AlertRuleSeverity.Critical)) return "alarm-urgent";
-  if (loud.some((a) => a.severity === AlertRuleSeverity.Warning)) return "alarm-default";
-  return "alert";
+function storage(): Storage | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch (err) {
+    if (err instanceof DOMException) return null;
+    throw err;
+  }
 }
-
-export type ClockSoundStatus = "off" | "on" | "unavailable";
 
 /**
- * The sound a public clock plays while it shows a loud alarm. It is off until a person turns it on
- * at the screen, because a browser plays audio only after a gesture on the page.
+ * The sound a public clock plays while it shows an alarm that sounds. It is off until a person
+ * turns it on at the screen, because a browser plays audio only after a gesture on the page. Only
+ * one play runs at a time: the next starts after the last one has stopped, so a stop always stops
+ * the tone that plays.
  */
 export class ClockAlarmSound {
   status = $state<ClockSoundStatus>("off");
   private soundId: string | null = null;
   private generation = 0;
   private playing = false;
+  private queue: Promise<void> = Promise.resolve();
+  private endPause: (() => void) | null = null;
+  private unwatch: (() => void) | null = null;
+
+  constructor() {
+    if (storage()?.getItem(SOUND_ON_KEY) === "on") this.status = "restore";
+  }
 
   /** Call in the handler of the click that turns the sound on. */
   async enable(): Promise<void> {
@@ -40,24 +65,42 @@ export class ClockAlarmSound {
     } catch (err) {
       console.warn("The clock could not start audio:", err);
     }
-    this.status = unlocked ? "on" : "unavailable";
+    if (!unlocked) {
+      this.status = "unavailable";
+      this.apply();
+      return;
+    }
+    this.status = "on";
+    storage()?.setItem(SOUND_ON_KEY, "on");
+    this.unwatch ??= watchAlarmAudio((running) => {
+      if (!running && this.status === "on") this.status = "interrupted";
+      else if (running && this.status === "interrupted") this.status = "on";
+      this.apply();
+    });
+    // A short tone, so the person who turned it on hears that the screen plays sound.
+    this.queue = this.queue.then(() => this.play("chime"));
     this.apply();
   }
 
   disable(): void {
     this.status = "off";
+    storage()?.removeItem(SOUND_ON_KEY);
     this.apply();
   }
 
   /** The alarms the clock shows now. */
   update(alerts: readonly ClockAlertDto[]): void {
-    this.soundId = soundFor(alerts);
+    const sounding = alerts.filter((a) => a.sounding && a.sound);
+    const sound = sounding.some((a) => a.sound === Sound.Urgent) ? Sound.Urgent : sounding[0]?.sound;
+    this.soundId = sound ? SOUNDS[sound] : null;
     this.apply();
   }
 
+  /** Stops the sound for good, as the page goes; the choice kept for this device stays. */
   stop(): void {
     this.soundId = null;
-    this.status = "off";
+    this.unwatch?.();
+    this.unwatch = null;
     this.apply();
   }
 
@@ -65,23 +108,33 @@ export class ClockAlarmSound {
     const loud = this.status === "on" && this.soundId !== null;
     if (loud && !this.playing) {
       this.playing = true;
-      void this.run(++this.generation);
+      const generation = ++this.generation;
+      this.queue = this.queue.then(() => this.run(generation));
     } else if (!loud && this.playing) {
       this.playing = false;
       this.generation++;
+      this.endPause?.();
       stopAlarmSound();
     }
   }
 
   private async run(generation: number): Promise<void> {
     while (generation === this.generation && this.soundId) {
-      try {
-        await playAlarmSound(this.soundId, { preventSleep: false, vibrate: false });
-      } catch (err) {
-        console.warn("The clock alarm sound did not play:", err);
-      }
+      await this.play(this.soundId);
       if (generation !== this.generation) return;
-      await new Promise((resolve) => setTimeout(resolve, REPEAT_PAUSE_MS));
+      await new Promise<void>((resolve) => {
+        this.endPause = resolve;
+        setTimeout(resolve, REPEAT_PAUSE_MS);
+      });
+      this.endPause = null;
+    }
+  }
+
+  private async play(soundId: string): Promise<void> {
+    try {
+      await playAlarmSound(soundId, PLAY_OPTIONS);
+    } catch (err) {
+      console.warn("The clock alarm sound did not play:", err);
     }
   }
 }

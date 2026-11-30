@@ -9,18 +9,24 @@ const faceId = "11111111-1111-1111-1111-111111111111";
 function parts(missing?: string): ClockPartAccessDto[] {
   return [
     { type: "settings", feature: "allowAcknowledge", missingScope: missing },
-    { type: "settings", feature: "allowSnooze", missingScope: missing },
+    { type: "settings", feature: "allowSnooze", missingScope: missing, snoozeMinutes: 12 },
   ];
 }
 
-function show(settings: ClockSettings | undefined, missing?: string) {
+function show(
+  settings: ClockSettings | undefined,
+  missing?: string,
+  extra: { parts?: ClockPartAccessDto[] | null; partsFailed?: boolean; settingsFailed?: boolean } = {}
+) {
   render(ClockScreenSetupDialog, {
     open: true,
     onOpenChange: () => {},
     faceId,
     faceName: "Kitchen",
     settings,
-    parts: parts(missing),
+    parts: extra.parts === null ? undefined : (extra.parts ?? parts(missing)),
+    partsFailed: extra.partsFailed,
+    settingsFailed: extra.settingsFailed,
   });
 }
 
@@ -47,7 +53,7 @@ describe("ClockScreenSetupDialog", () => {
       .element(page.getByText("Anyone with this link can see the clock. They do not need an account."))
       .toBeVisible();
     await expect
-      .element(page.getByText("To stop all screens, delete this clock face. The link then stops working."))
+      .element(page.getByText(/To stop all screens, delete this clock face\. The link then stops working/))
       .toBeVisible();
   });
 
@@ -74,10 +80,13 @@ describe("ClockScreenSetupDialog", () => {
     show({ showAlerts: true, allowAcknowledge: true, allowSnooze: true, allowMarkSeen: true });
 
     await expect
-      .element(alertsSection().getByText(/stops the alert for all\s+people, also on their phones\./))
+      .element(alertsSection().getByText(/stops the alert for all\s+people,\s+also on their phones\./))
       .toBeVisible();
     await expect
-      .element(alertsSection().getByText(/snooze the alert for 15 minutes for each press/))
+      .element(alertsSection().getByText(/snooze the alert for 12 minutes for each press/))
+      .toBeVisible();
+    await expect
+      .element(alertsSection().getByText(/Nocturne can make the snooze longer while glucose goes back to range/))
       .toBeVisible();
     await expect.element(alertsSection().getByText(/It does not\s+stop the alert\./)).toBeVisible();
     expect(alertsSection().getByText("A person at the screen cannot stop the alert.").query()).toBeNull();
@@ -91,6 +100,36 @@ describe("ClockScreenSetupDialog", () => {
       .toBeVisible();
     await expect
       .element(alertsSection().getByText("A person at the screen cannot stop the alert."))
+      .toBeVisible();
+  });
+
+  it("says nothing of what the screen can do until it knows what the owner may give", async () => {
+    show({ showAlerts: true, allowAcknowledge: true, allowSnooze: true }, undefined, { parts: null });
+
+    await expect.element(alertsSection()).toBeVisible();
+    expect(alertsSection().getByText(/acknowledge the alert/).query()).toBeNull();
+    expect(alertsSection().getByText(/cannot stop the alert/).query()).toBeNull();
+  });
+
+  it("says it could not read what the owner may give", async () => {
+    show({ showAlerts: true, allowAcknowledge: true }, undefined, { parts: null, partsFailed: true });
+
+    await expect.element(page.getByTestId("clock-screen-setup-parts-failed")).toBeVisible();
+    expect(alertsSection().getByText(/acknowledge the alert/).query()).toBeNull();
+  });
+
+  it("says it could not read the face's settings, in place of the wait", async () => {
+    show(undefined, undefined, { settingsFailed: true });
+
+    await expect.element(page.getByTestId("clock-screen-setup-settings-failed")).toBeVisible();
+  });
+
+  it("says Seen does not stop the alert, and that sound needs the page open and the screen on", async () => {
+    show({ showAlerts: true, allowMarkSeen: true });
+
+    await expect.element(alertsSection().getByText(/It does not stop the alert\./)).toBeVisible();
+    await expect
+      .element(alertsSection().getByText(/plays only while the clock page is open and the screen is on/))
       .toBeVisible();
   });
 

@@ -178,10 +178,28 @@ internal sealed class EngineAlarmRelay(
         AlertRuleMapper.SeverityReadsAs(RuleSeverity, AlarmSeverities);
 
     /// <summary>
+    /// Whether <paramref name="excursion"/>, loaded with its rule and instances, is alarming as
+    /// <see cref="Alarming"/> reads it from the store. The two must agree: a clock face sounds exactly
+    /// the excursions the tenant's in-app alarm does.
+    /// </summary>
+    internal static bool IsAlarming(AlertExcursionEntity excursion, DateTime now) =>
+        excursion.EndedAt == null
+        && excursion.AcknowledgedAt == null
+        && excursion.SilencedAt == null
+        && excursion.UnevaluableConditionVersion == null
+        && excursion.AlertRule is { IsEnabled: true } rule
+        && RaisesAlarm(AlertRuleMapper.Readable(rule.Severity))
+        && excursion.Instances.Any(i => i.ResolvedAt == null
+                                        && i.SuppressionReason == null
+                                        && !i.IsTest
+                                        && !AlertSnooze.IsSnoozed(i.SnoozedUntil, now));
+
+    /// <summary>
     /// The unresolved instances that keep their excursion sounding. An excursion in hysteresis counts:
     /// it is still open and returns to active without a new dispatch, so an all-clear sent then would
     /// leave it silent if the condition returns. A lapsed snooze counts too, before the engine resumes it.
     /// A silent excursion does not: nothing is sent for it until its release re-notifies it.
+    /// <see cref="IsAlarming"/> reads the same of one excursion in memory.
     /// </summary>
     private static IQueryable<AlertInstanceEntity> Alarming(NocturneDbContext db, DateTime now) =>
         db.AlertInstances

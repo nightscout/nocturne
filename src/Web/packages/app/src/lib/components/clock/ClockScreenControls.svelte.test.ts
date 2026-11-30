@@ -40,11 +40,11 @@ describe("ClockScreenControls: the screen's wake lock", () => {
       .toBeVisible();
   });
 
-  it("says nothing while it waits for the wake lock", async () => {
+  it("says the screen can sleep while it waits for the wake lock", async () => {
     show({ wakeLock: "waiting" });
 
-    await expect.element(page.getByRole("button", { name: /Sound on this screen/ })).toBeVisible();
-    expect(page.getByTestId("clock-wake-lock").query()).toBeNull();
+    await expect.element(page.getByTestId("clock-wake-lock")).toHaveAttribute("data-state", "waiting");
+    await expect.element(page.getByText(/Screen can sleep\./)).toBeVisible();
   });
 });
 
@@ -69,11 +69,22 @@ describe("ClockScreenControls: sound on this screen", () => {
     expect(onSoundOff).toHaveBeenCalledOnce();
   });
 
-  it("says when the browser cannot play sound, in place of the button", async () => {
-    show({ sound: "unavailable" });
+  it("says the sound plays only while the page is open and the screen is on", async () => {
+    show({ sound: "on" });
 
-    await expect.element(page.getByText("This browser cannot play sound.")).toBeVisible();
+    await expect
+      .element(page.getByText("Sound plays only while this page is open and the screen is on."))
+      .toBeVisible();
+  });
+
+  it("says when the browser did not start the sound, and lets a press try again", async () => {
+    const { onSoundOn } = show({ sound: "unavailable" });
+
+    await expect.element(page.getByText("The browser did not start the sound.")).toBeVisible();
     expect(page.getByRole("button", { name: /Sound on this screen/ }).query()).toBeNull();
+    await page.getByRole("button", { name: "Try again" }).click();
+
+    expect(onSoundOn).toHaveBeenCalledOnce();
   });
 
   it("offers no sound on a face that does not show alerts", async () => {

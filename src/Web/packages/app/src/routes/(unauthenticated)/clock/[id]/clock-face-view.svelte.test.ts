@@ -6,11 +6,24 @@ import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const navigation = vi.hoisted(() => ({ goto: vi.fn(async () => {}) }));
 const face = vi.hoisted(() => ({ settings: {} as Record<string, unknown> }));
+const store = vi.hoisted(() => ({ alerts: [] as unknown[], deleted: false }));
+const audio = vi.hoisted(() => ({
+  unlockAlarmAudio: vi.fn(async () => true),
+  playAlarmSound: vi.fn((id: string) => (id === "chime" ? Promise.resolve() : new Promise<void>(() => {}))),
+  stopAlarmSound: vi.fn(),
+  watchAlarmAudio: vi.fn(() => () => {}),
+}));
+vi.mock("#lib/audio/alarm-sounds.js", () => audio);
 vi.mock("$app/navigation", () => navigation);
 vi.mock("#lib/stores/public-clock-store.svelte.js", () => ({
   PublicClockStore: class {
     demoMode = false;
-    alerts = [];
+    get alerts() {
+      return store.alerts;
+    }
+    get deleted() {
+      return store.deleted;
+    }
     watchAlerts() {}
     watchFace() {}
     start() {}
@@ -37,6 +50,10 @@ describe("clock face view", () => {
     page.params.id = "11111111-1111-1111-1111-111111111111";
     navigation.goto.mockClear();
     face.settings = {};
+    store.alerts = [];
+    store.deleted = false;
+    audio.playAlarmSound.mockClear();
+    localStorage.removeItem("nocturne:clock-sound-on");
   });
 
   const tap = (target: Element) => {
@@ -122,6 +139,28 @@ describe("clock face view", () => {
     await expect
       .element(browserPage.getByRole("button", { name: /Sound on this screen/ }))
       .toBeInTheDocument();
+  });
+
+  it("plays the sound for an alarm the API says sounds, once a person turns it on", async () => {
+    page.data.effectivePermissions = ["glucose.read"];
+    face.settings = { showAlerts: true };
+    store.alerts = [{ id: "a", ruleName: "Low", sounding: true, sound: "urgent" }];
+    render(ClockFaceView);
+
+    await browserPage.getByRole("button", { name: /Sound on this screen/ }).click();
+
+    await vi.waitFor(() =>
+      expect(audio.playAlarmSound).toHaveBeenCalledWith("alarm-urgent", expect.anything())
+    );
+  });
+
+  it("says the clock was deleted, in place of the face, once the API says it is gone", async () => {
+    page.data.effectivePermissions = ["glucose.read"];
+    store.deleted = true;
+    render(ClockFaceView);
+
+    await expect.element(browserPage.getByText("This clock was deleted.")).toBeVisible();
+    expect(browserPage.getByRole("button", { name: /Sound on this screen/ }).query()).toBeNull();
   });
 
   it("gives the hidden bar back to the keyboard after a tap", async () => {

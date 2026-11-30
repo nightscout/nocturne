@@ -81,6 +81,7 @@ public class ClockFaceAlertsController(
         AlertExcursionEntity e, ClockFace face, IReadOnlySet<string> owner, bool seenHere, DateTime now)
     {
         var offer = actions.Offer(face, owner, e, now);
+        var sounding = EngineAlarmRelay.IsAlarming(e, now);
         return new ClockAlertDto
         {
             Id = e.Id,
@@ -98,8 +99,19 @@ public class ClockFaceAlertsController(
             CanAcknowledge = offer.CanAcknowledge,
             SnoozeMinutes = offer.SnoozeMinutes,
             SnoozeRefused = offer.SnoozeRefused,
+            Sounding = sounding,
+            Sound = sounding ? SoundOf(e) : null,
         };
     }
+
+    /// <summary>
+    /// The urgent sound for a critical rule, as the in-app alarm raises it urgent
+    /// (<see cref="EngineAlarmEvents.UrgentAlarm"/>); a rule that cannot be read is taken as critical.
+    /// </summary>
+    internal static ClockAlarmSound SoundOf(AlertExcursionEntity e) =>
+        AlertRuleMapper.Readable(e.AlertRule?.Severity ?? AlertRuleSeverity.Critical) == AlertRuleSeverity.Critical
+            ? ClockAlarmSound.Urgent
+            : ClockAlarmSound.Alarm;
 
     /// <summary>
     /// Record that someone at the clock saw an alarm that is firing, for a face whose owner set

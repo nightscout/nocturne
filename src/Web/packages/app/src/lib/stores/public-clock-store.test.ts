@@ -229,3 +229,69 @@ describe("PublicClockStore", () => {
     expect(getClockAlerts).toHaveBeenCalled();
   });
 });
+
+describe("PublicClockStore when its face is deleted", () => {
+  const notFound = () => Object.assign(new Error("Not Found"), { status: 404 });
+
+  it("drops what it showed and polls no more once the API says the face is gone", async () => {
+    vi.useFakeTimers();
+    try {
+      getGlucose.mockResolvedValueOnce([{ mgdl: 120, mills: MILLS }]);
+      getClockAlerts.mockResolvedValue([{ id: "a", sounding: true }]);
+      const store = new PublicClockStore("clock-id");
+      await store.start();
+      store.watchAlerts(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.currentBG).toBe(120);
+      expect(store.alerts).toHaveLength(1);
+
+      getGlucose.mockRejectedValue(notFound());
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(store.deleted).toBe(true);
+      expect(store.currentBG).toBeNull();
+      expect(store.alerts).toEqual([]);
+      const calls = getGlucose.mock.calls.length + getClockAlerts.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(getGlucose.mock.calls.length + getClockAlerts.mock.calls.length).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not start polling after a first 404", async () => {
+    getGlucose.mockRejectedValue(notFound());
+    const store = new PublicClockStore("clock-id");
+    await store.start();
+
+    expect(store.deleted).toBe(true);
+    store.watchAlerts(true);
+    expect(getClockAlerts).not.toHaveBeenCalled();
+  });
+
+  it("keeps the last answers through a failure that is not a 404", async () => {
+    getGlucose.mockResolvedValueOnce([{ mgdl: 120, mills: MILLS }]);
+    const store = new PublicClockStore("clock-id");
+    await store.start();
+    store.stop();
+    getGlucose.mockRejectedValue(Object.assign(new Error("Bad Gateway"), { status: 502 }));
+    getClockAlerts.mockRejectedValue(Object.assign(new Error("Bad Gateway"), { status: 502 }));
+
+    await store.start();
+    store.watchAlerts(true);
+    store.stop();
+
+    expect(store.deleted).toBe(false);
+    expect(store.currentBG).toBe(120);
+  });
+
+  it("ends when the alert list answers 404", async () => {
+    getGlucose.mockResolvedValue([{ mgdl: 120, mills: MILLS }]);
+    getClockAlerts.mockRejectedValue(notFound());
+    const store = new PublicClockStore("clock-id");
+    await store.start();
+    store.watchAlerts(true);
+    await vi.waitFor(() => expect(store.deleted).toBe(true));
+    expect(store.currentBG).toBeNull();
+  });
+});

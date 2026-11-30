@@ -14,6 +14,7 @@
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import {
     canAdd,
+    clockSnoozeMinutes,
     missingScopeFor,
     missingScopeReason,
   } from "#lib/components/clock/clock-face-data.svelte.js";
@@ -55,6 +56,13 @@
   // member who may read alerts can turn it on.
   const canShareAlerts = $derived(
     satisfiesScope(page.data.effectivePermissions ?? [], "alerts.read")
+  );
+
+  const snoozeMinutes = $derived(clockSnoozeMinutes(parts));
+  const snoozeHelp = $derived(
+    snoozeMinutes === null
+      ? "A person at this clock can hold a button to snooze an alert. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
+      : `A person at this clock can hold a button to snooze an alert for ${snoozeMinutes} minutes. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock.`
   );
 
   function updateSetting<K extends keyof ClockSettings>(
@@ -200,6 +208,7 @@
                 It cannot stop an alert.
               {/if}
               It makes a sound only after a person selects Sound on this screen on the device.
+              Sound plays only while the clock page is open and the screen is on.
             </p>
           </div>
           <Checkbox
@@ -235,11 +244,7 @@
           "Let viewers acknowledge alerts",
           "A person at this clock can hold a button to acknowledge an alert. This stops the alert for all people. The alert history shows the name of this clock."
         )}
-        {@render action(
-          "allowSnooze",
-          "Let viewers snooze alerts",
-          "A person at this clock can hold a button to snooze an alert for 15 minutes. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
-        )}
+        {@render action("allowSnooze", "Let viewers snooze alerts", snoozeHelp)}
       {/if}
       <div class="flex items-center justify-between">
         <Label>Screensaver mode (bouncing)</Label>

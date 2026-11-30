@@ -21,7 +21,8 @@ export type ScreenWakeLockStatus = "unsupported" | "waiting" | "held" | "refused
 
 /**
  * Keeps the screen on while the page is open. The browser lets go of a wake lock each time the page
- * is hidden, so it is asked for again each time the page is shown.
+ * is hidden, so it is asked for again each time the page is shown, and at once when the browser lets
+ * go of it while the page is still shown (a battery saver that turns on).
  */
 export class ScreenWakeLock {
   status = $state<ScreenWakeLockStatus>("waiting");
@@ -56,7 +57,9 @@ export class ScreenWakeLock {
 
   private readonly onRelease = () => {
     this.sentinel = null;
-    if (this.running) this.status = "waiting";
+    if (!this.running) return;
+    this.status = "waiting";
+    void this.acquire();
   };
 
   private async acquire(): Promise<void> {
@@ -75,6 +78,11 @@ export class ScreenWakeLock {
     }
     if (!sentinel) {
       this.status = "refused";
+      return;
+    }
+    // Let go of while the request was answered, as when the page was hidden in between.
+    if (sentinel.released) {
+      this.status = "waiting";
       return;
     }
     this.sentinel = sentinel;
