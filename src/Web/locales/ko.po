@@ -54422,3 +54422,11 @@ msgstr ""
 #: src/routes/(authenticated)/clock/config/[id]/+page.svelte
 msgid "The screen setup did not open"
 msgstr ""
+
+#: src/lib/constants/scope-labels.svelte.ts
+msgid "Propose goals. Only an owner can set, accept, decline or retire a goal"
+msgstr ""
+
+#: src/lib/constants/scope-labels.svelte.ts
+msgid "Propose goals"
+msgstr ""
