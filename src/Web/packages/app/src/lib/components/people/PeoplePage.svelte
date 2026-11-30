@@ -33,11 +33,11 @@
   import Monitor from "@lucide/svelte/icons/monitor";
   import Users from "@lucide/svelte/icons/users";
   import HiddenInGroup from "./HiddenInGroup.svelte";
-  import PeopleFilters from "./PeopleFilters.svelte";
+  import PeopleFilters, { type ViewsControl } from "./PeopleFilters.svelte";
   import PeopleRoster from "./PeopleRoster.svelte";
   import PeopleRuleStrip from "./PeopleRuleStrip.svelte";
   import PeopleSearch from "./PeopleSearch.svelte";
-  import PeopleTabs, { type SaveAsNew } from "./PeopleTabs.svelte";
+  import PeopleTabs from "./PeopleTabs.svelte";
   import PeopleViewsManager from "./PeopleViewsManager.svelte";
   import TabFallback from "./TabFallback.svelte";
   import {
@@ -73,7 +73,12 @@
     type Unsaved,
   } from "./people-query.js";
   import { RULES_PENDING_REREAD_MS, followPeople } from "./people-overview.svelte.js";
-  import { VIEW_NAME_MAX_LENGTH, isNameTaken, viewProblemMessages } from "./people-views.svelte.js";
+  import {
+    VIEW_NAME_MAX_LENGTH,
+    isNameTaken,
+    viewProblemMessages,
+    type SaveAsNew,
+  } from "./people-views.svelte.js";
   import { setReadState } from "./read-state.js";
   import PersonPanel from "./PersonPanel.svelte";
   import { PERSON_PANEL_HEADING_ID, keepUnchanged } from "./person.js";
@@ -498,6 +503,38 @@
     if (gone && viewOf(tab) === viewId) choose(EVERYONE);
     deletingView = null;
   }
+
+  const viewsControl: ViewsControl = {
+    get views() {
+      return views;
+    },
+    get open() {
+      return openView;
+    },
+    get changed() {
+      return canSaveView;
+    },
+    get saving() {
+      return saving;
+    },
+    get canKeep() {
+      return canKeepViews;
+    },
+    get saveAsNew() {
+      return saveAsNewState;
+    },
+    get limit() {
+      return viewLimit;
+    },
+    get unread() {
+      return viewsQuery.current ? null : viewsQuery.error ? "failed" : "loading";
+    },
+    onOpen: (id) => choose({ kind: "view", id }),
+    onSaveAsNew: startNaming,
+    onSave: saveView,
+    onDiscard: () => choose(tab),
+    onManage: () => (managing = true),
+  };
 </script>
 
 <svelte:head>
@@ -558,22 +595,6 @@
   {#snippet controls()}
     {#if shown}
       <div class="space-y-3" data-testid="people-query">
-        {#if canSaveView}
-          <div class="flex flex-wrap items-center gap-2" data-testid="people-view-changed">
-            <span class="text-sm text-muted-foreground" data-testid="people-view-unsaved">
-              You changed this view. The changes are not saved.
-            </span>
-            <Button size="sm" disabled={saving || !canKeepViews} onclick={saveView}>Save view</Button>
-            <Button variant="ghost" size="sm" disabled={saving} onclick={() => choose(tab)}>
-              Discard changes
-            </Button>
-          </div>
-          {#if !canKeepViews}
-            <p class="text-sm text-muted-foreground" data-testid="people-views-demo">
-              You cannot save views in the demo.
-            </p>
-          {/if}
-        {/if}
         {#if saveError}
           <p class="text-sm text-destructive" role="alert">{saveError}</p>
         {/if}
@@ -588,7 +609,7 @@
             filter matches no one.
           </p>
         {/if}
-        <PeopleFilters filters={query.filters} groups={groupsQuery.current} onChange={filterBy}>
+        <PeopleFilters filters={query.filters} groups={groupsQuery.current} onChange={filterBy} views={viewsControl}>
           {#snippet before()}
             <PeopleSearch value={query.search} onSearch={search} />
           {/snippet}
@@ -659,6 +680,9 @@
         {#if group && hiddenCount > 0 && !stale}
           <p class="text-sm text-muted-foreground"><HiddenInGroup count={hiddenCount} /></p>
         {/if}
+        {#if people.length > 0 || !isEmptyQuery(query)}
+          <PeopleRuleStrip teams={data.ruleTeams ?? []} filters={query.filters} onFilter={filterBy} />
+        {/if}
         {#if people.length === 0 && stale}
           <!-- A kept answer with no one in it says nothing of the query being read. -->
         {:else if people.length === 0 && !isEmptyQuery(query)}
@@ -708,7 +732,6 @@
               </Button>
             </div>
           {/if}
-          <PeopleRuleStrip teams={data.ruleTeams ?? []} />
           <div class="flex items-start gap-6" bind:clientWidth={contentWidth}>
             <div class={["min-w-0 flex-1 transition-opacity", stale && "opacity-60"]} data-testid="people-rows">
               <PeopleRoster
@@ -762,17 +785,7 @@
     </div>
   {/snippet}
 
-  <PeopleTabs
-    {groups}
-    {views}
-    {tab}
-    onChange={choose}
-    saveAsNew={saveAsNewState}
-    {viewLimit}
-    onSaveAsNew={startNaming}
-    canManageViews={canKeepViews}
-    onManageViews={() => (managing = true)}
-  >
+  <PeopleTabs {groups} {views} {tab} onChange={choose}>
     {@render controls()}
     {@render list()}
   </PeopleTabs>
@@ -781,7 +794,8 @@
 <PeopleViewsManager
   bind:open={managing}
   {views}
-  limit={viewLimit}
+  limit={viewsQuery.current?.limit}
+  groups={groupsQuery.current}
   onDeleting={(viewId) => (deletingView = viewId)}
   onDeleted={deleted}
 />

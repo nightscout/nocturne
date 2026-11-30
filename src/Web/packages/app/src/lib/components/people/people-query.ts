@@ -6,7 +6,7 @@ import {
   PeopleSortDirection,
   TherapyType,
   type OverviewRuleSet,
-  type FlagRuleRequest,
+  type FlagRule,
   type PeopleFilter,
   type PeopleOverviewRequest,
   type PeopleQuery,
@@ -103,7 +103,9 @@ export function nextSort(
 }
 
 /** A data filter: the fact, range, comparison and value of a rule's body, with no level. */
-export function factFilterOf(request: FlagRuleRequest): PeopleFilter {
+export function factFilterOf(
+  request: Pick<FlagRule, "dataset" | "field" | "days" | "comparison" | "value">
+): PeopleFilter {
   return {
     kind: PeopleFilterKind.Fact,
     dataset: request.dataset,
@@ -344,6 +346,19 @@ function decodeFilter(text: string): PeopleFilter | undefined {
 
 export function encodeFilters(filters: readonly PeopleFilter[]): string {
   return filters.map(encodeFilter).join(FILTER_SEPARATOR);
+}
+
+/** Whether `filters` holds a filter that asks what `filter` asks: one the address writes the same. */
+export function hasFilter(filters: readonly PeopleFilter[], filter: PeopleFilter): boolean {
+  const wanted = encodeFilter(filter);
+  return filters.some((each) => encodeFilter(each) === wanted);
+}
+
+/** `filters` without every filter equal to `filter` where it holds one, else with `filter` after them. */
+export function toggleFilter(filters: readonly PeopleFilter[], filter: PeopleFilter): PeopleFilter[] {
+  const wanted = encodeFilter(filter);
+  const others = filters.filter((each) => encodeFilter(each) !== wanted);
+  return others.length < filters.length ? others : [...filters, filter];
 }
 
 /** The filters an address names, without any it cannot read, and no more than the API takes. */

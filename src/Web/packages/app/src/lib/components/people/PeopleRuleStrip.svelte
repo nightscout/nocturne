@@ -6,22 +6,30 @@
     getFlagRules,
     getTeamFlagRules,
   } from "#lib/api/generated/flagRules.generated.remote.js";
-  import type { FlagRuleSummary, TenantOverviewRuleTeam } from "@nocturne/api-client";
+  import type { FlagRuleSummary, PeopleFilter, TenantOverviewRuleTeam } from "@nocturne/api-client";
   import { demoSubjectAccess } from "#lib/authorization/demo-subject.js";
-  import { Badge } from "#lib/components/ui/badge/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
+  import { toggleVariants } from "#lib/components/ui/toggle/index.js";
+  import * as Tooltip from "#lib/components/ui/tooltip/index.js";
+  import { formatList } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
+  import Check from "@lucide/svelte/icons/check";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
+  import Flag from "@lucide/svelte/icons/flag";
   import Settings2 from "@lucide/svelte/icons/settings-2";
   import { findFact } from "./flag-rule-form.js";
   import { cannotCheckSentence, ruleChipText, ruleSentence } from "./flag-rule-text.svelte.js";
+  import { MAX_FILTERS, encodeFilters, factFilterOf, hasFilter, toggleFilter } from "./people-query.js";
 
   interface Props {
     /** The teams whose rules the list was judged by, as the overview names them. */
     teams: TenantOverviewRuleTeam[];
+    /** The filters the list is read with. */
+    filters: PeopleFilter[];
+    onFilter: (filters: PeopleFilter[]) => void;
   }
 
-  const { teams }: Props = $props();
+  const { teams, filters, onFilter }: Props = $props();
 
   const id = $props.id();
   const canEdit = $derived(demoSubjectAccess(page.data).canWriteStaffRecords);
@@ -35,70 +43,97 @@
     !!personal.current && !!factsQuery.current && ofTeams.every(({ query }) => query.current || query.error)
   );
 
+  /** Who holds a rule: a team, or the viewer where `team` is null. */
+  interface Owner {
+    team: TenantOverviewRuleTeam | null;
+    cannotCheckCount: number;
+  }
+
   interface Chip {
     key: string;
     text: string;
     sentence: string;
-    cannotCheckCount: number;
-  }
-
-  interface Group {
-    key: string;
-    team: TenantOverviewRuleTeam | null;
-    /** A team whose rules did not load; the other groups still show. */
-    failed: boolean;
-    chips: Chip[];
-  }
-
-  function ruleKey(summary: FlagRuleSummary): string {
-    const rule = summary.rule;
-    return `${rule.dataset}.${rule.field}.${rule.days ?? "now"}.${rule.comparison}.${rule.value}`;
+    /** The data filter with the rule's own condition. */
+    filter: PeopleFilter;
+    owners: Owner[];
   }
 
   /**
-   * Each team's rules under its name, then the viewer's own under Yours. A personal rule a team holds the same shows
-   * only as the team's, as the flags under a name do.
+   * One chip for each condition: a rule two teams hold the same is one chip that names both. A personal rule a team
+   * holds the same shows only as the team's, as the flags under a name do.
    */
-  const groups = $derived.by((): Group[] => {
+  const chips = $derived.by((): Chip[] => {
     const facts = factsQuery.current?.facts ?? [];
-    const chipOf = (summary: FlagRuleSummary): Chip => {
+    const byKey = new Map<string, Chip>();
+    const add = (summary: FlagRuleSummary, team: TenantOverviewRuleTeam | null) => {
       const rule = summary.rule;
+      const filter = factFilterOf(rule);
+      const key = encodeFilters([filter]);
+      const owner = { team, cannotCheckCount: summary.cannotCheckCount ?? 0 };
+      const held = byKey.get(key);
+      if (held) {
+        if (team) held.owners.push(owner);
+        return;
+      }
       const fact = findFact(facts, rule.dataset, rule.field);
       const label = fact?.field.label ?? rule.field ?? "";
-      return {
-        key: ruleKey(summary),
+      byKey.set(key, {
+        key,
         text: ruleChipText(rule, fact, label),
         sentence: ruleSentence(rule, label, fact?.field.unit),
-        cannotCheckCount: summary.cannotCheckCount ?? 0,
-      };
+        filter,
+        owners: [owner],
+      });
     };
-    const ofTeam = ofTeams.map(({ team, query }) => ({
-      key: team.id!,
-      team,
-      failed: !query.current,
-      chips: (query.current?.rules ?? []).map(chipOf),
-    }));
-    const held = ofTeam.flatMap((group) => group.chips.map((chip) => chip.key));
-    const yours = (personal.current?.rules ?? []).map(chipOf).filter((chip) => !held.includes(chip.key));
-    return [...ofTeam, { key: "yours", team: null, failed: false, chips: yours }].filter(
-      (group) => group.failed || group.chips.length > 0
-    );
+    for (const { team, query } of ofTeams) {
+      for (const summary of query.current?.rules ?? []) add(summary, team);
+    }
+    for (const summary of personal.current?.rules ?? []) add(summary, null);
+    return [...byKey.values()];
   });
-  const count = $derived(groups.reduce((sum, group) => sum + group.chips.length, 0));
+  /** The teams whose rules did not load; the other rules still show. */
+  const failedTeams = $derived(ofTeams.filter(({ query }) => !query.current).map(({ team }) => team));
+  const atLimit = $derived(filters.length >= MAX_FILTERS);
 
   let open = $state(false);
 
-  function cannotCheckText(chip: Chip, team: TenantOverviewRuleTeam | null): string | null {
-    return chip.cannotCheckCount > 0 ? cannotCheckSentence(chip.cannotCheckCount, team !== null) : null;
+  function isYours(chip: Chip): boolean {
+    return chip.owners.every((owner) => owner.team === null);
   }
 
-  function titleOf(chip: Chip, team: TenantOverviewRuleTeam | null): string {
-    const lines = [chip.sentence, team ? `Team: ${team.name}` : "Your rule"];
-    const cannotCheck = cannotCheckText(chip, team);
-    if (cannotCheck) lines.push(cannotCheck);
-    return lines.join("\n");
+  function ownerLine(chip: Chip): string {
+    if (isYours(chip)) return "Your rule";
+    const names = chip.owners.map((owner) => owner.team?.name ?? "");
+    return names.length === 1 ? `Team: ${names[0]}` : `Teams: ${formatList(names)}`;
+  }
+
+  function cannotCheckLines(chip: Chip): string[] {
+    return chip.owners
+      .filter((owner) => owner.cannotCheckCount > 0)
+      .map((owner) => {
+        const sentence = cannotCheckSentence(owner.cannotCheckCount, owner.team !== null);
+        return chip.owners.length > 1 ? `${owner.team?.name}: ${sentence}` : sentence;
+      });
+  }
+
+  function toggle(chip: Chip, blocked: boolean) {
+    if (!blocked) onFilter(toggleFilter(filters, chip.filter));
   }
 </script>
+
+{#snippet details(chip: Chip, blocked: boolean)}
+  <span class="block">{chip.sentence}</span>
+  <span class="block">{ownerLine(chip)}</span>
+  {#if !isYours(chip)}
+    <span class="block">Shows all the people in this list that match this condition.</span>
+  {/if}
+  {#each cannotCheckLines(chip) as line, at (at)}
+    <span class="block">{line}</span>
+  {/each}
+  {#if blocked}
+    <span class="block">You have {MAX_FILTERS} filters, the maximum. Remove a filter to add this filter.</span>
+  {/if}
+{/snippet}
 
 {#if failed}
   <p class="flex min-h-8 flex-wrap items-center gap-x-1 text-sm text-muted-foreground" data-testid="people-rule-strip">
@@ -106,76 +141,108 @@
     <a class="underline underline-offset-4" href={resolve("/(authenticated)/people/rules")}>See flag rules</a>
   </p>
 {:else if ready}
-  <section
-    class="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1.5"
-    aria-labelledby="{id}-heading"
-    data-testid="people-rule-strip"
-  >
-    <h2 id="{id}-heading" class="sr-only text-sm text-muted-foreground @2xl:not-sr-only">
-      Flag rules
-    </h2>
-    {#if groups.length === 0}
-      <p class="text-sm text-muted-foreground" data-testid="people-rule-strip-empty">
-        No flag rules.
-      </p>
-    {:else}
-      <Button
-        variant="subtle"
-        size="sm"
-        class="@2xl:hidden"
-        aria-expanded={open}
-        aria-controls="{id}-chips"
-        onclick={() => (open = !open)}
-      >
-        {plural(count, ["# flag rule", "# flag rules"])}
-        <ChevronDown class="size-4 transition-transform {open ? 'rotate-180' : ''}" aria-hidden="true" />
-      </Button>
-      <div
-        id="{id}-chips"
-        class="{open ? 'flex' : 'hidden'} basis-full flex-wrap items-center gap-x-4 gap-y-1.5 @2xl:flex @2xl:basis-auto"
-        data-testid="people-rule-chips"
-      >
-        {#each groups as group, index (group.key)}
-          {#if group.failed}
-            <p class="text-xs text-muted-foreground" data-testid="people-rule-group-failed">
-              The rules of {group.team?.name} did not load.
-            </p>
-          {:else}
-            <div class="flex flex-wrap items-center gap-1.5" data-testid="people-rule-group">
-              <span id="{id}-group-{index}" class="text-xs text-muted-foreground">
-                {group.team ? group.team.name : "Yours"}
-              </span>
-              <ul class="flex flex-wrap gap-1.5" aria-labelledby="{id}-group-{index}">
-                {#each group.chips as chip (chip.key)}
-                  {@const cannotCheck = cannotCheckText(chip, group.team)}
-                  <li>
-                    <Badge variant="outline" title={titleOf(chip, group.team)} data-testid="people-rule-chip">
-                      {chip.text}
-                      {#if cannotCheck}
-                        <span class="text-muted-foreground" aria-hidden="true">
-                          · {chip.cannotCheckCount} not checked
-                        </span>
-                        <span class="sr-only">. {cannotCheck}</span>
-                      {/if}
-                    </Badge>
-                  </li>
-                {/each}
-              </ul>
-            </div>
-          {/if}
-        {/each}
-      </div>
-    {/if}
-    <Button
-      variant="ghost-muted"
-      size="sm"
-      class="ml-auto"
-      href={resolve("/(authenticated)/people/rules")}
+  <Tooltip.Provider delayDuration={300}>
+    <section
+      class="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1.5"
+      aria-label="Flag rules"
+      data-testid="people-rule-strip"
     >
-      <Settings2 class="size-4" aria-hidden="true" />
-      {canEdit ? "Edit flag rules" : "See flag rules"}
-    </Button>
-  </section>
+      {#if chips.length === 0 && failedTeams.length === 0}
+        <p class="text-sm text-muted-foreground" data-testid="people-rule-strip-empty">
+          No flag rules.
+        </p>
+      {:else}
+        {#if chips.length > 0}
+          <Button
+            variant="subtle"
+            size="sm"
+            class="@2xl:hidden"
+            aria-expanded={open}
+            aria-controls="{id}-chips"
+            onclick={() => (open = !open)}
+          >
+            {plural(chips.length, ["# flag rule", "# flag rules"])}
+            <ChevronDown class="size-4 transition-transform {open ? 'rotate-180' : ''}" aria-hidden="true" />
+          </Button>
+        {/if}
+        <div
+          id="{id}-chips"
+          class="{open || chips.length === 0
+            ? 'flex'
+            : 'hidden'} order-last basis-full flex-wrap items-center gap-x-4 gap-y-1.5 @2xl:order-none @2xl:flex @2xl:basis-auto"
+          data-testid="people-rule-chips"
+        >
+          {#if chips.length > 0}
+            <ul class="flex flex-wrap items-center gap-1.5" aria-label="Filter the list by the condition of a flag rule">
+              <li class="hidden @2xl:block" aria-hidden="true">
+                <Flag class="size-4 text-muted-foreground" />
+              </li>
+              {#each chips as chip, index (chip.key)}
+                {@const pressed = hasFilter(filters, chip.filter)}
+                {@const blocked = atLimit && !pressed}
+                <li>
+                  <Tooltip.Root>
+                    <Tooltip.Trigger>
+                      {#snippet child({ props })}
+                        <button
+                          {...props}
+                          type="button"
+                          class={[
+                            toggleVariants({ variant: "outline", size: "xs" }),
+                            "gap-1 aria-pressed:bg-accent aria-pressed:text-accent-foreground",
+                            blocked && "text-muted-foreground",
+                          ]}
+                          aria-pressed={pressed}
+                          aria-disabled={blocked ? "true" : undefined}
+                          aria-describedby="{id}-rule-{index}"
+                          onclick={() => toggle(chip, blocked)}
+                          data-testid="people-rule-chip"
+                        >
+                          {#if pressed}
+                            <Check class="size-3" aria-hidden="true" />
+                          {/if}
+                          {chip.text}
+                          {#if isYours(chip)}
+                            <span class="font-normal text-muted-foreground" data-testid="people-rule-yours">Yours</span>
+                          {/if}
+                        </button>
+                      {/snippet}
+                    </Tooltip.Trigger>
+                    <Tooltip.Content class="max-w-72 space-y-1 text-left" data-testid="people-rule-tooltip">
+                      {@render details(chip, blocked)}
+                    </Tooltip.Content>
+                  </Tooltip.Root>
+                  <span id="{id}-rule-{index}" class="sr-only">{@render details(chip, blocked)}</span>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          {#each failedTeams as team (team.id)}
+            <p class="text-xs text-muted-foreground" data-testid="people-rule-group-failed">
+              The rules of {team.name} did not load.
+            </p>
+          {/each}
+        </div>
+      {/if}
+      <Tooltip.Root>
+        <Tooltip.Trigger>
+          {#snippet child({ props })}
+            <Button
+              {...props}
+              variant="ghost-muted"
+              size="icon-sm"
+              class="ml-auto"
+              href={resolve("/(authenticated)/people/rules")}
+              aria-label={canEdit ? "Edit flag rules" : "See flag rules"}
+            >
+              <Settings2 class="size-4" aria-hidden="true" />
+            </Button>
+          {/snippet}
+        </Tooltip.Trigger>
+        <Tooltip.Content>{canEdit ? "Edit flag rules" : "See flag rules"}</Tooltip.Content>
+      </Tooltip.Root>
+    </section>
+  </Tooltip.Provider>
 {:else}
   <!-- Holds the strip's line while the rules load, so the list below it does not move when they arrive. -->
   <div class="h-8" aria-hidden="true"></div>
