@@ -8,7 +8,6 @@
   import ReviewNotice from "./ReviewNotice.svelte";
   import ReviewProfile from "./ReviewProfile.svelte";
   import { onePlacePercent, wholePercent } from "./review-format.js";
-  import { getPersonSelection } from "./person-selection.js";
   import { isNotReliable, type ReviewCell } from "./review-lens.js";
   import { belowLabel } from "./review-phrases.svelte.js";
   import { REVIEW_ROW_GRID, ROW_ITEM } from "./row-grid.js";
@@ -23,7 +22,19 @@
   /** Every column of the review, for a notice that spans the figures. */
   const FIGURE_COLUMNS = 7;
 
-  const selection = getPersonSelection();
+  let row = $state<HTMLElement>();
+  /** The person's link has keyboard focus: the time in ranges tooltip shows for it (ReviewBar). */
+  let linkFocused = $state(false);
+
+  const LINK = "a[data-person]";
+
+  /**
+   * A click on the time in ranges goes to the person's link, which is under it, so the link decides as it does for
+   * the rest of the row: a plain click opens the panel, a modified or a middle click a new tab.
+   */
+  function toLink(event: MouseEvent) {
+    row?.querySelector(LINK)?.dispatchEvent(new MouseEvent(event.type, event));
+  }
 </script>
 
 {#snippet figure(value: number | undefined | null, digits: "whole" | "one")}
@@ -39,6 +50,10 @@
   class="{ROW_ITEM} flex flex-wrap items-center gap-x-3 gap-y-1 {REVIEW_ROW_GRID}"
   data-testid="review-row"
   data-row={person.slug}
+  bind:this={row}
+  onfocusin={(event) =>
+    (linkFocused = event.target instanceof Element && event.target.matches(`${LINK}:focus-visible`))}
+  onfocusout={() => (linkFocused = false)}
 >
   <div role="rowheader" class="min-w-0 basis-full @2xl:basis-auto">
     <PersonCell {person} alerts />
@@ -56,7 +71,9 @@
           {thresholds}
           reliable={!notReliable}
           class="w-16 @2xl:w-auto @2xl:flex-1"
-          onclick={() => selection.select(person)}
+          onclick={toLink}
+          onauxclick={toLink}
+          bind:linkFocused
         >
           <span class="text-sm tabular-nums @2xl:w-9 @2xl:text-right" aria-hidden="true">
             {wholePercent(timeInRange.target)}
@@ -97,7 +114,8 @@
         <NoFigure />
       {/if}
     </div>
-    <div role="cell" class="@2xl:text-right">
+    <!-- Half the line below the grid, so the change starts the last line of every row, with the wear at its end. -->
+    <div role="cell" class="basis-1/2 @2xl:text-right">
       <ReviewChange change={statistics.timeInRangeChange} days={cell.days} />
     </div>
     <div role="cell" class="hidden @4xl:block">

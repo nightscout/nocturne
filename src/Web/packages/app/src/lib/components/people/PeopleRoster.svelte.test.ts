@@ -343,9 +343,9 @@ describe("a person's row", () => {
   it("uses a neutral colour for a count with no active-alert reason", async () => {
     renderOne({ activeAlertCount: 2 });
 
-    await expect
-      .element(row().getByTestId("alert-badge"))
-      .toHaveClass(/text-muted-foreground/);
+    const mark = row().getByTestId("alert-badge").getByTestId("alert-mark");
+    await expect.element(mark).toBeVisible();
+    expect(mark.element().getAttribute("class")).not.toMatch(/severity/);
   });
 
   it("colours the tile from the server status for a current reading", async () => {

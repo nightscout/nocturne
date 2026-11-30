@@ -1,9 +1,10 @@
 <!--
   Time in each glucose range as one stacked bar, in the distribution's colours and textures. Its name states every
   band's figure, so no range is read by colour alone; hatched, and named so, when the period has too little data.
-  A tooltip over the bar and the figure before it (`children`) lists every band with its range. It shows on hover
-  only: the bar's name gives a screen reader the figures, and a tab stop in each of 300 rows would cost more than it
-  gives. The group is above the person's link to take the hover, so `onclick` is how a click on it still opens them.
+  A tooltip over the bar and the figure before it (`children`) lists every band with its edges. It shows on hover,
+  and while the row's link has keyboard focus (`linkFocused`), so a keyboard reader gets it with no tab stop added to
+  each of 300 rows; Escape closes it. The group is above the person's link to take the hover, so the row hands it
+  `onclick` and `onauxclick` to pass a click on to that link.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -24,28 +25,51 @@
     /** On the bar itself. */
     class?: string;
     onclick?: (event: MouseEvent) => void;
+    onauxclick?: (event: MouseEvent) => void;
+    /** The row's link has keyboard focus. Set to false when the tooltip is closed, so that Escape closes it. */
+    linkFocused?: boolean;
     children?: Snippet;
   }
 
-  const { percentages, thresholds, reliable, class: className = "", onclick, children }: Props = $props();
+  let {
+    percentages,
+    thresholds,
+    reliable,
+    class: className = "",
+    onclick,
+    onauxclick,
+    linkFocused = $bindable(false),
+    children,
+  }: Props = $props();
+
+  let hovered = $state(false);
 
   const hatch = $derived(reliable ? null : textureBackground("limited-data"));
   const bands = $derived(rangeBandLines(percentages, thresholds));
 
   const SWATCH: Record<RangeBandKey, string> = {
-    veryHigh: "bg-(--glucose-very-high)",
-    high: "bg-(--glucose-high)",
-    target: "bg-(--glucose-in-range)",
-    low: "bg-(--glucose-low)",
-    veryLow: "bg-(--glucose-very-low)",
+    veryHigh: "bg-glucose-very-high",
+    high: "bg-glucose-high",
+    target: "bg-glucose-in-range",
+    tightTarget: "bg-glucose-tight-range",
+    low: "bg-glucose-low",
+    veryLow: "bg-glucose-very-low",
   };
 </script>
 
-<Tooltip.Root>
+<Tooltip.Root
+  bind:open={
+    () => hovered || linkFocused,
+    (value) => {
+      hovered = value;
+      if (!value) linkFocused = false;
+    }
+  }
+>
   <Tooltip.Trigger tabindex={-1}>
     {#snippet child({ props })}
       <div
-        {...mergeProps(props, { onclick })}
+        {...mergeProps(props, { onclick, onauxclick })}
         class="relative flex min-w-0 cursor-pointer items-center gap-2 @2xl:flex-1"
         data-testid="review-ranges-group"
       >

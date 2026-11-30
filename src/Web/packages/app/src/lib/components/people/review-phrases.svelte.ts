@@ -1,8 +1,7 @@
 import type { TenantReviewThresholds, TimeInRangePercentages } from "@nocturne/api-client";
-import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-import { bgText, bgValue, formatLocale, formatNumber } from "#lib/utils/formatting.js";
+import { bgText, formatNumber } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
-import { hourOfDay, wholePercent, type Change } from "./review-format.js";
+import { hourOfDay, onePlacePercent, wholePercent, type Change } from "./review-format.js";
 
 /** The change in time in range as a label for a screen reader. */
 export function changeLabel(change: Change, periodDays: number): string {
@@ -51,62 +50,54 @@ export function rangesLabel(percentages: TimeInRangePercentages, reliable: boole
   return reliable ? bands : `${bands}. Limited data`;
 }
 
-export type RangeBandKey = "veryHigh" | "high" | "target" | "low" | "veryLow";
+export type RangeBandKey = "veryHigh" | "high" | "target" | "tightTarget" | "low" | "veryLow";
 
 /**
- * The value one step of the viewer's unit past a band edge, for the band the edge is outside: 181 after 180, 3.8
- * before 3.9. The step is taken in the viewer's unit, since a step in mg/dL can round to the edge itself in mmol/L.
- */
-function pastEdge(mgdl: number, direction: 1 | -1): string {
-  const mmol = glucoseUnits.current === "mmol";
-  const digits = mmol ? 1 : 0;
-  return (bgValue(mgdl) + direction * (mmol ? 0.1 : 1)).toLocaleString(formatLocale(), {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
-}
-
-/**
- * Every band of a time in ranges bar, highest first, each with its range in the viewer's unit and its figure:
- * `High, 181–250: 24%`. A band whose edge the review does not give is named without a range.
+ * Every band of a time in ranges bar, highest first, each with its edges in the viewer's unit and its figure to one
+ * place, as the columns state it: `High, above 180 to 250: 24.0%`. Only the edges the review gives are printed, with
+ * words for the side an edge is outside of; a band whose edge the review does not give is named without a range. The
+ * tight range is the part of in range the bar draws inset, and the review gives no edges for it.
  */
 export function rangeBandLines(
   percentages: TimeInRangePercentages,
   thresholds: TenantReviewThresholds
 ): { key: RangeBandKey; text: string }[] {
   const { veryLow, low, high, veryHigh } = thresholds;
-  const figure = (value: number | undefined) => wholePercent(value ?? 0);
+  const figure = (value: number | undefined) => onePlacePercent(value ?? 0);
   return [
     {
-      key: "veryHigh",
+      key: "veryHigh" as const,
       text:
         veryHigh != null
           ? `Very high, above ${bgText(veryHigh)}: ${figure(percentages.veryHigh)}`
           : `Very high: ${figure(percentages.veryHigh)}`,
     },
     {
-      key: "high",
+      key: "high" as const,
       text:
         high != null && veryHigh != null
-          ? `High, ${pastEdge(high, 1)}–${bgText(veryHigh)}: ${figure(percentages.high)}`
+          ? `High, above ${bgText(high)} to ${bgText(veryHigh)}: ${figure(percentages.high)}`
           : `High: ${figure(percentages.high)}`,
     },
     {
-      key: "target",
+      key: "target" as const,
       text:
         low != null && high != null
-          ? `In range, ${bgText(low)}–${bgText(high)}: ${figure(percentages.target)}`
+          ? `In range, ${bgText(low)} to ${bgText(high)}: ${figure(percentages.target)}`
           : `In range: ${figure(percentages.target)}`,
     },
+    ...(percentages.tightTarget != null
+      ? [{ key: "tightTarget" as const, text: `Tight range: ${figure(percentages.tightTarget)}` }]
+      : []),
     {
-      key: "low",
+      key: "low" as const,
       text:
         veryLow != null && low != null
-          ? `Low, ${bgText(veryLow)}–${pastEdge(low, -1)}: ${figure(percentages.low)}`
+          ? `Low, ${bgText(veryLow)} to below ${bgText(low)}: ${figure(percentages.low)}`
           : `Low: ${figure(percentages.low)}`,
     },
     {
-      key: "veryLow",
+      key: "veryLow" as const,
       text:
         veryLow != null
           ? `Very low, below ${bgText(veryLow)}: ${figure(percentages.veryLow)}`

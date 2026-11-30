@@ -47,6 +47,9 @@
               class="relative -my-1 shrink-0"
             >
               {@render trigger()}
+              {#if open}
+                <span class="pointer-events-none absolute inset-0 rounded-md bg-foreground/10" data-testid="row-disclosure-open"></span>
+              {/if}
             </Button>
           {/snippet}
         </Popover.Trigger>
@@ -57,6 +60,7 @@
     </Tooltip.Content>
   </Tooltip.Root>
   <Popover.Content
+    role="dialog"
     aria-label={label}
     align="start"
     class="w-auto max-w-80 p-3"
