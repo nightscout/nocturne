@@ -17,7 +17,7 @@ namespace Nocturne.Connectors.Core.Tests.Services;
 public partial class ConnectorCatchFilterRuleTests
 {
     [GeneratedRegex(
-        @"\bis\s+not\s+OperationCanceledException\s*\|\|\s*(?:ConnectorFaults\s*\.\s*)?IsTimeout\s*\("
+        @"\bis\s+not\s+OperationCanceledException\s*\|\|\s*(?:(?:ConnectorFaults|CallerCancellation)\s*\.\s*)?IsTimeout\s*\("
         + @"|\bIsTimeout\s*\([^()]*\)\s*\|\|\s*\w+\s+is\s+not\s+OperationCanceledException")]
     private static partial Regex HandWrittenFilter();
 
@@ -82,6 +82,22 @@ public partial class ConnectorCatchFilterRuleTests
 
         HandWrittenFilter().Matches(source).Should().HaveCount(3);
     }
+
+    [Theory]
+    [InlineData("catch (Exception ex) when (ex is not OperationCanceledException || CallerCancellation.IsTimeout(ex, ct))")]
+    [InlineData("catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, ct))")]
+    [InlineData("catch (Exception ex) when (ex is not OperationCanceledException || IsTimeout(ex, ct))")]
+    [InlineData("catch (Exception ex) when (CallerCancellation.IsTimeout(ex, ct) || ex is not OperationCanceledException)")]
+    [InlineData("catch (Exception ex) when (ConnectorFaults.IsTimeout(ex, ct) || ex is not OperationCanceledException)")]
+    public void TheScanSeesEachPrefixOfTheTimeoutCallInBothOrders(string filter) =>
+        HandWrittenFilter().Matches(filter).Should().HaveCount(1);
+
+    [Theory]
+    [InlineData("catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))")]
+    [InlineData("catch (Exception ex) when (CallerCancellation.IsTimeout(ex, ct))")]
+    [InlineData("catch (Exception ex) when (ConnectorFaults.IsTimeout(ex, ct))")]
+    public void TheScanLeavesTheNamedFiltersAlone(string filter) =>
+        HandWrittenFilter().IsMatch(filter).Should().BeFalse();
 
     private static IEnumerable<(string File, int Count)> CountsByFile() =>
         RepositoryTree.ConnectorSources()
