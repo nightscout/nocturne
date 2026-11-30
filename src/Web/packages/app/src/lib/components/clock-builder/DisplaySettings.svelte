@@ -191,8 +191,17 @@
         />
       </div>
       {#if canShareAlerts}
-        <div class="flex items-center justify-between">
-          <Label for="clock-showAlerts">Show firing alerts</Label>
+        <div class="flex items-start justify-between gap-2">
+          <div class="space-y-1">
+            <Label for="clock-showAlerts">Show firing alerts</Label>
+            <p class="text-xs text-muted-foreground" data-testid="clock-showAlerts-limits">
+              The clock shows the alerts that fire.
+              {#if !settings.allowAcknowledge && !settings.allowSnooze}
+                It cannot stop an alert.
+              {/if}
+              It makes a sound only after a person selects Sound on this screen on the device.
+            </p>
+          </div>
           <Checkbox
             id="clock-showAlerts"
             checked={settings.showAlerts ?? false}
@@ -206,9 +215,16 @@
               })}
           />
         </div>
-        <div class="flex items-center justify-between">
-          <Label>Let viewers mark alerts as seen</Label>
+        <div class="flex items-start justify-between gap-2">
+          <div class="space-y-1">
+            <Label for="clock-allowMarkSeen">Let viewers mark alerts as seen</Label>
+            <p class="text-xs text-muted-foreground" data-testid="clock-allowMarkSeen-limits">
+              A person at this clock can select Seen. This records that the clock saw the alert.
+              It does not stop the alert.
+            </p>
+          </div>
           <Checkbox
+            id="clock-allowMarkSeen"
             checked={settings.allowMarkSeen ?? false}
             onCheckedChange={(v: boolean) => updateSetting("allowMarkSeen", !!v)}
             disabled={!settings.showAlerts}

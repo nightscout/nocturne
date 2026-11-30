@@ -1,4 +1,5 @@
 import { randomUUID } from "#lib/utils/index.js";
+import { canKeepScreenAwake, requestScreenWakeLock } from "#lib/utils/screen-wake-lock.svelte.js";
 
 /**
  * Alarm Sound Generator and Player
@@ -256,24 +257,17 @@ export function stopVibration(): void {
  * Check if Screen Wake Lock API is available
  */
 export function canPreventSleep(): boolean {
-  return 'wakeLock' in navigator;
+  return canKeepScreenAwake();
 }
 
 /**
  * Request a wake lock to prevent the screen from sleeping
  */
 async function requestWakeLock(): Promise<void> {
-  if (!canPreventSleep()) return;
-
-  try {
-    wakeLock = await navigator.wakeLock.request('screen');
-    wakeLock.addEventListener('release', () => {
-      wakeLock = null;
-    });
-  } catch (err) {
-    // Wake lock request failed (e.g., low battery, or document not visible)
-    console.debug('Wake lock request failed:', err);
-  }
+  wakeLock = await requestScreenWakeLock();
+  wakeLock?.addEventListener('release', () => {
+    wakeLock = null;
+  });
 }
 
 /**
@@ -537,6 +531,17 @@ export function stopAlarmSound(): void {
   releaseWakeLock();
 
   isPlaying = false;
+}
+
+/**
+ * Lets this page play alarm sounds without a further gesture. Call it in the handler of a click:
+ * browsers start audio only from a gesture. False when the browser cannot play the sounds.
+ */
+export async function unlockAlarmAudio(): Promise<boolean> {
+  if (typeof AudioContext === 'undefined') return false;
+  const ctx = getAudioContext();
+  if (ctx.state === 'suspended') await ctx.resume();
+  return ctx.state === 'running';
 }
 
 /**

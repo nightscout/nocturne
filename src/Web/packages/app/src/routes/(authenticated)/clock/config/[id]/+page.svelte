@@ -41,6 +41,7 @@
     setClockFaceDataSource,
   } from "#lib/components/clock/clock-face-data.svelte.js";
   import ClockFaceRenderer from "#lib/components/clock/ClockFaceRenderer.svelte";
+  import ClockScreenSetupDialog from "#lib/components/clock/ClockScreenSetupDialog.svelte";
   import UnsavedGuard from "#lib/components/shared/UnsavedGuard.svelte";
   import type { ClockElement, TrackerDefinitionDto } from "#lib/api/index.js";
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
@@ -80,6 +81,7 @@
   /** The name and layout as last loaded or saved, to tell the edits not yet saved. */
   let savedState = $state<string | null>(null);
   let previewOpen = $state(false);
+  let setupOpen = $state(false);
   const modifierKey = useModifierKey();
   let loading = $state(true);
   let selectedElementId = $state<string | null>(null);
@@ -464,6 +466,16 @@
     );
   }
 
+  // The device opens the saved face, and the sheet describes what it shows.
+  async function openScreenSetup() {
+    if (!clockFaceId) return;
+    if (dirty && !(await saveForLink(clockFaceId))) {
+      toast.error("The screen setup did not open", { description: linkSave.error ?? undefined });
+      return;
+    }
+    setupOpen = true;
+  }
+
   async function saveConfiguration() {
     if (!browser || !clockFaceId) return;
     const id = clockFaceId;
@@ -606,6 +618,17 @@
   config={previewConfig}
 />
 
+{#if clockFaceId}
+  <ClockScreenSetupDialog
+    open={setupOpen}
+    onOpenChange={(open) => setupOpen = open}
+    faceId={clockFaceId}
+    faceName={clockName}
+    settings={config.settings}
+    {parts}
+  />
+{/if}
+
 {#if loading}
   <div class="flex min-h-dvh items-center justify-center bg-background">
     <Loader2 class="size-12 animate-spin text-muted-foreground" />
@@ -624,6 +647,7 @@
       onUndo={() => history.undo()}
       onRedo={() => history.redo()}
       onCopyLink={copyLink}
+      onSetUpScreen={openScreenSetup}
       {manualLink}
       onDismissManualLink={() => manualLink = null}
       onSave={saveConfiguration}

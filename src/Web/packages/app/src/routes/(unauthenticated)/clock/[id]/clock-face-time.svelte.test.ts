@@ -7,6 +7,7 @@ import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 vi.mock("#lib/stores/public-clock-store.svelte.js", () => ({
   PublicClockStore: class {
     demoMode = false;
+    alerts = [];
     watchAlerts() {}
     watchFace() {}
     start() {}

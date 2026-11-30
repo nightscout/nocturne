@@ -350,6 +350,48 @@ describe("clock builder page keeping the edits", () => {
     expect(status.element()).toBe(region);
   });
 
+  it("opens the setup sheet for a face with no edits without saving it", async () => {
+    await renderLoaded();
+
+    await browserPage.getByRole("button", { name: "Set up a screen" }).click();
+
+    const sheet = browserPage.getByRole("dialog", { name: "Set up a screen" });
+    await expect.element(sheet).toBeVisible();
+    await expect
+      .element(sheet.getByRole("textbox", { name: "Clock link" }))
+      .toHaveValue(`${page.url.origin}/clock/face-1`);
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it("saves the edits before it opens the setup sheet, since the device shows the saved face", async () => {
+    await renderLoaded();
+    await browserPage.getByPlaceholder("Clock name").fill("Kitchen");
+    mocks.update.mockResolvedValue(undefined);
+
+    await browserPage.getByRole("button", { name: "Save and set up a screen" }).click();
+
+    await expect.element(browserPage.getByRole("dialog", { name: "Set up a screen" })).toBeVisible();
+    expect(mocks.update).toHaveBeenCalledWith(
+      expect.objectContaining({ request: expect.objectContaining({ name: "Kitchen" }) })
+    );
+    await expect.element(unsaved()).not.toBeInTheDocument();
+  });
+
+  it("does not open the setup sheet when the save fails, and says why", async () => {
+    await renderLoaded();
+    await browserPage.getByPlaceholder("Clock name").fill("Kitchen");
+    mocks.update.mockRejectedValue(new Error("Bad Request"));
+
+    await browserPage.getByRole("button", { name: "Save and set up a screen" }).click();
+
+    await vi.waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith("The screen setup did not open", {
+        description: expect.stringMatching(/\S/),
+      })
+    );
+    expect(browserPage.getByRole("dialog", { name: "Set up a screen" }).query()).toBeNull();
+  });
+
   it("previews the edits not yet saved, full screen", async () => {
     await renderLoaded();
     await resetToDefault();

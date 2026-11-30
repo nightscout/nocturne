@@ -98,3 +98,36 @@ describe("DisplaySettings: acknowledge and snooze from the clock", () => {
     );
   });
 });
+
+describe("DisplaySettings: the limits of a clock beside each alert setting", () => {
+  beforeEach(() => {
+    pageState.data = { effectivePermissions: ["alerts.read"] };
+  });
+
+  it("says a clock that only shows alerts cannot stop one, and needs a press for sound", async () => {
+    show({ parts: parts() });
+
+    const limits = page.getByTestId("clock-showAlerts-limits");
+    await expect.element(limits).toHaveTextContent(/It cannot stop an alert\./);
+    await expect.element(limits).toHaveTextContent(/Sound on this screen/);
+  });
+
+  it("drops the claim that the clock cannot stop an alert once it can acknowledge one", async () => {
+    show({ settings: { ...settings, allowAcknowledge: true }, parts: parts() });
+
+    await expect
+      .element(page.getByTestId("clock-showAlerts-limits"))
+      .not.toHaveTextContent(/It cannot stop an alert\./);
+  });
+
+  it("says marking an alert seen does not stop it", async () => {
+    show({ parts: parts() });
+
+    await expect
+      .element(page.getByTestId("clock-allowMarkSeen-limits"))
+      .toHaveTextContent(/It does not stop the alert\./);
+    await expect
+      .element(page.getByRole("checkbox", { name: "Let viewers mark alerts as seen" }))
+      .toBeEnabled();
+  });
+});

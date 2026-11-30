@@ -5,10 +5,12 @@ import { page } from "$app/state";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const navigation = vi.hoisted(() => ({ goto: vi.fn(async () => {}) }));
+const face = vi.hoisted(() => ({ settings: {} as Record<string, unknown> }));
 vi.mock("$app/navigation", () => navigation);
 vi.mock("#lib/stores/public-clock-store.svelte.js", () => ({
   PublicClockStore: class {
     demoMode = false;
+    alerts = [];
     watchAlerts() {}
     watchFace() {}
     start() {}
@@ -25,7 +27,7 @@ vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
 vi.mock("#lib/components/clock/ClockFaceRenderer.svelte", () => ({ default: () => {} }));
 vi.mock("#lib/components/clock/ClockAlertBand.svelte", () => ({ default: () => {} }));
 vi.mock("#lib/api/generated/clockFaces.generated.remote.js", () => ({
-  getById: () => remoteQuery(() => ({ id: "f", config: { rows: [], settings: {} } })),
+  getById: () => remoteQuery(() => ({ id: "f", config: { rows: [], settings: face.settings } })),
 }));
 
 import ClockFaceView from "./+page@.svelte";
@@ -34,6 +36,7 @@ describe("clock face view", () => {
   beforeEach(() => {
     page.params.id = "11111111-1111-1111-1111-111111111111";
     navigation.goto.mockClear();
+    face.settings = {};
   });
 
   const tap = (target: Element) => {
@@ -89,6 +92,36 @@ describe("clock face view", () => {
 
     tap(back.element());
     expect(navigation.goto).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the screen on, and says so in the bar", async () => {
+    const request = vi.fn(async () => Object.assign(new EventTarget(), { released: false, release: async () => {} }));
+    const original = Object.getOwnPropertyDescriptor(navigator, "wakeLock");
+    Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request } });
+    try {
+      page.data.effectivePermissions = ["glucose.read"];
+      render(ClockFaceView);
+
+      await expect.element(browserPage.getByText("Screen stays on")).toBeInTheDocument();
+      expect(request).toHaveBeenCalledWith("screen");
+    } finally {
+      if (original) Object.defineProperty(navigator, "wakeLock", original);
+      else Reflect.deleteProperty(navigator, "wakeLock");
+    }
+  });
+
+  it("offers sound on this screen only on a face that shows alerts", async () => {
+    page.data.effectivePermissions = ["glucose.read"];
+    const quiet = render(ClockFaceView);
+    await expect.element(browserPage.getByRole("button", { name: "Back" })).toBeInTheDocument();
+    expect(browserPage.getByRole("button", { name: /Sound on this screen/ }).query()).toBeNull();
+    quiet.unmount();
+
+    face.settings = { showAlerts: true };
+    render(ClockFaceView);
+    await expect
+      .element(browserPage.getByRole("button", { name: /Sound on this screen/ }))
+      .toBeInTheDocument();
   });
 
   it("gives the hidden bar back to the keyboard after a tap", async () => {

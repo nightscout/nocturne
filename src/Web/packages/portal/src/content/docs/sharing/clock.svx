@@ -36,8 +36,23 @@ Keep in mind who can see the screen the clock will sit on. A clock shows whateve
 you put on it, so for a display in a shared room it is worth keeping to the current
 number and trend.
 
-When you are happy with it, use the **Copy link** button in the editor's toolbar to
-get its address.
+When you are happy with it, select **Set up a screen**, in the editor's toolbar or on
+the clock in the **Clock** section. It shows the clock's link as a QR code and as
+text. Scan the code with the device that will show the clock, or open the link on
+it. The device does not need to sign in. The sheet also says what the screen shows,
+who can see it, what it can do when an alert fires, and how to stop it. If the
+clock has changes that are not saved, Nocturne saves them first, because the device
+shows the saved clock.
+
+The **Copy link** button in the editor's toolbar copies the link only.
+
+## Keeping the screen on
+
+While the clock is open, it asks the browser to keep the screen on. Touch the
+screen to show the clock's toolbar. It shows **Screen stays on** when the browser
+keeps the screen on. Some browsers cannot do this, and a battery saver can stop
+it. Then the toolbar says that the screen can sleep. Set the sleep time on that
+device instead.
 
 ## What a clock can show
 
@@ -74,6 +89,20 @@ top of the clock while an alarm is firing, with the rule's name and severity.
 it records that the alarm was seen at this clock, under the clock's name. It
 does not acknowledge or silence anything. Anyone holding the clock's link can
 press it, so it tells you the alarm was seen at that screen, not who saw it.
+
+**Let viewers acknowledge alerts** and **Let viewers snooze alerts** add buttons
+that a person at the clock holds down. Acknowledge stops the alarm for all people,
+also on their phones. Snooze stops it for 15 minutes for each press. A clock
+cannot snooze an urgent alarm. With both off, the clock shows alarms and cannot
+stop them.
+
+### Sound on this screen
+
+A clock makes no sound until a person at the screen turns it on. Browsers play
+sound only after a person touches the page. Touch the screen to show the toolbar,
+then select **Sound on this screen**. The screen then plays a sound while it shows
+an alarm that nobody acknowledged, snoozed or marked as seen at this clock. The
+sound stops when the alarm ends. Do this again each time the clock page opens.
 
 ## Is a screen showing it?
 

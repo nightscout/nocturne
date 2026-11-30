@@ -19,6 +19,9 @@
   import ClockScreen from "#lib/components/clock/ClockScreen.svelte";
   import { setClockFaceDataSource } from "#lib/components/clock/clock-face-data.svelte.js";
   import ClockAlertBand from "#lib/components/clock/ClockAlertBand.svelte";
+  import ClockScreenControls from "#lib/components/clock/ClockScreenControls.svelte";
+  import { ClockAlarmSound } from "#lib/components/clock/clock-alarm-sound.svelte.js";
+  import { ScreenWakeLock } from "#lib/utils/screen-wake-lock.svelte.js";
   import type { ClockFaceConfig } from "#lib/api/index.js";
   import { getById as getClockFaceById } from "#lib/api/generated/clockFaces.generated.remote.js";
 
@@ -40,9 +43,21 @@
   setClockGlucoseSource(clockStore);
   setClockFaceDataSource(clockStore);
 
+  const wakeLock = new ScreenWakeLock();
+  const sound = new ClockAlarmSound();
+
   onMount(() => {
     clockStore.start();
-    return () => clockStore.stop();
+    wakeLock.start();
+    return () => {
+      clockStore.stop();
+      wakeLock.stop();
+      sound.stop();
+    };
+  });
+
+  $effect(() => {
+    sound.update(clockStore.alerts);
   });
 
   const demoMode = $derived(clockStore.demoMode);
@@ -80,9 +95,9 @@
 
   const reveal = createOverlayReveal();
 
-  const showAlerts = $derived(clockConfig?.settings?.showAlerts ?? false);
+  const showsAlerts = $derived(clockConfig?.settings?.showAlerts ?? false);
   $effect(() => {
-    clockStore.watchAlerts(showAlerts);
+    clockStore.watchAlerts(showsAlerts);
   });
 
   $effect(() => {
@@ -131,7 +146,14 @@
         onclick={() => goto(resolve('clock'))}
       ><ArrowLeft class="size-4" />Back</Button>
 
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center justify-end gap-2">
+        <ClockScreenControls
+          wakeLock={wakeLock.status}
+          sound={sound.status}
+          {showsAlerts}
+          onSoundOn={() => void sound.enable()}
+          onSoundOff={() => sound.disable()}
+        />
         {#if demoMode}
         <Badge variant="overlay">
           Demo mode
