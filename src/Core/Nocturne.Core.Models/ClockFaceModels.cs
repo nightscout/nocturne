@@ -1,3 +1,4 @@
+using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Configuration;
@@ -630,9 +631,19 @@ public class ClockAlertDto
     /// <summary>How long someone at the clock may snooze it for now, in minutes; null when they may not.</summary>
     public int? SnoozeMinutes { get; set; }
 
-    /// <summary>
-    /// Whether the face would offer a snooze but does not because the alarm is urgent, which a clock
-    /// never snoozes.
-    /// </summary>
-    public bool SnoozeRefusedAsUrgent { get; set; }
+    /// <summary>Why the face, which offers snoozing, does not offer it on this alarm; null otherwise.</summary>
+    public ClockSnoozeRefusal? SnoozeRefused { get; set; }
+}
+
+/// <summary>Why a clock face that offers snoozing does not offer it on an alarm.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ClockSnoozeRefusal>))]
+public enum ClockSnoozeRefusal
+{
+    /// <summary>The alarm is urgent, and a clock never snoozes an urgent alarm.</summary>
+    [EnumMember(Value = "urgent"), JsonStringEnumMemberName("urgent")]
+    Urgent,
+
+    /// <summary>The alarm has been snoozed as many times as its rule allows, from anywhere.</summary>
+    [EnumMember(Value = "limit_reached"), JsonStringEnumMemberName("limit_reached")]
+    LimitReached,
 }

@@ -58,11 +58,25 @@ describe("DisplaySettings: acknowledge and snooze from the clock", () => {
     expect(page.getByTestId("clock-allowSnooze-missing").elements()).toHaveLength(0);
   });
 
-  it("lets an owner who lost the scope still turn an action off", async () => {
+  it("says a snooze from the clock can be made longer while glucose goes back to range", async () => {
+    show({ parts: parts() });
+
+    await expect
+      .element(page.getByText("Nocturne can make the snooze longer while glucose goes back to range.", { exact: false }))
+      .toBeVisible();
+  });
+
+  it("says a kept action is not offered now, and why, and lets the owner turn it off", async () => {
     const onSettingsChange = show({
       settings: { ...settings, allowAcknowledge: true },
       parts: parts("alerts.readwrite"),
     });
+
+    await expect
+      .element(page.getByTestId("clock-allowAcknowledge-not-offered"))
+      .toHaveTextContent("The clock does not offer this now.");
+    await expect.element(page.getByTestId("clock-allowAcknowledge-missing")).toBeVisible();
+    expect(page.getByTestId("clock-allowSnooze-not-offered").elements()).toHaveLength(0);
 
     const acknowledge = page.getByRole("checkbox", { name: "Let viewers acknowledge alerts" });
     await expect.element(acknowledge).toBeEnabled();

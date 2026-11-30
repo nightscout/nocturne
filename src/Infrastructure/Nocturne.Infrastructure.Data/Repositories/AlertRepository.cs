@@ -378,37 +378,71 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<bool> RecordSnoozeAsync(
+    public virtual Task<bool> RecordSnoozeAsync(
         Guid instanceId, DateTime? readUntil, int readCount, DateTime snoozedUntil, int snoozeCount, AlertActor actor,
-        DateTime snoozedAt, CancellationToken ct)
-    {
-        await using var context = await _contexts.CreateAsync(ct);
-        var until = NocturneDbContext.AtStoredPrecision(snoozedUntil);
+        DateTime snoozedAt, CancellationToken ct) =>
+        RecordSnoozesAsync(
+            [new SnoozeClaim(instanceId, readUntil, readCount, snoozedUntil, snoozeCount)], actor, snoozedAt, ct);
 
-        var snooze = await context.ExecuteInTransactionAsync<AlertExcursionEventEntity?>(
+    /// <inheritdoc/>
+    public virtual async Task<bool> RecordSnoozesAsync(
+        IReadOnlyList<SnoozeClaim> claims, AlertActor actor, DateTime snoozedAt, CancellationToken ct)
+    {
+        if (claims.Count == 0)
+            return false;
+        await using var context = await _contexts.CreateAsync(ct);
+        var ids = claims.Select(c => c.InstanceId).Distinct().ToList();
+
+        var events = await context.ExecuteInTransactionAsync<IReadOnlyList<AlertExcursionEventEntity>?>(
             async token =>
             {
-                // Rewriting the close it read holds the excursion's row, so no close lands between this
-                // check and the snooze below.
-                if (await context.AlertExcursions.OfCondition(includeTest: true)
-                        .Where(e => e.EndedAt == null && e.Instances.Any(i => i.Id == instanceId))
-                        .ExecuteUpdateAsync(s => s.SetProperty(e => e.EndedAt, e => e.EndedAt), token) == 0)
+                // Rewriting the close it read holds each excursion's row, so no close lands between this
+                // check and the snoozes below.
+                var open = await context.AlertExcursions.OfCondition(includeTest: true)
+                    .Where(e => e.EndedAt == null && e.Instances.Any(i => ids.Contains(i.Id)))
+                    .ExecuteUpdateAsync(s => s.SetProperty(e => e.EndedAt, e => e.EndedAt), token);
+                var excursions = await context.AlertInstances.OfCondition(includeTest: true)
+                    .Where(i => ids.Contains(i.Id))
+                    .Select(i => i.AlertExcursionId)
+                    .Distinct()
+                    .CountAsync(token);
+                if (open != excursions)
                     return null;
 
-                return await context.AlertInstances.OfCondition(includeTest: true)
-                    .Where(i => i.Id == instanceId && i.ResolvedAt == null
-                                && i.SnoozedUntil == readUntil && i.SnoozeCount == readCount)
-                    .ExecuteUpdateAsync(s => s
-                        .SetProperty(i => i.SnoozedUntil, until)
-                        .SetProperty(i => i.SnoozeCount, snoozeCount), token) == 1
-                    ? await AppendSnoozeEventAsync(
-                        context, instanceId, AlertExcursionEventKind.Snoozed, actor, snoozedAt, until, token)
-                    : null;
+                // Every claim is held before any is written, so a lost one leaves the others as they were.
+                foreach (var claim in claims)
+                    if (await context.AlertInstances.OfCondition(includeTest: true)
+                            .Where(i => i.Id == claim.InstanceId && i.ResolvedAt == null
+                                        && i.SnoozedUntil == claim.ReadUntil && i.SnoozeCount == claim.ReadCount)
+                            .ExecuteUpdateAsync(s => s.SetProperty(i => i.SnoozeCount, i => i.SnoozeCount), token) != 1)
+                        return null;
+
+                var written = new List<AlertExcursionEventEntity>(claims.Count);
+                foreach (var claim in claims)
+                {
+                    var until = NocturneDbContext.AtStoredPrecision(claim.SnoozedUntil);
+                    await context.AlertInstances.OfCondition(includeTest: true)
+                        .Where(i => i.Id == claim.InstanceId)
+                        .ExecuteUpdateAsync(s => s
+                            .SetProperty(i => i.SnoozedUntil, until)
+                            .SetProperty(i => i.SnoozeCount, claim.SnoozeCount), token);
+                    written.Add(await AppendSnoozeEventAsync(
+                        context, claim.InstanceId, AlertExcursionEventKind.Snoozed, actor, snoozedAt, until, token));
+                }
+                return written;
             },
-            verifySucceeded: (snooze, token) => SnoozeEventLandedAsync(context, snooze, token),
+            verifySucceeded: (written, token) => SnoozeEventsLandedAsync(context, written, token),
             ct: ct);
-        return snooze is not null;
+        return events is not null;
     }
+
+    /// <summary>
+    /// <see cref="SnoozeEventLandedAsync"/> for the events of one transaction, which commit together, so
+    /// the first decides.
+    /// </summary>
+    private static async Task<bool> SnoozeEventsLandedAsync(
+        NocturneDbContext context, IReadOnlyList<AlertExcursionEventEntity>? written, CancellationToken ct) =>
+        written is null || await context.AnyLandedAsync(written, ct);
 
     /// <summary>
     /// Whether a snooze write whose commit reported failure landed, judged by its event, which commits

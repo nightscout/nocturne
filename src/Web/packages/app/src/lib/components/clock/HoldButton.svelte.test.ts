@@ -9,6 +9,25 @@ function press(button: Element, type: "pointerdown" | "pointerup" | "pointerleav
   button.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, isPrimary: true }));
 }
 
+function touch(button: Element, type: "pointerdown" | "pointermove", at: { x: number; y: number }) {
+  button.dispatchEvent(
+    new PointerEvent(type, {
+      bubbles: true,
+      button: type === "pointerdown" ? 0 : -1,
+      isPrimary: true,
+      pointerId: 7,
+      pointerType: "touch",
+      clientX: at.x,
+      clientY: at.y,
+    })
+  );
+}
+
+function middleOf(button: Element) {
+  const box = button.getBoundingClientRect();
+  return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+}
+
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("HoldButton", () => {
@@ -61,6 +80,33 @@ describe("HoldButton", () => {
     await wait(HOLD_MS);
 
     expect(onHeld).not.toHaveBeenCalled();
+  });
+
+  it("cancels when a finger slides off, though a touch sends no pointerleave", async () => {
+    const onHeld = vi.fn();
+    render(HoldButton, { label: "Hold to acknowledge", holdMs: HOLD_MS, onHeld });
+    const button = page.getByRole("button", { name: "Hold to acknowledge" }).element();
+    const middle = middleOf(button);
+
+    touch(button, "pointerdown", middle);
+    await wait(HOLD_MS / 2);
+    touch(button, "pointermove", { x: middle.x, y: button.getBoundingClientRect().bottom + 40 });
+    await wait(HOLD_MS);
+
+    expect(onHeld).not.toHaveBeenCalled();
+    expect(button.hasAttribute("data-holding")).toBe(false);
+  });
+
+  it("keeps a touch that moves on the button", async () => {
+    const onHeld = vi.fn();
+    render(HoldButton, { label: "Hold to acknowledge", holdMs: HOLD_MS, onHeld });
+    const button = page.getByRole("button", { name: "Hold to acknowledge" }).element();
+    const middle = middleOf(button);
+
+    touch(button, "pointerdown", middle);
+    touch(button, "pointermove", { x: middle.x + 2, y: middle.y + 1 });
+
+    await vi.waitFor(() => expect(onHeld).toHaveBeenCalledOnce());
   });
 
   it("works from the keyboard: holding Enter runs it, letting go early does not", async () => {

@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
-import { AlertRuleSeverity, type ClockAlertDto } from "@nocturne/api-client";
+import { AlertRuleSeverity, ClockSnoozeRefusal, type ClockAlertDto } from "@nocturne/api-client";
 import ClockAlertBand from "./ClockAlertBand.svelte";
 
 const firing: ClockAlertDto = {
@@ -91,7 +91,7 @@ describe("ClockAlertBand", () => {
 
     it("hides snooze on an urgent alert and says why", async () => {
       render(ClockAlertBand, {
-        alerts: [{ ...firing, canAcknowledge: true, snoozeMinutes: undefined, snoozeRefusedAsUrgent: true }],
+        alerts: [{ ...firing, canAcknowledge: true, snoozeMinutes: undefined, snoozeRefused: ClockSnoozeRefusal.Urgent }],
         now: Date.now(),
         onAcknowledge: async () => true,
         onSnooze: async () => true,
@@ -100,8 +100,42 @@ describe("ClockAlertBand", () => {
       await expect.element(page.getByRole("button", { name: "Hold to acknowledge" })).toBeVisible();
       expect(page.getByRole("button", { name: /Hold to snooze/ }).elements()).toHaveLength(0);
       await expect
-        .element(page.getByTestId("clock-alert-urgent-no-snooze"))
+        .element(page.getByTestId("clock-alert-no-snooze"))
         .toHaveTextContent("You cannot snooze an urgent alert from a clock.");
+    });
+
+    it("hides snooze on an alert snoozed the most times it allows and says why", async () => {
+      render(ClockAlertBand, {
+        alerts: [
+          {
+            ...firing,
+            severity: AlertRuleSeverity.Warning,
+            canAcknowledge: true,
+            snoozeMinutes: undefined,
+            snoozeRefused: ClockSnoozeRefusal.LimitReached,
+          },
+        ],
+        now: Date.now(),
+        onAcknowledge: async () => true,
+        onSnooze: async () => true,
+      });
+
+      await expect.element(page.getByRole("button", { name: "Hold to acknowledge" })).toBeVisible();
+      expect(page.getByRole("button", { name: /Hold to snooze/ }).elements()).toHaveLength(0);
+      await expect
+        .element(page.getByTestId("clock-alert-no-snooze"))
+        .toHaveTextContent("This alert was snoozed the most times it allows.");
+    });
+
+    it("gives no reason where the face does not snooze", async () => {
+      render(ClockAlertBand, {
+        alerts: [{ ...firing, canAcknowledge: true, snoozeRefused: ClockSnoozeRefusal.LimitReached }],
+        now: Date.now(),
+        onAcknowledge: async () => true,
+      });
+
+      await expect.element(page.getByRole("button", { name: "Hold to acknowledge" })).toBeVisible();
+      expect(page.getByTestId("clock-alert-no-snooze").elements()).toHaveLength(0);
     });
 
     it("snoozes for the minutes the face offers once held, and confirms it", async () => {

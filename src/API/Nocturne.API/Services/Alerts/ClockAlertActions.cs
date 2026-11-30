@@ -1,13 +1,15 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Platform;
+using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
-using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Mappers;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Alerts;
 
@@ -36,15 +38,17 @@ public enum ClockAlertActionResult
 /// <summary>What a clock face offers to do to one alarm it shows.</summary>
 /// <param name="CanAcknowledge">Whether someone at the clock may acknowledge it.</param>
 /// <param name="SnoozeMinutes">How long someone at the clock may snooze it for; null when they may not.</param>
-/// <param name="SnoozeRefusedAsUrgent">Whether the face would offer a snooze but for the alarm being urgent.</param>
-public sealed record ClockAlertOffer(bool CanAcknowledge, int? SnoozeMinutes, bool SnoozeRefusedAsUrgent);
+/// <param name="SnoozeRefused">Why a face that offers snoozing does not offer it on this alarm.</param>
+public sealed record ClockAlertOffer(bool CanAcknowledge, int? SnoozeMinutes, ClockSnoozeRefusal? SnoozeRefused);
 
 /// <summary>
 /// Acknowledges and snoozes an alarm from a clock face's screen, for whoever is standing at it. The
 /// face's link is the only credential, so each action is behind its own opt-in
 /// (<see cref="ClockSettings.AllowAcknowledge"/>, <see cref="ClockSettings.AllowSnooze"/>) and is
-/// offered only while the owner may still give <see cref="Scope.AlertsReadWrite"/>; a snooze is
-/// short and never of an urgent alarm. The alarm's timeline records each press as the face
+/// offered only while the owner may still give <see cref="Scope.AlertsReadWrite"/>. A press snoozes
+/// for at most <see cref="ClockAlertActions.MaxSnoozeMinutes"/>, never an urgent alarm, and counts
+/// toward the rule's snooze limit with every other snooze; the smart snooze may extend it. An urgent
+/// alarm may be acknowledged. The alarm's timeline records each press as the face
 /// (<see cref="AlertActorKind.Clock"/>), in the save that makes the change.
 /// </summary>
 /// <remarks>
@@ -52,33 +56,69 @@ public sealed record ClockAlertOffer(bool CanAcknowledge, int? SnoozeMinutes, bo
 /// (<see cref="ClockFaceOwnerScopes.ReadAsOwnerAsync"/>), so a member who loses the scope, leaves or
 /// is made inactive stops the face's actions at once.
 /// </remarks>
-public sealed class ClockAlertActions(
+public interface IClockAlertActions
+{
+    /// <summary>
+    /// What <paramref name="face"/> offers on <paramref name="excursion"/>, loaded with its rule and
+    /// instances, for an owner holding <paramref name="ownerScopes"/>. Nothing on an alarm someone has
+    /// acknowledged.
+    /// </summary>
+    ClockAlertOffer Offer(
+        ClockFace face, IReadOnlySet<string> ownerScopes, AlertExcursionEntity excursion, DateTime now);
+
+    /// <summary>Acknowledges <paramref name="excursionId"/> for everyone, as <paramref name="face"/>.</summary>
+    Task<ClockAlertActionResult> AcknowledgeAsync(
+        ClockFace face, IReadOnlySet<string> ownerScopes, Guid excursionId, CancellationToken ct);
+
+    /// <summary>
+    /// Snoozes every unresolved instance of <paramref name="excursionId"/> for
+    /// <paramref name="minutes"/>, as <paramref name="face"/>, all or none
+    /// (<see cref="IAlertSnoozeService.SnoozeTogetherAsync"/>).
+    /// </summary>
+    Task<ClockAlertActionResult> SnoozeAsync(
+        ClockFace face, IReadOnlySet<string> ownerScopes, Guid excursionId, int minutes, CancellationToken ct);
+}
+
+/// <inheritdoc cref="IClockAlertActions"/>
+internal sealed class ClockAlertActions(
     INocturneDbContextFactory contexts,
     IAlertAcknowledgementService acknowledgements,
     IAlertSnoozeService snoozes,
+    ExcursionLifecycle lifecycle,
     ITenantAccessor tenant,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider) : IClockAlertActions
 {
-    /// <summary>The longest snooze a clock may make.</summary>
+    /// <summary>The longest snooze one press on a clock makes.</summary>
     public const int MaxSnoozeMinutes = 15;
 
-    /// <summary>
-    /// What <paramref name="face"/> offers on an alarm of <paramref name="severity"/>, for an owner
-    /// holding <paramref name="ownerScopes"/>. Nothing on an alarm someone has acknowledged.
-    /// </summary>
-    public static ClockAlertOffer Offer(
-        ClockFace face, IReadOnlySet<string> ownerScopes, AlertRuleSeverity severity, bool acknowledged)
+    public ClockAlertOffer Offer(
+        ClockFace face, IReadOnlySet<string> ownerScopes, AlertExcursionEntity excursion, DateTime now)
     {
         var settings = face.Config.Settings;
-        var snooze = !acknowledged && Serves(face, ownerScopes, settings.AllowSnooze);
-        var urgent = severity == AlertRuleSeverity.Critical;
-        return new ClockAlertOffer(
-            CanAcknowledge: !acknowledged && Serves(face, ownerScopes, settings.AllowAcknowledge),
-            SnoozeMinutes: snooze && !urgent ? MaxSnoozeMinutes : null,
-            SnoozeRefusedAsUrgent: snooze && urgent);
+        var acknowledged = excursion.AcknowledgedAt is not null;
+        var canAcknowledge = !acknowledged && Serves(face, ownerScopes, settings.AllowAcknowledge);
+        if (acknowledged || !Serves(face, ownerScopes, settings.AllowSnooze))
+            return new ClockAlertOffer(canAcknowledge, null, null);
+
+        // A rule that cannot be read is taken as urgent, so the face never offers to snooze it.
+        if (AlertRuleMapper.Readable(excursion.AlertRule?.Severity ?? AlertRuleSeverity.Critical) == AlertRuleSeverity.Critical)
+            return new ClockAlertOffer(canAcknowledge, null, ClockSnoozeRefusal.Urgent);
+
+        var unresolved = excursion.Instances.Where(i => i.ResolvedAt == null).ToList();
+        if (unresolved.Count == 0)
+            return new ClockAlertOffer(canAcknowledge, null, null);
+
+        var action = AlertSnoozeService.SnoozeAction(MaxSnoozeMinutes, excursion.AlertRule?.ClientConfiguration);
+        var refusals = unresolved
+            .Select(i => lifecycle.Act(AlertSnoozeService.TrackerOf(i, excursion, now), action, now).Transition!.Refusal)
+            .ToList();
+        if (refusals.Contains(RustLifecycleRefusal.SnoozeLimit))
+            return new ClockAlertOffer(canAcknowledge, null, ClockSnoozeRefusal.LimitReached);
+        return refusals.All(r => r is null)
+            ? new ClockAlertOffer(canAcknowledge, MaxSnoozeMinutes, null)
+            : new ClockAlertOffer(canAcknowledge, null, null);
     }
 
-    /// <summary>Acknowledges <paramref name="excursionId"/> for everyone, as <paramref name="face"/>.</summary>
     public async Task<ClockAlertActionResult> AcknowledgeAsync(
         ClockFace face, IReadOnlySet<string> ownerScopes, Guid excursionId, CancellationToken ct)
     {
@@ -86,21 +126,17 @@ public sealed class ClockAlertActions(
             return ClockAlertActionResult.NotOffered;
         if (await ShownAsync(excursionId, ct) is not { } shown)
             return ClockAlertActionResult.NotShown;
-        if (shown.Acknowledged)
+        if (shown.AcknowledgedAt is not null)
             return ClockAlertActionResult.Done;
 
         var outcome = await acknowledgements.AcknowledgeExcursionAsync(
-            tenant.TenantId, excursionId, face.Name, Authority(face), broadcast: true, ct);
+            tenant.TenantId, excursionId, face.Name, AlertAcknowledgementAuthority.ForClock(face.Id, face.Name),
+            broadcast: true, ct);
         return outcome == AlertAcknowledgementOutcome.Closed
             ? ClockAlertActionResult.NotShown
             : ClockAlertActionResult.Done;
     }
 
-    /// <summary>
-    /// Snoozes every unresolved instance of <paramref name="excursionId"/> for
-    /// <paramref name="minutes"/>, as <paramref name="face"/>, at one instant so its timeline reads them
-    /// as one.
-    /// </summary>
     public async Task<ClockAlertActionResult> SnoozeAsync(
         ClockFace face, IReadOnlySet<string> ownerScopes, Guid excursionId, int minutes, CancellationToken ct)
     {
@@ -111,29 +147,26 @@ public sealed class ClockAlertActions(
         if (await ShownAsync(excursionId, ct) is not { } shown)
             return ClockAlertActionResult.NotShown;
 
-        var offer = Offer(face, ownerScopes, shown.Severity, shown.Acknowledged);
-        if (offer.SnoozeRefusedAsUrgent)
-            return ClockAlertActionResult.Urgent;
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var offer = Offer(face, ownerScopes, shown, now);
+        switch (offer.SnoozeRefused)
+        {
+            case ClockSnoozeRefusal.Urgent:
+                return ClockAlertActionResult.Urgent;
+            case ClockSnoozeRefusal.LimitReached:
+                return ClockAlertActionResult.LimitReached;
+        }
         if (offer.SnoozeMinutes is null)
             return ClockAlertActionResult.NotOffered;
-        if (shown.Instances.Count == 0)
-            return ClockAlertActionResult.NotShown;
 
-        var at = timeProvider.GetUtcNow().UtcDateTime;
-        var actor = Actor(face);
-        ClockAlertActionResult? refusal = null;
-        foreach (var instanceId in shown.Instances)
+        var instances = shown.Instances.Where(i => i.ResolvedAt == null).Select(i => i.Id).ToList();
+        var outcome = await snoozes.SnoozeTogetherAsync(instances, minutes, Actor(face), now, ct);
+        return outcome.Result switch
         {
-            var outcome = await snoozes.SnoozeAsync(instanceId, minutes, actor, at, ct);
-            refusal ??= outcome.Result switch
-            {
-                SnoozeResult.Snoozed => null,
-                SnoozeResult.LimitReached => ClockAlertActionResult.LimitReached,
-                _ => ClockAlertActionResult.NotShown,
-            };
-        }
-
-        return refusal ?? ClockAlertActionResult.Done;
+            SnoozeResult.Snoozed => ClockAlertActionResult.Done,
+            SnoozeResult.LimitReached => ClockAlertActionResult.LimitReached,
+            _ => ClockAlertActionResult.NotShown,
+        };
     }
 
     /// <summary>
@@ -147,36 +180,19 @@ public sealed class ClockAlertActions(
     public static AlertActor Actor(ClockFace face) => new(AlertActorKind.Clock, face.Id, face.Name);
 
     /// <summary>
-    /// The face acknowledges for everyone: <see cref="Serves"/> has checked its owner may give
-    /// <see cref="Scope.AlertsReadWrite"/>, and no one at the screen has a membership to mute for.
-    /// </summary>
-    private static AlertAcknowledgementAuthority Authority(ClockFace face) =>
-        new(null, new HashSet<string>(StringComparer.Ordinal) { Scope.AlertsReadWrite }, Actor(face));
-
-    private sealed record ShownAlarm(AlertRuleSeverity Severity, bool Acknowledged, List<Guid> Instances);
-
-    /// <summary>
     /// The alarm if the face shows it: an open excursion of the face's tenant, as
-    /// <c>ClockFaceAlertsController.GetClockAlerts</c> lists them.
+    /// <c>ClockFaceAlertsController.GetClockAlerts</c> lists them, with its rule and instances.
     /// </summary>
-    private async Task<ShownAlarm?> ShownAsync(Guid excursionId, CancellationToken ct)
+    private async Task<AlertExcursionEntity?> ShownAsync(Guid excursionId, CancellationToken ct)
     {
         await using var db = await contexts.CreateAsync(ct);
         var tenantId = tenant.TenantId;
-        var excursion = await db.AlertExcursions
+        return await db.AlertExcursions
             .AsNoTracking()
+            .Include(e => e.AlertRule)
+            .Include(e => e.Instances)
             .OfCondition(includeTest: true)
             .Where(e => e.Id == excursionId && e.TenantId == tenantId && e.EndedAt == null)
-            .Select(e => new
-            {
-                Severity = e.AlertRule != null ? e.AlertRule.Severity : AlertRuleSeverity.Critical,
-                Acknowledged = e.AcknowledgedAt != null,
-                Instances = e.Instances.Where(i => i.ResolvedAt == null).Select(i => i.Id).ToList(),
-            })
             .FirstOrDefaultAsync(ct);
-
-        return excursion is null
-            ? null
-            : new ShownAlarm(AlertRuleMapper.Readable(excursion.Severity), excursion.Acknowledged, excursion.Instances);
     }
 }

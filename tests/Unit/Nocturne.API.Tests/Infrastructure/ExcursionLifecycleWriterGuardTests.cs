@@ -50,8 +50,8 @@ public partial class ExcursionLifecycleWriterGuardTests
             "opens the excursion the engine's evaluation opened, silent from its opening when the evaluation found it silent",
         [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.ExtendLapsedSnoozeAsync ({Set})"] =
             "writes the extension the engine decided, while the snooze still holds the lapse that was decided",
-        [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.RecordSnoozeAsync ({Set})"] =
-            "writes the snooze the engine decided, while the instance still holds the snooze and count that were decided",
+        [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.RecordSnoozesAsync ({Set})"] =
+            "writes the snoozes the engine decided, all or none, while every instance still holds the snooze and count that were decided",
         [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.RecordRepeatAsync ({Set})"] =
             "records the interval repeat the engine decided, with the send it owes in the same write, while every value the decision read still holds",
         [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.StartRepeatClockAsync ({Set})"] =

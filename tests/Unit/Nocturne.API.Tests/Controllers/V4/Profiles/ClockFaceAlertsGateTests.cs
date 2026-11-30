@@ -259,6 +259,7 @@ public class ClockFaceAlertsGateTests
             contexts,
             Mock.Of<IAlertAcknowledgementService>(MockBehavior.Strict),
             Mock.Of<IAlertSnoozeService>(MockBehavior.Strict),
+            Nocturne.API.Tests.Services.Alerts.Lifecycles.Engine(),
             tenant,
             TimeProvider.System);
 

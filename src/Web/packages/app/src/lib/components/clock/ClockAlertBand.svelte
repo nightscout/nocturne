@@ -5,7 +5,7 @@
   import Eye from "@lucide/svelte/icons/eye";
   import { Button } from "#lib/components/ui/button/index.js";
   import HoldButton from "./HoldButton.svelte";
-  import type { ClockAlertDto } from "#lib/api/index.js";
+  import { ClockSnoozeRefusal, type ClockAlertDto } from "#lib/api/index.js";
   import { severity } from "#lib/components/alerts/severity.js";
   import { severityLabel } from "#lib/components/alerts/severityLabel.svelte.js";
   import { formatDateTimeCompact, relativeAge, toDate } from "#lib/utils/formatting.js";
@@ -154,9 +154,13 @@
             Silent
           </span>
         {/if}
-        {#if onSnooze && alert.snoozeRefusedAsUrgent}
-          <p class="w-full text-sm text-white/70" data-testid="clock-alert-urgent-no-snooze">
+        {#if onSnooze && alert.snoozeRefused === ClockSnoozeRefusal.Urgent}
+          <p class="w-full text-sm text-white/70" data-testid="clock-alert-no-snooze">
             You cannot snooze an urgent alert from a clock.
+          </p>
+        {:else if onSnooze && alert.snoozeRefused === ClockSnoozeRefusal.LimitReached}
+          <p class="w-full text-sm text-white/70" data-testid="clock-alert-no-snooze">
+            This alert was snoozed the most times it allows.
           </p>
         {/if}
         {#if notice && notice.id === alert.id}

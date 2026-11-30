@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -8,6 +9,7 @@ using Nocturne.Alerts.Corpus;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Conditions;
+using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
@@ -15,9 +17,11 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Interceptors;
+using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Logging;
@@ -55,6 +59,9 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
         Endpoint = "POST /api/v4/clockfaces/{id}/alerts/{excursionId}/acknowledge",
     };
 
+    /// <summary>The scope the alert sweep runs in.</summary>
+    private static readonly TestAuditActor Sweep = new() { IsSystem = true, Endpoint = "AlertSweepJob" };
+
     private NocturneDbContext Context(Guid tenant) =>
         TestContexts.Context(database.AppConnectionString, tenant, [new MutationAuditInterceptor()])
             .ActingAs(Anonymous);
@@ -71,10 +78,17 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
             Lifecycles.Engine(_time),
             _ackLog,
             _time);
-        var snoozes = new AlertSnoozeService(
+        return new ClockAlertActions(contexts, acknowledgements, Snoozes(tenant), Lifecycles.Engine(_time), tenantAccessor, _time);
+    }
+
+    private AlertSnoozeService Snoozes(Guid tenant)
+    {
+        var contexts = new SuppliedContextFactory(() => Context(tenant));
+        var tenantAccessor = SettableTenantAccessor.Resolved(tenant);
+        return new AlertSnoozeService(
             contexts,
             tenantAccessor,
-            Mock.Of<IAlertRepository>(),
+            new AlertRepository(contexts),
             Mock.Of<ISignalRBroadcastService>(),
             Mock.Of<IEngineAlarmRelay>(),
             new AlertRenotifier(
@@ -90,7 +104,6 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
             Lifecycles.Engine(_time),
             _time,
             _snoozeLog);
-        return new ClockAlertActions(contexts, acknowledgements, snoozes, tenantAccessor, _time);
     }
 
     private static ClockFace Face(bool acknowledge = true, bool snooze = true) => new()
@@ -105,8 +118,10 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
     };
 
     private async Task<(Guid Tenant, Guid Excursion, Guid[] Instances)> SeedFiringAsync(
-        AlertRuleSeverity severity = AlertRuleSeverity.Warning, bool ended = false, int instances = 1)
+        AlertRuleSeverity severity = AlertRuleSeverity.Warning, bool ended = false, int instances = 1,
+        string? clientConfiguration = null, int[]? snoozeCounts = null)
     {
+        snoozeCounts ??= new int[instances];
         var tenant = Guid.NewGuid();
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
         {
@@ -116,24 +131,25 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
 
         var rule = Guid.CreateVersion7();
         var excursion = Guid.CreateVersion7();
-        var instanceIds = Enumerable.Range(0, instances).Select(_ => Guid.CreateVersion7()).ToArray();
+        var instanceIds = snoozeCounts.Select(_ => Guid.CreateVersion7()).ToArray();
         await using var db = TestContexts.Context(database.AppConnectionString, tenant);
         db.AlertRules.Add(new AlertRuleEntity
         {
             Id = rule, TenantId = tenant, Name = "Low", ConditionType = AlertConditionType.Threshold,
             ConditionParams = """{"schema_version":2,"operator":"<","value":70}""", Severity = severity,
             ScopeClass = RuleScopeClass.Low, IsEnabled = true, CreatedAt = Now.AddHours(-1), UpdatedAt = Now.AddHours(-1),
+            ClientConfiguration = clientConfiguration,
         });
         db.AlertExcursions.Add(new AlertExcursionEntity
         {
             Id = excursion, TenantId = tenant, AlertRuleId = rule, StartedAt = Now.AddMinutes(-10),
             EndedAt = ended ? Now.AddMinutes(-1) : null,
         });
-        foreach (var id in instanceIds)
+        foreach (var (id, count) in instanceIds.Zip(snoozeCounts))
             db.AlertInstances.Add(new AlertInstanceEntity
             {
                 Id = id, TenantId = tenant, AlertExcursionId = excursion, Status = "triggered",
-                TriggeredAt = Now.AddMinutes(-10), ResolvedAt = ended ? Now.AddMinutes(-1) : null,
+                TriggeredAt = Now.AddMinutes(-10), ResolvedAt = ended ? Now.AddMinutes(-1) : null, SnoozeCount = count,
             });
         await db.SaveChangesAsync();
         return (tenant, excursion, instanceIds);
@@ -288,6 +304,215 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
             .Should().Be(ClockAlertActionResult.NotOffered);
 
         await AssertUnchangedAsync(tenant, instances[0]);
+    }
+
+    [Fact]
+    public async Task A_clock_snooze_is_refused_as_a_whole_when_one_instance_was_snoozed_the_most_times_allowed()
+    {
+        var (tenant, excursion, instances) = await SeedFiringAsync(
+            clientConfiguration: """{"snooze":{"maxCount":1}}""", snoozeCounts: [0, 1]);
+
+        var result = await Actions(tenant).SnoozeAsync(Face(), OwnerChangesAlerts, excursion, 15, CancellationToken.None);
+
+        result.Should().Be(ClockAlertActionResult.LimitReached);
+        await AssertNothingSnoozedAsync(tenant, instances, [0, 1]);
+    }
+
+    [Fact]
+    public async Task Snoozing_instances_together_stores_none_when_the_engine_refuses_one()
+    {
+        var (tenant, _, instances) = await SeedFiringAsync(
+            clientConfiguration: """{"snooze":{"maxCount":1}}""", snoozeCounts: [0, 1]);
+
+        var outcome = await Snoozes(tenant).SnoozeTogetherAsync(
+            instances, 15, ClockAlertActions.Actor(Face()), Now, CancellationToken.None);
+
+        outcome.Result.Should().Be(SnoozeResult.LimitReached);
+        await AssertNothingSnoozedAsync(tenant, instances, [0, 1]);
+    }
+
+    [Fact]
+    public async Task Snoozes_stored_together_are_none_stored_when_another_write_changed_one_since_the_read()
+    {
+        var (tenant, _, instances) = await SeedFiringAsync(snoozeCounts: [0, 0]);
+        var repository = new AlertRepository(new SuppliedContextFactory(() => Context(tenant)));
+        var until = Now.AddMinutes(15);
+
+        var stored = await repository.RecordSnoozesAsync(
+            [
+                new SnoozeClaim(instances[0], null, 0, until, 1),
+                new SnoozeClaim(instances[1], null, 1, until, 2),
+            ],
+            ClockAlertActions.Actor(Face()), Now, CancellationToken.None);
+
+        stored.Should().BeFalse();
+        await AssertNothingSnoozedAsync(tenant, instances, [0, 0]);
+    }
+
+    [Fact]
+    public async Task A_snooze_of_an_alarm_someone_acknowledged_is_not_offered()
+    {
+        var (tenant, excursion, instances) = await SeedFiringAsync();
+        var actions = Actions(tenant);
+        await actions.AcknowledgeAsync(Face(), OwnerChangesAlerts, excursion, CancellationToken.None);
+
+        (await actions.SnoozeAsync(Face(), OwnerChangesAlerts, excursion, 15, CancellationToken.None))
+            .Should().Be(ClockAlertActionResult.NotOffered);
+
+        await using var db = TestContexts.Context(database.AppConnectionString, tenant);
+        (await db.AlertInstances.AsNoTracking().SingleAsync(i => i.Id == instances[0])).SnoozedUntil.Should().BeNull();
+        (await EventsAsync(tenant)).Should().ContainSingle().Which.Kind.Should().Be(AlertExcursionEventKind.Acknowledged);
+    }
+
+    [Fact]
+    public async Task An_alarm_whose_rule_holds_a_severity_no_member_has_counts_as_urgent()
+    {
+        var (tenant, excursion, instances) = await SeedFiringAsync();
+        await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
+        {
+            await conn.OpenAsync();
+            await conn.PinTenantAsync(tenant);
+            await conn.ExecuteAsync("UPDATE alert_rules SET severity = 'normal'");
+        }
+
+        var result = await Actions(tenant).SnoozeAsync(Face(), OwnerChangesAlerts, excursion, 15, CancellationToken.None);
+
+        result.Should().Be(ClockAlertActionResult.Urgent);
+        await AssertUnchangedAsync(tenant, instances[0]);
+    }
+
+    [Fact]
+    public async Task A_clock_acknowledges_an_urgent_alarm_and_is_recorded_as_the_face()
+    {
+        var (tenant, excursion, _) = await SeedFiringAsync(AlertRuleSeverity.Critical);
+        var face = Face();
+
+        var result = await Actions(tenant).AcknowledgeAsync(face, OwnerChangesAlerts, excursion, CancellationToken.None);
+
+        result.Should().Be(ClockAlertActionResult.Done);
+        (await EventsAsync(tenant)).Should().ContainSingle().Which.Should().Match<AlertExcursionEventEntity>(e =>
+            e.Kind == AlertExcursionEventKind.Acknowledged && e.ActorKind == AlertActorKind.Clock && e.ActorId == face.Id);
+    }
+
+    [Fact]
+    public async Task A_clock_snooze_writes_no_audit_row_that_holds_the_face_id()
+    {
+        var (tenant, excursion, _) = await SeedFiringAsync();
+        var face = Face();
+
+        await Actions(tenant).SnoozeAsync(face, OwnerChangesAlerts, excursion, 15, CancellationToken.None);
+
+        await using var db = TestContexts.Context(database.AppConnectionString, tenant);
+        var audit = await db.MutationAuditLog.AsNoTracking().ToListAsync();
+        JsonSerializer.Serialize(audit).Should().NotContain(face.Id.ToString());
+        (await EventsAsync(tenant)).Should().ContainSingle().Which.ActorId.Should().Be(face.Id,
+            "the face is named on the alarm's timeline, which only members read");
+    }
+
+    [NativeFact]
+    public async Task The_smart_snooze_extends_a_clock_snooze_while_glucose_recovers_and_is_recorded_as_the_system()
+    {
+        var (tenant, excursion, instances) = await SeedFiringAsync(
+            clientConfiguration: """{"snooze":{"smartSnooze":true}}""");
+        await Actions(tenant).SnoozeAsync(Face(), OwnerChangesAlerts, excursion, 15, CancellationToken.None);
+
+        var sweepAt = Now.AddMinutes(16);
+        await SweepSnoozesAsync(tenant, sweepAt, rising: [58, 60, 65]);
+
+        await using var db = TestContexts.Context(database.AppConnectionString, tenant);
+        var stored = await db.AlertInstances.AsNoTracking().SingleAsync(i => i.Id == instances[0]);
+        (stored.SnoozedUntil, stored.SnoozeCount)
+            .Should().Be(((DateTime?)sweepAt.AddMinutes(Lifecycles.DefaultPolicy.ExtendMinutes), 2));
+        (await EventsAsync(tenant)).OrderBy(e => e.OccurredAt).Select(e => (e.Kind, e.ActorKind)).Should().Equal(
+            (AlertExcursionEventKind.Snoozed, AlertActorKind.Clock),
+            (AlertExcursionEventKind.SnoozeExtended, AlertActorKind.System));
+    }
+
+    /// <summary>
+    /// Runs the alert sweep at <paramref name="at"/> over this database's snoozes, as the system,
+    /// with glucose of <paramref name="rising"/> five minutes apart up to a minute before.
+    /// </summary>
+    private async Task SweepSnoozesAsync(Guid tenant, DateTime at, double[] rising)
+    {
+        var stored = new AlertRepository(new SuppliedContextFactory(() =>
+            TestContexts.Context(database.AppConnectionString, tenant).ActingAs(Sweep)));
+        var repository = AlertSweepRuns.Repository(tenant, () => at.AddMinutes(-1));
+        repository
+            .Setup(r => r.GetExpiredSnoozedInstancesAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Returns((DateTime asOf, CancellationToken ct) => stored.GetExpiredSnoozedInstancesAsync(asOf, ct));
+        repository
+            .Setup(r => r.ExtendLapsedSnoozeAsync(
+                It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .Returns((Guid id, DateTime lapsed, DateTime until, int count, DateTime extendedAt, CancellationToken ct) =>
+                stored.ExtendLapsedSnoozeAsync(id, lapsed, until, count, extendedAt, ct));
+
+        var readings = rising
+            .Select((mgdl, i) => new SensorGlucose
+            {
+                Id = Guid.NewGuid(),
+                Timestamp = at.AddMinutes(-1 - 5 * (rising.Length - 1 - i)),
+                Mgdl = mgdl,
+                TrendRate = i == 0 ? null : (mgdl - rising[i - 1]) / 5,
+            })
+            .ToList();
+        var canonical = new Mock<ICanonicalGlucoseService>();
+        canonical.Setup(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(readings.OrderByDescending(r => r.Timestamp).ToList());
+        canonical.Setup(c => c.GetLatestAsync(It.IsAny<CancellationToken>())).ReturnsAsync(readings[^1]);
+        canonical.Setup(c => c.GetLatestAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime notAfter, CancellationToken _) =>
+                readings.Where(r => r.Timestamp <= notAfter).MaxBy(r => r.Timestamp));
+        canonical.Setup(c => c.GetStreamSeriesAsync(It.IsAny<SensorGlucose>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((SensorGlucose newest, DateTime since, CancellationToken _) => readings
+                .Where(r => r.Timestamp <= newest.Timestamp && r.Timestamp >= since)
+                .Select(r => (r, (Guid?)null))
+                .ToList());
+        var enricher = new Mock<ISensorContextEnricher>();
+        enricher
+            .Setup(e => e.EnrichAsync(It.IsAny<SensorContext>(), It.IsAny<IEnumerable<AlertRuleSnapshot>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (SensorContext ctx, IEnumerable<AlertRuleSnapshot> _, CancellationToken ct) =>
+                RecentReadings.NewestOf(ctx) is { } newest
+                    ? ctx with { GlucoseSeries = await RecentReadings.ReadAsync(newest, canonical.Object, ct) }
+                    : ctx);
+
+        List<AlertRule> rules;
+        await using (var db = TestContexts.Context(database.AppConnectionString, tenant))
+            rules = await db.AlertRules.AsNoTracking()
+                .Select(r => new AlertRule { Id = r.Id, ClientConfiguration = r.ClientConfiguration })
+                .ToListAsync();
+
+        var clock = new FakeTimeProvider(new DateTimeOffset(at));
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<TimeProvider>(clock);
+        services.AddSingleton(repository.Object);
+        services.AddSingleton(canonical.Object);
+        services.AddSingleton(EvaluatedReadings.EveryNewest(canonical.Object, clock));
+        services.AddSingleton(enricher.Object);
+        services.AddSingleton(Mock.Of<IAlertOrchestrator>());
+        services.AddSweepServices();
+        services.AddSingleton<Nocturne.Core.Contracts.Repositories.IAlertTrackerRepository>(new InMemoryTrackerRepository(rules));
+        services.AddSingleton<AlertRuleEvaluationGate>();
+        services.AddScoped<ExcursionTracker>();
+        services.AddScoped(_ => Mock.Of<IAlertSnoozeService>(MockBehavior.Strict));
+        services.AddMetrics();
+        services.AddSingleton<AlertEngineErrors>();
+        services.AddSingleton<ConditionVersionLog>();
+        services.AddSingleton<NotTrueRecordingFloor>();
+        services.AddScoped<IAlertEvaluationEngine, RustBackedAlertEngine>();
+
+        await using var provider = services.BuildServiceProvider();
+        await new AlertSweepJob(NullLogger<AlertSweepJob>.Instance).RunAsync(provider, tenant, clock.GetUtcNow());
+    }
+
+    private async Task AssertNothingSnoozedAsync(Guid tenant, Guid[] instances, int[] counts)
+    {
+        await using var db = TestContexts.Context(database.AppConnectionString, tenant);
+        var stored = await db.AlertInstances.AsNoTracking().Where(i => instances.Contains(i.Id)).ToListAsync();
+        instances.Select(id => stored.Single(i => i.Id == id)).Select(i => (i.SnoozedUntil, i.SnoozeCount))
+            .Should().Equal(counts.Select(c => ((DateTime?)null, c)));
+        (await EventsAsync(tenant)).Should().BeEmpty();
     }
 
     private async Task AssertUnchangedAsync(Guid tenant, Guid instance)

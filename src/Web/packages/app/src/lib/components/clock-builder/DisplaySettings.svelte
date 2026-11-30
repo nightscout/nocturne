@@ -71,7 +71,12 @@
     <div class="space-y-1">
       <Label for="clock-{key}">{label}</Label>
       <p class="text-xs text-muted-foreground">{help}</p>
-      {#if missing !== null && !settings[key]}
+      {#if missing !== null}
+        {#if settings[key]}
+          <p class="text-xs font-medium" data-testid="clock-{key}-not-offered">
+            The clock does not offer this now.
+          </p>
+        {/if}
         <p class="text-xs text-muted-foreground" data-testid="clock-{key}-missing">
           {missingScopeReason(missing)}
         </p>
@@ -217,7 +222,7 @@
         {@render action(
           "allowSnooze",
           "Let viewers snooze alerts",
-          "A person at this clock can hold a button to snooze an alert for 15 minutes. This stops the alert for all people, on all channels. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
+          "A person at this clock can hold a button to snooze an alert for 15 minutes. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
         )}
       {/if}
       <div class="flex items-center justify-between">

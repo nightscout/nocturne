@@ -41,7 +41,7 @@ public class ClockFaceAlertsController(
     IClockFaceService clockFaces,
     INocturneDbContextFactory contexts,
     AlertReceiptService receipts,
-    ClockAlertActions actions,
+    IClockAlertActions actions,
     ITenantMemberService members,
     ITenantAccessor tenant) : ControllerBase
 {
@@ -77,13 +77,10 @@ public class ClockFaceAlertsController(
         return Ok(excursions.Select(e => ToDto(e, face, owner, seen[e.Id].Any(), now)).ToArray());
     }
 
-    private static ClockAlertDto ToDto(
+    private ClockAlertDto ToDto(
         AlertExcursionEntity e, ClockFace face, IReadOnlySet<string> owner, bool seenHere, DateTime now)
     {
-        // A rule that cannot be read is taken as urgent, so the face never offers to snooze it.
-        var offer = ClockAlertActions.Offer(
-            face, owner, AlertRuleMapper.Readable(e.AlertRule?.Severity ?? AlertRuleSeverity.Critical),
-            e.AcknowledgedAt is not null);
+        var offer = actions.Offer(face, owner, e, now);
         return new ClockAlertDto
         {
             Id = e.Id,
@@ -100,7 +97,7 @@ public class ClockFaceAlertsController(
             SilencedAt = e.SilencedAt,
             CanAcknowledge = offer.CanAcknowledge,
             SnoozeMinutes = offer.SnoozeMinutes,
-            SnoozeRefusedAsUrgent = offer.SnoozeRefusedAsUrgent,
+            SnoozeRefused = offer.SnoozeRefused,
         };
     }
 
@@ -130,6 +127,7 @@ public class ClockFaceAlertsController(
     /// (<see cref="ClockAlertActions"/>). The alarm's timeline names the face.
     /// </summary>
     [HttpPost("{excursionId:guid}/acknowledge")]
+    [EnableRateLimiting(ServiceRegistrationExtensions.ClockAlertActionsRateLimitPolicy)]
     [RemoteCommand(Invalidates = [nameof(GetClockAlerts)])]
     [RequestSizeLimit(ClockFacesController.MaxBodyBytes)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -151,6 +149,7 @@ public class ClockFaceAlertsController(
     /// (<see cref="ClockAlertActions"/>). The alarm's timeline names the face.
     /// </summary>
     [HttpPost("{excursionId:guid}/snooze")]
+    [EnableRateLimiting(ServiceRegistrationExtensions.ClockAlertActionsRateLimitPolicy)]
     [RemoteCommand(Invalidates = [nameof(GetClockAlerts)])]
     [RequestSizeLimit(ClockFacesController.MaxBodyBytes)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -182,7 +181,7 @@ public class ClockFaceAlertsController(
             detail: "A clock cannot snooze an urgent alarm.",
             statusCode: StatusCodes.Status409Conflict, title: "Conflict"),
         ClockAlertActionResult.LimitReached => Problem(
-            detail: "Maximum snooze count reached",
+            detail: "This alarm was snoozed the most times its rule allows.",
             statusCode: StatusCodes.Status409Conflict, title: "Conflict"),
         _ => NotFound(),
     };

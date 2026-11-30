@@ -64,7 +64,19 @@
 
   function pointerdown(event: PointerEvent) {
     if (event.button !== 0) return;
+    // A touch captures the pointer to the button, so no pointerleave fires when the finger slides off.
+    const button = event.currentTarget;
+    if (button instanceof Element && button.hasPointerCapture(event.pointerId))
+      button.releasePointerCapture(event.pointerId);
     start();
+  }
+
+  function pointermove(event: PointerEvent) {
+    if (timer === null || !(event.currentTarget instanceof Element)) return;
+    const box = event.currentTarget.getBoundingClientRect();
+    const inside =
+      event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
+    if (!inside) stop();
   }
 
   $effect(() => {
@@ -82,6 +94,7 @@
   {disabled}
   data-holding={progress > 0 ? "" : undefined}
   onpointerdown={pointerdown}
+  onpointermove={pointermove}
   onpointerup={stop}
   onpointerleave={stop}
   onpointercancel={stop}

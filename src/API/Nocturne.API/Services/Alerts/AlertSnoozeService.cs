@@ -62,12 +62,7 @@ internal sealed class AlertSnoozeService(
 
             var response = lifecycle.Act(
                 TrackerOf(instance, now),
-                new RustLifecycleAction
-                {
-                    Type = RustLifecycleActionType.Snooze,
-                    Minutes = minutes,
-                    ClientConfiguration = instance.AlertExcursion?.AlertRule?.ClientConfiguration,
-                },
+                SnoozeAction(minutes, instance.AlertExcursion?.AlertRule?.ClientConfiguration),
                 now);
             switch (response.Transition!.Refusal)
             {
@@ -107,6 +102,71 @@ internal sealed class AlertSnoozeService(
 
         throw new DbUpdateConcurrencyException(
             $"The snooze of alert instance {instanceId} changed under each of {SnoozeAttempts} attempts; none was stored.");
+    }
+
+    public async Task<SnoozeOutcome> SnoozeTogetherAsync(
+        IReadOnlyCollection<Guid> instanceIds, int minutes, AlertActor? actingFor, DateTime? at, CancellationToken ct)
+    {
+        var tenantId = tenantAccessor.TenantId;
+        var now = at ?? timeProvider.GetUtcNow().UtcDateTime;
+        var ids = instanceIds.Distinct().ToList();
+        if (ids.Count == 0)
+            return new SnoozeOutcome(SnoozeResult.NotFound);
+
+        for (var attempt = 0; attempt < SnoozeAttempts; attempt++)
+        {
+            await using var db = await contextFactory.CreateAsync(ct);
+            var instances = await Instances(db).Where(i => ids.Contains(i.Id)).ToListAsync(ct);
+            if (instances.Count != ids.Count)
+                return new SnoozeOutcome(SnoozeResult.NotFound);
+
+            var claims = new List<SnoozeClaim>(instances.Count);
+            foreach (var instance in instances)
+            {
+                var response = lifecycle.Act(
+                    TrackerOf(instance, now),
+                    SnoozeAction(minutes, instance.AlertExcursion?.AlertRule?.ClientConfiguration),
+                    now);
+                switch (response.Transition!.Refusal)
+                {
+                    case RustLifecycleRefusal.NoOpenExcursion:
+                        return new SnoozeOutcome(SnoozeResult.NotActive);
+                    case RustLifecycleRefusal.SnoozeLimit:
+                        return new SnoozeOutcome(SnoozeResult.LimitReached);
+                }
+                var post = response.Tracker!;
+                claims.Add(new SnoozeClaim(
+                    instance.Id, instance.SnoozedUntil, instance.SnoozeCount, post.SnoozedUntil!.Value, post.SnoozeCount));
+            }
+
+            if (!await repository.RecordSnoozesAsync(
+                    claims, actingFor ?? AlertExcursionEventLog.ActorOf(db.AuditContext), now, ct))
+                continue;
+
+            await repository.ExpirePendingDeliveriesAsync(ids, ct);
+
+            foreach (var claim in claims)
+            {
+                var excursionId = instances.Single(i => i.Id == claim.InstanceId).AlertExcursionId;
+                await broadcastService.BroadcastAlertEventAsync("alert_snoozed", new
+                {
+                    tenantId,
+                    excursionId,
+                    instanceId = claim.InstanceId,
+                    snoozedUntil = claim.SnoozedUntil,
+                });
+                logger.LogInformation(
+                    "Alert instance {InstanceId} snoozed until {SnoozedUntil} (count {Count})",
+                    claim.InstanceId, claim.SnoozedUntil, claim.SnoozeCount);
+            }
+
+            await alarmRelay.ClearIfQuietAsync(instances.Select(i => i.AlertExcursionId).Distinct().ToList(), ct);
+
+            return new SnoozeOutcome(SnoozeResult.Snoozed, claims.Max(c => c.SnoozedUntil));
+        }
+
+        throw new DbUpdateConcurrencyException(
+            $"The snooze of {ids.Count} alert instances changed under each of {SnoozeAttempts} attempts; none was stored.");
     }
 
     public async Task<bool> ResumeAsync(Guid instanceId, CancellationToken ct)
@@ -178,25 +238,38 @@ internal sealed class AlertSnoozeService(
     }
 
     private static Task<AlertInstanceEntity?> ReadAsync(NocturneDbContext db, Guid instanceId, CancellationToken ct) =>
+        Instances(db).FirstOrDefaultAsync(i => i.Id == instanceId, ct);
+
+    private static IQueryable<AlertInstanceEntity> Instances(NocturneDbContext db) =>
         db.AlertInstances
             .AsNoTracking()
             .Include(i => i.AlertExcursion)
                 .ThenInclude(e => e!.AlertRule)
-            .OfCondition(includeTest: true)
-            .FirstOrDefaultAsync(i => i.Id == instanceId, ct);
+            .OfCondition(includeTest: true);
+
+    private static RustTrackerState? TrackerOf(AlertInstanceEntity instance, DateTime now) =>
+        TrackerOf(instance, instance.AlertExcursion, now);
 
     /// <summary>
-    /// The wire tracker of <paramref name="instance"/>'s excursion: open while neither the instance
-    /// is resolved nor its excursion ended.
+    /// The wire tracker of <paramref name="instance"/> in <paramref name="excursion"/>: open while
+    /// neither the instance is resolved nor its excursion ended.
     /// </summary>
-    private static RustTrackerState? TrackerOf(AlertInstanceEntity instance, DateTime now) =>
+    internal static RustTrackerState? TrackerOf(AlertInstanceEntity instance, AlertExcursionEntity? excursion, DateTime now) =>
         ExcursionLifecycle.Tracker(
-            open: instance.ResolvedAt is null && instance.AlertExcursion is { EndedAt: null },
-            instance.AlertExcursion?.HysteresisStartedAt,
-            instance.AlertExcursion?.AcknowledgedAt,
+            open: instance.ResolvedAt is null && excursion is { EndedAt: null },
+            excursion?.HysteresisStartedAt,
+            excursion?.AcknowledgedAt,
             instance.SnoozedUntil,
             instance.SnoozeCount,
             now,
-            instance.AlertExcursion?.SilencedAt,
+            excursion?.SilencedAt,
             instance.RenotifyCount);
+
+    /// <summary>A snooze of <paramref name="minutes"/> under the rule's client configuration, which holds its snooze limit.</summary>
+    internal static RustLifecycleAction SnoozeAction(int minutes, string? clientConfiguration) => new()
+    {
+        Type = RustLifecycleActionType.Snooze,
+        Minutes = minutes,
+        ClientConfiguration = clientConfiguration,
+    };
 }
