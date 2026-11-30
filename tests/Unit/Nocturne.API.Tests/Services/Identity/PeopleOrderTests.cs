@@ -226,7 +226,12 @@ public class PeopleOrderTests
             column == PeopleSortColumn.Alerts && value is { } alerts ? (int)alerts : null,
             null,
             [],
-            null,
+            column switch
+            {
+                PeopleSortColumn.Iob => new TenantOverviewTherapy(value ?? 0, value is not null, 0, false),
+                PeopleSortColumn.Cob => new TenantOverviewTherapy(0, false, value ?? 0, value is not null),
+                _ => null,
+            },
             column switch
             {
                 PeopleSortColumn.Reservoir when value is { } units => new TenantOverviewDevices(units, null, Now),

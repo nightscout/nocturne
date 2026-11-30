@@ -24,7 +24,7 @@ public class DemoClinicSeedsTests
         var view = DemoClinicSeeds.Views.Single(v => v.Name == name);
 
         new PeopleViewRequestValidator()
-            .TestValidate(new PeopleViewRequest(view.Name, view.Query, view.Lens, view.ReviewDays))
+            .TestValidate(new PeopleViewRequest(view.Name, view.Query, view.Lens, view.ReviewDays, view.Columns))
             .ShouldNotHaveAnyValidationErrors();
     }
 
@@ -129,7 +129,7 @@ public class DemoClinicSeedsTests
     }
 
     private static PeopleView Held(PeopleViewDraft draft) =>
-        new(Guid.CreateVersion7(), draft.Name, 0, draft.Query, draft.Lens, draft.ReviewDays, Now, Now);
+        new(Guid.CreateVersion7(), draft.Name, 0, draft.Query, draft.Lens, draft.ReviewDays, draft.Columns, Now, Now);
 
     private static FlagRule Held(FlagRuleDraft draft) =>
         new(Guid.CreateVersion7(), draft.Dataset, draft.Field, draft.Days, draft.Comparison, draft.Value, draft.Level, Now, Now);

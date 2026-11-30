@@ -1216,7 +1216,7 @@ describe("saving", () => {
 
     await expect.element(save).toHaveFocus();
     await expect.element(save).toHaveAccessibleName("Save as new view");
-    await expect.element(save).toHaveAccessibleDescription("First add a search, a filter or a sort, or select Review.");
+    await expect.element(save).toHaveAccessibleDescription("First add a search, a filter or a sort, select Review, or change the columns.");
     await userEvent.keyboard("{Enter}");
     await expect.element(page.getByRole("menu")).toBeVisible();
     expect(page.getByTestId("people-view-new").elements()).toHaveLength(0);
@@ -1228,7 +1228,7 @@ describe("saving", () => {
     await openFilterMenu();
     await expect.element(menuItem(/^Save as new view/)).toHaveAttribute("aria-disabled", "true");
     await expect.element(menuItem(/^Save as new view/)).toHaveTextContent(
-      "First add a search, a filter or a sort, or select Review."
+      "First add a search, a filter or a sort, select Review, or change the columns."
     );
     await userEvent.keyboard("{Escape}");
 
@@ -1516,7 +1516,7 @@ describe("managing views", () => {
     await startNewView();
     await expect.element(dialog().getByRole("heading", { name: "New view" })).toBeVisible();
     await expect.element(page.getByTestId("people-view-draft-empty")).toHaveTextContent(
-      "First add a search, a filter or a sort, or select Review."
+      "First add a search, a filter or a sort, select Review, or change the columns."
     );
     const save = dialog().getByRole("button", { name: "Save view" });
     await dialog().getByRole("textbox", { name: "Name" }).fill(" Paeds review ");

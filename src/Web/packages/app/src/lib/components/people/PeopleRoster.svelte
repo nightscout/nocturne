@@ -6,6 +6,7 @@
 
 <script lang="ts">
   import {
+    PeopleColumn,
     PeopleSortColumn,
     PeopleSortDirection,
     type PeopleSort,
@@ -25,12 +26,13 @@
   import { setPersonSelection } from "./person-selection.js";
   import { Reveal, setReveal } from "./reveal.js";
   import { keepUnchanged, splitFlagged } from "./person.js";
+  import { DEFAULT_COLUMNS, rowGrid } from "./people-columns.js";
   import { decodeSort, encodeSort, nextSort } from "./people-query.js";
   import { RANGE_SORTS, SORT_CHOICES, sortChoiceLabel } from "./people-sort-text.svelte.js";
   import { reviewCell, type ReviewCell, type ReviewState } from "./review-lens.js";
   import { hourOfDay, wholePercent } from "./review-format.js";
-  import { belowLabel } from "./review-phrases.svelte.js";
-  import { REVIEW_ROW_GRID, ROW_GRID } from "./row-grid.js";
+  import { aboveLabel, belowLabel } from "./review-phrases.svelte.js";
+  import { ROW_GRID } from "./row-grid.js";
 
   interface Props {
     /** In the order the API returned them; the roster never reorders. */
@@ -41,6 +43,8 @@
     hrefFor?: (person: TenantOverviewItem) => string;
     /** Set in the Review lens: the data columns show period statistics in place of the live readings. */
     review?: ReviewState;
+    /** The columns after the person, of the lens shown, in the table's order; the lens's own when left out. */
+    columns?: readonly PeopleColumn[];
     /** The sort the API applied; null for its own order. */
     sort?: PeopleSort | null;
     /** Set when the headings sort the list: called with the sort the viewer chose, or null for the API's own order. */
@@ -59,6 +63,7 @@
     onSelect = () => {},
     hrefFor = () => "#",
     review,
+    columns: chosenColumns,
     sort = null,
     onSort,
     split = false,
@@ -69,19 +74,23 @@
   const ASCENDING = PeopleSortDirection.Ascending;
   const DESCENDING = PeopleSortDirection.Descending;
 
-  const RANGE_COLUMNS = [
-    PeopleSortColumn.Gri,
-    PeopleSortColumn.TimeInRange,
-    PeopleSortColumn.TimeAbove,
-    PeopleSortColumn.TimeVeryHigh,
-  ];
   const BELOW_COLUMNS = [PeopleSortColumn.TimeBelow, PeopleSortColumn.TimeVeryLow];
+  const ABOVE_COLUMNS = [PeopleSortColumn.TimeAbove, PeopleSortColumn.TimeVeryHigh];
 
   const thresholds = $derived(review?.status === "ready" ? review.response.thresholds : undefined);
 
   const sortLabel = (choice: PeopleSort | null) => sortChoiceLabel(choice, flaggedFirst, thresholds);
 
   const lens = $derived(review ? "review" : "now");
+  const columns = $derived(chosenColumns ?? DEFAULT_COLUMNS[lens]);
+  const grid = $derived(rowGrid(columns, false));
+  const wideGrid = $derived(rowGrid(columns, true));
+  /** The sorts the Time in ranges heading marks as its own: each that no column shown has a heading for. */
+  const RANGE_COLUMNS = $derived([
+    PeopleSortColumn.TimeInRange,
+    ...(columns.includes(PeopleColumn.Gri) ? [] : [PeopleSortColumn.Gri]),
+    ...(columns.includes(PeopleColumn.TimeAbove) ? [] : ABOVE_COLUMNS),
+  ]);
   const choices = $derived.by(() => {
     const listed = SORT_CHOICES[lens];
     const shown = sort && !listed.some((choice) => encodeSort(choice) === encodeSort(sort)) ? [sort] : [];
@@ -170,7 +179,7 @@
   }
 
   /** Every column of the widest layout, which a section's heading row spans. */
-  const columnCount = $derived(review ? 8 : 7);
+  const columnCount = $derived(columns.length + 1);
 
   type Line =
     | { key: string; kind: "title"; title: string; count: number }
@@ -318,57 +327,92 @@
   <div role="rowgroup" class="hidden @2xl:block">
     <div
       role="row"
-      class="{review ? REVIEW_ROW_GRID : ROW_GRID} border-b text-xs text-muted-foreground"
+      class="{ROW_GRID} border-b text-xs text-muted-foreground"
       data-testid="people-column-labels"
     >
-      {#if review}
-        {@render heading("Person", PeopleSortColumn.Name)}
-        {@render rangesHeading()}
-        {@render heading(
-          thresholds?.low != null ? belowLabel(thresholds.low) : "Below range",
-          PeopleSortColumn.TimeBelow,
-          {
+      {@render heading("Person", PeopleSortColumn.Name)}
+      {#each columns as column (column)}
+        {#if column === PeopleColumn.Glucose}
+          {@render heading(`Glucose, ${bgLabel()}`, PeopleSortColumn.Glucose)}
+        {:else if column === PeopleColumn.ReadingAge}
+          {@render heading("Reading age", PeopleSortColumn.ReadingAge)}
+        {:else if column === PeopleColumn.RecentGlucose}
+          <div role="columnheader" class="hidden @4xl:block">Last 3 hours</div>
+        {:else if column === PeopleColumn.Alerts}
+          {@render heading("Alerts", PeopleSortColumn.Alerts, { align: "justify-end" })}
+        {:else if column === PeopleColumn.Iob}
+          {@render heading("IOB", PeopleSortColumn.Iob, { first: DESCENDING, name: "IOB, insulin on board" })}
+        {:else if column === PeopleColumn.Cob}
+          {@render heading("COB", PeopleSortColumn.Cob, { first: DESCENDING, name: "COB, carbs on board" })}
+        {:else if column === PeopleColumn.Reservoir}
+          {@render heading("Reservoir", PeopleSortColumn.Reservoir)}
+        {:else if column === PeopleColumn.PumpBattery}
+          {@render heading("Pump battery", PeopleSortColumn.PumpBattery)}
+        {:else if column === PeopleColumn.Trackers}
+          <div role="columnheader">Trackers</div>
+        {:else if column === PeopleColumn.TimeInRanges}
+          {@render rangesHeading()}
+        {:else if column === PeopleColumn.TimeBelow}
+          {@render heading(
+            thresholds?.low != null ? belowLabel(thresholds.low) : "Below range",
+            PeopleSortColumn.TimeBelow,
+            {
+              align: "justify-end",
+              first: DESCENDING,
+              columns: BELOW_COLUMNS,
+              sub: thresholds?.veryLow != null ? belowLabel(thresholds.veryLow) : "Very low",
+            }
+          )}
+        {:else if column === PeopleColumn.TimeAbove}
+          {@render heading(
+            thresholds?.high != null ? aboveLabel(thresholds.high) : "Above range",
+            PeopleSortColumn.TimeAbove,
+            {
+              align: "justify-end",
+              first: DESCENDING,
+              columns: ABOVE_COLUMNS,
+              sub: thresholds?.veryHigh != null ? aboveLabel(thresholds.veryHigh) : "Very high",
+            }
+          )}
+        {:else if column === PeopleColumn.TimeInRangeChange}
+          {@render heading("TIR change", PeopleSortColumn.TimeInRangeChange, {
+            align: "justify-end",
+            name: "TIR change: the change in time in range from the previous period, in points",
+          })}
+        {:else if column === PeopleColumn.HourlyProfile}
+          <div role="columnheader" class="hidden flex-col @4xl:flex">
+            <span>Glucose by hour</span>
+            <span class="grid grid-cols-4 text-2xs" aria-hidden="true">
+              {#each PROFILE_TICKS as hour (hour)}<span>{hourOfDay(hour)}</span>{/each}
+            </span>
+          </div>
+        {:else if column === PeopleColumn.Gmi}
+          {@render heading("GMI", PeopleSortColumn.Gmi, {
+            align: "justify-end",
+            name: "GMI, glucose management indicator",
+          })}
+        {:else if column === PeopleColumn.Cv}
+          {@render heading("CV", PeopleSortColumn.Cv, {
+            align: "justify-end",
+            name: "CV, coefficient of variation",
+          })}
+        {:else if column === PeopleColumn.Gri}
+          {@render heading("GRI", PeopleSortColumn.Gri, {
             align: "justify-end",
             first: DESCENDING,
-            columns: BELOW_COLUMNS,
-            sub: thresholds?.veryLow != null ? belowLabel(thresholds.veryLow) : "Very low",
-          }
-        )}
-        {@render heading("TIR change", PeopleSortColumn.TimeInRangeChange, {
-          align: "justify-end",
-          name: "TIR change: the change in time in range from the previous period, in points",
-        })}
-        <div role="columnheader" class="hidden flex-col @4xl:flex">
-          <span>Glucose by hour</span>
-          <span class="grid grid-cols-4 text-2xs" aria-hidden="true">
-            {#each PROFILE_TICKS as hour (hour)}<span>{hourOfDay(hour)}</span>{/each}
-          </span>
-        </div>
-        {@render heading("GMI", PeopleSortColumn.Gmi, {
-          align: "justify-end",
-          name: "GMI, glucose management indicator",
-        })}
-        {@render heading("CV", PeopleSortColumn.Cv, {
-          align: "justify-end",
-          name: "CV, coefficient of variation",
-        })}
-        {@render heading("Sensor wear", PeopleSortColumn.Wear, {
-          align: "justify-end",
-          wrap: true,
-          name:
-            thresholds?.sufficientWear != null
-              ? `Sensor wear, limited data under ${wholePercent(thresholds.sufficientWear)}`
-              : undefined,
-        })}
-      {:else}
-        {@render heading("Person", PeopleSortColumn.Name)}
-        {@render heading(`Glucose, ${bgLabel()}`, PeopleSortColumn.Glucose)}
-        {@render heading("Reading age", PeopleSortColumn.ReadingAge)}
-        <div role="columnheader" class="hidden @4xl:block">Last 3 hours</div>
-        {@render heading("Alerts", PeopleSortColumn.Alerts, { align: "justify-end" })}
-        {@render heading("Reservoir", PeopleSortColumn.Reservoir)}
-        {@render heading("Pump battery", PeopleSortColumn.PumpBattery)}
-      {/if}
+            name: "GRI, Glycemia Risk Index",
+          })}
+        {:else if column === PeopleColumn.Wear}
+          {@render heading("Sensor wear", PeopleSortColumn.Wear, {
+            align: "justify-end",
+            wrap: true,
+            name:
+              thresholds?.sufficientWear != null
+                ? `Sensor wear, limited data under ${wholePercent(thresholds.sufficientWear)}`
+                : undefined,
+          })}
+        {/if}
+      {/each}
     </div>
   </div>
 {/snippet}
@@ -399,7 +443,18 @@
       </Select.Root>
     </div>
   {/if}
-  <div role="table" aria-labelledby={labelledby} data-testid="people-table">
+  <!-- Columns the roster is too narrow for scroll sideways, each row at the grid's full width. -->
+  <div class="overflow-x-auto">
+  <div
+    role="table"
+    aria-labelledby={labelledby}
+    class="@2xl:min-w-(--people-min-width) @4xl:min-w-(--people-min-width-wide)"
+    style:--people-columns={grid.template}
+    style:--people-columns-wide={wideGrid.template}
+    style:--people-min-width={grid.minWidth}
+    style:--people-min-width-wide={wideGrid.minWidth}
+    data-testid="people-table"
+  >
     {@render headings()}
     <div role="rowgroup">
       <Tooltip.Provider delayDuration={150}>
@@ -414,12 +469,13 @@
               </div>
             </div>
           {:else if review}
-            <ReviewRow person={line.person} cell={cellOf(line.person)} />
+            <ReviewRow person={line.person} cell={cellOf(line.person)} {columns} />
           {:else}
-            <PersonRow person={line.person} />
+            <PersonRow person={line.person} {columns} />
           {/if}
         {/each}
       </Tooltip.Provider>
     </div>
+  </div>
   </div>
 </div>

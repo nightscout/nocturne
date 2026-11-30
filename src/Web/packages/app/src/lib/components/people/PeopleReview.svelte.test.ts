@@ -140,7 +140,7 @@ describe("Review rows", () => {
     for (const name of [/^Below 70\s*Below 54$/, /^TIR change/, /^GMI/, /^CV/, /^Sensor wear/]) {
       await expect.element(page.getByRole("columnheader", { name })).toBeVisible();
     }
-    expect(page.getByTestId("people-column-labels").element().textContent).not.toContain("Reading age");
+    expect(page.getByTestId("people-column-labels").element().textContent).not.toContain("Pump battery");
   });
 
   it("keeps the people, the sections and their order the same as in the Now lens", async () => {

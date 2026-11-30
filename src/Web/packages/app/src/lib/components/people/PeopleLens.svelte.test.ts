@@ -160,7 +160,7 @@ describe("PeoplePage lens", () => {
     overview.data = { tenants: crowd(5) };
     render(PeoplePage);
 
-    await expect.element(page.getByText("Reading age")).toBeVisible();
+    await expect.element(page.getByText("Pump battery")).toBeVisible();
     expect(checked("Now")).toBe("true");
     expect(page.getByRole("radio", { name: "14 days" }).elements()).toHaveLength(0);
     expect(reviewCalls.args).toHaveLength(0);
@@ -187,7 +187,7 @@ describe("PeoplePage lens", () => {
   it("draws no reading as current once the overview read has failed", async () => {
     overview.data = { tenants: crowd(5) };
     render(PeoplePage);
-    await expect.element(page.getByText("Reading age")).toBeVisible();
+    await expect.element(page.getByText("Pump battery")).toBeVisible();
     expect(document.body.innerHTML).toContain("bg-glucose-in-range");
 
     overview.error = new Error("The read failed.");
@@ -201,13 +201,13 @@ describe("PeoplePage lens", () => {
     overview.data = { tenants: people };
     review.data = reviewOf(people);
     render(PeoplePage);
-    await expect.element(page.getByText("Reading age")).toBeVisible();
+    await expect.element(page.getByText("Pump battery")).toBeVisible();
     const before = linkedNames();
 
     await page.getByRole("radio", { name: "Review" }).click();
 
     await expect.element(page.getByText("Time in ranges")).toBeVisible();
-    expect(page.getByText("Reading age").elements()).toHaveLength(0);
+    expect(page.getByText("Pump battery").elements()).toHaveLength(0);
     expect(linkedNames()).toEqual(before);
     for (const name of ["14 days", "30 days", "90 days"]) {
       await expect.element(page.getByRole("radio", { name })).toBeVisible();
@@ -215,7 +215,7 @@ describe("PeoplePage lens", () => {
     expect(checked("14 days")).toBe("true");
 
     await page.getByRole("radio", { name: "Now" }).click();
-    await expect.element(page.getByText("Reading age")).toBeVisible();
+    await expect.element(page.getByText("Pump battery")).toBeVisible();
     expect(page.getByRole("radio", { name: "14 days" }).elements()).toHaveLength(0);
   });
 
@@ -224,7 +224,7 @@ describe("PeoplePage lens", () => {
     overview.data = { tenants: people };
     review.data = reviewOf(people);
     render(PeoplePage);
-    await expect.element(page.getByText("Reading age")).toBeVisible();
+    await expect.element(page.getByText("Pump battery")).toBeVisible();
 
     await page.getByRole("radio", { name: "Review" }).click();
     await expect.poll(() => nav.address.search).toBe("?lens=review&days=14");
@@ -253,7 +253,7 @@ describe("PeoplePage lens", () => {
       overview.data = { tenants: crowd(5) };
       openAt(search);
 
-      await expect.element(page.getByText("Reading age")).toBeVisible();
+      await expect.element(page.getByText("Pump battery")).toBeVisible();
       expect(checked("Now")).toBe("true");
       expect(reviewCalls.args).toHaveLength(0);
     }
@@ -413,7 +413,7 @@ describe("PeoplePage lens", () => {
 
     pageState.url = new URL("http://localhost/");
     nav.afterNavigate();
-    await expect.element(page.getByText("Reading age")).toBeVisible();
+    await expect.element(page.getByText("Pump battery")).toBeVisible();
     expect(checked("Now")).toBe("true");
 
     pageState.url = new URL("http://localhost/?lens=review&days=90");
@@ -427,7 +427,7 @@ describe("PeoplePage lens", () => {
     overview.data = { tenants: people };
     review.data = reviewOf(people);
     openAt("");
-    await expect.element(page.getByText("Reading age")).toBeVisible();
+    await expect.element(page.getByText("Pump battery")).toBeVisible();
 
     pageState.url = new URL("http://localhost/");
     Object.assign(pageState, {
@@ -482,7 +482,7 @@ describe("PeoplePage address", () => {
   it("states what the page shows after each step of Review, Now, select, close", async () => {
     setUp();
     openAt("");
-    await expect.element(page.getByText("Reading age")).toBeVisible();
+    await expect.element(page.getByText("Pump battery")).toBeVisible();
 
     await page.getByRole("radio", { name: "Review" }).click();
     await expect.poll(() => nav.address.search).toBe("?lens=review&days=14");
@@ -508,7 +508,7 @@ describe("PeoplePage address", () => {
   it("keeps the lens and the period through Now, Review with 30 days, select", async () => {
     setUp();
     openAt("");
-    await expect.element(page.getByText("Reading age")).toBeVisible();
+    await expect.element(page.getByText("Pump battery")).toBeVisible();
 
     await page.getByRole("radio", { name: "Review" }).click();
     await page.getByRole("radio", { name: "30 days" }).click();

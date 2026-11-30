@@ -120,7 +120,7 @@ export function belowLabel(mgdl: number, inline = false): string {
   return inline ? `below ${bgText(mgdl)}` : `Below ${bgText(mgdl)}`;
 }
 
-/** A glucose threshold as a column names it, in the viewer's unit: "Above 180" or "Above 10.0". */
-export function aboveLabel(mgdl: number): string {
-  return `Above ${bgText(mgdl)}`;
+/** A glucose threshold as a column names it, in the viewer's unit: "Above 180" or "Above 10.0"; lower case inside a line. */
+export function aboveLabel(mgdl: number, inline = false): string {
+  return inline ? `above ${bgText(mgdl)}` : `Above ${bgText(mgdl)}`;
 }

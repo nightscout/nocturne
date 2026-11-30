@@ -5,6 +5,7 @@ import {
   GlucoseDirection,
   GlucoseStatus,
   NotificationUrgency,
+  PeopleColumn,
   PeopleSortColumn,
   PeopleSortDirection,
   TenantOverviewAttentionKind,
@@ -44,6 +45,7 @@ function renderRoster(
     flaggedFirst?: boolean;
     sort?: PeopleSort | null;
     onSort?: (sort: PeopleSort | null) => void;
+    columns?: PeopleColumn[];
   } = {}
 ) {
   return render(PeopleRoster, { props: { people, ...props } });
@@ -188,14 +190,43 @@ describe("PeopleRoster table", () => {
     for (const name of [
       "Person",
       "Glucose, mg/dL",
-      "Reading age",
       "Last 3 hours",
       "Alerts",
+      "IOB, insulin on board",
+      "COB, carbs on board",
       "Reservoir",
       "Pump battery",
     ]) {
       await expect.element(page.getByRole("columnheader", { name, exact: true })).toBeVisible();
     }
+    expect(page.getByRole("columnheader", { name: "Reading age" }).elements()).toHaveLength(0);
+  });
+
+  it("shows only the columns chosen, after the person, in the table's order", async () => {
+    renderRoster(crowd(5), {
+      columns: [PeopleColumn.Glucose, PeopleColumn.ReadingAge, PeopleColumn.Trackers],
+    });
+
+    await expect.element(page.getByTestId("people-column-labels")).toBeVisible();
+    expect(
+      page
+        .getByRole("columnheader")
+        .elements()
+        .map((heading) => heading.textContent?.trim())
+    ).toEqual(["Person", "Glucose, mg/dL", "Reading age", "Trackers"]);
+    expect(rowOf("person0").getByRole("cell").elements()).toHaveLength(3);
+    expect(rowOf("person0").getByTestId("pump-cell").elements()).toHaveLength(0);
+  });
+
+  it("sets the grid of the columns chosen on the table, the same for the headings and each row", async () => {
+    renderRoster(crowd(5), { columns: [PeopleColumn.Glucose, PeopleColumn.Iob] });
+
+    await expect.element(page.getByTestId("people-column-labels")).toBeVisible();
+    const table = page.getByTestId("people-table").element() as HTMLElement;
+    expect(table.style.getPropertyValue("--people-columns")).toBe("minmax(8rem,1fr) 9rem 4.5rem");
+    const tracks = (el: Element) => getComputedStyle(el).gridTemplateColumns.split(" ").length;
+    expect(tracks(page.getByTestId("people-column-labels").element())).toBe(3);
+    expect(tracks(rowOf("person0").element())).toBe(3);
   });
 
   it("gives each person a row headed by their name", async () => {
@@ -240,11 +271,23 @@ describe("PeopleRoster sorting", () => {
     const onSort = vi.fn();
     renderRoster(crowd(5), { onSort });
 
-    await page.getByRole("button", { name: "Reading age" }).click();
+    await page.getByRole("button", { name: "Reservoir" }).click();
 
     expect(onSort).toHaveBeenCalledWith({
-      column: PeopleSortColumn.ReadingAge,
+      column: PeopleSortColumn.Reservoir,
       direction: PeopleSortDirection.Ascending,
+    });
+  });
+
+  it("sorts insulin on board highest first from its heading", async () => {
+    const onSort = vi.fn();
+    renderRoster(crowd(5), { onSort });
+
+    await page.getByRole("button", { name: "IOB, insulin on board" }).click();
+
+    expect(onSort).toHaveBeenCalledWith({
+      column: PeopleSortColumn.Iob,
+      direction: PeopleSortDirection.Descending,
     });
   });
 
@@ -299,7 +342,7 @@ describe("a person's row", () => {
     return renderRoster(people);
   }
 
-  it("shows value, trend with its label, delta and age for a current reading", async () => {
+  it("shows value, trend with its label and delta for a current reading, and no age", async () => {
     renderOne({});
 
     await expect
@@ -309,9 +352,23 @@ describe("a person's row", () => {
       .element(row().getByRole("img", { name: "stable" }))
       .toBeVisible();
     await expect.element(row().getByTestId("bg-delta")).toHaveTextContent("+4");
-    await expect
-      .element(row().getByTestId("reading-age"))
-      .toHaveTextContent(/5\s*m/);
+    expect(row().getByTestId("reading-age").elements()).toHaveLength(0);
+  });
+
+  it("states the age of a reading that is not current beside its value", async () => {
+    renderOne({ status: GlucoseStatus.Stale, lastReadingAt: minutesAgo(32) });
+
+    await expect.element(row().getByTestId("reading-age")).toHaveTextContent(/32\s*m/);
+  });
+
+  it("states the age once, in its own column, when that column is shown", async () => {
+    const people = crowd(5);
+    people[0] = makePerson({ slug: "person0", status: GlucoseStatus.Stale, lastReadingAt: minutesAgo(32) });
+    renderRoster(people, { columns: [PeopleColumn.Glucose, PeopleColumn.ReadingAge] });
+
+    await expect.element(row().getByTestId("reading-age")).toHaveTextContent(/32\s*m/);
+    expect(row().getByTestId("reading-age").elements()).toHaveLength(1);
+    await expect.element(rowOf("person1").getByTestId("reading-age")).toHaveTextContent(/5\s*m/);
   });
 
   it("drops the range colour and shows the history icon for a stale reading", async () => {
@@ -426,6 +483,106 @@ describe("a person's row", () => {
 
     await expect.element(row().getByText("Person0")).toBeVisible();
     expect(row().getByTestId("person-trace").elements()).toHaveLength(0);
+  });
+});
+
+describe("PeopleRoster insulin and carbs on board", () => {
+  it("shows insulin and carbs on board in cells of their own", async () => {
+    renderRoster(crowd(5));
+
+    await expect.element(rowOf("person0").getByTestId("iob-cell")).toHaveTextContent(/1\.50?\s*U/);
+    await expect.element(rowOf("person0").getByTestId("cob-cell")).toHaveTextContent("20 g");
+  });
+
+  it("leaves a figure the API does not know empty, with no zero", async () => {
+    const people = crowd(5);
+    people[0] = makePerson({ slug: "person0", therapy: { iob: 0, iobKnown: false, cob: 0, cobKnown: false } });
+    people[1] = makePerson({ slug: "person1", therapy: undefined });
+    renderRoster(people);
+
+    await expect.element(rowOf("person0").getByTestId("iob-cell")).toBeInTheDocument();
+    for (const slug of ["person0", "person1"]) {
+      expect(rowOf(slug).getByTestId("iob-cell").element().textContent?.trim()).toBe("");
+      expect(rowOf(slug).getByTestId("cob-cell").element().textContent?.trim()).toBe("");
+    }
+  });
+
+  it("dims a figure beside a reading that is not current", async () => {
+    const people = crowd(5);
+    people[0] = makePerson({ slug: "person0", status: GlucoseStatus.Stale, lastReadingAt: minutesAgo(120) });
+    renderRoster(people);
+
+    await expect.element(rowOf("person0").getByTestId("iob-cell")).toHaveClass(/opacity-60/);
+    await expect.element(rowOf("person0").getByTestId("cob-cell")).toHaveClass(/opacity-60/);
+    expect(rowOf("person1").getByTestId("iob-cell").element().className).not.toMatch(/opacity-60/);
+  });
+
+  it("says so when the viewer has no access to a person's treatments", async () => {
+    const people = crowd(5);
+    people[0] = makePerson({ slug: "person0", therapy: undefined });
+    renderRoster(people);
+
+    await expect
+      .element(rowOf("person0").getByTestId("iob-cell").getByTitle("You do not have access to this person's treatments"))
+      .toBeVisible();
+  });
+
+  it("labels each figure below the wide layout, where no heading names it", async () => {
+    await page.viewport(375, 900);
+    renderRoster(crowd(5));
+
+    await expect.element(rowOf("person0").getByTestId("iob-cell")).toHaveTextContent(/IOB\s*1\.50?\s*U/);
+    await expect.element(rowOf("person0").getByTestId("cob-cell")).toHaveTextContent(/COB\s*20 g/);
+  });
+});
+
+describe("PeopleRoster with the alerts column off", () => {
+  it("keeps a person's active alerts beside their name", async () => {
+    const people = crowd(5);
+    people[0] = makePerson({ slug: "person0", activeAlertCount: 2 });
+    renderRoster(people, { columns: [PeopleColumn.Glucose] });
+
+    await expect.element(rowOf("person0").getByRole("rowheader").getByTestId("alert-badge")).toBeVisible();
+    expect(rowOf("person1").getByTestId("alert-badge").elements()).toHaveLength(0);
+  });
+
+  it("keeps the lock of a person whose alerts the viewer cannot read beside their name", async () => {
+    const people = crowd(5);
+    people[0] = makePerson({ slug: "person0", activeAlertCount: undefined });
+    renderRoster(people, { columns: [PeopleColumn.Glucose] });
+
+    await expect.element(rowOf("person0").getByRole("rowheader").getByTitle(noAccessTitle)).toBeVisible();
+    expect(rowOf("person1").getByTitle(noAccessTitle).elements()).toHaveLength(0);
+  });
+});
+
+describe("PeopleRoster trackers", () => {
+  it("lists each active tracker by name with its age, or the time to its event", async () => {
+    const people = crowd(5);
+    people[0] = makePerson({
+      slug: "person0",
+      trackers: [
+        { id: "t1", name: "Sensor", ageHours: 50, urgency: NotificationUrgency.Info },
+        { id: "t2", name: "Clinic visit", hoursUntilEvent: 30, urgency: NotificationUrgency.Warn },
+      ],
+    });
+    people[1] = makePerson({ slug: "person1", trackers: [] });
+    renderRoster(people, { columns: [PeopleColumn.Glucose, PeopleColumn.Trackers] });
+
+    const cell = rowOf("person0").getByTestId("trackers-cell");
+    await expect.element(cell).toHaveTextContent(/Sensor\s*2d 2h/);
+    await expect.element(cell).toHaveTextContent(/Warning:\s*Clinic visit\s*in 1d 6h/);
+    expect(rowOf("person1").getByTestId("trackers-cell").element().textContent?.trim()).toBe("");
+  });
+
+  it("says so when the viewer has no access to a person's trackers", async () => {
+    const people = crowd(5);
+    people[0] = makePerson({ slug: "person0", trackers: undefined });
+    renderRoster(people, { columns: [PeopleColumn.Glucose, PeopleColumn.Trackers] });
+
+    await expect
+      .element(rowOf("person0").getByTitle("You do not have access to this person's trackers"))
+      .toBeVisible();
   });
 });
 

@@ -89,7 +89,7 @@ public sealed record PeopleFilter(
     public const int MaxYears = 120;
 }
 
-/// <summary>The columns a <see cref="PeopleQuery"/> sorts by: the Now lens's, then the Review lens's.</summary>
+/// <summary>The columns a <see cref="PeopleQuery"/> sorts by, each of the Now lens or of the Review lens (<see cref="PeopleSort"/>).</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<PeopleSortColumn>))]
 public enum PeopleSortColumn
 {
@@ -134,6 +134,12 @@ public enum PeopleSortColumn
 
     /// <summary>The Glycemia Risk Index of the review period.</summary>
     Gri,
+
+    /// <summary>Insulin on board now.</summary>
+    Iob,
+
+    /// <summary>Carbs on board now.</summary>
+    Cob,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<PeopleSortDirection>))]
@@ -175,5 +181,7 @@ public sealed record PeopleSort(
         PeopleSortColumn.Alerts,
         PeopleSortColumn.Reservoir,
         PeopleSortColumn.PumpBattery,
+        PeopleSortColumn.Iob,
+        PeopleSortColumn.Cob,
     };
 }

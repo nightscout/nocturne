@@ -26,6 +26,8 @@ export const SORT_CHOICES: Record<Lens, PeopleSort[]> = {
     { column: PeopleSortColumn.Glucose, direction: DESCENDING },
     { column: PeopleSortColumn.ReadingAge, direction: DESCENDING },
     { column: PeopleSortColumn.Alerts, direction: DESCENDING },
+    { column: PeopleSortColumn.Iob, direction: DESCENDING },
+    { column: PeopleSortColumn.Cob, direction: DESCENDING },
     { column: PeopleSortColumn.Reservoir, direction: ASCENDING },
     { column: PeopleSortColumn.PumpBattery, direction: ASCENDING },
   ],
@@ -54,6 +56,10 @@ export function sortColumnName(column: PeopleSortColumn, thresholds?: TenantRevi
       return "Reservoir";
     case PeopleSortColumn.PumpBattery:
       return "Pump battery";
+    case PeopleSortColumn.Iob:
+      return "IOB";
+    case PeopleSortColumn.Cob:
+      return "COB";
     case PeopleSortColumn.TimeInRange:
       return "Time in range";
     case PeopleSortColumn.TimeInRangeChange:

@@ -21,6 +21,7 @@
   import Pencil from "@lucide/svelte/icons/pencil";
   import Plus from "@lucide/svelte/icons/plus";
   import Trash2 from "@lucide/svelte/icons/trash-2";
+  import PeopleColumnsMenu from "./PeopleColumnsMenu.svelte";
   import PeopleFilters from "./PeopleFilters.svelte";
   import {
     VIEW_NAME_MAX_LENGTH,
@@ -38,6 +39,7 @@
     isWorthKeeping,
     shownOfView,
     viewRequest,
+    withColumns,
     withLens,
     type Shown,
   } from "./people-query.js";
@@ -255,6 +257,16 @@
               {/each}
             </Select.Content>
           </Select.Root>
+        </div>
+        <div class="space-y-1" role="group" aria-labelledby="{uid}-columns">
+          <p id="{uid}-columns" class="text-sm font-medium">Columns</p>
+          <PeopleColumnsMenu
+            lens={draft.lens}
+            columns={draft.columns}
+            onChange={(columns) => {
+              if (draft) draft = withColumns(draft, columns);
+            }}
+          />
         </div>
         {#if !draftKept}
           <p class="text-sm text-muted-foreground" data-testid="people-view-draft-empty">{nothingToKeepMessage()}</p>

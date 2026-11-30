@@ -17,6 +17,7 @@ import {
 } from "@nocturne/api-client/schemas";
 import { FLAG_FACTS } from "./flag-rule-fixtures.js";
 import { draftOfFact, requestOf } from "./flag-rule-form.js";
+import { DEFAULT_COLUMNS } from "./people-columns.js";
 import { EVERYONE, tabOf, type PeopleTab } from "./people-tab.js";
 import {
   EMPTY_QUERY,
@@ -201,6 +202,7 @@ describe("a view's own values and the changes over them", () => {
       },
       lens: "review",
       days: 30,
+      columns: DEFAULT_COLUMNS.review,
     });
     expect(shownOfView(savedView({ query: undefined, lens: PeopleLens.Now, reviewDays: undefined }))).toEqual(PLAIN);
   });
@@ -359,7 +361,7 @@ describe("the request bodies", () => {
 
   it("builds a view's body with its lens and, for Review only, its period", () => {
     expect(viewRequest("  Lows ", withLens(PLAIN, "now", 14))).toEqual({ name: "Lows", lens: PeopleLens.Now });
-    expect(viewRequest("Lows", { query, lens: "review", days: 90 })).toEqual({
+    expect(viewRequest("Lows", { query, lens: "review", days: 90, columns: DEFAULT_COLUMNS.review })).toEqual({
       name: "Lows",
       query: { search: "ann", filters: FILTERS, sort: query.sort },
       lens: PeopleLens.Review,
@@ -373,7 +375,7 @@ describe("the request bodies", () => {
       expect(PeopleOverviewRequestSchema.safeParse(overviewRequest(tab, EMPTY_QUERY, OverviewRuleSet.All)).success).toBe(true);
       expect(PeopleReviewRequestSchema.safeParse(reviewRequest(tab, query, OverviewRuleSet.All, 14)).success).toBe(true);
     }
-    expect(PeopleViewRequestSchema.safeParse(viewRequest("Lows", { query, lens: "review", days: 30 })).success).toBe(true);
+    expect(PeopleViewRequestSchema.safeParse(viewRequest("Lows", { query, lens: "review", days: 30, columns: DEFAULT_COLUMNS.review })).success).toBe(true);
     expect(PeopleViewRequestSchema.safeParse(viewRequest("Lows", PLAIN)).success).toBe(true);
     const decoded = decodeFilters(encodeFilters(FILTERS));
     expect(PeopleOverviewRequestSchema.safeParse({ query: { filters: decoded } }).success).toBe(true);
@@ -399,7 +401,7 @@ describe("the request bodies", () => {
 });
 
 describe("what a new view can keep", () => {
-  it("is a search, a filter, a sort or the Review lens", () => {
+  it("is a search, a filter, a sort or the Review lens (people-columns.test.ts has the columns)", () => {
     expect(isWorthKeeping(PLAIN)).toBe(false);
     expect(isWorthKeeping({ ...PLAIN, query: { ...EMPTY_QUERY, search: "   " } })).toBe(false);
     expect(isWorthKeeping({ ...PLAIN, query: { ...EMPTY_QUERY, search: "ann" } })).toBe(true);

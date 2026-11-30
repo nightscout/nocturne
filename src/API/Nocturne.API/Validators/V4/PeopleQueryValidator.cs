@@ -98,7 +98,8 @@ public class PeopleReviewRequestValidator : AbstractValidator<PeopleReviewReques
 /// <summary>
 /// Validates <see cref="PeopleViewRequest"/>: a name that is not blank, of at most <see cref="PeopleViewLimits.NameLength"/>
 /// characters, a lens, a review period only for the Review lens and then one of <see cref="TenantReviewPeriods.Days"/>, and
-/// a query whose sort is by name or by a column of the view's lens.
+/// a query whose sort is by name or by a column of the view's lens, and, where it names its columns, one or more
+/// columns of that lens, each once.
 /// </summary>
 public class PeopleViewRequestValidator : AbstractValidator<PeopleViewRequest>
 {
@@ -121,7 +122,16 @@ public class PeopleViewRequestValidator : AbstractValidator<PeopleViewRequest>
             .Must((request, column) => SortFits(column, request.Lens))
             .WithMessage("Sort by name or by a column of the view's lens.")
             .When(x => x.Query?.Sort is not null && x.Lens is not null);
+        RuleFor(x => x.Columns)
+            .Must(columns => columns!.Count > 0).WithMessage("Send one or more columns, or leave the columns out.")
+            .Must(columns => columns!.Count <= ColumnCount && columns.Distinct().Count() == columns.Count)
+            .WithMessage("Send each column one time.")
+            .Must((request, columns) => columns!.Count > ColumnCount || columns.All(PeopleColumns.Of(request.Lens!.Value).Contains))
+            .WithMessage("Send only columns of the view's lens.")
+            .When(x => x.Columns is not null && x.Lens is not null && Enum.IsDefined(x.Lens.Value));
     }
+
+    private static readonly int ColumnCount = Enum.GetValues<PeopleColumn>().Length;
 
     private static bool SortFits(PeopleSortColumn column, PeopleLens? lens) =>
         column == PeopleSortColumn.Name

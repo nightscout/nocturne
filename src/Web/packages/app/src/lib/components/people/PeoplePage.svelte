@@ -11,6 +11,7 @@
   } from "#lib/api/generated/peopleViews.generated.remote.js";
   import {
     OverviewRuleSet,
+    type PeopleColumn,
     type PeopleFilter,
     type PeopleSort,
     type TenantOverviewItem,
@@ -33,6 +34,7 @@
   import Monitor from "@lucide/svelte/icons/monitor";
   import Users from "@lucide/svelte/icons/users";
   import HiddenInGroup from "./HiddenInGroup.svelte";
+  import PeopleColumnsMenu from "./PeopleColumnsMenu.svelte";
   import PeopleFilters, { type ViewsControl } from "./PeopleFilters.svelte";
   import PeopleRoster from "./PeopleRoster.svelte";
   import PeopleRuleStrip from "./PeopleRuleStrip.svelte";
@@ -66,12 +68,14 @@
     shownOfView,
     unsavedOf,
     viewRequest,
+    withColumns,
     withTabQuery,
     withLens,
     type PageAddress,
     type Shown,
     type Unsaved,
   } from "./people-query.js";
+  import { DEFAULT_COLUMNS } from "./people-columns.js";
   import { RULES_PENDING_REREAD_MS, followPeople } from "./people-overview.svelte.js";
   import {
     VIEW_NAME_MAX_LENGTH,
@@ -230,10 +234,17 @@
     return url.pathname + url.search;
   });
 
-  /** Opens `next` as saved. Everyone and a group keep the lens and period the page shows. */
+  /**
+   * Opens `next` as saved. Everyone and a group keep the lens and period the page shows, and the columns too unless
+   * they are a view's, which stay with the view.
+   */
   function choose(next: PeopleTab) {
+    const columns =
+      shown && tab.kind !== "view"
+        ? { columns: shown.columns, otherColumns: shown.otherColumns }
+        : { columns: DEFAULT_COLUMNS[lens], otherColumns: undefined };
     const carried: Unsaved =
-      next.kind !== "view" && lens === "review" ? { lens: "review", days } : {};
+      next.kind !== "view" && shown ? unsavedOf(PLAIN, { ...shown, query: EMPTY_QUERY, ...columns }) : {};
     tab = next;
     unsaved = carried;
     fellBack = null;
@@ -268,7 +279,11 @@
   }
 
   function show(nextLens: Lens, nextDays: ReviewDays) {
-    if (shown) change(withLens(shown, nextLens, nextDays));
+    if (shown && own) change(withLens(shown, nextLens, nextDays, own));
+  }
+
+  function showColumns(columns: PeopleColumn[]) {
+    if (shown) change(withColumns(shown, columns));
   }
 
   /** The period last shown in the Review lens, which the Now lens does not hold, for a return to Review. */
@@ -644,6 +659,12 @@
                   {/each}
                 </ToggleGroup.Root>
               {/if}
+              <PeopleColumnsMenu
+                {lens}
+                columns={shown.columns}
+                onChange={showColumns}
+                thresholds={reviewData?.thresholds}
+              />
             </div>
           {/snippet}
         </PeopleFilters>
@@ -739,6 +760,7 @@
                 labelledby={headingId}
                 people={rows}
                 {review}
+                columns={shown?.columns}
                 sort={query.sort}
                 onSort={sortBy}
                 split={tab.kind === "everyone" && hasDefaultOrder(query)}
@@ -810,7 +832,7 @@
       <Dialog.Header>
         <Dialog.Title>Save as new view</Dialog.Title>
         <Dialog.Description>
-          The view keeps the search, the filters, the sort and the lens. Only you see your views.
+          The view keeps the search, the filters, the sort, the lens and the columns. Only you see your views.
         </Dialog.Description>
       </Dialog.Header>
       {#if group}
