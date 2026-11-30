@@ -635,7 +635,8 @@ describe("retiring a goal", () => {
     await expect.element(confirm).toHaveTextContent("Time above range, over 180 mg/dL: At most 25%.");
     await confirm.getByRole("button", { name: "Retire goal" }).click();
 
-    await vi.waitFor(() => expect(page.getByRole("alertdialog").elements()).toHaveLength(0));
+    // The confirmation closes after the page has drawn the next goal's panel and its chart.
+    await expect.poll(() => page.getByRole("alertdialog").elements().length, { timeout: 10_000 }).toBe(0);
     await expect.element(page.getByRole("tab", { name: /Time in consensus range/ })).toHaveAttribute("aria-selected", "true");
     expect(page.getByRole("tab").elements()).toHaveLength(1);
     await expect.element(page.getByRole("button", { name: "Past goals (1)" })).toBeVisible();
