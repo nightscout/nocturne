@@ -28,19 +28,17 @@ public class GoalCatalogueTests
     }
 
     [Fact]
-    public void Every_period_fact_says_how_it_draws_and_only_a_range_fact_names_a_side()
+    public void Every_period_fact_names_the_top_of_its_pin_bar()
     {
         foreach (var fact in Catalogue.Facts)
         {
             var name = (fact.Dataset, fact.Field.Name);
-            GoalCatalogue.Drawings.Should().ContainKey(name, "a goal's pin needs the top of its bar");
-            var drawing = GoalCatalogue.Drawings[name];
-            drawing.ScaleMax.Should().BePositive();
+            GoalCatalogue.ScaleMaxes.Should().ContainKey(name, "a goal's pin needs the top of its bar");
+            GoalCatalogue.ScaleMaxes[name].Should().BePositive();
             if (fact.Field.Unit == "%")
-                drawing.ScaleMax.Should().BeLessThanOrEqualTo(100, fact.Field.Name);
-            (drawing.Side is not null).Should().Be(fact.Range is not null, fact.Field.Name);
+                GoalCatalogue.ScaleMaxes[name].Should().BeLessThanOrEqualTo(100, fact.Field.Name);
         }
-        GoalCatalogue.Drawings.Keys.Should().BeSubsetOf(Catalogue.Facts.Select(f => (f.Dataset, f.Field.Name)), "an entry names a fact");
+        GoalCatalogue.ScaleMaxes.Keys.Should().BeSubsetOf(Catalogue.Facts.Select(f => (f.Dataset, f.Field.Name)), "an entry names a fact");
     }
 
     [Fact]

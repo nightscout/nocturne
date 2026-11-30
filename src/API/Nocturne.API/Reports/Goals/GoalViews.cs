@@ -210,32 +210,27 @@ internal static class GoalViews
             CanAccept(goal, all),
             judging.Condition?.Field.Label ?? goal.Field,
             judging.Condition?.Field.Color,
-            judging.Condition is { } condition ? GoalCatalogue.DrawingOf(condition)?.ScaleMax : null,
+            judging.Condition is { } condition ? GoalCatalogue.ScaleMaxOf(condition) : null,
             RangeOf(judging));
     }
 
     /// <summary>
-    /// The glucose the judged fact counts: for a consensus fact the engine's consensus thresholds, for an own-range fact
-    /// the bound the judgement read.
+    /// The glucose the judged fact counts: a consensus band's own edges, or for a band of the person's own range the bound
+    /// the judgement read.
     /// </summary>
     internal static GoalRange? RangeOf(GoalJudging judging)
     {
-        if (judging.Condition is not { } condition || GoalCatalogue.DrawingOf(condition)?.Side is not { } side)
+        if (judging.Condition?.Fact is not { Band: { } band } fact)
+            return null;
+        if (!fact.OwnRange)
+            return new GoalRange(band.FromMgdl, band.ToMgdl, false);
+        if (judging.Judgement?.Bound is not { } bound)
             return null;
 
-        var consensus = new GlycemicThresholds();
-        var bound = condition.Fact.Range switch
+        return band.Kind switch
         {
-            ReportRangeFamily.Consensus when side == GoalRangeSide.In => new FlagBound(consensus.TargetBottom, consensus.TargetTop, false),
-            ReportRangeFamily.Consensus => new FlagBound(consensus.Low, consensus.High, false),
-            ReportRangeFamily.Own => judging.Judgement?.Bound,
-            _ => null,
-        };
-
-        return bound is null ? null : side switch
-        {
-            GoalRangeSide.Below => new GoalRange(null, bound.Low, bound.VariesOverDay),
-            GoalRangeSide.Above => new GoalRange(bound.High, null, bound.VariesOverDay),
+            FlagFactBandKind.Below or FlagFactBandKind.VeryLow => new GoalRange(null, bound.Low, bound.VariesOverDay),
+            FlagFactBandKind.Above or FlagFactBandKind.VeryHigh => new GoalRange(bound.High, null, bound.VariesOverDay),
             _ => new GoalRange(bound.Low, bound.High, bound.VariesOverDay),
         };
     }

@@ -377,6 +377,7 @@ public partial class FlagFactEvaluatorTests
         [
             GoalOn("timeInRangePercent", GoalComparison.AtLeast, 70),
             GoalOn("timeBelow", GoalComparison.AtMost, 4),
+            GoalOn("timeVeryLow", GoalComparison.AtMost, 1),
             GoalOn("timeAbove", GoalComparison.AtMost, 25),
             GoalOn("cv", GoalComparison.AtMost, 36),
             GoalOn("mean", GoalComparison.AtMost, 154),
@@ -389,6 +390,7 @@ public partial class FlagFactEvaluatorTests
         views.Select(v => (v.Label, v.Color, v.ScaleMax, v.Range)).Should().Equal(
             ("Time in consensus range", ChartColor.GlucoseInRange, 100, new GoalRange(70, 180, false)),
             ("Time below consensus range", ChartColor.GlucoseLow, 10, new GoalRange(null, 70, false)),
+            ("Time very low", ChartColor.GlucoseVeryLow, 5, new GoalRange(null, 54, false)),
             ("Time above consensus range", ChartColor.GlucoseHigh, 100, new GoalRange(180, null, false)),
             ("CV", (ChartColor?)null, 60, (GoalRange?)null),
             ("Mean glucose", null, 250, null),

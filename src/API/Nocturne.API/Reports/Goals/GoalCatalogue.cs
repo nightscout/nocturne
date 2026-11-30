@@ -31,19 +31,6 @@ public sealed record GoalFactsResponse(
     [property: Required] IReadOnlyList<CustomReportFlagFact> Facts,
     [property: Required] bool HistoryLimited);
 
-/// <summary>The side of the glucose range a fact counts.</summary>
-internal enum GoalRangeSide
-{
-    Below,
-    In,
-    Above,
-}
-
-/// <summary>How a goal's pin draws its fact.</summary>
-/// <param name="ScaleMax">The top of the pin's bar, in the fact's own unit.</param>
-/// <param name="Side">The side of the glucose range the fact counts; null for a fact that counts no range.</param>
-internal sealed record GoalFactDrawing(double ScaleMax, GoalRangeSide? Side);
-
 /// <summary>The facts a goal may name, the consensus presets, and the checks a goal takes before it is saved.</summary>
 public interface IGoalCatalogue
 {
@@ -93,33 +80,35 @@ internal sealed class GoalCatalogue(IReportDatasetRegistry registry, ReportSpecV
     private static readonly IReadOnlySet<string> AnyScope = new HashSet<string> { Scope.FullAccess };
 
     /// <summary>
-    /// How each period fact draws. A percent runs to 100 unless a lower top shows its goals better: time below range to
-    /// 10, CV to 60. A glucose figure is in mg/dL: mean to 250, SD to 100. GMI runs to 12%, insulin per day to 100 U and
-    /// carbs per day to 300 g.
+    /// The top of each period fact's pin bar, in the fact's own unit. A percent runs to 100 unless a lower top shows its
+    /// goals better: time below range to 10, time very low to 5, time very high to 25, CV to 60. A glucose figure is in
+    /// mg/dL: mean to 250, SD to 100. GMI runs to 12%, insulin per day to 100 U and carbs per day to 300 g.
     /// </summary>
-    internal static readonly IReadOnlyDictionary<(string Dataset, string Field), GoalFactDrawing> Drawings =
-        new Dictionary<(string, string), GoalFactDrawing>
+    internal static readonly IReadOnlyDictionary<(string Dataset, string Field), double> ScaleMaxes =
+        new Dictionary<(string, string), double>
         {
-            [(Statistics, "timeInRangePercent")] = new(100, GoalRangeSide.In),
-            [(Statistics, "timeBelow")] = new(10, GoalRangeSide.Below),
-            [(Statistics, "timeAbove")] = new(100, GoalRangeSide.Above),
-            [(Statistics, "timeInOwnRange")] = new(100, GoalRangeSide.In),
-            [(Statistics, "timeBelowOwnRange")] = new(10, GoalRangeSide.Below),
-            [(Statistics, "timeAboveOwnRange")] = new(100, GoalRangeSide.Above),
-            [(Statistics, "mean")] = new(250, null),
-            [(Statistics, "sd")] = new(100, null),
-            [(Statistics, "cv")] = new(60, null),
-            [(Statistics, "gmi")] = new(12, null),
-            [(Statistics, GlucoseStatisticsDataset.CoverageField)] = new(100, null),
-            [(Statistics, "tdd")] = new(100, null),
-            [(Statistics, "basalPercent")] = new(100, null),
-            [(Statistics, "carbsPerDay")] = new(300, null),
+            [(Statistics, "timeInRangePercent")] = 100,
+            [(Statistics, "timeBelow")] = 10,
+            [(Statistics, "timeVeryLow")] = 5,
+            [(Statistics, "timeAbove")] = 100,
+            [(Statistics, "timeVeryHigh")] = 25,
+            [(Statistics, "timeInOwnRange")] = 100,
+            [(Statistics, "timeBelowOwnRange")] = 10,
+            [(Statistics, "timeAboveOwnRange")] = 100,
+            [(Statistics, "mean")] = 250,
+            [(Statistics, "sd")] = 100,
+            [(Statistics, "cv")] = 60,
+            [(Statistics, "gmi")] = 12,
+            [(Statistics, GlucoseStatisticsDataset.CoverageField)] = 100,
+            [(Statistics, "tdd")] = 100,
+            [(Statistics, "basalPercent")] = 100,
+            [(Statistics, "carbsPerDay")] = 300,
         };
 
-    /// <summary>How <paramref name="condition"/>'s fact draws: its entry in <see cref="Drawings"/>, else 100 for a percent.</summary>
-    internal static GoalFactDrawing? DrawingOf(FlagFactCondition condition) =>
-        Drawings.GetValueOrDefault((condition.Dataset.Name, condition.Field.Name))
-        ?? (condition.Field.Unit == "%" ? new GoalFactDrawing(100, null) : null);
+    /// <summary>The top of <paramref name="condition"/>'s pin bar: its entry in <see cref="ScaleMaxes"/>, else 100 for a percent.</summary>
+    internal static double? ScaleMaxOf(FlagFactCondition condition) =>
+        ScaleMaxes.TryGetValue((condition.Dataset.Name, condition.Field.Name), out var max) ? max
+        : condition.Field.Unit == "%" ? 100 : null;
 
     public IReadOnlyList<CustomReportFlagFact> Facts { get; } = PeriodFacts(registry, AnyScope);
 
