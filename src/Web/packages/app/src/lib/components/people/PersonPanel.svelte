@@ -11,6 +11,7 @@
   import AttentionReasons from "./AttentionReasons.svelte";
   import PersonDayTrace from "./PersonDayTrace.svelte";
   import PersonEntries from "./PersonEntries.svelte";
+  import PersonProfile from "./PersonProfile.svelte";
   import PersonReading from "./PersonReading.svelte";
   import PersonStatusLine from "./PersonStatusLine.svelte";
   import {
@@ -19,6 +20,7 @@
     personHref,
     personName,
   } from "./person.js";
+  import type { ReviewDays, ReviewState } from "./review-lens.js";
 
   interface Props {
     /** The person's item from the overview: it names the person while the read is pending. */
@@ -27,9 +29,12 @@
     /** A sheet carries the dialog's own title and Escape handling. */
     placement: "side" | "sheet";
     onClose: () => void;
+    /** Set in the Review lens: the review the list shows, and its period. */
+    review?: ReviewState;
+    days?: ReviewDays;
   }
 
-  const { person, baseDomain, placement, onClose }: Props = $props();
+  const { person, baseDomain, placement, onClose, review, days }: Props = $props();
 
   const name = $derived(personName(person));
   const siteHref = $derived(personHref(person, baseDomain));
@@ -107,11 +112,11 @@
       </div>
       <PersonDayTrace {detail} class="h-40 w-full" />
     </section>
+    <PersonProfile person={shown} {review} {days} />
     <section class="p-4 empty:hidden">
       <PersonStatusLine person={shown} />
     </section>
     <section class="space-y-2 p-4">
-      <h3 class="text-sm font-semibold">Recent entries</h3>
       <PersonEntries entries={detail.entries} />
     </section>
   {/if}

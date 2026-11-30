@@ -18,6 +18,7 @@ const refresh = vi.hoisted(() => ({ run: async () => {} }));
 vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
 
 vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
+  getPersonReview: () => ({ current: undefined, error: undefined, loading: true, refresh: async () => {} }),
   getGroups: () => ({ current: groups.list, error: undefined, loading: false, refresh: async () => {} }),
   getPerson: () => {
     throw new Error("No person is selected");

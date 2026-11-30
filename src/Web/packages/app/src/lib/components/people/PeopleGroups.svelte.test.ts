@@ -69,6 +69,7 @@ vi.mock("#lib/utils/refresh-on-return.svelte.js", () => ({
 vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
 
 vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
+  getPersonReview: () => ({ current: undefined, error: undefined, loading: true, refresh: async () => {} }),
   getGroups: () => ({
     get current() {
       return state.groups;
