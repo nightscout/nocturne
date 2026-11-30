@@ -134,6 +134,29 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
     }
 
     [Fact]
+    public async Task An_end_whose_commit_reports_failure_but_landed_is_judged_by_its_event_not_the_row()
+    {
+        var (tenant, _, instance) = await SeedSnoozedAsync();
+        var renotifyAt = Lapsed.AddMinutes(1);
+        var resnoozedUntil = Lapsed.AddMinutes(30);
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit, async () =>
+        {
+            await using var writer = Context(tenant);
+            await writer.AlertInstances.Where(i => i.Id == instance)
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.SnoozedUntil, resnoozedUntil));
+        });
+        var repository = new AlertRepository(new SuppliedContextFactory(() => TestContexts.Context(
+            database.AppConnectionString, tenant, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d)))
+            .ActingAs(Sweep)));
+
+        (await repository.EndLapsedSnoozeAsync(instance, Lapsed, silencedAt: null, renotifyAt: renotifyAt, level: 0, renotifyFrom: null, CancellationToken.None))
+            .Should().Be(QuietEnd.EndedHoldingOpening);
+
+        fault.Fired.Should().BeTrue();
+        (await EventsAsync(tenant)).Should().ContainSingle(e => e.Kind == AlertExcursionEventKind.SnoozeEnded);
+    }
+
+    [Fact]
     public async Task Another_tenant_reads_none_of_the_timeline()
     {
         var (tenant, _, instance) = await SeedSnoozedAsync();

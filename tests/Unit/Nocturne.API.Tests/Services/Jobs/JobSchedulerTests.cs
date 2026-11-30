@@ -419,6 +419,28 @@ public class JobSchedulerTests
     }
 
     [Fact]
+    public async Task A_ledger_fault_that_surfaces_once_the_host_is_stopping_does_not_escape_the_loop()
+    {
+        var scheduler = Scheduler(new ProbeJob("probe"));
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fault = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ledger.Setup(l => l.EnrolPerTenantAsync("probe", It.IsAny<DateTimeOffset>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                entered.SetResult();
+                return fault.Task;
+            });
+
+        await scheduler.StartAsync(default);
+        await entered.Task.WaitAsync(Eventually.DefaultPatience);
+        var stopping = scheduler.StopAsync(default);
+        fault.SetException(new InvalidOperationException("the ledger connection closed"));
+        await stopping.WaitAsync(Eventually.DefaultPatience);
+
+        scheduler.ExecuteTask!.IsCompletedSuccessfully.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Enrolment_gives_each_job_the_rows_its_enrolment_names()
     {
         var scheduler = Scheduler(

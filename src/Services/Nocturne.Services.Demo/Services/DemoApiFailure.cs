@@ -1,3 +1,5 @@
+using Nocturne.Core.Models;
+
 namespace Nocturne.Services.Demo.Services;
 
 internal static class DemoApiFailure
@@ -8,5 +10,5 @@ internal static class DemoApiFailure
     /// <paramref name="cancellationToken"/> did not cause.
     /// </summary>
     public static bool Is(Exception ex, CancellationToken cancellationToken) =>
-        ex is HttpRequestException || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested);
+        ex is HttpRequestException || CallerCancellation.IsTimeout(ex, cancellationToken);
 }

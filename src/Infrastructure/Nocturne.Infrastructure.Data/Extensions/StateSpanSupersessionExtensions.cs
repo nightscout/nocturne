@@ -202,23 +202,57 @@ internal static class StateSpanSupersessionExtensions
     /// <summary>
     /// The span each of <paramref name="superseders"/> names, and in turn the span each one of those that
     /// is also in <paramref name="removed"/> names, live or not, as stored, by its id: what
-    /// <see cref="StateSpanSuccession.RemovedSupersederEnd"/> follows. One read per link of the longest chain.
+    /// <see cref="StateSpanSuccession.RemovedSupersederEnd"/> follows.
     /// </summary>
+    /// <remarks>
+    /// One recursive statement on PostgreSQL, stepping by primary key through <c>superseded_by_id</c>: a
+    /// step joined on <c>end_timestamp</c>, which no index covers, is quadratic in the length of the chain.
+    /// The lateral step with <c>OFFSET 0</c> pins a nested loop of primary key lookups: on a table with no
+    /// statistics the planner expects a few rows and hashes the whole table once per link instead.
+    /// Its <paramref name="removed"/> array is as long as the data at most, which
+    /// <see cref="ReopenSupersededAsync"/> plans for in the transaction this runs in. Elsewhere it reads one
+    /// link per query.
+    /// </remarks>
     private static async Task<Dictionary<Guid, StateSpanEntity>> SupersederChainsAsync(
         NocturneDbContext ctx, IEnumerable<StateSpanEntity> superseders, IReadOnlySet<Guid> removed, CancellationToken ct)
     {
-        var chain = new Dictionary<Guid, StateSpanEntity>();
-        List<StateSpanEntity> next = [.. superseders];
-        while (next.Count > 0)
+        if (!ctx.Database.IsNpgsql())
         {
-            var found = await ctx.SupersedersAsync(
-                next.Where(s => s.SupersededById is { } by && !chain.ContainsKey(by)), ct);
-            foreach (var (id, span) in found)
-                chain[id] = span;
-            next = [.. found.Values.Where(s => removed.Contains(s.Id))];
+            var chain = new Dictionary<Guid, StateSpanEntity>();
+            List<StateSpanEntity> next = [.. superseders];
+            while (next.Count > 0)
+            {
+                var found = await ctx.SupersedersAsync(
+                    next.Where(s => s.SupersededById is { } by && !chain.ContainsKey(by)), ct);
+                foreach (var (id, span) in found)
+                    chain[id] = span;
+                next = [.. found.Values.Where(s => removed.Contains(s.Id))];
+            }
+
+            return chain;
         }
 
-        return chain;
+        var seeds = superseders.Select(s => s.SupersededById).OfType<Guid>().Distinct().ToArray();
+        if (seeds.Length == 0)
+            return [];
+
+        var removedIds = removed.ToArray();
+        var tenant = ctx.TenantId;
+        return await ctx.StateSpans.FromSql($"""
+            SELECT * FROM state_spans WHERE tenant_id = {tenant} AND id IN (
+                WITH RECURSIVE chain AS (
+                    SELECT s.id, s.superseded_by_id FROM state_spans s
+                    WHERE s.tenant_id = {tenant} AND s.id = ANY({seeds})
+                    UNION
+                    SELECT s.id, s.superseded_by_id FROM chain c
+                    JOIN LATERAL (
+                        SELECT x.id, x.superseded_by_id FROM state_spans x
+                        WHERE x.tenant_id = {tenant} AND x.id = c.superseded_by_id OFFSET 0) s ON true
+                    WHERE c.id = ANY({removedIds}))
+                SELECT id FROM chain)
+            """)
+            .IncludingDeleted().AsNoTracking()
+            .ToDictionaryAsync(s => s.Id, ct);
     }
 
     /// <summary>The span each of <paramref name="spans"/> names as its superseder, live or not, as stored, by its id.</summary>

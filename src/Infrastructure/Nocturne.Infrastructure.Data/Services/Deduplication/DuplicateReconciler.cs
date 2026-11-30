@@ -984,7 +984,7 @@ public sealed class DuplicateReconciler(
                 if (typeMerged > 0)
                     repicked.Add(type);
             }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
                 logger.LogError(ex,
                     "Dedup reconcile for tenant {TenantId} failed merging {RecordType}; the cursor stays at {CursorCreatedAt} {CursorLinkId} until the batch succeeds or is skipped",

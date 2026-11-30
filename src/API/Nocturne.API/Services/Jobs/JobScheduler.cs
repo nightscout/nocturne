@@ -128,7 +128,7 @@ public sealed class JobScheduler : BackgroundService
 
                     await PollAsync(stoppingToken);
                 }
-                catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+                catch (Exception ex) when (CallerCancellation.IsNot(ex, stoppingToken))
                 {
                     _logger.LogError(ex, "The job scheduler could not read the job ledger");
                 }
@@ -318,6 +318,7 @@ public sealed class JobScheduler : BackgroundService
                 if (await _ledger.ExtendLeaseAsync(lease, _time.GetUtcNow() + LeaseLength, ct))
                     continue;
             }
+            // After the run ends a fault is expected and not worth a warning; the clause below returns quietly.
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 _logger.LogWarning(ex, "Could not renew the lease of scheduled job {Job}; retrying at the next beat", lease.Job);
