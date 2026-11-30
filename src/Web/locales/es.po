@@ -54332,7 +54332,7 @@ msgstr "Esta alerta ya reemplaza a la que estás editando, directamente o a trav
 #. 0: rule.name; 1: rule.channels.join(", ")
 #: src/lib/components/alerts/SupersedesSection.svelte
 msgid "While this alert is active, {0} sends nothing. This alert does not use some of its channels: {1}."
-msgstr "Mientras esta alerta esté activa, {0} no enviará notificaciones. Esta alerta no utiliza algunos de los de sus canales: {1}."
+msgstr "Mientras esta alerta esté activa, {0} no enviará notificaciones. Esta alerta no utiliza algunos de sus canales: {1}."
 
 #: src/lib/components/clock/ClockAlertBand.svelte
 msgid "<0/> Silent"
@@ -54907,457 +54907,457 @@ msgstr ""
 
 #: src/lib/components/shared/UnsavedGuard.svelte
 msgid "Your changes are not saved. You lose them when you leave."
-msgstr ""
+msgstr "Tienes cambios sin guardar. Si sales, los perderás."
 
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 msgid "Save and copy link"
-msgstr ""
+msgstr "Guardar y copiar el enlace"
 
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 msgid "The browser did not copy the link. Copy it from here:"
-msgstr ""
+msgstr "El navegador no ha podido copiar el enlace. Cópialo desde aquí:"
 
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "Clock link"
-msgstr ""
+msgstr "Enlace al reloj"
 
 #: src/routes/(authenticated)/clock/config/[id]/+page.svelte
 #: src/routes/(authenticated)/clock/config/[id]/+page.svelte
 msgid "The clock face is not saved."
-msgstr ""
+msgstr "La esfera del reloj está sin guardar."
 
 #: src/routes/(authenticated)/clock/config/[id]/+page.svelte
 msgid "Link not copied"
-msgstr ""
+msgstr "No se ha copiado el enlace"
 
 #: src/lib/components/people/FlagTrigger.svelte
 msgid "# flag"
 msgid_plural "# flags"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "# marca"
+msgstr[1] "# marcas"
 
 #: src/lib/components/people/PeopleFilters.svelte
 msgid "Loading your views…"
-msgstr ""
+msgstr "Cargando tus vistas…"
 
 #: src/lib/components/people/PeopleFilters.svelte
 msgid "Your views did not load."
-msgstr ""
+msgstr "No se han podido cargar tus vistas."
 
 #: src/lib/components/people/PeopleFilters.svelte
 msgid "Filter"
-msgstr ""
+msgstr "Filtrar"
 
 #: src/lib/components/people/PeopleFilters.svelte
 #: src/lib/components/people/PeopleFilters.svelte
 msgid "Add a filter"
-msgstr ""
+msgstr "Añadir un filtro"
 
 #: src/lib/components/people/PeopleFilters.svelte
 #: src/lib/components/people/PeopleFilters.svelte
 msgid "Saved views"
-msgstr ""
+msgstr "Vistas guardadas"
 
 #: src/lib/components/people/PeopleFilters.svelte
 msgid "This filter is active."
-msgstr ""
+msgstr "Este filtro está activo."
 
 #: src/lib/components/people/PeopleFilters.svelte
 msgid "View:"
-msgstr ""
+msgstr "Vista:"
 
 #: src/lib/components/people/PeopleFilters.svelte
 msgid "Changes not saved"
-msgstr ""
+msgstr "Cambios sin guardar"
 
 #. 0: wholePercent(thresholds.sufficientWear)
 #: src/lib/components/people/PeopleRoster.svelte
 msgid "Sensor wear, limited data under {0}"
-msgstr ""
+msgstr "Uso del sensor: datos limitados por debajo de {0}"
 
 #: src/lib/components/people/PeopleViewsManager.svelte
 msgid "New view"
-msgstr ""
+msgstr "Nueva vista"
 
 #: src/lib/components/people/PeopleViewsManager.svelte
 msgid "A view starts from everyone you follow. It keeps a search, filters, a sort and a lens."
-msgstr ""
+msgstr "Cada vista parte de todas las personas a las que sigues. Guarda la búsqueda, los filtros, el orden y la perspectiva."
 
 #: src/lib/components/people/PeopleViewsManager.svelte
 msgid "Only you see your views. The Filter menu shows them in this order."
-msgstr ""
+msgstr "Solo tú puedes ver tus vistas. El menú de filtros las muestra en este orden."
 
 #: src/lib/components/people/PeopleViewsManager.svelte
 msgid "<0/> New view"
-msgstr ""
+msgstr "<0/> Nueva vista"
 
 #: src/lib/components/people/PeopleViewsManager.svelte
 msgid "The view goes away from the Filter menu. The people in it and their data do not change."
-msgstr ""
+msgstr "La vista desaparecerá del menú de filtros. Las personas que incluye y sus datos seguirán igual."
 
 #. 0: formatList(names)
 #: src/lib/components/people/PeopleRuleStrip.svelte
 msgid "Teams: {0}"
-msgstr ""
+msgstr "Equipos: {0}"
 
 #: src/lib/components/people/PeopleRuleStrip.svelte
 msgid "Shows all the people in this list that match this condition."
-msgstr ""
+msgstr "Muestra a todas las personas de esta lista que cumplen la condición."
 
 #. 0: MAX_FILTERS
 #: src/lib/components/people/PeopleRuleStrip.svelte
 msgid "You have {0} filters, the maximum. Remove a filter to add this filter."
-msgstr ""
+msgstr "Has alcanzado el máximo de {0} filtros. Elimina uno para añadir este."
 
 #: src/lib/components/people/PeopleRuleStrip.svelte
 msgid "Filter the list by the condition of a flag rule"
-msgstr ""
+msgstr "Filtrar la lista por la condición de una regla de marcado"
 
 #. 0: word
 #: src/lib/components/people/PersonAlerts.svelte
 msgid "Highest level: {0}"
-msgstr ""
+msgstr "Nivel más alto: {0}"
 
 #: src/lib/components/people/PersonEntries.svelte
 msgid "<0/> Recent entries <1/>"
-msgstr ""
+msgstr "<0/> Registros recientes <1/>"
 
 #. 0: plural(days, ["# day", "# days"]); 1: bgLabel()
 #: src/lib/components/people/PersonProfile.svelte
 msgid "Last {0} · {1}"
-msgstr ""
+msgstr "Últimos {0} · {1}"
 
 #: src/lib/components/people/PersonProfile.svelte
 msgid "Not enough readings in this period."
-msgstr ""
+msgstr "No hay suficientes lecturas en este periodo."
 
 #. 0: short; 1: threshold
 #: src/lib/components/people/flag-rule-text.svelte.ts
 msgid "{0}. Your rule: below {1}"
-msgstr ""
+msgstr "{0}. Tu regla: por debajo de {1}"
 
 #. 0: short; 1: threshold
 #: src/lib/components/people/flag-rule-text.svelte.ts
 msgid "{0}. Your rule: above {1}"
-msgstr ""
+msgstr "{0}. Tu regla: por encima de {1}"
 
 #. 0: short; 1: threshold
 #: src/lib/components/people/flag-rule-text.svelte.ts
 msgid "{0}. Rule: below {1}"
-msgstr ""
+msgstr "{0}. Regla: por debajo de {1}"
 
 #. 0: short; 1: threshold
 #: src/lib/components/people/flag-rule-text.svelte.ts
 msgid "{0}. Rule: above {1}"
-msgstr ""
+msgstr "{0}. Regla: por encima de {1}"
 
 #. 0: bgText(veryHigh); 1: figure(percentages.veryHigh)
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "Very high, above {0}: {1}"
-msgstr ""
+msgstr "Muy alto, por encima de {0}: {1}"
 
 #. 0: figure(percentages.veryHigh)
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "Very high: {0}"
-msgstr ""
+msgstr "Muy alto: {0}"
 
 #. 0: bgText(high); 1: bgText(veryHigh); 2: figure(percentages.high)
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "High, above {0} to {1}: {2}"
-msgstr ""
+msgstr "Alto, por encima de {0} hasta {1}: {2}"
 
 #. 0: figure(percentages.high)
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "High: {0}"
-msgstr ""
+msgstr "Alto: {0}"
 
 #. 0: bgText(low); 1: bgText(high); 2: figure(percentages.target)
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "In range, {0} to {1}: {2}"
-msgstr ""
+msgstr "En rango, de {0} a {1}: {2}"
 
 #. 0: figure(percentages.target)
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "In range: {0}"
-msgstr ""
+msgstr "En rango: {0}"
 
 #. 0: figure(percentages.tightTarget)
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "Tight range: {0}"
-msgstr ""
+msgstr "En rango estrecho: {0}"
 
 #. 0: bgText(veryLow); 1: bgText(low); 2: figure(percentages.low)
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "Low, {0} to below {1}: {2}"
-msgstr ""
+msgstr "Bajo, desde {0} hasta menos de {1}: {2}"
 
 #. 0: figure(percentages.low)
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "Low: {0}"
-msgstr ""
+msgstr "Bajo: {0}"
 
 #. 0: bgText(veryLow); 1: figure(percentages.veryLow)
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "Very low, below {0}: {1}"
-msgstr ""
+msgstr "Muy bajo, por debajo de {0}: {1}"
 
 #. 0: figure(percentages.veryLow)
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "Very low: {0}"
-msgstr ""
+msgstr "Muy bajo: {0}"
 
 #: src/lib/components/clock-builder/DisplaySettings.svelte
 msgid "The clock does not offer this now."
-msgstr ""
+msgstr "Esta opción no está disponible ahora en el reloj."
 
 #: src/lib/components/clock-builder/DisplaySettings.svelte
 msgid "Let viewers acknowledge alerts"
-msgstr ""
+msgstr "Permitir que quienes ven el reloj confirmen las alertas"
 
 #: src/lib/components/clock-builder/DisplaySettings.svelte
 msgid "A person at this clock can hold a button to acknowledge an alert. This stops the alert for all people. The alert history shows the name of this clock."
-msgstr ""
+msgstr "Quien esté delante del reloj puede mantener pulsado un botón para confirmar una alerta. Esto detiene la alerta para todos. El nombre del reloj aparece en el historial de alertas."
 
 #: src/lib/components/clock-builder/DisplaySettings.svelte
 msgid "Let viewers snooze alerts"
-msgstr ""
+msgstr "Permitir que quienes ven el reloj pospongan las alertas"
 
 #~ msgid "A person at this clock can hold a button to snooze an alert for 15 minutes. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
 #~ msgstr ""
 
 #: src/lib/components/clock/ClockAlertBand.svelte
 msgid "The clock did not do this. Try again."
-msgstr ""
+msgstr "El reloj no ha podido completar la acción. Vuelve a intentarlo."
 
 #. 0: minutes
 #: src/lib/components/clock/ClockAlertBand.svelte
 msgid "Snoozed for all people for {0} minutes."
-msgstr ""
+msgstr "Alerta pospuesta para todos durante {0} minutos."
 
 #: src/lib/components/clock/ClockAlertBand.svelte
 msgid "Acknowledged for all people."
-msgstr ""
+msgstr "Alerta confirmada para todos."
 
 #. 0: minutes
 #: src/lib/components/clock/ClockAlertBand.svelte
 msgid "Hold to snooze for {0} minutes"
-msgstr ""
+msgstr "Mantén pulsado para posponer la alerta {0} minutos"
 
 #: src/lib/components/clock/ClockAlertBand.svelte
 msgid "Hold to acknowledge"
-msgstr ""
+msgstr "Mantén pulsado para confirmar"
 
 #: src/lib/components/clock/ClockAlertBand.svelte
 msgid "You cannot snooze an urgent alert from a clock."
-msgstr ""
+msgstr "Desde el reloj no se pueden posponer las alertas urgentes."
 
 #: src/lib/components/clock/ClockAlertBand.svelte
 msgid "This alert was snoozed the most times it allows."
-msgstr ""
+msgstr "Se ha alcanzado el máximo de veces que se puede posponer esta alerta."
 
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 msgid "Save and set up a screen"
-msgstr ""
+msgstr "Guardar y configurar una pantalla"
 
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "Set up a screen"
-msgstr ""
+msgstr "Configurar una pantalla"
 
 #: src/lib/components/clock-builder/DisplaySettings.svelte
 msgid "A person at this clock can hold a button to snooze an alert. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
-msgstr ""
+msgstr "Quien esté delante del reloj puede mantener pulsado un botón para posponer una alerta. Esto la detiene para todos en todos los canales. Nocturne puede prolongar la pausa mientras la glucemia vuelve al rango. Las alertas urgentes no se pueden posponer. El nombre del reloj aparece en el historial de alertas."
 
 #. 0: snoozeMinutes
 #: src/lib/components/clock-builder/DisplaySettings.svelte
 msgid "A person at this clock can hold a button to snooze an alert for {0} minutes. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
-msgstr ""
+msgstr "Quien esté delante del reloj puede mantener pulsado un botón para posponer una alerta durante {0} minutos. Esto la detiene para todos en todos los canales. Nocturne puede prolongar la pausa mientras la glucemia vuelve al rango. Las alertas urgentes no se pueden posponer. El nombre del reloj aparece en el historial de alertas."
 
 #: src/lib/components/clock-builder/DisplaySettings.svelte
 msgid "It cannot stop an alert."
-msgstr ""
+msgstr "No puede detener una alerta."
 
 #: src/lib/components/clock-builder/DisplaySettings.svelte
 msgid "The clock shows the alerts that fire. <0/> It makes a sound only after a person selects Sound on this screen on the device. Sound plays only while the clock page is open and the screen is on."
-msgstr ""
+msgstr "El reloj muestra las alertas que se activan. <0/> Para oírlas, alguien debe seleccionar «Sonido en esta pantalla» en el dispositivo. El sonido solo se reproduce mientras la página del reloj está abierta y la pantalla está encendida."
 
 #: src/lib/components/clock-builder/DisplaySettings.svelte
 msgid "A person at this clock can select Seen. This records that the clock saw the alert. It does not stop the alert."
-msgstr ""
+msgstr "Quien esté delante del reloj puede seleccionar «Vista». Así queda registrado que la alerta se ha visto en el reloj. La alerta sigue activa."
 
 #: src/lib/components/clock/ClockScreenControls.svelte
 msgid "<0/> Screen stays on"
-msgstr ""
+msgstr "<0/> La pantalla permanece encendida"
 
 #: src/lib/components/clock/ClockScreenControls.svelte
 msgid "This browser cannot keep the screen on."
-msgstr ""
+msgstr "Este navegador no puede mantener la pantalla encendida."
 
 #: src/lib/components/clock/ClockScreenControls.svelte
 msgid "The browser did not let the clock keep the screen on."
-msgstr ""
+msgstr "El navegador no ha permitido que el reloj mantenga la pantalla encendida."
 
 #: src/lib/components/clock/ClockScreenControls.svelte
 msgid "Screen can sleep. <0/> Set the sleep time on this device."
-msgstr ""
+msgstr "La pantalla puede entrar en reposo. <0/> Ajusta el tiempo de espera en este dispositivo."
 
 #: src/lib/components/clock/ClockScreenControls.svelte
 msgid "The browser did not start the sound."
-msgstr ""
+msgstr "El navegador no ha iniciado el sonido."
 
 #: src/lib/components/clock/ClockScreenControls.svelte
 msgid "<0/> Sound on this screen <1/>"
-msgstr ""
+msgstr "<0/> Sonido en esta pantalla <1/>"
 
 #: src/lib/components/clock/ClockScreenControls.svelte
 msgid "Sound plays only while this page is open and the screen is on."
-msgstr ""
+msgstr "El sonido solo se reproduce mientras esta página está abierta y la pantalla está encendida."
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "A person at the screen cannot stop the alert."
-msgstr ""
+msgstr "Quien esté delante de la pantalla no puede detener la alerta."
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "A person can select Seen. This records that the clock saw the alert. It does not stop the alert."
-msgstr ""
+msgstr "Se puede seleccionar «Vista» para dejar constancia de que la alerta se ha visto en el reloj. La alerta sigue activa."
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "A person can hold a button to acknowledge the alert. This stops the alert for all people, also on their phones."
-msgstr ""
+msgstr "Se puede mantener pulsado un botón para confirmar la alerta. Esto la detiene para todos, también en sus teléfonos."
 
 #. 0: acknowledgeOff
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "The clock does not offer acknowledge now. {0}"
-msgstr ""
+msgstr "Ahora no se pueden confirmar alertas desde el reloj. {0}"
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "A person can hold a button to snooze the alert."
-msgstr ""
+msgstr "Se puede mantener pulsado un botón para posponer la alerta."
 
 #. 0: snoozeMinutes
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "A person can hold a button to snooze the alert for {0} minutes for each press."
-msgstr ""
+msgstr "Cada vez que se mantiene pulsado el botón, la alerta se pospone {0} minutos."
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "<0/> Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed."
-msgstr ""
+msgstr "<0/> Nocturne puede prolongar la pausa mientras la glucemia vuelve al rango. Las alertas urgentes no se pueden posponer."
 
 #. 0: snoozeOff
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "The clock does not offer snooze now. {0}"
-msgstr ""
+msgstr "Ahora no se pueden posponer alertas desde el reloj. {0}"
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "The screen shows the alert."
-msgstr ""
+msgstr "La pantalla muestra la alerta."
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "The screen makes a sound only after a person selects Sound on this screen on the device. Sound plays only while the clock page is open and the screen is on."
-msgstr ""
+msgstr "Para oír la alerta, alguien debe seleccionar «Sonido en esta pantalla» en el dispositivo. El sonido solo se reproduce mientras la página del reloj está abierta y la pantalla está encendida."
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "Open this on the device. It does not need to sign in."
-msgstr ""
+msgstr "Abre este enlace en el dispositivo. No hace falta iniciar sesión."
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "QR code of the clock link"
-msgstr ""
+msgstr "Código QR del enlace al reloj"
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "Could not make the QR code. Use the link."
-msgstr ""
+msgstr "No se ha podido generar el código QR. Utiliza el enlace."
 
 #. 0: faceName
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "The screen shows the clock face \"{0}\" with live data."
-msgstr ""
+msgstr "La pantalla muestra la esfera «{0}» con datos en tiempo real."
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "The screen shows this clock face with live data."
-msgstr ""
+msgstr "La pantalla muestra esta esfera con datos en tiempo real."
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "It also shows the alerts that fire."
-msgstr ""
+msgstr "También muestra las alertas que se activan."
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "It does not show alerts."
-msgstr ""
+msgstr "No muestra alertas."
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "What the screen shows"
-msgstr ""
+msgstr "Qué muestra la pantalla"
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "If the browser lets it, the clock keeps the screen on while the clock is open."
-msgstr ""
+msgstr "Si el navegador lo permite, la pantalla permanece encendida mientras el reloj está abierto."
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "Who can see it"
-msgstr ""
+msgstr "Quién puede verlo"
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "Anyone with this link can see the clock. They do not need an account."
-msgstr ""
+msgstr "Cualquier persona que tenga este enlace puede ver el reloj sin necesidad de una cuenta."
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "Could not read what the clock can do when an alert fires. Close this window and try again."
-msgstr ""
+msgstr "No se han podido consultar las acciones disponibles en el reloj cuando se activa una alerta. Cierra esta ventana y vuelve a intentarlo."
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "When an alert fires"
-msgstr ""
+msgstr "Cuando se activa una alerta"
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "To stop the alerts on the screen, clear \"Show firing alerts\" in the display settings of the clock face."
-msgstr ""
+msgstr "Para dejar de mostrar las alertas en la pantalla, desmarca «Mostrar alertas activadas» en los ajustes de visualización de la esfera."
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "How to stop it"
-msgstr ""
+msgstr "Cómo detenerlo"
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "To stop all screens, delete this clock face. The link then stops working. In about one minute, each open screen shows that the clock cannot be found."
-msgstr ""
+msgstr "Para desactivar todas las pantallas, elimina esta esfera. El enlace dejará de funcionar. Al cabo de un minuto aproximadamente, cada pantalla que siga abierta indicará que no se encuentra el reloj."
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "Could not read the settings of this clock face. Close this window and try again."
-msgstr ""
+msgstr "No se han podido consultar los ajustes de esta esfera. Cierra esta ventana y vuelve a intentarlo."
 
 #: src/lib/components/clock/ClockSoundNotice.svelte
 msgid "The browser stopped the sound on this screen."
-msgstr ""
+msgstr "El navegador ha detenido el sonido en esta pantalla."
 
 #: src/lib/components/clock/ClockSoundNotice.svelte
 msgid "The sound on this screen was on before the page loaded again."
-msgstr ""
+msgstr "El sonido estaba activado en esta pantalla antes de que se recargara la página."
 
 #: src/lib/components/clock/ClockSoundNotice.svelte
 msgid "<0/> Start the sound again"
-msgstr ""
+msgstr "<0/> Reactivar el sonido"
 
 #: src/lib/components/clock/ClockSoundNotice.svelte
 msgid "<0/> The screen can sleep. The sound stops when the screen sleeps."
-msgstr ""
+msgstr "<0/> La pantalla puede entrar en reposo. El sonido se detiene cuando la pantalla entra en reposo."
 
 #: src/routes/(authenticated)/clock/+page.svelte
 msgid "<0/> Set up a screen"
-msgstr ""
+msgstr "<0/> Configurar una pantalla"
 
 #: src/routes/(unauthenticated)/clock/[id]/+page@.svelte
 msgid "This clock cannot be found."
-msgstr ""
+msgstr "No se encuentra este reloj."
 
 #: src/routes/(unauthenticated)/clock/[id]/+page@.svelte
 msgid "This screen tries again each minute. If the clock does not show again, ask the owner of the clock for a new link."
-msgstr ""
+msgstr "Esta pantalla vuelve a intentarlo cada minuto. Si el reloj sigue sin aparecer, pide un enlace nuevo a su propietario."
 
 #: src/routes/(unauthenticated)/clock/[id]/+page@.svelte
 msgid "The clock did not load. This screen tries again in 10 seconds."
-msgstr ""
+msgstr "No se ha podido cargar el reloj. Esta pantalla volverá a intentarlo dentro de 10 segundos."
 
 #: src/routes/(authenticated)/clock/config/[id]/+page.svelte
 msgid "The screen setup did not open"
-msgstr ""
+msgstr "No se ha abierto la configuración de la pantalla"
