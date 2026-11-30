@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
-import { describe, it, expect } from "vitest";
+import { cdp, page } from "vitest/browser";
+import { afterEach, describe, it, expect } from "vitest";
 import { createRawSnippet } from "svelte";
 import { GlucoseStatus } from "@nocturne/api-client";
 import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
@@ -87,15 +87,15 @@ describe("GlucoseValueIndicator", () => {
   );
 });
 
+function animationsOf(element: Element, name: string) {
+  return element
+    .getAnimations()
+    .filter((a) => a instanceof CSSAnimation && a.animationName.endsWith(name));
+}
+
 describe("GlucoseValueIndicator pulse", () => {
   /** Well under the pulse's 0.6 s, so only the animation's own end can clear the class in time. */
   const BEFORE_A_TIMER = { timeout: 200 };
-
-  function pulsesOf(element: Element) {
-    return element
-      .getAnimations()
-      .filter((a) => a instanceof CSSAnimation && a.animationName.endsWith("pulse-once"));
-  }
 
   it("pulses once on a value change and ends the pulse with its animation", async () => {
     const { rerender } = render(GlucoseValueIndicator, { displayValue: 170 });
@@ -105,7 +105,7 @@ describe("GlucoseValueIndicator pulse", () => {
     await rerender({ displayValue: 171 });
     const tile = page.getByText("171");
     await expect.element(tile).toHaveClass("pulse-once");
-    const pulses = pulsesOf(tile.element());
+    const pulses = animationsOf(tile.element(), "pulse-once");
     expect(pulses).toHaveLength(1);
     pulses[0].finish();
 
@@ -122,6 +122,73 @@ describe("GlucoseValueIndicator pulse", () => {
 
     await expect.element(page.getByText("171")).toBeVisible();
     expect(page.getByText("171").element()).not.toHaveClass("pulse-once");
+  });
+});
+
+describe("GlucoseValueIndicator reduced motion", () => {
+  async function emulateReducedMotion(value: "reduce" | "no-preference") {
+    await cdp().send("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value }],
+    });
+  }
+
+  afterEach(() => cdp().send("Emulation.setEmulatedMedia", { features: [] }));
+
+  function movesTheTile(animation: Animation) {
+    const effect = animation.effect;
+    if (!(effect instanceof KeyframeEffect)) throw new Error("not a keyframe animation");
+    return effect
+      .getKeyframes()
+      .some((frame) =>
+        (["transform", "scale", "translate", "rotate"] as const).some(
+          (property) => frame[property] !== undefined && frame[property] !== "none"
+        )
+      );
+  }
+
+  it("pulses a changed value without scaling the tile, and still ends the pulse", async () => {
+    await emulateReducedMotion("reduce");
+    const { rerender } = render(GlucoseValueIndicator, { displayValue: 170 });
+    await expect.element(page.getByText("170")).toBeVisible();
+
+    await rerender({ displayValue: 171 });
+    const tile = page.getByText("171");
+    await expect.element(tile).toHaveClass("pulse-once");
+    const pulses = animationsOf(tile.element(), "pulse-once");
+    expect(pulses).toHaveLength(1);
+    expect(movesTheTile(pulses[0])).toBe(false);
+
+    await expect.element(tile).not.toHaveClass("pulse-once");
+  });
+
+  it("keeps a stale and disconnected border still", async () => {
+    await emulateReducedMotion("reduce");
+    render(GlucoseValueIndicator, { displayValue: 170, isStale: true, isDisconnected: true });
+    const tile = page.getByText("170");
+    await expect.element(tile).toHaveClass("border-dashed");
+
+    expect(tile.element().getAnimations()).toHaveLength(0);
+  });
+
+  it("flashes a stale and disconnected border when motion is allowed", async () => {
+    await emulateReducedMotion("no-preference");
+    render(GlucoseValueIndicator, { displayValue: 170, isStale: true, isDisconnected: true });
+    const tile = page.getByText("170");
+    await expect.element(tile).toHaveClass("border-dashed");
+
+    expect(animationsOf(tile.element(), "flash-border")).toHaveLength(1);
+  });
+
+  it("scales the tile on a value change when motion is allowed", async () => {
+    await emulateReducedMotion("no-preference");
+    const { rerender } = render(GlucoseValueIndicator, { displayValue: 170 });
+    await rerender({ displayValue: 171 });
+    const tile = page.getByText("171");
+    await expect.element(tile).toHaveClass("pulse-once");
+
+    const pulses = animationsOf(tile.element(), "pulse-once");
+    expect(pulses).toHaveLength(1);
+    expect(movesTheTile(pulses[0])).toBe(true);
   });
 });
 

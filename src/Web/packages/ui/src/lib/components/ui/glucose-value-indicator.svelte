@@ -193,7 +193,7 @@
                 </span>
                 <!-- Syncing state text (invisible when not syncing) -->
                 <span
-                  class="col-start-1 row-start-1 animate-pulse text-primary font-medium {isSyncing
+                  class="col-start-1 row-start-1 animate-pulse motion-reduce:animate-none text-primary font-medium {isSyncing
                     ? ''
                     : 'invisible'}"
                 >
@@ -254,5 +254,25 @@
 
   .pulse-once {
     animation: pulse-once 0.6s ease-in-out;
+  }
+
+  @keyframes reduced-pulse-once {
+    0%,
+    100% {
+      filter: brightness(1);
+    }
+    50% {
+      filter: brightness(1.15);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .animate-flash-border {
+      animation-name: none;
+    }
+
+    .pulse-once {
+      animation-name: reduced-pulse-once;
+    }
   }
 </style>
