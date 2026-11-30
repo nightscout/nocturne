@@ -17,7 +17,7 @@ export function viewLimitMessage(limit: number): string {
 
 /** What a view must hold before it can be saved. */
 export function nothingToKeepMessage(): string {
-  return "First add a search, a filter or a sort, or select Review.";
+  return "First add a search, a filter or a sort, select Review, or change the columns.";
 }
 
 /** Whether the list can be saved as a new view, or what stops it: nothing to keep, the limit, or the demo. */

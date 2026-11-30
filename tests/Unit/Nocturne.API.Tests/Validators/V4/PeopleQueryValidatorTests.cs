@@ -158,6 +158,31 @@ public class PeopleQueryValidatorTests
     }
 
     [Fact]
+    public void A_view_names_no_columns_or_columns_of_its_lens_each_once()
+    {
+        PeopleViewRequest View(PeopleLens lens, params PeopleColumn[]? columns) =>
+            new("Night shift", null, lens, lens == PeopleLens.Review ? 14 : null, columns);
+
+        _view.TestValidate(View(PeopleLens.Now, null)).ShouldNotHaveAnyValidationErrors();
+        _view.TestValidate(View(PeopleLens.Now, [.. PeopleColumns.Now])).ShouldNotHaveAnyValidationErrors();
+        _view.TestValidate(View(PeopleLens.Review, [.. PeopleColumns.Review])).ShouldNotHaveAnyValidationErrors();
+        _view.TestValidate(View(PeopleLens.Now, PeopleColumn.Iob)).ShouldNotHaveAnyValidationErrors();
+
+        _view.TestValidate(View(PeopleLens.Now)).ShouldHaveValidationErrorFor(x => x.Columns);
+        _view.TestValidate(View(PeopleLens.Now, PeopleColumn.Iob, PeopleColumn.Iob)).ShouldHaveValidationErrorFor(x => x.Columns);
+        _view.TestValidate(View(PeopleLens.Now, PeopleColumn.Gmi)).ShouldHaveValidationErrorFor(x => x.Columns);
+        _view.TestValidate(View(PeopleLens.Review, PeopleColumn.Glucose)).ShouldHaveValidationErrorFor(x => x.Columns);
+        _view.TestValidate(View(PeopleLens.Now, (PeopleColumn)99)).ShouldHaveValidationErrorFor(x => x.Columns);
+    }
+
+    [Fact]
+    public void Every_column_is_of_one_lens()
+    {
+        PeopleColumns.Now.Should().NotIntersectWith(PeopleColumns.Review);
+        PeopleColumns.Now.Concat(PeopleColumns.Review).Should().BeEquivalentTo(Enum.GetValues<PeopleColumn>());
+    }
+
+    [Fact]
     public void A_view_validates_its_query()
     {
         _view.TestValidate(new PeopleViewRequest("Night shift", new PeopleQuery(null, [Filter(PeopleFilterKind.InGroup)], null), PeopleLens.Now, null))

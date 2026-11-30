@@ -7,6 +7,7 @@
   import type { TenantOverviewItem } from "@nocturne/api-client";
   import AttentionReasons from "./AttentionReasons.svelte";
   import FlagTrigger from "./FlagTrigger.svelte";
+  import LimitedData from "./LimitedData.svelte";
   import PersonAlerts from "./PersonAlerts.svelte";
   import PersonSelect from "./PersonSelect.svelte";
   import { personName } from "./person.js";
@@ -15,9 +16,11 @@
     person: TenantOverviewItem;
     /** The active alerts beside the name, for a row with no column for them. */
     alerts?: boolean;
+    /** The limited data mark beside the name, for a row with no column that carries it. */
+    limitedData?: boolean;
   }
 
-  const { person, alerts = false }: Props = $props();
+  const { person, alerts = false, limitedData = false }: Props = $props();
 
   const name = $derived(personName(person));
 </script>
@@ -30,6 +33,9 @@
     <FlagTrigger {person} />
     {#if alerts && (person.activeAlertCount ?? 0) > 0}
       <PersonAlerts {person} />
+    {/if}
+    {#if limitedData}
+      <LimitedData iconOnly />
     {/if}
   </div>
   <AttentionReasons {person} row />

@@ -333,6 +333,8 @@ internal static class PeopleOrder
         PeopleSortColumn.Alerts => item.ActiveAlertCount,
         PeopleSortColumn.Reservoir => item.Devices?.ReservoirUnits,
         PeopleSortColumn.PumpBattery => item.Devices?.PumpBatteryPercent,
+        PeopleSortColumn.Iob => item.Therapy is { IobKnown: true } therapy ? therapy.Iob : null,
+        PeopleSortColumn.Cob => item.Therapy is { CobKnown: true } therapy ? therapy.Cob : null,
         _ => null,
     };
 

@@ -37,7 +37,7 @@ public class PeopleViewsControllerTests
     private static PeopleFilter Filter(PeopleFilterKind kind) => new(kind, null, null, null, null, null, null, null, null, null);
 
     private PeopleView ViewOf(PeopleQuery query, int position = 0) =>
-        new(Guid.CreateVersion7(), $"View {position}", position, query, PeopleLens.Now, null, _time.GetUtcNow().UtcDateTime, _time.GetUtcNow().UtcDateTime);
+        new(Guid.CreateVersion7(), $"View {position}", position, query, PeopleLens.Now, null, null, _time.GetUtcNow().UtcDateTime, _time.GetUtcNow().UtcDateTime);
 
     [Fact]
     public async Task A_view_is_created_for_the_caller_with_its_name_trimmed_and_an_empty_query_when_none_is_sent()
@@ -51,6 +51,19 @@ public class PeopleViewsControllerTests
         result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status201Created);
         _views.Verify(v => v.CreateAsync(_subjectId,
             new PeopleViewDraft("Night shift", PeopleQuery.Empty, PeopleLens.Review, 30), It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
+    public async Task A_view_is_stored_with_the_columns_it_names()
+    {
+        PeopleColumn[] columns = [PeopleColumn.Glucose, PeopleColumn.Iob, PeopleColumn.Cob];
+        _views.Setup(v => v.CreateAsync(_subjectId, It.IsAny<PeopleViewDraft>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PeopleViewWrite(PeopleViewChange.Changed, ViewOf(PeopleQuery.Empty)));
+
+        await Controller().CreatePeopleView(new PeopleViewRequest("On board", null, PeopleLens.Now, null, columns), CancellationToken.None);
+
+        _views.Verify(v => v.CreateAsync(_subjectId,
+            It.Is<PeopleViewDraft>(d => d.Columns != null && d.Columns.SequenceEqual(columns)), It.IsAny<CancellationToken>()));
     }
 
     [Fact]

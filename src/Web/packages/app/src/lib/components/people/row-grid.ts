@@ -1,16 +1,10 @@
 /**
- * Shared by the column headings and every row of the Now lens: person, glucose, reading age, [last 3 hours], alerts,
- * reservoir, pump battery. From @2xl the cells sit on this grid; below it a row is two lines and the headings are hidden.
+ * Shared by the column headings and every row of both lenses. From @2xl the cells sit on a grid of the person and
+ * the columns shown, which the roster states in `--people-columns` and, for its widest layout, in
+ * `--people-columns-wide` (rowGrid); below it a row is two lines and the headings are hidden.
  */
 export const ROW_GRID =
-  "px-3 py-1 @2xl:grid @2xl:items-center @2xl:gap-x-4 @2xl:grid-cols-[minmax(0,1fr)_9rem_6.5rem_3rem_4rem_4.5rem] @4xl:grid-cols-[minmax(0,1fr)_9rem_6.5rem_10rem_3rem_4rem_4.5rem]";
-
-/**
- * The Review lens's counterpart of {@link ROW_GRID}: person, time in ranges, below range, TIR change, [glucose by
- * hour], GMI, CV, wear.
- */
-export const REVIEW_ROW_GRID =
-  "px-3 py-1 @2xl:grid @2xl:items-center @2xl:gap-x-3 @2xl:grid-cols-[minmax(0,1fr)_8rem_4rem_4.5rem_3.5rem_3rem_3.5rem] @4xl:grid-cols-[minmax(0,1fr)_11rem_4rem_4.5rem_7.5rem_3.5rem_3rem_3.5rem]";
+  "px-3 py-1 @2xl:grid @2xl:items-center @2xl:gap-x-3 @2xl:grid-cols-(--people-columns) @4xl:grid-cols-(--people-columns-wide)";
 
 /**
  * On every row. A row off screen skips style and layout, so a sort that moves all 300 rows restyles only the rows on

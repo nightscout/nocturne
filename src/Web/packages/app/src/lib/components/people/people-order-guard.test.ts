@@ -47,6 +47,10 @@ const ALLOWED_FILTERS: Record<string, { lines: string[]; reason: string }> = {
     ],
     reason: "the therapy types a filter being written names",
   },
+  "lib/components/people/people-columns.ts": {
+    lines: ["const shown = columns.filter((column) => wide || !isWideOnly(column));"],
+    reason: "rowGrid: the table's columns that fit the layout, not people",
+  },
   "lib/components/people/people-query.ts": {
     lines: ["const others = filters.filter((each) => encodeFilter(each) !== wanted);"],
     reason: "toggleFilter: the filters the API is asked to apply, without one, not people",
@@ -125,6 +129,14 @@ const ALLOWED_FLAT_MAPS: Record<string, { lines: string[]; reason: string }> = {
   "lib/components/people/flag-reasons.ts": {
     lines: ["const stated = all.flatMap((reason) => (reason.kind ? (STATED_BY[reason.kind] ?? []) : []));"],
     reason: "the live facts one person's fixed reasons state already",
+  },
+  "lib/components/people/people-columns.ts": {
+    lines: [
+      "return LENS_COLUMNS[lens].flatMap((column) => (columns.includes(column) ? [column] : []));",
+      "return LENS_COLUMNS[lens].flatMap((each) => ((each === column ? shown : columns.includes(each)) ? [each] : []));",
+      "return Object.values(PeopleColumn).flatMap((column) => (words.includes(kebab(column)) ? [column] : []));",
+    ],
+    reason: "the table's columns a lens shows, switches or reads from the address, not people",
   },
   "lib/components/people/people-query.ts": {
     lines: ["const types = rest.flatMap((word) => {", ".flatMap((part) => decodeFilter(part) ?? [])"],

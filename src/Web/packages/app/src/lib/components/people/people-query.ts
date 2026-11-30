@@ -1,5 +1,6 @@
 import {
   FlagRuleComparison,
+  PeopleColumn,
   PeopleFilterKind,
   PeopleLens,
   PeopleSortColumn,
@@ -15,6 +16,13 @@ import {
   type PeopleView,
   type PeopleViewRequest,
 } from "@nocturne/api-client";
+import {
+  DEFAULT_COLUMNS,
+  columnsIn,
+  decodeColumns,
+  encodeColumns,
+  isDefaultColumns,
+} from "./people-columns.js";
 import { groupOf, withTab, type PeopleTab } from "./people-tab.js";
 import { DEFAULT_REVIEW_DAYS, parseDays, type Lens, type ReviewDays } from "./review-lens.js";
 
@@ -30,11 +38,13 @@ export interface QueryState {
   sort: PeopleSort | null;
 }
 
-/** What a tab shows: its query, its lens and, for the Review lens, its period. */
+/** What a tab shows: its query, its lens, for the Review lens its period, and the columns of its lens. */
 export interface Shown {
   query: QueryState;
   lens: Lens;
   days: ReviewDays;
+  /** At least one column of `lens`, in the table's order. */
+  columns: readonly PeopleColumn[];
 }
 
 /**
@@ -47,12 +57,19 @@ export interface Unsaved {
   sort?: PeopleSort | null;
   lens?: Lens;
   days?: ReviewDays;
+  /** Read for the lens shown: columns of the other lens count for nothing. */
+  columns?: readonly PeopleColumn[];
 }
 
 export const EMPTY_QUERY: QueryState = { search: "", filters: [], sort: null };
 
 /** What Everyone and a group show before the viewer changes anything. */
-export const PLAIN: Shown = { query: EMPTY_QUERY, lens: "now", days: DEFAULT_REVIEW_DAYS };
+export const PLAIN: Shown = {
+  query: EMPTY_QUERY,
+  lens: "now",
+  days: DEFAULT_REVIEW_DAYS,
+  columns: DEFAULT_COLUMNS.now,
+};
 
 /** The columns each lens can sort by: the columns it shows. */
 export const SORT_COLUMNS: Record<Lens, readonly PeopleSortColumn[]> = {
@@ -63,6 +80,8 @@ export const SORT_COLUMNS: Record<Lens, readonly PeopleSortColumn[]> = {
     PeopleSortColumn.Alerts,
     PeopleSortColumn.Reservoir,
     PeopleSortColumn.PumpBattery,
+    PeopleSortColumn.Iob,
+    PeopleSortColumn.Cob,
   ],
   review: [
     PeopleSortColumn.Name,
@@ -139,13 +158,30 @@ function queryStateOf(query: PeopleQuery | undefined): QueryState {
   return { search: query?.search ?? "", filters: query?.filters ?? [], sort: query?.sort ?? null };
 }
 
+/** `columns` as `lens` shows them, or `fallback` when it has none of them. */
+function columnsOr(
+  lens: Lens,
+  columns: readonly PeopleColumn[] | undefined,
+  fallback: readonly PeopleColumn[]
+): readonly PeopleColumn[] {
+  const kept = columnsIn(lens, columns ?? []);
+  return kept.length > 0 ? kept : fallback;
+}
+
+/** The columns a tab shows in `lens` before any change: its own in its own lens, the lens's own in the other. */
+function ownColumns(own: Shown, lens: Lens): readonly PeopleColumn[] {
+  return lens === own.lens ? own.columns : DEFAULT_COLUMNS[lens];
+}
+
 /** What a saved view shows. */
 export function shownOfView(view: PeopleView): Shown {
   const review = view.lens === PeopleLens.Review;
+  const lens = review ? "review" : "now";
   return {
     query: queryStateOf(view.query),
-    lens: review ? "review" : "now",
+    lens,
     days: review ? parseDays(String(view.reviewDays ?? "")) : DEFAULT_REVIEW_DAYS,
+    columns: columnsOr(lens, view.columns, DEFAULT_COLUMNS[lens]),
   };
 }
 
@@ -165,6 +201,7 @@ export function shownOf(own: Shown, unsaved: Unsaved): Shown {
     },
     lens,
     days: unsaved.lens ? (unsaved.days ?? DEFAULT_REVIEW_DAYS) : own.days,
+    columns: columnsOr(lens, unsaved.columns, ownColumns(own, lens)),
   };
 }
 
@@ -184,6 +221,7 @@ export function unsavedOf(own: Shown, shown: Shown): Unsaved {
     unsaved.lens = shown.lens;
     if (shown.lens === "review") unsaved.days = shown.days;
   }
+  if (encodeColumns(shown.columns) !== encodeColumns(ownColumns(own, shown.lens))) unsaved.columns = shown.columns;
   return unsaved;
 }
 
@@ -191,9 +229,23 @@ export function hasUnsaved(unsaved: Unsaved): boolean {
   return Object.keys(unsaved).length > 0;
 }
 
-/** `shown` with `lens`, dropping a sort the new lens does not show. */
-export function withLens(shown: Shown, lens: Lens, days: ReviewDays): Shown {
-  return { query: { ...shown.query, sort: sortIn(shown.query.sort, lens) }, lens, days };
+/**
+ * `shown` with `lens`, dropping a sort the new lens does not show. Another lens has other columns: those of `own`,
+ * the tab as saved, where given.
+ */
+export function withLens(shown: Shown, lens: Lens, days: ReviewDays, own?: Shown): Shown {
+  return {
+    query: { ...shown.query, sort: sortIn(shown.query.sort, lens) },
+    lens,
+    days,
+    columns: lens === shown.lens ? shown.columns : own ? ownColumns(own, lens) : DEFAULT_COLUMNS[lens],
+  };
+}
+
+/** `shown` with `columns`, kept to those its lens has; unchanged when that leaves none, since a table shows one or more. */
+export function withColumns(shown: Shown, columns: readonly PeopleColumn[]): Shown {
+  const kept = columnsIn(shown.lens, columns);
+  return kept.length > 0 ? { ...shown, columns: kept } : shown;
 }
 
 // In the address a part present but empty (`q=`, `filters=`, `sort=none`) clears a view's own value, and a
@@ -204,6 +256,7 @@ const FILTERS_PARAM = "filters";
 const SORT_PARAM = "sort";
 const LENS_PARAM = "lens";
 const DAYS_PARAM = "days";
+const COLUMNS_PARAM = "cols";
 const NO_SORT = "none";
 const FILTER_SEPARATOR = ",";
 const PART_SEPARATOR = ".";
@@ -386,12 +439,14 @@ export function readUnsaved(searchParams: Pick<URLSearchParams, "get">): Unsaved
     unsaved.lens = "review";
     unsaved.days = parseDays(searchParams.get(DAYS_PARAM));
   }
+  const columns = searchParams.get(COLUMNS_PARAM);
+  if (columns !== null && decodeColumns(columns).length > 0) unsaved.columns = decodeColumns(columns);
   return unsaved;
 }
 
 /** `url` holding `unsaved` in its address, in place of any it held. */
 export function writeUnsaved(url: URL, unsaved: Unsaved): URL {
-  for (const param of [SEARCH_PARAM, FILTERS_PARAM, SORT_PARAM, LENS_PARAM, DAYS_PARAM]) {
+  for (const param of [SEARCH_PARAM, FILTERS_PARAM, SORT_PARAM, LENS_PARAM, DAYS_PARAM, COLUMNS_PARAM]) {
     url.searchParams.delete(param);
   }
   if (unsaved.search !== undefined) url.searchParams.set(SEARCH_PARAM, unsaved.search);
@@ -399,6 +454,7 @@ export function writeUnsaved(url: URL, unsaved: Unsaved): URL {
   if (unsaved.sort !== undefined) url.searchParams.set(SORT_PARAM, encodeSort(unsaved.sort));
   if (unsaved.lens !== undefined) url.searchParams.set(LENS_PARAM, unsaved.lens);
   if (unsaved.lens === "review") url.searchParams.set(DAYS_PARAM, String(unsaved.days ?? DEFAULT_REVIEW_DAYS));
+  if (unsaved.columns !== undefined) url.searchParams.set(COLUMNS_PARAM, encodeColumns(unsaved.columns));
   return url;
 }
 
@@ -450,7 +506,10 @@ export function reviewRequest(
   return { ...overviewRequest(tab, query, rules), days };
 }
 
-/** A view's body: the shown query, its lens and, for the Review lens, its period. */
+/**
+ * A view's body: the shown query, its lens, for the Review lens its period, and its columns. The lens's own columns
+ * are left out, so the view follows them.
+ */
 export function viewRequest(name: string, shown: Shown): PeopleViewRequest {
   const body = peopleQueryOf(shown.query);
   return {
@@ -459,10 +518,14 @@ export function viewRequest(name: string, shown: Shown): PeopleViewRequest {
     ...(shown.lens === "review"
       ? { lens: PeopleLens.Review, reviewDays: shown.days }
       : { lens: PeopleLens.Now }),
+    ...(isDefaultColumns(shown.lens, shown.columns) ? {} : { columns: [...shown.columns] }),
   };
 }
 
-/** Whether the shown tab holds anything a new view could keep: a search, a filter, a sort or the Review lens. */
+/**
+ * Whether the shown tab holds anything a new view could keep: a search, a filter, a sort, the Review lens or a
+ * choice of columns.
+ */
 export function isWorthKeeping(shown: Shown): boolean {
-  return !isEmptyQuery(shown.query) || shown.lens === "review";
+  return !isEmptyQuery(shown.query) || shown.lens === "review" || !isDefaultColumns(shown.lens, shown.columns);
 }

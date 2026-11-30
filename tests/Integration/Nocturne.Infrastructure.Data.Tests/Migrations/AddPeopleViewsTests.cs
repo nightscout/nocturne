@@ -279,7 +279,8 @@ public class AddPeopleViewsTests(AddPeopleViewsFixture fixture) : IClassFixture<
                 new PeopleFilter(PeopleFilterKind.InGroup, null, null, null, null, null, null, null, null, Guid.CreateVersion7()),
             ],
             new PeopleSort(PeopleSortColumn.TimeInRange, PeopleSortDirection.Descending));
-        var own = (await views.CreateAsync(viewer, new PeopleViewDraft("Review", query, PeopleLens.Review, 90), Ct)).View!;
+        PeopleColumn[] columns = [PeopleColumn.TimeInRanges, PeopleColumn.Gri];
+        var own = (await views.CreateAsync(viewer, new PeopleViewDraft("Review", query, PeopleLens.Review, 90, columns), Ct)).View!;
         var theirs = (await views.CreateAsync(other, Draft("Theirs"), Ct)).View!;
 
         var read = (await views.GetOfSubjectAsync(viewer, Ct)).Single();
@@ -290,6 +291,8 @@ public class AddPeopleViewsTests(AddPeopleViewsFixture fixture) : IClassFixture<
         read.Should().BeEquivalentTo(own, o => o.Using<DateTime>(c => c.Subject.Should().BeCloseTo(c.Expectation, TimeSpan.FromMilliseconds(1))).WhenTypeIs<DateTime>());
         read.Query.Should().BeEquivalentTo(query);
         (read.Lens, read.ReviewDays).Should().Be((PeopleLens.Review, (int?)90));
+        read.Columns.Should().Equal(columns);
+        changed.Columns.Should().BeNull("a view that names no columns shows its lens's own");
         (changed.Name, changed.Lens, changed.ReviewDays, changed.Position).Should().Be(("Now", PeopleLens.Now, (int?)null, own.Position));
         changed.Query.Should().BeEquivalentTo(PeopleQuery.Empty);
         changed.UpdatedAt.Should().BeOnOrAfter(own.UpdatedAt);
