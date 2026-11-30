@@ -14,6 +14,7 @@ using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
@@ -330,6 +331,27 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
 
         outcome.Result.Should().Be(SnoozeResult.LimitReached);
         await AssertNothingSnoozedAsync(tenant, instances, [0, 1]);
+    }
+
+    [Fact]
+    public async Task A_nightscout_ack_snoozes_none_when_one_instance_was_snoozed_the_most_times_allowed()
+    {
+        var (tenant, excursion, instances) = await SeedFiringAsync(
+            clientConfiguration: """{"snooze":{"maxCount":1}}""", snoozeCounts: [1, 0]);
+        var handler = new AlarmAckHandler(
+            new SuppliedContextFactory(() => Context(tenant)),
+            Snoozes(tenant),
+            Mock.Of<INotificationV1Service>(MockBehavior.Strict),
+            _time,
+            NullLogger<AlarmAckHandler>.Instance);
+
+        var result = await handler.AckAsync(
+            2, excursion.ToString(), 15 * 60_000, new AlertActor(AlertActorKind.NightscoutClient, null), CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Message.Should().Contain(nameof(SnoozeResult.LimitReached));
+        await AssertNothingSnoozedAsync(tenant, instances, [1, 0]);
+        (await EventsAsync(tenant)).Should().BeEmpty();
     }
 
     [Fact]

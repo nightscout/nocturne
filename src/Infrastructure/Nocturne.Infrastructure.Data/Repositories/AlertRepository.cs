@@ -383,13 +383,6 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
-    public virtual Task<bool> RecordSnoozeAsync(
-        Guid instanceId, DateTime? readUntil, int readCount, DateTime snoozedUntil, int snoozeCount, AlertActor actor,
-        DateTime snoozedAt, CancellationToken ct) =>
-        RecordSnoozesAsync(
-            [new SnoozeClaim(instanceId, readUntil, readCount, snoozedUntil, snoozeCount)], actor, snoozedAt, ct);
-
-    /// <inheritdoc/>
     public virtual async Task<bool> RecordSnoozesAsync(
         IReadOnlyList<SnoozeClaim> claims, AlertActor actor, DateTime snoozedAt, CancellationToken ct)
     {
@@ -575,7 +568,7 @@ public class AlertRepository : IAlertRepository
         var at = NocturneDbContext.AtStoredPrecision(renotifyAt);
         var from = NocturneDbContext.AtStoredPrecision(renotifyFrom);
 
-        return await context.ExecuteInTransactionAsync(async token =>
+        return await context.ExecuteInTransactionJudgedByCommitAsync(async token =>
         {
             var excursion = context.AlertExcursions.OfCondition()
                 .Where(e => e.Id == read.ExcursionId && e.EndedAt == null && e.AcknowledgedAt == null
@@ -594,6 +587,8 @@ public class AlertRepository : IAlertRepository
                     .SetProperty(i => i.RenotifyLevel, level)
                     .SetProperty(i => i.RenotifyCause, AlertRenotifyCauses.Interval)
                     .SetProperty(i => i.RenotifiedAt, at), token);
+            // The clock above has moved by now, and a replay re-checks it and returns Lost again, so a
+            // Lost here needs no check of the commit.
             if (recorded == 0)
                 return QuietEnd.Lost;
 
@@ -602,10 +597,7 @@ public class AlertRepository : IAlertRepository
                 .ExecuteUpdateAsync(s => s.SetProperty(e => e.OpenedOwedAt, at), token);
             return held == 1 ? QuietEnd.EndedHoldingOpening : QuietEnd.Ended;
         },
-        verifySucceeded: async (end, token) =>
-            end == QuietEnd.Lost
-            || await context.AlertInstances.OfCondition().AnyAsync(
-                i => i.Id == read.InstanceId && i.RenotifiedAt == at && i.RenotifyCount == count, token),
+        standsWithoutCheck: end => end == QuietEnd.Lost,
         ct: ct);
     }
 
@@ -652,7 +644,7 @@ public class AlertRepository : IAlertRepository
         var at = renotifyAt is { } value ? NocturneDbContext.AtStoredPrecision(value) : (DateTime?)null;
         var from = renotifyFrom is { } clock ? NocturneDbContext.AtStoredPrecision(clock) : (DateTime?)null;
 
-        return await context.ExecuteInTransactionAsync(async token =>
+        return await context.ExecuteInTransactionJudgedByCommitAsync(async token =>
         {
             var ended = await context.AlertExcursions.OfCondition()
                 .Where(e => e.Id == excursionId && e.SilencedAt == silencedSince
@@ -678,9 +670,7 @@ public class AlertRepository : IAlertRepository
                 .ExecuteUpdateAsync(s => s.SetProperty(e => e.OpenedOwedAt, at), token);
             return held == 1 ? QuietEnd.EndedHoldingOpening : QuietEnd.Ended;
         },
-        verifySucceeded: async (end, token) =>
-            end == QuietEnd.Lost
-            || await context.AlertExcursions.OfCondition().AnyAsync(e => e.Id == excursionId && e.SilencedAt == null, token),
+        standsWithoutCheck: end => end == QuietEnd.Lost,
         ct: ct);
     }
 

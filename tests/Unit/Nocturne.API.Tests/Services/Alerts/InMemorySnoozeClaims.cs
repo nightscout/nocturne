@@ -8,9 +8,9 @@ using Nocturne.Infrastructure.Data.Services;
 namespace Nocturne.API.Tests.Services.Alerts;
 
 /// <summary>
-/// <see cref="IAlertRepository.RecordSnoozeAsync"/> over an EF InMemory store, which cannot run the
-/// repository's <c>ExecuteUpdate</c>: the same claim on the open alarm and the snooze and count that
-/// were read, made as a tracked save with its timeline event.
+/// <see cref="IAlertRepository.RecordSnoozesAsync"/> over an EF InMemory store, which cannot run the
+/// repository's <c>ExecuteUpdate</c>: the same claims on the open alarms and the snoozes and counts that
+/// were read, made as one tracked save with the timeline events.
 /// </summary>
 internal static class InMemorySnoozeClaims
 {
@@ -18,23 +18,31 @@ internal static class InMemorySnoozeClaims
         this Mock<IAlertRepository> repository, INocturneDbContextFactory store)
     {
         repository
-            .Setup(r => r.RecordSnoozeAsync(
-                It.IsAny<Guid>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<DateTime>(), It.IsAny<int>(),
-                It.IsAny<AlertActor>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .Returns(async (Guid instanceId, DateTime? readUntil, int readCount, DateTime snoozedUntil, int snoozeCount,
-                AlertActor actor, DateTime snoozedAt, CancellationToken ct) =>
+            .Setup(r => r.RecordSnoozesAsync(
+                It.IsAny<IReadOnlyList<SnoozeClaim>>(), It.IsAny<AlertActor>(), It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(async (IReadOnlyList<SnoozeClaim> claims, AlertActor actor, DateTime snoozedAt, CancellationToken ct) =>
             {
                 await using var db = await store.CreateAsync(ct);
-                var instance = await db.AlertInstances.IgnoreQueryFilters().Include(i => i.AlertExcursion)
-                    .SingleAsync(i => i.Id == instanceId, ct);
-                if (instance.ResolvedAt is not null || instance.AlertExcursion?.EndedAt is not null
-                    || instance.SnoozedUntil != readUntil || instance.SnoozeCount != readCount)
-                    return false;
-                instance.SnoozedUntil = snoozedUntil;
-                instance.SnoozeCount = snoozeCount;
-                AlertExcursionEventLog.Add(
-                    db, instance.TenantId, instance.AlertExcursionId, AlertExcursionEventKind.Snoozed, actor, snoozedAt,
-                    instanceId, snoozedUntil);
+                var ids = claims.Select(c => c.InstanceId).ToList();
+                var instances = await db.AlertInstances.IgnoreQueryFilters().Include(i => i.AlertExcursion)
+                    .Where(i => ids.Contains(i.Id)).ToListAsync(ct);
+                foreach (var claim in claims)
+                {
+                    var instance = instances.Single(i => i.Id == claim.InstanceId);
+                    if (instance.ResolvedAt is not null || instance.AlertExcursion?.EndedAt is not null
+                        || instance.SnoozedUntil != claim.ReadUntil || instance.SnoozeCount != claim.ReadCount)
+                        return false;
+                }
+                foreach (var claim in claims)
+                {
+                    var instance = instances.Single(i => i.Id == claim.InstanceId);
+                    instance.SnoozedUntil = claim.SnoozedUntil;
+                    instance.SnoozeCount = claim.SnoozeCount;
+                    AlertExcursionEventLog.Add(
+                        db, instance.TenantId, instance.AlertExcursionId, AlertExcursionEventKind.Snoozed, actor, snoozedAt,
+                        claim.InstanceId, claim.SnoozedUntil);
+                }
                 await db.SaveChangesAsync(ct);
                 return true;
             });
