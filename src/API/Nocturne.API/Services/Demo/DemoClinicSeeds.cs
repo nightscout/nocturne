@@ -184,7 +184,8 @@ internal static class DemoClinicSeeds
     /// The goal of <paramref name="all"/> (oldest first) each row of <paramref name="seeds"/> was written as, in the rows'
     /// order; null for a row that is not written. A row is the oldest goal no earlier row took with its fact, comparison,
     /// value and days, set or proposed by its author, and following the goal of the row before it when it is a next
-    /// step, or no goal when it is not.
+    /// step, or no goal when it is not. A goal whose author is gone also counts: a world reset retires the owner and the
+    /// persona before it wipes the site, so one that stops between the two leaves goals that name no one.
     /// </summary>
     internal static IReadOnlyList<Goal?> SeededOf(
         IReadOnlyList<DemoGoal> seeds, IReadOnlyList<Goal> all, Guid ownerId, Guid personaId)
@@ -202,7 +203,7 @@ internal static class DemoClinicSeeds
                 : all.FirstOrDefault(g => !taken.Contains(g.Id)
                     && g.Dataset == Statistics && g.Field == seed.Field && g.Days == seed.Days
                     && g.Comparison == seed.Comparison && g.Value.Equals(seed.Value)
-                    && g.ProposedBy == author && g.PreviousGoalId == follows);
+                    && (g.ProposedBy == author || g.ProposedBy is null) && g.PreviousGoalId == follows);
             if (seeded[i] is { } goal)
                 taken.Add(goal.Id);
             previous = seeded[i]?.Id;

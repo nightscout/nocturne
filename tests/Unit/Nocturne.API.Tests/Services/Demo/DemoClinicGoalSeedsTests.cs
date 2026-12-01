@@ -246,6 +246,16 @@ public class DemoClinicGoalSeedsTests
     }
 
     [Fact]
+    public void A_goal_whose_author_is_gone_is_the_row_its_terms_name()
+    {
+        var left = new Goal(
+            Guid.CreateVersion7(), "glucose_statistics", "timeInRangePercent", 14, GoalComparison.AtLeast, 50, null, GoalState.Active,
+            null, null, null, Now.AddDays(-7), null, Now, []);
+
+        DemoClinicSeeds.SeededOf(DemoClinicSeeds.Goals["tom"], [left], Owner, Persona).Should().Equal(left);
+    }
+
+    [Fact]
     public void A_next_step_whose_goal_is_not_written_is_not_written()
     {
         var next = new Goal(
