@@ -54,6 +54,25 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
         DateTime from, DateTime? storedAfter, int count, CancellationToken ct = default);
 
     /// <summary>
+    /// The earliest date of the snapshots from <paramref name="dataSource"/> with a pump clock that
+    /// <paramref name="matches"/> holds true for, given the snapshot's date and its clock; null when none does.
+    /// </summary>
+    Task<DateTime?> FindFirstByClockAsync(
+        string dataSource, Func<DateTime, string, bool> matches, CancellationToken ct = default);
+
+    /// <summary>
+    /// Reads the first <paramref name="count"/> snapshots from <paramref name="dataSource"/> with a pump clock
+    /// and a row id after <paramref name="afterId"/>, by row id, and writes back the pump clock and the
+    /// additional properties of each that <paramref name="correct"/> returns a snapshot for. Nothing else of a
+    /// snapshot is written. The writes are the system's, and stamp each row as updated.
+    /// </summary>
+    /// <returns>The row id of the last snapshot read, null when there were fewer than <paramref name="count"/>,
+    /// and how many were written.</returns>
+    Task<(Guid? LastId, int Written)> CorrectClocksAsync(
+        string dataSource, Guid afterId, int count, Func<PumpSnapshot, PumpSnapshot?> correct,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Returns the latest <see cref="PumpSnapshot"/> for the current tenant, or <c>null</c>
     /// if none exists.
     /// </summary>

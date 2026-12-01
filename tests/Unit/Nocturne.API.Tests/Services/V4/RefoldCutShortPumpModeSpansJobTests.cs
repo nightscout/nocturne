@@ -32,18 +32,18 @@ public class RefoldCutShortPumpModeSpansJobTests
 
     public RefoldCutShortPumpModeSpansJobTests()
     {
-        _store.Setup(s => s.ResetPumpSuspensionsAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .Callback((DateTime from, CancellationToken _) => _calls.Add($"reset {from:HH:mm}"))
+        _store.Setup(s => s.ResetPumpSuspensionsAsync(It.IsAny<DateTime>(), PumpFoldSpans.Suspensions, It.IsAny<CancellationToken>()))
+            .Callback((DateTime from, PumpFoldSpans _, CancellationToken _) => _calls.Add($"reset {from:HH:mm}"))
             .ReturnsAsync(0);
-        _store.Setup(s => s.CarryPumpSuspensionsAsync(It.IsAny<IReadOnlyDictionary<string, DateTime>>(), It.IsAny<CancellationToken>()))
-            .Callback((IReadOnlyDictionary<string, DateTime> opened, CancellationToken _) =>
+        _store.Setup(s => s.CarryPumpSuspensionsAsync(It.IsAny<IReadOnlyDictionary<string, DateTime>>(), PumpFoldSpans.Suspensions, It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyDictionary<string, DateTime> opened, PumpFoldSpans _, CancellationToken _) =>
                 _calls.Add($"carry {string.Join(",", opened.Keys)}"))
             .ReturnsAsync(0);
-        _store.Setup(s => s.KeepPumpSuspensionEndsAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .Callback((DateTime from, CancellationToken _) => _calls.Add($"ends {from:HH:mm}"))
+        _store.Setup(s => s.KeepPumpSuspensionEndsAsync(It.IsAny<DateTime>(), PumpFoldSpans.Suspensions, It.IsAny<CancellationToken>()))
+            .Callback((DateTime from, PumpFoldSpans _, CancellationToken _) => _calls.Add($"ends {from:HH:mm}"))
             .ReturnsAsync(0);
-        _store.Setup(s => s.GetPumpSuspensionWindowStartAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DateTime from, CancellationToken _) => from);
+        _store.Setup(s => s.GetPumpSuspensionWindowStartAsync(It.IsAny<DateTime>(), PumpFoldSpans.Suspensions, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime from, PumpFoldSpans _, CancellationToken _) => from);
         _statuses.Setup(d => d.PumpSuspensionWindowStartAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime from, DateTime _, CancellationToken _) => from);
         _statuses.Setup(d => d.ReplayPumpModesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -83,8 +83,8 @@ public class RefoldCutShortPumpModeSpansJobTests
     {
         CutShortAt(Start);
         var straddler = From.AddMinutes(-60);
-        _store.Setup(s => s.GetPumpSuspensionWindowStartAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DateTime from, CancellationToken _) => from > straddler ? straddler : from);
+        _store.Setup(s => s.GetPumpSuspensionWindowStartAsync(It.IsAny<DateTime>(), PumpFoldSpans.Suspensions, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime from, PumpFoldSpans _, CancellationToken _) => from > straddler ? straddler : from);
         _statuses.Setup(d => d.PumpSuspensionWindowStartAsync(It.IsAny<DateTime>(), DateTime.MaxValue, It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime from, DateTime _, CancellationToken _) => from == straddler ? From.AddMinutes(-75) : from);
 

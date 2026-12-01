@@ -1106,7 +1106,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     }
 
     private const string SuspendedSpanKey = PumpSuspensionSpanKeys.StatusPrefix;
-    private const string ModeSpanKey = "pump-mode:";
+    private const string ModeSpanKey = PumpModeSpanKeys.Prefix;
 
     /// <summary>The id of the snapshot whose transition opened <paramref name="span"/>, read off its key.</summary>
     private static Guid? OpenerId(StateSpan span)

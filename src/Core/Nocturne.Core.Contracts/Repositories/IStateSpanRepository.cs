@@ -197,9 +197,11 @@ public interface IStateSpanRepository
     /// The earliest start of the <see cref="StateSpanCategory.PumpMode"/> / <see cref="PumpModeState.Suspended"/>
     /// spans the suspension folds opened (<see cref="PumpSuspensionSpanKeys"/>) that start before
     /// <paramref name="from"/> and are open or end from it on, followed back through each such span, else
-    /// <paramref name="from"/>: none of those spans reaches into a window starting there.
+    /// <paramref name="from"/>: none of those spans reaches into a window starting there. With
+    /// <see cref="PumpFoldSpans.SuspensionsAndLoopModes"/>, the loop-mode spans that end after it too.
     /// </summary>
-    Task<DateTime> GetPumpSuspensionWindowStartAsync(DateTime from, CancellationToken cancellationToken = default);
+    Task<DateTime> GetPumpSuspensionWindowStartAsync(
+        DateTime from, PumpFoldSpans spans = PumpFoldSpans.Suspensions, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Soft-deletes, in one transaction, each live <see cref="StateSpanCategory.PumpMode"/> /
@@ -209,11 +211,15 @@ public interface IStateSpanRepository
     /// the span again under its key. The spans it ended are reopened, to be ended at their first live
     /// successor, so the fold's span ends them again when it is written again; unlike
     /// <see cref="DeleteStateSpanAsync"/>, a deleted span's own end does not end them. No other span is deleted.
+    /// With <see cref="PumpFoldSpans.SuspensionsAndLoopModes"/>, the loop-mode spans opened for a pump snapshot
+    /// dated from <paramref name="from"/> on as well.
     /// </summary>
     /// <param name="from">The window's start.</param>
+    /// <param name="spans">The spans reset.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The number of spans deleted.</returns>
-    Task<int> ResetPumpSuspensionsAsync(DateTime from, CancellationToken cancellationToken = default);
+    Task<int> ResetPumpSuspensionsAsync(
+        DateTime from, PumpFoldSpans spans = PumpFoldSpans.Suspensions, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Gives each live suspension span keyed in <paramref name="opened"/> what the row
@@ -227,10 +233,12 @@ public interface IStateSpanRepository
     /// opens reads as arriving then. Metadata is what a user adds to a span, which no fold writes.
     /// </remarks>
     /// <param name="opened">The keys of the spans a fold opened, each with when the record that opened it arrived.</param>
+    /// <param name="spans">The spans <see cref="ResetPumpSuspensionsAsync"/> reset; keys of others are left out.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The number of spans written.</returns>
     Task<int> CarryPumpSuspensionsAsync(
         IReadOnlyDictionary<string, DateTime> opened,
+        PumpFoldSpans spans = PumpFoldSpans.Suspensions,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -240,9 +248,11 @@ public interface IStateSpanRepository
     /// ended are released and judged in turn.
     /// </summary>
     /// <param name="from">The window's start.</param>
+    /// <param name="spans">The spans <see cref="ResetPumpSuspensionsAsync"/> reset.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The number of spans ended.</returns>
-    Task<int> KeepPumpSuspensionEndsAsync(DateTime from, CancellationToken cancellationToken = default);
+    Task<int> KeepPumpSuspensionEndsAsync(
+        DateTime from, PumpFoldSpans spans = PumpFoldSpans.Suspensions, CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="IV4Repository{T}.RestoreAsync"/>
     /// <remarks>

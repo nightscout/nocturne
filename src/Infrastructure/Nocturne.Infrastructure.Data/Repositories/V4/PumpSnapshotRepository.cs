@@ -79,6 +79,58 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     }
 
     /// <inheritdoc />
+    public async Task<DateTime?> FindFirstByClockAsync(
+        string dataSource, Func<DateTime, string, bool> matches, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var clocks = ctx.PumpSnapshots.AsNoTracking()
+            .Where(e => e.DataSource == dataSource && e.Clock != null)
+            .OrderBy(e => e.Timestamp)
+            .Select(e => new { e.Timestamp, e.Clock })
+            .AsAsyncEnumerable();
+        await foreach (var row in clocks.WithCancellation(ct))
+        {
+            if (matches(row.Timestamp, row.Clock!))
+                return row.Timestamp;
+        }
+
+        return null;
+    }
+
+    /// <inheritdoc />
+    public async Task<(Guid? LastId, int Written)> CorrectClocksAsync(
+        string dataSource, Guid afterId, int count, Func<PumpSnapshot, PumpSnapshot?> correct,
+        CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var page = await ctx.PumpSnapshots
+            .Where(e => e.DataSource == dataSource && e.Clock != null && e.Id > afterId)
+            .OrderBy(e => e.Id)
+            .Take(count)
+            .ToListAsync(ct);
+        var written = 0;
+        foreach (var entity in page)
+        {
+            if (correct(ToDomain(entity)) is not { } corrected)
+                continue;
+
+            entity.Clock = corrected.Clock;
+            var properties = ToEntity(corrected).AdditionalPropertiesJson;
+            if (entity.AdditionalPropertiesJson != properties)
+                entity.AdditionalPropertiesJson = properties;
+            written++;
+        }
+
+        if (written > 0)
+        {
+            await ctx.SaveChangesAsync(ct);
+            await ReportWrittenAsync();
+        }
+
+        return (page.Count < count ? null : page[^1].Id, written);
+    }
+
+    /// <inheritdoc />
     public async Task<PumpSnapshot?> GetLatestAsync(DateTime? asOf, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
