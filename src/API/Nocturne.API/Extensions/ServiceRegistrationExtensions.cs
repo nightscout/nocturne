@@ -1082,6 +1082,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<AidSystemMetricsReader>();
         services.AddScoped<InsulinDeliveryReader>();
         services.AddScoped<RangeAnalyticsReader>();
+        services.AddScoped<PunchCardReader>();
 
         // V4 Decomposers
         services.AddScoped<IEntryDecomposer, EntryDecomposer>();

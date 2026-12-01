@@ -72,11 +72,11 @@ public class TreatmentLogController(
         CancellationToken ct = default)
     {
         if (to <= from)
-            return Problem(detail: "to must be after from.", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("to must be after from.");
         if (this.RejectDateSpan(from, to) is { } overlong)
             return overlong;
         if (dayCount < 1)
-            return Problem(detail: "dayCount must be at least 1.", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("dayCount must be at least 1.");
 
         var records = TreatmentLogFilter.Apply(
             await FetchAsync(from, to, HttpContext.GetGrantedScopes(), ct), category, search);

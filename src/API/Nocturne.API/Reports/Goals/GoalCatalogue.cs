@@ -112,7 +112,11 @@ internal sealed class GoalCatalogue(IReportDatasetRegistry registry, ReportSpecV
     /// <summary>
     /// The top of each period fact's pin bar, in the fact's own unit. A percent runs to 100 unless a lower top shows its
     /// goals better: time below range to 10, time very low to 5, time very high to 25, CV to 60. A glucose figure is in
-    /// mg/dL: mean to 250, SD to 100. GMI runs to 12%, insulin per day to 100 U and carbs per day to 300 g.
+    /// mg/dL: mean and median to 250, SD and CONGA to 100, MAGE to 200. GMI runs to 12%, insulin and basal per day to
+    /// 100 U, carbs per day to 300 g, the carb ratio to 30 g/U. GRI runs to its own top of 100; LBGI to 10, HBGI to 20 and
+    /// ADRR to 60, past where each is read as high risk. Time low runs to 2 hours a day and time high to 12, low episodes
+    /// to 3 a day and high episodes to 5, manual boluses to 10 a day. Days with data run to the longest window a goal
+    /// reads (<see cref="GoalLimits.MaxDays"/>), readings per day to a sensor that reads every 5 minutes.
     /// </summary>
     internal static readonly IReadOnlyDictionary<(string Dataset, string Field), double> ScaleMaxes =
         new Dictionary<(string, string), double>
@@ -133,6 +137,22 @@ internal sealed class GoalCatalogue(IReportDatasetRegistry registry, ReportSpecV
             [(Statistics, "tdd")] = 100,
             [(Statistics, "basalPercent")] = 100,
             [(Statistics, "carbsPerDay")] = 300,
+            [(Statistics, "gri")] = 100,
+            [(Statistics, "highMinutesPerDay")] = 720,
+            [(Statistics, "highEpisodesPerDay")] = 5,
+            [(Statistics, "lowMinutesPerDay")] = 120,
+            [(Statistics, "lowEpisodesPerDay")] = 3,
+            [(Statistics, "median")] = 250,
+            [(Statistics, "lbgi")] = 10,
+            [(Statistics, "hbgi")] = 20,
+            [(Statistics, "mage")] = 200,
+            [(Statistics, "conga")] = 100,
+            [(Statistics, "adrr")] = 60,
+            [(Statistics, "basalPerDay")] = 100,
+            [(Statistics, "bolusesPerDay")] = 10,
+            [(Statistics, "icr")] = 30,
+            [(Statistics, "daysWithData")] = GoalLimits.MaxDays,
+            [(Statistics, "readingsPerDay")] = 288,
         };
 
     /// <summary>The top of <paramref name="condition"/>'s pin bar: its entry in <see cref="ScaleMaxes"/>, else 100 for a percent.</summary>

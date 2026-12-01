@@ -227,8 +227,8 @@ public class UnevaluableNoticePostgresTests(UnevaluableNoticePostgresTests.Datab
         await using var db = Context(tenant);
         foreach (var source in new[] { ReportDataSources.AlertExcursions, ReportDataSources.AlertInstances })
         {
-            (await ReportDataSources.All[source](db, null!, now.AddDays(-1), now.AddMinutes(1), TimeZoneInfo.Utc, CancellationToken.None))
-                .Should().BeFalse(source);
+            (await source.AnyInAsync(db, null!, now.AddDays(-1), now.AddMinutes(1), TimeZoneInfo.Utc, CancellationToken.None))
+                .Should().BeFalse(source.Id);
         }
     }
 

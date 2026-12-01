@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Nocturne.API.Reports;
+using Nocturne.API.Reports.Datasets;
 using Nocturne.Core.Models.Authorization;
 using Xunit;
 using static Nocturne.API.Tests.Reports.RecordDatasetTests;
@@ -60,6 +61,61 @@ public class FlagFactCatalogueTests
         worn.FlagFact.Should().Be(ReportFlagFact.Period);
         FlagFacts.Of(Registry.Find("glucose_statistics")!).Single(f => f.Name == "timeBelow").FlagFact!.CoverageField
             .Should().Be("sensorWornPercent");
+    }
+
+    [Fact]
+    public void Each_comparison_figure_glucose_statistics_serves_is_a_period_fact_with_the_comparisons_words()
+    {
+        var catalogue = ReportCatalogueTests.Catalogue(true, Scope.GlucoseRead);
+        var fields = FlagFacts.Of(Registry.Find("glucose_statistics")!).ToDictionary(f => f.Name);
+
+        GlucoseStatisticsDataset.ComparisonFigures.Select(f => f.Key).Should().Equal(
+            "gri", "highMinutesPerDay", "highEpisodesPerDay", "lowMinutesPerDay", "lowEpisodesPerDay", "median", "lbgi", "hbgi", "mage",
+            "conga", "adrr", "basalPerDay", "bolusesPerDay", "icr", "daysWithData", "readingsPerDay");
+        foreach (var figure in GlucoseStatisticsDataset.ComparisonFigures)
+        {
+            var fact = Fact(catalogue, "glucose_statistics", figure.Key);
+            var unit = figure.Unit switch { "" => null, PeriodComparisonDataset.GlucoseUnitToken => "mg/dL", var other => other };
+            string[] scopes = figure.Insulin
+                ? [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead]
+                : [Scope.GlucoseRead, Scope.ReportsRead];
+            var judgedWithoutCoverage = figure.Insulin || figure.Group == PeriodComparisonDataset.DataQualityGroup;
+
+            fact.Field.Label.Should().Be(figure.Label, figure.Key);
+            fact.Field.Description.Should().Be(figure.Description, figure.Key);
+            fact.Field.Unit.Should().Be(unit, figure.Key);
+            fact.Field.Kind.Should().Be("number", figure.Key);
+            fact.Kind.Should().Be("period", figure.Key);
+            fact.MaxDays.Should().Be(90, figure.Key);
+            fact.Range.Should().BeNull(figure.Key);
+            fact.Band.Should().BeNull(figure.Key);
+            fact.Scopes.Should().Equal(scopes);
+            fact.Field.Scope.Should().Be(figure.Insulin ? Scope.TreatmentsRead : null, figure.Key);
+            fact.Field.Permitted.Should().Be(!figure.Insulin, figure.Key);
+            fields[figure.Key].FlagFact!.CoverageField.Should().Be(
+                judgedWithoutCoverage ? null : GlucoseStatisticsDataset.CoverageField, figure.Key);
+        }
+
+        Fact(catalogue, "glucose_statistics", "median").Field.Unit.Should().Be("mg/dL");
+        Fact(catalogue, "glucose_statistics", "icr").Field.Unit.Should().Be("g/U");
+        Fact(catalogue, "glucose_statistics", "gri").Field.Unit.Should().BeNull();
+        fields["mage"].FlagFact!.CoverageField.Should().Be("sensorWornPercent");
+        fields["daysWithData"].FlagFact.Should().Be(ReportFlagFact.Period, "a figure of how much data there is can match when it is low");
+        fields["basalPerDay"].FlagFact.Should().Be(ReportFlagFact.Period);
+    }
+
+    [Fact]
+    public void A_comparison_figure_without_a_description_is_one_glucose_statistics_serves_another_way_or_not_at_all()
+    {
+        string[] servedByFieldsOfItsOwn =
+        [
+            "veryLow", "inRange", "veryHigh", "inOwnRange", "gmi", "cv", "mean", "sd", "insulinPerDay", "basalPercent", "carbsPerDay",
+            "cgmActivePercent",
+        ];
+        string[] notServed = ["low", "high"];
+
+        PeriodComparisonDataset.Figures.Where(f => f.Description is null).Select(f => f.Key)
+            .Should().BeEquivalentTo(servedByFieldsOfItsOwn.Concat(notServed));
     }
 
     [Fact]

@@ -589,7 +589,8 @@ public partial class TenantOverviewReviewTests
                         therapy.Object,
                         statistics,
                         TimeProvider.System),
-                    TimeProvider.System);
+                    TimeProvider.System,
+                    NullLogger<RangeAnalyticsReader>.Instance);
             });
             var provider = services.BuildServiceProvider();
 

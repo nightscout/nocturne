@@ -1,4 +1,4 @@
-using Nocturne.API.Controllers.V4.Base;
+using System.Text.Json.Serialization;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
@@ -10,6 +10,12 @@ using Nocturne.Core.Models.Widget;
 
 namespace Nocturne.API.Reports.Datasets;
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record CurrentStatusParameters : ReportDatasetParameters
+{
+    public const string Name = "current_status";
+}
+
 /// <summary>
 /// One row as it is now: the hours since the latest canonical reading (<see cref="ICanonicalGlucoseService.GetLatestAsync(CancellationToken)"/>,
 /// as the People overview reads it) and, with alerts.read, the hours left on the sensor and the site trackers, from
@@ -17,7 +23,7 @@ namespace Nocturne.API.Reports.Datasets;
 /// With treatments.read it also gives the insulin and carbs on board, as the overview reads them
 /// (<see cref="OnBoardFigures"/>); one that is not known is no data. The range is not read.
 /// </summary>
-internal sealed class CurrentStatusDataset : IReportDataset
+internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParameters>, ILiveFactDataset
 {
     internal const string HoursSinceReading = "hoursSinceReading";
     internal const string SensorHoursLeft = "sensorHoursLeft";
@@ -28,24 +34,17 @@ internal sealed class CurrentStatusDataset : IReportDataset
     private const string InsulinFormat = "0.##";
     private const string CarbsFormat = "0";
 
-    /// <summary>The fields read from the trackers, left out without <see cref="Scope.AlertsRead"/>.</summary>
-    internal static readonly IReadOnlyList<string> TrackerFields = [SensorHoursLeft, SiteHoursLeft];
-
     /// <summary>The fields read from the treatments, left out without <see cref="Scope.TreatmentsRead"/>.</summary>
     internal static readonly IReadOnlyList<string> OnBoardFields = [InsulinOnBoard, CarbsOnBoard];
 
-    public string Name => CurrentStatusParameters.Name;
+    public override string Label => "Current status";
 
-    public string Label => "Current status";
-
-    public string Description =>
+    public override string Description =>
         "The hours since the last glucose reading, the hours left on the sensor and the site, and the insulin and carbs on board, now.";
 
-    public Type ParametersType => typeof(CurrentStatusParameters);
+    public override string RequiredScope => Scope.GlucoseRead;
 
-    public string RequiredScope => Scope.GlucoseRead;
-
-    public IReadOnlyList<ReportField> Fields { get; } =
+    public override IReadOnlyList<ReportField> Fields { get; } =
     [
         new(HoursSinceReading, "Hours since the last reading", ReportFieldKind.Number, "h",
             "Hours from the latest glucose reading to now.") { FlagFact = ReportFlagFact.Live },
@@ -63,19 +62,15 @@ internal sealed class CurrentStatusDataset : IReportDataset
             Scope.TreatmentsRead) { FlagFact = ReportFlagFact.Live },
     ];
 
-    public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.StatTiles, ReportPanelKind.Table];
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.StatTiles, ReportPanelKind.Table];
 
-    public IReadOnlyList<ReportMark> Marks { get; } = [];
+    public override IReadOnlyList<ReportMark> Marks { get; } = [];
 
-    public TimeSpan DefaultRange => TimeSpan.FromHours(24);
+    public override TimeSpan DefaultRange => TimeSpan.FromHours(24);
 
-    public TimeSpan MaxRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
+    public override int PointBudget => 1;
 
-    public int PointBudget => 1;
-
-    public IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters) => [];
-
-    public async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public override async Task<ReportDatasetOutput> RunAsync(CurrentStatusParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         var services = request.Services;
         var now = request.Now ?? services.GetRequiredService<TimeProvider>().GetUtcNow();
@@ -90,14 +85,10 @@ internal sealed class CurrentStatusDataset : IReportDataset
             : null;
         var row = RowOf(latest, active, onBoard, now, request.ReadLog);
 
-        IReadOnlyList<ReportOmittedField> omitted =
-        [
-            .. OmittedWithout(trackers, TrackerFields, Scope.AlertsRead),
-            .. OmittedWithout(therapy, OnBoardFields, Scope.TreatmentsRead),
-        ];
+        var omitted = ReportOmittedField.Of(Fields, request);
         var lines = Lines(row, latest, request.Clock).ToList();
         if (omitted.Count > 0)
-            lines.Add($"Fields omitted: {string.Join(", ", omitted.Select(o => o.Field))} (scope not granted).");
+            lines.Add(ReportOmittedField.Line(omitted.Select(o => o.Field)));
 
         return new ReportDatasetOutput
         {
@@ -109,9 +100,6 @@ internal sealed class CurrentStatusDataset : IReportDataset
             Omitted = omitted,
         };
     }
-
-    private static IEnumerable<ReportOmittedField> OmittedWithout(bool granted, IEnumerable<string> fields, string scope) =>
-        granted ? [] : fields.Select(f => new ReportOmittedField(f, scope));
 
     /// <summary>
     /// The row from a latest reading, the running trackers and the on board figures already read, and what they took
@@ -128,7 +116,7 @@ internal sealed class CurrentStatusDataset : IReportDataset
         ReportReadLog readLog)
     {
         if (latest is not null)
-            readLog.Record("glucose", 1);
+            readLog.Record(ReportReadCategory.Glucose, 1);
 
         var row = new Dictionary<string, object?>
         {
@@ -140,18 +128,32 @@ internal sealed class CurrentStatusDataset : IReportDataset
         {
             var statuses = TrackerStatusCondenser.All(active, now.UtcDateTime);
             if (statuses.Count > 0)
-                readLog.Record("trackers", statuses.Count);
+                readLog.Record(ReportReadCategory.Trackers, statuses.Count);
             row[SensorHoursLeft] = Soonest(statuses, TrackerCategory.Sensor);
             row[SiteHoursLeft] = Soonest(statuses, TrackerCategory.Cannula, TrackerCategory.Pod);
         }
 
         if (onBoard is not null)
         {
-            readLog.Record("treatments", 0);
+            readLog.Record(ReportReadCategory.Treatments, 0);
             row[InsulinOnBoard] = onBoard.Insulin;
             row[CarbsOnBoard] = onBoard.Carbs;
         }
         return row;
+    }
+
+    public bool JudgedOnLiveReads(ReportField fact) => true;
+
+    /// <summary>
+    /// <see cref="RowOf"/> on the overview's reads, with the trackers and the on board figures only where a fact asked
+    /// needs their scope, as a read under those facts' scopes leaves the others out.
+    /// </summary>
+    public Dictionary<string, object?>? LiveRowOf(
+        FlagLiveReads live, IReadOnlyList<ReportField> facts, DateTimeOffset from, DateTimeOffset now, ReportReadLog readLog)
+    {
+        var trackers = facts.Any(f => f.Scope == Scope.AlertsRead) ? live.ActiveTrackers : null;
+        var onBoard = facts.Any(f => f.Scope == Scope.TreatmentsRead) ? live.OnBoard : null;
+        return RowOf(live.Latest, trackers, onBoard, now, readLog);
     }
 
     private static double? Soonest(IEnumerable<TrackerStatusCondenser.TrackerStatusNow> statuses, params TrackerCategory[] categories) =>

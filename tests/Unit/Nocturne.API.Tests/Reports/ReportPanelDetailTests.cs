@@ -116,24 +116,27 @@ public class Phase6ReviewTests
     [Fact]
     public void Each_comparison_row_says_which_way_it_moved()
     {
-        var rows = PeriodComparisonDataset.Rows(Side(60, 160), Side(70, 160), treatments: false, useMmol: false)
-            .ToDictionary(r => (string)r["metric"]!);
+        var comparison = PeriodComparisonCalculator.Build(Side(60, 160), Side(70, 160), Nocturne.Core.Models.V4.GlucoseUnit.MgDl);
+        var rows = PeriodComparisonDataset.Rows(comparison, treatments: false).ToDictionary(r => (string)r["metric"]!);
 
         rows["inRange"]["direction"].Should().Be("up");
         rows["mean"]["direction"].Should().Be("flat");
         rows["high"]["direction"].Should().Be("down");
     }
 
-    private static PeriodComparisonDataset.Side Side(double target, double mean) => new(
-        new ExtendedGlucoseAnalytics
+    private static PeriodComparisonCalculator.PeriodFigures Side(double target, double mean) => new(
+        new ReportAnalysisResult
         {
-            BasicStats = new BasicGlucoseStats { Count = 100, Mean = mean, Median = mean },
-            TimeInRange = new TimeInRangeMetrics
+            Analysis = new ExtendedGlucoseAnalytics
             {
-                Percentages = new TimeInRangePercentages { VeryLow = 1, Low = 3, Target = target, High = 91 - target, VeryHigh = 5 },
+                BasicStats = new BasicGlucoseStats { Count = 100, Mean = mean, Median = mean },
+                TimeInRange = new TimeInRangeMetrics
+                {
+                    Percentages = new TimeInRangePercentages { VeryLow = 1, Low = 3, Target = target, High = 91 - target, VeryHigh = 5 },
+                },
             },
         },
-        null);
+        new InsulinDeliveryStatistics());
 
     [Theory]
     [InlineData("""{ "y": ["glucoseP50"], "edges": ["glucoseP10", "glucoseP90"], "series": "sentence" }""", "panels[0].tracks[0].layers[0].bindings.series")]

@@ -249,9 +249,12 @@ public class ReportWorkspaceTests
 
         workspace.Sections.Select(s => s.Id).Should().Equal(
             "glucose", "insulin", "food", "loop", "pumpDevices", "sleep", "activityBody", "settings", "context", "alerts", "dataQuality");
+        workspace.Signals.Select(s => s.Id).Should().OnlyHaveUniqueItems();
+        workspace.Cells.Select(c => c.Signal).Should().BeSubsetOf(workspace.Signals.Select(s => s.Id), "a cell draws a signal the catalogue lists");
         foreach (var signal in workspace.Signals)
         {
             var cells = workspace.Cells.Where(c => c.Signal == signal.Id).ToList();
+            cells.Should().NotBeEmpty($"{signal.Id} is drawn under a lens");
             workspace.Sections.Single(s => s.Id == signal.Section).Groups.Should().Contain(signal.Group, signal.Id);
             signal.Lenses.Should().Equal(workspace.Lenses.Where(l => cells.Any(c => c.Lens == l)), signal.Id);
             signal.MaxRangeHours.Should().Be(cells.Max(c => c.MaxRangeHours), signal.Id);
@@ -268,9 +271,7 @@ public class ReportWorkspaceTests
     public void Every_signal_names_a_source_of_data_the_availability_check_can_read()
     {
         ReportWorkspace.SignalTable.Should().OnlyContain(s => s.Sources.Length > 0);
-        ReportWorkspace.SignalTable.SelectMany(s => s.Sources).Distinct()
-            .Should().OnlyContain(source => ReportDataSources.All.ContainsKey(source) && ReportDataSources.Scopes[source].Count > 0);
-        ReportDataSources.Scopes.Keys.Should().BeEquivalentTo(ReportDataSources.All.Keys);
+        ReportWorkspace.SignalTable.SelectMany(s => s.Sources).Distinct().Should().OnlyContain(source => source.Scopes.Count > 0);
         ReportWorkspace.SignalTable.Select(s => s.Id).Should().Equal(Workspace().Signals.Select(s => s.Id));
     }
 

@@ -1,4 +1,6 @@
+using System.ComponentModel;
 using System.Globalization;
+using System.Text.Json.Serialization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Reports.Goals;
 using Nocturne.API.Services.Analytics;
@@ -9,6 +11,39 @@ using Nocturne.Core.Models.Goals;
 
 namespace Nocturne.API.Reports.Datasets;
 
+[Description(
+    "goals: the person's goals as steps over time, one row per step: when it came into force, when it ended (the start of "
+    + "the next step, or when it was retired), its value under its fact's field in the display unit, its comparison, its due "
+    + "date and when it was reached. Times are cut to the range. A proposed goal is not drawn until it is accepted, and a "
+    + "declined goal never is.")]
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record GoalsParameters : ReportDatasetParameters
+{
+    public const string Name = "goals";
+
+    [Description("Only the goals of one fact: its dataset and field, as the goal facts list names them. Optional; every goal when missing. With 'goal', the fact of that goal, which names the field a chart layer draws.")]
+    [DisplayName("Fact")]
+    public GoalFactParameter? Fact { get; init; }
+
+    [Description("Only one goal, by its id, and the steps it follows. Optional; every goal when missing. A chart layer of one goal also sends its 'fact', or the field to draw in 'y'.")]
+    [DisplayName("Goal")]
+    public string? Goal { get; init; }
+}
+
+[Description("A fact a goal compares: a period fact of a dataset.")]
+[DisplayName("Fact")]
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record GoalFactParameter
+{
+    [Description("The dataset of the fact, such as glucose_statistics.")]
+    [JsonRequired]
+    public string Dataset { get; init; } = "";
+
+    [Description("The fact: a period fact of the dataset, such as timeInRangePercent.")]
+    [JsonRequired]
+    public string Field { get; init; } = "";
+}
+
 /// <summary>
 /// The person's goals as steps over time, read as <c>GET /api/v4/goals</c> reads them: one row per step that came into
 /// force. A step's value is held under its fact's own field (<see cref="FactFields"/>), so a step shares the axis of the
@@ -16,17 +51,13 @@ namespace Nocturne.API.Reports.Datasets;
 /// or the 24-hour limit keep from the step's fact (<see cref="GoalJudging.ShowsRecord"/>, <see cref="GoalViews.StateOf"/>),
 /// as the goals API hides them. A step has no met state: met is the goals API's judgement.
 /// </summary>
-internal sealed class GoalsDataset : IReportDataset
+internal sealed class GoalsDataset : ReportDataset<GoalsParameters>
 {
-    public string Name => GoalsParameters.Name;
+    public override string Label => "Goals";
 
-    public string Label => "Goals";
+    public override string Description => "The person's goals as steps: each value from when it came into force to when it ended, and when it was reached.";
 
-    public string Description => "The person's goals as steps: each value from when it came into force to when it ended, and when it was reached.";
-
-    public Type ParametersType => typeof(GoalsParameters);
-
-    public string RequiredScope => Scope.ReportsRead;
+    public override string RequiredScope => Scope.ReportsRead;
 
     internal const string StartField = "start";
     internal const string EndField = "end";
@@ -53,7 +84,7 @@ internal sealed class GoalsDataset : IReportDataset
                     Aggregate: ReportAggregate.Last))))
             .ToDictionary(x => x.Key, x => x.Field);
 
-    public IReadOnlyList<ReportField> Fields { get; } =
+    public override IReadOnlyList<ReportField> Fields { get; } =
     [
         new(StartField, "Start", ReportFieldKind.Time, null,
             "When the step came into force: when an owner set it or accepted it. The start of the range for a step in force before it."),
@@ -72,21 +103,21 @@ internal sealed class GoalsDataset : IReportDataset
         new(GoalField, "Goal", ReportFieldKind.Category, null, "The goal's id."),
     ];
 
-    public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
 
-    public IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Steps, ReportMark.Points];
+    public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Steps, ReportMark.Points];
 
     private static readonly string DefaultFact = FactFields.Values.First().Name;
 
-    public ReportLayerBindings? DefaultBindings(ReportMark mark) => DefaultBindings(mark, new GoalsParameters());
+    public override ReportLayerBindings? DefaultBindings(ReportMark mark) => DefaultBindings(mark, new GoalsParameters());
 
     /// <summary>
     /// Steps of the goals' values, reached steps marked; or the due dates as points. A layer that reads one fact draws
     /// that fact's field, else the first fact's.
     /// </summary>
-    public ReportLayerBindings? DefaultBindings(ReportMark mark, ReportDatasetParameters parameters)
+    public override ReportLayerBindings? DefaultBindings(ReportMark mark, GoalsParameters parameters)
     {
-        var y = ((GoalsParameters)parameters).Fact is { } fact && FactFields.TryGetValue((fact.Dataset, fact.Field), out var field)
+        var y = parameters.Fact is { } fact && FactFields.TryGetValue((fact.Dataset, fact.Field), out var field)
             ? field.Name
             : DefaultFact;
         return mark switch
@@ -101,17 +132,16 @@ internal sealed class GoalsDataset : IReportDataset
     /// A layer of one goal draws the value of that goal's fact, which only <c>fact</c> or the layer's own <c>y</c> can name:
     /// the spec is checked without reading the goals.
     /// </summary>
-    public IEnumerable<(string Field, string Message)> ValidateLayer(ReportDatasetParameters parameters, ReportMark mark, IReadOnlySet<string> sentBindings)
+    public override IEnumerable<(string Field, string Message)> ValidateLayer(GoalsParameters parameters, ReportMark mark, IReadOnlySet<string> sentBindings)
     {
-        var goals = (GoalsParameters)parameters;
-        if (goals.Goal is not null && goals.Fact is null && !sentBindings.Contains("y"))
+        if (parameters.Goal is not null && parameters.Fact is null && !sentBindings.Contains("y"))
             yield return ("fact", "Send the fact of the goal with its id, or send the field to draw in 'y'.");
     }
 
     /// <summary>A layer that reads one fact's goals holds the goals' values only under that fact's field.</summary>
-    public IEnumerable<(string Field, string Message)> ValidateBindings(ReportLayerBindings bindings, ReportDatasetParameters parameters)
+    public override IEnumerable<(string Field, string Message)> ValidateBindings(ReportLayerBindings bindings, GoalsParameters parameters)
     {
-        if (((GoalsParameters)parameters).Fact is not { } fact || !FactFields.TryGetValue((fact.Dataset, fact.Field), out var chosen))
+        if (parameters.Fact is not { } fact || !FactFields.TryGetValue((fact.Dataset, fact.Field), out var chosen))
             yield break;
         var factNames = FactFields.Values.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
         var others = (bindings.Y ?? []).Where(name => name != chosen.Name && factNames.Contains(name)).ToList();
@@ -120,7 +150,7 @@ internal sealed class GoalsDataset : IReportDataset
                 + $"{string.Join(", ", others.Select(name => $"'{name}'"))}. Send [\"{chosen.Name}\"].");
     }
 
-    public TimeSpan DefaultRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
+    public override TimeSpan DefaultRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
 
     /// <summary>
     /// The longest range a goals layer reads: the range of <c>rolling_figures</c>, so one chart panel holds a goal's steps
@@ -128,13 +158,12 @@ internal sealed class GoalsDataset : IReportDataset
     /// </summary>
     internal const int MaxRangeDays = 183;
 
-    public TimeSpan MaxRange => TimeSpan.FromDays(MaxRangeDays);
+    public override TimeSpan MaxRange => TimeSpan.FromDays(MaxRangeDays);
 
-    public int PointBudget => 500;
+    public override int PointBudget => 500;
 
-    public IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters)
+    public override IEnumerable<(string Field, string Message)> Validate(GoalsParameters goals)
     {
-        var goals = (GoalsParameters)parameters;
         if (goals.Goal is { } goal && !Guid.TryParse(goal, out _))
             yield return ("goal", $"'{Shorten(goal)}' is not a goal id. Send the id of a goal, as the goals list gives it.");
         if (goals.Fact is not { } fact)
@@ -152,10 +181,9 @@ internal sealed class GoalsDataset : IReportDataset
 
     private static string Shorten(string text) => text.Length <= 40 ? text : text[..40] + "...";
 
-    public async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public override async Task<ReportDatasetOutput> RunAsync(GoalsParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         var services = request.Services;
-        var parameters = (GoalsParameters)request.Parameters;
         var all = await services.GetRequiredService<IGoalRepository>().GetAllAsync(cancellationToken);
         var zone = request.Zone ?? (await services.GetRequiredService<TenantClockResolver>().ResolveAsync(cancellationToken)).Zone ?? TimeZoneInfo.Utc;
         var clock = new ReportClock(zone, request.Hour12, request.Region);

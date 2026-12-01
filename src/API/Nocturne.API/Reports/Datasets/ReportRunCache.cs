@@ -13,9 +13,9 @@ namespace Nocturne.API.Reports.Datasets;
 /// <summary>
 /// What one report run has read, so a query is read once however many panels, layers and derived
 /// sources name it: a dataset query by its key (<see cref="ReportReadKey"/>), and below that the
-/// readings and the dashboard chart payload by range, which several datasets share. The audit counts
-/// each read once. One per run (<see cref="ReportRunContext.Cache"/>); the layers run in turn, so it
-/// is not locked.
+/// readings and their analysis (<see cref="RangeAnalyticsReader.Analyse"/>) and the dashboard chart payload by range,
+/// which several datasets share. The audit counts each read once. One per run (<see cref="ReportRunContext.Cache"/>);
+/// the layers run in turn, so it is not locked.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -136,7 +136,7 @@ internal sealed class ReportRunCache
         var rows = await ReadGlucoseAsync(
             services.GetRequiredService<ISensorGlucoseRepository>(), from, to, _maxHeldReadings - kept, cancellationToken);
         if (rows.Length > 0)
-            request.ReadLog.Record("glucose", rows.Length);
+            request.ReadLog.Record(ReportReadCategory.Glucose, rows.Length);
         _glucose.RemoveAll(r => from <= r.From && r.To <= to);
         _glucose.Add(new GlucoseRead(from, to, rows));
         return rows;
@@ -219,15 +219,16 @@ internal sealed class ReportRunCache
     }
 
     /// <summary>
-    /// The insulin and carb records over the request's range as <see cref="InsulinRecords.ReadAsync"/> reads them. A range
-    /// inside one already read is taken from that read; any other is read, and recorded for the audit, once.
+    /// The insulin and carb records over the request's range as <see cref="InsulinDeliveryReader.ReadDeliveryRecordsAsync"/>
+    /// reads them. A range inside one already read is taken from that read; any other is read, and recorded for the
+    /// audit, once.
     /// </summary>
     /// <remarks>
     /// Each repository bounds its read by the record's own time, both ends inclusive, and temp basals from
     /// <see cref="StatisticsService.TempBasalReadStart"/>, which is earlier for an earlier start, so a read holds the
     /// records of every range inside it.
     /// </remarks>
-    public async Task<InsulinRecords> InsulinAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public async Task<InsulinDeliveryRecords> InsulinAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         var from = AtDatabasePrecision(request.From.UtcDateTime);
         var to = AtDatabasePrecision(request.To.UtcDateTime);
@@ -235,26 +236,28 @@ internal sealed class ReportRunCache
         if (_insulin.Find(r => r.From <= from && to <= r.To) is { } held)
             return held.Slice(from, to);
 
-        var records = await InsulinRecords.ReadAsync(services, from, to, cancellationToken);
+        var records = await services.GetRequiredService<InsulinDeliveryReader>().ReadDeliveryRecordsAsync(from, to, cancellationToken);
         if (records.Count > 0)
-            request.ReadLog.Record("treatments", records.Count);
+            request.ReadLog.Record(ReportReadCategory.Treatments, records.Count);
         _insulin.RemoveAll(r => from <= r.From && r.To <= to);
         _insulin.Add(new InsulinRead(from, to, records));
         return records;
     }
 
     /// <summary>One read of the insulin and carb records: its inclusive bounds and its records.</summary>
-    private sealed record InsulinRead(DateTime From, DateTime To, InsulinRecords Records)
+    private sealed record InsulinRead(DateTime From, DateTime To, InsulinDeliveryRecords Records)
     {
-        public InsulinRecords Slice(DateTime from, DateTime to)
+        public InsulinDeliveryRecords Slice(DateTime from, DateTime to)
         {
             List<T> Within<T>(IReadOnlyList<T> records, Func<T, DateTime> at, DateTime start) =>
                 [.. records.Where(r => at(r) >= start && at(r) <= to)];
-            return new InsulinRecords(
-                Within(Records.ManualBoluses, b => b.Timestamp, from),
-                Within(Records.AlgorithmBoluses, b => b.Timestamp, from),
-                Within(Records.TempBasals, t => t.StartTimestamp, StatisticsService.TempBasalReadStart(from)),
-                Within(Records.BasalInjections, i => i.Timestamp, from),
+            var insulin = Records.Insulin;
+            return new InsulinDeliveryRecords(
+                new InsulinRecords(
+                    Within(insulin.ManualBoluses, b => b.Timestamp, from),
+                    Within(insulin.AlgorithmBoluses, b => b.Timestamp, from),
+                    Within(insulin.TempBasals, t => t.StartTimestamp, StatisticsService.TempBasalReadStart(from)),
+                    Within(insulin.BasalInjections, i => i.Timestamp, from)),
                 Within(Records.Carbs, c => c.Timestamp, from));
         }
     }
@@ -270,7 +273,9 @@ internal sealed class ReportRunCache
     }
 
     /// <summary>
-    /// The readings' analysis as <c>GET /api/v4/statistics/range-analytics</c> computes it, once per range.
+    /// The readings' analysis as <c>GET /api/v4/statistics/range-analytics</c> computes it
+    /// (<see cref="RangeAnalyticsReader.Analyse"/>), once per range. No treatment is read for it, so it
+    /// has no <see cref="ExtendedGlucoseAnalytics.TreatmentSummary"/>, whatever the caller's scopes.
     /// </summary>
     public async Task<ExtendedGlucoseAnalytics> AnalysisAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
     {
@@ -281,9 +286,8 @@ internal sealed class ReportRunCache
 
         var entries = await GlucoseAsync(request, cancellationToken);
         var clock = await ClockAsync(request, cancellationToken);
-        var analysis = request.Services.GetRequiredService<IStatisticsService>().AnalyzeGlucoseDataExtended(
-            entries, [], [], StatisticsService.WindowDays(request.From.UtcDateTime, request.To.UtcDateTime),
-            request.From.UtcDateTime, request.To.UtcDateTime, Population, timeZone: clock.Zone);
+        var analysis = request.Services.GetRequiredService<RangeAnalyticsReader>().Analyse(
+            entries, request.From.UtcDateTime, request.To.UtcDateTime, Population, clock);
         _analysis[key] = analysis;
         return analysis;
     }

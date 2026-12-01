@@ -4,6 +4,7 @@ using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Reports.Datasets;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.LoopAnalysis;
@@ -475,18 +476,10 @@ internal sealed record ReportDateRange
     public DateOnly To { get; init; }
 }
 
-[Description(
-    "event_response: glucose, glucose change, IOB, COB and net loop correction aligned on up to six cohorts of events "
-    + "(meals, correction boluses, sensor starts, exercise, overrides, temporary targets, unannounced rises, the starts of "
-    + "lows and highs), each spread across its events as percentiles in five-minute slots from the event; and each event "
-    + "with its figures.")]
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal record EventResponseParameters : LoopAnalysisDatasetParameters
 {
     public const string Name = "event_response";
-
-    [JsonIgnore]
-    public override string DatasetName => Name;
 
     /// <summary>
     /// The most groups a report asks for. The Meals and events endpoint takes three
@@ -622,127 +615,4 @@ internal abstract record EventListParameters : EventResponseParameters
     [DisplayName("Group")]
     [Range(1, MaxGroups)]
     public int? Group { get; init; }
-}
-
-[Description(
-    "event_outcomes: each event of up to six groups as one row: its figures (peak rise, drop, lowest reading, minutes to "
-    + "them, net insulin) and the state at the event (glucose, carbs, minutes since the last carbs, IOB, time of day), "
-    + "with the least-squares line of each figure against the value the chart lies along.")]
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record EventOutcomesParameters : EventListParameters
-{
-    public new const string Name = "event_outcomes";
-
-    [JsonIgnore]
-    public override string DatasetName => Name;
-}
-
-/// <summary>A figure of each event, as the spread of a group counts it.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<EventOutcome>))]
-internal enum EventOutcome
-{
-    [EnumMember(Value = "peakRise"), JsonStringEnumMemberName("peakRise")] PeakRise,
-    [EnumMember(Value = "minutesToPeak"), JsonStringEnumMemberName("minutesToPeak")] MinutesToPeak,
-    [EnumMember(Value = "minutesBackToStart"), JsonStringEnumMemberName("minutesBackToStart")] MinutesBackToStart,
-    [EnumMember(Value = "drop"), JsonStringEnumMemberName("drop")] Drop,
-    [EnumMember(Value = "nadir"), JsonStringEnumMemberName("nadir")] [Description("Lowest reading")] Nadir,
-    [EnumMember(Value = "minutesToNadir"), JsonStringEnumMemberName("minutesToNadir")] [Description("Minutes to lowest")] MinutesToNadir,
-    [EnumMember(Value = "glucoseAt2Hours"), JsonStringEnumMemberName("glucoseAt2Hours")] [Description("Glucose 2 hours after")] GlucoseAt2Hours,
-    [EnumMember(Value = "startGlucose"), JsonStringEnumMemberName("startGlucose")] [Description("Glucose at the event")] StartGlucose,
-    [EnumMember(Value = "netInsulin"), JsonStringEnumMemberName("netInsulin")] NetInsulin,
-    [EnumMember(Value = "gramsPerUnit"), JsonStringEnumMemberName("gramsPerUnit")] [Description("Carbs per unit")] GramsPerUnit,
-}
-
-[Description(
-    "event_outcome_spread: how one figure of each event is spread in each group: the events of each group counted in "
-    + "ranges of the figure, drawn as bars, with each group's median and middle half.")]
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record EventOutcomeSpreadParameters : EventListParameters
-{
-    public new const string Name = "event_outcome_spread";
-
-    [JsonIgnore]
-    public override string DatasetName => Name;
-
-    [Description(
-        "The figure to count. Peak rise, minutes to peak and minutes back to the start are figures of meals, unannounced "
-        + "rises, sensor starts and high starts; drop, lowest reading and minutes to lowest of the other events.")]
-    [DisplayName("Figure")]
-    public EventOutcome Outcome { get; init; } = EventOutcome.PeakRise;
-}
-
-[Description("event_occurrence: when the events of each group happen: counted by local hour of the day or by local weekday.")]
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record EventOccurrenceParameters : EventListParameters
-{
-    public new const string Name = "event_occurrence";
-
-    [JsonIgnore]
-    public override string DatasetName => Name;
-}
-
-/// <summary>Which setting a settings_evidence panel reads.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<SettingsEvidenceSetting>))]
-internal enum SettingsEvidenceSetting
-{
-    [EnumMember(Value = "basal"), JsonStringEnumMemberName("basal")] Basal,
-    [Description("ISF")]
-    [EnumMember(Value = "isf"), JsonStringEnumMemberName("isf")] Isf,
-    [EnumMember(Value = "carb_ratio"), JsonStringEnumMemberName("carb_ratio")] CarbRatio,
-}
-
-[Description(
-    "settings_evidence: the basal (per two-hour block), ISF and carb ratio (per time-of-day block) the user's own data "
-    + "shows, beside the profile's values, each with its number of episodes, spread, confidence and rejections. "
-    + "Observations from the data, not instructions.")]
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record SettingsEvidenceParameters : LoopAnalysisDatasetParameters
-{
-    public const string Name = "settings_evidence";
-
-    [JsonIgnore]
-    public override string DatasetName => Name;
-
-    [Description("Only this setting: basal, isf or carb_ratio. Optional; all three when missing. A time_series of observed against profile needs one.")]
-    public SettingsEvidenceSetting? Setting { get; init; }
-}
-
-[Description(
-    "daily_profile: every local five-minute slot of the day across the range: glucose percentiles pooled across days, "
-    + "the scheduled and delivered basal, net loop correction, IOB, COB and the target range.")]
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record DailyProfileParameters : LoopAnalysisDatasetParameters
-{
-    public const string Name = "daily_profile";
-
-    [JsonIgnore]
-    public override string DatasetName => Name;
-
-    [Description("Only these local weekdays. Optional; every day when missing.")]
-    [DisplayName("Weekdays")]
-    [Length(1, 7)]
-    public IReadOnlyList<ReportWeekday>? DayOfWeek { get; init; }
-
-    [JsonIgnore]
-    public override IReadOnlyList<ReportWeekday>? Weekdays => DayOfWeek;
-
-    [Description("Only the days that had something, or every other day. Optional; every day when missing.")]
-    public ReportDayFilter? Days { get; init; }
-}
-
-[Description(
-    "glucose_distribution_by_hour: for each local hour of the day, the glucose percentiles across the range and the "
-    + "percent of time in each glucose range.")]
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record GlucoseDistributionByHourParameters : ReportDatasetParameters
-{
-    public const string Name = "glucose_distribution_by_hour";
-
-    [JsonIgnore]
-    public override string DatasetName => Name;
-
-    [Description("Only readings on these local weekdays. Optional; every day when missing.")]
-    [DisplayName("Weekdays")]
-    [Length(1, 7)]
-    public IReadOnlyList<ReportWeekday>? DayOfWeek { get; init; }
 }
