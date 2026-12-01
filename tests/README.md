@@ -17,6 +17,23 @@ No test starts Aspire. Docker is required for everything but the unit suites.
 
 ## Running
 
+Locally, run tests through `scripts/test-gate.sh`, and only the tests near your change; the full
+suites and e2e run in CI. `AGENTS.md` ("Running tests locally") has the commands. The gate takes
+turns with every other run on the machine (`HEAVY_SLOTS` machine-wide slots, the owner format and
+dead-holder rules at the top of its slot functions) and shares one Postgres container,
+`nocturne-test-pg`, between them.
+
+That container reaches `SharedPostgres` as `NOCTURNE_TEST_PG`, a superuser connection string: with
+it set, a test process starts no container and keeps to databases named `ntr_<run>_…` on that
+server, which it drops on exit (and the next process drops those of a run that died). A test
+process that loses its hold on the server (a restart, or the machine asleep) fails its next
+fixture rather than run on. Any PostgreSQL 17 server kept for tests will do, since `SharedPostgres`
+resets the passwords of the `nocturne_*` roles on it. A database name a fixture asks for may take
+50 bytes, so that the 13 bytes of a shared server's prefix keep it within PostgreSQL's 63, in CI too.
+
+What CI and the gate run underneath (these start one Postgres container per test process unless
+`NOCTURNE_TEST_PG` is set):
+
 ```bash
 # .NET unit tests (name a project on Linux/macOS: the solution carries Windows-only projects)
 dotnet test tests/Unit/Nocturne.API.Tests --filter "Category!=Integration"
@@ -32,7 +49,7 @@ pnpm --filter @nocturne/app run test:unit --run
 pnpm --filter @nocturne/app exec vitest --config vitest.browser.config.ts --run
 pnpm --filter @nocturne/bot run test
 
-# End to end (from e2e/)
+# End to end (from e2e/; CI only for agents)
 pnpm install
 pnpm e2e            # build the images whose inputs changed, start, run everything, stop
 pnpm e2e:api        # the same, API specs only

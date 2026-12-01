@@ -37,16 +37,11 @@ dotnet build
 # does when cargo is installed:
 cd crates && cargo build --release -p nocturne-alerts-ffi
 
-# Run unit tests (excludes integration/performance)
-dotnet test --filter "Category!=Integration&Category!=Performance"
+# Run tests: only the ones near your change, always through the gate (see Testing)
+scripts/test-gate.sh dotnet tests/Unit/Nocturne.API.Tests "FullyQualifiedName~EntryServiceTests"
+scripts/test-gate.sh web-changed
 
-# Run a single test class
-dotnet test --filter "FullyQualifiedName~EntryServiceTests"
-
-# Run integration tests (requires Docker; Testcontainers starts what each suite needs)
-dotnet test --filter "Category=Integration"
-
-# End-to-end suite: production images in docker compose, vitest API + Playwright web specs
+# End-to-end suite (CI only for agents): production images in docker compose, vitest API + Playwright web specs
 cd e2e && pnpm install && pnpm e2e     # build changed images, up, run all, down
 cd e2e && pnpm e2e:up                  # leave the stack up; prints URL, token, connection string
 cd e2e && pnpm e2e:upgrade             # latest release -> this checkout on one database
@@ -551,10 +546,17 @@ Design notes:
 - **xUnit** + **FluentAssertions** + **Moq**
 - Tests mirror source structure: `tests/Unit/Nocturne.{Project}.Tests/`
 - `[Trait("Category", "Integration")]` for integration tests
-- Integration tests use `WebApplicationFactory` (see `ApiFactory`) and one shared Testcontainers
-  Postgres per test process (`tests/Shared/.../SharedPostgres.cs`, migrated once, cloned per fixture)
+- Integration tests use `WebApplicationFactory` (see `ApiFactory`) and `SharedPostgres`
+  (`tests/Shared/.../SharedPostgres.cs`, migrated once, cloned per fixture): one Testcontainers
+  Postgres per test process, or, with `NOCTURNE_TEST_PG` set, databases of the process's own on
+  that server
 - `e2e/` runs the production images in docker compose with vitest and Playwright specs; see
-  `tests/README.md`. No test starts Aspire.
+  `tests/README.md`. No test starts Aspire. It runs in CI only.
+
+### Running tests locally
+
+Run tests only through `scripts/test-gate.sh`, and only the tests near your change: see "Running
+tests locally" in `AGENTS.md`.
 
 ## Web Frontend
 
