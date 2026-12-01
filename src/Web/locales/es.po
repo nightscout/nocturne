@@ -695,11 +695,13 @@ msgstr "Actograma con navegación mediante teclado"
 #. 0: element.hours || 3
 #. 0: element.hours || 3
 #. 0: preview.hours
+#. 0: h
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/components/actogram/Actogram.svelte
 #: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/trackers/TrackerStartDialog.svelte
+#: src/lib/utils/duration.svelte.ts
 #, python-brace-format
 msgid "{0}h"
 msgstr "{0} h"
@@ -2083,10 +2085,12 @@ msgstr "Minutos por delante"
 #. 0: minutes
 #. 0: element.minutesAhead || 30
 #. 0: minutes
+#. 0: m
 #: src/lib/components/alerts/AlertBanner.svelte
 #: src/lib/components/alerts/CriticalAlertTakeover.svelte
 #: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
+#: src/lib/utils/duration.svelte.ts
 #, python-brace-format
 msgid "{0}m"
 msgstr "{0} min"
@@ -25835,7 +25839,9 @@ msgid "{0} of {1} connectors synced"
 msgstr "{0} de {1} conectores sincronizados"
 
 #. 0: result.durationMs
+#. 0: ms
 #: src/lib/components/connectors/ManualSyncDialog.svelte
+#: src/lib/utils/duration.svelte.ts
 #, python-brace-format
 msgid "{0}ms"
 msgstr "{0} ms"
@@ -28050,20 +28056,15 @@ msgstr "Ningún ciclo del algoritmo de este intervalo estableció las basales te
 msgid "Nothing measured in this range"
 msgstr "No hay mediciones en este intervalo"
 
-#: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
-#: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
-msgid "# min"
-msgid_plural "# min"
-msgstr[0] "# min"
-msgstr[1] "# min"
+#~ msgid "# min"
+#~ msgid_plural "# min"
+#~ msgstr[0] "# min"
+#~ msgstr[1] "# min"
 
-#: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
-#: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
-#: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
-msgid "# h"
-msgid_plural "# h"
-msgstr[0] "# h"
-msgstr[1] "# h"
+#~ msgid "# h"
+#~ msgid_plural "# h"
+#~ msgstr[0] "# h"
+#~ msgstr[1] "# h"
 
 #. 0: value
 #: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
@@ -40696,17 +40697,13 @@ msgstr "No se han podido importar {0} registros."
 msgid "Less than 1 minute remaining"
 msgstr "Queda menos de 1 minuto"
 
-#. 0: Math.round(minutes)
-#: src/lib/components/migration/TimeRemaining.svelte
 #, python-brace-format
-msgid "About {0} min remaining"
-msgstr "Quedan unos {0} min"
+#~ msgid "About {0} min remaining"
+#~ msgstr "Quedan unos {0} min"
 
-#. 0: Math.floor(minutes / 60); 1: Math.round(minutes % 60)
-#: src/lib/components/migration/TimeRemaining.svelte
 #, python-brace-format
-msgid "About {0} h {1} min remaining"
-msgstr "Quedan unas {0} h y {1} min"
+#~ msgid "About {0} h {1} min remaining"
+#~ msgstr "Quedan unas {0} h y {1} min"
 
 #: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
 msgid "Could not look for the import."
@@ -55976,4 +55973,23 @@ msgstr ""
 #. 0: terms
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "The goal in force ({0}) moves to Past goals. Its record stays."
+msgstr ""
+
+#. 0: h; 1: m
+#: src/lib/utils/duration.svelte.ts
+msgid "{0}h {1}m"
+msgstr ""
+
+#: src/lib/utils/duration.svelte.ts
+msgid "< 1m"
+msgstr ""
+
+#. 0: (ms / 1000).toFixed(2)
+#: src/lib/utils/duration.svelte.ts
+msgid "{0}s"
+msgstr ""
+
+#. 0: formatMinutesDuration(minutes)
+#: src/lib/components/migration/TimeRemaining.svelte
+msgid "About {0} remaining"
 msgstr ""

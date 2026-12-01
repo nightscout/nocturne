@@ -686,11 +686,13 @@ msgstr ""
 #. 0: element.hours || 3
 #. 0: element.hours || 3
 #. 0: preview.hours
+#. 0: h
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/components/actogram/Actogram.svelte
 #: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/trackers/TrackerStartDialog.svelte
+#: src/lib/utils/duration.svelte.ts
 msgid "{0}h"
 msgstr ""
 
@@ -2056,10 +2058,12 @@ msgstr ""
 #. 0: minutes
 #. 0: element.minutesAhead || 30
 #. 0: minutes
+#. 0: m
 #: src/lib/components/alerts/AlertBanner.svelte
 #: src/lib/components/alerts/CriticalAlertTakeover.svelte
 #: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
+#: src/lib/utils/duration.svelte.ts
 msgid "{0}m"
 msgstr ""
 
@@ -25320,7 +25324,9 @@ msgid "{0} of {1} connectors synced"
 msgstr ""
 
 #. 0: result.durationMs
+#. 0: ms
 #: src/lib/components/connectors/ManualSyncDialog.svelte
+#: src/lib/utils/duration.svelte.ts
 msgid "{0}ms"
 msgstr ""
 
@@ -27455,20 +27461,15 @@ msgstr ""
 msgid "Nothing measured in this range"
 msgstr ""
 
-#: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
-#: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
-msgid "# min"
-msgid_plural "# min"
-msgstr[0] ""
-msgstr[1] ""
+#~ msgid "# min"
+#~ msgid_plural "# min"
+#~ msgstr[0] ""
+#~ msgstr[1] ""
 
-#: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
-#: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
-#: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
-msgid "# h"
-msgid_plural "# h"
-msgstr[0] ""
-msgstr[1] ""
+#~ msgid "# h"
+#~ msgid_plural "# h"
+#~ msgstr[0] ""
+#~ msgstr[1] ""
 
 #. 0: value
 #: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
@@ -39787,15 +39788,11 @@ msgstr ""
 msgid "Less than 1 minute remaining"
 msgstr ""
 
-#. 0: Math.round(minutes)
-#: src/lib/components/migration/TimeRemaining.svelte
-msgid "About {0} min remaining"
-msgstr ""
+#~ msgid "About {0} min remaining"
+#~ msgstr ""
 
-#. 0: Math.floor(minutes / 60); 1: Math.round(minutes % 60)
-#: src/lib/components/migration/TimeRemaining.svelte
-msgid "About {0} h {1} min remaining"
-msgstr ""
+#~ msgid "About {0} h {1} min remaining"
+#~ msgstr ""
 
 #: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
 msgid "Could not look for the import."
@@ -55040,4 +55037,23 @@ msgstr ""
 #. 0: terms
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "The goal in force ({0}) moves to Past goals. Its record stays."
+msgstr ""
+
+#. 0: h; 1: m
+#: src/lib/utils/duration.svelte.ts
+msgid "{0}h {1}m"
+msgstr ""
+
+#: src/lib/utils/duration.svelte.ts
+msgid "< 1m"
+msgstr ""
+
+#. 0: (ms / 1000).toFixed(2)
+#: src/lib/utils/duration.svelte.ts
+msgid "{0}s"
+msgstr ""
+
+#. 0: formatMinutesDuration(minutes)
+#: src/lib/components/migration/TimeRemaining.svelte
+msgid "About {0} remaining"
 msgstr ""
