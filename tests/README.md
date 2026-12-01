@@ -218,8 +218,11 @@ CI collects Cobertura coverage from the .NET jobs (`unit`, `integration-db` and 
 assemblies, migrations and generated code). The quarantined run in `integration-api` collects none.
 CI also collects coverage from the web vitest suites (`--coverage`, the v8 provider). The app's
 suites (`web-app-unit` and the `web-app-browser` shards) collect it only on pushes to main and
-manual runs, for the trend. An app figure from the node suite alone would understate it, so a pull
-request's report and gate leave the app out; the shards' reports merge line by line. The
+manual runs (`APP_COVERAGE`), for the trend. An app figure from the node suite alone would
+understate it, so a pull request's report and gate leave the app out, and its patch line counts the
+changed app source lines as not measured. Each shard uploads its raw istanbul coverage, and the
+`coverage` job merges it with `src/Web/packages/app/tools/merge-coverage.mjs` before writing
+Cobertura, so a branch whose arms different shards hit counts as one run would count it. The
 `coverage` job merges the .NET reports with ReportGenerator and runs
 `.github/scripts/coverage-report.mjs`, which writes line and branch coverage per area (API,
 Infrastructure, Core, Connectors, Services, app, bot, portal, bridge, cms), the change against
