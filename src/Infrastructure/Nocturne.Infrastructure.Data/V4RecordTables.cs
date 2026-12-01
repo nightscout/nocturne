@@ -674,7 +674,7 @@ internal sealed class V4RecordTable<T> : V4RecordTable
 
     public override Task<int> SoftDeleteAsync(
         NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct) =>
-        db.AuditedSoftDeleteAsync(Selected(db, selector), audit, selector.Scope, ct);
+        db.AuditedSoftDeleteAsync(Selected(db, selector), audit, selector.Scope, ct: ct);
 
     public override Task<int> AllowReimportAsync(
         NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct) =>

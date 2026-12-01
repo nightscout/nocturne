@@ -1258,7 +1258,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         NocturneDbContext ctx, IQueryable<TEntity> rows, string scope, DuplicateDelete duplicates,
         WriteOrigin origin, CancellationToken ct)
     {
-        var result = await ctx.AuditedSoftDeleteWithEntitiesAsync(rows, AuditContext, scope, ct, duplicates);
+        var result = await ctx.AuditedSoftDeleteWithEntitiesAsync(rows, AuditContext, scope, duplicates, ct);
 
         if (result.Collapsed)
         {

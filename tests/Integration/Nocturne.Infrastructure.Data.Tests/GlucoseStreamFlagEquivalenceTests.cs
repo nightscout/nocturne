@@ -178,7 +178,7 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         await using (var db = Context(tenant, statements))
         {
             var deleted = await db.AuditedSoftDeleteWithEntitiesAsync(
-                db.SensorGlucose.Where(e => e.DataSource == "dexcom"), Audit, "test", default, DuplicateDelete.PromoteSurvivor);
+                db.SensorGlucose.Where(e => e.DataSource == "dexcom"), Audit, "test", DuplicateDelete.PromoteSurvivor);
             deleted.Count.Should().Be(pairs);
             deleted.Promoted.Should().HaveCount(pairs);
         }

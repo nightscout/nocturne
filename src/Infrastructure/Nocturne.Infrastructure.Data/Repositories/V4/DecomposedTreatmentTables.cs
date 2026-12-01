@@ -162,11 +162,11 @@ internal sealed class DecomposedTreatmentTable<T>(
         => db.AuditedSoftDeleteWithIdsAsync(
             rowsOf(db).Where(e => e.LegacyId != null && legacyIds.Contains(e.LegacyId)
                          && (source == null || e.DataSource == source)),
-            audit, scope, ct, duplicates);
+            audit, scope, duplicates, ct);
 
     public override Task<int> SoftDeleteInWindowAsync(
         NocturneDbContext db, DateTime? from, DateTime? to, IAuditContext audit, string scope, CancellationToken ct)
-        => db.AuditedSoftDeleteAsync(inWindow(rowsOf(db), from, to), audit, scope, ct);
+        => db.AuditedSoftDeleteAsync(inWindow(rowsOf(db), from, to), audit, scope, ct: ct);
 
     public override Task<List<Guid>> IdsInWindowAsync(NocturneDbContext db, DateTime? from, DateTime? to, CancellationToken ct)
         => inWindow(rowsOf(db), from, to).AsNoTracking().Select(e => e.Id).ToListAsync(ct);

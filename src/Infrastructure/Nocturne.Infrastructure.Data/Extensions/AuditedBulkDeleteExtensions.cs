@@ -139,8 +139,8 @@ public static class AuditedBulkDeleteExtensions
     /// The key the delete was issued against (e.g. <c>data_source=dexcom-connector</c>), recorded on
     /// the summary row — without it the row cannot say which records it covered.
     /// </param>
-    /// <param name="ct">The cancellation token.</param>
     /// <param name="duplicates">What happens to the other copies in the deleted rows' duplicate groups.</param>
+    /// <param name="ct">The cancellation token.</param>
     /// <returns>
     /// The number of records soft-deleted that the caller's history clamp shows it. The summary row
     /// counts every record deleted.
@@ -150,8 +150,8 @@ public static class AuditedBulkDeleteExtensions
         IQueryable<T> query,
         IAuditContext? auditContext,
         string scope,
-        CancellationToken ct = default,
-        DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor) where T : class, ISoftDeletable
+        DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor,
+        CancellationToken ct = default) where T : class, ISoftDeletable
     {
         return await context.ExecuteInTransactionJudgedByCommitAsync(
             async token =>
@@ -175,10 +175,10 @@ public static class AuditedBulkDeleteExtensions
         IQueryable<T> query,
         IAuditContext? auditContext,
         string scope,
-        CancellationToken ct = default,
-        DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor) where T : class, IAuditable, ISoftDeletable
+        DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor,
+        CancellationToken ct = default) where T : class, IAuditable, ISoftDeletable
     {
-        var result = await context.AuditedSoftDeleteWithEntitiesAsync(query, auditContext, scope, ct, duplicates);
+        var result = await context.AuditedSoftDeleteWithEntitiesAsync(query, auditContext, scope, duplicates, ct);
         return new AuditedSoftDeleteResult<Guid>(
             result.Count, result.Entities.Select(IdOf).ToList(), result.Promoted);
     }
@@ -199,8 +199,8 @@ public static class AuditedBulkDeleteExtensions
         IQueryable<T> query,
         IAuditContext? auditContext,
         string scope,
-        CancellationToken ct = default,
-        DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor) where T : class, IAuditable, ISoftDeletable
+        DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor,
+        CancellationToken ct = default) where T : class, IAuditable, ISoftDeletable
     {
         return await context.ExecuteInTransactionJudgedByCommitAsync(async token =>
         {

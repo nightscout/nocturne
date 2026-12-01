@@ -379,7 +379,7 @@ public class SleepSessionRepository : ISleepSessionRepository
         await using var lease = await OpenAsync(cancellationToken);
         var ctx = lease.Context;
         return await ctx.AuditedSoftDeleteAsync(
-            FromSourceApp(ctx, source, sourceApp), auditContext, scope, cancellationToken);
+            FromSourceApp(ctx, source, sourceApp), auditContext, scope, ct: cancellationToken);
     }
 
     /// <inheritdoc />

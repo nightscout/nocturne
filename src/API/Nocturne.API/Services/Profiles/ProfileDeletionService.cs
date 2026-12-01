@@ -78,26 +78,26 @@ public class ProfileDeletionService : IProfileDeletionService
         await using var ctx = await _contextFactory.CreateAsync(ct);
         var scope = $"profile_name={profileName}";
 
+        // The therapy settings go last: the projection keys on them, so while a therapy-settings row
+        // survives the profile still resolves. A roll-back therefore cannot leave a name whose schedules
+        // are gone but which every legacy consumer still reads as present.
         var deleted = await ctx.ExecuteInTransactionAsync(
             async token =>
                 await ctx.AuditedSoftDeleteAsync(
                     ctx.BasalSchedules.Where(e => e.ProfileName == profileName),
-                    _auditContext, scope, token)
+                    _auditContext, scope, ct: token)
                 + await ctx.AuditedSoftDeleteAsync(
                     ctx.CarbRatioSchedules.Where(e => e.ProfileName == profileName),
-                    _auditContext, scope, token)
+                    _auditContext, scope, ct: token)
                 + await ctx.AuditedSoftDeleteAsync(
                     ctx.SensitivitySchedules.Where(e => e.ProfileName == profileName),
-                    _auditContext, scope, token)
+                    _auditContext, scope, ct: token)
                 + await ctx.AuditedSoftDeleteAsync(
                     ctx.TargetRangeSchedules.Where(e => e.ProfileName == profileName),
-                    _auditContext, scope, token)
-                // Last: the projection keys on therapy settings, so while this row survives the
-                // profile still resolves. A roll-back therefore cannot leave a name whose schedules
-                // are gone but which every legacy consumer still reads as present.
+                    _auditContext, scope, ct: token)
                 + await ctx.AuditedSoftDeleteAsync(
                     ctx.TherapySettings.Where(e => e.ProfileName == profileName),
-                    _auditContext, scope, token),
+                    _auditContext, scope, ct: token),
             ct: ct);
 
         if (_legacyReads is not null)

@@ -219,9 +219,9 @@ public class DuplicateFlagEquivalenceTests(DuplicateFlagEquivalenceTests.Databas
         await using var db = await Factory(scope).CreateAsync();
         var deleted = type == RecordType.StateSpan
             ? await db.AuditedSoftDeleteAsync(
-                db.StateSpans.Where(s => s.Id == id), Audit, "test", default, DuplicateDelete.PromoteSurvivor)
+                db.StateSpans.Where(s => s.Id == id), Audit, "test", DuplicateDelete.PromoteSurvivor)
             : await db.AuditedSoftDeleteAsync(
-                db.CarbIntakes.Where(c => c.Id == id), Audit, "test", default, DuplicateDelete.PromoteSurvivor);
+                db.CarbIntakes.Where(c => c.Id == id), Audit, "test", DuplicateDelete.PromoteSurvivor);
         deleted.Should().Be(1, "the primary is inside the clamped caller's window");
     }
 
@@ -286,7 +286,7 @@ public class DuplicateFlagEquivalenceTests(DuplicateFlagEquivalenceTests.Databas
         await using var delete = Context(tenant);
         await using var transaction = await delete.Database.BeginTransactionAsync();
         var deleted = await delete.AuditedSoftDeleteWithIdsAsync(
-            delete.CarbIntakes.Where(e => e.Id == later.Primary), Audit, "test", default, DuplicateDelete.PromoteSurvivor);
+            delete.CarbIntakes.Where(e => e.Id == later.Primary), Audit, "test", DuplicateDelete.PromoteSurvivor);
         deleted.Promoted.Should().Equal(later.Copy);
 
         await using var scope = Scope(tenant);
@@ -322,7 +322,7 @@ public class DuplicateFlagEquivalenceTests(DuplicateFlagEquivalenceTests.Databas
         {
             await using var db = Context(tenant);
             return await db.AuditedSoftDeleteWithIdsAsync(
-                db.CarbIntakes.Where(e => e.Id == later.Primary), Audit, "test", default, DuplicateDelete.PromoteSurvivor);
+                db.CarbIntakes.Where(e => e.Id == later.Primary), Audit, "test", DuplicateDelete.PromoteSurvivor);
         });
         await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, delete);
 
@@ -356,7 +356,7 @@ public class DuplicateFlagEquivalenceTests(DuplicateFlagEquivalenceTests.Databas
         await using var delete = Context(tenant);
         await using var transaction = await delete.Database.BeginTransactionAsync();
         await delete.AuditedSoftDeleteWithIdsAsync(
-            delete.CarbIntakes.Where(e => e.Id == earliest.Id), Audit, "test", default, DuplicateDelete.PromoteSurvivor);
+            delete.CarbIntakes.Where(e => e.Id == earliest.Id), Audit, "test", DuplicateDelete.PromoteSurvivor);
 
         var repick = Task.Run(async () =>
         {
@@ -395,7 +395,7 @@ public class DuplicateFlagEquivalenceTests(DuplicateFlagEquivalenceTests.Databas
         await using var delete = Context(tenant);
         await using var transaction = await delete.Database.BeginTransactionAsync();
         await delete.AuditedSoftDeleteWithIdsAsync(
-            delete.SensorGlucose.Where(e => e.Id == primary.Id), Audit, "test", default, DuplicateDelete.PromoteSurvivor);
+            delete.SensorGlucose.Where(e => e.Id == primary.Id), Audit, "test", DuplicateDelete.PromoteSurvivor);
 
         var restore = Task.Run(async () =>
         {
@@ -447,7 +447,7 @@ public class DuplicateFlagEquivalenceTests(DuplicateFlagEquivalenceTests.Databas
             await using var db = Context(tenant);
             await using var transaction = await db.Database.BeginTransactionAsync();
             await db.AuditedSoftDeleteAsync(
-                db.SensorGlucose.Where(e => e.DataSource == "glooko-connector"), Audit, "test", default, DuplicateDelete.PromoteSurvivor);
+                db.SensorGlucose.Where(e => e.DataSource == "glooko-connector"), Audit, "test", DuplicateDelete.PromoteSurvivor);
             written.SetResult();
             await commit.Task;
             await transaction.CommitAsync();
@@ -729,7 +729,7 @@ public class DuplicateFlagEquivalenceTests(DuplicateFlagEquivalenceTests.Databas
         private static async Task<(int Deleted, int Promoted)> SoftDeleteAsync<T>(
             NocturneDbContext db, IQueryable<T> rows, DuplicateDelete mode) where T : class, IAuditable, ISoftDeletable
         {
-            var result = await db.AuditedSoftDeleteWithIdsAsync(rows, Audit, "test", default, mode);
+            var result = await db.AuditedSoftDeleteWithIdsAsync(rows, Audit, "test", mode);
             return (result.Count, result.Promoted.Count);
         }
 
