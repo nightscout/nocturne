@@ -1137,8 +1137,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 if (spanDrops.Count > 0)
                 {
                     var droppedSpans = await db.AuditedSoftDeleteAsync(
-                        StoredTreatmentSpans(db, [.. spanDrops]), _auditContext, "treatment_reclassified", ct,
-                        DuplicateDelete.EveryCopy);
+                        StoredTreatmentSpans(db, [.. spanDrops]), _auditContext, "treatment_reclassified",
+                        DuplicateDelete.EveryCopy, ct);
                     committed.Add(typeof(StateSpan));
                     Logger.LogDebug(
                         "Removed {Count} {RecordType} rows a reclassified treatment no longer writes",
@@ -2502,7 +2502,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (delete.CarbIntakes is { Length: > 0 } carbIntakes)
         {
             var carbs = await db.AuditedSoftDeleteAsync(
-                db.CarbIntakes.Where(c => carbIntakes.Contains(c.Id)), _auditContext, delete.Scope, ct, delete.Duplicates);
+                db.CarbIntakes.Where(c => carbIntakes.Contains(c.Id)), _auditContext, delete.Scope, delete.Duplicates, ct);
             count += carbs;
             if (carbs > 0)
                 lostRows.Add(typeof(V4Models.CarbIntake));
@@ -2510,7 +2510,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         if (delete.Spans is not null)
         {
-            var spans = await db.AuditedSoftDeleteAsync(delete.Spans, _auditContext, delete.Scope, ct, delete.Duplicates);
+            var spans = await db.AuditedSoftDeleteAsync(delete.Spans, _auditContext, delete.Scope, delete.Duplicates, ct);
             count += spans;
             if (spans > 0)
                 lostRows.Add(typeof(StateSpan));
@@ -2859,7 +2859,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     lostRows.Add(table.Model);
             }
             var spansDeleted = await db.AuditedSoftDeleteAsync(
-                LegacyTreatmentTables.ServedStateSpansInWindow(db, from, to), _auditContext, scope, token);
+                LegacyTreatmentTables.ServedStateSpansInWindow(db, from, to), _auditContext, scope, ct: token);
             deleted += spansDeleted;
             if (spansDeleted > 0)
                 lostRows.Add(typeof(StateSpan));

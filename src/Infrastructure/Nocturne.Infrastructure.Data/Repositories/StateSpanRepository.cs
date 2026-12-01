@@ -875,7 +875,7 @@ public class StateSpanRepository : IStateSpanRepository
             await db.ReopenSupersededAsync(rebuilt, StateSpanSupersessionExtensions.ReleaseCause.Rewritten, token);
             return await db.AuditedSoftDeleteAsync(
                 db.StateSpans.Where(s => rebuilt.Contains(s.Id)), auditContext: null,
-                spans == PumpFoldSpans.Suspensions ? "pump-suspension-rebuild" : "pump-mode-span-rebuild", token);
+                spans == PumpFoldSpans.Suspensions ? "pump-suspension-rebuild" : "pump-mode-span-rebuild", ct: token);
         }, ct: cancellationToken);
         if (deleted > 0)
             await ReportWrittenAsync();
@@ -1127,7 +1127,7 @@ public class StateSpanRepository : IStateSpanRepository
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var deletedCount = await db.AuditedSoftDeleteAsync(
             db.StateSpans.Where(s => s.Source == source), _auditContext,
-            $"data_source={source}", cancellationToken);
+            $"data_source={source}", ct: cancellationToken);
         if (deletedCount > 0)
             await ReportWrittenAsync();
         return deletedCount;
