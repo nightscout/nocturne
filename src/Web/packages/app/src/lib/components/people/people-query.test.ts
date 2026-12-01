@@ -355,6 +355,17 @@ describe("the request bodies", () => {
     });
   });
 
+  it("asks for goals only when told to, and never on the review read", () => {
+    expect(overviewRequest(group, EMPTY_QUERY, OverviewRuleSet.All, true)).toEqual({
+      group: GROUP,
+      rules: OverviewRuleSet.All,
+      goals: true,
+    });
+    expect(overviewRequest(EVERYONE, EMPTY_QUERY, OverviewRuleSet.All, false)).toEqual({ rules: OverviewRuleSet.All });
+    expect(reviewRequest(EVERYONE, EMPTY_QUERY, OverviewRuleSet.All, 14)).toEqual({ rules: OverviewRuleSet.All, days: 14 });
+    expect(PeopleOverviewRequestSchema.safeParse(overviewRequest(EVERYONE, EMPTY_QUERY, OverviewRuleSet.All, true)).success).toBe(true);
+  });
+
   it("sends a sort only when the viewer chose one", () => {
     expect(overviewRequest(EVERYONE, { ...EMPTY_QUERY, search: "ann" }, OverviewRuleSet.All).query).toEqual({ search: "ann" });
   });

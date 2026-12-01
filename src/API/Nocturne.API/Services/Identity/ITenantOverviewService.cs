@@ -23,14 +23,17 @@ public interface ITenantOverviewService
     /// membership, or <paramref name="credentialLimitTo24Hours"/>, limits the caller to the last
     /// 24 hours is read under that clamp. The flag rules <paramref name="rules"/> names are judged for each person
     /// (<see cref="IViewerFlagRules"/>), and their reasons merged into the person's. Only the people
-    /// <paramref name="query"/> keeps are listed, in its order; an empty query keeps everyone in the order above.
+    /// <paramref name="query"/> keeps are listed, in its order; an empty query keeps everyone in the order above. With
+    /// <paramref name="goals"/>, each person the caller may read reports for carries their goals in force
+    /// (<see cref="TenantOverviewItem.Goals"/>), judged by the judging of the flag rules.
     /// </summary>
     Task<TenantOverviewResponse> GetOverviewAsync(
         Guid subjectId, IReadOnlySet<string> tokenScopes, AuthType authType,
         OverviewRuleSet rules,
         PeopleQuery query,
         bool credentialLimitTo24Hours = false,
-        CancellationToken ct = default);
+        CancellationToken ct = default,
+        bool goals = false);
 
     /// <summary>
     /// The groups the subject is in as current staff, for the People page's tabs
@@ -46,7 +49,7 @@ public interface ITenantOverviewService
     /// </summary>
     Task<TenantOverviewResponse?> GetGroupOverviewAsync(
         Guid subjectId, Guid groupId, IReadOnlySet<string> tokenScopes, AuthType authType,
-        OverviewRuleSet rules, PeopleQuery query, bool credentialLimitTo24Hours, CancellationToken ct);
+        OverviewRuleSet rules, PeopleQuery query, bool credentialLimitTo24Hours, CancellationToken ct, bool goals = false);
 
     /// <summary>
     /// <see cref="GetReviewAsync"/> for only the people of <paramref name="groupId"/> whose team's access has not
@@ -81,13 +84,15 @@ public interface ITenantOverviewService
     /// <see cref="GetGlucoseReadTenantsAsync"/> returns, whether it does not exist or the caller may not
     /// read it, and then nothing of the tenant is read. A caller with no subject of its own has no
     /// memberships, so it gets null. The read runs under the same history clamp as the overview's, and
-    /// judges the flag rules <paramref name="rules"/> names as the overview does.
+    /// judges the flag rules <paramref name="rules"/> names, and with <paramref name="goals"/> the person's goals, as the
+    /// overview does.
     /// </summary>
     Task<TenantPersonDetail?> GetPersonAsync(
         Guid? subjectId, Guid tenantId, IReadOnlySet<string> tokenScopes, AuthType authType,
         OverviewRuleSet rules,
         bool credentialLimitTo24Hours = false,
-        CancellationToken ct = default);
+        CancellationToken ct = default,
+        bool goals = false);
 
     /// <summary>
     /// <see cref="GetReviewAsync"/> for the one person of <paramref name="tenantId"/>, under the same access, clamp

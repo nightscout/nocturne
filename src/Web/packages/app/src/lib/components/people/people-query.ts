@@ -510,11 +510,19 @@ export function peopleQueryOf(query: QueryState): PeopleQuery | undefined {
   return Object.keys(body).length > 0 ? body : undefined;
 }
 
-/** The overview read of a tab. A view starts from everyone the viewer follows, so it never names a group. */
-export function overviewRequest(tab: PeopleTab, query: QueryState, rules: OverviewRuleSet): PeopleOverviewRequest {
+/**
+ * The overview read of a tab. A view starts from everyone the viewer follows, so it never names a group. With `goals`,
+ * each person carries their goals.
+ */
+export function overviewRequest(
+  tab: PeopleTab,
+  query: QueryState,
+  rules: OverviewRuleSet,
+  goals = false
+): PeopleOverviewRequest {
   const group = groupOf(tab);
   const body = peopleQueryOf(query);
-  return { ...(group ? { group } : {}), rules, ...(body ? { query: body } : {}) };
+  return { ...(group ? { group } : {}), rules, ...(body ? { query: body } : {}), ...(goals ? { goals } : {}) };
 }
 
 export function reviewRequest(

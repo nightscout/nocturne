@@ -9,10 +9,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 using System.Linq.Expressions;
 using Moq;
 using Nocturne.API.Services.Glucose;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Contracts.Alerts;
@@ -1200,10 +1202,24 @@ public partial class TenantOverviewServiceTests
         Guid? failingTenantId = null,
         Fakes? fakes = null,
         TimeProvider? clock = null,
-        IViewerFlagRules? flagRules = null)
+        IViewerFlagRules? flagRules = null,
+        Func<Guid, IGoalRepository>? goalsOf = null,
+        ITherapySettingsResolver? zones = null,
+        ServiceCollection? registered = null)
     {
-        var services = new ServiceCollection();
+        var services = registered ?? new ServiceCollection();
         (fakes ?? new Fakes()).Register(services, latest, failingTenantId);
+        if (goalsOf is not null)
+        {
+            services.AddScoped(sp => goalsOf(sp.GetRequiredService<ITenantAccessor>().TenantId));
+            AddTenantCache(services);
+        }
+        if (zones is not null)
+        {
+            services.AddSingleton(new TenantClockResolver(
+                zones, new Nocturne.Infrastructure.Data.Services.CategoryReadContext(), Mock.Of<IShareClockReader>(),
+                NullLogger<TenantClockResolver>.Instance));
+        }
         services.AddScoped<ITenantAccessor>(_ => new SettableTenantAccessor());
         services.AddScoped<ICategoryReadContext>(_ => new Nocturne.Infrastructure.Data.Services.CategoryReadContext());
         services.AddScoped<ScopeConnection>();

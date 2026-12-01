@@ -13,7 +13,8 @@ public enum PeopleLens
 
 /// <summary>
 /// The columns the People page's table can show beside the person: the Now lens's, then the Review lens's. Each shows
-/// figures the overview or the review read already holds, so a choice of columns changes no read.
+/// figures the overview or the review read already holds, so a choice of columns changes no read, except
+/// <see cref="Goals"/>: the overview reads each person's goals only while it is shown.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<PeopleColumn>))]
 public enum PeopleColumn
@@ -55,6 +56,9 @@ public enum PeopleColumn
     /// <summary>Time in range less that of the period before, in points.</summary>
     TimeInRangeChange,
 
+    /// <summary>How many of the person's goals are met, each judged over its own days rather than the review period.</summary>
+    Goals,
+
     /// <summary>The glucose percentiles of each hour of the day.</summary>
     HourlyProfile,
 
@@ -91,6 +95,7 @@ public static class PeopleColumns
         PeopleColumn.TimeBelow,
         PeopleColumn.TimeAbove,
         PeopleColumn.TimeInRangeChange,
+        PeopleColumn.Goals,
         PeopleColumn.HourlyProfile,
         PeopleColumn.Gmi,
         PeopleColumn.Cv,

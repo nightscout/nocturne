@@ -369,6 +369,7 @@ public partial class FlagFactEvaluatorTests
             new RulesOf(personal, teams.ToDictionary(t => t.Team.Id, t => t.Rules)),
             TeamsOf(harness, [.. teams.Select(t => t.Team)]),
             evaluator,
+            JudgeOf(harness),
             harness.Time);
 
     /// <summary>The teams of the viewer, as the store gives them at the harness's time.</summary>

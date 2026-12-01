@@ -5,6 +5,7 @@
   import NoFigure from "./NoFigure.svelte";
   import PersonCell from "./PersonCell.svelte";
   import ReviewBar from "./ReviewBar.svelte";
+  import GoalsCount from "./GoalsCount.svelte";
   import ReviewChange from "./ReviewChange.svelte";
   import ReviewNotice from "./ReviewNotice.svelte";
   import ReviewProfile from "./ReviewProfile.svelte";
@@ -42,7 +43,33 @@
   function toLink(event: MouseEvent) {
     row?.querySelector(LINK)?.dispatchEvent(new MouseEvent(event.type, event));
   }
+
+  /** Below the grid the goals cell is a line of its own, which a read that carries no goals does not get. */
+  const hasGoals = $derived(person.goals != null);
+
+  /**
+   * Where the goals column is among the columns shown; -1 where it is not shown. The goals are judged over their own
+   * days on a read of their own, so a notice in place of the period's figures leaves the goals cell in its column: the
+   * notice spans the columns before it, or those after it where it is the first, and an empty cell spans the rest.
+   */
+  const goalsAt = $derived(columns.indexOf(PeopleColumn.Goals));
+  const goalsFirst = $derived(goalsAt === 0);
+  const noticeSpan = $derived(goalsAt < 0 ? columns.length : goalsFirst ? columns.length - 1 : goalsAt);
+  const noticeLines = $derived(goalsAt < 0 || goalsFirst ? `${goalsFirst ? 3 : 2} / -1` : `2 / ${2 + goalsAt}`);
+  const afterGoals = $derived(goalsAt > 0 ? columns.length - goalsAt - 1 : 0);
 </script>
+
+{#snippet goalsCell()}
+  <div
+    role="cell"
+    class="order-last basis-full items-center gap-1 @2xl:order-none @2xl:basis-auto
+      {hasGoals ? 'flex' : 'hidden @2xl:flex'}"
+    data-testid="review-goals"
+  >
+    <span class="text-xs text-muted-foreground @2xl:sr-only">Goals</span>
+    <GoalsCount goals={person.goals} besidePeriod />
+  </div>
+{/snippet}
 
 {#snippet figure(value: number | undefined | null, digits: "whole" | "one")}
   {#if value != null}
@@ -154,6 +181,8 @@
         <div role="cell" class="basis-1/2 @2xl:text-right">
           <ReviewChange change={statistics.timeInRangeChange} days={cell.days} />
         </div>
+      {:else if column === PeopleColumn.Goals}
+        {@render goalsCell()}
       {:else if column === PeopleColumn.HourlyProfile}
         <div role="cell" class="hidden @4xl:block">
           {#if statistics.hourlyProfile}
@@ -198,10 +227,26 @@
       {/if}
     {/each}
   {:else}
-    <div role="cell" aria-colspan={columns.length} class="@2xl:col-[2/-1]">
-      {#if cell.kind !== "read-failed"}
-        <ReviewNotice {cell} />
-      {/if}
-    </div>
+    {#if goalsFirst}
+      {@render goalsCell()}
+    {/if}
+    {#if noticeSpan > 0}
+      <div role="cell" aria-colspan={noticeSpan} class="@2xl:col-(--notice-lines)" style:--notice-lines={noticeLines}>
+        {#if cell.kind !== "read-failed"}
+          <ReviewNotice {cell} />
+        {/if}
+      </div>
+    {/if}
+    {#if goalsAt > 0}
+      {@render goalsCell()}
+    {/if}
+    {#if afterGoals > 0}
+      <div
+        role="cell"
+        aria-colspan={afterGoals}
+        class="hidden @2xl:col-(--after-goals) @2xl:block"
+        style:--after-goals="{3 + goalsAt} / -1"
+      ></div>
+    {/if}
   {/if}
 </div>

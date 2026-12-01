@@ -12,6 +12,9 @@
   import PersonDayTrace from "./PersonDayTrace.svelte";
   import PersonEntries from "./PersonEntries.svelte";
   import PersonProfile from "./PersonProfile.svelte";
+  import PersonGoals from "./PersonGoals.svelte";
+  import { RULES_PENDING_REREAD_MS } from "./people-overview.svelte.js";
+  import { goalsPending } from "./person-goals.svelte.js";
   import PersonReading from "./PersonReading.svelte";
   import PersonStatusLine from "./PersonStatusLine.svelte";
   import {
@@ -40,7 +43,7 @@
   const siteHref = $derived(personHref(person, baseDomain));
   const query = $derived(
     person.tenantId
-      ? getPerson({ tenantId: person.tenantId, rules: OverviewRuleSet.All })
+      ? getPerson({ tenantId: person.tenantId, rules: OverviewRuleSet.All, goals: true })
       : null
   );
   // A response for another person than the open one is never shown.
@@ -51,6 +54,13 @@
   const failed = $derived(!query || !!query.error);
 
   refreshOnVisible(() => query?.refresh(), PERSON_POLL_MS);
+
+  // The API reads a goal's figures in the background, so goals still being read are read again soon, as the list does.
+  $effect(() => {
+    if (!goalsPending(detail?.person)) return;
+    const reread = setTimeout(() => void query?.refresh(), RULES_PENDING_REREAD_MS);
+    return () => clearTimeout(reread);
+  });
 
   function onKeydown(event: KeyboardEvent) {
     if (placement === "side" && event.key === Key.Escape && !event.defaultPrevented) {
@@ -116,6 +126,7 @@
     <section class="p-4 empty:hidden">
       <PersonStatusLine person={shown} />
     </section>
+    <PersonGoals goals={shown.goals} />
     <section class="space-y-2 p-4">
       <PersonEntries entries={detail.entries} />
     </section>

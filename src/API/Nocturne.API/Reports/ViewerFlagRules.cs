@@ -1,7 +1,10 @@
+using Nocturne.API.Reports.Goals;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Goals;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.V4;
 
@@ -16,12 +19,15 @@ namespace Nocturne.API.Reports;
 /// follows, so nothing is read for it of anyone else. A rule whose fact no longer checks (a dataset or field gone since
 /// it was saved) is left out. A person is judged by <see cref="FlagFactEvaluator"/>, which reads nothing on the caller's
 /// flow: a read that fails does so in the background (<see cref="FlagFactReads"/>), and leaves only that person with the
-/// fixed set.
+/// fixed set. A person's goals in force are judged by the same judging (<see cref="OverviewGoals"/>), with a state of
+/// their own: goals that are still being read, or whose read failed, leave the person's reasons and filter matches as
+/// they are.
 /// </remarks>
 internal sealed class ViewerFlagRules(
     IFlagRuleRepository flagRules,
     ITeamRepository teams,
     FlagFactEvaluator evaluator,
+    GoalJudge goalJudge,
     TimeProvider time) : IViewerFlagRules
 {
     public async Task<IViewerFlagRuleRun?> BeginAsync(
@@ -30,7 +36,8 @@ internal sealed class ViewerFlagRules(
         IReadOnlyList<PeopleFilter> facts,
         IReadOnlyList<GlucoseReadTenant> people,
         bool credentialLimitTo24Hours,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool goals = false)
     {
         var held = new List<HeldRule>();
         if (rules != OverviewRuleSet.Fixed)
@@ -50,7 +57,7 @@ internal sealed class ViewerFlagRules(
                     Hold(held, rule, team: null, people: null);
         }
 
-        if (held.Count == 0 && facts.Count == 0)
+        if (held.Count == 0 && facts.Count == 0 && !goals)
             return null;
 
         var filters = facts.Select(ConditionOf).ToList();
@@ -62,7 +69,7 @@ internal sealed class ViewerFlagRules(
             .ThenBy(t => t.Id)
             .ToList();
         var conditions = held.Select(h => h.Condition).Concat(filters.OfType<FlagFactCondition>()).ToList();
-        return new Run(held, filters, applied, evaluator.Begin(conditions, credentialLimitTo24Hours));
+        return new Run(held, filters, applied, evaluator.Begin(conditions, credentialLimitTo24Hours), goalJudge, credentialLimitTo24Hours);
     }
 
     /// <summary>A fact filter's condition; null when its fact no longer checks, and then it matches no one.</summary>
@@ -136,7 +143,9 @@ internal sealed class ViewerFlagRules(
         IReadOnlyList<HeldRule> held,
         IReadOnlyList<FlagFactCondition?> filters,
         IReadOnlyList<TenantOverviewRuleTeam> teams,
-        FlagFactEvaluator.FlagJudging judging) : IViewerFlagRuleRun
+        FlagFactEvaluator.FlagJudging judging,
+        GoalJudge goalJudge,
+        bool credentialLimitTo24Hours) : IViewerFlagRuleRun
     {
         public int PeopleWithRulesPending => judging.Pending;
 
@@ -151,20 +160,30 @@ internal sealed class ViewerFlagRules(
             IReadOnlyList<TrackerInstance>? activeTrackers,
             PumpSnapshot? pump,
             OnBoardFigures? onBoard,
-            CancellationToken ct)
+            CancellationToken ct,
+            IReadOnlyList<Goal>? goals = null,
+            DateOnly? today = null)
         {
+            var inForce = goals is null
+                ? null
+                : OverviewGoals.Gate(goalJudge, goals, new GoalReader(
+                    person.AllowedScopes,
+                    MemberScopeResolver.IsHistoryClamped(
+                        credentialLimitTo24Hours, person.MembershipLimitTo24Hours, person.EffectivePermissions)));
+            var own = inForce?.Open ?? [];
             var ruled = Enumerable.Range(0, held.Count)
                 .Where(i => held[i].People is not { } people || people.Contains(person.Tenant.Id))
                 .ToList();
             var filtered = Enumerable.Range(held.Count, filters.Count(f => f is not null)).ToList();
             var checkable = filters.All(f => f is not null);
-            if (ruled.Count == 0 && filtered.Count == 0)
-                return new ViewerJudgement([], checkable);
+            if (ruled.Count == 0 && filtered.Count == 0 && own.Count == 0)
+                return new ViewerJudgement([], checkable) { Goals = inForce?.Of(new FlagPersonJudging(FlagPersonState.Judged, []), today) };
 
             var judged = await judging.JudgeAsync(
-                person, personScope, new FlagLiveReads(latest, activeTrackers, pump, onBoard), [.. ruled, .. filtered], ct);
+                person, personScope, new FlagLiveReads(latest, activeTrackers, pump, onBoard), [.. ruled, .. filtered], ct, own);
+            var stated = inForce?.Of(judged, today);
             if (judged.State != FlagPersonState.Judged)
-                return new ViewerJudgement([], filters.Count == 0);
+                return new ViewerJudgement([], filters.Count == 0) { Goals = stated };
 
             var reasons = new List<TenantOverviewAttention>();
             for (var k = 0; k < ruled.Count; k++)
@@ -173,8 +192,8 @@ internal sealed class ViewerFlagRules(
                 if (ReasonOf(rule.Rule, rule.Team, rule.Condition, judged.Judgements[k]) is { } reason)
                     reasons.Add(reason);
             }
-            var matches = checkable && judged.Judgements.Skip(ruled.Count).All(j => j.Matches);
-            return new ViewerJudgement(ShownOnce(reasons), matches);
+            var matches = checkable && judged.OfAll.Skip(ruled.Count).All(j => j.Matches);
+            return new ViewerJudgement(ShownOnce(reasons), matches) { Goals = stated };
         }
 
         public void Finish() => judging.Finish();

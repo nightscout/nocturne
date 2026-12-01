@@ -97,10 +97,31 @@ internal enum FlagPersonState
 
 /// <summary>
 /// A person's judging: every condition that applies to them, in the order <see cref="FlagFactEvaluator.FlagJudging.JudgeAsync"/>
-/// was given them, when <see cref="State"/> is judged.
+/// was given them, then the person's own conditions, each over its days to now, then each over the same days before.
+/// The conditions held for everyone and the person's own are judged apart, and neither state decides the other.
+/// <see cref="Judgements"/> has a judgement in every place only when both states are judged: a read that was not served
+/// leaves its places empty. <see cref="OfAll"/> is empty unless <see cref="State"/> is judged, and <see cref="Own"/> and
+/// <see cref="OwnPrevious"/> unless <see cref="OwnState"/> is.
 /// </summary>
 internal sealed record FlagPersonJudging(FlagPersonState State, IReadOnlyList<FlagJudgement> Judgements)
 {
+    /// <summary>How many of <see cref="Judgements"/> are the person's own conditions over their days to now.</summary>
+    public int OwnCount { get; init; }
+
+    /// <summary>What the judging found for the person's own conditions.</summary>
+    public FlagPersonState OwnState { get; init; } = FlagPersonState.Judged;
+
+    private int Shared => Judgements.Count - 2 * OwnCount;
+
+    /// <summary>The conditions the judging holds for everyone, as they apply to the person.</summary>
+    public IEnumerable<FlagJudgement> OfAll => State == FlagPersonState.Judged ? Judgements.Take(Shared) : [];
+
+    /// <summary>The person's own conditions, each over its days to now.</summary>
+    public IEnumerable<FlagJudgement> Own => OwnState == FlagPersonState.Judged ? Judgements.Skip(Shared).Take(OwnCount) : [];
+
+    /// <summary>The person's own conditions, each over the same number of days before <see cref="Own"/>'s.</summary>
+    public IEnumerable<FlagJudgement> OwnPrevious => OwnState == FlagPersonState.Judged ? Judgements.Skip(Shared + OwnCount) : [];
+
     public static readonly FlagPersonJudging Pending = new(FlagPersonState.Pending, []);
 
     public static readonly FlagPersonJudging Failed = new(FlagPersonState.Failed, []);
@@ -116,7 +137,14 @@ internal sealed record FlagFigures(IReadOnlyDictionary<string, object?> Row, Rep
 /// A read as the person's cache keeps it. <see cref="Figures"/> is null when the read failed, so the failure is kept,
 /// and logged, once per keep.
 /// </summary>
-internal sealed record FlagFactKeep(FlagFigures? Figures, DateTimeOffset ReadAt);
+internal sealed record FlagFactKeep(FlagFigures? Figures, DateTimeOffset ReadAt)
+{
+    /// <summary>
+    /// On a keep of the days before a condition's days to now: the figures of the days to now it was read back from.
+    /// The two are one pair, which serves while the keep of the days to now is read again.
+    /// </summary>
+    public FlagFigures? ToNow { get; init; }
+}
 
 /// <summary>
 /// Judges flag conditions for the people a caller follows, by the reports engine: each fact is read by its dataset,
@@ -135,6 +163,16 @@ internal sealed record FlagFactKeep(FlagFigures? Figures, DateTimeOffset ReadAt)
 /// <see cref="TimeProvider"/>.
 /// </para>
 /// <para>
+/// A person's own conditions (their goals) are judged beside the conditions held for everyone and never decide them: a
+/// goal's read that is pending or failed leaves the rules and filters as they are. Each side takes the keep its own
+/// conditions name, so a goal and a flag rule share a read exactly when their keys are equal (one read key, one read
+/// variant, one set of scopes). Each own condition is judged over the same days before too, on a keep read back from
+/// the instant the keep of its days to now was read: the two periods meet, as they do where a goal is judged by two
+/// reads at one instant (<see cref="Goals.GoalJudge"/>). The keep of the days before holds the figures it was read back
+/// from, so once the days to now are read again the earlier pair serves until the days before are read back from them:
+/// a keep's refresh never leaves a goal pending.
+/// </para>
+/// <para>
 /// A caller never reads a dataset and never waits on a read. The current status facts, and the pump's device status
 /// facts when the newest snapshot decides them (<see cref="DeviceStatusDataset.PumpRowOf"/>), are judged on the
 /// overview's own reads on every call. Every other fact is served from its keep. A person whose keep is missing or
@@ -144,7 +182,8 @@ internal sealed record FlagFactKeep(FlagFigures? Figures, DateTimeOffset ReadAt)
 /// </para>
 /// <para>
 /// A caller limited to 24 hours for a person, or lacking a fact's scopes (<see cref="FlagFacts.Scopes"/>), is not read
-/// at all. A caller gets one read-audit row per person for each period keep they are judged on, and for live facts,
+/// at all. A caller gets one read-audit row per person for each period keep they are judged on (one more where a
+/// person's own conditions are judged on a keep the caller was audited on before), and for live facts,
 /// read by the overview or kept, one per <see cref="PeriodKeep"/>. A pending or failed person gets none. A read counts
 /// as audited for a caller only once its row is enqueued.
 /// </para>
@@ -292,7 +331,7 @@ internal sealed class FlagFactEvaluator(
             _http = http;
         }
 
-        /// <summary>How many people were pending.</summary>
+        /// <summary>How many people the conditions held for everyone were pending for. A person's own conditions are not counted.</summary>
         public int Pending { get; private set; }
 
         /// <summary>Whether a condition is judged on the overview's own reads (<see cref="JudgedOnOwnReads"/>).</summary>
@@ -301,68 +340,99 @@ internal sealed class FlagFactEvaluator(
         /// <summary>
         /// The conditions <paramref name="applicable"/> indexes for <paramref name="person"/>, read in
         /// <paramref name="personScope"/> (the overview's scope for the person) and on <paramref name="live"/>. A condition
-        /// not in <paramref name="applicable"/> is neither judged nor read for the person. Pending while a read is not
-        /// kept. The person's read-audit row is enqueued before it returns judged.
+        /// not in <paramref name="applicable"/> is neither judged nor read for the person. <paramref name="own"/> are
+        /// period conditions of the person alone, judged over their days to now and over the same days before, with a
+        /// state of their own (<see cref="FlagPersonJudging.OwnState"/>). Each side is pending while a read of its own is
+        /// not kept. The person's read-audit row, for the figures the judging returns, is enqueued before it returns.
         /// </summary>
         public async Task<FlagPersonJudging> JudgeAsync(
             GlucoseReadTenant person,
             IServiceProvider personScope,
             FlagLiveReads live,
             IReadOnlyList<int> applicable,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            IReadOnlyList<FlagFactCondition>? own = null)
         {
+            own ??= [];
             var now = _evaluator.Time.GetUtcNow();
-            var judgements = new Dictionary<int, FlagJudgement>();
+            var shared = applicable.Count;
+            IReadOnlyList<FlagFactCondition> slots = [.. applicable.Select(i => _conditions[i]), .. own, .. own];
+            var judgements = new FlagJudgement[slots.Count];
             var open = new List<int>();
-            foreach (var i in applicable.Distinct())
+            for (var i = 0; i < slots.Count; i++)
             {
-                if (Uncheckable(person, _conditions[i], _credentialLimitTo24Hours) is { } uncheckable)
+                if (Uncheckable(person, slots[i], _credentialLimitTo24Hours) is { } uncheckable)
                     judgements[i] = uncheckable;
                 else
                     open.Add(i);
             }
             if (open.Count == 0)
-                return new FlagPersonJudging(FlagPersonState.Judged, [.. applicable.Select(i => judgements[i])]);
+                return new FlagPersonJudging(FlagPersonState.Judged, judgements) { OwnCount = own.Count };
 
             var cache = personScope.GetRequiredService<ITenantCache>();
-            var served = new List<ServedRead>();
+            var served = new List<(ServedRead Read, bool Own)>();
             var state = FlagPersonState.Judged;
-            void Serve(IReadOnlyList<int> judged, ServedRead read)
+            var ownState = FlagPersonState.Judged;
+            void Serve(IReadOnlyList<int> judged, ServedRead read, bool ofOwn)
             {
                 foreach (var i in judged)
-                    judgements[i] = JudgeOf(_conditions[i], read.Figures);
+                    judgements[i] = JudgeOf(slots[i], read.Figures);
                 if (!cache.TryGetLocal<bool>(read.Mark, out _))
-                    served.Add(read);
+                    served.Add((read, ofOwn));
             }
 
-            foreach (var group in open.GroupBy(i => _conditions[i].ReadKey))
+            foreach (var group in open.Where(i => i < shared).GroupBy(i => slots[i].ReadKey))
             {
                 var rest = group.ToList();
-                if (OnOwnReads(rest, live, now) is { } own)
+                if (OnOwnReads(slots, rest, live, now) is { } onOwn)
                 {
-                    Serve(own.Judged, own.Read);
-                    rest = [.. rest.Except(own.Judged)];
+                    Serve(onOwn.Judged, onOwn.Read, ofOwn: false);
+                    rest = [.. rest.Except(onOwn.Judged)];
                     if (rest.Count == 0)
                         continue;
                 }
 
-                var (kept, keptState) = Kept(person, [.. rest.Select(i => _conditions[i])], personScope, cache, now);
-                state = Worse(state, keptState);
-                if (kept is not null)
-                    Serve(rest, kept);
+                var kept = Kept(person, [.. rest.Select(i => slots[i])], personScope, cache, now);
+                state = Worse(state, kept.State);
+                if (kept.Read is not null)
+                    Serve(rest, kept.Read, ofOwn: false);
+            }
+
+            foreach (var group in open.Where(i => i >= shared && i < shared + own.Count).GroupBy(i => slots[i].ReadKey))
+            {
+                var current = group.ToList();
+                IReadOnlyList<FlagFactCondition> conditions = [.. current.Select(i => slots[i])];
+                var pair = KeptPair(person, conditions, Kept(person, conditions, personScope, cache, now), personScope, cache, now);
+                ownState = Worse(ownState, pair.State);
+                if (pair.ToNow is { } toNow && pair.Before is { } before)
+                {
+                    Serve(current, toNow, ofOwn: true);
+                    Serve([.. current.Select(i => i + own.Count)], before, ofOwn: true);
+                }
             }
 
             if (state == FlagPersonState.Pending)
-            {
                 Pending++;
-                return FlagPersonJudging.Pending;
-            }
-            if (state == FlagPersonState.Failed)
-                return FlagPersonJudging.Failed;
 
-            if (served.Count > 0)
-                await _evaluator.AuditAsync(person.Tenant, served, cache, _http, cancellationToken);
-            return new FlagPersonJudging(FlagPersonState.Judged, [.. applicable.Select(i => judgements[i])]);
+            // Each side marks a keep apart (OwnMark), so a keep a rule was audited on is audited again for the goal judged
+            // on it later, and the facts of both are named. Judged in one call, the two are in one row.
+            var returned = served
+                .Where(one => (one.Own ? ownState : state) == FlagPersonState.Judged)
+                .Select(one => one.Read)
+                .ToList();
+            if (returned.Count > 0)
+                await _evaluator.AuditAsync(person.Tenant, returned, cache, _http, cancellationToken);
+
+            if (own.Count == 0)
+            {
+                return state switch
+                {
+                    FlagPersonState.Pending => FlagPersonJudging.Pending,
+                    FlagPersonState.Failed => FlagPersonJudging.Failed,
+                    _ => new FlagPersonJudging(FlagPersonState.Judged, judgements),
+                };
+            }
+            return new FlagPersonJudging(state, judgements) { OwnCount = own.Count, OwnState = ownState };
         }
 
         /// <summary>Starts the background reads this judging found missing or ageing. It does not wait for them.</summary>
@@ -378,12 +448,14 @@ internal sealed class FlagFactEvaluator(
             : FlagPersonState.Judged;
 
         /// <summary>
-        /// The conditions of <paramref name="group"/>, one read's, that are judged on <paramref name="live"/>
+        /// The slots of <paramref name="group"/>, one read's, that are judged on <paramref name="live"/>
         /// (<see cref="JudgedOnOwnReads"/>), with the figures they are judged on; null when none are.
         /// </summary>
-        private (IReadOnlyList<int> Judged, ServedRead Read)? OnOwnReads(IReadOnlyList<int> group, FlagLiveReads live, DateTimeOffset now)
+        private (IReadOnlyList<int> Judged, ServedRead Read)? OnOwnReads(
+            IReadOnlyList<FlagFactCondition> slots, IReadOnlyList<int> group, FlagLiveReads live, DateTimeOffset now)
         {
-            var first = _conditions[group[0]];
+            FlagFactCondition Of(int i) => slots[i];
+            var first = Of(group[0]);
             var from = now - first.Dataset.DefaultRange;
             var readLog = new ReportReadLog();
             IReadOnlyList<int> judged;
@@ -391,13 +463,13 @@ internal sealed class FlagFactEvaluator(
             if (first.Dataset.Name == CurrentStatusParameters.Name)
             {
                 judged = group;
-                var trackers = group.Any(i => _conditions[i].Field.Scope == Scope.AlertsRead) ? live.ActiveTrackers : null;
-                var onBoard = group.Any(i => _conditions[i].Field.Scope == Scope.TreatmentsRead) ? live.OnBoard : null;
+                var trackers = group.Any(i => Of(i).Field.Scope == Scope.AlertsRead) ? live.ActiveTrackers : null;
+                var onBoard = group.Any(i => Of(i).Field.Scope == Scope.TreatmentsRead) ? live.OnBoard : null;
                 row = CurrentStatusDataset.RowOf(live.Latest, trackers, onBoard, now, readLog);
             }
             else if (first.Dataset.Name == DeviceStatusParameters.Name)
             {
-                judged = [.. group.Where(i => DeviceStatusDataset.PumpFields.Contains(_conditions[i].Field.Name))];
+                judged = [.. group.Where(i => DeviceStatusDataset.PumpFields.Contains(Of(i).Field.Name))];
                 row = judged.Count > 0 ? DeviceStatusDataset.PumpRowOf(live.Pump, from, now, readLog) : null;
             }
             else
@@ -408,7 +480,7 @@ internal sealed class FlagFactEvaluator(
                 return null;
 
             var figures = new FlagFigures(row, new ReportWindow(from.ToUnixTimeMilliseconds(), now.ToUnixTimeMilliseconds()), now, readLog);
-            return (judged, new ServedRead(figures, [.. judged.Select(i => _conditions[i])], LiveMark(first.ReadKey, readLog, now)));
+            return (judged, new ServedRead(figures, [.. judged.Select(Of)], LiveMark(first.ReadKey, readLog, now)));
         }
 
         /// <summary>
@@ -419,32 +491,85 @@ internal sealed class FlagFactEvaluator(
         private string LiveMark(string key, ReportReadLog readLog, DateTimeOffset now) =>
             $"flag-fact-audited:{_viewer}:live:{key}:{string.Join(',', readLog.Datasets.Order(StringComparer.Ordinal))}:{now.UtcTicks / PeriodKeep.Ticks}";
 
-        private (ServedRead? Read, FlagPersonState State) Kept(
+        /// <summary>A kept read as one judging found it: when it was read, and whether a call that serves it reads it again.</summary>
+        private readonly record struct KeptRead(ServedRead? Read, FlagPersonState State, DateTimeOffset? ReadAt, bool Ageing);
+
+        /// <summary>The background read that keeps the figures <paramref name="shared"/> are judged on.</summary>
+        private static FlagFactReads.Warm WarmOf(
+            GlucoseReadTenant person, IReadOnlyList<FlagFactCondition> shared, IServiceProvider personScope)
+        {
+            var first = shared[0];
+            var (shape, granted) = ShapeOf(shared);
+            return new FlagFactReads.Warm(
+                person.Tenant.Id, TenantReader.Of(personScope), first, shape, granted, KeepKey(first, shape, granted),
+                KeepLife(person.Tenant.Id, first.ReadKey, first.Fact.Kind));
+        }
+
+        /// <summary>The kept read <paramref name="shared"/> are judged on.</summary>
+        private KeptRead Kept(
             GlucoseReadTenant person,
             IReadOnlyList<FlagFactCondition> shared,
             IServiceProvider personScope,
             ITenantCache cache,
             DateTimeOffset now)
         {
-            var first = shared[0];
-            var (shape, granted) = ShapeOf(shared);
-            var key = KeepKey(first, shape, granted);
-            var life = KeepLife(person.Tenant.Id, first.ReadKey, first.Fact.Kind);
-            if (!cache.TryGetLocal<FlagFactKeep>(key, out var keep) || keep is null || now - keep.ReadAt >= life)
+            var warm = WarmOf(person, shared, personScope);
+            if (!cache.TryGetLocal<FlagFactKeep>(warm.Key, out var keep) || keep is null || now - keep.ReadAt >= warm.Life)
             {
-                _warms.Add(new FlagFactReads.Warm(person.Tenant.Id, TenantReader.Of(personScope), first, shape, granted, key, life));
-                return (null, FlagPersonState.Pending);
+                _warms.Add(warm);
+                return new KeptRead(null, FlagPersonState.Pending, null, false);
             }
 
             if (keep.Figures is not { } figures)
-                return (null, FlagPersonState.Failed);
+                return new KeptRead(null, FlagPersonState.Failed, keep.ReadAt, false);
 
-            if (now - keep.ReadAt >= life * RefreshAfter)
-                _warms.Add(new FlagFactReads.Warm(person.Tenant.Id, TenantReader.Of(personScope), first, shape, granted, key, life));
-            var mark = first.Fact.Kind == ReportFlagFactKind.Live
-                ? LiveMark(key, figures.ReadLog, now)
-                : $"flag-fact-audited:{_viewer}:{key}:{keep.ReadAt.UtcTicks}";
-            return (new ServedRead(figures, shared, mark), FlagPersonState.Judged);
+            var ageing = now - keep.ReadAt >= warm.Life * RefreshAfter;
+            if (ageing)
+                _warms.Add(warm);
+            var mark = shared[0].Fact.Kind == ReportFlagFactKind.Live
+                ? LiveMark(warm.Key, figures.ReadLog, now)
+                : $"flag-fact-audited:{_viewer}:{warm.Key}:{keep.ReadAt.UtcTicks}";
+            return new KeptRead(new ServedRead(figures, shared, mark), FlagPersonState.Judged, keep.ReadAt, ageing);
+        }
+
+        /// <summary>
+        /// The kept reads <paramref name="shared"/> are judged on over their days to now and over the same days before:
+        /// <paramref name="current"/> with the keep read back from the instant it was read, so the two periods meet.
+        /// Once the days to now are read again, the keep of the days before still holds the pair it was read as
+        /// (<see cref="FlagFactKeep.ToNow"/>), which serves, within its life, until the days before are read back from
+        /// the new instant. Pending only when no pair is kept; the background read first keeps the days to now.
+        /// </summary>
+        private (ServedRead? ToNow, ServedRead? Before, FlagPersonState State) KeptPair(
+            GlucoseReadTenant person,
+            IReadOnlyList<FlagFactCondition> shared,
+            KeptRead current,
+            IServiceProvider personScope,
+            ITenantCache cache,
+            DateTimeOffset now)
+        {
+            if (current.State == FlagPersonState.Failed)
+                return (null, null, FlagPersonState.Failed);
+
+            var toNow = WarmOf(person, shared, personScope);
+            var warm = toNow with { Key = toNow.Key + PreviousKeep, Current = toNow };
+            ServedRead Before(FlagFigures of, DateTimeOffset readAt) =>
+                new(of, shared, $"flag-fact-audited:{_viewer}:{warm.Key}:{readAt.UtcTicks}");
+
+            var held = cache.TryGetLocal<FlagFactKeep>(warm.Key, out var keep) && keep is not null;
+            if (held && current.Read is { } read && keep!.ReadAt == current.ReadAt)
+            {
+                if (current.Ageing)
+                    _warms.Add(warm);
+                return keep.Figures is { } figures
+                    ? (read with { Mark = read.Mark + OwnMark }, Before(figures, keep.ReadAt), FlagPersonState.Judged)
+                    : (null, null, FlagPersonState.Failed);
+            }
+
+            _warms.Add(warm);
+            return held && keep is { Figures: { } before, ToNow: { } earlier } && now - keep.ReadAt < warm.Life
+                ? (new ServedRead(earlier, shared, $"flag-fact-audited:{_viewer}:{toNow.Key}:{keep.ReadAt.UtcTicks}{OwnMark}"),
+                    Before(before, keep.ReadAt), FlagPersonState.Judged)
+                : (null, null, FlagPersonState.Pending);
         }
     }
 
@@ -461,6 +586,9 @@ internal sealed class FlagFactEvaluator(
         (new ReportReadShape([.. shared.Select(c => c.Field.Name).Distinct(StringComparer.Ordinal)]),
             shared.SelectMany(c => FlagFacts.Scopes(c.Dataset, c.Field)).ToHashSet(StringComparer.Ordinal));
 
+    /// <summary>What follows <see cref="KeepKey"/> in the key of the keep of the same days before.</summary>
+    private const string PreviousKeep = "|previous";
+
     /// <summary>The local key a period read's <see cref="FlagFactKeep"/> is held under in the person's cache.</summary>
     private static string KeepKey(FlagFactCondition first, ReportReadShape shape, IReadOnlySet<string> granted) =>
         $"flag-fact:{first.ReadKey}|{first.Dataset.ReadVariant(shape)}|{string.Join(',', granted.Order(StringComparer.Ordinal))}";
@@ -470,6 +598,9 @@ internal sealed class FlagFactEvaluator(
     /// read-audit row for them is enqueued. A mark is held on this instance only, so another instance audits again.
     /// </summary>
     private sealed record ServedRead(FlagFigures Figures, IReadOnlyList<FlagFactCondition> Conditions, string Mark);
+
+    /// <summary>What follows the mark of a keep's read where a person's own conditions were judged on it.</summary>
+    private const string OwnMark = "|own";
 
     /// <summary>One read of <paramref name="condition"/>'s dataset in <paramref name="services"/>, a scope for the person.</summary>
     internal static async Task<FlagFigures> ReadAsync(

@@ -1,6 +1,7 @@
 using Nocturne.API.Reports;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Goals;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.V4;
 
@@ -13,7 +14,8 @@ public interface IViewerFlagRules
     /// The rules <paramref name="rules"/> names that apply to <paramref name="people"/>, and <paramref name="facts"/>,
     /// ready to judge for them as one: the rules of every team <paramref name="subjectId"/> is staff of, each for the
     /// people the team follows, for <see cref="OverviewRuleSet.All"/> the subject's own rules too, for everyone, and each
-    /// fact filter (<see cref="PeopleFilterKind.Fact"/>) for everyone. Null when there is neither a rule nor a filter.
+    /// fact filter (<see cref="PeopleFilterKind.Fact"/>) for everyone. With <paramref name="goals"/>, the run also judges
+    /// each person's goals. Null when there is neither a rule nor a filter, and no goals to judge.
     /// <paramref name="credentialLimitTo24Hours"/> is the caller's credential limit, as the overview takes it.
     /// </summary>
     Task<IViewerFlagRuleRun?> BeginAsync(
@@ -22,7 +24,8 @@ public interface IViewerFlagRules
         IReadOnlyList<PeopleFilter> facts,
         IReadOnlyList<GlucoseReadTenant> people,
         bool credentialLimitTo24Hours,
-        CancellationToken ct);
+        CancellationToken ct,
+        bool goals = false);
 }
 
 /// <summary>What one read's judging found for a person.</summary>
@@ -31,7 +34,11 @@ public interface IViewerFlagRules
 /// Whether every fact filter matched. Not while the person is still being checked, a read failed, a filter cannot be
 /// checked for them, or a filter's fact no longer exists; always when there is no filter.
 /// </param>
-public sealed record ViewerJudgement(IReadOnlyList<TenantOverviewAttention> Reasons, bool MatchesFilters);
+public sealed record ViewerJudgement(IReadOnlyList<TenantOverviewAttention> Reasons, bool MatchesFilters)
+{
+    /// <summary>The person's goals in force, judged for the viewer; null when the run was given none of the person's goals.</summary>
+    public TenantOverviewGoals? Goals { get; init; }
+}
 
 /// <summary>One overview read's judging of the rules that apply to the viewer's people, and of the fact filters of their query.</summary>
 public interface IViewerFlagRuleRun
@@ -57,7 +64,11 @@ public interface IViewerFlagRuleRun
     /// comparison and value gave one. It never waits on a read. <paramref name="personScope"/> is the overview's scope
     /// for the person, and <paramref name="latest"/>, <paramref name="activeTrackers"/>, <paramref name="pump"/> and
     /// <paramref name="onBoard"/> what it already read there (trackers, pump and on board figures null where the caller
-    /// may not read them).
+    /// may not read them). <paramref name="goals"/> is every goal of the person's site, as the overview read it there:
+    /// those in force are judged by the same judging, so a goal and a rule on one fact and days share its read, and
+    /// stated as the person's own goals read states them for the viewer. Null where the overview read none.
+    /// <paramref name="today"/> is the date on the person's calendar, which says whether a goal's due date has passed;
+    /// null where no goal in force has one.
     /// </summary>
     Task<ViewerJudgement> JudgeAsync(
         GlucoseReadTenant person,
@@ -66,7 +77,9 @@ public interface IViewerFlagRuleRun
         IReadOnlyList<TrackerInstance>? activeTrackers,
         PumpSnapshot? pump,
         OnBoardFigures? onBoard,
-        CancellationToken ct);
+        CancellationToken ct,
+        IReadOnlyList<Goal>? goals = null,
+        DateOnly? today = null);
 
     /// <summary>Starts the reads left to the background. Called once, after the last person.</summary>
     void Finish();

@@ -2,6 +2,7 @@ import { getOverview } from "#lib/api/generated/myTenants.generated.remote.js";
 import type { OverviewRuleSet } from "@nocturne/api-client";
 import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
 import { followOverview } from "./live-overview.svelte.js";
+import { goalsPending } from "./person-goals.svelte.js";
 import { PERSON_POLL_MS } from "./person.js";
 import { overviewRequest, type QueryState } from "./people-query.js";
 import type { PeopleTab } from "./people-tab.js";
@@ -17,17 +18,24 @@ export type PeopleRead = { tab: PeopleTab; query: QueryState } | null;
  * feed. The read follows `read` as it changes, and there is none while it is null. `alongside` is read
  * again on each poll with it. `rules` names the flag rules the API judges beside the fixed reasons: the
  * page reads every rule that applies to the viewer, and the wall, which others in the room see too, reads
- * its teams' rules and not the viewer's own. While the API says rules or fact filters are still being
- * checked for some people, the read runs again after {@link RULES_PENDING_REREAD_MS}. Call during
+ * its teams' rules and not the viewer's own. While `goals` answers true, each person carries their goals.
+ * While the API says rules, fact filters or a person's goals are still being checked for some people, the
+ * read runs again after {@link RULES_PENDING_REREAD_MS}. Call during
  * component initialization.
  */
-export function followPeople(read: () => PeopleRead, alongside: () => void, rules: OverviewRuleSet) {
+export function followPeople(
+  read: () => PeopleRead,
+  alongside: () => void,
+  rules: OverviewRuleSet,
+  goals: () => boolean = () => false
+) {
   const query = $derived.by(() => {
     const current = read();
-    return current ? getOverview(overviewRequest(current.tab, current.query, rules)) : null;
+    return current ? getOverview(overviewRequest(current.tab, current.query, rules, goals())) : null;
   });
   $effect(() => {
-    if ((query?.current?.peopleWithRulesPending ?? 0) <= 0) return;
+    const current = query?.current;
+    if ((current?.peopleWithRulesPending ?? 0) <= 0 && !(current?.tenants ?? []).some(goalsPending)) return;
     const reread = setTimeout(() => void query?.refresh(), RULES_PENDING_REREAD_MS);
     return () => clearTimeout(reread);
   });

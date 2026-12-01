@@ -123,7 +123,7 @@ public class MyTenantsController : ControllerBase
             return caller.SubjectId is { } member
                 && await _overviewService.GetGroupOverviewAsync(
                     member, groupId, HttpContext.GetTenantlessTokenScopes(caller), caller.AuthType, flagRules, query,
-                    caller.LimitTo24Hours, ct)
+                    caller.LimitTo24Hours, ct, request.Goals == true)
                     is { } groupOverview
                 ? Ok(groupOverview)
                 : NoSuchGroup();
@@ -134,7 +134,7 @@ public class MyTenantsController : ControllerBase
 
         var overview = await _overviewService.GetOverviewAsync(
             subjectId, HttpContext.GetTenantlessTokenScopes(caller), caller.AuthType, flagRules, query,
-            caller.LimitTo24Hours, ct);
+            caller.LimitTo24Hours, ct, request.Goals == true);
         return Ok(overview);
     }
 
@@ -217,6 +217,7 @@ public class MyTenantsController : ControllerBase
     /// <inheritdoc cref="ITenantOverviewService.GetPersonAsync"/>
     /// <param name="tenantId">The person's tenant.</param>
     /// <param name="rules">The flag rules judged beside the fixed reasons; the fixed reasons only when not given.</param>
+    /// <param name="goals">Whether the person carries their goals in force (<see cref="TenantOverviewItem.Goals"/>).</param>
     /// <param name="ct">Cancels the operation.</param>
     [HttpGet("overview/person")]
     [RemoteQuery]
@@ -224,7 +225,7 @@ public class MyTenantsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TenantPersonDetail>> GetPerson(
-        [FromQuery] Guid tenantId, [FromQuery] OverviewRuleSet? rules, CancellationToken ct = default)
+        [FromQuery] Guid tenantId, [FromQuery] OverviewRuleSet? rules, [FromQuery] bool goals = false, CancellationToken ct = default)
     {
         var caller = HttpContext.GetAuthContext() ?? AuthContext.Unauthenticated();
         if (!caller.IsAuthenticated)
@@ -238,7 +239,7 @@ public class MyTenantsController : ControllerBase
 
         var person = await _overviewService.GetPersonAsync(
             caller.SubjectId, tenantId, HttpContext.GetTenantlessTokenScopes(caller), caller.AuthType, FlagRulesOf(rules),
-            caller.LimitTo24Hours, ct);
+            caller.LimitTo24Hours, ct, goals);
         return person is null
             ? Problem(
                 detail: "No such person.",
@@ -336,7 +337,11 @@ public record CreateMyTenantRequest(string Slug, string DisplayName);
 /// <param name="Group">One of the caller's groups (<see cref="MyTenantsController.GetGroups"/>); 404 for any other. Everyone the caller follows when left out.</param>
 /// <param name="Rules">The flag rules judged beside the fixed reasons; the fixed reasons only when left out.</param>
 /// <param name="Query">The slice of them to read; everyone, in the read's own order, when left out.</param>
-public sealed record PeopleOverviewRequest(Guid? Group, OverviewRuleSet? Rules, PeopleQuery? Query);
+public sealed record PeopleOverviewRequest(Guid? Group, OverviewRuleSet? Rules, PeopleQuery? Query)
+{
+    /// <summary>Whether each person carries their goals in force (<see cref="TenantOverviewItem.Goals"/>); not when left out.</summary>
+    public bool? Goals { get; init; }
+}
 
 /// <summary>A read of the period statistics of the people the caller follows.</summary>
 /// <param name="Days">The length of the period: 14, 30 or 90.</param>

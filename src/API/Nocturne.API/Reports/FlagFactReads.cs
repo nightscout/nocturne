@@ -51,6 +51,11 @@ internal sealed class FlagFactReads
     public int Size { get; }
 
     /// <summary>A read to keep for a person, and the reader and key it is kept under.</summary>
+    /// <param name="Current">
+    /// For a read of the condition's days before its days to now: the read of the days to now. The read is kept first,
+    /// and the days before are read back from the instant it was read, so the two periods meet. The keep of the days
+    /// before holds the figures it was read back from (<see cref="FlagFactKeep.ToNow"/>).
+    /// </param>
     internal sealed record Warm(
         Guid TenantId,
         TenantReader Reader,
@@ -58,7 +63,8 @@ internal sealed class FlagFactReads
         ReportReadShape Shape,
         IReadOnlySet<string> Granted,
         string Key,
-        TimeSpan Life);
+        TimeSpan Life,
+        Warm? Current = null);
 
     /// <summary>Starts <paramref name="warms"/> in the background and returns at once.</summary>
     public void Start(IReadOnlyList<Warm> warms)
@@ -92,10 +98,30 @@ internal sealed class FlagFactReads
         await using var scope = TenantJobScope.OpenFor(_scopes, warm.Reader, FlagFactEvaluator.AuditEndpoint);
         var services = scope.ServiceProvider;
         var cache = services.GetRequiredService<ITenantCache>();
-        var refresh = warm.Life * FlagFactEvaluator.RefreshAfter;
+        if (warm.Current is not { } current)
+        {
+            await KeptAsync(warm, cache, services);
+            return;
+        }
+
+        var toNow = await KeptAsync(current, cache, services);
         await cache.GetOrCreateLocalAsync(
             warm.Key,
-            () => LimitedAsync(() => KeepAsync(warm, services)),
+            async () => toNow.Figures is null
+                ? new FlagFactKeep(null, toNow.ReadAt)
+                : (await LimitedAsync(() => KeepAsync(warm, services, toNow.ReadAt))) with { ToNow = toNow.Figures },
+            warm.Life,
+            keep => keep.ReadAt == toNow.ReadAt,
+            CancellationToken.None);
+    }
+
+    /// <summary>The keep of <paramref name="warm"/>, read now unless one is held that is not yet due to be read again.</summary>
+    private Task<FlagFactKeep> KeptAsync(Warm warm, ITenantCache cache, IServiceProvider services)
+    {
+        var refresh = warm.Life * FlagFactEvaluator.RefreshAfter;
+        return cache.GetOrCreateLocalAsync(
+            warm.Key,
+            () => LimitedAsync(() => KeepAsync(warm, services, anchor: null)),
             warm.Life,
             keep => _time.GetUtcNow() - keep.ReadAt < refresh,
             CancellationToken.None);
@@ -114,14 +140,21 @@ internal sealed class FlagFactReads
         }
     }
 
-    /// <summary>The person's read, or a failed keep when it fails, logged once for the keep it makes.</summary>
-    private async Task<FlagFactKeep> KeepAsync(Warm warm, IServiceProvider services)
+    /// <summary>
+    /// The person's read, or a failed keep when it fails, logged once for the keep it makes. With <paramref name="anchor"/>,
+    /// the instant the days to now were read at, the read covers the days before them and is kept under that instant.
+    /// </summary>
+    private async Task<FlagFactKeep> KeepAsync(Warm warm, IServiceProvider services, DateTimeOffset? anchor)
     {
-        var now = _time.GetUtcNow();
+        var now = anchor ?? _time.GetUtcNow();
+        var to = anchor is null
+            ? now
+            : now.AddDays(-(warm.Condition.Days ?? throw new InvalidOperationException(
+                $"{warm.Condition.Dataset.Name}.{warm.Condition.Field.Name} has no days, so no days before them")));
         try
         {
             return new FlagFactKeep(
-                await FlagFactEvaluator.ReadAsync(warm.Condition, warm.Shape, warm.Granted, services, now, CancellationToken.None),
+                await FlagFactEvaluator.ReadAsync(warm.Condition, warm.Shape, warm.Granted, services, to, CancellationToken.None),
                 now);
         }
         // The one person's read is the boundary: whatever fails it, the store or a defect, is kept as a failure for the

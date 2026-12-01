@@ -303,11 +303,23 @@ describe("PeoplePage group tabs", () => {
     expect(page.getByText(/You cannot see/).elements()).toHaveLength(0);
   });
 
+  it("reads each person's goals only while the Review lens shows the Goals column", async () => {
+    openAt("?group=0193b6a0-0000-7000-8000-000000000002&lens=review&days=30&cols=time-in-ranges.goals");
+
+    await expect.element(tab("Oak cabin")).toHaveAttribute("aria-selected", "true");
+    expect(calls.overview).toContainEqual({
+      group: "0193b6a0-0000-7000-8000-000000000002",
+      rules: OverviewRuleSet.All,
+      goals: true,
+    });
+  });
+
   it("opens the group a link names, keeps it through tab changes, and follows a navigation back", async () => {
     openAt("?group=0193b6a0-0000-7000-8000-000000000002&lens=review&days=30&person=bo");
 
     await expect.element(tab("Oak cabin")).toHaveAttribute("aria-selected", "true");
     expect(calls.overview).toContainEqual({ group: "0193b6a0-0000-7000-8000-000000000002", rules: OverviewRuleSet.All });
+    expect((calls.overview as object[]).filter((call) => "goals" in call), "the Review lens's own columns have no goals").toHaveLength(0);
 
     await tab("Everyone").click();
     await expect.element(tab("Everyone")).toHaveAttribute("aria-selected", "true");

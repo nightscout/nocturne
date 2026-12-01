@@ -13,10 +13,12 @@
     goal: PinnedGoal;
     /** The words beside the pin say the same, so it has no label of its own: a cell of the strip. */
     decorative?: boolean;
+    /** `sm` for a row of a dense list. */
+    size?: "md" | "sm";
     class?: string;
   }
 
-  const { goal, decorative = false, class: className = "" }: Props = $props();
+  const { goal, decorative = false, size = "md", class: className = "" }: Props = $props();
 
   /** A place along the bar, as a percent of the fact's scale; null for a fact the API gives no scale. */
   const along = (value: number) =>
@@ -38,11 +40,14 @@
   role={decorative ? undefined : "img"}
   aria-label={decorative ? undefined : pinLabel(goal)}
   aria-hidden={decorative ? "true" : undefined}
-  class="relative block h-5 w-full {className}"
+  class="relative block w-full {size === 'sm' ? 'h-4' : 'h-5'} {className}"
   data-testid="goal-pin"
   data-head={!judged ? "dashed" : met ? "filled" : "hollow"}
 >
-  <span class="absolute inset-x-0 top-1/2 mt-1 block h-2 -translate-y-1/2 overflow-hidden rounded-full bg-muted">
+  <span
+    class="absolute inset-x-0 top-1/2 block h-2 -translate-y-1/2 overflow-hidden rounded-full bg-muted
+      {size === 'sm' ? 'mt-0.5' : 'mt-1'}"
+  >
     {#if filled != null}
       <span
         class="block h-full w-(--along) rounded-full bg-(image:--hatch) bg-size-(--hatch-size)
@@ -64,11 +69,12 @@
     >
       {#if judged}
         <span
-          class="size-3 shrink-0 rounded-full border-2 border-foreground {met ? 'bg-foreground' : 'bg-background'}"
+          class="shrink-0 rounded-full border-2 border-foreground {size === 'sm' ? 'size-2.5' : 'size-3'}
+            {met ? 'bg-foreground' : 'bg-background'}"
         ></span>
       {:else}
-        <span class="flex size-3 shrink-0 rounded-full bg-background">
-          <CircleDashed class="size-3 stroke-3" />
+        <span class="flex shrink-0 rounded-full bg-background {size === 'sm' ? 'size-2.5' : 'size-3'}">
+          <CircleDashed class="size-full stroke-3" />
         </span>
       {/if}
       <span class="w-0.5 flex-1 bg-foreground"></span>

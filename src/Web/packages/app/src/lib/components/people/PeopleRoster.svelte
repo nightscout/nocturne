@@ -23,6 +23,7 @@
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import PersonRow from "./PersonRow.svelte";
   import ReviewRow from "./ReviewRow.svelte";
+  import { ownDaysNote } from "./person-goals.svelte.js";
   import { setPersonSelection } from "./person-selection.js";
   import { Reveal, setReveal } from "./reveal.js";
   import { keepUnchanged, splitFlagged } from "./person.js";
@@ -379,6 +380,8 @@
             align: "justify-end",
             name: "TIR change: the change in time in range from the previous period, in points",
           })}
+        {:else if column === PeopleColumn.Goals}
+          <div role="columnheader" title={ownDaysNote()}>Goals</div>
         {:else if column === PeopleColumn.HourlyProfile}
           <div role="columnheader" class="hidden flex-col @4xl:flex">
             <span>Glucose by hour</span>

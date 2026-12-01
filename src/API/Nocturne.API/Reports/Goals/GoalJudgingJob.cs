@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Caching;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Models.Authorization;
@@ -38,11 +39,15 @@ internal sealed class GoalJudgingJob(GoalJudge judge) : IScheduledJob
         if (open.Count > 0)
         {
             var judgings = await judge.JudgeAsync(open, SystemReader, run.Services, run.StartedAt, ct);
+            var recorded = false;
             for (var i = 0; i < open.Count; i++)
             {
                 if (judgings[i].Judgement is { Outcome: FlagOutcome.Matched })
-                    await goals.RecordReachedAsync(open[i].Id, run.StartedAt.UtcDateTime, ct);
+                    recorded |= await goals.RecordReachedAsync(open[i].Id, run.StartedAt.UtcDateTime, ct);
             }
+
+            if (recorded)
+                await run.Services.GetRequiredService<ITenantCache>().RemoveFamilyAsync(TenantCacheFamily.Goals, ct);
         }
 
         return JobOutcome.Resume(null, run.StartedAt + Interval);
