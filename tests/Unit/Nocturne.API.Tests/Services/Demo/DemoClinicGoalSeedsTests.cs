@@ -137,7 +137,7 @@ public class DemoClinicGoalSeedsTests
     public async Task A_refused_write_stops_the_seed()
     {
         var goals = new Mock<IGoalRepository>();
-        goals.Setup(g => g.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        goals.Setup(g => g.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<Goal>());
         goals.Setup(g => g.CreateAsync(It.IsAny<GoalDraft>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GoalWrite.Refused(GoalChange.ActiveForFact));
 
