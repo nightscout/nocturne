@@ -5,6 +5,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
+using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -14,8 +15,8 @@ using Xunit;
 namespace Nocturne.API.Tests.Reports;
 
 /// <summary>
-/// A run holds at most <see cref="ReportRunCache.MaxHeldReadings"/> raw glucose readings: the longest read a run makes, 273
-/// days of a reading each minute, with a day to spare, and nothing past it. A read past it is refused, and its panel says why.
+/// A run holds at most <see cref="ReportRunCache.MaxHeldReadings"/> glucose points, its raw readings and the glucose points of its
+/// chart payloads together: the longest read a run makes, 273 days of a reading each minute, with a day to spare, and nothing past it. A read past it is refused, and its panel says why.
 /// </summary>
 public class ReportRunCacheLimitTests
 {
@@ -141,5 +142,126 @@ public class ReportRunCacheLimitTests
         refused.Panels[0].Rows.Should().BeEmpty();
         refused.Panels[1].Status.Should().Be(ReportPanelStatus.Ok);
         refused.Panels[1].Rows.Should().ContainSingle();
+    }
+
+    private const int Cap = 100;
+
+    /// <summary>A reader whose chart payload holds <paramref name="chartPoints"/> glucose points and whose readings are one every five minutes before <see cref="Now"/>.</summary>
+    private static (IServiceProvider Services, Mock<IChartDataService> Chart, ReportRunCache Cache) CappedRun(int chartPoints)
+    {
+        var readings = Enumerable.Range(0, 240).Select(i => new SensorGlucose
+        {
+            Id = Guid.NewGuid(),
+            Timestamp = Now.AddMinutes(-5 * i).UtcDateTime,
+            Mgdl = 100,
+        }).ToList();
+        var chart = new Mock<IChartDataService>();
+        chart.Setup(c => c.GetDashboardChartDataAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new DashboardChartData
+            {
+                GlucoseData = [.. Enumerable.Range(0, chartPoints).Select(i => new GlucosePointDto { Time = i, Sgv = 100 })],
+            });
+        var services = new ServiceCollection()
+            .AddSingleton(Store(new Mock<ISensorGlucoseRepository>(), readings).Object)
+            .AddSingleton(chart.Object)
+            .BuildServiceProvider();
+        return (services, chart, new ReportRunCache(Cap));
+    }
+
+    [Fact]
+    public async Task A_chart_payload_that_takes_the_held_readings_past_the_limit_is_refused_and_not_kept()
+    {
+        var (services, chart, cache) = CappedRun(chartPoints: 40);
+        (await cache.GlucoseAsync(Request(services, Now.AddHours(-5), Now, cache), CancellationToken.None)).Should().HaveCount(61);
+
+        var refused = () => cache.ChartAsync(Request(services, Now.AddHours(-2), Now, cache), CancellationToken.None);
+
+        (await refused.Should().ThrowAsync<ReportReadTooLargeException>("61 readings held and 40 chart points pass 100"))
+            .Which.Message.Should().Be(ReportReadTooLargeException.Note);
+        (await cache.GlucoseAsync(Request(services, Now.AddHours(-5), Now, cache), CancellationToken.None)).Should().HaveCount(61);
+        chart.Invocations.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_chart_payload_that_brings_the_held_readings_to_the_limit_is_kept()
+    {
+        var (services, _, cache) = CappedRun(chartPoints: 39);
+        await cache.GlucoseAsync(Request(services, Now.AddHours(-5), Now, cache), CancellationToken.None);
+
+        (await cache.ChartAsync(Request(services, Now.AddHours(-2), Now, cache), CancellationToken.None))
+            .GlucoseData.Should().HaveCount(39, "61 readings held and 39 chart points make 100");
+    }
+
+    [Fact]
+    public async Task A_read_of_the_readings_that_takes_the_held_chart_points_past_the_limit_is_refused_and_not_kept()
+    {
+        var (services, _, cache) = CappedRun(chartPoints: 60);
+        await cache.ChartAsync(Request(services, Now.AddHours(-2), Now, cache), CancellationToken.None);
+
+        var refused = () => cache.GlucoseAsync(Request(services, Now.AddHours(-5), Now, cache), CancellationToken.None);
+
+        (await refused.Should().ThrowAsync<ReportReadTooLargeException>("60 chart points held and 61 readings pass 100"))
+            .Which.Message.Should().Be(ReportReadTooLargeException.Note);
+        (await cache.GlucoseAsync(Request(services, Now.AddMinutes(-195), Now, cache), CancellationToken.None))
+            .Should().HaveCount(40, "nothing was kept for the refused read, so 60 and 40 make 100");
+    }
+
+    [Fact]
+    public async Task A_chart_payload_asked_for_again_is_counted_once()
+    {
+        var (services, chart, cache) = CappedRun(chartPoints: 60);
+        var asked = Request(services, Now.AddHours(-2), Now, cache);
+        await cache.ChartAsync(asked, CancellationToken.None);
+        await cache.ChartAsync(asked, CancellationToken.None);
+
+        (await cache.GlucoseAsync(Request(services, Now.AddMinutes(-195), Now, cache), CancellationToken.None))
+            .Should().HaveCount(40, "60 chart points held once and 40 readings make 100");
+        chart.Invocations.Should().ContainSingle("the second ask is served from the first");
+    }
+
+    [Fact]
+    public async Task A_refused_chart_payload_is_not_counted_against_the_readings_read_after_it()
+    {
+        var (services, _, cache) = CappedRun(chartPoints: 150);
+
+        var refused = () => cache.ChartAsync(Request(services, Now.AddHours(-2), Now, cache), CancellationToken.None);
+
+        await refused.Should().ThrowAsync<ReportReadTooLargeException>();
+        (await cache.GlucoseAsync(Request(services, Now.AddHours(-5), Now, cache), CancellationToken.None)).Should().HaveCount(61);
+    }
+
+    [Fact]
+    public async Task The_chart_payloads_of_different_ranges_count_together()
+    {
+        var (services, _, cache) = CappedRun(chartPoints: 60);
+        await cache.ChartAsync(Request(services, Now.AddHours(-2), Now, cache), CancellationToken.None);
+
+        var refused = () => cache.ChartAsync(Request(services, Now.AddHours(-4), Now.AddHours(-3), cache), CancellationToken.None);
+
+        await refused.Should().ThrowAsync<ReportReadTooLargeException>("60 chart points held and 60 more pass 100");
+    }
+
+    [Fact]
+    public async Task A_read_of_the_readings_that_starts_where_a_held_one_does_replaces_it()
+    {
+        var (services, _, cache) = CappedRun(chartPoints: 0);
+        (await cache.GlucoseAsync(Request(services, Now.AddHours(-8), Now.AddHours(-3), cache), CancellationToken.None)).Should().HaveCount(61);
+
+        (await cache.GlucoseAsync(Request(services, Now.AddHours(-8), Now, cache), CancellationToken.None))
+            .Should().HaveCount(97, "the read it replaces is not counted, so 97 is within 100");
+    }
+
+    [Fact]
+    public async Task A_refused_chart_payload_is_refused_again_without_reading_it_again()
+    {
+        var (services, chart, cache) = CappedRun(chartPoints: 150);
+        var asked = Request(services, Now.AddHours(-2), Now, cache);
+
+        var first = () => cache.ChartAsync(asked, CancellationToken.None);
+        var again = () => cache.ChartAsync(asked, CancellationToken.None);
+
+        await first.Should().ThrowAsync<ReportReadTooLargeException>();
+        await again.Should().ThrowAsync<ReportReadTooLargeException>();
+        chart.Invocations.Should().ContainSingle("the second ask is refused from the first");
     }
 }
