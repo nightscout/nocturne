@@ -1,23 +1,19 @@
 using System.Text.Json;
-using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
-using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -26,7 +22,6 @@ using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Shared.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Tests.Shared.Logging;
 
@@ -40,6 +35,9 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
     private readonly ISecretEncryptionService _oldKey = Encryption("the-old-instance-key");
     private readonly ISecretEncryptionService _newKey = Encryption("the-new-instance-key");
     private readonly ScanClock _clock = new(new DateTimeOffset(2026, 10, 27, 12, 0, 0, TimeSpan.Zero));
+    // Never moves, so the snapshot never starts its unawaited refresh past the TTL, which would read the
+    // shared connection while the test does.
+    private readonly FakeTimeProvider _snapshotClock = new(new DateTimeOffset(2026, 10, 27, 12, 0, 0, TimeSpan.Zero));
     private readonly SqliteTestDatabase _database = TestDbContextFactory.CreateSqlite();
     private readonly List<Sent> _sent = [];
     private readonly List<InAppNotification> _active = [];
@@ -372,7 +370,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
             _provider,
             new InstanceKeyCheck(root, _key),
             new OwnerNoticeLedger(root),
-            new ActiveTenantSnapshot(new TenantRepository(snapshotContexts ?? root), _clock, NullLogger<ActiveTenantSnapshot>.Instance),
+            new ActiveTenantSnapshot(new TenantRepository(snapshotContexts ?? root), _snapshotClock, NullLogger<ActiveTenantSnapshot>.Instance),
             new TenantMembershipRepository(root, AccountLinkRoutes.Off),
             _clock,
             _log);

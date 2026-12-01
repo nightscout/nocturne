@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text;
 using Microsoft.AspNetCore.Builder;
@@ -8,16 +9,17 @@ namespace Nocturne.API.Tests.TestDoubles;
 
 /// <summary>
 /// An Engine.IO 4 server as far as a client's connect and upgrade. Over polling it opens a session
-/// that offers the WebSocket upgrade and holds each poll until a namespace connect is posted, which
-/// the poll then answers. A WebSocket request is refused with a 400 when
+/// that offers the WebSocket upgrade and holds each poll until a namespace connect is posted to the same
+/// session, which the poll then answers. A WebSocket request is refused with a 400 when
 /// <paramref name="refuseWebSockets"/>, as by a proxy that does not pass <c>Upgrade</c> on; otherwise
 /// the upgrade, or a namespace connect sent over the socket, is answered with the namespace connect and
 /// a <c>dataUpdate</c>, which the site sends only over a WebSocket.
 /// </summary>
 internal sealed class EngineIoSite(bool refuseWebSockets = false)
 {
-    private readonly SemaphoreSlim _connectsToAnswer = new(0);
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _connectsToAnswer = new();
     private int _webSocketRequests;
+    private int _sessions;
 
     public int WebSocketRequests => Volatile.Read(ref _webSocketRequests);
 
@@ -61,7 +63,7 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
         {
             using var body = new StreamReader(context.Request.Body);
             if ((await body.ReadToEndAsync()).StartsWith("40", StringComparison.Ordinal))
-                _connectsToAnswer.Release();
+                ConnectsToAnswer(context).Release();
             await context.Response.WriteAsync("ok");
             return;
         }
@@ -69,19 +71,22 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
         if (!context.Request.Query.ContainsKey("sid"))
         {
             await context.Response.WriteAsync(
-                "0{\"sid\":\"session\",\"upgrades\":[\"websocket\"],\"pingInterval\":25000,\"pingTimeout\":20000,\"maxPayload\":1000000}");
+                $"0{{\"sid\":\"session-{Interlocked.Increment(ref _sessions)}\",\"upgrades\":[\"websocket\"],\"pingInterval\":25000,\"pingTimeout\":20000,\"maxPayload\":1000000}}");
             return;
         }
 
         try
         {
-            await _connectsToAnswer.WaitAsync(context.RequestAborted);
+            await ConnectsToAnswer(context).WaitAsync(context.RequestAborted);
             await context.Response.WriteAsync("40{\"sid\":\"namespace\"}");
         }
         catch (OperationCanceledException)
         {
         }
     }
+
+    private SemaphoreSlim ConnectsToAnswer(HttpContext context) =>
+        _connectsToAnswer.GetOrAdd(context.Request.Query["sid"].ToString(), _ => new SemaphoreSlim(0));
 
     private static async Task AnswerWebSocketAsync(WebSocket socket, CancellationToken aborted)
     {
