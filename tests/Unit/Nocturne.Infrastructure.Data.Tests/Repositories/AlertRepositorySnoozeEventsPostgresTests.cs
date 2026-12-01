@@ -1,14 +1,8 @@
-using FluentAssertions;
-using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Alerts;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
-using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
-using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
-using Xunit;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 
@@ -217,6 +211,158 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
         fault.Fired.Should().BeTrue();
         await using var db = Context(tenant);
         (await db.AlertExcursions.AsNoTracking().SingleAsync(e => e.Id == excursion)).OpenedOwedAt.Should().Be(at);
+    }
+
+    [Fact]
+    public async Task A_repeat_clock_start_whose_commit_reports_failure_but_landed_is_started_though_the_clock_moved()
+    {
+        var (tenant, excursion, instance) = await SeedSnoozedAsync();
+        await using (var seed = Context(tenant))
+            await seed.AlertInstances.Where(i => i.Id == instance)
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.SnoozedUntil, (DateTime?)null));
+        var from = Lapsed.AddMinutes(1);
+        var moved = Lapsed.AddMinutes(6);
+        var read = new RepeatCandidate(excursion, Guid.NewGuid(), instance, "5m", null, null, 0, null, null, 0);
+        var (repository, fault) = LosingItsCommit(tenant, TransactionFault.AfterCommit, async () =>
+        {
+            await using var writer = Context(tenant);
+            await writer.AlertExcursions.Where(e => e.Id == excursion)
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.RenotifyFrom, moved));
+        });
+
+        (await repository.StartRepeatClockAsync(read, from, CancellationToken.None)).Should().BeTrue();
+
+        fault.Fired.Should().BeTrue();
+        await using var db = Context(tenant);
+        (await db.AlertExcursions.AsNoTracking().SingleAsync(e => e.Id == excursion)).RenotifyFrom.Should().Be(moved);
+    }
+
+    [Fact]
+    public async Task A_silence_whose_commit_reports_failure_but_landed_is_made_though_it_was_released()
+    {
+        var (tenant, excursion, _) = await SeedSnoozedAsync();
+        var (repository, fault) = LosingItsCommit(tenant, TransactionFault.AfterCommit, async () =>
+        {
+            await using var writer = Context(tenant);
+            await writer.AlertExcursions.Where(e => e.Id == excursion)
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.SilencedAt, (DateTime?)null));
+        });
+
+        (await repository.SilenceExcursionAsync(excursion, Lapsed, CancellationToken.None)).Should().BeTrue();
+
+        fault.Fired.Should().BeTrue();
+        await using var db = Context(tenant);
+        (await db.AlertExcursions.AsNoTracking().SingleAsync(e => e.Id == excursion)).SilencedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_notice_whose_commit_reports_failure_but_landed_is_recorded_once_though_it_was_resolved()
+    {
+        var (tenant, excursion, _) = await SeedSnoozedAsync();
+        var rule = await RuleAsync(tenant, excursion);
+        var snapshot = new AlertRuleSnapshot(
+            rule.Id, tenant, rule.Name, rule.ConditionType, rule.ConditionParams, rule.Severity, rule.ClientConfiguration,
+            0, rule.AutoResolveEnabled, rule.AutoResolveParams);
+        var (repository, fault) = LosingItsCommit(tenant, TransactionFault.AfterCommit, async () =>
+        {
+            await using var reader = Context(tenant);
+            var notice = await reader.AlertExcursions.AsNoTracking()
+                .Where(e => e.UnevaluableConditionVersion != null).Select(e => e.Id).SingleAsync();
+            await Repository(tenant).ResolveInstancesForExcursionAsync(notice, Lapsed, "rule disabled", CancellationToken.None);
+        });
+
+        (await repository.RecordUnevaluableNoticeAsync(snapshot, "v1", Lapsed, CancellationToken.None)).Should().NotBeNull();
+
+        fault.Fired.Should().BeTrue();
+        await using var db = Context(tenant);
+        (await db.AlertExcursions.AsNoTracking().CountAsync(e => e.UnevaluableConditionVersion != null)).Should().Be(1);
+    }
+
+    private async Task<AlertRuleEntity> RuleAsync(Guid tenant, Guid excursion)
+    {
+        await using var db = Context(tenant);
+        return await db.AlertRules.AsNoTracking().SingleAsync(r => db.AlertExcursions.Any(e => e.Id == excursion && e.AlertRuleId == r.Id));
+    }
+
+    [Fact]
+    public async Task A_repeat_clock_start_whose_commit_was_rolled_back_is_started_by_its_replay()
+    {
+        var (tenant, excursion, instance) = await SeedSnoozedAsync();
+        await using (var seed = Context(tenant))
+            await seed.AlertInstances.Where(i => i.Id == instance)
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.SnoozedUntil, (DateTime?)null));
+        var from = Lapsed.AddMinutes(1);
+        var read = new RepeatCandidate(excursion, Guid.NewGuid(), instance, "5m", null, null, 0, null, null, 0);
+        var (repository, fault) = LosingItsCommit(tenant, TransactionFault.BeforeCommit);
+
+        (await repository.StartRepeatClockAsync(read, from, CancellationToken.None)).Should().BeTrue();
+
+        fault.Fired.Should().BeTrue();
+        await using var db = Context(tenant);
+        (await db.AlertExcursions.AsNoTracking().SingleAsync(e => e.Id == excursion)).RenotifyFrom.Should().Be(from);
+    }
+
+    [Fact]
+    public async Task A_silence_whose_commit_was_rolled_back_is_made_by_its_replay()
+    {
+        var (tenant, excursion, _) = await SeedSnoozedAsync();
+        var (repository, fault) = LosingItsCommit(tenant, TransactionFault.BeforeCommit);
+
+        (await repository.SilenceExcursionAsync(excursion, Lapsed, CancellationToken.None)).Should().BeTrue();
+
+        fault.Fired.Should().BeTrue();
+        await using var db = Context(tenant);
+        (await db.AlertExcursions.AsNoTracking().SingleAsync(e => e.Id == excursion)).SilencedAt.Should().Be(Lapsed);
+    }
+
+    [Fact]
+    public async Task A_notice_whose_commit_was_rolled_back_is_recorded_by_its_replay()
+    {
+        var (tenant, excursion, _) = await SeedSnoozedAsync();
+        var rule = await RuleAsync(tenant, excursion);
+        var snapshot = new AlertRuleSnapshot(
+            rule.Id, tenant, rule.Name, rule.ConditionType, rule.ConditionParams, rule.Severity, rule.ClientConfiguration,
+            0, rule.AutoResolveEnabled, rule.AutoResolveParams);
+        var (repository, fault) = LosingItsCommit(tenant, TransactionFault.BeforeCommit);
+
+        (await repository.RecordUnevaluableNoticeAsync(snapshot, "v1", Lapsed, CancellationToken.None)).Should().NotBeNull();
+
+        fault.Fired.Should().BeTrue();
+        await using var db = Context(tenant);
+        (await db.AlertExcursions.AsNoTracking().CountAsync(e => e.UnevaluableConditionVersion != null)).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(TransactionFault.AfterCommit)]
+    [InlineData(TransactionFault.BeforeCommit)]
+    public async Task An_extension_whose_commit_reports_failure_is_made_once(TransactionFault at)
+    {
+        var (tenant, _, instance) = await SeedSnoozedAsync();
+        var (repository, fault) = LosingItsCommit(tenant, at);
+
+        (await repository.ExtendLapsedSnoozeAsync(
+            instance, Lapsed, Lapsed.AddMinutes(16), 2, Lapsed.AddMinutes(1), CancellationToken.None)).Should().BeTrue();
+
+        fault.Fired.Should().BeTrue();
+        (await EventsAsync(tenant)).Should().ContainSingle(e => e.Kind == AlertExcursionEventKind.SnoozeExtended);
+        (await InstanceAsync(tenant, instance)).SnoozedUntil.Should().Be(Lapsed.AddMinutes(16));
+    }
+
+    [Theory]
+    [InlineData(TransactionFault.AfterCommit)]
+    [InlineData(TransactionFault.BeforeCommit)]
+    public async Task Snoozes_whose_commit_reports_failure_are_made_once(TransactionFault at)
+    {
+        var (tenant, _, instance) = await SeedSnoozedAsync();
+        var (repository, fault) = LosingItsCommit(tenant, at);
+        var claim = new SnoozeClaim(instance, Lapsed, 1, Lapsed.AddMinutes(15), 2);
+
+        (await repository.RecordSnoozesAsync(
+            [claim], new AlertActor(AlertActorKind.Member, Guid.NewGuid()), Lapsed, CancellationToken.None)).Should().BeTrue();
+
+        fault.Fired.Should().BeTrue();
+        (await EventsAsync(tenant)).Should().ContainSingle(e => e.Kind == AlertExcursionEventKind.Snoozed);
+        (await InstanceAsync(tenant, instance)).SnoozeCount.Should().Be(2);
     }
 
     [Fact]

@@ -126,7 +126,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
         var db = unit.Context;
         var breakdowns = new TreatmentFoodRepository(unit);
 
-        var outcome = await unit.CommitAsync(
+        var outcome = await unit.CommitJudgedByCommitAsync(
             async token =>
             {
                 var now = _time.GetUtcNow();
@@ -160,9 +160,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                     _ => AcceptMatchOutcome.AlreadyResolved,
                 };
             },
-            async (result, token) =>
-                result == AcceptMatchOutcome.Linked
-                && await db.TreatmentFoods.AsNoTracking().AnyAsync(t => t.Id == treatmentFood.Id, token),
+            standsWithoutCheck: result => result != AcceptMatchOutcome.Linked,
             ct: ct);
 
         if (outcome == AcceptMatchOutcome.Linked && _legacyReads is not null)
@@ -411,13 +409,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
 
         // Each entry is withdrawn by its own claim on Pending, as an accept claims it, so one an
         // accept linked after the read above stays linked and is not reported as withdrawn.
-        // A commit that landed but reported failure reruns the claims, which then find every entry
-        // already Deleted, so the verification returns the attempt's own ids instead. One
-        // transaction commits all of them or none, so the first id decides. The stored precision is
-        // the microsecond, hence the window around the stamp.
-        var stampFrom = resolvedAt.AddTicks(-10);
-        var stampTo = resolvedAt.AddTicks(10);
-        return await db.ExecuteInTransactionAsync<IReadOnlyList<Guid>>(
+        return await db.ExecuteInTransactionJudgedByCommitAsync<IReadOnlyList<Guid>>(
             async token =>
             {
                 var withdrawn = new List<Guid>(removed.Count);
@@ -440,14 +432,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
 
                 return withdrawn;
             },
-            verifySucceeded: async (withdrawn, token) =>
-                withdrawn.Count > 0
-                && await db.ConnectorFoodEntries.AnyAsync(
-                    e => e.Id == withdrawn[0]
-                         && e.Status == ConnectorFoodEntryStatus.Deleted
-                         && e.ResolvedAt >= stampFrom
-                         && e.ResolvedAt <= stampTo,
-                    token),
+            standsWithoutCheck: withdrawn => withdrawn.Count == 0,
             ct: ct);
     }
 
