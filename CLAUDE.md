@@ -555,24 +555,8 @@ Design notes:
 
 ### Running tests locally
 
-Many agents share one machine. Run tests only through `scripts/test-gate.sh`, and only the tests
-near your change. The gate holds one of a few machine-wide slots while it builds and tests, puts
-every test process's databases on one shared Postgres container (`nocturne-test-pg`, handed to
-`SharedPostgres` as `NOCTURNE_TEST_PG`), and prints the summary and the failing tests with the path
-of the full log, so a failure never needs a second run to read.
-
-```bash
-scripts/test-gate.sh dotnet tests/Unit/Nocturne.API.Tests "FullyQualifiedName~EntryServiceTests"
-scripts/test-gate.sh dotnet tests/Integration/Nocturne.API.Tests "FullyQualifiedName~TempBasalCancelIntegrationTests"
-scripts/test-gate.sh web src/lib/components/Foo.svelte.test.ts   # browser component tests
-scripts/test-gate.sh web-changed                                  # those related to this branch
-scripts/test-gate.sh web-unit src/lib/utils/foo.test.ts           # the app's node unit tests
-scripts/test-gate.sh slots                                        # who holds the slots
-```
-
-The full suites and e2e run in CI, at the same time as the hostile review: do not run them locally
-first. Never run an unfiltered `dotnet test` on a whole solution locally. `full-dotnet` and
-`full-web` exist for the rare case that needs them; `scripts/test-gate.sh --help` lists every mode.
+Run tests only through `scripts/test-gate.sh`, and only the tests near your change: see "Running
+tests locally" in `AGENTS.md`.
 
 ## Web Frontend
 

@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
+using System.Data;
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -52,6 +54,9 @@ public static class SharedPostgres
     /// container.
     /// </summary>
     public const string ServerVariable = "NOCTURNE_TEST_PG";
+
+    /// <summary>PostgreSQL's identifier limit; a longer database name is silently truncated.</summary>
+    private const int MaxIdentifierBytes = 63;
 
     private const string EmptyTemplate = "nocturne_empty";
     private const string MigratedTemplate = "nocturne_migrated";
@@ -209,6 +214,10 @@ public static class SharedPostgres
     private static class ExternalServer
     {
         private const string RunPrefix = "ntr_";
+        private const int RunTagLength = 8;
+
+        /// <summary>The bytes the run's name prefix, <c>ntr_{run}_</c>, adds to every database name.</summary>
+        public const int RunPrefixLength = 4 + RunTagLength + 1;
         private const string BootstrapScript = "docs/postgres/container-init/00-init.sh";
 
         // Advisory locks are scoped to a database, so every one here is taken in "postgres".
@@ -223,7 +232,7 @@ public static class SharedPostgres
         public static async Task<Server> StartAsync(string connectionString)
         {
             var superuser = new NpgsqlConnectionStringBuilder(connectionString);
-            var run = RandomNumberGenerator.GetHexString(8, lowercase: true);
+            var run = RandomNumberGenerator.GetHexString(RunTagLength, lowercase: true);
             var prefix = $"{RunPrefix}{run}_";
             var maintenance = new NpgsqlConnectionStringBuilder(connectionString)
             {
@@ -253,7 +262,10 @@ public static class SharedPostgres
                 }
             }
 
-            var server = new Server(superuser, prefix);
+            var server = new Server(superuser, prefix)
+            {
+                EnsureLeaseAsync = () => EnsureLeaseHeldAsync(run),
+            };
             await using (var maintenanceConnection = new NpgsqlConnection(maintenance))
             {
                 await maintenanceConnection.OpenAsync();
@@ -270,16 +282,49 @@ public static class SharedPostgres
             return server;
         }
 
-        private static int LockKey(string run) =>
-            unchecked((int)uint.Parse(run, NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+        private static uint RunKey(string run) => uint.Parse(run, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+
+        private static int LockKey(string run) => unchecked((int)RunKey(run));
+
+        /// <summary>
+        /// Fails unless this process still holds its lease. A lease lost with its connection (the server
+        /// restarted, or the machine slept) lets the next process to start drop this run's databases as
+        /// a dead run's, and a test would then fail on a missing database with nothing to say why.
+        /// </summary>
+        private static async Task EnsureLeaseHeldAsync(string run)
+        {
+            try
+            {
+                if (_lease is { State: ConnectionState.Open } && await _lease.ScalarAsync<bool>(
+                        $"""
+                        SELECT EXISTS (SELECT FROM pg_locks
+                                       WHERE locktype = 'advisory' AND classid = {LeaseLockClass} AND objid = {RunKey(run)}
+                                         AND objsubid = 2 AND pid = pg_backend_pid() AND granted)
+                        """))
+                {
+                    return;
+                }
+            }
+            catch (NpgsqlException e)
+            {
+                throw LeaseLost(run, e);
+            }
+
+            throw LeaseLost(run, null);
+        }
+
+        private static InvalidOperationException LeaseLost(string run, Exception? cause) => new(
+            $"This test process lost its lease (run {run}) on the {ServerVariable} server, so another process may "
+            + "have dropped its databases as a dead run's. Was the server restarted, or the machine asleep? Run the tests again.",
+            cause);
 
         /// <summary>Drops the databases of every run whose lease no session holds.</summary>
         private static async Task DropDeadRunsAsync(NpgsqlConnection lease, string run)
         {
             var databases = await lease.QueryAsync(
-                $"SELECT datname FROM pg_database WHERE datname ~ '^{RunPrefix}[0-9a-f]{{8}}_'", r => r.GetString(0));
+                $"SELECT datname FROM pg_database WHERE datname ~ '^{RunPrefix}[0-9a-f]{{{RunTagLength}}}_'", r => r.GetString(0));
 
-            foreach (var dead in databases.GroupBy(d => d.Substring(RunPrefix.Length, 8)).Where(g => g.Key != run))
+            foreach (var dead in databases.GroupBy(d => d.Substring(RunPrefix.Length, RunTagLength)).Where(g => g.Key != run))
             {
                 var key = LockKey(dead.Key);
                 if (!await lease.ScalarAsync<bool>($"SELECT pg_try_advisory_lock({LeaseLockClass}, {key})"))
@@ -312,8 +357,11 @@ public static class SharedPostgres
             NpgsqlConnection.ClearAllPools();
             try
             {
+                // Its own connection, not the lease's, which may be the one that was lost.
                 var databases = new List<string>();
-                using (var list = new NpgsqlCommand("SELECT datname FROM pg_database WHERE starts_with(datname, @prefix)", lease))
+                using var listing = new NpgsqlConnection(maintenance);
+                listing.Open();
+                using (var list = new NpgsqlCommand("SELECT datname FROM pg_database WHERE starts_with(datname, @prefix)", listing))
                 {
                     list.Parameters.AddWithValue("prefix", prefix);
                     using var reader = list.ExecuteReader();
@@ -405,9 +453,33 @@ public static class SharedPostgres
         /// <summary>The container the server runs in, if the process started one; held so it stays reachable.</summary>
         public PostgreSqlContainer? Container { get; init; }
 
-        public string EmptyTemplateName { get; } = namePrefix + EmptyTemplate;
+        /// <summary>Run before each database is created; fails if creating one is no longer safe.</summary>
+        public Func<Task> EnsureLeaseAsync { get; init; } = () => Task.CompletedTask;
 
-        public string MigratedTemplateName { get; } = namePrefix + MigratedTemplate;
+        public string EmptyTemplateName { get; } = Named(namePrefix, EmptyTemplate);
+
+        public string MigratedTemplateName { get; } = Named(namePrefix, MigratedTemplate);
+
+        /// <summary>
+        /// <paramref name="name"/> with the run's prefix. It is held to the limit less the shared
+        /// server's prefix even where the prefix is empty, so a name too long for a shared server fails
+        /// in CI too, rather than only on a machine that shares one.
+        /// </summary>
+        /// <exception cref="ArgumentException"><paramref name="name"/> is too long.</exception>
+        private static string Named(string namePrefix, string name)
+        {
+            var limit = MaxIdentifierBytes - ExternalServer.RunPrefixLength;
+            if (Encoding.UTF8.GetByteCount(name) > limit)
+            {
+                throw new ArgumentException(
+                    $"The test database name '{name}' is longer than {limit} bytes, the most a database name may take "
+                    + $"before a shared server's run prefix ({ExternalServer.RunPrefixLength} bytes) reaches PostgreSQL's "
+                    + $"{MaxIdentifierBytes}. Shorten the fixture's prefix.",
+                    nameof(name));
+            }
+
+            return namePrefix + name;
+        }
 
         public string SuperuserConnectionString(string database) =>
             ConnectionString(database, superuser.Username!, superuser.Password!);
@@ -452,7 +524,7 @@ public static class SharedPostgres
         private async Task<string> BuildCheckpointAsync(int k)
         {
             var source = await CheckpointAsync(k - 1);
-            var name = $"{namePrefix}nocturne_checkpoint_{k * CheckpointInterval}";
+            var name = Named(namePrefix, $"nocturne_checkpoint_{k * CheckpointInterval}");
             await CloneIntoAsync(source, name);
 
             var migrator = ConnectionString(name, "nocturne_migrator", MigratorPassword) + ";Pooling=false";
@@ -462,7 +534,7 @@ public static class SharedPostgres
 
         public async Task<TestDatabase> CloneAsync(string template, string prefix)
         {
-            var name = $"{namePrefix}{prefix}_{Interlocked.Increment(ref _sequence)}";
+            var name = Named(namePrefix, $"{prefix}_{Interlocked.Increment(ref _sequence)}");
             await CloneIntoAsync(template, name);
             return new TestDatabase(
                 name,
@@ -476,6 +548,7 @@ public static class SharedPostgres
             await CloneLock.WaitAsync();
             try
             {
+                await EnsureLeaseAsync();
                 await using var conn = new NpgsqlConnection(SuperuserConnectionString("postgres") + ";Pooling=false");
                 await conn.OpenAsync();
                 // FILE_COPY rather than the default WAL_LOG, which writes every page of the template
