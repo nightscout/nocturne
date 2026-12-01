@@ -660,8 +660,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// suspension, and whose pump mode where it has one, are its prior's. The prior
     /// <see cref="FoldPumpModesAsync"/> gives a snapshot folded again is one at the latest date before it among
     /// those stored by then, so a snapshot whose every snapshot at the latest date before it was stored no
-    /// later and is in its state has a prior in its state. The rest are left to the folds
-    /// (<see cref="IPumpSnapshotRepository.GetStateChangesAsync"/>).
+    /// later and is in its state has a prior in its state, when the upload it is folded in holds the snapshots
+    /// it held when stored. The rest are left to the folds (<see cref="IPumpSnapshotRepository.GetStateChangesAsync"/>).
     /// </remarks>
     public Task<IReadOnlySet<Guid>> GetPumpModeTransitionsAsync(
         DateTime from, DateTime? storedAfter, DateTime storedThrough, CancellationToken ct = default) =>
