@@ -12,6 +12,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.Services.Analytics;
 
@@ -1519,7 +1520,7 @@ public class ChartDataServiceTests
         {
             var running = Basal(Start - 20 * Minute, Start + 10 * Minute);
 
-            Spans(ChartDataService.SelectDisplayTempBasals([running], Start, End, End)).Should().Equal(Span(running));
+            Spans(ChartDataService.SelectDisplayTempBasals([running], PumpSuspensions.None, Start, End, End)).Should().Equal(Span(running));
         }
 
         [Fact]
@@ -1527,7 +1528,7 @@ public class ChartDataServiceTests
         {
             var ended = Basal(Start - 60 * Minute, Start - 10 * Minute);
 
-            ChartDataService.SelectDisplayTempBasals([ended], Start, End, End).Should().BeEmpty();
+            ChartDataService.SelectDisplayTempBasals([ended], PumpSuspensions.None, Start, End, End).Should().BeEmpty();
         }
 
         [Fact]
@@ -1535,7 +1536,7 @@ public class ChartDataServiceTests
         {
             var later = Basal(End + Minute, End + 30 * Minute);
 
-            ChartDataService.SelectDisplayTempBasals([later], Start, End, End).Should().BeEmpty();
+            ChartDataService.SelectDisplayTempBasals([later], PumpSuspensions.None, Start, End, End).Should().BeEmpty();
         }
 
         [Fact]
@@ -1544,7 +1545,7 @@ public class ChartDataServiceTests
             var running = Basal(Start - 3 * 60 * Minute, null);
             var later = Basal(Start + 30 * Minute, Start + 60 * Minute);
 
-            Spans(ChartDataService.SelectDisplayTempBasals([running, later], Start, End, End))
+            Spans(ChartDataService.SelectDisplayTempBasals([running, later], PumpSuspensions.None, Start, End, End))
                 .Should().Equal((Start - 3 * 60 * Minute, Start + 30 * Minute), Span(later));
         }
 
@@ -1553,7 +1554,7 @@ public class ChartDataServiceTests
         {
             var cancel = Cancel(Start - 4 * 60 * Minute);
 
-            ChartDataService.SelectDisplayTempBasals([cancel], Start, End, End).Should().BeEmpty();
+            ChartDataService.SelectDisplayTempBasals([cancel], PumpSuspensions.None, Start, End, End).Should().BeEmpty();
         }
 
         [Fact]
@@ -1562,7 +1563,7 @@ public class ChartDataServiceTests
             var touching = Basal(Start - 30 * Minute, Start);
             var overlapping = Basal(Start - 30 * Minute, Start + Minute);
 
-            Spans(ChartDataService.SelectDisplayTempBasals([touching, overlapping], Start, End, End)).Should().Equal(Span(overlapping));
+            Spans(ChartDataService.SelectDisplayTempBasals([touching, overlapping], PumpSuspensions.None, Start, End, End)).Should().Equal(Span(overlapping));
         }
 
         [Fact]
@@ -1570,7 +1571,7 @@ public class ChartDataServiceTests
         {
             var open = Basal(Start + 30 * Minute, null);
 
-            Spans(ChartDataService.SelectDisplayTempBasals([open], Start, End, End))
+            Spans(ChartDataService.SelectDisplayTempBasals([open], PumpSuspensions.None, Start, End, End))
                 .Should().Equal((Start + 30 * Minute, End));
         }
 
@@ -1580,7 +1581,7 @@ public class ChartDataServiceTests
             var now = Start + 90 * Minute;
             var open = Basal(Start + 30 * Minute, null);
 
-            Spans(ChartDataService.SelectDisplayTempBasals([open], Start, End, now))
+            Spans(ChartDataService.SelectDisplayTempBasals([open], PumpSuspensions.None, Start, End, now))
                 .Should().Equal((Start + 30 * Minute, now));
         }
 
@@ -1591,7 +1592,7 @@ public class ChartDataServiceTests
             cancelled.Rate = 2.0;
             var cancel = Cancel(Start - 3 * Minute);
 
-            ChartDataService.SelectDisplayTempBasals([cancelled, cancel], Start, End, End)
+            ChartDataService.SelectDisplayTempBasals([cancelled, cancel], PumpSuspensions.None, Start, End, End)
                 .Should().NotContain(tb => tb.Rate == 2.0);
         }
 
@@ -1605,7 +1606,7 @@ public class ChartDataServiceTests
                 correlationId: null);
 
             var spans = ChartDataService.MapBasalDeliverySpans(
-                ChartDataService.SelectDisplayTempBasals([temp, cancel], Start, End, End));
+                ChartDataService.SelectDisplayTempBasals([temp, cancel], PumpSuspensions.None, Start, End, End));
 
             spans.Select(s => (s.StartMills, s.EndMills, s.Rate)).Should().Equal((Start, Start + 10 * Minute, 2.0));
         }
@@ -1618,7 +1619,7 @@ public class ChartDataServiceTests
             var mirror = Basal(Start + 10 * Minute, Start + 40 * Minute);
             mirror.Device = "tidepool";
 
-            ChartDataService.SelectDisplayTempBasals([mirror, loop], Start, End, End)
+            ChartDataService.SelectDisplayTempBasals([mirror, loop], PumpSuspensions.None, Start, End, End)
                 .Select(tb => (tb.Device, tb.StartMills, tb.EndMills!.Value))
                 .Should().Equal(
                     ("openaps://Trio", Start, Start + 30 * Minute),
@@ -1771,6 +1772,33 @@ public class ChartDataServiceTests
                 Times.Once);
         }
 
+        [Fact]
+        public async Task APumpSuspensionNoTempBasalCovers_DrawsZeroSuspendedDelivery_NotTheSchedule()
+        {
+            var repository = new Mock<ITempBasalRepository>();
+            repository
+                .Setup(r => r.GetAsync(
+                    It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                    It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
+            var segments = new Mock<IBasalSegmentService>();
+            segments
+                .Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+                .Returns(new[] { new BasalSegment(Start, End, 1.0, 1.0, "Default") }.ToAsyncEnumerable());
+            var stateSpans = MockStateSpans.With(
+                MockStateSpans.Suspension(Start + 10 * Minute, Start + 40 * Minute));
+
+            var series = await Service(
+                    repository.Object, TimeProvider.System, hasTherapySettings: true,
+                    segments: segments.Object, stateSpans: stateSpans.Object)
+                .GetBasalSeriesAsync(Start, End);
+
+            series.Select(p => (p.Timestamp, p.Rate, p.Origin)).Should().Equal(
+                (Start, 1.0, BasalDeliveryOrigin.Inferred),
+                (Start + 10 * Minute, 0.0, BasalDeliveryOrigin.Suspended),
+                (Start + 40 * Minute, 1.0, BasalDeliveryOrigin.Inferred));
+        }
+
         private static ChartDataService Service(
             ITempBasalRepository repository,
             TimeProvider timeProvider,
@@ -1902,9 +1930,9 @@ public class ChartDataServiceTests
             var records = new List<TempBasal> { manual, loop };
 
             var wide = ChartDataService.MapTempBasalSpans(
-                ChartDataService.SelectDisplayTempBasals(records, Start - Minute, Start + 90 * Minute, Start + 90 * Minute));
+                ChartDataService.SelectDisplayTempBasals(records, PumpSuspensions.None, Start - Minute, Start + 90 * Minute, Start + 90 * Minute));
             var late = ChartDataService.MapTempBasalSpans(
-                ChartDataService.SelectDisplayTempBasals(records, Start + 30 * Minute, Start + 90 * Minute, Start + 90 * Minute));
+                ChartDataService.SelectDisplayTempBasals(records, PumpSuspensions.None, Start + 30 * Minute, Start + 90 * Minute, Start + 90 * Minute));
 
             wide.Select(s => s.Id).Should().Equal(manual.Id.ToString(), $"{manual.Id}:{Start + 20 * Minute}");
             late.Select(s => s.Id).Should().Equal($"{manual.Id}:{Start + 20 * Minute}");

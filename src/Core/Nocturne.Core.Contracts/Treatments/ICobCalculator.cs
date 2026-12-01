@@ -5,11 +5,13 @@ namespace Nocturne.Core.Contracts.Treatments;
 
 public interface ICobCalculator
 {
+    /// <param name="suspensions">As for <see cref="IIobCalculator.CalculateTotalAsync"/>.</param>
     /// <param name="live">As for <see cref="IIobCalculator.CalculateTotalAsync"/>.</param>
     Task<CobResult> CalculateTotalAsync(
         List<CarbIntake> carbIntakes,
         List<Bolus>? boluses,
         List<TempBasal>? tempBasals,
+        PumpSuspensions suspensions,
         long time,
         bool live = false,
         CancellationToken ct = default);

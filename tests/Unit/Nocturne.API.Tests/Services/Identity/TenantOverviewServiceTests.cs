@@ -1041,7 +1041,7 @@ public partial class TenantOverviewServiceTests
 
     private static IobCobReading OnBoard(double iob, double cob, bool insulin = true, bool carbs = true) =>
         new(new IobResult { Iob = iob }, new CobResult { Cob = cob },
-            new IobCobInputs([], [], carbs ? [new CarbIntake()] : []))
+            new IobCobInputs([], [], carbs ? [new CarbIntake()] : [], PumpSuspensions.None))
         {
             InsulinInWindow = insulin,
         };

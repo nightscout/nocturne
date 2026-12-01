@@ -78,7 +78,7 @@ public class LoopAnalysisSettingsEvidenceBudgetTests(ITestOutputHelper output)
 
         var stopwatch = Stopwatch.StartNew();
 
-        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(temps, to);
+        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(temps, PumpSuspensions.None, to);
         var series = clipped.Select(tb => new BasalPoint
         {
             Timestamp = tb.StartMills, Rate = tb.Rate!.Value, Origin = BasalDeliveryOrigin.Algorithm,
@@ -94,7 +94,7 @@ public class LoopAnalysisSettingsEvidenceBudgetTests(ITestOutputHelper output)
                     new ScheduledBasal([new BasalSegment(start, end, 0.8, 0.8, "Default")], []).Segments(clipped),
                     boluses.Select(b => new InsulinDose(b.Mills, b.Insulin, b.Kind == BolusKind.Algorithm))),
                 Carbs = [.. carbs.Select(c => new CarbEvent(c.Mills, c.Carbs))],
-                IobCob = IobCobSeries.Build(iob, cob, boluses, carbs, temps, timeline, new ScheduledBasal(timeline.BasalSegments(), []), null, start, end - 1, end - 1, 5 * Minute),
+                IobCob = IobCobSeries.Build(iob, cob, boluses, carbs, temps, PumpSuspensions.None, timeline, new ScheduledBasal(timeline.BasalSegments(), []), null, start, end - 1, end - 1, 5 * Minute),
                 CalculatedIobCobTime = DailyProfileCalculator.CalculableIobCobTime(
                     evidence, boluses.Select(b => b.Mills).Concat(carbs.Select(c => c.Mills))),
                 TargetAt = _ => (90, 140),

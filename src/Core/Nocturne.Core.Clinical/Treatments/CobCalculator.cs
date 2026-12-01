@@ -33,6 +33,7 @@ public class CobCalculator(
         List<CarbIntake> carbIntakes,
         List<Bolus>? boluses,
         List<TempBasal>? tempBasals,
+        PumpSuspensions suspensions,
         long time,
         bool live = false,
         CancellationToken ct = default
@@ -46,7 +47,7 @@ public class CobCalculator(
 
         var treatmentCOB =
             carbIntakes?.Any() == true
-                ? await FromCarbIntakesAsync(carbIntakes, boluses, tempBasals, time, ct)
+                ? await FromCarbIntakesAsync(carbIntakes, boluses, tempBasals, suspensions, time, ct)
                 : new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0 };
 
         var result = new CobResult
@@ -69,6 +70,7 @@ public class CobCalculator(
         List<CarbIntake> carbIntakes,
         List<Bolus>? boluses,
         List<TempBasal>? tempBasals,
+        PumpSuspensions suspensions,
         long time,
         CancellationToken ct = default
     )
@@ -81,6 +83,7 @@ public class CobCalculator(
                 await iobCalculator.CalculateTotalAsync(
                     boluses ?? [],
                     tempBasals,
+                    suspensions,
                     t,
                     deliveredUntil: time,
                     ct: ct

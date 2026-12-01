@@ -137,6 +137,7 @@ internal sealed partial class LoopAnalysisService(
         IReadOnlyList<SensorGlucose> Glucose,
         List<Bolus> Boluses,
         List<TempBasal> TempBasals,
+        PumpSuspensions Suspensions,
         Dictionary<StateSpanCategory, List<StateSpan>> Spans,
         IReadOnlyList<PatientDevice> Devices,
         DeviceDateClock DeviceDates,
@@ -161,7 +162,9 @@ internal sealed partial class LoopAnalysisService(
         var deviceTask = patientDeviceRepository.GetByDateRangeAsync(fromUtc, toUtc, ct);
         var overrideTask = ScheduledBasal.ReadOverridesAsync(
             stateSpanRepository, series.TempBasalReadStart, to, ct);
-        await Task.WhenAll(glucoseTask, bolusTask, tempBasalTask, spanTask, deviceTask, overrideTask);
+        var suspensionTask = StatisticsService.ReadPumpSuspensionsAsync(
+            stateSpanRepository, series.InsulinReadStart.ToUtcDateTime(), toUtc, ct);
+        await Task.WhenAll(glucoseTask, bolusTask, tempBasalTask, spanTask, deviceTask, overrideTask, suspensionTask);
 
         var spans = await spanTask;
         var overrides = await overrideTask;
@@ -172,6 +175,7 @@ internal sealed partial class LoopAnalysisService(
             [.. await glucoseTask],
             [.. await bolusTask],
             [.. await tempBasalTask],
+            await suspensionTask,
             spans,
             [.. await deviceTask],
             clock,
@@ -205,7 +209,7 @@ internal sealed partial class LoopAnalysisService(
         // To the window's end, past the series' last tick: the settings evidence reads it over the whole window.
         var timeline = await therapyTimelineResolver.BuildAsync(actingFrom, to + 1, ct: ct);
 
-        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(common.TempBasals, Math.Min(to, now));
+        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(common.TempBasals, common.Suspensions, Math.Min(to, now));
         var scheduled = new ScheduledBasal(hasTherapy ? await ScheduleAsync(actingFrom, to, ct) : [], common.Overrides);
         var series = await basalSeriesBuilder.BuildAsync(
             clipped, tickStart, to, timeline.SnapshotAt(from).BasalRateAt(from), common.Overrides, ct);

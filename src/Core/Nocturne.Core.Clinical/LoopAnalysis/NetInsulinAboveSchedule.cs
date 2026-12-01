@@ -161,11 +161,13 @@ public sealed class NetInsulinAboveSchedule
     /// origin rests on, resolved (<see cref="TempBasalOriginProvenance.EvidenceOf(TempBasal)"/>), and
     /// the snapshot that set it.
     /// </summary>
+    /// <param name="tempBasals">As for <see cref="StatisticsService.ClipOverlappingTempBasals"/>.</param>
+    /// <param name="suspensions">As for <see cref="StatisticsService.ClipOverlappingTempBasals"/>.</param>
     /// <param name="untilMills">Where a temp still running stops: the end of the window.</param>
     public static (List<TempBasal> Clipped, BasalEvidence Evidence) ClipTempBasals(
-        IEnumerable<TempBasal> tempBasals, long untilMills)
+        IEnumerable<TempBasal> tempBasals, PumpSuspensions suspensions, long untilMills)
     {
-        var clipped = StatisticsService.ClipOverlappingTempBasals(tempBasals, untilMills);
+        var clipped = StatisticsService.ClipOverlappingTempBasals(tempBasals, suspensions, untilMills);
         var recorded = new List<MillsInterval>();
         var unknown = new List<MillsInterval>();
         foreach (var tb in clipped)

@@ -77,7 +77,7 @@ public class DemoLoopAnalysisTests(ITestOutputHelper output)
             Entries(profile.Sens), Entries(profile.CarbRatio), Entries(profile.Basal));
         var timeline = new TherapyTimeline([new TherapySegment(from - DailyProfileCalculator.ActingMs, to + 1, snapshot)]);
 
-        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(temps, to);
+        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(temps, PumpSuspensions.None, to);
         var scheduled = new ScheduledBasal(timeline.BasalSegments(), []);
         var series = builder.BuildAsync(clipped, from, to, snapshot.BasalRateAt(from), []).GetAwaiter().GetResult();
         var iob = new IobCalculator(null!, null!, null!, null!, null!, null!);
@@ -102,7 +102,7 @@ public class DemoLoopAnalysisTests(ITestOutputHelper output)
                     boluses.Select(b => new InsulinDose(b.Mills, b.Insulin, b.Kind == BolusKind.Algorithm))),
                 Carbs = [.. carbs.Select(c => new CarbEvent(c.Mills, c.Carbs))],
                 IobCob = IobCobSeries.Build(
-                    iob, cob, boluses, carbs, temps, timeline, scheduled,
+                    iob, cob, boluses, carbs, temps, PumpSuspensions.None, timeline, scheduled,
                     DeviceReadings.Of(run.Snapshots.Select(s => new ApsIobCobPoint(s.Timestamp, s.Iob, s.Cob, null)), null),
                     from, to - 1, to - 1, 5 * Minute),
                 CalculatedIobCobTime = DailyProfileCalculator.CalculableIobCobTime(

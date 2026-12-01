@@ -259,7 +259,8 @@ public class CompressionLowDetectionServiceTests
         var inputs = new IobCobInputs(
             [],
             onBoard.TempBasalOnly ? [new TempBasal()] : [],
-            []);
+            [],
+            PumpSuspensions.None);
         var reader = new Mock<IIobCobReader>();
         reader
             .Setup(r => r.ReadTotalAsync(candidate.StartMills, false, It.IsAny<CancellationToken>()))

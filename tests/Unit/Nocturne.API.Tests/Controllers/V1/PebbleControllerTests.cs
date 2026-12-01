@@ -112,7 +112,7 @@ public class PebbleControllerTests
             .ReturnsAsync(new IobCobReading(
                 new IobResult { Iob = 1.254, Source = "OpenAPS" },
                 new CobResult { Cob = 17.8333333, Source = "OpenAPS" },
-                new IobCobInputs([], [], [])));
+                new IobCobInputs([], [], [], PumpSuspensions.None)));
         var controller = NewController("mg/dl", Sgv(113, 0));
 
         var bg = FirstBg(await Get(controller));

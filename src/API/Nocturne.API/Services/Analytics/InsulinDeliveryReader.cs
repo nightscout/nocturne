@@ -10,10 +10,12 @@ using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Analytics;
 
+/// <summary>The insulin records of a read; <see cref="Suspensions"/> cover the time <see cref="TempBasals"/> were read over.</summary>
 public readonly record struct InsulinRecords(
     List<Bolus> ManualBoluses,
     List<Bolus> AlgorithmBoluses,
     List<TempBasal> TempBasals,
+    PumpSuspensions Suspensions,
     List<BasalInjection> BasalInjections);
 
 /// <summary>The records <see cref="InsulinDeliveryReader.Calculate"/> computes the insulin delivery figures from.</summary>
@@ -214,6 +216,7 @@ public sealed class InsulinDeliveryReader(
             records.Insulin.ManualBoluses,
             records.Insulin.AlgorithmBoluses,
             records.Insulin.TempBasals,
+            records.Insulin.Suspensions,
             records.Carbs,
             startDate,
             endDate,
@@ -244,13 +247,15 @@ public sealed class InsulinDeliveryReader(
     {
         var algorithmTask = bolusRepository.GetAsync(from, to, null, null, int.MaxValue, descending: false, kind: BolusKind.Algorithm, ct: ct);
         var tempBasalTask = ReadTempBasalsAsync(from, to, ct);
+        var suspensionTask = StatisticsService.ReadPumpSuspensionsAsync(stateSpanRepository, from, to, ct);
 
-        await Task.WhenAll([manualTask, algorithmTask, tempBasalTask, injectionTask, .. alongside]);
+        await Task.WhenAll([manualTask, algorithmTask, tempBasalTask, suspensionTask, injectionTask, .. alongside]);
 
         return new InsulinRecords(
             (await manualTask).ToList(),
             (await algorithmTask).ToList(),
             (await tempBasalTask).ToList(),
+            await suspensionTask,
             (await injectionTask).ToList());
     }
 }

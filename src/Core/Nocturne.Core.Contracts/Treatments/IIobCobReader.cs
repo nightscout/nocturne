@@ -14,8 +14,8 @@ public interface IIobCobReader
 
     /// <summary>
     /// The treatments that can still be on board at <paramref name="at"/>: boluses dated in the
-    /// look-back before it, temp basals that began early enough to still be running in it, and none
-    /// after it.
+    /// look-back before it, temp basals that began early enough to still be running in it, the pump
+    /// suspensions over the time those temp basals are read over, and none after it.
     /// </summary>
     Task<IobCobInputs> ReadInputsAsync(long at, CancellationToken ct = default);
 
@@ -30,7 +30,8 @@ public interface IIobCobReader
 }
 
 /// <summary>The treatments the totals are calculated from.</summary>
-public sealed record IobCobInputs(List<Bolus> Boluses, List<TempBasal> TempBasals, List<CarbIntake> CarbIntakes);
+public sealed record IobCobInputs(
+    List<Bolus> Boluses, List<TempBasal> TempBasals, List<CarbIntake> CarbIntakes, PumpSuspensions Suspensions);
 
 /// <summary>The totals at an instant and the treatments they were calculated from.</summary>
 /// <param name="Cob">Null when the COB calculation failed, so a COB failure does not take the IOB
@@ -39,7 +40,8 @@ public sealed record IobCobInputs(List<Bolus> Boluses, List<TempBasal> TempBasal
 public sealed record IobCobReading(IobResult Iob, CobResult? Cob, IobCobInputs Inputs)
 {
     /// <summary>
-    /// Whether a bolus or a temp basal that reaches the insulin window stood behind <see cref="Iob"/>.
+    /// Whether a bolus, a temp basal or a pump suspension that reaches the insulin window stood behind
+    /// <see cref="Iob"/>.
     /// Set by the reader, which knows the window: <see cref="Inputs"/> holds temp basals from before it.
     /// </summary>
     public bool InsulinInWindow { get; init; }

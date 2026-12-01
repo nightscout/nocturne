@@ -149,7 +149,8 @@ internal sealed class ReservoirEstimationService(
         var toMs = to.ToMills();
 
         var anyTempBasalDelivery = false;
-        foreach (var tb in StatisticsService.DeliveredWithin(tempBasalRecords, from, toMs))
+        // A suspension piece would read as reported delivery and skip the profile fallback.
+        foreach (var tb in StatisticsService.DeliveredWithin(tempBasalRecords, PumpSuspensions.None, from, toMs))
         {
             if (StatisticsService.GetTempBasalInsulin(tb) is not { } insulin)
                 continue;

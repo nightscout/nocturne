@@ -69,7 +69,7 @@ public class LoopAnalysisDailyProfileBudgetTests(ITestOutputHelper output)
 
         var stopwatch = Stopwatch.StartNew();
 
-        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(temps, to);
+        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(temps, PumpSuspensions.None, to);
         var series = clipped.Select(tb => new BasalPoint
         {
             Timestamp = tb.StartMills, Rate = tb.Rate!.Value, Origin = BasalDeliveryOrigin.Algorithm,
@@ -77,7 +77,7 @@ public class LoopAnalysisDailyProfileBudgetTests(ITestOutputHelper output)
         var delivered = NetInsulinAboveSchedule.DeliveredFromSeries(series, to, evidence);
         var basal = new ScheduledBasal([new BasalSegment(compareFrom, to, 0.8, 0.8, "Default")], overrides);
         var scheduled = basal.Segments(clipped);
-        var ticks = IobCobSeries.Build(iob, cob, boluses, carbs, temps, timeline, basal, null, compareFrom, to - 1, to - 1, 5 * Minute);
+        var ticks = IobCobSeries.Build(iob, cob, boluses, carbs, temps, PumpSuspensions.None, timeline, basal, null, compareFrom, to - 1, to - 1, 5 * Minute);
 
         var inputs = new DailyProfileInputs
         {

@@ -133,8 +133,9 @@ public class ChartDataService : IChartDataService
         CancellationToken cancellationToken
     )
     {
+        var window = new ChartDataContext { StartTime = startTime, EndTime = endTime }.SeriesWindow;
         var tempBasals = (await _tempBasalRepository.GetAsync(
-            from: new ChartDataContext { StartTime = startTime, EndTime = endTime }.SeriesWindow.TempBasalReadStart.ToUtcDateTime(),
+            from: window.TempBasalReadStart.ToUtcDateTime(),
             to: endTime.ToUtcDateTime(),
             device: null,
             source: null,
@@ -143,23 +144,27 @@ public class ChartDataService : IChartDataService
             descending: false,
             ct: cancellationToken
         )).ToList();
-        return SelectDisplayTempBasals(tempBasals, startTime, endTime, _timeProvider.GetUtcNow().ToUnixTimeMilliseconds());
+        var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
+            _stateSpanRepository, window.InsulinReadStart.ToUtcDateTime(), endTime.ToUtcDateTime(), cancellationToken);
+        return SelectDisplayTempBasals(
+            tempBasals, suspensions, startTime, endTime, _timeProvider.GetUtcNow().ToUnixTimeMilliseconds());
     }
 
     /// <summary>
-    /// The delivered pieces (<see cref="StatisticsService.ClipOverlappingTempBasals"/>) that overlap
-    /// the window. <paramref name="tempBasals"/> must reach back before the window, so a record
+    /// The delivered pieces (<see cref="StatisticsService.ClipOverlappingTempBasals"/>) of
+    /// <paramref name="tempBasals"/> and <paramref name="suspensions"/> that overlap the window. <paramref name="tempBasals"/> must reach back before the window, so a record
     /// cancelled before it is cut by the record that cancelled it. A temp still running counts to
     /// <paramref name="nowMills"/>, or to <paramref name="endTime"/> when that comes first: the
     /// live chart asks for a window that ends ahead of now.
     /// </summary>
     internal static List<TempBasal> SelectDisplayTempBasals(
         IEnumerable<TempBasal> tempBasals,
+        PumpSuspensions suspensions,
         long startTime,
         long endTime,
         long nowMills
     ) =>
-        StatisticsService.ClipOverlappingTempBasals(tempBasals, Math.Min(endTime, nowMills))
+        StatisticsService.ClipOverlappingTempBasals(tempBasals, suspensions, Math.Min(endTime, nowMills))
             .Where(tb => tb.StartMills <= endTime && tb.EndMills > startTime)
             .ToList();
 

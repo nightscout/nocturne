@@ -143,6 +143,19 @@ public class LoopAnalysisServiceReadTests
     }
 
     [Fact]
+    public async Task SettingsEvidence_ReadsAPumpSuspensionNoTempBasalCovers_AsSuspendedDelivery()
+    {
+        var service = Service();
+        MockStateSpans.Hold(_spans, MockStateSpans.Suspension(
+            new DateTimeOffset(From.AddHours(2)).ToUnixTimeMilliseconds(), new DateTimeOffset(From.AddHours(3)).ToUnixTimeMilliseconds()));
+
+        await service.GetSettingsEvidenceAsync(new LoopAnalysisFilter { From = From, To = To, Now = To }, Utc);
+
+        _seriesTemps.Select(t => (t.StartTimestamp, t.EndTimestamp, t.Rate, t.Origin)).Should().Equal(
+            (From.AddHours(2), (DateTime?)From.AddHours(3), (double?)0.0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
     public async Task SettingsEvidence_HandsTheBasalSeriesTheOverridesItRead()
     {
         _overrideSpans.Add(new StateSpan

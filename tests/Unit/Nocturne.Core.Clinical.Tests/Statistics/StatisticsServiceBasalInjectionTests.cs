@@ -19,7 +19,7 @@ public class StatisticsServiceBasalInjectionTests
     public void HourlyDelivery_DailyDose_ReadsAsTheSameRateInEveryHour()
     {
         var result = _sut.CalculateHourlyInsulinDelivery(
-            [], [], [], WindowStart, WindowEnd, Mills(WindowEnd), Berlin, DailyDoses(dia: 42));
+            [], PumpSuspensions.None, [], [], WindowStart, WindowEnd, Mills(WindowEnd), Berlin, DailyDoses(dia: 42));
 
         result.Hours.Should().HaveCount(24).And.OnlyContain(h => h.ScheduledBasal == 0.75 && h.Basal == 0.75);
         result.BasalPeriods.DailyTotal.Should().Be(18);
@@ -30,7 +30,7 @@ public class StatisticsServiceBasalInjectionTests
     public void BasalAnalysis_DailyDose_ReadsAsAFlatRate()
     {
         var result = _sut.CalculateBasalAnalysis(
-            [], WindowStart, WindowEnd, Mills(WindowEnd), Berlin, DailyDoses(dia: 42));
+            [], PumpSuspensions.None, WindowStart, WindowEnd, Mills(WindowEnd), Berlin, DailyDoses(dia: 42));
 
         result.Stats.AvgRate.Should().Be(0.75);
         result.Stats.MinRate.Should().Be(0.75);
@@ -110,7 +110,7 @@ public class StatisticsServiceBasalInjectionTests
         var dose = Dose(WindowStart.AddHours(-30), 18, 42);
 
         var result = _sut.CalculateBasalAnalysis(
-            [], WindowStart, WindowStart.AddDays(1), Mills(WindowStart.AddDays(1)), Berlin, [dose]);
+            [], PumpSuspensions.None, WindowStart, WindowStart.AddDays(1), Mills(WindowStart.AddDays(1)), Berlin, [dose]);
 
         result.Stats.TotalDelivered.Should().Be(Math.Round(12 * 18 / 42.0 * 100) / 100);
     }
@@ -123,7 +123,7 @@ public class StatisticsServiceBasalInjectionTests
         var (temps, injection, start, end) = PumpDayWithAnInjection(device);
 
         var result = _sut.CalculateHourlyInsulinDelivery(
-            temps, [], [], start, end, Mills(end), TimeZoneInfo.Utc, [injection]);
+            temps, PumpSuspensions.None, [], [], start, end, Mills(end), TimeZoneInfo.Utc, [injection]);
 
         result.Hours.Sum(h => h.TempBasal).Should().BeApproximately(24, 1e-9);
         result.Hours.Sum(h => h.ScheduledBasal).Should().BeApproximately(11, 1e-9,
@@ -138,7 +138,7 @@ public class StatisticsServiceBasalInjectionTests
     {
         var (temps, injection, start, end) = PumpDayWithAnInjection(device);
 
-        var result = _sut.CalculateBasalAnalysis(temps, start, end, Mills(end), TimeZoneInfo.Utc, [injection]);
+        var result = _sut.CalculateBasalAnalysis(temps, PumpSuspensions.None, start, end, Mills(end), TimeZoneInfo.Utc, [injection]);
 
         result.Stats.TotalDelivered.Should().Be(35);
         result.Stats.AvgRate.Should().Be(Math.Round(35 / 24.0 * 100) / 100);

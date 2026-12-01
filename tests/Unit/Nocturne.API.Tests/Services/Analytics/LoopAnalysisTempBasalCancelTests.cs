@@ -30,7 +30,7 @@ public class LoopAnalysisTempBasalCancelTests
             correlationId: null);
 
         var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(
-            [Temp(From, 30), cancel, Temp(From + 40 * Minute, 20)], To);
+            [Temp(From, 30), cancel, Temp(From + 40 * Minute, 20)], PumpSuspensions.None, To);
         var settings = new Mock<ITherapySettingsResolver>();
         settings.Setup(s => s.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
         var schedule = new Mock<IBasalSegmentService>();

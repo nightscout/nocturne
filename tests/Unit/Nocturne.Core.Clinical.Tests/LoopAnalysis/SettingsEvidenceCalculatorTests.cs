@@ -383,7 +383,7 @@ public class SettingsEvidenceCalculatorTests
                 Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), Mock.Of<IBasalSegmentService>(),
                 Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(), MockStateSpans.Empty().Object);
             var iob = IobCobSeries.Build(
-                    calculator, Mock.Of<ICobCalculator>(), boluses, [], temps, Timeline(), new ScheduledBasal(Timeline().BasalSegments(), []), null,
+                    calculator, Mock.Of<ICobCalculator>(), boluses, [], temps, PumpSuspensions.None, Timeline(), new ScheduledBasal(Timeline().BasalSegments(), []), null,
                     start, end, end, 5 * Minute)
                 .ToDictionary(t => t.Mills, t => t.Iob);
             Iob = t => iob[t];
