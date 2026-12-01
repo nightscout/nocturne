@@ -21,10 +21,31 @@ const libCoverage = require("istanbul-lib-coverage");
 const libReport = require("istanbul-lib-report");
 const reports = require("istanbul-reports");
 
-const coverageMap = libCoverage.createCoverageMap({});
-// eslint-disable-next-line security/detect-non-literal-fs-filename -- paths come from the CI step
-for (const input of inputs) coverageMap.merge(JSON.parse(readFileSync(input, "utf8")));
+const sameMaps = (a, b) =>
+  JSON.stringify([a.statementMap, a.fnMap, a.branchMap]) === JSON.stringify([b.statementMap, b.fnMap, b.branchMap]);
 
-const context = libReport.createContext({ dir: outDir, coverageMap });
+// A file's maps come from its source, so every shard that loads it has the same ones, and the hit
+// counts add index by index. istanbul's own merge keys entries by location instead, which folds the
+// entries that share one (several in compiled Svelte) and so reports fewer branches than one run.
+const merged = {};
+for (const input of inputs) {
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- paths come from the CI step
+  for (const [path, file] of Object.entries(JSON.parse(readFileSync(input, "utf8")))) {
+    const into = merged[path];
+    if (!into) {
+      merged[path] = file;
+    } else if (sameMaps(into, file)) {
+      for (const k in file.s) into.s[k] += file.s[k];
+      for (const k in file.f) into.f[k] += file.f[k];
+      for (const k in file.b) file.b[k].forEach((hits, arm) => (into.b[k][arm] += hits));
+    } else {
+      const fileCoverage = libCoverage.createFileCoverage(into);
+      fileCoverage.merge(file);
+      merged[path] = fileCoverage.toJSON();
+    }
+  }
+}
+
+const context = libReport.createContext({ dir: outDir, coverageMap: libCoverage.createCoverageMap(merged) });
 reports.create("cobertura", { projectRoot: process.cwd(), file: "cobertura-coverage.xml" }).execute(context);
 reports.create("text-summary").execute(context);
