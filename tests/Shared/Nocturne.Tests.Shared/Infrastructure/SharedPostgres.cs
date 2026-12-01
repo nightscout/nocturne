@@ -308,11 +308,12 @@ public static class SharedPostgres
         /// </remarks>
         private static void DropRun(string prefix, string maintenance)
         {
+            using var lease = _lease;
             NpgsqlConnection.ClearAllPools();
             try
             {
                 var databases = new List<string>();
-                using (var list = new NpgsqlCommand("SELECT datname FROM pg_database WHERE starts_with(datname, @prefix)", _lease))
+                using (var list = new NpgsqlCommand("SELECT datname FROM pg_database WHERE starts_with(datname, @prefix)", lease))
                 {
                     list.Parameters.AddWithValue("prefix", prefix);
                     using var reader = list.ExecuteReader();
@@ -340,10 +341,6 @@ public static class SharedPostgres
             catch (NpgsqlException)
             {
                 // As above, for every database of the run.
-            }
-            finally
-            {
-                _lease?.Dispose();
             }
         }
 
