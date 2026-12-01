@@ -85,7 +85,7 @@ public class ConfigurationController : ControllerBase
         var config = await _configService.GetConfigurationAsync(connectorName, ct);
         if (config == null)
         {
-            return NotFound(new { message = $"No configuration found for connector '{connectorName}'" });
+            return Problem(detail: $"No configuration found for connector '{connectorName}'", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
         }
 
         config = await WithoutUnusableKeysAsync(connectorName, config, ct);
@@ -247,7 +247,7 @@ public class ConfigurationController : ControllerBase
 
         if (await _configService.GetBoundKeysAsync(connectorName, ct) is null)
         {
-            return NotFound(new { message = $"'{connectorName}' is not a connector" });
+            return Problem(detail: $"'{connectorName}' is not a connector", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
         }
 
         var addresses = await AddressesAsync(connectorName, ct);
@@ -693,7 +693,7 @@ public class ConfigurationController : ControllerBase
         var deleted = await _configService.DeleteConfigurationAsync(connectorName, ct);
         if (!deleted)
         {
-            return NotFound(new { message = $"No configuration found for connector '{connectorName}'" });
+            return Problem(detail: $"No configuration found for connector '{connectorName}'", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
         }
 
         return NoContent();

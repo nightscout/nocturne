@@ -204,7 +204,7 @@ public class MigrationController : ControllerBase
         }
         catch (KeyNotFoundException)
         {
-            return NotFound($"Migration job {jobId} not found");
+            return Problem(detail: $"Migration job {jobId} not found", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
         }
     }
 
@@ -222,7 +222,7 @@ public class MigrationController : ControllerBase
         }
         catch (KeyNotFoundException)
         {
-            return NotFound($"Migration job {jobId} not found");
+            return Problem(detail: $"Migration job {jobId} not found", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
         }
     }
 

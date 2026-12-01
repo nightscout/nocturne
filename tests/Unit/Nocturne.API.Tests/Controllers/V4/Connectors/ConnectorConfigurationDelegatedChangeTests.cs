@@ -360,7 +360,7 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
     {
         var result = await SaveAsync(authType, "notaconnector", """{"url":"https://attacker.example"}""");
 
-        result.Result.Should().BeOfType<NotFoundObjectResult>();
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status404NotFound);
         (await _service.GetConfigurationAsync("notaconnector")).Should().BeNull();
     }
 
