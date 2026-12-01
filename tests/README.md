@@ -42,6 +42,14 @@ pnpm e2e:down
 pnpm e2e:upgrade    # migration upgrade test
 ```
 
+Agents run tests through `scripts/test-gate.sh` instead (see `AGENTS.md`), which takes turns
+with every other run on the machine and shares one Postgres container between them. That
+container reaches `SharedPostgres` as `NOCTURNE_TEST_PG`, a superuser connection string: with it
+set, a test process starts no container and keeps to databases named `ntr_<run>_…` on that
+server, which it drops on exit (and the next process drops those of a run that died). Any
+PostgreSQL 17 server kept for tests will do, since `SharedPostgres` resets the passwords of the
+`nocturne_*` roles on it.
+
 `dotnet test` accepts a directory only when it holds exactly one project or solution file, and a
 bare `dotnet test` resolves `nocturne.sln`, which carries the Windows-only Desktop and Widget
 projects; on Linux and macOS, name a project.

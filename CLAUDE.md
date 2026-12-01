@@ -37,16 +37,11 @@ dotnet build
 # does when cargo is installed:
 cd crates && cargo build --release -p nocturne-alerts-ffi
 
-# Run unit tests (excludes integration/performance)
-dotnet test --filter "Category!=Integration&Category!=Performance"
+# Run tests: only the ones near your change, always through the gate (see Testing)
+scripts/test-gate.sh dotnet tests/Unit/Nocturne.API.Tests "FullyQualifiedName~EntryServiceTests"
+scripts/test-gate.sh web-changed
 
-# Run a single test class
-dotnet test --filter "FullyQualifiedName~EntryServiceTests"
-
-# Run integration tests (requires Docker; Testcontainers starts what each suite needs)
-dotnet test --filter "Category=Integration"
-
-# End-to-end suite: production images in docker compose, vitest API + Playwright web specs
+# End-to-end suite (CI only for agents): production images in docker compose, vitest API + Playwright web specs
 cd e2e && pnpm install && pnpm e2e     # build changed images, up, run all, down
 cd e2e && pnpm e2e:up                  # leave the stack up; prints URL, token, connection string
 cd e2e && pnpm e2e:upgrade             # latest release -> this checkout on one database
@@ -551,10 +546,33 @@ Design notes:
 - **xUnit** + **FluentAssertions** + **Moq**
 - Tests mirror source structure: `tests/Unit/Nocturne.{Project}.Tests/`
 - `[Trait("Category", "Integration")]` for integration tests
-- Integration tests use `WebApplicationFactory` (see `ApiFactory`) and one shared Testcontainers
-  Postgres per test process (`tests/Shared/.../SharedPostgres.cs`, migrated once, cloned per fixture)
+- Integration tests use `WebApplicationFactory` (see `ApiFactory`) and `SharedPostgres`
+  (`tests/Shared/.../SharedPostgres.cs`, migrated once, cloned per fixture): one Testcontainers
+  Postgres per test process, or, with `NOCTURNE_TEST_PG` set, databases of the process's own on
+  that server
 - `e2e/` runs the production images in docker compose with vitest and Playwright specs; see
-  `tests/README.md`. No test starts Aspire.
+  `tests/README.md`. No test starts Aspire. It runs in CI only.
+
+### Running tests locally
+
+Many agents share one machine. Run tests only through `scripts/test-gate.sh`, and only the tests
+near your change. The gate holds one of a few machine-wide slots while it builds and tests, puts
+every test process's databases on one shared Postgres container (`nocturne-test-pg`, handed to
+`SharedPostgres` as `NOCTURNE_TEST_PG`), and prints the summary and the failing tests with the path
+of the full log, so a failure never needs a second run to read.
+
+```bash
+scripts/test-gate.sh dotnet tests/Unit/Nocturne.API.Tests "FullyQualifiedName~EntryServiceTests"
+scripts/test-gate.sh dotnet tests/Integration/Nocturne.API.Tests "FullyQualifiedName~TempBasalCancelIntegrationTests"
+scripts/test-gate.sh web src/lib/components/Foo.svelte.test.ts   # browser component tests
+scripts/test-gate.sh web-changed                                  # those related to this branch
+scripts/test-gate.sh web-unit src/lib/utils/foo.test.ts           # the app's node unit tests
+scripts/test-gate.sh slots                                        # who holds the slots
+```
+
+The full suites and e2e run in CI, at the same time as the hostile review: do not run them locally
+first. Never run an unfiltered `dotnet test` on a whole solution locally. `full-dotnet` and
+`full-web` exist for the rare case that needs them; `scripts/test-gate.sh --help` lists every mode.
 
 ## Web Frontend
 
