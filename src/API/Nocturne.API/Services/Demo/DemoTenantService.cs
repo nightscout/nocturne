@@ -279,11 +279,32 @@ public sealed class DemoTenantService : IDemoPersonaReader
 
         foreach (var (tenant, person) in people)
         {
-            if (await EnsurePersonOwnerAsync(tenant.Id, person, ct) is { } ownerId)
+            await OnItsOwnAsync(person, async () =>
             {
-                await WriteGoalsAsync(
-                    tenant, (goals, now) => DemoClinicSeeds.SeedGoalsAsync(goals, person.Key, ownerId, personaId, now, ct), ct);
-            }
+                if (await EnsurePersonOwnerAsync(tenant.Id, person, ct) is { } ownerId)
+                {
+                    await WriteGoalsAsync(
+                        tenant,
+                        (goals, now) => DemoClinicSeeds.SeedGoalsAsync(goals, person.Key, ownerId, personaId, now, _logger, ct));
+                }
+            }, ct);
+        }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="write"/>, a write of the goals of <paramref name="person"/>, and logs its failure rather than
+    /// throw it, so the people after them are still written. The next provision or visitor reset writes what it left.
+    /// </summary>
+    private async Task OnItsOwnAsync(DemoClinicPerson person, Func<Task> write, CancellationToken ct)
+    {
+        try
+        {
+            await write();
+        }
+        catch (Exception ex) when (Nocturne.Core.Models.CallerCancellation.IsNot(ex, ct))
+        {
+            _logger.LogError(
+                ex, "Writing the goals of demo clinic person {Person} failed; the other people are still written", person.DisplayName);
         }
     }
 
@@ -343,7 +364,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
     /// (<see cref="TenantCacheFamily.Goals"/>).
     /// </summary>
     private async Task WriteGoalsAsync(
-        TenantRecord tenant, Func<IGoalRepository, DateTime, Task<bool>> write, CancellationToken ct)
+        TenantRecord tenant, Func<IGoalRepository, DateTime, Task<bool>> write)
     {
         await using var scope = TenantJobScope.Open(
             _scopes, new TenantContext(tenant.Id, tenant.Slug, tenant.DisplayName, tenant.IsActive, tenant.IsDemo), GoalSeedActor);
@@ -356,7 +377,18 @@ public sealed class DemoTenantService : IDemoPersonaReader
         finally
         {
             if (wrote)
-                await scope.ServiceProvider.GetRequiredService<ITenantCache>().RemoveFamilyAsync(TenantCacheFamily.Goals, ct);
+            {
+                // Not the caller's token, and caught, so a failed clear never hides why the write failed.
+                try
+                {
+                    await scope.ServiceProvider.GetRequiredService<ITenantCache>()
+                        .RemoveFamilyAsync(TenantCacheFamily.Goals, CancellationToken.None);
+                }
+                catch (Exception ex) when (Nocturne.Core.Models.CallerCancellation.IsNot(ex, CancellationToken.None))
+                {
+                    _logger.LogError(ex, "Clearing the cached goals of demo site {Slug} failed", tenant.Slug);
+                }
+            }
         }
     }
 
@@ -583,11 +615,15 @@ public sealed class DemoTenantService : IDemoPersonaReader
             await DemoClinicSeeds.ReplaceAsync(_views, _rules, personaId, token);
             foreach (var (tenant, person) in await FindPeopleAsync(current, token))
             {
-                if (await FindPersonOwnerAsync(tenant.Id, token) is { } ownerId)
+                await OnItsOwnAsync(person, async () =>
                 {
-                    await WriteGoalsAsync(
-                        tenant, (goals, now) => DemoClinicSeeds.ResetGoalsAsync(goals, person.Key, ownerId, personaId, now, token), token);
-                }
+                    if (await FindPersonOwnerAsync(tenant.Id, token) is { } ownerId)
+                    {
+                        await WriteGoalsAsync(
+                            tenant,
+                            (goals, now) => DemoClinicSeeds.ResetGoalsAsync(goals, person.Key, ownerId, personaId, now, _logger, token));
+                    }
+                }, token);
             }
 
             reset = true;

@@ -40,11 +40,12 @@ public class DemoTenantServiceResetTests : IDisposable
     private readonly Mock<ITenantService> _tenantService = new();
     private readonly Mock<ILogger<DemoTenantService>> _logger = new();
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2031, 5, 6, 7, 8, 9, TimeSpan.Zero));
-    private readonly InMemoryGoals _goals = new();
+    private readonly InMemoryGoals _goals;
     private readonly DemoTenantService _service;
 
     public DemoTenantServiceResetTests()
     {
+        _goals = new InMemoryGoals(_time);
         _db = TestDbContextFactory.CreateSqlite();
 
         var dbFactory = new Mock<IDbContextFactory<NocturneDbContext>>();
@@ -163,17 +164,91 @@ public class DemoTenantServiceResetTests : IDisposable
     }
 
     [Fact]
-    public async Task ProvisionAsync_ClearsTheGoalsCacheOfASiteWhoseSeedStopsAfterWriting()
+    public async Task ProvisionAsync_LogsAPersonWhoseSeedStopsClearsTheirCacheAndSeedsThePeopleAfterThem()
     {
         var hostId = SeedDemoTenant();
         _goals.RefuseReached = true;
 
-        var provision = () => _service.ProvisionAsync(hostId);
+        await _service.ProvisionAsync(hostId);
 
-        await provision.Should().ThrowAsync<InvalidOperationException>();
-        var (liamsSite, _) = await PersonOwnerAsync(DemoClinic.People.Single(p => p.Key == "liam"));
+        var (liamsSite, _) = await PersonOwnerAsync(Person("liam"));
         _goals.Sites[liamsSite].Should().ContainSingle("the first step is written before its reached event is refused");
         _goals.ClearedFamilies.Should().Contain((liamsSite, TenantCacheFamily.Goals));
+        var (samsSite, _) = await PersonOwnerAsync(Person("sam"));
+        _goals.Sites[samsSite].Select(g => g.Field).Should().Equal("timeInRangePercent", "cv");
+        VerifyLogged(LogLevel.Error, "Liam Loop", typeof(InvalidOperationException), Times.Once());
+    }
+
+    [Fact]
+    public async Task ProvisionAsync_LogsARowAGoalOfAnEarlierSeedHoldsAndWritesTheOtherRows()
+    {
+        var hostId = SeedDemoTenant();
+        await _service.ProvisionAsync(hostId);
+        var (samsSite, _) = await PersonOwnerAsync(Person("sam"));
+        var earlier = _goals.Sites[samsSite][0] with { Value = 65 };
+        _goals.Sites[samsSite].Clear();
+        _goals.Sites[samsSite].Add(earlier);
+
+        await _service.ProvisionAsync(hostId);
+
+        _goals.Sites[samsSite].Select(g => (g.Field, g.Value, g.State)).Should().Equal(
+            ("timeInRangePercent", 65.0, GoalState.Active), ("cv", 36.0, GoalState.Active));
+        VerifyLogged(LogLevel.Warning, "ActiveForFact", null, Times.Once());
+        VerifyLogged(LogLevel.Error, "", null, Times.Never());
+    }
+
+    [Fact]
+    public async Task ProvisionAsync_LogsAFailedCacheClearWithoutHidingTheFailedWriteAndNeverPassesTheCallersToken()
+    {
+        var hostId = SeedDemoTenant();
+        _goals.RefuseReached = true;
+        _goals.FailClears = true;
+        using var cts = new CancellationTokenSource();
+
+        await _service.ProvisionAsync(hostId, cts.Token);
+
+        VerifyLogged(LogLevel.Error, "Liam Loop", typeof(InvalidOperationException), Times.Once());
+        VerifyLogged(LogLevel.Error, "Clearing the cached goals", typeof(TimeoutException), Times.Exactly(_goals.ClearedFamilies.Count));
+        _goals.ClearTokens.Should().NotBeEmpty().And.OnlyContain(t => t == CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ResetVisitorStateAsync_LogsAPersonWhoseResetFailsAndResetsThePeopleAfterThem()
+    {
+        var hostId = SeedDemoTenant();
+        await _service.ProvisionAsync(hostId);
+        var persona = (await _service.FindClinicPersonaAsync((await _service.FindDemoTenantAsync())!))!.Value;
+        var (liamsSite, _) = await PersonOwnerAsync(Person("liam"));
+        var (maddiesSite, _) = await PersonOwnerAsync(Person("maddie"));
+        _goals.Sites[liamsSite].Clear();
+        _goals.RefuseReached = true;
+        await _goals.For(maddiesSite).CreateAsync(
+            new GoalDraft("glucose_statistics", "timeInRangePercent", 14, GoalComparison.AtLeast, 70, null, null),
+            persona, false, _time.GetUtcNow().UtcDateTime, default);
+
+        (await _service.ResetVisitorStateAsync()).Should().BeTrue();
+
+        _goals.Sites[maddiesSite].Should().BeEmpty();
+        VerifyLogged(LogLevel.Error, "Liam Loop", typeof(InvalidOperationException), Times.Once());
+    }
+
+    [Fact]
+    public async Task ResetVisitorStateAsync_RemovesAVisitorsProposalWithTheTermsOfARowOfTheClinic()
+    {
+        var hostId = SeedDemoTenant();
+        await _service.ProvisionAsync(hostId);
+        var persona = (await _service.FindClinicPersonaAsync((await _service.FindDemoTenantAsync())!))!.Value;
+        var (rorysSite, _) = await PersonOwnerAsync(Person("rory"));
+        _goals.Sites[rorysSite].Clear();
+        var visitors = (await _goals.For(rorysSite).CreateAsync(
+            new GoalDraft("glucose_statistics", "timeAbove", 14, GoalComparison.AtMost, 25, null, null),
+            persona, false, _time.GetUtcNow().UtcDateTime, default)).Goal!;
+
+        (await _service.ResetVisitorStateAsync()).Should().BeTrue();
+
+        var goal = _goals.Sites[rorysSite].Should().ContainSingle().Subject;
+        (goal.Id == visitors.Id, goal.State, goal.ProposedBy, goal.Events[0].At).Should().Be(
+            (false, GoalState.Proposed, (Guid?)persona, _time.GetUtcNow().UtcDateTime.AddDays(-2)));
     }
 
     [Fact]
@@ -777,6 +852,22 @@ public class DemoTenantServiceResetTests : IDisposable
 
         return tenant.Id;
     }
+
+    private static DemoClinicPerson Person(string key) => DemoClinic.People.Single(p => p.Key == key);
+
+    /// <summary>
+    /// Checks how often the service logged at <paramref name="level"/> a message containing <paramref name="text"/> with an
+    /// exception of <paramref name="exceptionType"/>, or with any exception or none when it is null.
+    /// </summary>
+    private void VerifyLogged(LogLevel level, string text, Type? exceptionType, Times times) =>
+        _logger.Verify(
+            l => l.Log(
+                level,
+                It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((state, _) => state!.ToString()!.Contains(text)),
+                It.Is<Exception?>(e => exceptionType == null || exceptionType.IsInstanceOfType(e)),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            times);
 
     /// <summary>The site of <paramref name="person"/> and its owner membership.</summary>
     private async Task<(Guid SiteId, TenantMemberEntity Owner)> PersonOwnerAsync(DemoClinicPerson person)

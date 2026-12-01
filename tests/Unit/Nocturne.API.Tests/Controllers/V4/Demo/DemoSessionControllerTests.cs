@@ -330,7 +330,7 @@ public class DemoSessionControllerTests : IDisposable
             new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()),
             Mock.Of<IPeopleViewRepository>(),
             Mock.Of<IFlagRuleRepository>(),
-            new Nocturne.API.Tests.Services.Demo.InMemoryGoals().Scopes());
+            new Nocturne.API.Tests.Services.Demo.InMemoryGoals(TimeProvider.System).Scopes());
 
         var controller = new DemoSessionController(
             demoTenantService,

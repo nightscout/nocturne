@@ -10,9 +10,11 @@ namespace Nocturne.API.Tests.Services.Demo;
 /// <summary>
 /// The goals of every site, held in memory, with the writes of <see cref="IGoalRepository"/> as the repository makes
 /// them: a set goal is active at once, a proposal waits, a next step an owner puts in force moves the goal it follows to
-/// reached or retired. Names in a record are the subject ids, since there is no subjects table to read them from.
+/// reached or retired. Names in a record are the subject ids, since there is no subjects table to read them from. A goal's
+/// <see cref="Goal.CreatedAt"/> is when it was written by <paramref name="clock"/>, as the database stamps it, whatever date
+/// the write gives its record.
 /// </summary>
-internal sealed class InMemoryGoals
+internal sealed class InMemoryGoals(TimeProvider clock)
 {
     private readonly Dictionary<Guid, List<Goal>> _sites = [];
 
@@ -24,6 +26,12 @@ internal sealed class InMemoryGoals
 
     /// <summary>Each cache family a scope's tenant cache was told to clear, with the scope's tenant, in order.</summary>
     public List<(Guid TenantId, string Family)> ClearedFamilies { get; } = [];
+
+    /// <summary>Every clear of a cache family throws, after it is recorded.</summary>
+    public bool FailClears { get; set; }
+
+    /// <summary>The token each clear of a cache family was given, in order.</summary>
+    public List<CancellationToken> ClearTokens { get; } = [];
 
     /// <summary>
     /// A scope factory whose scopes resolve a tenant accessor, this store's repository for that tenant, and a tenant cache
@@ -38,8 +46,12 @@ internal sealed class InMemoryGoals
                 var tenantId = sp.GetRequiredService<ITenantAccessor>().TenantId;
                 var cache = new Mock<ITenantCache>();
                 cache.Setup(c => c.RemoveFamilyAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                    .Callback<string, CancellationToken>((family, _) => ClearedFamilies.Add((tenantId, family)))
-                    .Returns(Task.CompletedTask);
+                    .Returns<string, CancellationToken>((family, token) =>
+                    {
+                        ClearedFamilies.Add((tenantId, family));
+                        ClearTokens.Add(token);
+                        return FailClears ? Task.FromException(new TimeoutException("The cache did not answer.")) : Task.CompletedTask;
+                    });
                 return cache.Object;
             })
             .BuildServiceProvider()
@@ -76,7 +88,7 @@ internal sealed class InMemoryGoals
             var goal = new Goal(
                 Guid.CreateVersion7(), draft.Dataset, draft.Field, draft.Days, draft.Comparison, draft.Value, draft.DueOn,
                 byOwner ? GoalState.Active : GoalState.Proposed, draft.PreviousGoalId, subjectId, byOwner ? subjectId : null,
-                byOwner ? now : null, null, now,
+                byOwner ? now : null, null, clock.GetUtcNow().UtcDateTime,
                 [new GoalEvent(byOwner ? GoalEventKind.Set : GoalEventKind.Proposed, subjectId, subjectId.ToString(), now)]);
             Goals.Add(goal);
             return Task.FromResult(new GoalWrite(GoalChange.Changed, goal));

@@ -138,7 +138,7 @@ internal sealed class DocsTenantFixture : IDisposable
             new MemoryCache(new MemoryCacheOptions()),
             Mock.Of<Nocturne.Core.Contracts.Identity.IPeopleViewRepository>(),
             Mock.Of<Nocturne.Core.Contracts.Identity.IFlagRuleRepository>(),
-            new Nocturne.API.Tests.Services.Demo.InMemoryGoals().Scopes());
+            new Nocturne.API.Tests.Services.Demo.InMemoryGoals(TimeProvider.System).Scopes());
 
         return new ScalarAuthProvider(
             clients ?? new OAuthClientRepository(dbFactory.Object.AsNocturneFactory()),

@@ -77,6 +77,13 @@ internal static class DemoClinicSeeds
     }
 
     /// <summary>
+    /// How far at the least the first event of a goal the seed wrote lies before the goal's <see cref="Goal.CreatedAt"/>:
+    /// every row is dated two days back or more (<see cref="DemoGoal.SetDaysAgo"/>), and a goal a visitor proposes is
+    /// dated when it is made, so a visitor's proposal with the terms of a row is never taken for that row.
+    /// </summary>
+    internal static readonly TimeSpan Backdated = TimeSpan.FromDays(1);
+
+    /// <summary>
     /// The goals of each person of the clinic, keyed by <see cref="Nocturne.Core.Models.Demo.DemoClinicPerson.Key"/>, in
     /// the order they are written, so the goal pages show every state a goal can be in. Each value is chosen from what the
     /// person's archetype gives over the goal's days (<c>DemoArchetypeTests</c> pins each one). A person with no row has no
@@ -114,12 +121,13 @@ internal static class DemoClinicSeeds
     /// proposed by <paramref name="personaId"/> and accepted by the owner when the row says so. A row already written
     /// (<see cref="SeededOf"/>) is only taken on as far as the row goes: accepted, or its reached event recorded. Goals
     /// that are no row of the seed are left as they are. So a second call writes nothing, and a call after a seed that
-    /// stopped part-way writes the rest.
+    /// stopped part-way writes the rest. A row the repository refuses, as when a goal of an earlier seed holds its fact,
+    /// cannot be seeded on this site: it is logged and left, with any next step of it, and the other rows are written.
     /// </summary>
     /// <returns>Whether it wrote anything.</returns>
-    /// <exception cref="InvalidOperationException">The repository refused a write, so the site is not as seeded.</exception>
+    /// <exception cref="InvalidOperationException">The repository refused the reached event of a row.</exception>
     public static async Task<bool> SeedGoalsAsync(
-        IGoalRepository goals, string personKey, Guid ownerId, Guid personaId, DateTime now, CancellationToken ct)
+        IGoalRepository goals, string personKey, Guid ownerId, Guid personaId, DateTime now, ILogger logger, CancellationToken ct)
     {
         if (!Goals.TryGetValue(personKey, out var seeds))
             return false;
@@ -133,18 +141,35 @@ internal static class DemoClinicSeeds
             var goal = seeded[i];
             if (goal is null)
             {
+                if (seed.NextStep && previous is null)
+                    continue;
+
                 var draft = new GoalDraft(
                     Statistics, seed.Field, seed.Days, seed.Comparison, seed.Value,
                     seed.DueInDays is { } due ? DateOnly.FromDateTime(now).AddDays(due) : null,
                     seed.NextStep ? previous : null);
-                goal = Written(await goals.CreateAsync(
-                    draft, AuthorOf(seed, ownerId, personaId), !seed.ProposedByClinic, now.AddDays(-seed.SetDaysAgo), ct));
+                goal = Written(
+                    await goals.CreateAsync(
+                        draft, AuthorOf(seed, ownerId, personaId), !seed.ProposedByClinic, now.AddDays(-seed.SetDaysAgo), ct),
+                    seed, personKey, logger);
+                if (goal is null)
+                {
+                    previous = null;
+                    continue;
+                }
+
                 wrote = true;
             }
 
             if (seed.AgreedDaysAgo is { } agreed && goal.State == GoalState.Proposed)
             {
-                goal = Written(await goals.AcceptAsync(goal.Id, ownerId, now.AddDays(-agreed), ct));
+                goal = Written(await goals.AcceptAsync(goal.Id, ownerId, now.AddDays(-agreed), ct), seed, personKey, logger);
+                if (goal is null)
+                {
+                    previous = null;
+                    continue;
+                }
+
                 wrote = true;
             }
 
@@ -171,21 +196,22 @@ internal static class DemoClinicSeeds
     /// </summary>
     /// <returns>Whether it removed or wrote anything.</returns>
     public static async Task<bool> ResetGoalsAsync(
-        IGoalRepository goals, string personKey, Guid ownerId, Guid personaId, DateTime now, CancellationToken ct)
+        IGoalRepository goals, string personKey, Guid ownerId, Guid personaId, DateTime now, ILogger logger, CancellationToken ct)
     {
         var all = await goals.GetAllAsync(ct);
         var seeded = SeededOf(Goals.GetValueOrDefault(personKey) ?? [], all, ownerId, personaId)
             .OfType<Goal>().Select(g => g.Id).ToHashSet();
         var removed = await goals.RemoveProposalsAsync([.. all.Where(g => !seeded.Contains(g.Id)).Select(g => g.Id)], now, ct);
-        return await SeedGoalsAsync(goals, personKey, ownerId, personaId, now, ct) || removed > 0;
+        return await SeedGoalsAsync(goals, personKey, ownerId, personaId, now, logger, ct) || removed > 0;
     }
 
     /// <summary>
     /// The goal of <paramref name="all"/> (oldest first) each row of <paramref name="seeds"/> was written as, in the rows'
     /// order; null for a row that is not written. A row is the oldest goal no earlier row took with its fact, comparison,
     /// value and days, set or proposed by its author, and following the goal of the row before it when it is a next
-    /// step, or no goal when it is not. A goal whose author is gone also counts: a world reset retires the owner and the
-    /// persona before it wipes the site, so one that stops between the two leaves goals that name no one.
+    /// step, or no goal when it is not, and that the seed wrote (<see cref="Backdated"/>). A goal whose author is gone
+    /// also counts: a world reset retires the owner and the persona before it wipes the site, so one that stops between
+    /// the two leaves goals that name no one.
     /// </summary>
     internal static IReadOnlyList<Goal?> SeededOf(
         IReadOnlyList<DemoGoal> seeds, IReadOnlyList<Goal> all, Guid ownerId, Guid personaId)
@@ -203,7 +229,8 @@ internal static class DemoClinicSeeds
                 : all.FirstOrDefault(g => !taken.Contains(g.Id)
                     && g.Dataset == Statistics && g.Field == seed.Field && g.Days == seed.Days
                     && g.Comparison == seed.Comparison && g.Value.Equals(seed.Value)
-                    && (g.ProposedBy == author || g.ProposedBy is null) && g.PreviousGoalId == follows);
+                    && (g.ProposedBy == author || g.ProposedBy is null) && g.PreviousGoalId == follows
+                    && g.Events.Count > 0 && g.Events[0].At <= g.CreatedAt - Backdated);
             if (seeded[i] is { } goal)
                 taken.Add(goal.Id);
             previous = seeded[i]?.Id;
@@ -214,10 +241,17 @@ internal static class DemoClinicSeeds
 
     private static Guid AuthorOf(DemoGoal seed, Guid ownerId, Guid personaId) => seed.ProposedByClinic ? personaId : ownerId;
 
-    private static Goal Written(GoalWrite write) =>
-        write is { Change: GoalChange.Changed, Goal: { } goal }
-            ? goal
-            : throw new InvalidOperationException($"A seeded demo goal was refused: {write.Change}.");
+    /// <summary>The goal <paramref name="write"/> wrote; null, and logged, when the repository refused it.</summary>
+    private static Goal? Written(GoalWrite write, DemoGoal seed, string personKey, ILogger logger)
+    {
+        if (write is { Change: GoalChange.Changed, Goal: { } goal })
+            return goal;
+
+        logger.LogWarning(
+            "The {Field} goal of demo clinic person {Person} was refused ({Change}); leaving it unseeded on this site",
+            seed.Field, personKey, write.Change);
+        return null;
+    }
 
     private static DemoGoal Consensus(string setId, string field, int setDaysAgo)
     {
