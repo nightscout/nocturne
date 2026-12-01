@@ -7,17 +7,20 @@ namespace Nocturne.API.Services.DeviceStatuses;
 /// <summary>
 /// The pump clocks the CareLink connector stored as CareLink sends them, before it wrote them as
 /// <see cref="CareLinkTimestampParser.ToPumpTime"/> does. The snapshot's date is that wall clock less the
-/// pump's offset, a whole number of hours, so the offset is read back exactly from the difference, and a
+/// pump's offset, a whole number of quarter hours
+/// (<see cref="CareLinkTimestampParser.CalculatePumpOffsetMs"/>), so the offset is read back exactly from the difference, and a
 /// clock that already names the snapshot's instant, as a UTC pump's does, is left alone.
 /// </summary>
 internal static class CareLinkPumpClocks
 {
     private static readonly TimeSpan LargestOffset = TimeSpan.FromHours(14);
 
+    private static readonly TimeSpan OffsetStep = TimeSpan.FromMinutes(15);
+
     /// <summary>
     /// The pump's offset that <paramref name="clock"/> was written without, for a snapshot dated
     /// <paramref name="timestamp"/>; null when the clock already names that instant, carries an offset of
-    /// its own, or differs from it by no whole number of hours.
+    /// its own, or differs from it by no whole number of quarter hours.
     /// </summary>
     public static TimeSpan? MisdatedBy(DateTime timestamp, string clock)
     {
@@ -25,7 +28,7 @@ internal static class CareLinkPumpClocks
             return null;
 
         var offset = RecordTime.AtMillisecond(read.UtcDateTime) - RecordTime.AtMillisecond(timestamp);
-        return offset != TimeSpan.Zero && offset.Ticks % TimeSpan.TicksPerHour == 0 && offset.Duration() <= LargestOffset
+        return offset != TimeSpan.Zero && offset.Ticks % OffsetStep.Ticks == 0 && offset.Duration() <= LargestOffset
             ? offset
             : null;
     }

@@ -12,21 +12,23 @@ public class CareLinkPumpClocksTests
     private static readonly DateTime At = new(2026, 11, 30, 17, 59, 0, 418, DateTimeKind.Utc);
 
     [Theory]
-    [InlineData("2026-11-30T18:59:00.418-00:00", 1)]
-    [InlineData("2026-11-30T18:59:00.418Z", 1)]
-    [InlineData("2026-11-30T18:59:00.418", 1)]
-    [InlineData("2026-11-30T10:59:00.418+00:00", -7)]
-    public void A_wall_clock_written_without_its_offset_is_misdated_by_the_pumps_offset(string clock, int hours) =>
-        CareLinkPumpClocks.MisdatedBy(At, clock).Should().Be(TimeSpan.FromHours(hours));
+    [InlineData("2026-11-30T18:59:00.418-00:00", 60)]
+    [InlineData("2026-11-30T18:59:00.418Z", 60)]
+    [InlineData("2026-11-30T18:59:00.418", 60)]
+    [InlineData("2026-11-30T10:59:00.418+00:00", -420)]
+    [InlineData("2026-11-30T23:29:00.418-00:00", 330)]
+    [InlineData("2026-11-30T23:44:00.418-00:00", 345)]
+    public void A_wall_clock_written_without_its_offset_is_misdated_by_the_pumps_offset(string clock, int minutes) =>
+        CareLinkPumpClocks.MisdatedBy(At, clock).Should().Be(TimeSpan.FromMinutes(minutes));
 
     [Theory]
     [InlineData("2026-11-30T17:59:00.418-00:00")]
     [InlineData("2026-11-30T18:59:00.418+01:00")]
     [InlineData("2026-11-30T10:59:00.418-07:00")]
     [InlineData("2026-11-30T18:59:00.418+05:00")]
-    [InlineData("2026-11-30T18:29:00.418Z")]
+    [InlineData("2026-11-30T18:06:00.418Z")]
     [InlineData("not a time")]
-    public void A_clock_that_names_the_instant_carries_an_offset_or_differs_by_no_whole_hour_is_not(string clock) =>
+    public void A_clock_that_names_the_instant_carries_an_offset_or_differs_by_no_whole_quarter_hour_is_not(string clock) =>
         CareLinkPumpClocks.MisdatedBy(At, clock).Should().BeNull();
 
     [Fact]
