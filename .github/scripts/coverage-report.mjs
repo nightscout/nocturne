@@ -17,8 +17,8 @@
 // roots.
 //
 // --unmeasured names areas whose coverage this run does not collect (the app's, on a pull
-// request): the patch line counts their changed source lines as not measured rather than leave
-// them out unsaid.
+// request): the patch line counts their changed sources (COVERED_SOURCES) as not measured rather
+// than leave them out unsaid. Tests: node --test .github/scripts/coverage-report.test.mjs
 //
 // Exit code: 1 when patch coverage is below --threshold and the patch has coverable lines;
 // otherwise 0. Nothing else fails the job: low coverage elsewhere only reports.
@@ -199,13 +199,32 @@ export function patchCoverage(files, added) {
   return { coverable, covered, perFile };
 }
 
-/** Changed source lines in files of `areaNames` that no report covers: { lines, files }. */
+/**
+ * The files each area's coverage measures, as its config states them, for --unmeasured. The app's
+ * are the `include` and `exclude` of src/Web/packages/app/vitest.config.ts.
+ */
+export const COVERED_SOURCES = {
+  app(path) {
+    const prefix = "src/Web/packages/app/src/";
+    if (!path.startsWith(prefix)) return false;
+    const rel = path.slice(prefix.length);
+    return (
+      /\.(ts|js|svelte)$/.test(rel) &&
+      !/\.test\.(ts|svelte)$/.test(rel) &&
+      !/(^|\/)test-stubs\//.test(rel) &&
+      !rel.startsWith("lib/api/generated/") &&
+      !/\.generated\./.test(rel) &&
+      !rel.endsWith(".d.ts")
+    );
+  },
+};
+
+/** Changed lines in the sources of `areaNames` that no report covers: { lines, files }. */
 export function unmeasuredLines(files, added, areaNames) {
   let lines = 0;
   let count = 0;
   for (const [path, lineNumbers] of added) {
-    if (!areaNames.includes(areaOf(path)) || files.has(path)) continue;
-    if (!/\.(ts|js|svelte)$/.test(path) || /\.test\./.test(path)) continue;
+    if (files.has(path) || !areaNames.some((name) => COVERED_SOURCES[name]?.(path))) continue;
     lines += lineNumbers.size;
     count++;
   }
@@ -294,6 +313,11 @@ function main() {
   const added = args.base ? addedLines(args.base) : null;
   const patch = added ? patchCoverage(files, added) : null;
   const unmeasuredAreas = (args.unmeasured ?? "").split(",").filter(Boolean);
+  const unknownAreas = unmeasuredAreas.filter((name) => !COVERED_SOURCES[name]);
+  if (unknownAreas.length > 0) {
+    console.error(`::error::coverage-report: --unmeasured ${unknownAreas.join(",")} has no COVERED_SOURCES entry`);
+    process.exit(2);
+  }
   const unmeasured = added && unmeasuredAreas.length > 0 ? unmeasuredLines(files, added, unmeasuredAreas) : null;
 
   const commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();

@@ -1006,6 +1006,8 @@ jobs:
           if [ -n "$run_id" ]; then
             gh run download "$run_id" --name coverage-baseline --dir baseline || echo "No baseline in run $run_id"
           fi
+      - name: Report script tests
+        run: node --test .github/scripts/coverage-report.test.mjs
       - name: Report
         id: report
         env:

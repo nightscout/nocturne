@@ -24,13 +24,35 @@ const reports = require("istanbul-reports");
 const sameMaps = (a, b) =>
   JSON.stringify([a.statementMap, a.fnMap, a.branchMap]) === JSON.stringify([b.statementMap, b.fnMap, b.branchMap]);
 
+// A shard whose report does not parse (cut short, say) is left out with a warning, so the rest still
+// make a report; the coverage job only reports what it has.
+function readShard(input) {
+  let data;
+  try {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- paths come from the CI step
+    data = JSON.parse(readFileSync(input, "utf8"));
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    console.log(`::warning::merge-coverage: ${input} is not valid JSON and is left out (${error.message})`);
+    return null;
+  }
+  if (typeof data !== "object" || data === null || Array.isArray(data)) {
+    console.log(`::warning::merge-coverage: ${input} is not a coverage map and is left out`);
+    return null;
+  }
+  return data;
+}
+
 // A file's maps come from its source, so every shard that loads it has the same ones, and the hit
 // counts add index by index. istanbul's own merge keys entries by location instead, which folds the
 // entries that share one (several in compiled Svelte) and so reports fewer branches than one run.
 const merged = {};
+let read = 0;
 for (const input of inputs) {
-  // eslint-disable-next-line security/detect-non-literal-fs-filename -- paths come from the CI step
-  for (const [path, file] of Object.entries(JSON.parse(readFileSync(input, "utf8")))) {
+  const shard = readShard(input);
+  if (!shard) continue;
+  read++;
+  for (const [path, file] of Object.entries(shard)) {
     const into = merged[path];
     if (!into) {
       merged[path] = file;
@@ -44,6 +66,11 @@ for (const input of inputs) {
       merged[path] = fileCoverage.toJSON();
     }
   }
+}
+
+if (read === 0) {
+  console.log("::warning::merge-coverage: no shard report could be read, so no browser coverage is written");
+  process.exit(0);
 }
 
 const context = libReport.createContext({ dir: outDir, coverageMap: libCoverage.createCoverageMap(merged) });
