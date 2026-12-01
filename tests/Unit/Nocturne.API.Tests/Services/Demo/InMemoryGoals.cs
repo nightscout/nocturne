@@ -17,6 +17,7 @@ namespace Nocturne.API.Tests.Services.Demo;
 internal sealed class InMemoryGoals(TimeProvider clock)
 {
     private readonly Dictionary<Guid, List<Goal>> _sites = [];
+    private readonly TimeProvider _clock = clock;
 
     /// <summary>Every site that holds a goal, and the goals of each, oldest first.</summary>
     public IReadOnlyDictionary<Guid, List<Goal>> Sites => _sites;
@@ -88,7 +89,7 @@ internal sealed class InMemoryGoals(TimeProvider clock)
             var goal = new Goal(
                 Guid.CreateVersion7(), draft.Dataset, draft.Field, draft.Days, draft.Comparison, draft.Value, draft.DueOn,
                 byOwner ? GoalState.Active : GoalState.Proposed, draft.PreviousGoalId, subjectId, byOwner ? subjectId : null,
-                byOwner ? now : null, null, clock.GetUtcNow().UtcDateTime,
+                byOwner ? now : null, null, store._clock.GetUtcNow().UtcDateTime,
                 [new GoalEvent(byOwner ? GoalEventKind.Set : GoalEventKind.Proposed, subjectId, subjectId.ToString(), now)]);
             Goals.Add(goal);
             return Task.FromResult(new GoalWrite(GoalChange.Changed, goal));

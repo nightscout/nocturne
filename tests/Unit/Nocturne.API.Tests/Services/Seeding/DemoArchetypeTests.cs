@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Reports;
+using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Reports.Goals;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Demo;
@@ -694,6 +695,8 @@ public class DemoArchetypeTests
             .AddSingleton<IStatisticsService>(new StatisticsService(time))
             .AddSingleton<TimeProvider>(time)
             .AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance)
+            .AddSingleton(therapy.Object)
+            .AddAnalyticsReaders()
             .BuildServiceProvider();
         Goal goal = new(
             Guid.CreateVersion7(), GlucoseStatisticsParameters.Name, seed.Field, seed.Days, seed.Comparison, seed.Value, null,
