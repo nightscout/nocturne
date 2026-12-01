@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # The app's coverage (web-app-unit, web-app-browser) is collected for main's trend only. A pull
+  # request's report leaves the app out rather than show it without the browser suite.
+  APP_COVERAGE: ${{ github.event_name != 'pull_request' }}
+
 # A pull request's new push cancels its previous run. A push to main gets its own group, so every
 # main commit is tested to the end: its coverage becomes the pull requests' baseline.
 concurrency:
@@ -670,9 +675,7 @@ jobs:
           name: integration-db-trx
           path: "**/*.trx"
 
-  # The app's node unit suite, on the build job's generated client. The app's coverage, of this
-  # suite and of web-app-browser, is collected only on main (and manual runs) for the trend; a pull
-  # request's report leaves the app out rather than show it without the browser suite.
+  # The app's node unit suite, on the build job's generated client (coverage: see APP_COVERAGE).
   web-app-unit:
     needs: [changes, build]
     if: needs.changes.outputs.web == 'true'
@@ -691,16 +694,14 @@ jobs:
           name: api-client
           path: src/Web/packages
       - name: App unit tests
-        env:
-          COVERAGE: ${{ github.event_name != 'pull_request' }}
         run: |
           node tools/ensure-check-deps.mjs
           pnpm exec svelte-kit sync
           args=(--config vitest.config.ts --run)
-          [ "$COVERAGE" = true ] && args+=(--coverage)
+          [ "$APP_COVERAGE" = true ] && args+=(--coverage)
           pnpm exec vitest "${args[@]}"
       - uses: actions/upload-artifact@v6
-        if: always() && github.event_name != 'pull_request'
+        if: always() && env.APP_COVERAGE == 'true'
         with:
           name: coverage-web-app-unit
           path: src/Web/packages/app/coverage/*/cobertura-coverage.xml
@@ -708,8 +709,9 @@ jobs:
           retention-days: 7
 
   # The app's browser component suite (vitest browser mode, headless chromium), split by file across
-  # runners: one runner's Vite server is the bottleneck, so the suite scales out rather than up. The
-  # coverage job merges the shards' reports line by line (see web-app-unit for when it is collected).
+  # runners: one runner's Vite server is the bottleneck, so the suite scales out rather than up. Each
+  # shard uploads its raw istanbul coverage, which the coverage job merges before writing Cobertura:
+  # a file loads in several shards, and only the raw maps add up the branch arms each one hit.
   web-app-browser:
     name: web-app-browser (${{ matrix.shard }}/${{ matrix.total }})
     needs: [changes, build]
@@ -738,19 +740,18 @@ jobs:
           working-directory: src/Web/packages/app
       - name: App browser component tests
         env:
-          COVERAGE: ${{ github.event_name != 'pull_request' }}
           SHARD: ${{ matrix.shard }}/${{ matrix.total }}
         run: |
           node tools/ensure-check-deps.mjs
           pnpm exec svelte-kit sync
           args=(--config vitest.browser.config.ts --run --shard="$SHARD")
-          [ "$COVERAGE" = true ] && args+=(--coverage)
+          [ "$APP_COVERAGE" = true ] && args+=(--coverage --coverage.reporter=json --coverage.reporter=text-summary)
           pnpm exec vitest "${args[@]}"
       - uses: actions/upload-artifact@v6
-        if: always() && github.event_name != 'pull_request'
+        if: always() && env.APP_COVERAGE == 'true'
         with:
           name: coverage-web-app-browser-${{ matrix.shard }}
-          path: src/Web/packages/app/coverage/*/cobertura-coverage.xml
+          path: src/Web/packages/app/coverage/browser/coverage-final.json
           if-no-files-found: ignore
           retention-days: 7
 
@@ -934,7 +935,7 @@ jobs:
 
   # Merges the coverage every job above uploaded, writes the summary, posts it as the pull
   # request's sticky comment, and applies the patch coverage gate. A pull request has no app
-  # coverage (see web-app-unit), so neither its table nor its gate covers the app. A fork's pull request runs with
+  # coverage (see APP_COVERAGE), so neither its table nor its gate covers the app. A fork's pull request runs with
   # a read-only token, so its comment is posted by coverage-comment.yml from the uploaded report.
   coverage:
     needs: [changes, unit, integration-db, integration-api, web-static, web-app-unit, web-app-browser, desktop-rust]
@@ -964,6 +965,22 @@ jobs:
         with:
           pattern: coverage-*
           path: coverage-input
+      - uses: ./.github/actions/setup-pnpm
+        if: env.APP_COVERAGE == 'true'
+        with:
+          install: src/Web
+      - name: Merge the app's browser shards
+        if: env.APP_COVERAGE == 'true'
+        working-directory: src/Web/packages/app
+        run: |
+          set -euo pipefail
+          shopt -s globstar nullglob
+          shards=("$GITHUB_WORKSPACE"/coverage-input/coverage-web-app-browser-*/**/coverage-final.json)
+          if [ ${#shards[@]} -eq 0 ]; then
+            echo "No browser coverage in this run."
+            exit 0
+          fi
+          node tools/merge-coverage.mjs "$GITHUB_WORKSPACE/coverage-input/coverage-web-app-browser/browser" "${shards[@]}"
       - name: Merge the .NET reports
         run: |
           set -euo pipefail
@@ -1000,9 +1017,7 @@ jobs:
                 --out-markdown coverage.md --out-json coverage-summary.json)
           [ -f baseline/coverage-summary.json ] && args+=(--baseline baseline/coverage-summary.json)
           [ -n "$BASE_SHA" ] && args+=(--base "$BASE_SHA")
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            args+=(--note "The app is not shown: its coverage is collected on pushes to main only.")
-          fi
+          [ "$APP_COVERAGE" = true ] || args+=(--unmeasured app)
           status=0
           node .github/scripts/coverage-report.mjs "${args[@]}" > /dev/null || status=$?
           cat coverage.md >> "$GITHUB_STEP_SUMMARY"
