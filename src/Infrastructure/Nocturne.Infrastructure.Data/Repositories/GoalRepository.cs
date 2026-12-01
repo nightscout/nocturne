@@ -133,6 +133,25 @@ public sealed class GoalRepository(INocturneDbContextFactory contexts) : IGoalRe
         return write.Change == GoalChange.Changed;
     }
 
+    public async Task<int> RemoveProposalsAsync(IReadOnlyCollection<Guid> goalIds, DateTime now, CancellationToken ct)
+    {
+        if (goalIds.Count == 0)
+            return 0;
+
+        var ids = goalIds.ToArray();
+        var removed = 0;
+        await WriteAsync(async db =>
+        {
+            var proposals = await db.Goals.Where(g => ids.Contains(g.Id) && g.State == GoalEntity.Proposed).ToListAsync(ct);
+            foreach (var proposal in proposals)
+                proposal.DeletedAt = now;
+            await db.SaveChangesAsync(ct);
+            removed = proposals.Count;
+            return new GoalWrite(GoalChange.Changed, null);
+        }, ct);
+        return removed;
+    }
+
     private Task<GoalWrite> EndAsync(
         Guid goalId, string from, string to, GoalEventKind kind, Guid subjectId, DateTime now, CancellationToken ct) =>
         WriteAsync(async db =>

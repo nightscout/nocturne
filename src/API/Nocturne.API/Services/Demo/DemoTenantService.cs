@@ -6,6 +6,7 @@ using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Demo;
 using Nocturne.Core.Models.Identity;
@@ -69,6 +70,16 @@ public sealed class DemoTenantService : IDemoPersonaReader
     /// </summary>
     public const string DemoRoleSlug = "demo-visitor";
 
+    /// <summary>
+    /// Value of <c>tenant_members.username</c> for the owner of a demo clinic person's site: a demo subject named after the
+    /// person, whom the person's goals name (<see cref="DemoClinicSeeds.Goals"/>). It has no passkey and no session is
+    /// issued for it, so nobody signs in as it.
+    /// </summary>
+    public const string PersonOwnerUsername = "owner";
+
+    /// <summary>The audit actor the seeding and the visitor reset of a person's goals write as.</summary>
+    internal const string GoalSeedActor = "demo:clinic-goals";
+
     private readonly INocturneDbContextFactory _factory;
     private readonly ITenantRepository _tenants;
     private readonly ITenantMembershipRepository _members;
@@ -85,6 +96,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
     private readonly IMemoryCache _tenantRows;
     private readonly IPeopleViewRepository _views;
     private readonly IFlagRuleRepository _rules;
+    private readonly IServiceScopeFactory _scopes;
 
     /// <param name="factory">For the units of work a reset and a provision run in.</param>
     /// <param name="tenants">Finds the demo tenant and reads its row.</param>
@@ -102,6 +114,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
     /// <param name="tenantRows">The cached tenant rows (<see cref="TenantCacheEviction"/>) evicted when a person tenant is made a demo tenant.</param>
     /// <param name="views">The clinic persona's saved views, seeded at provisioning.</param>
     /// <param name="rules">The clinic persona's personal flag rules, deleted at provisioning.</param>
+    /// <param name="scopes">Opens the scope of a person's site that its goals are seeded in.</param>
     public DemoTenantService(
         INocturneDbContextFactory factory,
         ITenantRepository tenants,
@@ -118,7 +131,8 @@ public sealed class DemoTenantService : IDemoPersonaReader
         GrantRevocationService grantRevocation,
         IMemoryCache tenantRows,
         IPeopleViewRepository views,
-        IFlagRuleRepository rules)
+        IFlagRuleRepository rules,
+        IServiceScopeFactory scopes)
     {
         _factory = factory;
         _tenants = tenants;
@@ -136,6 +150,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
         _tenantRows = tenantRows;
         _views = views;
         _rules = rules;
+        _scopes = scopes;
     }
 
     /// <summary>
@@ -185,10 +200,10 @@ public sealed class DemoTenantService : IDemoPersonaReader
 
     /// <summary>
     /// Provisions the demo on the host <paramref name="hostId"/>: its access (<see cref="ConfigureAccessAsync"/>), then
-    /// the demo clinic beside it, a person tenant for each archetype, the clinic's team following the host and each
-    /// person, the persona as its staff, the team's seeded flag rules, and the persona's seeded views
-    /// (<see cref="DemoClinicSeeds"/>). Adds only what is missing, so a second call writes nothing and a call after a
-    /// failed one or a failed reset repairs what they left. The team's rules are brought into line with the seeds, and
+    /// the demo clinic beside it, a person tenant for each archetype with its owner, the clinic's team following the host
+    /// and each person, the persona as its staff, the team's seeded flag rules, the persona's seeded views and each
+    /// person's seeded goals (<see cref="DemoClinicSeeds"/>). Adds only what is missing, so a second call writes nothing
+    /// and a call after a failed one or a failed reset repairs what they left. The team's rules are brought into line with the seeds, and
     /// any personal rule the persona holds is deleted.
     /// </summary>
     /// <remarks>
@@ -261,6 +276,120 @@ public sealed class DemoTenantService : IDemoPersonaReader
             ct);
 
         await DemoClinicSeeds.SeedAsync(_views, _rules, personaId, ct);
+
+        foreach (var (tenant, person) in people)
+        {
+            await OnItsOwnAsync(person, async () =>
+            {
+                if (await EnsurePersonOwnerAsync(tenant.Id, person, ct) is { } ownerId)
+                {
+                    await WriteGoalsAsync(
+                        tenant,
+                        (goals, now) => DemoClinicSeeds.SeedGoalsAsync(goals, person.Key, ownerId, personaId, now, _logger, ct));
+                }
+            }, ct);
+        }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="write"/>, a write of the goals of <paramref name="person"/>, and logs its failure rather than
+    /// throw it, so the people after them are still written. The next provision or visitor reset writes what it left.
+    /// </summary>
+    private async Task OnItsOwnAsync(DemoClinicPerson person, Func<Task> write, CancellationToken ct)
+    {
+        try
+        {
+            await write();
+        }
+        catch (Exception ex) when (Nocturne.Core.Models.CallerCancellation.IsNot(ex, ct))
+        {
+            _logger.LogError(
+                ex, "Writing the goals of demo clinic person {Person} failed; the other people are still written", person.DisplayName);
+        }
+    }
+
+    /// <summary>
+    /// The owner of the person's site (<see cref="PersonOwnerUsername"/>), made with its demo subject when the site has
+    /// none; null, and logged, when a subject that is not a demo subject holds that membership or the site has no owner
+    /// role, so its goals are left unseeded.
+    /// </summary>
+    private async Task<Guid?> EnsurePersonOwnerAsync(Guid tenantId, DemoClinicPerson person, CancellationToken ct)
+    {
+        if (await _members.FindMemberByUsernameAsync(tenantId, PersonOwnerUsername, ct) is { } member)
+        {
+            if (member.IsDemoSubject)
+                return member.SubjectId;
+
+            _logger.LogWarning(
+                "The owner membership of demo clinic person {Person} is held by a subject that is not a demo subject; leaving their goals unseeded",
+                person.DisplayName);
+            return null;
+        }
+
+        await using var unit = await DbUnitOfWork.OpenForTenantAsync(_factory, tenantId, ct);
+        var members = new TenantMembershipRepository(unit, _linkRoute);
+        var subjects = new SubjectRepository(unit, _linkRoute, _time);
+
+        return await unit.CommitAsync<Guid?>(async t =>
+        {
+            if (await members.FindRoleIdBySlugAsync(tenantId, RoleSeeds.Owner, t) is not { } ownerRoleId)
+            {
+                _logger.LogWarning(
+                    "The site of demo clinic person {Person} has no owner role; leaving their goals unseeded", person.DisplayName);
+                return null;
+            }
+
+            // A demo subject, so a reset can retire it and nothing that names who can sign in counts it.
+            var ownerId = await subjects.CreateAsync(new NewSubject(person.DisplayName, IsDemoSubject: true), t);
+            await members.AddMemberAsync(
+                new NewTenantMember(tenantId, ownerId, [ownerRoleId], Label: person.DisplayName, Username: PersonOwnerUsername)
+                    { How = MembershipJoinHow.System, By = null },
+                t);
+            await unit.Context.SaveChangesAsync(t);
+            return ownerId;
+        }, ct: ct);
+    }
+
+    /// <summary>The subject behind the owner membership of a person's site, when it is a demo subject.</summary>
+    private async Task<Guid?> FindPersonOwnerAsync(Guid tenantId, CancellationToken ct) =>
+        await _members.FindMemberByUsernameAsync(tenantId, PersonOwnerUsername, ct) is { IsDemoSubject: true } member
+            ? member.SubjectId
+            : null;
+
+    /// <summary>
+    /// Runs <paramref name="write"/>, a write of the person's goals that says whether it changed any
+    /// (<see cref="DemoClinicSeeds.SeedGoalsAsync"/>, <see cref="DemoClinicSeeds.ResetGoalsAsync"/>), in a scope of their
+    /// site that reads as no one and writes as the system; each goal's record names the subject that set, proposed or
+    /// accepted it. A write that changes goals clears the ones the People overview keeps for the site
+    /// (<see cref="TenantCacheFamily.Goals"/>).
+    /// </summary>
+    private async Task WriteGoalsAsync(
+        TenantRecord tenant, Func<IGoalRepository, DateTime, Task<bool>> write)
+    {
+        await using var scope = TenantJobScope.Open(
+            _scopes, new TenantContext(tenant.Id, tenant.Slug, tenant.DisplayName, tenant.IsActive, tenant.IsDemo), GoalSeedActor);
+        // A write that throws may have changed some of the goals first.
+        var wrote = true;
+        try
+        {
+            wrote = await write(scope.ServiceProvider.GetRequiredService<IGoalRepository>(), _time.GetUtcNow().UtcDateTime);
+        }
+        finally
+        {
+            if (wrote)
+            {
+                // Not the caller's token, and caught, so a failed clear never hides why the write failed.
+                try
+                {
+                    await scope.ServiceProvider.GetRequiredService<ITenantCache>()
+                        .RemoveFamilyAsync(TenantCacheFamily.Goals, CancellationToken.None);
+                }
+                catch (Exception ex) when (Nocturne.Core.Models.CallerCancellation.IsNot(ex, CancellationToken.None))
+                {
+                    _logger.LogError(ex, "Clearing the cached goals of demo site {Slug} failed", tenant.Slug);
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -308,13 +437,14 @@ public sealed class DemoTenantService : IDemoPersonaReader
     }
 
     /// <summary>The person tenants of the host's archetypes that exist, as <see cref="EnsurePeopleAsync"/> would adopt them.</summary>
-    private async Task<IReadOnlyList<TenantRecord>> FindPeopleAsync(TenantRecord host, CancellationToken ct)
+    private async Task<IReadOnlyList<(TenantRecord Tenant, DemoClinicPerson Person)>> FindPeopleAsync(
+        TenantRecord host, CancellationToken ct)
     {
-        var people = new List<TenantRecord>();
+        var people = new List<(TenantRecord, DemoClinicPerson)>();
         foreach (var person in DemoClinic.People)
         {
             if (await _tenants.FindBySlugAsync(DemoClinic.SlugOf(host.Slug, person), ct) is { } tenant && IsDemoPerson(tenant))
-                people.Add(tenant);
+                people.Add((tenant, person));
         }
 
         return people;
@@ -427,17 +557,19 @@ public sealed class DemoTenantService : IDemoPersonaReader
 
         var people = await FindPeopleAsync(host, ct);
 
-        // Each subject is found only through a row a later step deletes: the demo member by its host membership, which
-        // the wipe takes, and the persona by the team. Retired first, so a reset that fails or is retried part-way
-        // never leaves one that nothing can find again.
+        // Each subject is found only through a row a later step deletes: the demo member by its host membership and each
+        // person's owner by their site's membership, which the wipes take, and the persona by the team. Retired first, so
+        // a reset that fails or is retried part-way never leaves one that nothing can find again.
         await RetireDemoSubjectAsync(await FindDemoMemberSubjectIdAsync(host.Id, ct), ct);
+        foreach (var (site, _) in people)
+            await RetireDemoSubjectAsync(await FindPersonOwnerAsync(site.Id, ct), ct, leftOwnerless: site.Id);
         await RetireDemoSubjectAsync(await FindClinicPersonaAsync(host, ct), ct);
         if (host.DemoConfig?.ClinicTeamId is { } teamId)
             await RemoveClinicTeamAsync(teamId, ct);
 
         await WipeAsync(host.Id, ct);
-        foreach (var person in people)
-            await WipeAsync(person.Id, ct);
+        foreach (var (site, _) in people)
+            await WipeAsync(site.Id, ct);
 
         await ProvisionHeldAsync(host.Id, ct);
     }
@@ -458,7 +590,8 @@ public sealed class DemoTenantService : IDemoPersonaReader
 
     /// <summary>
     /// Returns the clinic persona's saved views to their seeds and deletes any personal flag rule it holds
-    /// (<see cref="DemoClinicSeeds.ReplaceAsync"/>). The team's rules are left as they are: neither the persona nor a
+    /// (<see cref="DemoClinicSeeds.ReplaceAsync"/>), and puts each person's goals back to their seed
+    /// (<see cref="DemoClinicSeeds.ResetGoalsAsync"/>). The team's rules are left as they are: neither the persona nor a
     /// visitor can change them. The persona is not retired, so the sessions visitors hold for it
     /// keep working. Holds the host's <see cref="ClinicLockClass"/> lock, so it cannot seed a persona a world reset is
     /// retiring, or seed beside a provision.
@@ -480,6 +613,19 @@ public sealed class DemoTenantService : IDemoPersonaReader
                 return;
 
             await DemoClinicSeeds.ReplaceAsync(_views, _rules, personaId, token);
+            foreach (var (tenant, person) in await FindPeopleAsync(current, token))
+            {
+                await OnItsOwnAsync(person, async () =>
+                {
+                    if (await FindPersonOwnerAsync(tenant.Id, token) is { } ownerId)
+                    {
+                        await WriteGoalsAsync(
+                            tenant,
+                            (goals, now) => DemoClinicSeeds.ResetGoalsAsync(goals, person.Key, ownerId, personaId, now, _logger, token));
+                    }
+                }, token);
+            }
+
             reset = true;
         }, ct);
         return reset;
@@ -601,7 +747,10 @@ public sealed class DemoTenantService : IDemoPersonaReader
     /// every tenant — which is what makes the cleanup complete.
     /// </para>
     /// </remarks>
-    private async Task RetireDemoSubjectAsync(Guid? subjectId, CancellationToken ct)
+    /// <param name="leftOwnerless">
+    /// The site of a demo clinic person whose owner this is: it is left without an owner on purpose, so it is not logged.
+    /// </param>
+    private async Task RetireDemoSubjectAsync(Guid? subjectId, CancellationToken ct, Guid? leftOwnerless = null)
     {
         if (subjectId is null)
             return;
@@ -616,7 +765,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
 
         await _sessions.DeleteAllForSubjectAsync(subjectId.Value, ct);
         var deletion = await _deletion.DeleteAsync(subjectId.Value, evenLastOwner: true, ct);
-        foreach (var tenant in deletion.TenantsLeftWithoutOwner)
+        foreach (var tenant in deletion.TenantsLeftWithoutOwner.Where(t => t.TenantId != leftOwnerless))
         {
             _logger.LogWarning(
                 "Retiring demo subject {SubjectId} left tenant {Slug} with no owner who can sign in",

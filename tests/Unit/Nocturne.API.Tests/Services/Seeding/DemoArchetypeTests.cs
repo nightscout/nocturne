@@ -1,10 +1,26 @@
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Reports;
+using Nocturne.API.Reports.Datasets;
+using Nocturne.API.Reports.Goals;
+using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.Demo;
+using Nocturne.API.Tests.Reports;
+using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Demo;
+using Nocturne.Core.Models.Goals;
+using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Services.Demo.Services;
 using Xunit;
 
@@ -43,6 +59,19 @@ public class DemoArchetypeTests
 
     private sealed record Run(DateTime SeedEnd, IReadOnlyList<DemoTimeStep> Steps, IReadOnlyList<Entry> Readings)
     {
+        /// <summary>The readings as the store holds them, in the order it reads them.</summary>
+        public IReadOnlyList<SensorGlucose> Glucose { get; } =
+        [
+            .. Readings
+                .Select(r => new SensorGlucose
+                {
+                    Id = Guid.CreateVersion7(),
+                    Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(r.Mills).UtcDateTime,
+                    Mgdl = r.Sgv!.Value,
+                })
+                .OrderBy(r => r.Timestamp).ThenBy(r => r.Id),
+        ];
+
         public IEnumerable<Look> Looks()
         {
             for (var now = SeedEnd; now <= SeedEnd + RunLength; now = now.AddMinutes(5))
@@ -560,6 +589,121 @@ public class DemoArchetypeTests
             (steps.Any(s => s.Loop is DemoLoopState.Closed)).Should().Be(archetype.Therapy == DemoTherapy.Loop, archetype.Key);
             (tempBasals > 0).Should().Be(archetype.Therapy != DemoTherapy.Mdi, archetype.Key);
         }
+    }
+
+    /// <summary>
+    /// Each goal a person is seeded with that is judged now (<see cref="DemoClinicSeeds.Goals"/>), their active goals and
+    /// Rory's proposal, judged by the engine as the daily judging judges it, at every hour of each run: met or not as its
+    /// seed intends, never on too little data. Katie's goal is pinned by
+    /// <see cref="Katie_Staledata_meets_her_sensor_wear_goal_at_no_look_and_has_no_data_from_a_day_after_her_last_reading"/>.
+    /// </summary>
+    [Theory]
+    [InlineData("sam", "timeInRangePercent", true)]
+    [InlineData("sam", "cv", true)]
+    [InlineData("tom", "timeInRangePercent", false)]
+    [InlineData("lena", "timeBelow", false)]
+    [InlineData("liam", "timeInRangePercent", true)]
+    [InlineData("rory", "timeAbove", false)]
+    [InlineData("paula", "timeBelow", true)]
+    [InlineData("john", "timeInRangePercent", true)]
+    public async Task Each_seeded_goal_is_met_or_not_at_every_look_as_its_seed_intends(string key, string field, bool met)
+    {
+        var goal = DemoClinicSeeds.Goals[key].Last(g => g.Field == field);
+
+        foreach (var run in RunsOf(key))
+        {
+            foreach (var now in LookTimes(run, TimeSpan.FromHours(1)))
+            {
+                var judged = await JudgedAsync(run, now, goal);
+                judged.Outcome.Should().Be(
+                    met ? FlagOutcome.Matched : FlagOutcome.NotMatched, $"{key}'s {field} is {judged.Value} at {now:u}");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Liam_Loop_met_his_first_step_on_the_day_it_is_seeded_as_reached()
+    {
+        var first = DemoClinicSeeds.Goals["liam"][0];
+
+        foreach (var run in RunsOf("liam"))
+        {
+            var reachedAt = run.SeedEnd.AddDays(-first.ReachedDaysAgo!.Value);
+            (await JudgedAsync(run, reachedAt, first)).Outcome.Should().Be(FlagOutcome.Matched, $"at {reachedAt:u}");
+        }
+    }
+
+    /// <summary>
+    /// Katie's sensor wear over the last day (<see cref="DemoClinicSeeds.Goals"/>), judged by the engine at every look: not
+    /// met, then no data once her last reading, 150 minutes before the seed, leaves the day (21.5 hours after the seed),
+    /// and never met. Sensor wear is its own coverage, so the engine never judges it on too little data.
+    /// </summary>
+    [Fact]
+    public async Task Katie_Staledata_meets_her_sensor_wear_goal_at_no_look_and_has_no_data_from_a_day_after_her_last_reading()
+    {
+        var goal = DemoClinicSeeds.Goals["katie"].Single();
+
+        foreach (var run in RunsOf("katie"))
+        {
+            var outcomes = new List<FlagOutcome>();
+            foreach (var now in LookTimes(run, TimeSpan.FromMinutes(5)))
+            {
+                var judged = await JudgedAsync(run, now, goal);
+                if (now <= run.SeedEnd.AddHours(21))
+                    judged.Outcome.Should().Be(FlagOutcome.NotMatched, $"she wore it {judged.Value}% at {now:u}");
+                else if (now >= run.SeedEnd.AddHours(22))
+                    judged.Outcome.Should().Be(FlagOutcome.NoData, $"at {now:u}");
+                outcomes.Add(judged.Outcome);
+            }
+
+            outcomes.SkipWhile(o => o == FlagOutcome.NotMatched).Should().OnlyContain(o => o == FlagOutcome.NoData, "no data stays");
+        }
+    }
+
+    private static readonly GoalJudge Judge = new(new GoalCatalogue(ReportSpecValidatorTests.Registry, RecordDatasetTests.Validator));
+
+    private static IEnumerable<DateTime> LookTimes(Run run, TimeSpan step)
+    {
+        for (var now = run.SeedEnd; now <= run.SeedEnd + RunLength; now += step)
+            yield return now;
+    }
+
+    /// <summary>
+    /// The goal judged at <paramref name="now"/> as the daily judging (<see cref="GoalJudgingJob"/>) judges it: by the
+    /// reports engine, over the run's readings the store holds by then, in the demo's time zone.
+    /// </summary>
+    private static async Task<FlagJudgement> JudgedAsync(Run run, DateTime now, DemoGoal seed)
+    {
+        var at = new DateTimeOffset(now);
+        var glucose = new Mock<ISensorGlucoseRepository>();
+        glucose.Setup(g => g.GetForAnalyticsAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), It.IsAny<int>(),
+                It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
+            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool _, DateTime? afterAt, Guid? afterId,
+                CancellationToken _, Guid? _, GlucoseStreams _) =>
+                run.Glucose
+                    .Where(r => r.Timestamp >= from && r.Timestamp <= to && r.Timestamp <= now)
+                    .Where(r => afterAt is not { } after || r.Timestamp > after || (r.Timestamp == after && r.Id.CompareTo(afterId!.Value) > 0))
+                    .Take(limit)
+                    .ToList());
+        var therapy = new Mock<ITherapySettingsResolver>();
+        therapy.Setup(t => t.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Sydney.Zone.Id);
+        var time = new FakeTimeProvider(at);
+        await using var services = new ServiceCollection()
+            .AddSingleton(glucose.Object)
+            .AddSingleton(new TenantClockResolver(
+                therapy.Object, new CategoryReadContext(), new ShareClockDouble(therapy.Object), NullLogger<TenantClockResolver>.Instance))
+            .AddSingleton<IStatisticsService>(new StatisticsService(time))
+            .AddSingleton<TimeProvider>(time)
+            .AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance)
+            .AddSingleton(therapy.Object)
+            .AddAnalyticsReaders()
+            .BuildServiceProvider();
+        Goal goal = new(
+            Guid.CreateVersion7(), GlucoseStatisticsParameters.Name, seed.Field, seed.Days, seed.Comparison, seed.Value, null,
+            GoalState.Active, null, null, null, null, null, now, []);
+
+        var judged = await Judge.JudgeAsync([goal], GoalJudgingJob.SystemReader, services, at, CancellationToken.None, previousPeriod: false);
+        return judged[0].Judgement!;
     }
 
     [Fact]

@@ -236,6 +236,32 @@ public class GoalRepositoryTests
             .Which.State.Should().Be(GoalState.Active);
     }
 
+    [Fact]
+    public async Task Only_proposals_of_the_tenant_are_removed_and_a_removed_one_is_read_no_more()
+    {
+        var (mine, owner, member) = await SeedAsync();
+        var (theirs, _, theirMember) = await SeedAsync();
+        await using var provider = BuildProvider();
+
+        await using var theirScope = provider.CreateAsyncScope();
+        var theirGoals = NewRepository(theirScope.ServiceProvider, theirs);
+        var theirProposal = (await theirGoals.CreateAsync(Draft("cv", 36), theirMember, byOwner: false, Now, CancellationToken.None)).Goal!;
+
+        await using var scope = provider.CreateAsyncScope();
+        var goals = NewRepository(scope.ServiceProvider, mine);
+        var proposal = (await goals.CreateAsync(Draft("cv", 36), member, byOwner: false, Now, CancellationToken.None)).Goal!;
+        var active = (await goals.CreateAsync(Draft(TimeInRange, 70), owner, byOwner: true, Now, CancellationToken.None)).Goal!;
+
+        (await goals.RemoveProposalsAsync([proposal.Id, active.Id, theirProposal.Id], Now.AddHours(1), CancellationToken.None))
+            .Should().Be(1);
+        (await goals.RemoveProposalsAsync([], Now, CancellationToken.None)).Should().Be(0);
+
+        (await goals.GetAllAsync(CancellationToken.None)).Select(g => g.Id).Should().Equal(active.Id);
+        (await goals.GetAsync(proposal.Id, CancellationToken.None)).Should().BeNull();
+        (await goals.AcceptAsync(proposal.Id, owner, Now, CancellationToken.None)).Change.Should().Be(GoalChange.NotFound);
+        (await theirGoals.GetAllAsync(CancellationToken.None)).Select(g => g.Id).Should().Equal(theirProposal.Id);
+    }
+
     // ---- helpers ----
 
     private static GoalDraft Draft(string field, double value, Guid? previous = null) =>
