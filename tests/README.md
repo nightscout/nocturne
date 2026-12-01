@@ -6,8 +6,8 @@
 | .NET integration, database | `tests/Integration/Nocturne.Infrastructure.Data.Tests`, `Nocturne.Connectors.Tests`, `Category=Integration` in `tests/Unit/Nocturne.API.Tests` | xUnit, one shared Postgres container | `integration-db` |
 | .NET integration, API | `tests/Integration/Nocturne.API.Tests` | the API in-process on a real port, shared Postgres; Nightscout + MongoDB containers for parity and migration | `integration-api` |
 | Alert engine parity | `tests/Parity`, `tests/Unit/Nocturne.Alerts.Native.Tests` | golden corpus, Rust FFI | `alert-corpus-check`, `alerts-ffi-parity` |
-| Web unit | `src/Web/packages/{app,bot,bridge,cms,portal}` | vitest (node) | `web-app-tests`, `web-static` |
-| Web components | `src/Web/packages/app/**/*.svelte.test.ts` | vitest browser mode, headless chromium | `web-app-tests` |
+| Web unit | `src/Web/packages/{app,bot,bridge,cms,portal}` | vitest (node) | `web-app-unit`, `web-static` |
+| Web components | `src/Web/packages/app/**/*.svelte.test.ts` | vitest browser mode, headless chromium | `web-app-browser`, four shards (`--shard`) |
 | Web server render | `src/Web/packages/app/**/*.render.test.ts` | vitest | `web-static` |
 | End to end | `e2e/` | docker compose on the production images, vitest (API) + Playwright (web) | `e2e` |
 | Migration upgrade | `e2e/scripts/migration-upgrade.ts` | the latest release, then this checkout, on one database | `migration-upgrade` |
@@ -216,7 +216,13 @@ A difference that is a Nocturne bug is quarantined instead.
 CI collects Cobertura coverage from the .NET jobs (`unit`, `integration-db` and `integration-api`;
 `--settings tests/coverage.runsettings --collect "XPlat Code Coverage"`, which excludes test
 assemblies, migrations and generated code). The quarantined run in `integration-api` collects none.
-CI also collects coverage from the web vitest suites (`--coverage`, the v8 provider). The
+CI also collects coverage from the web vitest suites (`--coverage`, the v8 provider). The app's
+suites (`web-app-unit` and the `web-app-browser` shards) collect it only on pushes to main and
+manual runs (`APP_COVERAGE`), for the trend. An app figure from the node suite alone would
+understate it, so a pull request's report and gate leave the app out, and its patch line counts the
+changed app source lines as not measured. Each shard uploads its raw istanbul coverage, and the
+`coverage` job merges it with `src/Web/packages/app/tools/merge-coverage.mjs` before writing
+Cobertura, so a branch whose arms different shards hit counts as one run would count it. The
 `coverage` job merges the .NET reports with ReportGenerator and runs
 `.github/scripts/coverage-report.mjs`, which writes line and branch coverage per area (API,
 Infrastructure, Core, Connectors, Services, app, bot, portal, bridge, cms), the change against
@@ -262,9 +268,9 @@ pull request does not touch; pushes to main and manual runs test everything. Req
 
 `build` compiles every test project once and runs the API client codegen; `unit`, `integration-db`,
 `integration-api`, `alert-corpus-check` and `alerts-ffi-parity` run its assemblies with
-`--no-build`, and `web-static` (typechecks, lint, the node suites) and `web-app-tests` read its
-generated client. `images` builds the API and web images once and `e2e` and `migration-upgrade`
-load them from artifacts. It runs beside `build` to keep the e2e path short, so it generates its
+`--no-build`, and `web-static` (typechecks, lint, the node suites), `web-app-unit` and
+`web-app-browser` read its generated client. `images` builds the API and web images once and `e2e`
+and `migration-upgrade` load them from artifacts. It runs beside `build` to keep the e2e path short, so it generates its
 own client for the web image. The repeated setup lives in composite actions under
 `.github/actions/`: .NET and the NuGet cache, Node and pnpm with the store cache, Playwright's
 chromium shell, and unpacking the build's assemblies.

@@ -7,6 +7,7 @@
 //     --base <sha> \
 //     [--baseline baseline/coverage-summary.json] \
 //     [--threshold 60] \
+//     [--unmeasured app] \
 //     --out-markdown coverage.md --out-json coverage-summary.json
 //
 // Reads Cobertura XML only (coverlet and ReportGenerator for .NET, vitest's cobertura reporter
@@ -14,6 +15,10 @@
 // per-file line map: a line's hits are the most any report saw, its branches the best
 // covered/total any report saw. Paths are made repository-relative from each report's <source>
 // roots.
+//
+// --unmeasured names areas whose coverage this run does not collect (the app's, on a pull
+// request): the patch line counts their changed source lines as not measured rather than leave
+// them out unsaid.
 //
 // Exit code: 1 when patch coverage is below --threshold and the patch has coverable lines;
 // otherwise 0. Nothing else fails the job: low coverage elsewhere only reports.
@@ -194,6 +199,20 @@ export function patchCoverage(files, added) {
   return { coverable, covered, perFile };
 }
 
+/** Changed source lines in files of `areaNames` that no report covers: { lines, files }. */
+export function unmeasuredLines(files, added, areaNames) {
+  let lines = 0;
+  let count = 0;
+  for (const [path, lineNumbers] of added) {
+    if (!areaNames.includes(areaOf(path)) || files.has(path)) continue;
+    if (!/\.(ts|js|svelte)$/.test(path) || /\.test\./.test(path)) continue;
+    lines += lineNumbers.size;
+    count++;
+  }
+  return { lines, files: count, areas: areaNames };
+}
+
+const plural = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 const pct = (covered, total) => (total === 0 ? null : (100 * covered) / total);
 const fmt = (value) => (value === null ? "–" : `${value.toFixed(1)}%`);
 const delta = (now, before) => {
@@ -215,13 +234,24 @@ function ranges(numbers) {
   return out;
 }
 
-export function renderMarkdown({ areas, baseline, patch, threshold, meta }) {
+export function renderMarkdown({ areas, baseline, patch, unmeasured, threshold, meta }) {
   const out = ["<!-- nocturne-coverage -->", "## Coverage", ""];
   if (patch) {
     const p = pct(patch.covered, patch.coverable);
+    const skipped = unmeasured?.lines > 0;
     const verdict =
-      p === null ? "no coverable lines changed" : p >= threshold ? `meets the ${threshold}% gate` : `**below the ${threshold}% gate**`;
-    out.push(`**Patch coverage: ${fmt(p)}** of ${patch.coverable} changed coverable lines (${verdict}).`, "");
+      p === null
+        ? `no ${skipped ? "measured" : "coverable"} lines changed`
+        : p >= threshold
+          ? `meets the ${threshold}% gate`
+          : `**below the ${threshold}% gate**`;
+    let line = `**Patch coverage: ${fmt(p)}** of ${patch.coverable} changed coverable lines (${verdict}).`;
+    if (skipped) {
+      line +=
+        ` **Not measured:** ${plural(unmeasured.lines, "changed line")} in ${plural(unmeasured.files, `${unmeasured.areas.join(" and ")} source file`)}, ` +
+        `whose coverage is collected on pushes to main only, not on pull requests.`;
+    }
+    out.push(line, "");
   }
   out.push("| Area | Lines | Branches |", "|---|---|---|");
   for (const [name] of AREAS) {
@@ -261,13 +291,17 @@ function main() {
   const files = mergeReports(reportFiles.map((f) => parseCobertura(readFileSync(f, "utf8"), f)));
   const areas = summarise(files);
   const baseline = args.baseline && existsSync(args.baseline) ? JSON.parse(readFileSync(args.baseline, "utf8")) : null;
-  const patch = args.base ? patchCoverage(files, addedLines(args.base)) : null;
+  const added = args.base ? addedLines(args.base) : null;
+  const patch = added ? patchCoverage(files, added) : null;
+  const unmeasuredAreas = (args.unmeasured ?? "").split(",").filter(Boolean);
+  const unmeasured = added && unmeasuredAreas.length > 0 ? unmeasuredLines(files, added, unmeasuredAreas) : null;
 
   const commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
   const markdown = renderMarkdown({
     areas,
     baseline,
     patch,
+    unmeasured,
     threshold,
     meta: `${reportFiles.length} reports, commit ${commit.slice(0, 7)}. Gate: patch coverage ≥ ${threshold}% (COVERAGE_PATCH_THRESHOLD).`,
   });
