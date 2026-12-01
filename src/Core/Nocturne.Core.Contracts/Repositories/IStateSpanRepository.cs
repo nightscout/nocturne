@@ -200,7 +200,7 @@ public interface IStateSpanRepository
     /// <paramref name="from"/>: none of those spans reaches into a window starting there. With
     /// <see cref="PumpFoldSpans.SuspensionsAndLoopModes"/>, the loop-mode spans that end after it too.
     /// </summary>
-    Task<DateTime> GetPumpSuspensionWindowStartAsync(
+    Task<DateTime> GetPumpModeWindowStartAsync(
         DateTime from, PumpFoldSpans spans = PumpFoldSpans.Suspensions, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -215,15 +215,14 @@ public interface IStateSpanRepository
     /// dated from <paramref name="from"/> on as well.
     /// </summary>
     /// <param name="from">The window's start.</param>
-    /// <param name="spans">The spans reset.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The number of spans deleted.</returns>
-    Task<int> ResetPumpSuspensionsAsync(
+    Task<int> ResetPumpModeSpansAsync(
         DateTime from, PumpFoldSpans spans = PumpFoldSpans.Suspensions, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Gives each live suspension span keyed in <paramref name="opened"/> what the row
-    /// <see cref="ResetPumpSuspensionsAsync"/> deleted under its key held that a fold does not make again:
+    /// <see cref="ResetPumpModeSpansAsync"/> deleted under its key held that a fold does not make again:
     /// the arrival of the record that opened it, where the store dates the span later, and each metadata
     /// key the span lacks. The deleted row is the latest the system deleted under the key.
     /// </summary>
@@ -233,26 +232,33 @@ public interface IStateSpanRepository
     /// opens reads as arriving then. Metadata is what a user adds to a span, which no fold writes.
     /// </remarks>
     /// <param name="opened">The keys of the spans a fold opened, each with when the record that opened it arrived.</param>
-    /// <param name="spans">The spans <see cref="ResetPumpSuspensionsAsync"/> reset; keys of others are left out.</param>
+    /// <param name="spans">The spans <see cref="ResetPumpModeSpansAsync"/> reset; keys of others are left out.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The number of spans written.</returns>
-    Task<int> CarryPumpSuspensionsAsync(
+    Task<int> CarryPumpModeSpansAsync(
         IReadOnlyDictionary<string, DateTime> opened,
         PumpFoldSpans spans = PumpFoldSpans.Suspensions,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Ends each open span <see cref="ResetPumpSuspensionsAsync"/> deletes for <paramref name="from"/> whose
-    /// deleted row (<see cref="CarryPumpSuspensionsAsync"/>) had an end, at that end, so a suspension ended by
+    /// Ends each open span <see cref="ResetPumpModeSpansAsync"/> deletes for <paramref name="from"/> whose
+    /// deleted row (<see cref="CarryPumpModeSpansAsync"/>) had an end, at that end, so a suspension ended by
     /// hand with no resume stored stays ended. A span ended at its own start ends nothing, so the spans it
     /// ended are released and judged in turn.
     /// </summary>
     /// <param name="from">The window's start.</param>
-    /// <param name="spans">The spans <see cref="ResetPumpSuspensionsAsync"/> reset.</param>
+    /// <param name="spans">The spans <see cref="ResetPumpModeSpansAsync"/> reset.</param>
+    /// <param name="moveWithStart">
+    /// Whether the end kept moves by as much as the span's start moved from its deleted row's: for a rebuild
+    /// that corrected the clocks the spans start at, whose deleted rows' ends were off by as much.
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The number of spans ended.</returns>
-    Task<int> KeepPumpSuspensionEndsAsync(
-        DateTime from, PumpFoldSpans spans = PumpFoldSpans.Suspensions, CancellationToken cancellationToken = default);
+    Task<int> KeepPumpModeSpanEndsAsync(
+        DateTime from,
+        PumpFoldSpans spans = PumpFoldSpans.Suspensions,
+        bool moveWithStart = false,
+        CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="IV4Repository{T}.RestoreAsync"/>
     /// <remarks>

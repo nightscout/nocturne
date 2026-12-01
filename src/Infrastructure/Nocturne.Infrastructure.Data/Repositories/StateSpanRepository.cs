@@ -845,7 +845,7 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <inheritdoc />
-    public async Task<DateTime> GetPumpSuspensionWindowStartAsync(
+    public async Task<DateTime> GetPumpModeWindowStartAsync(
         DateTime from, PumpFoldSpans spans = PumpFoldSpans.Suspensions, CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
@@ -860,7 +860,7 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <inheritdoc />
-    public async Task<int> ResetPumpSuspensionsAsync(
+    public async Task<int> ResetPumpModeSpansAsync(
         DateTime from, PumpFoldSpans spans = PumpFoldSpans.Suspensions, CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
@@ -883,7 +883,7 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <inheritdoc />
-    public async Task<int> CarryPumpSuspensionsAsync(
+    public async Task<int> CarryPumpModeSpansAsync(
         IReadOnlyDictionary<string, DateTime> opened,
         PumpFoldSpans spans = PumpFoldSpans.Suspensions,
         CancellationToken cancellationToken = default)
@@ -926,8 +926,11 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <inheritdoc />
-    public async Task<int> KeepPumpSuspensionEndsAsync(
-        DateTime from, PumpFoldSpans spans = PumpFoldSpans.Suspensions, CancellationToken cancellationToken = default)
+    public async Task<int> KeepPumpModeSpanEndsAsync(
+        DateTime from,
+        PumpFoldSpans spans = PumpFoldSpans.Suspensions,
+        bool moveWithStart = false,
+        CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var ended = await db.ExecuteInTransactionAsync(async token =>
@@ -942,7 +945,11 @@ public class StateSpanRepository : IStateSpanRepository
                 var closed = new List<StateSpanEntity>();
                 foreach (var span in open)
                 {
-                    if (deleted.GetValueOrDefault(span.LegacyId!).End is { } end && end >= span.StartTimestamp)
+                    if (!deleted.TryGetValue(span.LegacyId!, out var row) || row.End is not { } end)
+                        continue;
+                    if (moveWithStart)
+                        end += span.StartTimestamp - row.Start;
+                    if (end >= span.StartTimestamp)
                     {
                         (span.EndTimestamp, span.SupersededById) = (end, null);
                         closed.Add(span);
@@ -1028,18 +1035,18 @@ public class StateSpanRepository : IStateSpanRepository
             .Where(s => statuses.Contains(s.LegacyId!) || treatments.Contains(s.LegacyId!) || modes.Contains(s.LegacyId!));
     }
 
-    /// <summary>The end and metadata of the latest row the system deleted under each of <paramref name="keys"/>.</summary>
-    private static async Task<Dictionary<string, (DateTime? End, string? MetadataJson)>> DeletedRowsAsync(
+    /// <summary>The start, end and metadata of the latest row the system deleted under each of <paramref name="keys"/>.</summary>
+    private static async Task<Dictionary<string, (DateTime Start, DateTime? End, string? MetadataJson)>> DeletedRowsAsync(
         NocturneDbContext db, string[] keys, CancellationToken ct) =>
         (await db.StateSpans.IncludingDeleted().AsNoTracking()
             .Where(s => s.DeletedAt != null
                 && !EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty)
                 && keys.Contains(s.LegacyId!))
-            .Select(s => new { s.LegacyId, s.DeletedAt, s.EndTimestamp, s.MetadataJson })
+            .Select(s => new { s.LegacyId, s.DeletedAt, s.StartTimestamp, s.EndTimestamp, s.MetadataJson })
             .ToListAsync(ct))
         .GroupBy(s => s.LegacyId!, StringComparer.Ordinal)
         .Select(g => g.MaxBy(s => s.DeletedAt)!)
-        .ToDictionary(s => s.LegacyId!, s => (s.EndTimestamp, s.MetadataJson), StringComparer.Ordinal);
+        .ToDictionary(s => s.LegacyId!, s => (s.StartTimestamp, s.EndTimestamp, s.MetadataJson), StringComparer.Ordinal);
 
     /// <summary><paramref name="metadata"/> with each key of <paramref name="carried"/> it lacks.</summary>
     private static string? WithMetadataOf(string? metadata, string? carried)

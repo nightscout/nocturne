@@ -43,6 +43,11 @@ internal sealed class RefoldCareLinkPumpClockSpansJob(
 
     public JobEnrolment Enrolment => JobEnrolment.PerTenant;
 
+    /// <inheritdoc cref="PumpModeSpanRefold.MaxConcurrency"/>
+    public int MaxConcurrency => PumpModeSpanRefold.MaxConcurrency;
+
+    public string ConcurrencyGroup => PumpModeSpanRefold.ConcurrencyGroup;
+
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
         var statuses = run.Services.GetRequiredService<IDeviceStatusService>();
@@ -51,7 +56,8 @@ internal sealed class RefoldCareLinkPumpClockSpansJob(
             if (cursor.Id is not { } after)
             {
                 return await PumpModeSpanRefold.RunAsync(
-                    run, startMinute, cursor.At, PumpFoldSpans.SuspensionsAndLoopModes, inputsPerRun, logger, ct);
+                    run, startMinute, cursor.At, PumpFoldSpans.SuspensionsAndLoopModes, moveEndsWithStarts: true,
+                    inputsPerRun, logger, ct);
             }
 
             var (last, written) = await statuses.CorrectCareLinkClocksAsync(after, clocksPerRun, ct);
@@ -66,7 +72,12 @@ internal sealed class RefoldCareLinkPumpClockSpansJob(
 
         if (await run.Services.GetRequiredService<IJobLedger>()
                 .IsPendingAsync(RefoldCutShortPumpModeSpansJob.JobName, run.Tenant!.TenantId, ct))
+        {
+            logger.LogWarning(
+                "CareLink pump clocks for tenant {TenantId} wait for {Job} to finish; checking again in {Recheck}",
+                run.Tenant.TenantId, RefoldCutShortPumpModeSpansJob.JobName, CutShortRecheck);
             return JobOutcome.Resume(null, run.StartedAt + CutShortRecheck);
+        }
 
         var earliest = first + (offset < TimeSpan.Zero ? offset : TimeSpan.Zero) - OffsetChange;
         var start = await PumpModeSpanRefold.WindowStartAsync(

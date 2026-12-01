@@ -104,10 +104,18 @@ public interface IDeviceStatusService
     /// </summary>
     /// <returns>
     /// The keys of the spans the fold opened, each with when the record that opened it arrived
-    /// (<see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.CarryPumpSuspensionsAsync"/>).
+    /// (<see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.CarryPumpModeSpansAsync"/>).
     /// </returns>
     Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
         IReadOnlyCollection<Guid> snapshotIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The stored pump snapshots dated from <paramref name="from"/> on and stored after
+    /// <paramref name="storedAfter"/> and by <paramref name="storedThrough"/> that
+    /// <see cref="ReplayPumpModesAsync"/> may open or end a span for. It writes nothing for the others.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> GetPumpModeTransitionsAsync(
+        DateTime from, DateTime? storedAfter, DateTime storedThrough, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The date of the first pump snapshot from the CareLink connector whose pump clock is stored as CareLink

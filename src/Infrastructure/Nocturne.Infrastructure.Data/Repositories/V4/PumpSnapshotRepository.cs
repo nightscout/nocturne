@@ -79,22 +79,54 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlySet<Guid>> GetStateChangesAsync(
+        DateTime from, DateTime? storedAfter, DateTime storedThrough, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var all = ctx.PumpSnapshots.AsNoTracking();
+        var stored = all.Where(e => e.Timestamp >= from && e.SysCreatedAt <= storedThrough);
+        if (storedAfter is { } after)
+            stored = stored.Where(e => e.SysCreatedAt > after);
+        var ids = await stored
+            .Where(e => !all.Any(p => p.Timestamp < e.Timestamp)
+                || all.Any(p => p.Timestamp == all.Where(q => q.Timestamp < e.Timestamp).Max(q => q.Timestamp)
+                    && (p.SysCreatedAt > e.SysCreatedAt
+                        || (p.Suspended ?? false) != (e.Suspended ?? false)
+                        || (e.PumpMode != null && p.PumpMode != e.PumpMode))))
+            .Select(e => e.Id)
+            .ToListAsync(ct);
+        return ids.ToHashSet();
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Read a page at a time: a reader left before its end reads the rest of its rows to close.</remarks>
     public async Task<DateTime?> FindFirstByClockAsync(
         string dataSource, Func<DateTime, string, bool> matches, CancellationToken ct = default)
     {
+        const int pageSize = 1_000;
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var clocks = ctx.PumpSnapshots.AsNoTracking()
-            .Where(e => e.DataSource == dataSource && e.Clock != null)
-            .OrderBy(e => e.Timestamp)
-            .Select(e => new { e.Timestamp, e.Clock })
-            .AsAsyncEnumerable();
-        await foreach (var row in clocks.WithCancellation(ct))
+        var clocks = ctx.PumpSnapshots.AsNoTracking().Where(e => e.DataSource == dataSource && e.Clock != null);
+        (DateTime At, Guid Id)? last = null;
+        while (true)
         {
-            if (matches(row.Timestamp, row.Clock!))
-                return row.Timestamp;
+            var page = clocks;
+            if (last is { } after)
+            {
+                var (at, id) = after;
+                page = page.Where(e => e.Timestamp > at || (e.Timestamp == at && e.Id > id));
+            }
+            var rows = await page
+                .OrderBy(e => e.Timestamp)
+                .ThenBy(e => e.Id)
+                .Take(pageSize)
+                .Select(e => new { e.Id, e.Timestamp, e.Clock })
+                .ToListAsync(ct);
+            if (rows.FirstOrDefault(r => matches(r.Timestamp, r.Clock!)) is { } match)
+                return match.Timestamp;
+            if (rows.Count < pageSize)
+                return null;
+            last = (rows[^1].Timestamp, rows[^1].Id);
         }
-
-        return null;
     }
 
     /// <inheritdoc />
