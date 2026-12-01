@@ -7,6 +7,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -124,6 +125,153 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : ApiIntegrationTes
         (await NoteOfAsync(tenant, rebuilt.Id)).Should().Be("site change");
     }
 
+    /// <summary>
+    /// A suspension whose resume snapshot was deleted keeps the end its replaced row had, moved as its start
+    /// moved: unmoved, a US pump's end would fall before the corrected start and leave it open, and a
+    /// Central European one's would be an hour late.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-7)]
+    public async Task A_suspension_whose_resume_was_deleted_keeps_its_end_corrected(int offsetHours)
+    {
+        var offset = TimeSpan.FromHours(offsetHours);
+        var tenant = await StoreAsync(
+            offset, ("a1", A1, Automatic, false), ("s1", S1, Automatic, true), ("r1", R1, Automatic, false));
+        (await PumpModeSpansAsync(tenant)).Should().Contain(s => s.State == Suspended && s.End == R1 + offset);
+        await using (var conn = await OpenPostgresAsync())
+        {
+            (await conn.ExecuteAsync(
+                "UPDATE pump_snapshots SET deleted_at = now() WHERE tenant_id = @tenant AND timestamp = @at",
+                ("tenant", tenant.TenantId), ("at", R1))).Should().Be(1);
+        }
+
+        await RunJobAsync(tenant);
+
+        (await PumpModeSpansAsync(tenant)).Select(s => (s.State, s.Start, s.End)).Should().Equal(
+            (Automatic, A1, (DateTime?)null), (Suspended, S1, R1));
+    }
+
+    /// <summary>
+    /// A pump in the UK: its clock was right in winter, when its offset was zero, and misdated from the
+    /// first summer snapshot on. The winter loop-mode spans follow one another with starts off the minute,
+    /// and the window stops at the one the summer's first span ended, rather than walking back through them.
+    /// </summary>
+    [Fact]
+    public async Task A_pump_right_in_winter_and_misdated_in_summer_is_rebuilt_from_the_summer_on()
+    {
+        var summer = TimeSpan.FromHours(1);
+        var winterStep = TimeSpan.FromSeconds(433.5);
+        var winter = Enumerable.Range(0, 30)
+            .Select(i => (Name: $"w{i}", At: A1 - TimeSpan.FromHours(6) + winterStep * i, Mode: i % 2 == 0 ? Automatic : Manual))
+            .ToList();
+        winter[^1].Mode.Should().Be(Manual, "the summer's first snapshot changes the mode");
+        var tenant = await NewTenantAsync();
+        foreach (var w in winter)
+            await StoreStatusesAsync(tenant, Status(w.Name, w.At, TimeSpan.Zero, w.Mode, suspended: false));
+        foreach (var status in History(summer))
+            await StoreStatusesAsync(tenant, status);
+        await MarkFromCareLinkAsync(tenant);
+        var lastWinter = winter[^1].At;
+        var winterIds = (await PumpModeSpansAsync(tenant)).Where(s => s.Start < lastWinter).Select(s => s.Id).ToList();
+        winterIds.Should().HaveCount(winter.Count - 1);
+
+        var cursors = new List<JobCursor>();
+        await RunJobAsync(tenant, cursors);
+
+        cursors[0].Page.Should().Be(Minute(lastWinter), "the window starts at the winter span the summer's first span ended");
+        var spans = await PumpModeSpansAsync(tenant);
+        spans.Where(s => s.Start < lastWinter).Select(s => s.Id).Should().Equal(winterIds, "no winter span is rebuilt");
+        spans.Where(s => s.Start >= lastWinter).Select(s => (s.State, s.Start, s.End)).Should().Equal(
+            (Manual, lastWinter, A1), (Automatic, A1, M1), (Suspended, S1, R1), (Manual, M1, A2), (Automatic, A2, (DateTime?)null));
+    }
+
+    /// <summary>
+    /// The rebuild folds again only the uploads holding a change of pump state, and its spans are those of a
+    /// rebuild that folds every upload again. Two snapshots arrived late, after those dated after them: the
+    /// snapshot after each is folded again too, as its prior when it was stored is not the snapshot before it.
+    /// </summary>
+    [Fact]
+    public async Task The_uploads_folded_again_make_the_spans_of_every_upload_folded_again()
+    {
+        var offset = TimeSpan.FromHours(1);
+        var states = new (string Mode, bool Suspended)[]
+        {
+            (Automatic, false), (Automatic, false), (Automatic, false), (Automatic, true), (Automatic, true),
+            (Automatic, false), (Automatic, false), (Manual, false), (Manual, false), (Manual, true),
+            (Manual, true), (Manual, false), (Automatic, false), (Automatic, false), (Automatic, false),
+            (Manual, false), (Manual, false), (Automatic, false), (Automatic, false), (Automatic, false),
+            (Automatic, false), (Automatic, false), (Automatic, false), (Automatic, false), (Automatic, false),
+        };
+        var dated = states.Select((_, i) => A1 + TimeSpan.FromMinutes(5 * i)).ToList();
+        var tenant = await StoreAsync(
+            offset, [.. states.Select((state, i) => ($"x{i}", dated[i], state.Mode, state.Suspended))]);
+        int[] late = [7, 13];
+        await using (var conn = await OpenPostgresAsync())
+        {
+            foreach (var i in late)
+            {
+                (await conn.ExecuteAsync(
+                    """
+                    UPDATE pump_snapshots SET sys_created_at = timestamp + interval '3 hours'
+                    WHERE tenant_id = @tenant AND timestamp = @at
+                    """,
+                    ("tenant", tenant.TenantId), ("at", dated[i]))).Should().Be(1);
+            }
+        }
+
+        var cursors = new List<JobCursor>();
+        await RunJobAsync(tenant, cursors);
+        var from = DateTime.UnixEpoch.AddMinutes(cursors[0].Page!.Value);
+        var skipping = await PumpModeSpansAsync(tenant);
+
+        var expected = Enumerable.Range(0, states.Length)
+            .Where(i => i == 0 || states[i] != states[i - 1] || late.Contains(i - 1))
+            .Select(i => dated[i])
+            .ToList();
+        expected.Should().HaveCountLessThan(states.Length / 2);
+        await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}"))
+        {
+            var transitions = await scope.ServiceProvider.GetRequiredService<IDeviceStatusService>()
+                .GetPumpModeTransitionsAsync(from, null, DateTime.UtcNow.AddDays(1));
+            (await TimestampsOfAsync(tenant, transitions)).Should().Equal(expected);
+        }
+
+        await RefoldEveryUploadAsync(tenant, from);
+
+        var full = await PumpModeSpansAsync(tenant);
+        full.Select(s => (s.State, s.Start, s.End, s.Key)).Should().Equal(skipping.Select(s => (s.State, s.Start, s.End, s.Key)));
+        full.Select(s => s.Start).Should().Contain([dated[3], dated[9], dated[15]]);
+    }
+
+    /// <summary>
+    /// A run cancelled or stopped by a lost lease after folding uploads and before carrying them leaves no
+    /// failed attempt; the run after it still carries the note and the arrival of every span it folds again.
+    /// </summary>
+    [Fact]
+    public async Task A_run_after_one_interrupted_before_carrying_still_carries_every_span()
+    {
+        var offset = TimeSpan.FromHours(1);
+        var tenant = await HistoryAsync(offset);
+        await NoteAsync(tenant, (await PumpModeSpansAsync(tenant)).Single(s => s.State == Manual).Id);
+        var cursor = await RunJobFromAsync(tenant, stopAt: c => c.At == PumpModeSpanRefold.ResetDone);
+        cursor.Should().NotBeNull();
+
+        await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}"))
+        {
+            var statuses = scope.ServiceProvider.GetRequiredService<IDeviceStatusService>();
+            foreach (var id in await SnapshotIdsByArrivalAsync(tenant))
+                await statuses.ReplayPumpModesAsync([id]);
+        }
+
+        await RunJobFromAsync(tenant, start: cursor);
+
+        var manual = (await PumpModeSpansAsync(tenant)).Single(s => s.State == Manual);
+        manual.Start.Should().Be(M1);
+        (await NoteOfAsync(tenant, manual.Id)).Should().Be("site change");
+        (await CreatedAtAsync(tenant, manual.Id)).Should().Be(M1.AddSeconds(30), "the span reads as arriving with its snapshot");
+    }
+
     [Fact]
     public async Task While_the_cut_short_rebuild_has_still_to_run_the_job_waits_and_writes_nothing()
     {
@@ -143,6 +291,8 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : ApiIntegrationTes
     }
 
     private static DateTime AtMillisecond(DateTime at) => new(at.Ticks - at.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
+
+    private static int Minute(DateTime at) => (int)((at - DateTime.UnixEpoch).Ticks / TimeSpan.TicksPerMinute);
 
     /// <summary>The pump's wall clock at <paramref name="at"/>, as CareLink writes it.</summary>
     private static string WallClock(DateTime at, TimeSpan offset) => (at + offset).ToString("yyyy-MM-ddTHH:mm:ss.fff") + "-00:00";
@@ -172,29 +322,66 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : ApiIntegrationTes
     /// <see cref="M1"/> and Automatic again at <see cref="A2"/>, each stored as its own upload with a misdated
     /// clock, from the CareLink connector, and arrived when it was dated.
     /// </summary>
-    private async Task<TenantContext> HistoryAsync(TimeSpan offset)
+    private Task<TenantContext> HistoryAsync(TimeSpan offset) =>
+        StoreAsync(
+            offset,
+            ("a1", A1, Automatic, false), ("s1", S1, Automatic, true), ("r1", R1, Automatic, false),
+            ("m1", M1, Manual, false), ("a2", A2, Automatic, false));
+
+    private DeviceStatus[] History(TimeSpan offset) =>
+    [
+        Status("a1", A1, offset, Automatic, suspended: false),
+        Status("s1", S1, offset, Automatic, suspended: true),
+        Status("r1", R1, offset, Automatic, suspended: false),
+        Status("m1", M1, offset, Manual, suspended: false),
+        Status("a2", A2, offset, Automatic, suspended: false),
+    ];
+
+    /// <summary>Each status stored as its own upload with a misdated clock, from the CareLink connector.</summary>
+    private async Task<TenantContext> StoreAsync(
+        TimeSpan offset, params (string Id, DateTime At, string Mode, bool Suspended)[] statuses)
     {
         var tenant = await NewTenantAsync();
-        foreach (var status in new[]
-                 {
-                     Status("a1", A1, offset, Automatic, suspended: false),
-                     Status("s1", S1, offset, Automatic, suspended: true),
-                     Status("r1", R1, offset, Automatic, suspended: false),
-                     Status("m1", M1, offset, Manual, suspended: false),
-                     Status("a2", A2, offset, Automatic, suspended: false),
-                 })
-        {
-            await StoreStatusesAsync(tenant, status);
-        }
+        foreach (var (id, at, mode, suspended) in statuses)
+            await StoreStatusesAsync(tenant, Status(id, at, offset, mode, suspended));
+        (await MarkFromCareLinkAsync(tenant)).Should().Be(statuses.Length);
+        return tenant;
+    }
 
+    /// <summary>Every snapshot of the tenant from the CareLink connector, and arrived 30 seconds after it was dated.</summary>
+    private async Task<int> MarkFromCareLinkAsync(TenantContext tenant)
+    {
         await using var conn = await OpenPostgresAsync();
-        (await conn.ExecuteAsync(
+        return await conn.ExecuteAsync(
             """
             UPDATE pump_snapshots SET data_source = @source, sys_created_at = timestamp + interval '30 seconds'
             WHERE tenant_id = @tenant
             """,
-            ("source", DataSources.CareLinkConnector), ("tenant", tenant.TenantId))).Should().Be(5);
-        return tenant;
+            ("source", DataSources.CareLinkConnector), ("tenant", tenant.TenantId));
+    }
+
+    /// <summary>
+    /// The rebuild from <paramref name="from"/> with every upload folded again, each in the order it arrived,
+    /// through the store the job uses.
+    /// </summary>
+    private async Task RefoldEveryUploadAsync(TenantContext tenant, DateTime from)
+    {
+        await using var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}");
+        var store = scope.ServiceProvider.GetRequiredService<IStateSpanRepository>();
+        var statuses = scope.ServiceProvider.GetRequiredService<IDeviceStatusService>();
+        const PumpFoldSpans spans = PumpFoldSpans.SuspensionsAndLoopModes;
+        await store.ResetPumpModeSpansAsync(from, spans);
+        foreach (var record in await statuses.GetPumpSuspensionInputsAsync(from, null, 1_000))
+        {
+            var opened = new Dictionary<string, DateTime>(await statuses.ReplayPumpModesAsync([record.Id]))
+            {
+                [PumpSuspensionSpanKeys.OfStatus(record.Id)] = record.ArrivedAt,
+                [PumpModeSpanKeys.Of(record.Id)] = record.ArrivedAt,
+            };
+            await store.CarryPumpModeSpansAsync(opened, spans);
+        }
+
+        await store.KeepPumpModeSpanEndsAsync(from, spans, moveWithStart: true);
     }
 
     private async Task<TenantContext> NewTenantAsync()
@@ -215,25 +402,70 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : ApiIntegrationTes
         new(NullLogger<RefoldCareLinkPumpClockSpansJob>.Instance, clocksPerRun: 2);
 
     /// <summary>The job as the scheduler runs it, each run resuming from the cursor the last one left.</summary>
+    /// <param name="cursors">Given, receives the cursor each run left.</param>
     /// <returns>How many runs it took.</returns>
-    private async Task<int> RunJobAsync(TenantContext tenant)
+    private async Task<int> RunJobAsync(TenantContext tenant, List<JobCursor>? cursors = null)
+    {
+        var runs = 0;
+        await RunJobFromAsync(tenant, cursors: cursors, counted: () => runs++);
+        return runs;
+    }
+
+    /// <summary>
+    /// The job run from <paramref name="start"/> as the scheduler runs it, until it is done or leaves a cursor
+    /// <paramref name="stopAt"/> holds true for.
+    /// </summary>
+    /// <returns>The last cursor left, null once done.</returns>
+    private async Task<JobCursor?> RunJobFromAsync(
+        TenantContext tenant, JobCursor? start = null, Func<JobCursor, bool>? stopAt = null,
+        List<JobCursor>? cursors = null, Action? counted = null)
     {
         var job = Job();
-        JobCursor? cursor = null;
+        var cursor = start;
         for (var runs = 1; ; runs++)
         {
             runs.Should().BeLessThan(50);
+            counted?.Invoke();
             await using var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}");
             var outcome = await job.RunAsync(new JobRun(tenant, cursor, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), default);
             if (outcome is not JobOutcome.Resumed resumed)
             {
                 outcome.Should().Be(JobOutcome.Done);
-                return runs;
+                return null;
             }
 
             cursor = resumed.Cursor;
             cursor.Should().NotBeNull("the job never waits here: no cut-short rebuild is pending");
+            cursors?.Add(cursor!);
+            if (stopAt?.Invoke(cursor!) == true)
+                return cursor;
         }
+    }
+
+    private async Task<List<Guid>> SnapshotIdsByArrivalAsync(TenantContext tenant)
+    {
+        await using var conn = await OpenPostgresAsync();
+        return await conn.QueryAsync(
+            "SELECT id FROM pump_snapshots WHERE tenant_id = @tenant AND deleted_at IS NULL ORDER BY sys_created_at, timestamp",
+            r => r.GetGuid(0),
+            ("tenant", tenant.TenantId));
+    }
+
+    private async Task<List<DateTime>> TimestampsOfAsync(TenantContext tenant, IReadOnlySet<Guid> ids)
+    {
+        await using var conn = await OpenPostgresAsync();
+        return await conn.QueryAsync(
+            "SELECT timestamp FROM pump_snapshots WHERE tenant_id = @tenant AND id = ANY(@ids) ORDER BY timestamp",
+            r => r.GetDateTime(0),
+            ("tenant", tenant.TenantId), ("ids", ids.ToArray()));
+    }
+
+    private async Task<DateTime> CreatedAtAsync(TenantContext tenant, Guid id)
+    {
+        await using var conn = await OpenPostgresAsync();
+        return await conn.ScalarAsync<DateTime>(
+            "SELECT created_at FROM state_spans WHERE tenant_id = @tenant AND id = @id",
+            ("tenant", tenant.TenantId), ("id", id));
     }
 
     private sealed record SpanRow(Guid Id, string State, DateTime Start, DateTime? End, string? Key);
