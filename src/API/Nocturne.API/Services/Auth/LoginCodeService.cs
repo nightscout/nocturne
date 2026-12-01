@@ -2,7 +2,6 @@ using System.Linq.Expressions;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Connectors.Core.Utilities;
-using Nocturne.Core.Contracts.Auth;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -397,9 +396,7 @@ public class LoginCodeService : ILoginCodeService
         CancellationToken ct = default)
     {
         var now = NocturneDbContext.AtStoredPrecision(Now);
-        Guid? claimedId = null;
-
-        var redeemed = await dbContext.ExecuteInTransactionAsync<RedeemedLoginCode?>(async token =>
+        var redeemed = await dbContext.ExecuteInTransactionJudgedByCommitAsync<RedeemedLoginCode?>(async token =>
         {
             var live = await LiveCodes(dbContext, code, purposes, now)
                 .Select(c => new { c.Id, c.SubjectId, c.Purpose, c.Email })
@@ -420,18 +417,14 @@ public class LoginCodeService : ILoginCodeService
                 .ExecuteUpdateAsync(s => s.SetProperty(c => c.ConsumedAt, now), token);
             if (claimed == 0)
                 return null;
-            claimedId = live.Id;
-
             if (withSpend is not null)
                 await withSpend(found, token);
 
             return found;
         },
         // withSpend's writes through other contexts have committed by the time this commit fails,
-        // so a commit that landed must not run them again; the claim's own stamp says it landed.
-        verifySucceeded: async (found, token) =>
-            found is not null && claimedId is { } id
-            && await dbContext.LoginCodes.AnyAsync(c => c.Id == id && c.ConsumedAt == now, token),
+        // so a commit that landed must not run them again.
+        standsWithoutCheck: found => found is null,
         ct: ct);
         var subjectId = redeemed?.SubjectId;
 
