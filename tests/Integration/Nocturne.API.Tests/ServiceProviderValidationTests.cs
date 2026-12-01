@@ -2,7 +2,9 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Connectors.NocturneRemote;
 using Nocturne.Core.Constants;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -57,9 +59,15 @@ public class ServiceProviderValidationTests(ServiceProviderValidationTests.Datab
             });
         });
 
-        _ = factory.Services;
+        var services = factory.Services;
+        var realtimeClient = () => ConnectorClientHandler.Guarded(
+            services.GetRequiredService<IHttpMessageHandlerFactory>(),
+            NocturneRemoteConnectorInstaller.RealtimeHttpClientName);
 
         validated.Should().BeTrue("the registrations were captured from the real program");
         validation.Should().BeNull();
+        realtimeClient.Should().NotThrow(
+            "the NocturneRemote live listener opens only through a handler it can read as a connector " +
+            "client's, so one the real registrations wrap out of reach would leave every site on polling");
     }
 }

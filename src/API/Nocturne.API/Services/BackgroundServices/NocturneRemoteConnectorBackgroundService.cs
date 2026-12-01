@@ -1,11 +1,15 @@
 using Nocturne.API.Multitenancy;
+using Microsoft.AspNetCore.Http.Connections.Client;
 using Microsoft.AspNetCore.SignalR.Client;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.NocturneRemote;
 using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Connectors.NocturneRemote.Services;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using System.Collections.Concurrent;
+using System.Net;
+using System.Net.WebSockets;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.BackgroundServices;
@@ -98,6 +102,10 @@ public class NocturneRemoteConnectorBackgroundService
                     .WithUrl(hubUrl, options =>
                     {
                         options.Headers.Add("Authorization", $"Bearer {config.AccessToken}");
+                        SendThroughConnectorClient(
+                            options,
+                            _serviceProvider.GetRequiredService<IHttpClientFactory>(),
+                            _serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>());
                     })
                     .WithAutomaticReconnect(new InfiniteRetryPolicy())
                     .Build();
@@ -136,6 +144,139 @@ public class NocturneRemoteConnectorBackgroundService
                     ex,
                     "Unexpected error starting real-time listener for tenant {TenantSlug}",
                     tenant.Slug);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sends everything a connection opens through the
+    /// <see cref="NocturneRemoteConnectorInstaller.RealtimeHttpClientName"/> connector client, as the
+    /// connector's reads are sent through theirs (<see cref="ConnectorClientHandler"/>): the negotiate
+    /// request, wherever the remote redirects it, the server-sent events and long polling transports,
+    /// and each WebSocket. The SignalR client dials a WebSocket of its own with a bare
+    /// <see cref="ClientWebSocket"/>, which <see cref="HttpConnectionOptions.HttpMessageHandlerFactory"/>
+    /// does not reach, so the socket is opened here. A connection opens only through a connector
+    /// client (<see cref="ConnectorClientHandler.Guarded"/>).
+    /// </summary>
+    internal static void SendThroughConnectorClient(
+        HttpConnectionOptions options,
+        IHttpClientFactory clients,
+        IHttpMessageHandlerFactory handlers)
+    {
+        options.HttpMessageHandlerFactory = _ => new ConnectionCookies(
+            options.Cookies,
+            ConnectorClientHandler.Guarded(handlers, NocturneRemoteConnectorInstaller.RealtimeHttpClientName));
+        options.WebSocketFactory = (context, cancellationToken) =>
+            OpenWebSocketAsync(context, clients, handlers, cancellationToken);
+    }
+
+    /// <summary>
+    /// A WebSocket connected through the connector client's handlers. Its handshake carries that
+    /// client's default headers, then what the SignalR client puts on a socket of its own: the
+    /// connection's headers, the access token of a negotiate redirect in place of the configured one,
+    /// and the connection's cookies (<see cref="ConnectionCookies"/>).
+    /// </summary>
+    private static async ValueTask<WebSocket> OpenWebSocketAsync(
+        WebSocketConnectionContext context,
+        IHttpClientFactory clients,
+        IHttpMessageHandlerFactory handlers,
+        CancellationToken cancellationToken)
+    {
+        const string clientName = NocturneRemoteConnectorInstaller.RealtimeHttpClientName;
+
+        var handler = ConnectorClientHandler.Guarded(handlers, clientName);
+        var cookies = context.Options.Cookies;
+        var socket = new ClientWebSocket();
+        var connected = false;
+        try
+        {
+            using (var client = clients.CreateClient(clientName))
+                ConnectorClientHandler.CarryDefaultHeaders(socket.Options, client.DefaultRequestHeaders);
+
+            socket.Options.SetRequestHeader("X-Requested-With", "XMLHttpRequest");
+            foreach (var (name, value) in context.Options.Headers)
+                socket.Options.SetRequestHeader(name, value);
+
+            if (context.Options.AccessTokenProvider is { } accessTokens
+                && await accessTokens() is { } accessToken
+                && !string.IsNullOrWhiteSpace(accessToken))
+            {
+                socket.Options.SetRequestHeader("Authorization", $"Bearer {accessToken}");
+            }
+
+            if (cookies.GetCookieHeader(context.Uri) is { Length: > 0 } cookie)
+            {
+                try
+                {
+                    socket.Options.SetRequestHeader("Cookie", cookie);
+                }
+                catch (ArgumentException)
+                {
+                    // The container keeps a value no header may carry, such as one with a control
+                    // character. The socket opens without the header.
+                }
+            }
+
+            socket.Options.CollectHttpResponseDetails = true;
+
+            await ConnectorClientHandler.ConnectAsync(socket, context.Uri, handler, cancellationToken);
+
+            if (socket.HttpResponseHeaders is { } answered && answered.TryGetValue("Set-Cookie", out var set))
+                Keep(cookies, context.Uri, set);
+            socket.HttpResponseHeaders = null;
+
+            connected = true;
+            return socket;
+        }
+        finally
+        {
+            if (!connected)
+                socket.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Sends a connection's cookies with its requests and keeps the ones a response sets, in the
+    /// container the SignalR client holds for that connection alone
+    /// (<see cref="HttpConnectionOptions.Cookies"/>). A remote behind a load balancer that pins a client
+    /// by cookie then sees the transport come from the client that negotiated. The connector client's
+    /// own transport keeps no cookies, since every tenant's requests share it.
+    /// </summary>
+    /// <remarks>
+    /// A redirect the connector client's handlers follow happens beneath this handler. A hop is sent
+    /// the header made for the first address, or none when it leaves that origin, and what an
+    /// intermediate hop sets is not kept.
+    /// </remarks>
+    private sealed class ConnectionCookies(CookieContainer cookies, HttpMessageHandler inner)
+        : DelegatingHandler(inner)
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (cookies.GetCookieHeader(request.RequestUri!) is { Length: > 0 } cookie)
+                request.Headers.TryAddWithoutValidation("Cookie", cookie);
+
+            var response = await base.SendAsync(request, cancellationToken);
+
+            if (response.Headers.TryGetValues("Set-Cookie", out var set))
+                Keep(cookies, response.RequestMessage?.RequestUri ?? request.RequestUri!, set);
+
+            return response;
+        }
+    }
+
+    /// <summary>Keeps each cookie <paramref name="uri"/> may set, as an <see cref="HttpClient"/>'s own jar does.</summary>
+    private static void Keep(CookieContainer cookies, Uri uri, IEnumerable<string> setCookies)
+    {
+        foreach (var setCookie in setCookies)
+        {
+            try
+            {
+                cookies.SetCookies(uri, setCookie);
+            }
+            catch (CookieException)
+            {
+                // The container refuses it, for its domain or for an attribute it cannot read.
             }
         }
     }
