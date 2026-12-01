@@ -47,6 +47,10 @@ describe("formatCountdown", () => {
     expect(formatCountdown(at(60 * 60_000 - 1 + 3_600_000), now)).toBe("1h 59m");
   });
 
+  it("is null for a time that is not a date", () => {
+    expect(formatCountdown("not a date", now)).toBeNull();
+  });
+
   it("drops the minutes when exactly whole hours are left", () => {
     expect(formatCountdown(at(2 * 3_600_000), now)).toBe("2h");
   });
