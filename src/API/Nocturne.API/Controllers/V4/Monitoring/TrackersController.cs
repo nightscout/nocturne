@@ -373,7 +373,7 @@ public class TrackersController : ControllerBase, IWriteScopedController
             HttpContext.RequestAborted
         );
         if (result.Definition is not { } definition)
-            return NotFound("Definition not found");
+            return Problem(detail: "Definition not found", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
         if (result.Invalid is { } invalid)
             return BadRequestProblem(invalid);
         if (result.Started is not { } instance)
@@ -486,7 +486,7 @@ public class TrackersController : ControllerBase, IWriteScopedController
             HttpContext.RequestAborted
         );
         if (created == null)
-            return NotFound("Definition not found");
+            return Problem(detail: "Definition not found", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
 
         return Created(
             $"/api/v4/trackers/presets/{created.Id}",

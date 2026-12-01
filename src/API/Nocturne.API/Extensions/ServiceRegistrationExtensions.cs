@@ -220,16 +220,33 @@ public static class ServiceRegistrationExtensions
     public const string StatisticsComputeRateLimitPolicy = "statistics-compute";
 
     /// <summary>
-    /// Partition key for <see cref="StatisticsComputeRateLimitPolicy"/>: the request host, lowered.
+    /// Partition key for a policy that bounds one tenant's work across all of its viewers: the request host, lowered.
     /// </summary>
     /// <remarks>
     /// A host is case-insensitive and tenant resolution lower-cases the subdomain it reads, so a
-    /// caller sending the same host in another casing reaches the same tenant. Keying on the raw
-    /// string would hand them a fresh window per variant, and the caller this policy bounds — an
-    /// anonymous share-link holder — writes the header themselves.
+    /// caller sending the same host in another casing reaches the same tenant. The caller writes the
+    /// host header, so keying on the raw string would give them a fresh partition for each casing.
     /// </remarks>
-    internal static string StatisticsComputePartitionKey(HttpContext context) =>
+    internal static string TenantHostPartitionKey(HttpContext context) =>
         context.Request.Host.Host.ToLowerInvariant();
+
+    /// <summary>
+    /// Rate-limiting policy for running a custom report: at most <see cref="CustomReportRunConcurrency"/> runs at once per
+    /// tenant host, with up to <see cref="CustomReportRunQueue"/> more waiting. A run holds up to
+    /// <see cref="Reports.Datasets.ReportRunCache.MaxHeldReadings"/> glucose points until it ends, so what this bounds is the memory the
+    /// runs of one tenant hold together.
+    /// </summary>
+    public const string CustomReportRunRateLimitPolicy = "custom-report-run";
+
+    /// <summary>The runs of one tenant host that may be in flight at once (<see cref="CustomReportRunRateLimitPolicy"/>).</summary>
+    internal const int CustomReportRunConcurrency = 2;
+
+    /// <summary>
+    /// The runs of one tenant host that may wait for a place (<see cref="CustomReportRunRateLimitPolicy"/>). One workspace
+    /// previews every block at once, up to <see cref="Reports.ReportSpec.MaxPanels"/> of them, and a second workspace or a
+    /// quick change of range adds as many again. A queued run has read nothing yet, so it holds only its request.
+    /// </summary>
+    internal const int CustomReportRunQueue = 2 * Reports.ReportSpec.MaxPanels;
 
     /// <summary>
     /// Rate-limiting policy for the anonymous alert reads and receipts of a no-account viewer: a
@@ -357,7 +374,8 @@ public static class ServiceRegistrationExtensions
     {
         var keys = new Dictionary<string, Func<HttpContext, string>>
         {
-            [StatisticsComputeRateLimitPolicy] = StatisticsComputePartitionKey,
+            [StatisticsComputeRateLimitPolicy] = TenantHostPartitionKey,
+            [CustomReportRunRateLimitPolicy] = TenantHostPartitionKey,
             [TranslationDraftsRateLimitPolicy] = TranslationDraftPartitionKey,
             [NoAccountAlertsRateLimitPolicy] = NoAccountAlertsPartitionKey,
             [ClockFaceDataRateLimitPolicy] = ClockFaceDataPartitionKey,
@@ -545,6 +563,23 @@ public static class ServiceRegistrationExtensions
                             PermitLimit = 60,
                             Window = TimeSpan.FromMinutes(1),
                             QueueLimit = 0,
+                        }
+                    )
+            );
+
+            // A run that finds the tenant already running its limit waits its turn, oldest first, and
+            // one past the queue is refused. A queued run has read nothing, so it holds only its
+            // request; the memory a run holds is what the limit bounds.
+            options.AddPolicy(
+                CustomReportRunRateLimitPolicy,
+                context =>
+                    RateLimitPartition.GetConcurrencyLimiter(
+                        partitionKey: partitionKeys[CustomReportRunRateLimitPolicy](context),
+                        factory: _ => new ConcurrencyLimiterOptions
+                        {
+                            PermitLimit = CustomReportRunConcurrency,
+                            QueueLimit = CustomReportRunQueue,
+                            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
                         }
                     )
             );
