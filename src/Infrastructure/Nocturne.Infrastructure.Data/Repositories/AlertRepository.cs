@@ -573,8 +573,9 @@ public class AlertRepository : IAlertRepository
                     .SetProperty(i => i.RenotifyCause, AlertRenotifyCauses.Interval)
                     .SetProperty(i => i.RenotifiedAt, at), token);
             // The clock above has moved by now, and a replay re-checks it and returns Lost again, so a
-            // Lost here needs no check of the commit. The instance was snoozed after the read, and that
-            // snooze is itself a reason to stay quiet, so the next repeat waits one more interval.
+            // Lost here needs no check of the commit. The moved clock stays, so whenever the instance changed
+            // after the read (for example it resolved, its snooze moved either way, or the sweep ended a lapsed
+            // snooze), the next repeat waits one more interval.
             if (recorded == 0)
                 return QuietEnd.Lost;
 
