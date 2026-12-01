@@ -5,6 +5,7 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Nocturne.API.Authorization;
 using Nocturne.API.Helpers;
 using Nocturne.API.Multitenancy;
 using Nocturne.Connectors.Core.Services;
@@ -1204,34 +1205,35 @@ internal class MigrationJob
         return source.Id;
     }
 
+    internal const string HmacPurposeLabel = "nocturne/migration-source-hash/v1";
+
+    internal static byte[] DeriveSourceHmacKey(string instanceKey) =>
+        HashUtils.DeriveHmacKey(instanceKey, HmacPurposeLabel);
+
     /// <summary>
     /// Canonical source identifier for an API-mode migration: an HMAC-SHA256 over the SHA-256
-    /// digest of the <see cref="NightscoutAddress.Display"/> base, keyed by the instance key.
-    /// Shared with the startup pending-migration check so the two always agree.
+    /// digest of the <see cref="NightscoutAddress.Display"/> base, keyed by a purpose-derived key
+    /// from the instance key. Shared with the startup pending-migration check so the two always agree.
     /// </summary>
     internal static string ApiSourceIdentifier(string nightscoutUrl, string instanceKey) =>
-        HashUtils.HmacSha256OverSha256Hex(instanceKey, NightscoutAddress.Display(nightscoutUrl));
+        HashUtils.HmacSha256OverSha256Hex(DeriveSourceHmacKey(instanceKey), NightscoutAddress.Display(nightscoutUrl));
 
     /// <summary>
     /// Canonical source identifier for a MongoDB-mode migration: an HMAC-SHA256 over the SHA-256
-    /// digest of the connection string, keyed by the instance key.
+    /// digest of the connection string, keyed by a purpose-derived key from the instance key.
     /// </summary>
     internal static string MongoSourceIdentifier(string connectionString, string instanceKey) =>
-        HashUtils.HmacSha256OverSha256Hex(instanceKey, connectionString);
+        HashUtils.HmacSha256OverSha256Hex(DeriveSourceHmacKey(instanceKey), connectionString);
 
     /// <summary>
     /// Computes the stored <c>nightscout_api_secret_hash</c>: an HMAC-SHA256 over the SHA-256
-    /// digest of the API secret, keyed by the instance key.
+    /// digest of the API secret, keyed by a purpose-derived key from the instance key.
     /// </summary>
     internal static string HashNightscoutApiSecret(string apiSecret, string instanceKey) =>
-        HashUtils.HmacSha256OverSha256Hex(instanceKey, apiSecret);
+        HashUtils.HmacSha256OverSha256Hex(DeriveSourceHmacKey(instanceKey), apiSecret);
 
     internal static string ResolveInstanceKey(IConfiguration? configuration) =>
-        configuration is null
-            ? string.Empty
-            : configuration[$"Parameters:{ServiceNames.Parameters.InstanceKey}"]
-              ?? configuration[ServiceNames.ConfigKeys.InstanceKey]
-              ?? string.Empty;
+        configuration is null ? string.Empty : InstanceKeyDigest.ResolveKey(configuration);
 
     /// <summary>A run record's status as of <paramref name="now"/>; a live run's from its checkpoint.</summary>
     public static MigrationJobStatus StatusFromRecord(MigrationRunEntity run, DateTime now)

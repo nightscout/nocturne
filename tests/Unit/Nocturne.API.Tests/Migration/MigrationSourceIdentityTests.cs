@@ -359,7 +359,7 @@ public class MigrationSourceIdentityTests
         await using (var db = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync())
         {
             var source = await db.MigrationSources.SingleAsync();
-            source.SourceIdentifier.Should().Be(HashUtils.Sha256Hex(SiteBase));
+            source.SourceIdentifier.Should().Be(MigrationJob.ApiSourceIdentifier(SiteBase, "test-instance-key"));
             source.NightscoutUrl.Should().Be(ShownUrl);
         }
 

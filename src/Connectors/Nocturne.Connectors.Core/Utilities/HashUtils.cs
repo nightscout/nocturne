@@ -43,17 +43,51 @@ public static class HashUtils
         value is not null && value.StartsWith(HmacSha256Prefix, StringComparison.Ordinal);
 
     /// <summary>
+    ///     Derives a 256-bit HMAC key from <paramref name="masterKey"/> scoped to
+    ///     <paramref name="purpose"/> using HKDF-SHA256.
+    /// </summary>
+    public static byte[] DeriveHmacKey(string masterKey, string purpose)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(masterKey);
+        ArgumentException.ThrowIfNullOrEmpty(purpose);
+
+        return HKDF.DeriveKey(
+            HashAlgorithmName.SHA256,
+            Encoding.UTF8.GetBytes(masterKey),
+            outputLength: 32,
+            info: Encoding.UTF8.GetBytes(purpose));
+    }
+
+    /// <summary>
+    ///     Computes HMAC-SHA256 over an existing lowercase hex SHA-256 digest, keyed with
+    ///     <paramref name="key"/>, prefixed with <see cref="HmacSha256Prefix"/>.
+    /// </summary>
+    public static string HmacSha256OverDigest(byte[] key, string sha256Hex)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        if (key.Length == 0)
+            throw new ArgumentException("HMAC key must not be empty.", nameof(key));
+
+        var bytes = HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(sha256Hex));
+        return HmacSha256Prefix + Convert.ToHexStringLower(bytes);
+    }
+
+    /// <summary>
     ///     Computes HMAC-SHA256 over an existing lowercase hex SHA-256 digest, keyed with
     ///     <paramref name="key"/>, prefixed with <see cref="HmacSha256Prefix"/>.
     /// </summary>
     public static string HmacSha256OverDigest(string key, string sha256Hex)
     {
         ArgumentException.ThrowIfNullOrEmpty(key);
-        var bytes = HMACSHA256.HashData(
-            Encoding.UTF8.GetBytes(key),
-            Encoding.UTF8.GetBytes(sha256Hex));
-        return HmacSha256Prefix + Convert.ToHexStringLower(bytes);
+        return HmacSha256OverDigest(Encoding.UTF8.GetBytes(key), sha256Hex);
     }
+
+    /// <summary>
+    ///     Computes HMAC-SHA256 over the SHA-256 hex digest of <paramref name="input"/>,
+    ///     keyed with <paramref name="key"/>.
+    /// </summary>
+    public static string HmacSha256OverSha256Hex(byte[] key, string input) =>
+        HmacSha256OverDigest(key, Sha256Hex(input));
 
     /// <summary>
     ///     Computes HMAC-SHA256 over the SHA-256 hex digest of <paramref name="input"/>,

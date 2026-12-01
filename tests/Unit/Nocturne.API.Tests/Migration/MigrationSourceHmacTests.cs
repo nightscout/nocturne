@@ -10,12 +10,14 @@ using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Migration;
 
@@ -50,8 +52,10 @@ public class MigrationSourceHmacTests
 
         idWithKey1.Should().NotBe(unsaltedUrlDigest);
         idWithKey1.Should().NotBe(idWithKey2);
+        idWithKey1.Should().NotBe(HashUtils.HmacSha256OverSha256Hex(KeyOne, "https://example.nightscout.org/secret-path"));
         secretWithKey1.Should().NotBe(unsaltedSecretDigest);
         secretWithKey1.Should().NotBe(secretWithKey2);
+        secretWithKey1.Should().NotBe(HashUtils.HmacSha256OverSha256Hex(KeyOne, ApiSecret));
     }
 
     [Fact]
@@ -126,7 +130,8 @@ public class MigrationSourceHmacTests
                 NightscoutUrl = SiteUrl,
                 NightscoutApiSecret = ApiSecret,
             },
-            new TenantContext(tenantId, "test", "Test", true, IsDemo: false));
+            new TenantContext(tenantId, "test", "Test", true, IsDemo: false),
+            starter: null);
 
         await using (var db = await provider.GetRequiredService<INocturneDbContextFactory>().CreateAsync())
         {
@@ -160,7 +165,8 @@ public class MigrationSourceHmacTests
         var oldJobService = MigrationJobHarness.CreateService(oldProvider, oldConfig);
         var oldJob = await oldJobService.StartMigrationAsync(
             new StartMigrationRequest { Mode = MigrationMode.Api, NightscoutUrl = SiteUrl },
-            new TenantContext(tenantId, "test", "Test", true, IsDemo: false));
+            new TenantContext(tenantId, "test", "Test", true, IsDemo: false),
+            starter: null);
         await oldJobService.CancelAsync(tenantId, oldJob.Id);
 
         // Rotate key
@@ -183,7 +189,8 @@ public class MigrationSourceHmacTests
         var newJobService = MigrationJobHarness.CreateService(newProvider, newConfig);
         await newJobService.StartMigrationAsync(
             new StartMigrationRequest { Mode = MigrationMode.Api, NightscoutUrl = SiteUrl },
-            new TenantContext(tenantId, "test", "Test", true, IsDemo: false));
+            new TenantContext(tenantId, "test", "Test", true, IsDemo: false),
+            starter: null);
 
         await using var db = await newProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync();
         var sources = await db.MigrationSources.Where(s => s.TenantId == tenantId).ToListAsync();
@@ -193,5 +200,98 @@ public class MigrationSourceHmacTests
             MigrationJob.ApiSourceIdentifier(SiteUrl, KeyOne),
             MigrationJob.ApiSourceIdentifier(SiteUrl, KeyTwo),
         ]);
+    }
+
+    [Fact]
+    public async Task StartAsync_rewrites_legacy_rows_even_when_migration_mode_is_unset()
+    {
+        var dbName = $"hmac-start-nomode-{Guid.NewGuid():N}";
+        var tenantId = Guid.CreateVersion7();
+        var config = BuildConfig(KeyOne);
+
+        await using var provider = new ServiceCollection()
+            .AddDbContextFactory<NocturneDbContext>(o => o.UseInMemoryDatabase(dbName))
+            .AddDataServices()
+            .AddSingleton(AccountLinkRoutes.Off)
+            .AddActiveTenantSnapshot()
+            .AddSingleton(config)
+            .BuildServiceProvider();
+
+        var legacyIdentifier = HashUtils.Sha256Hex("https://example.nightscout.org/secret-path");
+        var sourceId = Guid.CreateVersion7();
+
+        await using (var db = await provider.GetRequiredService<INocturneDbContextFactory>().CreateAsync())
+        {
+            db.MigrationSources.Add(new MigrationSourceEntity
+            {
+                Id = sourceId,
+                TenantId = tenantId,
+                Mode = "Api",
+                SourceIdentifier = legacyIdentifier,
+                CreatedAt = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var startupService = new MigrationStartupService(
+            provider,
+            provider.GetRequiredService<ActiveTenantSnapshot>(),
+            config,
+            NullLogger<MigrationStartupService>.Instance);
+
+        await startupService.StartAsync(CancellationToken.None);
+
+        await using (var db = await provider.GetRequiredService<INocturneDbContextFactory>().CreateAsync())
+        {
+            var rewritten = await db.MigrationSources.SingleAsync(s => s.Id == sourceId);
+            rewritten.SourceIdentifier.Should().Be(MigrationJob.ApiSourceIdentifier(SiteUrl, KeyOne));
+        }
+    }
+
+    [Fact]
+    public async Task Mongo_pending_migration_notice_does_not_log_digest_as_label()
+    {
+        var dbName = $"hmac-mongo-label-{Guid.NewGuid():N}";
+        var tenantId = Guid.CreateVersion7();
+        const string connStr = "mongodb://user:pass@mongo.example:27017/nightscout";
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["MIGRATION_MODE"] = "MongoDb",
+                ["MIGRATION_MONGO_CONNECTION_STRING"] = connStr,
+                ["MIGRATION_MONGO_DATABASE_NAME"] = "nightscout",
+                [ServiceNames.ConfigKeys.InstanceKey] = KeyOne,
+            })
+            .Build();
+
+        var notifications = new Moq.Mock<INotificationV1Service>();
+        await using var provider = new ServiceCollection()
+            .AddDbContextFactory<NocturneDbContext>(o => o.UseInMemoryDatabase(dbName))
+            .AddDataServices()
+            .AddSingleton(AccountLinkRoutes.Off)
+            .AddScoped<ITenantAccessor, HttpContextTenantAccessor>()
+            .AddActiveTenantSnapshot()
+            .AddSingleton<IConfiguration>(config)
+            .AddScoped(_ => notifications.Object)
+            .BuildServiceProvider();
+
+        await using (var db = await provider.GetRequiredService<INocturneDbContextFactory>().CreateAsync())
+        {
+            db.Tenants.Add(new TenantEntity { Id = tenantId, Slug = "t1", DisplayName = "Tenant", IsActive = true });
+            await db.SaveChangesAsync();
+        }
+
+        var logger = new ListLogger<MigrationStartupService>();
+        var startupService = new MigrationStartupService(
+            provider,
+            provider.GetRequiredService<ActiveTenantSnapshot>(),
+            config,
+            logger);
+
+        await startupService.StartAsync(CancellationToken.None);
+
+        var expectedDigest = MigrationJob.MongoSourceIdentifier(connStr, KeyOne);
+        logger.Entries.Should().NotContain(e => e.Message.Contains(expectedDigest, StringComparison.Ordinal));
+        logger.Entries.Should().Contain(e => e.Message.Contains("MongoDB (nightscout)", StringComparison.Ordinal));
     }
 }

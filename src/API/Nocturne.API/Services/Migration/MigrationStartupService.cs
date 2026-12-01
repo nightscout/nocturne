@@ -135,7 +135,7 @@ public class MigrationStartupService : IHostedService
     /// <summary>
     /// App-side rewrite for legacy unsalted SHA-256 digests in <c>migration_sources</c>: wraps
     /// each unwrapped <c>source_identifier</c> and <c>nightscout_api_secret_hash</c> with
-    /// HMAC-SHA256 keyed by the instance key, without requiring raw URLs or secrets.
+    /// HMAC-SHA256 using a key derived from the instance key, without requiring raw URLs or secrets.
     /// </summary>
     internal async Task RewriteLegacySourceHashesAsync(CancellationToken cancellationToken)
     {
@@ -145,6 +145,8 @@ public class MigrationStartupService : IHostedService
             _logger.LogDebug("Instance key not configured, skipping legacy migration source hash rewrite");
             return;
         }
+
+        var hmacKey = MigrationJob.DeriveSourceHmacKey(instanceKey);
 
         try
         {
@@ -167,19 +169,23 @@ public class MigrationStartupService : IHostedService
                 if (!HashUtils.IsHmacSha256(source.SourceIdentifier))
                 {
                     source.SourceIdentifier = HashUtils.HmacSha256OverDigest(
-                        instanceKey, source.SourceIdentifier);
+                        hmacKey, source.SourceIdentifier);
                 }
 
                 if (!string.IsNullOrEmpty(source.NightscoutApiSecretHash)
                     && !HashUtils.IsHmacSha256(source.NightscoutApiSecretHash))
                 {
                     source.NightscoutApiSecretHash = HashUtils.HmacSha256OverDigest(
-                        instanceKey, source.NightscoutApiSecretHash);
+                        hmacKey, source.NightscoutApiSecretHash);
                 }
             }
 
             await dbContext.SaveChangesAsync(cancellationToken);
             _logger.LogInformation("Rewrote {Count} legacy migration source hash(es) to HMAC-SHA256", legacySources.Count);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            _logger.LogDebug(ex, "Legacy migration source hashes were already rewritten concurrently by another instance");
         }
         catch (Exception ex)
         {

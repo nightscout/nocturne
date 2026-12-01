@@ -128,7 +128,7 @@ public class MigrationSourceAddressTests
             $"{Prefix}/api/v1/food.json",
         ]);
         MigrationJob.ApiSourceIdentifier("https://example-nightscout.invalid/nightscout/?token=synthetic-token&key=proxy", "test-instance-key")
-            .Should().Be(HashUtils.HmacSha256OverSha256Hex("test-instance-key", "https://example-nightscout.invalid/nightscout"),
+            .Should().Be(MigrationJob.ApiSourceIdentifier("https://example-nightscout.invalid/nightscout", "test-instance-key"),
                 "the source is a digest of the site, whatever query reached it");
     }
 
