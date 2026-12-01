@@ -1,0 +1,150 @@
+using System.Text.Json;
+using FluentAssertions;
+using Nocturne.Connectors.Core.Services.ResponseCapture;
+using Xunit;
+
+namespace Nocturne.Connectors.Core.Tests.Services.ResponseCapture;
+
+public class CaptureRedactionTests
+{
+    private const string Email = "pat.person@example.com";
+    private const string UserName = "patperson77";
+    private static readonly string[] Account = [Email, UserName];
+
+    [Fact]
+    public void A_json_body_loses_its_credentials_at_any_depth_and_keeps_its_readings()
+    {
+        const string body = """
+            {
+              "access_token": "eyJ.access",
+              "refresh_token": "r-123",
+              "token_type": "Bearer",
+              "client_secret": "cs-456",
+              "Authorization": "Bearer eyJ.header",
+              "Cookie": "session=abc",
+              "set-cookie": "sid=def; HttpOnly",
+              "user": { "password": "hunter2", "apiKey": "k-789", "sessionId": "s-1" },
+              "lastSG": { "sg": 143, "datetime": "2026-12-01T10:15:00.000Z", "trend": "UP" },
+              "markers": [ { "type": "TEMP_BASAL", "rate": 0.35, "duration": 30, "idToken": "x" } ]
+            }
+            """;
+
+        var redacted = JsonDocument.Parse(CaptureRedaction.RedactBody(body, "application/json", [])).RootElement;
+
+        foreach (var name in new[] { "access_token", "refresh_token", "token_type", "client_secret", "Authorization", "Cookie", "set-cookie" })
+            redacted.GetProperty(name).GetString().Should().Be(CaptureRedaction.Mask, name);
+        redacted.GetProperty("user").GetProperty("password").GetString().Should().Be(CaptureRedaction.Mask);
+        redacted.GetProperty("user").GetProperty("apiKey").GetString().Should().Be(CaptureRedaction.Mask);
+        redacted.GetProperty("user").GetProperty("sessionId").GetString().Should().Be(CaptureRedaction.Mask);
+        redacted.GetProperty("markers")[0].GetProperty("idToken").GetString().Should().Be(CaptureRedaction.Mask);
+
+        var reading = redacted.GetProperty("lastSG");
+        reading.GetProperty("sg").GetRawText().Should().Be("143");
+        reading.GetProperty("datetime").GetString().Should().Be("2026-12-01T10:15:00.000Z");
+        reading.GetProperty("trend").GetString().Should().Be("UP");
+        var marker = redacted.GetProperty("markers")[0];
+        marker.GetProperty("rate").GetRawText().Should().Be("0.35");
+        marker.GetProperty("duration").GetRawText().Should().Be("30");
+        marker.GetProperty("type").GetString().Should().Be("TEMP_BASAL");
+    }
+
+    [Fact]
+    public void A_json_body_loses_the_accounts_email_and_user_name_by_name_and_by_value()
+    {
+        var body = $$"""
+            { "email": "someone@else.example", "username": "other", "patient": { "displayLabel": "{{Email}}", "note": "for {{UserName.ToUpperInvariant()}}" }, "sg": 101 }
+            """;
+
+        var text = CaptureRedaction.RedactBody(body, "application/json", Account);
+        var redacted = JsonDocument.Parse(text).RootElement;
+
+        redacted.GetProperty("email").GetString().Should().Be(CaptureRedaction.Mask);
+        redacted.GetProperty("username").GetString().Should().Be(CaptureRedaction.Mask);
+        redacted.GetProperty("patient").GetProperty("displayLabel").GetString().Should().Be(CaptureRedaction.Mask);
+        redacted.GetProperty("patient").GetProperty("note").GetString().Should().Be($"for {CaptureRedaction.Mask}");
+        redacted.GetProperty("sg").GetRawText().Should().Be("101");
+        text.Should().NotContainEquivalentOf(Email).And.NotContainEquivalentOf(UserName);
+    }
+
+    [Theory]
+    [InlineData("application/json")]
+    [InlineData(null)]
+    public void A_body_that_is_one_bare_json_string_is_masked_whole(string? mediaType) =>
+        CaptureRedaction.RedactBody("\"3f2a9c1e-session\"", mediaType, []).Should().Be($"\"{CaptureRedaction.Mask}\"");
+
+    [Fact]
+    public void A_form_body_loses_its_credentials_and_account_and_keeps_the_rest_as_sent()
+    {
+        var body = $"grant_type=refresh_token&refresh_token=r-123&client_secret=cs&password=hunter2" +
+            $"&username={Uri.EscapeDataString(Email)}&login_hint={Uri.EscapeDataString(Email)}" +
+            "&from=2026-12-01T00%3A00%3A00Z&count=288";
+
+        var redacted = CaptureRedaction.RedactBody(body, "application/x-www-form-urlencoded", Account);
+
+        var fields = redacted.Split('&').Select(f => f.Split('=')).ToDictionary(f => f[0], f => Uri.UnescapeDataString(f[1]));
+        fields["refresh_token"].Should().Be(CaptureRedaction.Mask);
+        fields["client_secret"].Should().Be(CaptureRedaction.Mask);
+        fields["password"].Should().Be(CaptureRedaction.Mask);
+        fields["username"].Should().Be(CaptureRedaction.Mask);
+        fields["login_hint"].Should().Be(CaptureRedaction.Mask);
+        fields["grant_type"].Should().Be("refresh_token");
+        redacted.Should().Contain("from=2026-12-01T00%3A00%3A00Z").And.Contain("count=288");
+    }
+
+    [Fact]
+    public void An_xml_body_loses_its_secret_elements_and_account()
+    {
+        var body = $"<soap:Envelope><soap:Body><LoginResult><AuthToken>t-1</AuthToken><Password>p</Password>" +
+            $"<UserEmail>{Email}</UserEmail><Glucose>154</Glucose></LoginResult></soap:Body></soap:Envelope>";
+
+        var redacted = CaptureRedaction.RedactBody(body, "text/xml", Account);
+
+        redacted.Should().Contain($"<AuthToken>{CaptureRedaction.Mask}</AuthToken>")
+            .And.Contain($"<Password>{CaptureRedaction.Mask}</Password>")
+            .And.Contain("<Glucose>154</Glucose>")
+            .And.NotContain(Email);
+    }
+
+    [Fact]
+    public void Text_that_is_not_json_loses_the_account_values()
+    {
+        var redacted = CaptureRedaction.RedactBody($"Welcome back, {UserName}", "text/html", Account);
+
+        redacted.Should().Be($"Welcome back, {CaptureRedaction.Mask}");
+    }
+
+    [Fact]
+    public void A_url_loses_its_user_information_secret_query_values_and_account()
+    {
+        var uri = new Uri(
+            $"https://user:pw@carelink.example/patient/{UserName}/data?token=abc&api_key=k&username={Uri.EscapeDataString(Email)}" +
+            "&startDate=2026-12-01T00:00:00Z&limit=10");
+
+        var redacted = CaptureRedaction.RedactUrl(uri, Account);
+
+        redacted.Should().NotContain("user:pw").And.NotContain("abc").And.NotContain("=k&")
+            .And.NotContain(UserName).And.NotContain(Uri.EscapeDataString(Email)).And.NotContain(Email);
+        redacted.Should().Contain("startDate=2026-12-01T00:00:00Z").And.Contain("limit=10");
+    }
+
+    [Theory]
+    [InlineData("access_token")]
+    [InlineData("X-Auth-Token")]
+    [InlineData("client.secret")]
+    [InlineData("PASSWORD")]
+    [InlineData("set-cookie")]
+    [InlineData("email")]
+    [InlineData("userName")]
+    public void A_credential_or_identity_name_is_secret(string name) =>
+        CaptureRedaction.IsSecretName(name).Should().BeTrue();
+
+    [Theory]
+    [InlineData("sg")]
+    [InlineData("datetime")]
+    [InlineData("rate")]
+    [InlineData("state")]
+    [InlineData("code")]
+    [InlineData("medicalDeviceTime")]
+    public void A_clinical_or_status_name_is_not_secret(string name) =>
+        CaptureRedaction.IsSecretName(name).Should().BeFalse();
+}
