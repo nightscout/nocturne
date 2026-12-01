@@ -5,10 +5,10 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.API.Services.DeviceStatuses;
 
 /// <summary>
-/// The pump clocks the CareLink connector stored as CareLink sends them: the pump's wall clock with a zero
-/// or absent offset (<see cref="CareLinkTimestampParser.ToPumpTime"/>). The snapshot's date is that wall
-/// clock less the pump's offset, a whole number of hours, so the offset is read back exactly from the
-/// difference, and a clock that already names the snapshot's instant, as a UTC pump's does, is left alone.
+/// The pump clocks the CareLink connector stored as CareLink sends them, before it wrote them as
+/// <see cref="CareLinkTimestampParser.ToPumpTime"/> does. The snapshot's date is that wall clock less the
+/// pump's offset, a whole number of hours, so the offset is read back exactly from the difference, and a
+/// clock that already names the snapshot's instant, as a UTC pump's does, is left alone.
 /// </summary>
 internal static class CareLinkPumpClocks
 {

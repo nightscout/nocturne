@@ -180,6 +180,45 @@ public class CareLinkDeviceStatusMapperTests
             .ToUnixTimeMilliseconds().Should().Be(result.Mills, "the clock names the status's own instant");
     }
 
+    /// <summary>
+    /// A pump whose date is a day out, or a response with no server time, gives an offset no
+    /// <see cref="DateTimeOffset"/> holds; the status is still mapped, its clock the instant it is dated.
+    /// </summary>
+    [Theory]
+    [InlineData("2026-11-30T18:59:00.418-00:00", 2026, 11, 29, 17, 59)]
+    [InlineData("2026-11-30T18:59:00.418-00:00", 2026, 12, 1, 17, 59)]
+    [InlineData("2026-11-30T18:59:00.418-00:00", 2026, 11, 30, 2, 0)]
+    public void Map_WithAPumpOffsetBeyondFourteenHours_WritesThePumpClockInUtc(
+        string pumpTime, int year, int month, int day, int hour, int minute)
+    {
+        var data = CreatePumpData();
+        data.MedicalDeviceTime = pumpTime;
+        data.CurrentServerTime = new DateTimeOffset(year, month, day, hour, minute, 20, TimeSpan.Zero)
+            .ToUnixTimeMilliseconds();
+        data.ActiveInsulin = new CareLinkActiveInsulin { Amount = 1.2, Datetime = pumpTime };
+
+        var result = CareLinkDeviceStatusMapper.Map(data)!;
+
+        result.Pump!.Clock.Should().EndWith("+00:00");
+        result.Pump.Iob!.Timestamp.Should().Be(result.Pump.Clock);
+        DateTimeOffset.Parse(result.Pump.Clock!, System.Globalization.CultureInfo.InvariantCulture)
+            .ToUnixTimeMilliseconds().Should().Be(result.Mills, "the clock names the status's own instant");
+    }
+
+    [Fact]
+    public void Map_WithNoServerTime_StillWritesAPumpClock()
+    {
+        var data = CreatePumpData();
+        data.MedicalDeviceTime = "2026-11-30T18:59:00.418-00:00";
+        data.CurrentServerTime = 0;
+
+        var result = CareLinkDeviceStatusMapper.Map(data)!;
+
+        result.Pump!.Clock.Should().EndWith("+00:00");
+        DateTimeOffset.Parse(result.Pump.Clock!, System.Globalization.CultureInfo.InvariantCulture)
+            .ToUnixTimeMilliseconds().Should().Be(result.Mills);
+    }
+
     [Fact]
     public void Map_WithAnUnreadablePumpTime_WritesNoPumpClock()
     {
