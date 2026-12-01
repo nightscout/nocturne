@@ -40,14 +40,12 @@ Run only the tests near your change. The full suites and e2e run in CI.
 
 Environment:
   HEAVY_SLOTS=2        machine-wide slots
-  STALE_MIN=45         minutes without a heartbeat after which a slot is broken even if its pid lives
   NOCTURNE_TEST_PG     if already set, used as is and no container is started
   TEST_GATE_LOG_DIR    where logs go (default ${TEMP:-/tmp}/nocturne-test-gate)
 EOF
 }
 
 HEAVY_SLOTS=${HEAVY_SLOTS:-2}
-STALE_MIN=${STALE_MIN:-45}
 SLOT_ROOT="${TEMP:-/tmp}/heavy-test-slots"
 LOG_DIR="${TEST_GATE_LOG_DIR:-${TEMP:-/tmp}/nocturne-test-gate}"
 
@@ -72,174 +70,29 @@ display_path() {
 
 # --- slots -----------------------------------------------------------------------------------------
 #
-# HEAVY_SLOTS machine-wide slots, shared with every script that follows this convention:
-#
-#   ${TEMP:-/tmp}/heavy-test-slots/slot-1 .. slot-$HEAVY_SLOTS
-#
-# A slot is a directory, taken with mkdir (atomic). Inside it, `owner` holds one line of tab-separated
-# key=value fields in this order, the command last (tabs in it are replaced by spaces):
-#
-#   pid=<holder pid>	started=<unix seconds>	cwd=<working directory>	cmd=<command>
-#
-# The pid is that of the script holding the slot, as `kill -0` from any Git Bash on the machine sees
-# it. A slot is dead, and may be broken, when its holder's pid no longer runs; when it has no owner
-# line a minute after it was made (its holder died between mkdir and the write); or, as a backstop
-# against a reused pid, when nothing has touched it for STALE_MIN minutes. A holder touches its slot
-# every minute while it runs. Breaking renames the slot away before removing it, so two waiters
-# cannot both break it, and puts it back if the owner changed in between.
+# HEAVY_SLOTS machine-wide slots, ${TEMP:-/tmp}/heavy-test-slots/slot-1 .. slot-$HEAVY_SLOTS, shared
+# with every script that sources lib/slots.sh (whose header describes them). Two builds of one
+# worktree write the same outputs and fail on each other's locked files, so the runs in one worktree
+# also take turns, on a slot of their own in its git directory.
 
-SLOT=""
-SLOT_OWNER=""
-HEARTBEAT_PID=""
+# shellcheck source=lib/slots.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/slots.sh"
 
-slot_owner_line() {
-  head -n 1 "$1/owner" 2>/dev/null
-}
+mapfile -t SLOT_DIRS < <(for i in $(seq 1 "$HEAVY_SLOTS"); do echo "$SLOT_ROOT/slot-$i"; done)
 
-# The value of field $2 in owner line $1.
-slot_owner_field() {
-  printf '%s\n' "$1" | tr '\t' '\n' | sed -n "s/^$2=//p" | head -n 1
-}
-
-slot_describe() {
-  local line=$1
-  [ -n "$line" ] || { echo "(no owner line yet)"; return; }
-  echo "pid $(slot_owner_field "$line" pid), since $(date -d "@$(slot_owner_field "$line" started)" '+%H:%M:%S' 2>/dev/null), in $(slot_owner_field "$line" cwd): $(slot_owner_field "$line" cmd)"
-}
-
-# Succeeds when slot $1, whose owner line was $2 when read, is dead.
-slot_is_dead() {
-  local d=$1 line=$2 pid
-  if [ -z "$line" ]; then
-    [ -n "$(find "$d" -maxdepth 0 -mmin +1 2>/dev/null)" ]
-    return
-  fi
-  pid=$(slot_owner_field "$line" pid)
-  if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
-    return 0
-  fi
-  [ -n "$(find "$d" -maxdepth 0 -mmin +"$STALE_MIN" 2>/dev/null)" ]
-}
-
-# Breaks slot $1 only if its owner line is still $2. Fails if another waiter broke it first.
-slot_break() {
-  local d=$1 judged=$2 grave="$1.broken.$$"
-  rm -rf "$grave"
-  mv "$d" "$grave" 2>/dev/null || return 1
-  if [ "$(slot_owner_line "$grave")" != "$judged" ]; then
-    # Taken again between the read and the rename: give it back. Should a new holder have made the
-    # name meanwhile, two runs share a slot until one ends; removing it keeps no stray directory.
-    mv "$grave" "$d" 2>/dev/null || rm -rf "$grave"
-    return 1
-  fi
-  rm -rf "$grave"
-}
-
-slot_show() {
-  local i d any=0
-  for i in $(seq 1 "$HEAVY_SLOTS"); do
-    d="$SLOT_ROOT/slot-$i"
-    if [ -d "$d" ]; then
-      any=1
-      echo "  slot-$i: $(slot_describe "$(slot_owner_line "$d")")" >&2
-    fi
+show_slots() {
+  local d
+  for d in "${SLOT_DIRS[@]}"; do
+    [ -d "$d" ] && { slot_show "${SLOT_DIRS[@]}"; return; }
   done
-  [ "$any" -eq 1 ] || echo "  all $HEAVY_SLOTS slots free" >&2
+  echo "  all $HEAVY_SLOTS slots free" >&2
 }
 
-# Succeeds when any slot is held by a live run.
-slot_any_held() {
-  local i d line
-  for i in $(seq 1 "$HEAVY_SLOTS"); do
-    d="$SLOT_ROOT/slot-$i"
-    [ -d "$d" ] || continue
-    line=$(slot_owner_line "$d")
-    slot_is_dead "$d" "$line" || return 0
-  done
-  return 1
-}
-
-# Takes a slot for command $1, waiting as long as it takes.
-slot_acquire() {
-  local command=${1//$'\t'/ } i d line broke waited=0 last_report=-1
-  mkdir -p "$SLOT_ROOT"
-  SLOT_OWNER=$(printf 'pid=%s\tstarted=%s\tcwd=%s\tcmd=%s' "$$" "$(date +%s)" "$CALLER_DIR" "$command")
-  while :; do
-    broke=0
-    for i in $(seq 1 "$HEAVY_SLOTS"); do
-      d="$SLOT_ROOT/slot-$i"
-      if mkdir "$d" 2>/dev/null; then
-        printf '%s\n' "$SLOT_OWNER" > "$d/owner"
-        SLOT=$d
-        trap release_all EXIT
-        trap 'exit 130' INT
-        trap 'exit 143' TERM
-        # touch -c: a slot broken under a live run must not come back as a file, which no mkdir
-        # could take. Its own output goes nowhere, or its sleep would hold the caller's pipe open.
-        ( while kill -0 $$ 2>/dev/null; do touch -c "$d" 2>/dev/null; sleep 60; done ) </dev/null >/dev/null 2>&1 &
-        HEARTBEAT_PID=$!
-        [ "$waited" -gt 0 ] && say "got slot-$i after ${waited}s"
-        return 0
-      fi
-      line=$(slot_owner_line "$d")
-      if slot_is_dead "$d" "$line" && slot_break "$d" "$line"; then
-        say "broke slot-$i of a dead run: $(slot_describe "$line")"
-        broke=1
-      fi
-    done
-    [ "$broke" -eq 1 ] && continue
-    if [ "$last_report" -lt 0 ] || [ $((waited - last_report)) -ge 60 ]; then
-      say "all $HEAVY_SLOTS slots busy, waiting (${waited}s so far):"
-      slot_show
-      last_report=$waited
-    fi
-    sleep 5
-    waited=$((waited + 5))
-  done
-}
-
-slot_release() {
-  [ -n "$HEARTBEAT_PID" ] && kill "$HEARTBEAT_PID" 2>/dev/null
-  HEARTBEAT_PID=""
-  # Only our own: a slot broken under us may have been taken again since.
-  if [ -n "$SLOT" ] && [ "$(slot_owner_line "$SLOT")" = "$SLOT_OWNER" ]; then
-    rm -rf "$SLOT"
-  fi
-  SLOT=""
-}
-
-# Two builds of one worktree write the same outputs and fail on each other's locked files, so runs
-# in one worktree also take turns. Its holder's pid tells a live run from a dead one.
-WORKTREE_LOCK=""
-
-acquire_worktree_lock() {
-  local lock holder pid reported=0
-  lock="$(git -C "$REPO_ROOT" rev-parse --absolute-git-dir)/test-gate.lock"
-  while ! mkdir "$lock" 2>/dev/null; do
-    holder=$(cat "$lock/owner" 2>/dev/null)
-    pid=${holder%% *}
-    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
-      say "breaking the lock of a dead run in this worktree: ${holder#* }"
-      rm -rf "$lock"
-      continue
-    fi
-    if [ "$reported" -eq 0 ]; then
-      say "another run in this worktree builds the same outputs; waiting for it: ${holder#* }"
-      reported=1
-    fi
-    sleep 3
-  done
-  echo "$$ $1" > "$lock/owner"
-  WORKTREE_LOCK=$lock
-  trap release_all EXIT
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
-}
-
-release_all() {
-  slot_release
-  [ -n "$WORKTREE_LOCK" ] && rm -rf "$WORKTREE_LOCK"
-  WORKTREE_LOCK=""
+# Takes this worktree's slot, then a machine-wide one, for command $1.
+take_slots() {
+  slot_take "the other run in this worktree, which builds the same outputs" "$1" \
+    "$(git -C "$REPO_ROOT" rev-parse --absolute-git-dir)/test-gate.lock"
+  slot_take "one of the $HEAVY_SLOTS machine-wide slots" "$1" "${SLOT_DIRS[@]}"
 }
 
 # --- shared Postgres -------------------------------------------------------------------------------
@@ -343,9 +196,13 @@ pg_stop() {
   fi
   if [ "$force" != "--force" ]; then
     sessions=$(pg_client_sessions)
-    if slot_any_held || [ "${sessions:-0}" -gt 0 ]; then
-      say "refusing to remove $PG_CONTAINER while it may be in use (${sessions:-0} client sessions on it); slots:"
-      slot_show
+    # A count psql could not give is taken as "in use".
+    case "$sessions" in
+      '' | *[!0-9]*) sessions="an unknown number of" ;;
+    esac
+    if slot_any_live "${SLOT_DIRS[@]}" || [ "$sessions" != 0 ]; then
+      say "refusing to remove $PG_CONTAINER while it may be in use ($sessions client sessions on it); slots:"
+      show_slots
       say "scripts/test-gate.sh stop --force removes it anyway, with every run's databases"
       return 1
     fi
@@ -417,14 +274,13 @@ run_logged() {
   local kind=$1 description=$2
   shift 2
   new_log "$kind"
-  acquire_worktree_lock "$description"
-  slot_acquire "$description"
+  take_slots "$description"
   say "$description"
   say "log: $(display_path "$LOG")"
   local started=$SECONDS status
   NO_COLOR=1 FORCE_COLOR=0 "$@" >>"$LOG" 2>&1
   status=$?
-  release_all
+  slot_release_all
   case "$kind" in
     dotnet | full-dotnet) summarize_dotnet "$LOG" ;;
     *) summarize_vitest "$LOG" "$JSON" ;;
@@ -519,10 +375,10 @@ case "$mode" in
   run)
     [ $# -ge 1 ] || { usage >&2; exit 2; }
     ensure_pg
-    slot_acquire "$*"
+    slot_take "one of the $HEAVY_SLOTS machine-wide slots" "$*" "${SLOT_DIRS[@]}"
     "$@"
     status=$?
-    release_all
+    slot_release_all
     exit "$status"
     ;;
   pg)
@@ -533,7 +389,7 @@ case "$mode" in
     pg_stop "${1:-}"
     ;;
   slots)
-    slot_show
+    show_slots
     ;;
   -h | --help | help | "")
     usage
