@@ -40,6 +40,7 @@ jobs:
       desktop: ${{ steps.filter.outputs.desktop == 'true' || github.event_name != 'pull_request' }}
       composeBundle: ${{ steps.filter.outputs.composeBundle == 'true' || github.event_name != 'pull_request' }}
       sdk: ${{ steps.filter.outputs.sdk == 'true' || github.event_name != 'pull_request' }}
+      slots: ${{ steps.filter.outputs.slots == 'true' || github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@v5
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -108,6 +109,10 @@ jobs:
               - *shared
               - 'sdk/**'
               - '.github/workflows/sdk-publish.yml'
+            slots:
+              - '.github/workflows/tests.yml'
+              - 'scripts/lib/**'
+              - 'scripts/test-gate.sh'
             composeBundle:
               - *shared
               - 'src/Aspire/**'
@@ -1169,6 +1174,24 @@ jobs:
       - name: Verify models tolerate unknown fields and enum values
         run: bash sdk/verify-tolerant-java-models.sh sdk/java/out
 
+  # The machine-wide slots scripts/test-gate.sh takes (scripts/lib/slots.sh). Agents run them in
+  # Git Bash on Windows, where every fork is far slower.
+  slots:
+    needs: changes
+    if: needs.changes.outputs.slots == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 20 || 5 }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash scripts/lib/slots.test.sh
+
   # The single check to require on the branch: green when every job it needs passed or was
   # skipped for want of relevant changes.
   tests-passed:
@@ -1191,6 +1214,7 @@ jobs:
       - migration-upgrade
       - compose-bundle-drift
       - sdk-tolerant-models
+      - slots
       - coverage
     if: always()
     runs-on: ubuntu-latest
