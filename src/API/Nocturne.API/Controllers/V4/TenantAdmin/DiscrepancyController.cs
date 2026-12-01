@@ -218,7 +218,7 @@ public class DiscrepancyController : ControllerBase
         var analysis = await _discrepancyRepository.GetAnalysisByIdAsync(id, cancellationToken);
         if (analysis == null)
         {
-            return NotFound($"Discrepancy analysis with ID {id} not found");
+            return Problem(detail: $"Discrepancy analysis with ID {id} not found", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
         }
 
         var result = new DiscrepancyAnalysisDto
