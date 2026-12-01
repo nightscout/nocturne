@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Reports.Derived;
 
 namespace Nocturne.API.Reports;

@@ -1,6 +1,9 @@
+using System.Buffers;
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Reports.Derived;
 using System.Text.Json;
 using System.Runtime.Serialization;
@@ -410,64 +413,72 @@ internal static class ReportAxes
 }
 
 /// <summary>
-/// A dataset and its parameters. The <c>name</c> discriminator selects the dataset; each
-/// registered <see cref="IReportDataset"/> names its parameter type here, and
-/// <c>ReportSpecSchemaTests</c> holds the two lists equal.
+/// A dataset and its parameters, written as the parameters with the dataset's <c>name</c> first. The name is the
+/// <c>Name</c> constant a parameters type declares, and nothing lists the types: a dataset is named by its
+/// parameters (<see cref="ReportDataset{TParameters}"/>), and <see cref="TypesByName"/> finds every one in this assembly.
 /// </summary>
-[JsonPolymorphic(TypeDiscriminatorPropertyName = "name")]
-[JsonDerivedType(typeof(GlucoseSeriesParameters), GlucoseSeriesParameters.Name)]
-[JsonDerivedType(typeof(GlucoseStatisticsParameters), GlucoseStatisticsParameters.Name)]
-[JsonDerivedType(typeof(EventResponseParameters), EventResponseParameters.Name)]
-[JsonDerivedType(typeof(EventOutcomesParameters), EventOutcomesParameters.Name)]
-[JsonDerivedType(typeof(EventOutcomeSpreadParameters), EventOutcomeSpreadParameters.Name)]
-[JsonDerivedType(typeof(EventOccurrenceParameters), EventOccurrenceParameters.Name)]
-[JsonDerivedType(typeof(SettingsEvidenceParameters), SettingsEvidenceParameters.Name)]
-[JsonDerivedType(typeof(DailyProfileParameters), DailyProfileParameters.Name)]
-[JsonDerivedType(typeof(GlucoseDistributionByHourParameters), GlucoseDistributionByHourParameters.Name)]
-[JsonDerivedType(typeof(TreatmentsParameters), TreatmentsParameters.Name)]
-[JsonDerivedType(typeof(BasalDeliveryParameters), BasalDeliveryParameters.Name)]
-[JsonDerivedType(typeof(DeviceStatusParameters), DeviceStatusParameters.Name)]
-[JsonDerivedType(typeof(GlucoseDistributionParameters), GlucoseDistributionParameters.Name)]
-[JsonDerivedType(typeof(DailySummaryParameters), DailySummaryParameters.Name)]
-[JsonDerivedType(typeof(HeartRateParameters), HeartRateParameters.Name)]
-[JsonDerivedType(typeof(StepsParameters), StepsParameters.Name)]
-[JsonDerivedType(typeof(SleepParameters), SleepParameters.Name)]
-[JsonDerivedType(typeof(PeriodComparisonParameters), PeriodComparisonParameters.Name)]
-[JsonDerivedType(typeof(StateSpansParameters), StateSpansParameters.Name)]
-[JsonDerivedType(typeof(DeviceEventsParameters), DeviceEventsParameters.Name)]
-[JsonDerivedType(typeof(SystemEventsParameters), SystemEventsParameters.Name)]
-[JsonDerivedType(typeof(TrackersParameters), TrackersParameters.Name)]
-[JsonDerivedType(typeof(CurrentStatusParameters), CurrentStatusParameters.Name)]
-[JsonDerivedType(typeof(SleepStagesParameters), SleepStagesParameters.Name)]
-[JsonDerivedType(typeof(SleepNightsParameters), SleepNightsParameters.Name)]
-[JsonDerivedType(typeof(SleepBiometricsParameters), SleepBiometricsParameters.Name)]
-[JsonDerivedType(typeof(LabHbA1cParameters), LabHbA1cParameters.Name)]
-[JsonDerivedType(typeof(BodyWeightParameters), BodyWeightParameters.Name)]
-[JsonDerivedType(typeof(AlertExcursionsParameters), AlertExcursionsParameters.Name)]
-[JsonDerivedType(typeof(AlertInstancesParameters), AlertInstancesParameters.Name)]
-[JsonDerivedType(typeof(DndWindowsParameters), DndWindowsParameters.Name)]
-[JsonDerivedType(typeof(SensorDetailParameters), SensorDetailParameters.Name)]
-[JsonDerivedType(typeof(MeterGlucoseParameters), MeterGlucoseParameters.Name)]
-[JsonDerivedType(typeof(CompressionLowsParameters), CompressionLowsParameters.Name)]
-[JsonDerivedType(typeof(GlucoseEpisodesParameters), GlucoseEpisodesParameters.Name)]
-[JsonDerivedType(typeof(GoalsParameters), GoalsParameters.Name)]
-[JsonDerivedType(typeof(RollingFiguresParameters), RollingFiguresParameters.Name)]
+[JsonConverter(typeof(Converter))]
 internal abstract record ReportDatasetParameters
 {
-    [JsonIgnore]
-    public abstract string DatasetName { get; }
-}
+    private static readonly ConcurrentDictionary<Type, string> Names = new();
 
-[Description(
-    "glucose_series: glucose readings over time, with the target range and, where the token allows, "
-    + "insulin on board, carbs on board and the basal rate at each reading.")]
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record GlucoseSeriesParameters : ReportDatasetParameters
-{
-    public const string Name = "glucose_series";
+    private static readonly Lazy<IReadOnlyDictionary<string, Type>> Union = new(() =>
+        typeof(ReportDatasetParameters).Assembly.GetTypes()
+            .Where(t => !t.IsAbstract && t.IsSubclassOf(typeof(ReportDatasetParameters)))
+            .ToDictionary(NameOf, StringComparer.Ordinal));
+
+    /// <summary>Every parameters type, by the dataset it names: the values the <c>name</c> of a written spec takes.</summary>
+    public static IReadOnlyDictionary<string, Type> TypesByName => Union.Value;
 
     [JsonIgnore]
-    public override string DatasetName => Name;
+    public virtual string DatasetName => NameOf(GetType());
+
+    /// <summary>The dataset <paramref name="parameters"/> binds to: the <c>Name</c> constant the type itself declares.</summary>
+    public static string NameOf(Type parameters) => Names.GetOrAdd(parameters, static type =>
+        type.GetField("Name", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly)
+            ?.GetRawConstantValue() as string
+        ?? throw new InvalidOperationException($"{type.Name} declares no Name constant."));
+
+    /// <remarks>
+    /// The attribute is not inherited, so a parameters type written or read as itself has no <c>name</c>: the validator
+    /// reads it so, and the read keys are written so.
+    /// </remarks>
+    private sealed class Converter : JsonConverter<ReportDatasetParameters>
+    {
+        private const string Discriminator = "name";
+
+        public override ReportDatasetParameters? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            using var document = JsonDocument.ParseValue(ref reader);
+            var json = document.RootElement;
+            if (json.ValueKind != JsonValueKind.Object || !json.TryGetProperty(Discriminator, out var name)
+                || name.ValueKind != JsonValueKind.String || !TypesByName.TryGetValue(name.GetString()!, out var type))
+                throw new JsonException("A dataset is an object whose name is a dataset's.");
+
+            var parameters = new ArrayBufferWriter<byte>();
+            using (var writer = new Utf8JsonWriter(parameters))
+            {
+                writer.WriteStartObject();
+                foreach (var property in json.EnumerateObject().Where(p => !p.NameEquals(Discriminator)))
+                    property.WriteTo(writer);
+                writer.WriteEndObject();
+            }
+            return (ReportDatasetParameters?)JsonSerializer.Deserialize(parameters.WrittenSpan, type, options);
+        }
+
+        public override void Write(Utf8JsonWriter writer, ReportDatasetParameters value, JsonSerializerOptions options)
+        {
+            var type = value.GetType();
+            if (!TypesByName.TryGetValue(value.DatasetName, out var named) || named != type)
+                throw new NotSupportedException($"{type.Name} is not the parameters of a dataset.");
+
+            writer.WriteStartObject();
+            writer.WriteString(Discriminator, value.DatasetName);
+            foreach (var property in JsonSerializer.SerializeToElement(value, type, options).EnumerateObject())
+                property.WriteTo(writer);
+            writer.WriteEndObject();
+        }
+    }
 }
 
 /// <summary>A treatment marker the dashboard chart draws, which a markers layer draws.</summary>
@@ -485,16 +496,4 @@ internal enum ReportMarkerKind
 
     [EnumMember(Value = "basal_injection"), JsonStringEnumMemberName("basal_injection")]
     BasalInjection,
-}
-
-[Description(
-    "glucose_statistics: one row of glucose statistics over the range: time in range, below and above, "
-    + "mean, GMI, CV, SD and the number of readings.")]
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record GlucoseStatisticsParameters : ReportDatasetParameters
-{
-    public const string Name = "glucose_statistics";
-
-    [JsonIgnore]
-    public override string DatasetName => Name;
 }

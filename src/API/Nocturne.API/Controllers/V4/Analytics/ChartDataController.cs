@@ -31,15 +31,10 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 public class ChartDataController : ControllerBase
 {
     private readonly IChartDataService _chartDataService;
-    private readonly ILogger<ChartDataController> _logger;
 
-    public ChartDataController(
-        IChartDataService chartDataService,
-        ILogger<ChartDataController> logger
-    )
+    public ChartDataController(IChartDataService chartDataService)
     {
         _chartDataService = chartDataService;
-        _logger = logger;
     }
 
     /// <summary>
@@ -79,14 +74,14 @@ public class ChartDataController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        if (endTime <= startTime)
-            return Problem(detail: "endTime must be greater than startTime", statusCode: 400, title: "Bad Request");
+        if (this.RejectEmptyWindow(startTime, endTime) is { } empty)
+            return empty;
 
         if (this.RejectDateSpan(startTime, endTime) is { } overlong)
             return overlong;
 
         if (intervalMinutes < 1 || intervalMinutes > 60)
-            return Problem(detail: "intervalMinutes must be between 1 and 60", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("intervalMinutes must be between 1 and 60");
 
         var result = await _chartDataService.GetDashboardChartDataAsync(
             startTime,
@@ -127,8 +122,8 @@ public class ChartDataController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        if (endTime <= startTime)
-            return Problem(detail: "endTime must be greater than startTime", statusCode: 400, title: "Bad Request");
+        if (this.RejectEmptyWindow(startTime, endTime) is { } empty)
+            return empty;
 
         if (this.RejectDateSpan(startTime, endTime) is { } overlong)
             return overlong;
@@ -160,8 +155,8 @@ public class ChartDataController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        if (endTime <= startTime)
-            return Problem(detail: "endTime must be greater than startTime", statusCode: 400, title: "Bad Request");
+        if (this.RejectEmptyWindow(startTime, endTime) is { } empty)
+            return empty;
 
         if (this.RejectDateSpan(startTime, endTime) is { } overlong)
             return overlong;

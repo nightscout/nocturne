@@ -396,7 +396,7 @@ internal static class ReportWorkspace
         new(Timeline, "meterGlucose", MeterGlucoseParameters.Name, null, "meterGlucose", [Points("time", "meterGlucose")], [], false),
     ];
 
-    /// <summary>A timeline cell of a lane dataset (<see cref="LaneDataset"/>), narrowed to one group of device events where one is named.</summary>
+    /// <summary>A timeline cell of a lane dataset (<see cref="LaneDataset{TParameters}"/>), narrowed to one group of device events where one is named.</summary>
     private static CellSpec Lanes(string signal, string dataset, ReportDeviceEventGroup? group = null) =>
         new(Timeline, signal, dataset,
             group is { } g ? new Dictionary<string, object> { ["groups"] = new[] { EnumWireNames<ReportDeviceEventGroup>.Of(g) } } : null,
@@ -417,7 +417,7 @@ internal static class ReportWorkspace
     /// <see cref="ReportDataSources"/> whose records it draws: it has data in a range when any of them has a record there.
     /// </summary>
     internal sealed record SignalSpec(
-        string Id, string Family, string Color, string Section, string Group, string[] Search, string[] Sources, string? Lane = null);
+        string Id, string Family, string Color, string Section, string Group, string[] Search, ReportDataSource[] Sources, string? Lane = null);
 
     /// <summary>
     /// The signals; the catalogue lists each group's in this order. A signal's color is that of its first

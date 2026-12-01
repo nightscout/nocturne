@@ -1,5 +1,9 @@
+using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using System.Globalization;
+using System.Runtime.Serialization;
 using System.Text;
+using System.Text.Json.Serialization;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -9,31 +13,76 @@ using Nocturne.Core.Models.Authorization;
 namespace Nocturne.API.Reports.Datasets;
 
 /// <summary>
+/// A kind of treatment record the <c>treatments</c> dataset reads: the Treatment Log's kinds that are
+/// treatments (<see cref="Nocturne.Core.Models.TreatmentLogCategory"/>, without device events), the temp
+/// basals and overrides the dashboard chart draws, and BG checks, which are glucose and need glucose.read.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ReportTreatmentType>))]
+internal enum ReportTreatmentType
+{
+    [EnumMember(Value = "bolus"), JsonStringEnumMemberName("bolus")]
+    Bolus,
+
+    [EnumMember(Value = "carbs"), JsonStringEnumMemberName("carbs")]
+    Carbs,
+
+    [EnumMember(Value = "temp_basal"), JsonStringEnumMemberName("temp_basal")]
+    TempBasal,
+
+    [EnumMember(Value = "note"), JsonStringEnumMemberName("note")]
+    Note,
+
+    [EnumMember(Value = "override"), JsonStringEnumMemberName("override")]
+    Override,
+
+    [EnumMember(Value = "basal_injection"), JsonStringEnumMemberName("basal_injection")]
+    BasalInjection,
+
+    [EnumMember(Value = "bg_check"), JsonStringEnumMemberName("bg_check")]
+    BgCheck,
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record TreatmentsParameters : ReportDatasetParameters
+{
+    public const string Name = "treatments";
+
+    [Description("The kinds to read: bolus, carbs, temp_basal, note, override, basal_injection, bg_check. Optional; default every kind.")]
+    public IReadOnlyList<ReportTreatmentType>? Types { get; init; }
+
+    [Description("Keep only carb entries of at least this many grams. Optional; the other kinds are not affected.")]
+    [Range(0, 1000)]
+    [DisplayName("Smallest carb entry (g)")]
+    public double? MinCarbs { get; init; }
+
+    [Description("Keep only boluses and long-acting injections of at least this many units. Optional; the other kinds are not affected.")]
+    [Range(0, 100)]
+    [DisplayName("Smallest insulin dose (U)")]
+    public double? MinInsulin { get; init; }
+}
+
+/// <summary>
 /// The treatment records in the range, one row each, read from the repositories the Treatment Log
 /// reads (<c>TreatmentLogController</c>) and, for temp basals and overrides, the ones the dashboard
 /// chart draws them from. Every kind is a treatments.read category.
 /// </summary>
-internal sealed class TreatmentsDataset : IReportDataset
+internal sealed class TreatmentsDataset : ReportDataset<TreatmentsParameters>
 {
     /// <summary>The most rows a panel carries; a range with more keeps its latest and says so.</summary>
     public const int Budget = 500;
 
-    /// <summary>The most records read per kind, as the Treatment Log reads.</summary>
-    internal const int RecordLimit = 10_000;
+    /// <summary>The most records read per kind: the Treatment Log's limit.</summary>
+    internal const int RecordLimit = Controllers.V4.Analytics.TreatmentLogController.RecordLimit;
 
     internal const int MaxDetailLength = 120;
 
-    public string Name => TreatmentsParameters.Name;
+    public override string Label => "Treatments";
 
-    public string Label => "Treatments";
+    public override string Description => "Boluses, carbs, temp basals, notes, overrides, long-acting injections and BG checks.";
 
-    public string Description => "Boluses, carbs, temp basals, notes, overrides, long-acting injections and BG checks.";
+    public override string RequiredScope => Scope.TreatmentsRead;
 
-    public Type ParametersType => typeof(TreatmentsParameters);
-
-    public string RequiredScope => Scope.TreatmentsRead;
-
-    public IReadOnlyList<ReportField> Fields { get; } =
+    public override IReadOnlyList<ReportField> Fields { get; } =
     [
         new("time", "Time", ReportFieldKind.Time, null, "When the record starts, Unix milliseconds."),
         new("type", "Type", ReportFieldKind.Category, null, "bolus, carbs, temp_basal, note, override, basal_injection or bg_check."),
@@ -53,26 +102,25 @@ internal sealed class TreatmentsDataset : IReportDataset
             "The bolus type, the temp basal's origin, the override's name, the insulin of an injection, or a note's text (cut to 120 characters)."),
     ];
 
-    public ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
+    public override ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
     {
         ReportMark.Markers => new ReportLayerBindings { X = "time", Y = ["insulin", "injectionUnits", "carbs", "bgCheck"] },
         ReportMark.Points or ReportMark.Bars => new ReportLayerBindings { X = "time", Y = ["insulin"] },
         _ => null,
     };
 
-    public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
 
-    public IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Markers, ReportMark.Points, ReportMark.Bars];
+    public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Markers, ReportMark.Points, ReportMark.Bars];
 
-    public TimeSpan DefaultRange => TimeSpan.FromHours(24);
+    public override TimeSpan DefaultRange => TimeSpan.FromHours(24);
 
-    public TimeSpan MaxRange => TimeSpan.FromDays(14);
+    public override TimeSpan MaxRange => TimeSpan.FromDays(14);
 
-    public int PointBudget => Budget;
+    public override int PointBudget => Budget;
 
-    public IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters)
+    public override IEnumerable<(string Field, string Message)> Validate(TreatmentsParameters p)
     {
-        var p = (TreatmentsParameters)parameters;
         if (p.Types is { Count: 0 })
             yield return ("types", "Pick at least one kind, or none for every kind.");
         if (p.MinCarbs is < 0 or > 1000)
@@ -111,15 +159,14 @@ internal sealed class TreatmentsDataset : IReportDataset
         return drawn.Count == 0 ? asked : asked.Where(drawn.Contains).ToHashSet();
     }
 
-    public string? ReadVariant(ReportReadShape shape)
+    public override string? ReadVariant(ReportReadShape shape)
     {
         var drawn = (shape.Fields ?? []).Where(KindsOfField.ContainsKey).Order(StringComparer.Ordinal).ToList();
         return drawn.Count == 0 && !shape.Whole ? null : $"{string.Join(',', drawn)}{(shape.Whole ? "|whole" : "")}";
     }
 
-    public async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public override async Task<ReportDatasetOutput> RunAsync(TreatmentsParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
-        var parameters = (TreatmentsParameters)request.Parameters;
         var kinds = request.Kind == ReportPanelKind.Chart ? KindsFor(Kinds(parameters), request.Fields) : Kinds(parameters);
         var glucose = request.HasScope(Scope.GlucoseRead);
         IReadOnlySet<ReportTreatmentType> read = glucose ? kinds : kinds.Where(k => k != ReportTreatmentType.BgCheck).ToHashSet();
@@ -127,9 +174,9 @@ internal sealed class TreatmentsDataset : IReportDataset
         var kept = Filter(records, parameters);
         var treatments = records.Count(r => r.Type != ReportTreatmentType.BgCheck);
         if (treatments > 0)
-            request.ReadLog.Record("treatments", treatments);
+            request.ReadLog.Record(ReportReadCategory.Treatments, treatments);
         if (records.Count > treatments)
-            request.ReadLog.Record("glucose", records.Count - treatments);
+            request.ReadLog.Record(ReportReadCategory.Glucose, records.Count - treatments);
         IReadOnlyList<ReportOmittedField> omitted = !glucose && kinds.Contains(ReportTreatmentType.BgCheck)
             ? [new ReportOmittedField("bgCheck", Scope.GlucoseRead)]
             : [];

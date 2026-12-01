@@ -1,5 +1,5 @@
 using System.Globalization;
-using Nocturne.API.Controllers.V4.Base;
+using System.Text.Json.Serialization;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Contracts.Health;
@@ -8,6 +8,12 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Reports.Datasets;
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record HeartRateParameters : ReportDatasetParameters
+{
+    public const string Name = "heart_rate";
+}
 
 /// <summary>
 /// Heart rate over time from the minute averages the activity report reads
@@ -19,21 +25,17 @@ namespace Nocturne.API.Reports.Datasets;
 /// shared under <c>heartrate.read</c> and clamped to the last 24 hours like every time series
 /// (<see cref="ShareDataCategories"/>).
 /// </remarks>
-internal sealed class HeartRateDataset : IReportDataset
+internal sealed class HeartRateDataset : ReportDataset<HeartRateParameters>
 {
     private const int Budget = 1500;
 
-    public string Name => HeartRateParameters.Name;
+    public override string Label => "Heart rate";
 
-    public string Label => "Heart rate";
+    public override string Description => "Heart rate over time, in beats a minute.";
 
-    public string Description => "Heart rate over time, in beats a minute.";
+    public override string RequiredScope => Scope.HeartRateRead;
 
-    public Type ParametersType => typeof(HeartRateParameters);
-
-    public string RequiredScope => Scope.HeartRateRead;
-
-    public IReadOnlyList<ReportField> Fields { get; } =
+    public override IReadOnlyList<ReportField> Fields { get; } =
     [
         new("time", "Time", ReportFieldKind.Time, null, "Start of the slot, Unix milliseconds."),
         new("bpm", "Heart rate", ReportFieldKind.Number, "bpm", "The mean of the minute averages in the slot.", Color: ChartColor.HeartRate, Aggregate: ReportAggregate.Mean),
@@ -41,40 +43,36 @@ internal sealed class HeartRateDataset : IReportDataset
         new("bpmMax", "Heart rate, highest", ReportFieldKind.Number, "bpm", "The highest minute average in the slot.", Aggregate: ReportAggregate.Max),
     ];
 
-    public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
 
-    public IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Line, ReportMark.Band, ReportMark.Points];
+    public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Line, ReportMark.Band, ReportMark.Points];
 
-    public ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
+    public override ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
     {
         ReportMark.Band => new ReportLayerBindings { X = "time", Y = ["bpm"], Edges = ["bpmMin", "bpmMax"] },
         ReportMark.Line or ReportMark.Points => new ReportLayerBindings { X = "time", Y = ["bpm"] },
         _ => null,
     };
 
-    public TimeSpan DefaultRange => TimeSpan.FromDays(1);
+    public override TimeSpan DefaultRange => TimeSpan.FromDays(1);
 
-    public TimeSpan MaxRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
+    public override int PointBudget => Budget;
 
-    public int PointBudget => Budget;
+    public override string? ReadVariant(ReportReadShape shape) => shape.Whole ? "whole" : null;
 
-    public string? ReadVariant(ReportReadShape shape) => shape.Whole ? "whole" : null;
+    public override bool FoldsWhole => true;
 
-    public bool FoldsWhole => true;
-
-    public IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters) => [];
-
-    public async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public override async Task<ReportDatasetOutput> RunAsync(HeartRateParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         var minutes = (await request.Services.GetRequiredService<IHeartRateService>().GetHeartRateMinuteAveragesByDateRangeAsync(
             request.From.UtcDateTime, request.To.UtcDateTime, cancellationToken)).Where(h => h.Bpm > 0).ToList();
         if (minutes.Count > 0)
-            request.ReadLog.Record("heart_rates", minutes.Count);
+            request.ReadLog.Record(ReportReadCategory.HeartRate, minutes.Count);
 
         var interval = request.Whole ? 1 : GlucoseSeriesDataset.IntervalFor(request.From, request.To, 1, Budget);
         var cut = request.Whole && minutes.Count > ReportDatasetRequest.MaxWholeRows;
         var drawn = cut ? minutes.Take(ReportDatasetRequest.MaxWholeRows) : minutes;
-        var rows = Slots(drawn.Select(h => (Mills: new DateTimeOffset(DateTime.SpecifyKind(h.Timestamp, DateTimeKind.Utc)).ToUnixTimeMilliseconds(), Value: (double)h.Bpm)),
+        var rows = Slots(drawn.Select(h => (Mills: ReportTime.Mills(h.Timestamp), Value: (double)h.Bpm)),
                 request.From.ToUnixTimeMilliseconds(), interval)
             .Select(s => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>
             {
@@ -94,7 +92,7 @@ internal sealed class HeartRateDataset : IReportDataset
         var sentence = $"Heart rate: mean {B(mean)} bpm, from {B(values.Min())} to {B(values.Max())} bpm, over {ReportFacts.Plural(minutes.Count, "minute")}.";
         string? cutNote = cut
             ? $"Only the first {ReportDatasetRequest.MaxWholeRows} minutes are drawn, to "
-                + $"{ReportFacts.Instant(new DateTimeOffset(DateTime.SpecifyKind(minutes[ReportDatasetRequest.MaxWholeRows - 1].Timestamp, DateTimeKind.Utc)), request.Clock)}."
+                + $"{ReportFacts.Instant(ReportTime.Utc(minutes[ReportDatasetRequest.MaxWholeRows - 1].Timestamp), request.Clock)}."
             : null;
         return new ReportDatasetOutput
         {
@@ -130,13 +128,19 @@ internal sealed class HeartRateDataset : IReportDataset
     private static string Number(double value, string format) => value.ToString(format, CultureInfo.InvariantCulture);
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record StepsParameters : ReportDatasetParameters
+{
+    public const string Name = "steps";
+}
+
 /// <summary>
 /// Steps over time, added up in each slot, as the dashboard adds them: a record that may be a running
 /// counter (<see cref="StepCount.IsPossibleRunningTotal"/>) is left out. Read through the request's own
 /// service, so RLS decides what a reader sees: <c>step_counts</c> is shared under <c>stepcount.read</c>
 /// and clamped like every time series.
 /// </summary>
-internal sealed class StepsDataset : IReportDataset
+internal sealed class StepsDataset : ReportDataset<StepsParameters>
 {
     private const int Budget = 1500;
 
@@ -146,53 +150,45 @@ internal sealed class StepsDataset : IReportDataset
     /// <summary>The slot widths, so a bar is a part of the clock: the finest one that keeps the rows within the budget.</summary>
     private static readonly int[] SlotMinutes = [15, 30, 60, 120, 180, 360, 720, 1440];
 
-    public string Name => StepsParameters.Name;
+    public override string Label => "Steps";
 
-    public string Label => "Steps";
+    public override string Description => "Steps over time, added up in each slot.";
 
-    public string Description => "Steps over time, added up in each slot.";
+    public override string RequiredScope => Scope.StepCountRead;
 
-    public Type ParametersType => typeof(StepsParameters);
-
-    public string RequiredScope => Scope.StepCountRead;
-
-    public IReadOnlyList<ReportField> Fields { get; } =
+    public override IReadOnlyList<ReportField> Fields { get; } =
     [
         new("time", "Time", ReportFieldKind.Time, null, "Start of the slot, Unix milliseconds."),
         new("steps", "Steps", ReportFieldKind.Number, "steps", "The steps recorded in the slot.", Color: ChartColor.Steps, Aggregate: ReportAggregate.Sum),
     ];
 
-    public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
 
-    public IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Bars, ReportMark.Line];
+    public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Bars, ReportMark.Line];
 
-    public ReportLayerBindings? DefaultBindings(ReportMark mark) =>
+    public override ReportLayerBindings? DefaultBindings(ReportMark mark) =>
         mark is ReportMark.Bars or ReportMark.Line ? new ReportLayerBindings { X = "time", Y = ["steps"] } : null;
 
-    public TimeSpan DefaultRange => TimeSpan.FromDays(7);
+    public override TimeSpan DefaultRange => TimeSpan.FromDays(7);
 
-    public TimeSpan MaxRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
+    public override int PointBudget => Budget;
 
-    public int PointBudget => Budget;
+    public override string? ReadVariant(ReportReadShape shape) => shape.Whole ? "whole" : null;
 
-    public string? ReadVariant(ReportReadShape shape) => shape.Whole ? "whole" : null;
+    public override bool FoldsWhole => true;
 
-    public bool FoldsWhole => true;
-
-    public IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters) => [];
-
-    public async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public override async Task<ReportDatasetOutput> RunAsync(StepsParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         var records = (await request.Services.GetRequiredService<IStepCountService>().GetStepCountsByDateRangeAsync(
                 request.From.UtcDateTime, request.To.UtcDateTime, cancellationToken: cancellationToken))
             .Where(s => s.Metric > 0 && !s.IsPossibleRunningTotal()).ToList();
         if (records.Count > 0)
-            request.ReadLog.Record("step_counts", records.Count);
+            request.ReadLog.Record(ReportReadCategory.StepCount, records.Count);
 
         var needed = request.Whole ? MinimumMinutes : GlucoseSeriesDataset.IntervalFor(request.From, request.To, MinimumMinutes, Budget);
         var interval = SlotMinutes.First(m => m >= needed || m == SlotMinutes[^1]);
         var slots = HeartRateDataset.Slots(
-            records.Select(s => (new DateTimeOffset(DateTime.SpecifyKind(s.Timestamp, DateTimeKind.Utc)).ToUnixTimeMilliseconds(), (double)s.Metric)),
+            records.Select(s => (ReportTime.Mills(s.Timestamp), (double)s.Metric)),
             request.From.ToUnixTimeMilliseconds(), interval);
         var rows = slots.Select(s => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>
         {
@@ -227,6 +223,12 @@ internal sealed class StepsDataset : IReportDataset
     }
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record SleepParameters : ReportDatasetParameters
+{
+    public const string Name = "sleep";
+}
+
 /// <summary>
 /// Each sleep session: as a span in a lane, or as hours of sleep on the local night it ended. The heart
 /// rate, HRV, breathing and oxygen figures a session carries are not served: they would show a heart
@@ -234,22 +236,18 @@ internal sealed class StepsDataset : IReportDataset
 /// decides what a reader sees: <c>sleep_sessions</c> is hidden from shares and clamped for a member by
 /// its end (<see cref="ShareDataCategories.HiddenSpanEndColumns"/>).
 /// </summary>
-internal sealed class SleepDataset : IReportDataset
+internal sealed class SleepDataset : ReportDataset<SleepParameters>
 {
     /// <summary>The most sessions a panel reads: more than one a night over the longest range.</summary>
     private const int MaxSessions = 1000;
 
-    public string Name => SleepParameters.Name;
+    public override string Label => "Sleep";
 
-    public string Label => "Sleep";
+    public override string Description => "Each sleep session, as a span or as hours of sleep on the night it ended.";
 
-    public string Description => "Each sleep session, as a span or as hours of sleep on the night it ended.";
+    public override string RequiredScope => Scope.SleepRead;
 
-    public Type ParametersType => typeof(SleepParameters);
-
-    public string RequiredScope => Scope.SleepRead;
-
-    public IReadOnlyList<ReportField> Fields { get; } =
+    public override IReadOnlyList<ReportField> Fields { get; } =
     [
         new("start", "Start", ReportFieldKind.Time, null, "When the session started, Unix milliseconds."),
         new("end", "End", ReportFieldKind.Time, null, "When the session ended, Unix milliseconds."),
@@ -263,26 +261,22 @@ internal sealed class SleepDataset : IReportDataset
         new("color", "Color", ReportFieldKind.Category, null, "The kind's theme color. It is drawn in this color."),
     ];
 
-    public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
 
-    public IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Spans, ReportMark.Bars];
+    public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Spans, ReportMark.Bars];
 
-    public ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
+    public override ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
     {
         ReportMark.Spans => new ReportLayerBindings { Start = "start", End = "end", Category = "kind" },
         ReportMark.Bars => new ReportLayerBindings { X = "night", Y = ["totalSleep"] },
         _ => null,
     };
 
-    public TimeSpan DefaultRange => TimeSpan.FromDays(14);
+    public override TimeSpan DefaultRange => TimeSpan.FromDays(14);
 
-    public TimeSpan MaxRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
+    public override int PointBudget => MaxSessions;
 
-    public int PointBudget => MaxSessions;
-
-    public IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters) => [];
-
-    public async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public override async Task<ReportDatasetOutput> RunAsync(SleepParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         var repository = request.Services.GetRequiredService<ISleepSessionRepository>();
         var sessions = (await repository.GetSessionsAsync(
@@ -293,18 +287,17 @@ internal sealed class SleepDataset : IReportDataset
             : sessions.Count;
         sessions = [.. sessions.Take(MaxSessions)];
         if (sessions.Count > 0)
-            request.ReadLog.Record("sleep_sessions", sessions.Count);
+            request.ReadLog.Record(ReportReadCategory.SleepSession, sessions.Count);
 
         var zone = request.Zone ?? (await request.Services.GetRequiredService<TenantClockResolver>().ResolveAsync(cancellationToken)).Zone;
         static double? Hours(long? ms) => ms is { } v ? ScaledRounding.Round(v / 3_600_000.0, 2) : null;
-        static long Mills(DateTime at) => new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc)).ToUnixTimeMilliseconds();
         long? Night(DateTime end) => zone is null ? null
-            : LocalSlotBinning.DayStarts(Mills(end), Mills(end) + 1, zone).Starts[0];
+            : LocalSlotBinning.DayStarts(ReportTime.Mills(end), ReportTime.Mills(end) + 1, zone).Starts[0];
 
         var rows = sessions.Select(s => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>
         {
-            ["start"] = Mills(s.StartTime),
-            ["end"] = Mills(s.EndTime),
+            ["start"] = ReportTime.Mills(s.StartTime),
+            ["end"] = ReportTime.Mills(s.EndTime),
             ["kind"] = KindWords(s.Type),
             ["color"] = EnumWireNames<ChartColor>.Of(s.Type == SleepSessionType.Overnight ? ChartColor.ActivitySleep : ChartColor.MutedForeground),
             ["night"] = Night(s.EndTime),
@@ -336,7 +329,7 @@ internal sealed class SleepDataset : IReportDataset
         if (zone is null)
             lines.Add("The nights are not placed: no time zone is set in the profile.");
         string? cutNote = cut
-            ? $"Only the first {MaxSessions} sessions are shown, to {ReportFacts.Instant(new DateTimeOffset(DateTime.SpecifyKind(sessions[^1].StartTime, DateTimeKind.Utc)), request.Clock)}."
+            ? $"Only the first {MaxSessions} sessions are shown, to {ReportFacts.Instant(ReportTime.Utc(sessions[^1].StartTime), request.Clock)}."
             : null;
         if (cutNote is not null)
             lines.Add(cutNote);

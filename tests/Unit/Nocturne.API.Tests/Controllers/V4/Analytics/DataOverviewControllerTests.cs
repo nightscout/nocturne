@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.Core.Contracts.Analytics;
@@ -22,7 +21,7 @@ public class DataOverviewControllerTests
                 DailySummary = dailyFails ? null : new DailySummaryResponse(),
                 GriTimeline = dailyFails ? new GriTimelineResponse() : null,
             });
-        var controller = new DataOverviewController(service.Object, Mock.Of<ILogger<DataOverviewController>>())
+        var controller = new DataOverviewController(service.Object)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };
@@ -39,7 +38,7 @@ public class DataOverviewControllerTests
     public async Task YearSummary_RejectsInvalidYearsBeforeReading(int year)
     {
         var service = new Mock<IDataOverviewService>(MockBehavior.Strict);
-        var controller = new DataOverviewController(service.Object, Mock.Of<ILogger<DataOverviewController>>());
+        var controller = new DataOverviewController(service.Object);
 
         var result = await controller.GetYearSummary(year);
 

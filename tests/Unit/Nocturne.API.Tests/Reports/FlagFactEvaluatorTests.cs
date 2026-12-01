@@ -11,6 +11,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Filters;
 using Nocturne.API.Reports;
+using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Platform;
@@ -194,6 +195,7 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
             services.AddScoped(sp => DoublesOf(sp).Glucose);
             services.AddScoped(sp => DoublesOf(sp).Latest);
             services.AddScoped(sp => DoublesOf(sp).TargetRanges);
+            services.AddAnalyticsReaders();
 
             var root = services.BuildServiceProvider();
             Request = root.CreateScope().ServiceProvider;
@@ -489,7 +491,6 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
         private static FlagFactReads ReadsOf(FlagFactEvaluator evaluator) =>
             Owners.TryGetValue(evaluator, out var harness) ? harness.Reads : throw new InvalidOperationException("Not a harness evaluator.");
 
-        /// <summary>The figures a custom report's figures panel gives for <paramref name="person"/> over the last <paramref name="hours"/>.</summary>
         /// <summary>Range analytics of <paramref name="person"/> over <paramref name="from"/> to <paramref name="to"/>, as the report pages read it.</summary>
         public async Task<ReportAnalysisResult> RangeAnalyticsAsync(GlucoseReadTenant person, DateTimeOffset from, DateTimeOffset to)
         {
@@ -505,10 +506,12 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
                 Mock.Of<IActiveProfileResolver>(),
                 services.GetRequiredService<ITargetRangeScheduleRepository>(),
                 insulinDelivery: null!,
-                Time);
+                Time,
+                NullLogger<RangeAnalyticsReader>.Instance);
             return await reader.ReadAsync(from.UtcDateTime, to.UtcDateTime, DiabetesPopulation.Type1Adult, null, CancellationToken.None);
         }
 
+        /// <summary>The figures a custom report's figures panel gives for <paramref name="person"/> over the last <paramref name="hours"/>.</summary>
         public async Task<IReadOnlyDictionary<string, object?>> ReportAsync(GlucoseReadTenant person, string dataset, int hours)
         {
             var spec = Validator.Validate(JsonDocument.Parse($$"""
@@ -541,6 +544,82 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
         FlagFactEvaluator.JudgedOnOwnReads(reservoir).Should().BeTrue();
         harness.Evaluator.Begin([TimeBelow(harness), TimeBelowOwnRange(harness)], false).NeedsLiveReads.Should().BeFalse();
         harness.Evaluator.Begin([TimeBelow(harness), HoursSinceReading(harness)], false).NeedsLiveReads.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_dataset_the_evaluator_does_not_know_has_the_facts_it_takes_judged_on_the_overviews_reads()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(1)));
+        var dataset = new LiveFactDouble();
+        FlagFactCondition Of(string field) => new()
+        {
+            Dataset = dataset,
+            Parameters = new CurrentStatusParameters(),
+            Field = dataset.Fields.Single(f => f.Name == field),
+            Days = null,
+            Comparison = FlagComparison.Above,
+            Value = 100,
+        };
+        var taken = Of(LiveFactDouble.Taken);
+        var kept = Of(LiveFactDouble.Kept);
+        var live = new FlagLiveReads(new SensorGlucose { Timestamp = Start.UtcDateTime, Mgdl = 140 }, null, null, null);
+        await using var scope = TenantOverviewService.OpenTenantScope(harness.Request, person.Tenant, historyClamped: false, "test");
+
+        FlagFactEvaluator.JudgedOnOwnReads(taken).Should().BeTrue();
+        FlagFactEvaluator.JudgedOnOwnReads(kept).Should().BeFalse();
+        harness.Evaluator.Begin([kept], false).NeedsLiveReads.Should().BeFalse();
+        var alone = await harness.Evaluator.Begin([taken], false).JudgeAsync(person, scope.ServiceProvider, live, [0], CancellationToken.None);
+        var withKept = await harness.Evaluator.Begin([taken, kept], false).JudgeAsync(person, scope.ServiceProvider, live, [0, 1], CancellationToken.None);
+
+        alone.State.Should().Be(FlagPersonState.Judged);
+        var judgement = alone.Judgements.Single();
+        (judgement.Outcome, judgement.Value, judgement.Window).Should().Be((FlagOutcome.Matched, 140.0, (ReportWindow?)null));
+        withKept.State.Should().Be(FlagPersonState.Pending, "the fact the dataset does not take waits for a kept read");
+        dataset.Asked.Should().HaveCount(2).And.OnlyContain(asked => asked.Length == 1 && asked[0] == LiveFactDouble.Taken);
+        dataset.Ranges.Should().OnlyContain(r => r.From == Start - dataset.DefaultRange && r.Now == Start);
+        (await harness.AuditRowsAsync()).Should().ContainSingle().Which.EntityType.Should().Be("glucose");
+    }
+
+    /// <summary>A dataset no evaluator code names, which takes one of its two live facts from the overview's latest reading.</summary>
+    private sealed class LiveFactDouble : ILiveFactDataset
+    {
+        public const string Taken = "taken";
+        public const string Kept = "kept";
+
+        /// <summary>The facts each <see cref="LiveRowOf"/> was asked for.</summary>
+        public List<string[]> Asked { get; } = [];
+
+        public List<(DateTimeOffset From, DateTimeOffset Now)> Ranges { get; } = [];
+
+        public string Name => "live_fact_double";
+        public string Label => "Live fact double";
+        public string Description => "Live fact double";
+        public Type ParametersType => typeof(CurrentStatusParameters);
+        public string RequiredScope => Scope.GlucoseRead;
+        public IReadOnlyList<ReportField> Fields { get; } =
+        [
+            new(Taken, "Taken", ReportFieldKind.Number, null, "Judged on the overview's reads.") { FlagFact = ReportFlagFact.Live },
+            new(Kept, "Kept", ReportFieldKind.Number, null, "Judged on a kept read.") { FlagFact = ReportFlagFact.Live },
+        ];
+        public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.StatTiles];
+        public IReadOnlyList<ReportMark> Marks { get; } = [];
+        public TimeSpan DefaultRange => TimeSpan.FromHours(6);
+        public TimeSpan MaxRange => TimeSpan.FromDays(1);
+        public int PointBudget => 1;
+        public IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters) => [];
+        public Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public bool JudgedOnLiveReads(ReportField fact) => fact.Name == Taken;
+
+        public Dictionary<string, object?>? LiveRowOf(
+            FlagLiveReads live, IReadOnlyList<ReportField> facts, DateTimeOffset from, DateTimeOffset now, ReportReadLog readLog)
+        {
+            Asked.Add([.. facts.Select(f => f.Name)]);
+            Ranges.Add((from, now));
+            readLog.Record("glucose", 1);
+            return new() { [Taken] = live.Latest?.Mgdl };
+        }
     }
 
     // ---- figures and outcomes ----

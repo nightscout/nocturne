@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts;
 using Nocturne.Core.Models;
@@ -59,18 +60,18 @@ public class LabHbA1cController : ControllerBase
     )
     {
         if (request.Unit is not ("percent" or "mmol/mol"))
-            return Problem(detail: "Unit must be percent or mmol/mol", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Unit must be percent or mmol/mol");
         if (request.Value.HasValue == request.ValuePercent.HasValue)
-            return Problem(detail: "Provide either Value or ValuePercent", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Provide either Value or ValuePercent");
         if (request.ValuePercent.HasValue && request.Unit != "percent")
-            return Problem(detail: "ValuePercent must use percent units", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("ValuePercent must use percent units");
         var valuePercent = request.ValuePercent ?? (request.Unit == "mmol/mol"
             ? A1cDisplayValue.ToPercent(request.Value!.Value)
             : request.Value!.Value);
         if (!double.IsFinite(valuePercent) || valuePercent is < 3.0 or > 20.0)
-            return Problem(detail: "Lab value must be equivalent to 3.0–20.0% (NGSP)", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Lab value must be equivalent to 3.0–20.0% (NGSP)");
         if (request.MeasuredAt > DateOnly.FromDateTime(DateTime.UtcNow).AddDays(1))
-            return Problem(detail: "MeasuredAt cannot be in the future", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("MeasuredAt cannot be in the future");
 
         var created = await _repository.CreateAsync(
             new LabHbA1cResult

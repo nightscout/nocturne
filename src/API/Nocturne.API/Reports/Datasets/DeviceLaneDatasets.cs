@@ -1,28 +1,57 @@
+using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using System.Globalization;
-using Nocturne.API.Controllers.V4.Base;
+using System.Runtime.Serialization;
+using System.Text.Json.Serialization;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using static Nocturne.API.Reports.Datasets.LaneDataset;
+using static Nocturne.API.Reports.ReportTime;
 
 namespace Nocturne.API.Reports.Datasets;
+
+/// <summary>A lane of device events the <c>device_events</c> dataset reads.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ReportDeviceEventGroup>))]
+internal enum ReportDeviceEventGroup
+{
+    [Description("Sensor starts, changes and stops")]
+    [EnumMember(Value = "sensor"), JsonStringEnumMemberName("sensor")]
+    Sensor,
+
+    [Description("Site, cannula, pod, reservoir and insulin changes, and priming")]
+    [EnumMember(Value = "site"), JsonStringEnumMemberName("site")]
+    Site,
+
+    [Description("Pump suspends and resumes, battery changes, and pump clock and limit changes")]
+    [EnumMember(Value = "pump"), JsonStringEnumMemberName("pump")]
+    Pump,
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record DeviceEventsParameters : ReportDatasetParameters
+{
+    public const string Name = "device_events";
+
+    [Description("The lanes to read: sensor, site, pump. Optional; every lane when missing.")]
+    [DisplayName("Lanes")]
+    [Length(1, 3)]
+    public IReadOnlyList<ReportDeviceEventGroup>? Groups { get; init; }
+}
 
 /// <summary>
 /// Each device event the dashboard chart marks (<see cref="ChartDataService.BuildDeviceEventMarkers"/>), as a tick in
 /// one of three lanes, read through the request's own repository: <c>device_events</c> is shared under
 /// <c>devices.read</c> and clamped like every time series. A profile switch is not here: the profiles lane draws it.
 /// </summary>
-internal sealed class DeviceEventsDataset : LaneDataset
+internal sealed class DeviceEventsDataset : LaneDataset<DeviceEventsParameters>
 {
-    public override string Name => DeviceEventsParameters.Name;
-
     public override string Label => "Device events";
 
     public override string Description => "Sensor changes, site and insulin changes, and pump events, each at the time it happened.";
-
-    public override Type ParametersType => typeof(DeviceEventsParameters);
 
     public override string RequiredScope => Scope.DevicesRead;
 
@@ -32,23 +61,22 @@ internal sealed class DeviceEventsDataset : LaneDataset
 
     protected override string Noun => "event";
 
-    protected override string ReadName => "device_events";
+    protected override string ReadName => ReportReadCategory.DeviceEvents;
 
     protected override bool Instants => true;
 
     public override TimeSpan DefaultRange => TimeSpan.FromDays(30);
 
-    public override TimeSpan MaxRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
-
-    public override IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters)
+    public override IEnumerable<(string Field, string Message)> Validate(DeviceEventsParameters parameters)
     {
-        if (((DeviceEventsParameters)parameters).Groups is { } groups && groups.Distinct().Count() != groups.Count)
+        if (parameters.Groups is { } groups && groups.Distinct().Count() != groups.Count)
             yield return ("groups", "A lane is named twice.");
     }
 
-    protected override async Task<LaneRead> ReadAsync(ReportDatasetRequest request, long from, long to, int limit, CancellationToken cancellationToken)
+    protected override async Task<LaneRead> ReadAsync(
+        DeviceEventsParameters parameters, ReportDatasetRequest request, long from, long to, int limit, CancellationToken cancellationToken)
     {
-        var asked = ((DeviceEventsParameters)request.Parameters).Groups is { Count: > 0 } groups
+        var asked = parameters.Groups is { Count: > 0 } groups
             ? groups.ToHashSet()
             : Enum.GetValues<ReportDeviceEventGroup>().ToHashSet();
         var types = Enum.GetValues<DeviceEventType>().Where(t => GroupOf(t) is { } g && asked.Contains(g)).ToList();
@@ -107,21 +135,23 @@ internal sealed class DeviceEventsDataset : LaneDataset
     };
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record SystemEventsParameters : ReportDatasetParameters
+{
+    public const string Name = "system_events";
+}
+
 /// <summary>
 /// Each alarm, hazard, warning and notice a device reported, as the dashboard chart marks them
 /// (<see cref="ChartDataService.MapSystemEvents"/>), in a lane per device. Read through the request's own
 /// repository, so RLS decides what a reader sees: <c>system_events</c> is hidden from shares and clamped for a
 /// member (<see cref="ShareDataCategories.HiddenRecencyColumns"/>); the chart serves it under <c>devices.read</c>.
 /// </summary>
-internal sealed class SystemEventsDataset : LaneDataset
+internal sealed class SystemEventsDataset : LaneDataset<SystemEventsParameters>
 {
-    public override string Name => SystemEventsParameters.Name;
-
     public override string Label => "Device alarms";
 
     public override string Description => "Each alarm, hazard, warning and notice a pump, CGM or uploader reported.";
-
-    public override Type ParametersType => typeof(SystemEventsParameters);
 
     public override string RequiredScope => Scope.DevicesRead;
 
@@ -131,15 +161,14 @@ internal sealed class SystemEventsDataset : LaneDataset
 
     protected override string Noun => "alarm";
 
-    protected override string ReadName => "system_events";
+    protected override string ReadName => ReportReadCategory.SystemEvents;
 
     protected override bool Instants => true;
 
     public override TimeSpan DefaultRange => TimeSpan.FromDays(14);
 
-    public override TimeSpan MaxRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
-
-    protected override async Task<LaneRead> ReadAsync(ReportDatasetRequest request, long from, long to, int limit, CancellationToken cancellationToken)
+    protected override async Task<LaneRead> ReadAsync(
+        SystemEventsParameters parameters, ReportDatasetRequest request, long from, long to, int limit, CancellationToken cancellationToken)
     {
         var events = await request.Services.GetRequiredService<ISystemEventRepository>().GetInRangeAsync(from, to, limit, cancellationToken);
         return new([.. events.Select(e => new Span(CategoryWords(e.Category), LabelOf(e), e.Mills, e.Mills, ChartColorMapper.FromSystemEvent(e.EventType)))]);
@@ -168,6 +197,12 @@ internal sealed class SystemEventsDataset : LaneDataset
     };
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record TrackersParameters : ReportDatasetParameters
+{
+    public const string Name = "trackers";
+}
+
 /// <summary>
 /// Each tracker instance (a sensor, site, reservoir or other consumable in use) from its start to its completion, in
 /// a lane per category, named with how long it lasted. Trackers have no share category, and
@@ -176,15 +211,11 @@ internal sealed class SystemEventsDataset : LaneDataset
 /// check. Read in the request's own context, so RLS decides what a reader sees: a clamped member sees an instance
 /// still running, or completed in its window.
 /// </summary>
-internal sealed class TrackersDataset : LaneDataset
+internal sealed class TrackersDataset : LaneDataset<TrackersParameters>
 {
-    public override string Name => TrackersParameters.Name;
-
     public override string Label => "Trackers";
 
     public override string Description => "Each tracked sensor, site, reservoir or other consumable, from its start to its end, and how long it lasted.";
-
-    public override Type ParametersType => typeof(TrackersParameters);
 
     public override string RequiredScope => Scope.AlertsRead;
 
@@ -194,13 +225,12 @@ internal sealed class TrackersDataset : LaneDataset
 
     protected override string Noun => "tracker";
 
-    protected override string ReadName => "trackers";
+    protected override string ReadName => ReportReadCategory.Trackers;
 
     public override TimeSpan DefaultRange => TimeSpan.FromDays(30);
 
-    public override TimeSpan MaxRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
-
-    protected override async Task<LaneRead> ReadAsync(ReportDatasetRequest request, long from, long to, int limit, CancellationToken cancellationToken)
+    protected override async Task<LaneRead> ReadAsync(
+        TrackersParameters parameters, ReportDatasetRequest request, long from, long to, int limit, CancellationToken cancellationToken)
     {
         var (start, end) = (Utc(from), Utc(to));
         var instances = (await request.Services.GetRequiredService<ITrackerRepository>()

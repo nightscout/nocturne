@@ -1,10 +1,66 @@
+using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using System.Globalization;
+using System.Runtime.Serialization;
+using System.Text.Json.Serialization;
 using Nocturne.API.Authorization;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Reports.Datasets;
+
+/// <summary>A kind of state span the <c>state_spans</c> dataset reads, as the dashboard chart's lanes draw them.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ReportSpanKind>))]
+internal enum ReportSpanKind
+{
+    [Description("Pump modes")]
+    [EnumMember(Value = "pump_mode"), JsonStringEnumMemberName("pump_mode")]
+    PumpMode,
+
+    [Description("Profiles")]
+    [EnumMember(Value = "profile"), JsonStringEnumMemberName("profile")]
+    Profile,
+
+    [Description("Overrides")]
+    [EnumMember(Value = "override"), JsonStringEnumMemberName("override")]
+    Override,
+
+    [Description("Activities")]
+    [EnumMember(Value = "activity"), JsonStringEnumMemberName("activity")]
+    Activity,
+
+    [Description("Temp basals")]
+    [EnumMember(Value = "temp_basal"), JsonStringEnumMemberName("temp_basal")]
+    TempBasal,
+
+    [Description("Temporary targets")]
+    [EnumMember(Value = "temporary_target"), JsonStringEnumMemberName("temporary_target")]
+    TemporaryTarget,
+
+    [Description("Pump connection")]
+    [EnumMember(Value = "pump_connectivity"), JsonStringEnumMemberName("pump_connectivity")]
+    PumpConnectivity,
+
+    [Description("Data left out")]
+    [EnumMember(Value = "data_exclusion"), JsonStringEnumMemberName("data_exclusion")]
+    DataExclusion,
+
+    [Description("Motion")]
+    [EnumMember(Value = "motion"), JsonStringEnumMemberName("motion")]
+    Motion,
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record StateSpansParameters : ReportDatasetParameters
+{
+    public const string Name = "state_spans";
+
+    [Description("The kinds to read. Optional; when missing, the kinds the dashboard chart draws: pump_mode, profile, override, activity and temp_basal.")]
+    [DisplayName("Kinds")]
+    [Length(1, 9)]
+    public IReadOnlyList<ReportSpanKind>? Kinds { get; init; }
+}
 
 /// <summary>
 /// The state spans the dashboard chart draws in its lanes (pump modes, profiles, overrides,
@@ -13,21 +69,17 @@ namespace Nocturne.API.Reports.Datasets;
 /// chart does not draw (temporary targets, pump connection, data left out, motion) are read from the state spans
 /// themselves, each under its category's read scope (<see cref="StateSpanReadScopeGuard"/>).
 /// </summary>
-internal sealed class StateSpansDataset : IReportDataset
+internal sealed class StateSpansDataset : ReportDataset<StateSpansParameters>
 {
     public const int Budget = 2000;
 
-    public string Name => StateSpansParameters.Name;
+    public override string Label => "State spans";
 
-    public string Label => "State spans";
+    public override string Description => "Pump modes, profiles, overrides, activities, temp basals, temporary targets, pump connection, data left out and motion, each from its start to its end.";
 
-    public string Description => "Pump modes, profiles, overrides, activities, temp basals, temporary targets, pump connection, data left out and motion, each from its start to its end.";
+    public override string RequiredScope => Scope.TreatmentsRead;
 
-    public Type ParametersType => typeof(StateSpansParameters);
-
-    public string RequiredScope => Scope.TreatmentsRead;
-
-    public IReadOnlyList<ReportField> Fields { get; } =
+    public override IReadOnlyList<ReportField> Fields { get; } =
     [
         new("kind", "Kind", ReportFieldKind.Category, null, "Pump mode, Profile, Override, Activity, Temp basal, Temporary target, Pump connection, Data left out or Motion: the lane the span is drawn in."),
         new("label", "Name", ReportFieldKind.Category, null, "The mode, profile, override, activity, target, connection state or motion, or a temp basal's rate.", ColorField: "color"),
@@ -36,23 +88,23 @@ internal sealed class StateSpansDataset : IReportDataset
         new("color", "Color", ReportFieldKind.Category, null, "The span's theme color. It is drawn in this color."),
     ];
 
-    public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
 
-    public IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Spans];
+    public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Spans];
 
-    public ReportLayerBindings? DefaultBindings(ReportMark mark) => mark == ReportMark.Spans
+    public override ReportLayerBindings? DefaultBindings(ReportMark mark) => mark == ReportMark.Spans
         ? new ReportLayerBindings { Start = "start", End = "end", Category = "kind" }
         : null;
 
-    public TimeSpan DefaultRange => TimeSpan.FromHours(24);
+    public override TimeSpan DefaultRange => TimeSpan.FromHours(24);
 
-    public TimeSpan MaxRange => TimeSpan.FromDays(14);
+    public override TimeSpan MaxRange => TimeSpan.FromDays(14);
 
-    public int PointBudget => Budget;
+    public override int PointBudget => Budget;
 
-    public IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters)
+    public override IEnumerable<(string Field, string Message)> Validate(StateSpansParameters parameters)
     {
-        if (((StateSpansParameters)parameters).Kinds is { } kinds && kinds.Distinct().Count() != kinds.Count)
+        if (parameters.Kinds is { } kinds && kinds.Distinct().Count() != kinds.Count)
             yield return ("kinds", "A kind is named twice.");
     }
 
@@ -60,8 +112,8 @@ internal sealed class StateSpansDataset : IReportDataset
     internal static readonly IReadOnlyList<ReportSpanKind> ChartKinds = [.. Enum.GetValues<ReportSpanKind>().Where(k => CategoryOf(k) is null)];
 
     /// <summary>The kinds asked for that the caller reads: a kind it may not read is not drawn, so it does not name the layer.</summary>
-    public string? LayerTitle(ReportDatasetParameters parameters, IReadOnlySet<string> granted) =>
-        (((StateSpansParameters)parameters).Kinds is { Count: > 0 } asked ? asked : ChartKinds)
+    public override string? LayerTitle(StateSpansParameters parameters, IReadOnlySet<string> granted) =>
+        (parameters.Kinds is { Count: > 0 } asked ? asked : ChartKinds)
             .Where(k => Scope.Satisfies(granted, ScopeOf(k))).Select(Words).ToList() is { Count: > 0 } read
             ? string.Join(", ", read)
             : null;
@@ -117,20 +169,19 @@ internal sealed class StateSpansDataset : IReportDataset
     /// <summary>The dataset a span is read from, as the read log names it.</summary>
     private static string ReadOf(Span span) => span.Kind switch
     {
-        ReportSpanKind.PumpMode => "pump_modes",
-        ReportSpanKind.Profile => "profiles",
-        ReportSpanKind.Activity when span.Sleep => "sleep",
-        ReportSpanKind.PumpConnectivity => "pump_connectivity",
-        ReportSpanKind.DataExclusion => "data_exclusions",
-        _ => "treatments",
+        ReportSpanKind.PumpMode => ReportReadCategory.PumpModes,
+        ReportSpanKind.Profile => ReportReadCategory.Profiles,
+        ReportSpanKind.Activity when span.Sleep => ReportReadCategory.Sleep,
+        ReportSpanKind.PumpConnectivity => ReportReadCategory.PumpConnectivity,
+        ReportSpanKind.DataExclusion => ReportReadCategory.DataExclusions,
+        _ => ReportReadCategory.Treatments,
     };
 
     /// <summary>One span before it is a row.</summary>
     internal sealed record Span(ReportSpanKind Kind, string Label, long Start, long End, ChartColor Color, bool Sleep = false);
 
-    public async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public override async Task<ReportDatasetOutput> RunAsync(StateSpansParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
-        var parameters = (StateSpansParameters)request.Parameters;
         var kinds = parameters.Kinds is { Count: > 0 } asked ? asked : ChartKinds;
         var from = request.From.ToUnixTimeMilliseconds();
         var to = request.To.ToUnixTimeMilliseconds();

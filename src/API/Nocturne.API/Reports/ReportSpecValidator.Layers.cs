@@ -277,11 +277,14 @@ internal sealed partial class ReportSpecValidator
         };
     }
 
+    /// <summary>The columns a panel that names none gets: every field of <paramref name="fields"/> but those shown on request.</summary>
+    private static IReadOnlyList<string> Unasked(List<ReportField> fields) => [.. fields.Where(f => !f.OnRequest).Select(f => f.Name)];
+
     private static IReadOnlyList<string>? ReadColumns(JsonElement panel, string at, IReportDataset dataset, List<ReportField> fields, Action<string, string> error)
     {
         panel.TryGetProperty("bindings", out var element);
         if (element.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
-            return [.. fields.Select(f => f.Name)];
+            return Unasked(fields);
         if (element.ValueKind != JsonValueKind.Object)
         {
             error(at, "Send the bindings as an object.");
@@ -289,7 +292,7 @@ internal sealed partial class ReportSpecValidator
         }
         UnknownKeys(element, at, ColumnKeys, error);
         if (!element.TryGetProperty("columns", out var value) || value.ValueKind == JsonValueKind.Null)
-            return [.. fields.Select(f => f.Name)];
+            return Unasked(fields);
         if (value.ValueKind != JsonValueKind.Array || !value.EnumerateArray().All(c => c.ValueKind == JsonValueKind.String))
         {
             error($"{at}.columns", "Send a list of field names, for example [\"glucose\"].");

@@ -266,7 +266,7 @@ public partial class AnalyticsReadScopeGuardTests
                 It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(OneRecordPerCategory());
 
-        var controller = new ChartDataController(service.Object, NullLogger<ChartDataController>.Instance)
+        var controller = new ChartDataController(service.Object)
         {
             ControllerContext = ContextWith(Granted(Scope.GlucoseRead)),
         };

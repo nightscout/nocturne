@@ -1,9 +1,65 @@
+using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using System.Globalization;
+using System.Runtime.Serialization;
+using System.Text.Json.Serialization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Reports.Datasets;
+
+/// <summary>A dataset whose stat tiles row has period facts, which <c>rolling_figures</c> gives over a rolling window.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ReportRollingSource>))]
+internal enum ReportRollingSource
+{
+    [Description("Glucose statistics")]
+    [EnumMember(Value = GlucoseStatisticsParameters.Name), JsonStringEnumMemberName(GlucoseStatisticsParameters.Name)]
+    GlucoseStatistics,
+}
+
+/// <summary>How far apart the steps of a <c>rolling_figures</c> series are, on the tenant's local calendar.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ReportRollingStep>))]
+internal enum ReportRollingStep
+{
+    [Description("Each day")]
+    [EnumMember(Value = "day"), JsonStringEnumMemberName("day")]
+    Day,
+
+    [Description("Each week")]
+    [EnumMember(Value = "week"), JsonStringEnumMemberName("week")]
+    Week,
+
+    [Description("Each month")]
+    [EnumMember(Value = "month"), JsonStringEnumMemberName("month")]
+    Month,
+}
+
+[Description(
+    "rolling_figures: the figures of another dataset for the 'windowDays' days before each point of the range. Each row is "
+    + "one point: its time ('time') and each figure of the source. The last point is at the end of the range. The points "
+    + "before it are one 'every' (day, week or month) apart. There are at most 60 points.")]
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record RollingFiguresParameters : ReportDatasetParameters
+{
+    public const string Name = "rolling_figures";
+
+    /// <summary>The longest range a series covers: half a year of steps, the longest range of any dataset.</summary>
+    public const int MaxRangeDays = 183;
+
+    /// <summary>The longest window a step's figures cover: the longest range the source reads.</summary>
+    public const int MaxWindowDays = V4ReadLimits.MaxAnalyticsSpanDays;
+
+    [Description("The dataset that gives the figures.")]
+    public ReportRollingSource Source { get; init; } = ReportRollingSource.GlucoseStatistics;
+
+    [Description("The number of days before each point that its figures are for. 1 to 90.")]
+    [Range(1, MaxWindowDays)]
+    public int WindowDays { get; init; } = 14;
+
+    [Description("The time between two points: day, week or month.")]
+    public ReportRollingStep Every { get; init; } = ReportRollingStep.Week;
+}
 
 /// <summary>
 /// The figures of another dataset over a rolling window, at each step of the range: one row per step, with the step's
@@ -24,7 +80,7 @@ namespace Nocturne.API.Reports.Datasets;
 /// <see cref="RollingFiguresParameters.MaxWindowDays"/>.
 /// </para>
 /// </remarks>
-internal sealed class RollingFiguresDataset : IReportDataset
+internal sealed class RollingFiguresDataset : ReportDataset<RollingFiguresParameters>
 {
     /// <summary>The most steps one series holds.</summary>
     public const int MaxSteps = 60;
@@ -63,45 +119,40 @@ internal sealed class RollingFiguresDataset : IReportDataset
             .Select(f => f with { FlagFact = null, Aggregate = ReportAggregate.Mean }),
     ];
 
-    public string Name => RollingFiguresParameters.Name;
+    public override string Label => "Rolling figures";
 
-    public string Label => "Rolling figures";
+    public override string Description => "The figures of another dataset for a number of days before each point.";
 
-    public string Description => "The figures of another dataset for a number of days before each point.";
+    public override string RequiredScope => GlucoseStatistics.Dataset.RequiredScope;
 
-    public Type ParametersType => typeof(RollingFiguresParameters);
-
-    public string RequiredScope => GlucoseStatistics.Dataset.RequiredScope;
-
-    public IReadOnlyList<ReportField> Fields { get; } =
+    public override IReadOnlyList<ReportField> Fields { get; } =
     [
         new(TimeField, "Time", ReportFieldKind.Time, null, "The time of the point, in Unix milliseconds. The figures in the row are for the days before this time."),
         .. ValueFields,
     ];
 
-    public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
 
-    public IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Line, ReportMark.Points, ReportMark.Bars];
+    public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Line, ReportMark.Points, ReportMark.Bars];
 
-    public ReportLayerBindings? DefaultBindings(ReportMark mark) =>
+    public override ReportLayerBindings? DefaultBindings(ReportMark mark) =>
         new() { X = TimeField, Y = ["timeInRangePercent"] };
 
-    public TimeSpan DefaultRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
+    public override TimeSpan DefaultRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
 
-    public TimeSpan MaxRange => TimeSpan.FromDays(RollingFiguresParameters.MaxRangeDays);
+    public override TimeSpan MaxRange => TimeSpan.FromDays(RollingFiguresParameters.MaxRangeDays);
 
-    public int PointBudget => MaxSteps;
+    public override int PointBudget => MaxSteps;
 
     /// <summary>Each panel analyses up to <see cref="MaxSteps"/> windows, so a report holds at most two.</summary>
-    public int MaxPanelsPerReport => 2;
+    public override int MaxPanelsPerReport => 2;
 
-    public ReportReadShape PanelShape(IReadOnlyList<string> columns) => GlucoseStatistics.Dataset.PanelShape(columns);
+    public override ReportReadShape PanelShape(IReadOnlyList<string> columns) => GlucoseStatistics.Dataset.PanelShape(columns);
 
-    public string? ReadVariant(ReportReadShape shape) => GlucoseStatistics.Dataset.ReadVariant(shape);
+    public override string? ReadVariant(ReportReadShape shape) => GlucoseStatistics.Dataset.ReadVariant(shape);
 
-    public IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters)
+    public override IEnumerable<(string Field, string Message)> Validate(RollingFiguresParameters p)
     {
-        var p = (RollingFiguresParameters)parameters;
         if (!Enum.IsDefined(p.Source))
             yield return ("source", $"Send one of: {string.Join(", ", EnumWireNames.Names(typeof(ReportRollingSource)))}.");
         if (p.WindowDays is < 1 or > RollingFiguresParameters.MaxWindowDays)
@@ -110,9 +161,8 @@ internal sealed class RollingFiguresDataset : IReportDataset
             yield return ("every", $"Send one of: {string.Join(", ", EnumWireNames.Names(typeof(ReportRollingStep)))}.");
     }
 
-    public async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public override async Task<ReportDatasetOutput> RunAsync(RollingFiguresParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
-        var parameters = (RollingFiguresParameters)request.Parameters;
         var source = SourceOf(parameters.Source);
         var heading = Heading(source, parameters);
 
@@ -153,7 +203,7 @@ internal sealed class RollingFiguresDataset : IReportDataset
         return new ReportDatasetOutput
         {
             Rows = rows,
-            Summary = Summarise(heading, rows, omitted, request.UseMmol, clock, cutNote),
+            Summary = Summarise(heading, rows, omitted, request.UseMmol, clock, cutNote, request.Fields),
             Sentence = $"Each point shows the figures for {Days(parameters.WindowDays)} before it.",
             Context = $"{ReportFacts.Window(ends[0] - window, ends[^1], clock)}. {ReportFacts.Plural(rows.Count, "point")}.",
             Omitted = omitted,
@@ -207,22 +257,25 @@ internal sealed class RollingFiguresDataset : IReportDataset
         return (ends, false);
     }
 
+    /// <summary>Each point's figures: those a panel shows by default, and the <see cref="ReportField.OnRequest"/> ones <paramref name="asked"/> names.</summary>
     private static string Summarise(
         string heading,
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows,
         IReadOnlyList<ReportOmittedField> omitted,
         bool useMmol,
         ReportClock clock,
-        string? cutNote)
+        string? cutNote,
+        IReadOnlyList<string>? asked)
     {
         var lines = new List<string> { $"{heading}. Each row is one point, with the figures for the days before it." };
         foreach (var row in rows)
         {
             var figures = ValueFields
+                .Where(f => !f.OnRequest || asked?.Contains(f.Name) == true)
                 .Where(f => row.GetValueOrDefault(f.Name) is double)
                 .Select(f => (Field: f.ResolveUnit(useMmol), Format: useMmol && f.InGlucoseUnit ? "0.0" : "0.#"))
                 .Select(f => $"{f.Field.Label} {((double)row[f.Field.Name]!).ToString(f.Format, CultureInfo.InvariantCulture)}"
-                    + (f.Field.Unit == "%" ? "%" : $" {f.Field.Unit}"))
+                    + f.Field.Unit switch { null or "" => "", "%" => "%", var unit => $" {unit}" })
                 .ToList();
             var at = ReportFacts.Instant(DateTimeOffset.FromUnixTimeMilliseconds((long)row[TimeField]!), clock);
             lines.Add($"{at}: {(figures.Count == 0 ? "no data" : string.Join(", ", figures))}.");

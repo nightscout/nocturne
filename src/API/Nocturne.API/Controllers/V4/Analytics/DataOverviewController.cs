@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Services;
@@ -35,16 +36,15 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 public class DataOverviewController : ControllerBase
 {
     private readonly IDataOverviewService _dataOverviewService;
-    private readonly ILogger<DataOverviewController> _logger;
 
-    public DataOverviewController(
-        IDataOverviewService dataOverviewService,
-        ILogger<DataOverviewController> logger
-    )
+    public DataOverviewController(IDataOverviewService dataOverviewService)
     {
         _dataOverviewService = dataOverviewService;
-        _logger = logger;
     }
+
+    /// <summary>The named sources of <paramref name="dataSources"/>, or null, which reads every source, when none is named.</summary>
+    private static string[]? NamedSources(string[]? dataSources) =>
+        dataSources?.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray() is { Length: > 0 } named ? named : null;
 
     /// <summary>
     /// Gets the list of calendar years that contain glucose data and the available data sources.
@@ -80,9 +80,7 @@ public class DataOverviewController : ControllerBase
         if (year < 1970 || year > 2100)
             return BadRequest();
 
-        var cleanSources = dataSources?.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray();
-        if (cleanSources is { Length: 0 })
-            cleanSources = null;
+        var cleanSources = NamedSources(dataSources);
 
         var result = await _dataOverviewService.GetYearSummaryAsync(year, cleanSources, cancellationToken);
         if (result.DailySummary is null || result.GriTimeline is null)
@@ -110,12 +108,9 @@ public class DataOverviewController : ControllerBase
     )
     {
         if (year < 1970 || year > 2100)
-            return Problem(detail: "Year must be between 1970 and 2100", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Year must be between 1970 and 2100");
 
-        // Filter out empty strings
-        var cleanSources = dataSources?.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray();
-        if (cleanSources is { Length: 0 })
-            cleanSources = null;
+        var cleanSources = NamedSources(dataSources);
 
         var result = await _dataOverviewService.GetDailySummaryAsync(
             year,
@@ -145,12 +140,9 @@ public class DataOverviewController : ControllerBase
     )
     {
         if (year < 1970 || year > 2100)
-            return Problem(detail: "Year must be between 1970 and 2100", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Year must be between 1970 and 2100");
 
-        // Filter out empty strings
-        var cleanSources = dataSources?.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray();
-        if (cleanSources is { Length: 0 })
-            cleanSources = null;
+        var cleanSources = NamedSources(dataSources);
 
         var result = await _dataOverviewService.GetGriTimelineAsync(
             year,
@@ -181,12 +173,9 @@ public class DataOverviewController : ControllerBase
     )
     {
         if (year < 1970 || year > 2100)
-            return Problem(detail: "Year must be between 1970 and 2100", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Year must be between 1970 and 2100");
 
-        // Filter out empty strings
-        var cleanSources = dataSources?.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray();
-        if (cleanSources is { Length: 0 })
-            cleanSources = null;
+        var cleanSources = NamedSources(dataSources);
 
         var result = await _dataOverviewService.GetEHbA1cTimelineAsync(
             year,

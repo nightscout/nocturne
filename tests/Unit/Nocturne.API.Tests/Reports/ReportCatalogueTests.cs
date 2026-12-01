@@ -47,18 +47,46 @@ public class ReportCatalogueTests(AuthenticationTestFactory factory) : IClassFix
         "string:food-category",
     ];
 
-    [Fact]
-    public void The_running_api_registers_every_dataset_the_parameter_union_names_and_no_other()
-    {
-        var derived = typeof(ReportDatasetParameters).GetCustomAttributes<JsonDerivedTypeAttribute>()
-            .ToDictionary(a => (string)a.TypeDiscriminator!, a => a.DerivedType);
+    /// <summary>Every dataset the running API serves. One a scan no longer finds, or finds anew, fails here.</summary>
+    private static readonly string[] DatasetNames =
+    [
+        "alert_excursions", "alert_instances", "basal_delivery", "body_weight", "compression_lows", "current_status",
+        "daily_profile", "daily_summary", "device_events", "device_status", "dnd_windows", "event_occurrence",
+        "event_outcome_spread", "event_outcomes", "event_response", "glucose_distribution", "glucose_distribution_by_hour",
+        "glucose_episodes", "glucose_series", "glucose_statistics", "goals", "heart_rate", "lab_hba1c", "meter_glucose",
+        "period_comparison", "rolling_figures", "sensor_detail", "settings_evidence", "sleep", "sleep_biometrics",
+        "sleep_nights", "sleep_stages", "state_spans", "steps", "system_events", "trackers", "treatments",
+    ];
 
-        derived.Keys.Should().BeEquivalentTo(Registry.All.Select(d => d.Name));
-        ReportSpecValidatorTests.Registry.All.Select(d => d.Name).Should().BeEquivalentTo(Registry.All.Select(d => d.Name));
+    [Fact]
+    public void The_running_api_registers_every_dataset_a_parameters_type_names_and_no_other()
+    {
+        var union = ReportDatasetParameters.TypesByName;
+
+        Registry.All.Select(d => d.Name).Should().BeEquivalentTo(DatasetNames);
+        union.Keys.Should().BeEquivalentTo(DatasetNames);
+        ReportSpecValidatorTests.Registry.All.Select(d => d.Name).Should().BeEquivalentTo(DatasetNames);
         foreach (var dataset in Registry.All)
         {
-            derived[dataset.Name].Should().Be(dataset.ParametersType, dataset.Name);
+            union[dataset.Name].Should().Be(dataset.ParametersType, dataset.Name);
             ((ReportDatasetParameters)Activator.CreateInstance(dataset.ParametersType)!).DatasetName.Should().Be(dataset.Name);
+        }
+    }
+
+    [Fact]
+    public void A_dataset_is_written_with_its_name_first_and_read_back_by_it()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        foreach (var dataset in Registry.All)
+        {
+            var parameters = (ReportDatasetParameters)Activator.CreateInstance(dataset.ParametersType)!;
+            var own = JsonSerializer.Serialize(parameters, dataset.ParametersType, options);
+
+            var written = JsonSerializer.Serialize(parameters, options);
+
+            own.Should().NotContain("\"name\"", dataset.Name);
+            written.Should().Be(own == "{}" ? $"{{\"name\":\"{dataset.Name}\"}}" : $"{{\"name\":\"{dataset.Name}\",{own[1..]}", dataset.Name);
+            JsonSerializer.Deserialize<ReportDatasetParameters>(written, options).Should().Be(parameters, dataset.Name);
         }
     }
 
@@ -457,6 +485,9 @@ public class ReportCatalogueTests(AuthenticationTestFactory factory) : IClassFix
         ["rolling_figures.timeBelowOwnRange"] = "glucose_statistics.timeBelowOwnRange over each step's window.",
         ["rolling_figures.timeAboveOwnRange"] = "glucose_statistics.timeAboveOwnRange over each step's window.",
         ["rolling_figures.cv"] = "glucose_statistics.cv over each step's window.",
+        ["glucose_statistics.icr"] = "Grams of carbs per unit of the boluses given with them, as the records show them dosed, not the profile's carb ratio.",
+        ["rolling_figures.icr"] = "glucose_statistics.icr over each step's window.",
+        ["goals.icr"] = "A goal's value for glucose_statistics.icr, which is read from the records, not the profile.",
         ["settings_evidence.isfObserved"] = "The ISF the readings and boluses showed, not the profile's; the profile's is isfProfile.",
         ["settings_evidence.carbRatioObserved"] = "The carb ratio the readings and meals showed, not the profile's; the profile's is carbRatioProfile.",
         ["treatments.durationMinutes"] = "How long a temp basal or override ran: \"ratio\" is only a part of \"duration\".",

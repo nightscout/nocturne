@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Moq;
 using Nocturne.API.Reports;
+using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Reports.Derived;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;

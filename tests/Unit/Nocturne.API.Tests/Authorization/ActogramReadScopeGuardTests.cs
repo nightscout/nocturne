@@ -2,7 +2,6 @@ using System.Reflection;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
@@ -214,8 +213,7 @@ public class ActogramReadScopeGuardTests
         var httpContext = new DefaultHttpContext();
         httpContext.Items["GrantedScopes"] = Granted(Scope.StepCountRead);
 
-        var controller = new ActogramController(
-            service.Object, NullLogger<ActogramController>.Instance)
+        var controller = new ActogramController(service.Object)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };

@@ -3,6 +3,7 @@ using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Nocturne.API.Reports;
+using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Reports.Goals;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Identity;

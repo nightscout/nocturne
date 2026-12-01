@@ -5,17 +5,27 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Analytics;
 
 /// <summary>A window's <see cref="ReportAnalysisResult"/> and its insulin delivery figures.</summary>
 public sealed record RangeReads(ReportAnalysisResult Analytics, InsulinDeliveryStatistics InsulinDelivery);
 
+/// <summary>The target range schedule in force (<see cref="ActiveTargetRange"/>) and the time a window's readings spent against it.</summary>
+/// <param name="Time">Null where <see cref="IStatisticsService.CalculatePersonalRangeTime"/> has no answer.</param>
+public sealed record PersonalRangeRead(TargetRangeSchedule Schedule, PersonalRangeTimeInRange? Time);
+
 /// <summary>
 /// Reads the glucose, manual boluses, carb intakes and patient devices of a window and runs
 /// <see cref="IStatisticsService.AnalyzeGlucoseDataExtended"/> and
 /// <see cref="IStatisticsService.CalculateAveragedStats"/> over them.
 /// </summary>
+/// <remarks>
+/// <see cref="ReadAsync"/> reads every part. <see cref="ReadGlucoseAsync"/>, <see cref="Analyse"/> and
+/// <see cref="ReadPersonalRangeAsync"/> are its steps, for a caller that may read only some of the
+/// record categories: each step reads one category, or none.
+/// </remarks>
 public sealed class RangeAnalyticsReader(
     ISensorGlucoseRepository sensorGlucoseRepository,
     IBolusRepository bolusRepository,
@@ -26,7 +36,8 @@ public sealed class RangeAnalyticsReader(
     IActiveProfileResolver activeProfileResolver,
     ITargetRangeScheduleRepository targetRangeScheduleRepository,
     InsulinDeliveryReader insulinDelivery,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    ILogger<RangeAnalyticsReader> logger)
 {
     public Task<ReportAnalysisResult> ReadAsync(
         DateTime startDate,
@@ -71,13 +82,7 @@ public sealed class RangeAnalyticsReader(
 
         treatments ??= TreatmentRangeReads.Start(bolusRepository, carbIntakeRepository, startDt, endDt, ct);
 
-        // int.MaxValue limit mirrors ActogramReportService so dense tenants are never
-        // silently truncated (the cause of skewed report stats on high-frequency uploads).
-        // Unfiltered statistics compute over the canonical stream, never blended CGMs; one device's
-        // own series is read whole.
-        var glucoseTask = sensorGlucoseRepository.GetForAnalyticsAsync(
-            startDt, endDt, null, null, int.MaxValue, descending: false, patientDeviceId: patientDeviceId, ct: ct,
-            streams: patientDeviceId is null ? GlucoseStreams.Canonical : GlucoseStreams.All);
+        var glucoseTask = ReadGlucoseAsync(sensorGlucoseRepository, startDt, endDt, ct, patientDeviceId);
         var countsTask = sensorGlucoseRepository.CountByPatientDeviceAsync(startDt, endDt, patientDeviceId, ct);
         var devicesTask = patientDeviceRepository.GetByDateRangeAsync(startDt, endDt, ct: ct);
 
@@ -93,52 +98,84 @@ public sealed class RangeAnalyticsReader(
 
         return new ReportAnalysisResult
         {
-            Analysis = clock.Annotate(
-                statisticsService.AnalyzeGlucoseDataExtended(
-                    entries,
-                    boluses,
-                    carbs,
-                    StatisticsService.WindowDays(startDt, endDt),
-                    startDt,
-                    endDt,
-                    population,
-                    timeZone: clock.Zone
-                ),
-                StatisticsService.WindowDays(startDt, endDt, clock.Zone)),
+            Analysis = Analyse(entries, startDt, endDt, population, clock, boluses, carbs),
             AveragedStats = statisticsService.CalculateAveragedStats(entries, clock.Zone).ToList(),
             HourlyBandThresholds = statisticsService.HourlyBandThresholds,
             ContributingDevices = statisticsService.CalculateContributingDevices(readingCounts, devices).ToList(),
-            PersonalRange = await CalculatePersonalRangeAsync(entries, clock.Zone, ct),
+            PersonalRange = (await ReadPersonalRangeAsync(entries, clock.Zone, ct))?.Time,
             TimeZoneUnavailableReason = clock.Reason,
         };
     }
 
     /// <summary>
-    /// Computes time in the tenant's personal target range for the report window. Failure-isolated:
-    /// the personal range is optional garnish on the report, so a missing schedule or a failed
-    /// fetch returns null rather than failing the base analytics.
+    /// The window's readings, uncapped: any limit truncates a dense tenant's window and skews every
+    /// figure computed from it. Without <paramref name="patientDeviceId"/> they are the canonical
+    /// stream's, never blended CGMs; one device's own series is read whole.
     /// </summary>
-    private async Task<PersonalRangeTimeInRange?> CalculatePersonalRangeAsync(
-        List<SensorGlucose> entries,
-        TimeZoneInfo? tenantTimeZone,
-        CancellationToken ct
-    )
+    public static Task<IEnumerable<SensorGlucose>> ReadGlucoseAsync(
+        ISensorGlucoseRepository repository, DateTime startUtc, DateTime endUtc, CancellationToken ct, Guid? patientDeviceId = null) =>
+        repository.GetForAnalyticsAsync(
+            startUtc, endUtc, null, null, int.MaxValue, descending: false, patientDeviceId: patientDeviceId, ct: ct,
+            streams: patientDeviceId is null ? GlucoseStreams.Canonical : GlucoseStreams.All);
+
+    /// <summary>
+    /// <see cref="IStatisticsService.AnalyzeGlucoseDataExtended"/> over the window's readings, annotated
+    /// by <paramref name="clock"/>.
+    /// </summary>
+    /// <remarks>
+    /// <paramref name="boluses"/> and <paramref name="carbs"/> fill only
+    /// <see cref="ExtendedGlucoseAnalytics.TreatmentSummary"/>, which is null without them; no glucose
+    /// figure reads them.
+    /// </remarks>
+    public ExtendedGlucoseAnalytics Analyse(
+        IEnumerable<SensorGlucose> entries,
+        DateTime startUtc,
+        DateTime endUtc,
+        DiabetesPopulation population,
+        TenantClock clock,
+        IEnumerable<Bolus>? boluses = null,
+        IEnumerable<CarbIntake>? carbs = null) =>
+        clock.Annotate(
+            statisticsService.AnalyzeGlucoseDataExtended(
+                entries,
+                boluses ?? [],
+                carbs ?? [],
+                StatisticsService.WindowDays(startUtc, endUtc),
+                startUtc,
+                endUtc,
+                population,
+                timeZone: clock.Zone),
+            StatisticsService.WindowDays(startUtc, endUtc, clock.Zone));
+
+    /// <summary>
+    /// The tenant's target range schedule and the time <paramref name="entries"/> spent against it
+    /// (<see cref="ReadScheduleAsync"/>, <see cref="PersonalRange"/>).
+    /// </summary>
+    public async Task<PersonalRangeRead?> ReadPersonalRangeAsync(
+        IEnumerable<SensorGlucose> entries, TimeZoneInfo? tenantTimeZone, CancellationToken ct) =>
+        PersonalRange(await ReadScheduleAsync(ct), entries, tenantTimeZone);
+
+    /// <summary>
+    /// The target range schedule in force, or null when none is set or the store could not be read: the
+    /// personal range is an extra of the report, so a failed read leaves it out rather than failing the analysis.
+    /// </summary>
+    public async Task<TargetRangeSchedule?> ReadScheduleAsync(CancellationToken ct)
     {
         try
         {
-            var schedule = await ActiveTargetRange.ScheduleAsync(activeProfileResolver, targetRangeScheduleRepository, timeProvider, ct);
-            if (schedule is null || schedule.Entries.Count == 0)
-                return null;
-
-            return statisticsService.CalculatePersonalRangeTime(entries, schedule.Entries, tenantTimeZone);
+            return await ActiveTargetRange.ScheduleAsync(activeProfileResolver, targetRangeScheduleRepository, timeProvider, ct);
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
-            throw;
-        }
-        catch
-        {
+            logger.LogWarning(ex, "Could not read the target range schedule; the personal range is left out");
             return null;
         }
     }
+
+    /// <summary>The time <paramref name="entries"/> spent against <paramref name="schedule"/>, or null when it has no entries.</summary>
+    public PersonalRangeRead? PersonalRange(
+        TargetRangeSchedule? schedule, IEnumerable<SensorGlucose> entries, TimeZoneInfo? tenantTimeZone) =>
+        schedule is { Entries.Count: > 0 }
+            ? new PersonalRangeRead(schedule, statisticsService.CalculatePersonalRangeTime(entries, schedule.Entries, tenantTimeZone))
+            : null;
 }
