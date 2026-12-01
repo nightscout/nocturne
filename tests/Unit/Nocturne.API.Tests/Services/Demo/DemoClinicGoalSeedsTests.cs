@@ -121,16 +121,138 @@ public class DemoClinicGoalSeedsTests
     }
 
     [Fact]
-    public async Task A_site_that_holds_a_goal_gets_nothing_more()
+    public async Task A_second_seed_writes_nothing()
     {
         var store = new InMemoryGoals();
         var site = Guid.CreateVersion7();
-        await store.For(site).CreateAsync(
-            new GoalDraft("glucose_statistics", "mean", 14, GoalComparison.AtMost, 150, null, null), Owner, true, Now, CancellationToken.None);
+        (await DemoClinicSeeds.SeedGoalsAsync(store.For(site), "liam", Owner, Persona, Now, CancellationToken.None)).Should().BeTrue();
+        var first = store.Sites[site].ToList();
 
-        (await DemoClinicSeeds.SeedGoalsAsync(store.For(site), "sam", Owner, Persona, Now, CancellationToken.None)).Should().BeFalse();
+        (await DemoClinicSeeds.SeedGoalsAsync(store.For(site), "liam", Owner, Persona, Now.AddHours(3), CancellationToken.None))
+            .Should().BeFalse();
 
-        store.Sites[site].Select(g => g.Field).Should().Equal("mean");
+        store.Sites[site].Should().Equal(first);
+    }
+
+    [Fact]
+    public async Task A_goal_that_is_no_row_of_the_seed_is_left_and_the_seed_is_written_beside_it()
+    {
+        var store = new InMemoryGoals();
+        var site = Guid.CreateVersion7();
+        var visitors = Written(await store.For(site).CreateAsync(
+            new GoalDraft("glucose_statistics", "mean", 14, GoalComparison.AtMost, 150, null, null), Persona, false, Now, CancellationToken.None));
+
+        (await DemoClinicSeeds.SeedGoalsAsync(store.For(site), "sam", Owner, Persona, Now, CancellationToken.None)).Should().BeTrue();
+
+        store.Sites[site].Select(g => (g.Field, g.State)).Should().Equal(
+            ("mean", GoalState.Proposed), ("timeInRangePercent", GoalState.Active), ("cv", GoalState.Active));
+        store.Sites[site][0].Should().Be(visitors);
+    }
+
+    [Fact]
+    public async Task A_proposal_with_the_terms_of_a_row_and_another_author_is_not_that_row()
+    {
+        var store = new InMemoryGoals();
+        var site = Guid.CreateVersion7();
+        var visitors = Written(await store.For(site).CreateAsync(
+            new GoalDraft("glucose_statistics", "timeInRangePercent", 14, GoalComparison.AtLeast, 50, null, null),
+            Persona, false, Now, CancellationToken.None));
+
+        (await DemoClinicSeeds.SeedGoalsAsync(store.For(site), "tom", Owner, Persona, Now, CancellationToken.None)).Should().BeTrue();
+
+        store.Sites[site].Select(g => (g.Id == visitors.Id, g.State, g.ProposedBy)).Should().Equal(
+            (true, GoalState.Proposed, (Guid?)Persona), (false, GoalState.Active, (Guid?)Owner));
+    }
+
+    [Fact]
+    public async Task A_seed_that_stopped_part_way_is_finished_on_the_goals_it_wrote()
+    {
+        var store = new InMemoryGoals();
+        var site = Guid.CreateVersion7();
+        var proposal = Written(await store.For(site).CreateAsync(
+            new GoalDraft("glucose_statistics", "timeInRangePercent", 14, GoalComparison.AtLeast, 70, null, null),
+            Persona, false, Now.AddDays(-21), CancellationToken.None));
+
+        (await DemoClinicSeeds.SeedGoalsAsync(store.For(site), "sam", Owner, Persona, Now, CancellationToken.None)).Should().BeTrue();
+
+        var goals = store.Sites[site];
+        goals.Select(g => (g.Field, g.State)).Should().Equal(("timeInRangePercent", GoalState.Active), ("cv", GoalState.Active));
+        (goals[0].Id, goals[0].AgreedAt).Should().Be((proposal.Id, (DateTime?)Now.AddDays(-20)));
+    }
+
+    [Fact]
+    public async Task A_first_step_written_alone_is_reached_on_the_date_of_the_seed_and_replaced()
+    {
+        var store = new InMemoryGoals();
+        var site = Guid.CreateVersion7();
+        var first = Written(await store.For(site).CreateAsync(
+            new GoalDraft("glucose_statistics", "timeInRangePercent", 14, GoalComparison.AtLeast, 55, null, null),
+            Owner, true, Now.AddDays(-28), CancellationToken.None));
+
+        (await DemoClinicSeeds.SeedGoalsAsync(store.For(site), "liam", Owner, Persona, Now, CancellationToken.None)).Should().BeTrue();
+
+        var goals = store.Sites[site];
+        (goals[0].Id, goals[0].State, goals[0].ReachedAt).Should().Be((first.Id, GoalState.Reached, (DateTime?)Now.AddDays(-14)));
+        (goals[1].PreviousGoalId, goals[1].State).Should().Be(((Guid?)first.Id, GoalState.Active));
+    }
+
+    [Fact]
+    public async Task A_first_step_the_judging_reached_first_is_not_reached_again()
+    {
+        var store = new InMemoryGoals();
+        var site = Guid.CreateVersion7();
+        var first = Written(await store.For(site).CreateAsync(
+            new GoalDraft("glucose_statistics", "timeInRangePercent", 14, GoalComparison.AtLeast, 55, null, null),
+            Owner, true, Now.AddDays(-28), CancellationToken.None));
+        (await store.For(site).RecordReachedAsync(first.Id, Now.AddHours(-1), CancellationToken.None)).Should().BeTrue();
+
+        (await DemoClinicSeeds.SeedGoalsAsync(store.For(site), "liam", Owner, Persona, Now, CancellationToken.None)).Should().BeTrue();
+
+        store.Sites[site].Select(g => (g.State, g.ReachedAt)).Should().Equal(
+            (GoalState.Reached, (DateTime?)Now.AddHours(-1)), (GoalState.Active, (DateTime?)null));
+    }
+
+    [Fact]
+    public async Task A_refused_reached_event_stops_the_seed()
+    {
+        var store = new InMemoryGoals();
+        var site = Guid.CreateVersion7();
+        var goals = new Mock<IGoalRepository>();
+        goals.Setup(g => g.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<Goal>());
+        goals.Setup(g => g.CreateAsync(It.IsAny<GoalDraft>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Returns((GoalDraft draft, Guid subject, bool byOwner, DateTime at, CancellationToken ct) =>
+                store.For(site).CreateAsync(draft, subject, byOwner, at, ct));
+        goals.Setup(g => g.RecordReachedAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+
+        var seed = () => DemoClinicSeeds.SeedGoalsAsync(goals.Object, "liam", Owner, Persona, Now, CancellationToken.None);
+
+        await seed.Should().ThrowAsync<InvalidOperationException>().WithMessage("*reached*");
+        goals.Verify(
+            g => g.CreateAsync(It.IsAny<GoalDraft>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Once, "no next step is written over a first step with no reached event");
+    }
+
+    [Fact]
+    public async Task Of_two_goals_with_the_terms_and_author_of_a_row_the_older_is_that_row()
+    {
+        var store = new InMemoryGoals();
+        var site = Guid.CreateVersion7();
+        (await DemoClinicSeeds.SeedGoalsAsync(store.For(site), "rory", Owner, Persona, Now, CancellationToken.None)).Should().BeTrue();
+        var seeded = store.Sites[site].Single();
+        Written(await store.For(site).CreateAsync(
+            new GoalDraft("glucose_statistics", "timeAbove", 14, GoalComparison.AtMost, 25, null, null), Persona, false, Now, CancellationToken.None));
+
+        DemoClinicSeeds.SeededOf(DemoClinicSeeds.Goals["rory"], store.Sites[site], Owner, Persona).Should().Equal(seeded);
+    }
+
+    [Fact]
+    public void A_next_step_whose_goal_is_not_written_is_not_written()
+    {
+        var next = new Goal(
+            Guid.CreateVersion7(), "glucose_statistics", "timeInRangePercent", 14, GoalComparison.AtLeast, 70, null, GoalState.Proposed,
+            null, Owner, null, null, null, Now, []);
+
+        DemoClinicSeeds.SeededOf(DemoClinicSeeds.Goals["liam"], [next], Owner, Persona).Select(g => g?.Id).Should().Equal(new Guid?[] { null, null });
     }
 
     [Fact]
@@ -144,6 +266,12 @@ public class DemoClinicGoalSeedsTests
         var seed = () => DemoClinicSeeds.SeedGoalsAsync(goals.Object, "tom", Owner, Persona, Now, CancellationToken.None);
 
         await seed.Should().ThrowAsync<InvalidOperationException>().WithMessage("*ActiveForFact*");
+    }
+
+    private static Goal Written(GoalWrite write)
+    {
+        write.Change.Should().Be(GoalChange.Changed);
+        return write.Goal!;
     }
 
     private static async Task<IReadOnlyList<Goal>> SeedAsync(string key)

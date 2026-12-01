@@ -145,6 +145,54 @@ public class DemoTenantServiceResetTests : IDisposable
     }
 
     [Fact]
+    public async Task ProvisionAsync_ClearsTheGoalsCacheOfEachSiteItSeedsGoalsIn()
+    {
+        var hostId = SeedDemoTenant();
+
+        await _service.ProvisionAsync(hostId);
+
+        var seededSites = new List<Guid>();
+        foreach (var person in DemoClinic.People.Where(p => DemoClinicSeeds.Goals.ContainsKey(p.Key)))
+            seededSites.Add((await PersonOwnerAsync(person)).SiteId);
+        _goals.ClearedFamilies.Should().BeEquivalentTo(seededSites.Select(s => (s, TenantCacheFamily.Goals)));
+
+        _goals.ClearedFamilies.Clear();
+        await _service.ProvisionAsync(hostId);
+        _goals.ClearedFamilies.Should().BeEmpty("a provision that writes no goal leaves the cache as it is");
+    }
+
+    [Fact]
+    public async Task ProvisionAsync_ClearsTheGoalsCacheOfASiteWhoseSeedStopsAfterWriting()
+    {
+        var hostId = SeedDemoTenant();
+        _goals.RefuseReached = true;
+
+        var provision = () => _service.ProvisionAsync(hostId);
+
+        await provision.Should().ThrowAsync<InvalidOperationException>();
+        var (liamsSite, _) = await PersonOwnerAsync(DemoClinic.People.Single(p => p.Key == "liam"));
+        _goals.Sites[liamsSite].Should().ContainSingle("the first step is written before its reached event is refused");
+        _goals.ClearedFamilies.Should().Contain((liamsSite, TenantCacheFamily.Goals));
+    }
+
+    [Fact]
+    public async Task ProvisionAsync_WritesTheGoalsASiteLacksBesideTheGoalsItHolds()
+    {
+        var hostId = SeedDemoTenant();
+        await _service.ProvisionAsync(hostId);
+        var (siteId, _) = await PersonOwnerAsync(DemoClinic.People.Single(p => p.Key == "sam"));
+        var kept = _goals.Sites[siteId][0];
+        _goals.Sites[siteId].RemoveAt(1);
+        _goals.ClearedFamilies.Clear();
+
+        await _service.ProvisionAsync(hostId);
+
+        _goals.Sites[siteId].Select(g => g.Field).Should().Equal("timeInRangePercent", "cv");
+        _goals.Sites[siteId][0].Should().Be(kept);
+        _goals.ClearedFamilies.Should().Equal((siteId, TenantCacheFamily.Goals));
+    }
+
+    [Fact]
     public async Task ResetAsync_RetiresEachPersonOwnerQuietlyAndGivesTheSiteAFreshOne()
     {
         var hostId = SeedDemoTenant();

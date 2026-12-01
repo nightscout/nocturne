@@ -334,16 +334,27 @@ public sealed class DemoTenantService : IDemoPersonaReader
 
     /// <summary>
     /// Seeds the person's goals (<see cref="DemoClinicSeeds.SeedGoalsAsync"/>) in a scope of their site that reads as no
-    /// one and writes as the system; each goal's record names the subject that set, proposed or accepted it.
+    /// one and writes as the system; each goal's record names the subject that set, proposed or accepted it. A seed that
+    /// writes clears the goals the People overview keeps for the site (<see cref="TenantCacheFamily.Goals"/>).
     /// </summary>
     private async Task SeedGoalsAsync(
         TenantRecord tenant, DemoClinicPerson person, Guid ownerId, Guid personaId, CancellationToken ct)
     {
         await using var scope = TenantJobScope.Open(
             _scopes, new TenantContext(tenant.Id, tenant.Slug, tenant.DisplayName, tenant.IsActive, tenant.IsDemo), GoalSeedActor);
-        await DemoClinicSeeds.SeedGoalsAsync(
-            scope.ServiceProvider.GetRequiredService<IGoalRepository>(), person.Key, ownerId, personaId,
-            _time.GetUtcNow().UtcDateTime, ct);
+        // A seed that throws may have written some of the goals first.
+        var wrote = true;
+        try
+        {
+            wrote = await DemoClinicSeeds.SeedGoalsAsync(
+                scope.ServiceProvider.GetRequiredService<IGoalRepository>(), person.Key, ownerId, personaId,
+                _time.GetUtcNow().UtcDateTime, ct);
+        }
+        finally
+        {
+            if (wrote)
+                await scope.ServiceProvider.GetRequiredService<ITenantCache>().RemoveFamilyAsync(TenantCacheFamily.Goals, ct);
+        }
     }
 
     /// <summary>

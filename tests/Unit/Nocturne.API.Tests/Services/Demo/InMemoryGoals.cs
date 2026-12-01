@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Multitenancy;
+using Nocturne.API.Services.Caching;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Models.Goals;
@@ -18,11 +19,29 @@ internal sealed class InMemoryGoals
     /// <summary>Every site that holds a goal, and the goals of each, oldest first.</summary>
     public IReadOnlyDictionary<Guid, List<Goal>> Sites => _sites;
 
-    /// <summary>A scope factory whose scopes resolve a tenant accessor and this store's repository for that tenant.</summary>
+    /// <summary>Refuses every reached event, as when the judging job has recorded one first.</summary>
+    public bool RefuseReached { get; set; }
+
+    /// <summary>Each cache family a scope's tenant cache was told to clear, with the scope's tenant, in order.</summary>
+    public List<(Guid TenantId, string Family)> ClearedFamilies { get; } = [];
+
+    /// <summary>
+    /// A scope factory whose scopes resolve a tenant accessor, this store's repository for that tenant, and a tenant cache
+    /// that records each family it clears in <see cref="ClearedFamilies"/>.
+    /// </summary>
     public IServiceScopeFactory Scopes() =>
         new ServiceCollection()
             .AddScoped<ITenantAccessor, HttpContextTenantAccessor>()
             .AddScoped<IGoalRepository>(sp => For(sp.GetRequiredService<ITenantAccessor>().TenantId))
+            .AddScoped<ITenantCache>(sp =>
+            {
+                var tenantId = sp.GetRequiredService<ITenantAccessor>().TenantId;
+                var cache = new Mock<ITenantCache>();
+                cache.Setup(c => c.RemoveFamilyAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                    .Callback<string, CancellationToken>((family, _) => ClearedFamilies.Add((tenantId, family)))
+                    .Returns(Task.CompletedTask);
+                return cache.Object;
+            })
             .BuildServiceProvider()
             .GetRequiredService<IServiceScopeFactory>();
 
@@ -89,7 +108,7 @@ internal sealed class InMemoryGoals
         public Task<bool> RecordReachedAsync(Guid goalId, DateTime at, CancellationToken ct)
         {
             var index = Goals.FindIndex(g => g.Id == goalId);
-            if (index < 0 || Goals[index] is not { State: GoalState.Active, ReachedAt: null })
+            if (store.RefuseReached || index < 0 || Goals[index] is not { State: GoalState.Active, ReachedAt: null })
                 return Task.FromResult(false);
 
             Goals[index] = Goals[index] with { Events = [.. Goals[index].Events, new GoalEvent(GoalEventKind.Reached, null, null, at)] };

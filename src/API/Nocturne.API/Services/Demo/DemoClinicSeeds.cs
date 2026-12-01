@@ -109,39 +109,92 @@ internal static class DemoClinicSeeds
     };
 
     /// <summary>
-    /// Writes the goals of the person <paramref name="personKey"/> (<see cref="Goals"/>) through
-    /// <paramref name="goals"/>, the person's site, dated back from <paramref name="now"/>: each set by
-    /// <paramref name="ownerId"/>, or proposed by <paramref name="personaId"/> and accepted by the owner when the row says
-    /// so. Writes nothing to a site that holds any goal, so a second provision writes nothing.
+    /// Writes what the site of the person <paramref name="personKey"/> lacks of their goals (<see cref="Goals"/>) through
+    /// <paramref name="goals"/>, dated back from <paramref name="now"/>: each set by <paramref name="ownerId"/>, or
+    /// proposed by <paramref name="personaId"/> and accepted by the owner when the row says so. A row already written
+    /// (<see cref="SeededOf"/>) is only taken on as far as the row goes: accepted, or its reached event recorded. Goals
+    /// that are no row of the seed are left as they are. So a second call writes nothing, and a call after a seed that
+    /// stopped part-way writes the rest.
     /// </summary>
-    /// <returns>Whether it wrote the goals.</returns>
+    /// <returns>Whether it wrote anything.</returns>
+    /// <exception cref="InvalidOperationException">The repository refused a write, so the site is not as seeded.</exception>
     public static async Task<bool> SeedGoalsAsync(
         IGoalRepository goals, string personKey, Guid ownerId, Guid personaId, DateTime now, CancellationToken ct)
     {
-        if (!Goals.TryGetValue(personKey, out var seeds) || (await goals.GetAllAsync(ct)).Count > 0)
+        if (!Goals.TryGetValue(personKey, out var seeds))
             return false;
 
+        var seeded = SeededOf(seeds, await goals.GetAllAsync(ct), ownerId, personaId);
+        var wrote = false;
         Guid? previous = null;
-        foreach (var seed in seeds)
+        for (var i = 0; i < seeds.Count; i++)
         {
-            var draft = new GoalDraft(
-                Statistics, seed.Field, seed.Days, seed.Comparison, seed.Value,
-                seed.DueInDays is { } due ? DateOnly.FromDateTime(now).AddDays(due) : null,
-                seed.NextStep ? previous : null);
-            var created = Written(await goals.CreateAsync(
-                draft, seed.ProposedByClinic ? personaId : ownerId, !seed.ProposedByClinic, now.AddDays(-seed.SetDaysAgo), ct));
+            var seed = seeds[i];
+            var goal = seeded[i];
+            if (goal is null)
+            {
+                var draft = new GoalDraft(
+                    Statistics, seed.Field, seed.Days, seed.Comparison, seed.Value,
+                    seed.DueInDays is { } due ? DateOnly.FromDateTime(now).AddDays(due) : null,
+                    seed.NextStep ? previous : null);
+                goal = Written(await goals.CreateAsync(
+                    draft, AuthorOf(seed, ownerId, personaId), !seed.ProposedByClinic, now.AddDays(-seed.SetDaysAgo), ct));
+                wrote = true;
+            }
 
-            if (seed.AgreedDaysAgo is { } agreed)
-                Written(await goals.AcceptAsync(created.Id, ownerId, now.AddDays(-agreed), ct));
+            if (seed.AgreedDaysAgo is { } agreed && goal.State == GoalState.Proposed)
+            {
+                goal = Written(await goals.AcceptAsync(goal.Id, ownerId, now.AddDays(-agreed), ct));
+                wrote = true;
+            }
 
-            if (seed.ReachedDaysAgo is { } reached)
-                await goals.RecordReachedAsync(created.Id, now.AddDays(-reached), ct);
+            // The judging job records a reached event on any active goal it finds met, so one it records first refuses
+            // this one; refused, the goal would be reached on the job's date, not the seed's.
+            if (seed.ReachedDaysAgo is { } reached && goal.ReachedAt is null)
+            {
+                if (!await goals.RecordReachedAsync(goal.Id, now.AddDays(-reached), ct))
+                    throw new InvalidOperationException("The reached event of a seeded demo goal was refused.");
+                wrote = true;
+            }
 
-            previous = created.Id;
+            previous = goal.Id;
         }
 
-        return true;
+        return wrote;
     }
+
+    /// <summary>
+    /// The goal of <paramref name="all"/> (oldest first) each row of <paramref name="seeds"/> was written as, in the rows'
+    /// order; null for a row that is not written. A row is the oldest goal no earlier row took with its fact, comparison,
+    /// value and days, set or proposed by its author, and following the goal of the row before it when it is a next
+    /// step, or no goal when it is not.
+    /// </summary>
+    internal static IReadOnlyList<Goal?> SeededOf(
+        IReadOnlyList<DemoGoal> seeds, IReadOnlyList<Goal> all, Guid ownerId, Guid personaId)
+    {
+        var taken = new HashSet<Guid>();
+        var seeded = new Goal?[seeds.Count];
+        Guid? previous = null;
+        for (var i = 0; i < seeds.Count; i++)
+        {
+            var seed = seeds[i];
+            var author = AuthorOf(seed, ownerId, personaId);
+            var follows = seed.NextStep ? previous : null;
+            seeded[i] = seed.NextStep && previous is null
+                ? null
+                : all.FirstOrDefault(g => !taken.Contains(g.Id)
+                    && g.Dataset == Statistics && g.Field == seed.Field && g.Days == seed.Days
+                    && g.Comparison == seed.Comparison && g.Value.Equals(seed.Value)
+                    && g.ProposedBy == author && g.PreviousGoalId == follows);
+            if (seeded[i] is { } goal)
+                taken.Add(goal.Id);
+            previous = seeded[i]?.Id;
+        }
+
+        return seeded;
+    }
+
+    private static Guid AuthorOf(DemoGoal seed, Guid ownerId, Guid personaId) => seed.ProposedByClinic ? personaId : ownerId;
 
     private static Goal Written(GoalWrite write) =>
         write is { Change: GoalChange.Changed, Goal: { } goal }
