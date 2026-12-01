@@ -48145,11 +48145,11 @@ msgstr ""
 
 #: src/lib/components/connectors/AddConnectionDialog.svelte
 msgid "Sign in again to connect an app or create an API token."
-msgstr ""
+msgstr "Vuelve a iniciar sesión para conectar una aplicación o crear un token de API."
 
 #: src/lib/components/connectors/DataSourceSelectionView.svelte
 msgid "Sign in again to connect an app."
-msgstr ""
+msgstr "Vuelve a iniciar sesión para conectar una aplicación."
 
 #: src/lib/components/members/GuestLinksSection.svelte
 msgid "Sign in again to make a guest link."
@@ -48393,7 +48393,7 @@ msgstr ""
 
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
 msgid "<0/> Keep this connection"
-msgstr ""
+msgstr "<0/> Conservar esta conexión"
 
 #. 0: secretInUseStopsAt
 #: src/lib/components/connectors/ConnectorSetup.svelte
@@ -48403,7 +48403,7 @@ msgstr ""
 #. 0: savedSecretStopsAt
 #: src/lib/components/connectors/ConnectorSetup.svelte
 msgid "Your access ends on {0}. This credential stops then."
-msgstr ""
+msgstr "Tu acceso termina el {0}. A partir de entonces, esta credencial dejará de funcionar."
 
 #: src/lib/components/alerts/AlertRuleRow.svelte
 msgid "Waiting"
@@ -49057,15 +49057,15 @@ msgstr ""
 #: src/lib/components/connectors/ConnectorDangerZone.svelte
 #: src/lib/components/connectors/DataSourceManageDialog.svelte
 msgid "Only members who can manage this site's settings can delete synced data."
-msgstr ""
+msgstr "Solo los miembros que pueden gestionar los ajustes de este sitio pueden borrar los datos sincronizados."
 
 #: src/lib/components/connectors/ConnectorSetup.svelte
 msgid "Only members who can manage this site's settings can sign in to CareLink."
-msgstr ""
+msgstr "Solo los miembros que pueden gestionar los ajustes de este sitio pueden iniciar sesión en CareLink."
 
 #: src/lib/components/connectors/ConnectorSetup.svelte
 msgid "Only members who can set up this site's data sources can configure or enable this connector."
-msgstr ""
+msgstr "Solo los miembros que pueden configurar las fuentes de datos de este sitio pueden configurar o activar este conector."
 
 #: src/lib/components/connectors/ConnectorSetup.svelte
 msgid "Saving a Nightscout API secret here does not create an API secret for uploaders."
@@ -53158,7 +53158,7 @@ msgstr ""
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "Historical sync is not supported for this connector."
-msgstr ""
+msgstr "Este conector no admite la sincronización histórica."
 
 #: src/lib/components/connectors/HistoryReach.svelte
 msgid "A date range with no start date gets the last # hour of data."
