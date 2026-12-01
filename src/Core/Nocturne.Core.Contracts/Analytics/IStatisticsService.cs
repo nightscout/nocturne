@@ -295,11 +295,13 @@ public interface IStatisticsService
     /// Calculate comprehensive insulin delivery statistics.
     /// Algorithm boluses count as bolus insulin. Basal data comes from TempBasals and basalInjections (MDI); pass empty collections if none are available.
     /// </summary>
-    /// <param name="untilMills">Where a temp basal still running stops: now, or the window end when that comes first.</param>
+    /// <param name="suspensions">Time in them that no temp basal covers delivers no basal (<c>StatisticsService.ClipOverlappingTempBasals</c>).</param>
+    /// <param name="untilMills">Where a temp basal or suspension still running stops: now, or the window end when that comes first.</param>
     InsulinDeliveryStatistics CalculateInsulinDeliveryStatistics(
         IEnumerable<Bolus> boluses,
         IEnumerable<Bolus> algorithmBoluses,
         IEnumerable<TempBasal> tempBasals,
+        PumpSuspensions suspensions,
         IEnumerable<CarbIntake> carbIntakes,
         DateTime startDate,
         DateTime endDate,
@@ -391,11 +393,13 @@ public interface IStatisticsService
     /// insulin gets a row but is not counted in <see cref="DailyBasalBolusRatioResponse.DaysWithData"/>.
     /// </summary>
     /// <param name="startDate">Start of the window; a temp basal that began before it counts from here.</param>
+    /// <param name="suspensions">As for <see cref="CalculateInsulinDeliveryStatistics"/>.</param>
     /// <param name="untilMills">As for <see cref="CalculateInsulinDeliveryStatistics"/>.</param>
     DailyBasalBolusRatioResponse CalculateDailyBasalBolusRatios(
         IEnumerable<Bolus> boluses,
         IEnumerable<Bolus> algorithmBoluses,
         IEnumerable<TempBasal> tempBasals,
+        PumpSuspensions suspensions,
         DateTime startDate,
         long untilMills,
         TimeZoneInfo userTimeZone,
@@ -409,9 +413,11 @@ public interface IStatisticsService
     /// hour to bucket on. Basal injections count as scheduled basal, as in
     /// <see cref="CalculateHourlyInsulinDelivery"/>.
     /// </summary>
+    /// <param name="suspensions">As for <see cref="CalculateInsulinDeliveryStatistics"/>.</param>
     /// <param name="untilMills">As for <see cref="CalculateInsulinDeliveryStatistics"/>.</param>
     BasalAnalysisResponse CalculateBasalAnalysis(
         IEnumerable<TempBasal> tempBasals,
+        PumpSuspensions suspensions,
         DateTime startDate,
         DateTime endDate,
         long untilMills,
@@ -431,9 +437,11 @@ public interface IStatisticsService
     /// <paramref name="profileBasalSegments"/> is the profile's schedule over the window; it fills
     /// <see cref="HourlyInsulinDeliveryPoint.ProfileBasalRate"/> and is left at zero when absent.
     /// </summary>
+    /// <param name="suspensions">As for <see cref="CalculateInsulinDeliveryStatistics"/>.</param>
     /// <param name="untilMills">As for <see cref="CalculateInsulinDeliveryStatistics"/>.</param>
     HourlyInsulinDeliveryResponse CalculateHourlyInsulinDelivery(
         IEnumerable<TempBasal> tempBasals,
+        PumpSuspensions suspensions,
         IEnumerable<Bolus> boluses,
         IEnumerable<Bolus> algorithmBoluses,
         DateTime startDate,
@@ -457,6 +465,7 @@ public interface IStatisticsService
     /// <paramref name="tempBasals"/> already holds any profile basal standing in for the pump's.
     /// A period with too few readings carries only its counts.
     /// </summary>
+    /// <param name="suspensions">As for <see cref="CalculateInsulinDeliveryStatistics"/>.</param>
     /// <param name="untilMills">As for <see cref="CalculateInsulinDeliveryStatistics"/>.</param>
     PeriodStatistics CalculatePeriodStatistics(
         int periodDays,
@@ -466,6 +475,7 @@ public interface IStatisticsService
         IReadOnlyCollection<Bolus> manualBoluses,
         IReadOnlyCollection<Bolus> algorithmBoluses,
         IReadOnlyCollection<TempBasal> tempBasals,
+        PumpSuspensions suspensions,
         IReadOnlyCollection<BasalInjection> basalInjections,
         IReadOnlyCollection<CarbIntake> carbs,
         IReadOnlyCollection<DeviceEvent> deviceEvents,
@@ -476,6 +486,7 @@ public interface IStatisticsService
     /// Per-day glucose, treatment and basal figures for the calendar punch-card view, bucketed into
     /// the tenant's local days from <paramref name="startDate"/> to <paramref name="endDate"/> inclusive.
     /// </summary>
+    /// <param name="suspensions">As for <see cref="CalculateInsulinDeliveryStatistics"/>.</param>
     /// <param name="now">Ends the window of a range that has not finished, and sets which day is today.</param>
     PunchCardResponse CalculatePunchCard(
         IEnumerable<SensorGlucose> glucose,
@@ -483,6 +494,7 @@ public interface IStatisticsService
         IEnumerable<Bolus> algorithmBoluses,
         IEnumerable<CarbIntake> carbs,
         IEnumerable<TempBasal> tempBasals,
+        PumpSuspensions suspensions,
         IEnumerable<BasalInjection> basalInjections,
         DateOnly startDate,
         DateOnly endDate,

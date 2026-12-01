@@ -27,7 +27,7 @@ public class InsulinToCarbRatioTests
     private InsulinDeliveryStatistics Delivery(
         IEnumerable<Bolus> boluses, IEnumerable<CarbIntake> carbs, IEnumerable<Bolus>? algorithmBoluses = null) =>
         _statisticsService.CalculateInsulinDeliveryStatistics(
-            boluses, algorithmBoluses ?? [], Array.Empty<TempBasal>(), carbs, DayStart, DayEnd, new DateTimeOffset(DayEnd).ToUnixTimeMilliseconds());
+            boluses, algorithmBoluses ?? [], Array.Empty<TempBasal>(), PumpSuspensions.None, carbs, DayStart, DayEnd, new DateTimeOffset(DayEnd).ToUnixTimeMilliseconds());
 
     private static (List<Bolus> Boluses, List<CarbIntake> Carbs) ExampleDay() =>
     (

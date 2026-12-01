@@ -259,6 +259,7 @@ internal sealed class ReportRunCache
                     Within(insulin.ManualBoluses, b => b.Timestamp, from),
                     Within(insulin.AlgorithmBoluses, b => b.Timestamp, from),
                     Within(insulin.TempBasals, t => t.StartTimestamp, StatisticsService.TempBasalReadStart(from)),
+                    insulin.Suspensions,
                     Within(insulin.BasalInjections, i => i.Timestamp, from)),
                 Within(Records.Carbs, c => c.Timestamp, from));
         }

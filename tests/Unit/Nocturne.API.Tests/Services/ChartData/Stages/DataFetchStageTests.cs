@@ -3,11 +3,13 @@ using System.Diagnostics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using FluentAssertions;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.ChartData;
 using Nocturne.API.Services.ChartData.Stages;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -15,10 +17,12 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Infrastructure.Data.Abstractions;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.Services.ChartData.Stages;
 
@@ -571,6 +575,51 @@ public class DataFetchStageTests
 
         result.DisplayTempBasals.Should().ContainSingle()
             .Which.EndMills.Should().Be(now);
+    }
+
+    private const long SuspendedFrom = StartTime + 2 * 60 * 60 * 1000L;
+    private const long SuspendedTo = SuspendedFrom + 60 * 60 * 1000L;
+
+    [Fact]
+    public async Task ExecuteAsync_APumpSuspensionNoTempBasalCovers_DrawsNoBasal()
+    {
+        MockStateSpans.Hold(_mockStateSpanRepo, MockStateSpans.Suspension(SuspendedFrom, SuspendedTo));
+
+        var fetched = await _stage.ExecuteAsync(Window(includeHealthSeries: false), CancellationToken.None);
+
+        fetched.DisplayTempBasals.Select(t => (t.StartMills, t.EndMills, t.Rate, t.Origin)).Should().Equal(
+            (SuspendedFrom, (long?)SuspendedTo, (double?)0.0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_APumpSuspensionNoTempBasalCovers_WithholdsTheScheduledBasalFromIob()
+    {
+        MockStateSpans.Hold(_mockStateSpanRepo, MockStateSpans.Suspension(SuspendedFrom, SuspendedTo));
+        var schedule = new TherapySnapshot(
+            3.0, TherapySnapshot.DefaultCarbsPerHour, null, null, 0, null, null,
+            [new ScheduleEntry { TimeAsSeconds = 0, Value = 1.0 }]);
+        var timelines = new Mock<ITherapyTimelineResolver>();
+        timelines
+            .Setup(r => r.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long from, long to, string? _, CancellationToken _) =>
+                new TherapyTimeline([new TherapySegment(from, to, schedule)]));
+        var basalSeries = new Mock<IBasalSeriesBuilder>();
+        basalSeries
+            .Setup(b => b.BuildAsync(
+                It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<double>(),
+                It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var iobStage = new IobCobComputeStage(
+            new IobCalculator(
+                Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), Mock.Of<IBasalSegmentService>(),
+                Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(), MockStateSpans.Empty().Object),
+            Mock.Of<ICobCalculator>(), basalSeries.Object, timelines.Object,
+            TestTenantCache.Create(new MemoryCache(new MemoryCacheOptions())), NullLogger<IobCobComputeStage>.Instance);
+
+        var fetched = await _stage.ExecuteAsync(Window(includeHealthSeries: false), CancellationToken.None);
+        var computed = await iobStage.ExecuteAsync(fetched with { DefaultBasalRate = 1.0 }, CancellationToken.None);
+
+        computed.IobSeries.Single(p => p.Timestamp == SuspendedTo).Value.Should().BeLessThan(-0.1);
     }
 
     [Fact]

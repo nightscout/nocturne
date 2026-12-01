@@ -96,10 +96,10 @@ public class IobController : ControllerBase
     {
         var calculationTime = time ?? _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
 
-        var (boluses, tempBasals, _) = await _iobCobReader.ReadInputsAsync(calculationTime, cancellationToken);
+        var (boluses, tempBasals, _, suspensions) = await _iobCobReader.ReadInputsAsync(calculationTime, cancellationToken);
 
         var iobResult = await _iobCalculator.CalculateFromTreatmentsAsync(
-            boluses, tempBasals, calculationTime, cancellationToken);
+            boluses, tempBasals, suspensions, calculationTime, cancellationToken);
 
         return Ok(iobResult);
     }

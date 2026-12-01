@@ -251,7 +251,7 @@ public class WidgetSummaryService : IWidgetSummaryService
 
         var pumpFrom = nowUtc - PumpLookback;
         var temps = await _insulinDelivery.ReadTempBasalsAsync(pumpFrom, nowUtc, cancellationToken);
-        if (StatisticsService.DeliveredWithin(temps, pumpFrom, now).Count > 0)
+        if (StatisticsService.DeliveredWithin(temps, PumpSuspensions.None, pumpFrom, now).Count > 0)
         {
             return;
         }

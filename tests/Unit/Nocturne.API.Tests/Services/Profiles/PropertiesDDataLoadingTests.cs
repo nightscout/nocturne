@@ -310,6 +310,6 @@ public class PropertiesDDataLoadingTests
         return new IobCobReading(
             new IobResult { Iob = 1.2, LastBolus = bolus },
             new CobResult { Cob = 10, IsDecaying = 1, LastCarbs = carbs },
-            new IobCobInputs([bolus], [], [carbs]));
+            new IobCobInputs([bolus], [], [carbs], PumpSuspensions.None));
     }
 }

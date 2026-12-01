@@ -49,7 +49,7 @@ public sealed class PunchCardReader(
 
         var insulin = treatments
             ? await insulinDelivery.ReadRecordsAsync(startUtc, endUtc, ct, glucoseTask, carbTask)
-            : new InsulinRecords([], [], [], []);
+            : new InsulinRecords([], [], [], PumpSuspensions.None, []);
 
         var glucose = (await glucoseTask).ToList();
         var carbs = (await carbTask).ToList();
@@ -60,6 +60,7 @@ public sealed class PunchCardReader(
             insulin.AlgorithmBoluses,
             carbs,
             insulin.TempBasals,
+            insulin.Suspensions,
             insulin.BasalInjections,
             startDate,
             endDate,

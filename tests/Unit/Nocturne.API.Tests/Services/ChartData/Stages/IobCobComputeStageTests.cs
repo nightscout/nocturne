@@ -526,7 +526,7 @@ public class IobCobComputeStageTests
             .Returns(() => new IobResult { Iob = calculated });
 
         List<double> At(long now) => _stage
-            .BuildIobCobSeries(boluses, [], start, start + 5 * minute, now, 5, [], timeline, [], aps)
+            .BuildIobCobSeries(boluses, [], start, start + 5 * minute, now, 5, [], PumpSuspensions.None, timeline, [], aps)
             .iobSeries.Select(p => p.Value).ToList();
 
         var firstTickLive = At(start + 3 * minute);
@@ -557,7 +557,7 @@ public class IobCobComputeStageTests
             .Returns(new IobResult { Iob = 2.0 });
 
         List<long> TicksFrom(long start) => _stage
-            .BuildIobCobSeries(boluses, [], start, start + 5 * minute, start + 60 * minute, 5, [], timeline, [])
+            .BuildIobCobSeries(boluses, [], start, start + 5 * minute, start + 60 * minute, 5, [], PumpSuspensions.None, timeline, [])
             .iobSeries.Select(p => p.Timestamp).ToList();
 
         var first = TicksFrom(TestMills);
@@ -947,6 +947,24 @@ public class IobCobComputeStageTests
             OnlyIob);
 
         (first, second).Should().Be((1.0, -1.0));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ASuspensionBegunSinceTheLastTick_InvalidatesCachedSeries()
+    {
+        BasalIobIs(pieces => pieces.Count(p => p.Origin == TempBasalOrigin.Suspended));
+        var window = WindowOf(temps: [Temp(TestMills - 20 * Minute, TestMills - 10 * Minute, rate: 2.0)]) with
+        {
+            EndTime = TestMills + 10 * Minute,
+            NowMills = TestMills + 5 * Minute,
+        };
+
+        var (first, second) = await TwoRuns(
+            window,
+            window with { Suspensions = PumpSuspensions.Of([MockStateSpans.Suspension(TestMills + 2 * Minute, null)]) },
+            result => result.IobSeries.Max(p => p.Value));
+
+        (first, second).Should().Be((0.0, 1.0));
     }
 
     [Fact]

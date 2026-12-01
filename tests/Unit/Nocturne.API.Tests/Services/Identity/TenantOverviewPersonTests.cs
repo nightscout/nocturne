@@ -143,7 +143,7 @@ public class TenantOverviewPersonTests
             OnBoard = new IobCobReading(
                 new IobResult { Iob = 1.2349, ReportedByDevice = true },
                 new CobResult { Cob = 12.5, ReportedByDevice = true },
-                new IobCobInputs([], [], [])),
+                new IobCobInputs([], [], [], PumpSuspensions.None)),
         };
 
         var person = await harness.Service.GetPersonAsync(
@@ -510,7 +510,7 @@ public class TenantOverviewPersonTests
 
         /// <summary>What the reader totals for every person.</summary>
         public IobCobReading OnBoard { get; set; } =
-            new(new IobResult(), new CobResult(), new IobCobInputs([], [], [])) { InsulinInWindow = false };
+            new(new IobResult(), new CobResult(), new IobCobInputs([], [], [], PumpSuspensions.None)) { InsulinInWindow = false };
 
         private int _onBoardReads;
 

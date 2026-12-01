@@ -21,5 +21,5 @@ public static class TestIobCobReader
     }
 
     private static IobCobInputs NoInputs() =>
-        new(new List<Bolus>(), new List<TempBasal>(), new List<CarbIntake>());
+        new(new List<Bolus>(), new List<TempBasal>(), new List<CarbIntake>(), PumpSuspensions.None);
 }

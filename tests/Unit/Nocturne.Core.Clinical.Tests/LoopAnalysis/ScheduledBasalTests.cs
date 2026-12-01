@@ -51,13 +51,13 @@ public class ScheduledBasalTests
     private static ActedInsulin ActedOverTheTemp(double profile, ScaleFactorInterval[] overrides, TempBasal temp)
     {
         var therapy = Therapy(profile);
-        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals([temp], To);
+        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals([temp], PumpSuspensions.None, To);
         var delivered = NetInsulinAboveSchedule.DeliveredFromSeries(
             [new BasalPoint { Timestamp = TempStart, Rate = temp.Rate!.Value, Origin = BasalDeliveryOrigin.Algorithm }],
             TempEnd, evidence);
         var scheduled = new ScheduledBasal(therapy.BasalSegments(), overrides);
         var ticks = IobCobSeries.Build(
-            Calculator, Mock.Of<ICobCalculator>(), [], [], [temp], therapy, scheduled, null,
+            Calculator, Mock.Of<ICobCalculator>(), [], [], [temp], PumpSuspensions.None, therapy, scheduled, null,
             From, To, To, 5 * Minute);
 
         var inputs = new SettingsEvidenceInputs

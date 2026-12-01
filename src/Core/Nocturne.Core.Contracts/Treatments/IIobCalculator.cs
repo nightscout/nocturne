@@ -7,9 +7,11 @@ public interface IIobCalculator
 {
     /// <summary>
     /// Total IOB at <paramref name="time"/>: a recent device's own, else the boluses plus the net basal
-    /// IOB of the temp basals as delivered (<c>StatisticsService.ClipOverlappingTempBasals</c>), on the
-    /// model <c>IobCalculator.CalcNetBasal</c> describes.
+    /// IOB of the temp basals and <paramref name="suspensions"/> as delivered
+    /// (<c>StatisticsService.ClipOverlappingTempBasals</c>), on the model <c>IobCalculator.CalcNetBasal</c>
+    /// describes.
     /// </summary>
+    /// <param name="suspensions">Time in them that no temp basal covers delivers no basal.</param>
     /// <param name="deliveredUntil">When temp basals stop delivering; <paramref name="time"/> when null
     /// or later. A reading after the present, such as the carb delay's activity at a future decay time,
     /// passes the present so a running temp does not deliver into the future.</param>
@@ -18,6 +20,7 @@ public interface IIobCalculator
     Task<IobResult> CalculateTotalAsync(
         List<Bolus> boluses,
         List<TempBasal>? tempBasals,
+        PumpSuspensions suspensions,
         long time,
         long? deliveredUntil = null,
         bool live = false,
@@ -28,7 +31,7 @@ public interface IIobCalculator
     /// no device snapshot is recent, whether or not one is.
     /// </summary>
     Task<IobResult> CalculateFromTreatmentsAsync(
-        List<Bolus> boluses, List<TempBasal>? tempBasals, long time, CancellationToken ct = default);
+        List<Bolus> boluses, List<TempBasal>? tempBasals, PumpSuspensions suspensions, long time, CancellationToken ct = default);
 
     IobResult FromBoluses(List<Bolus> boluses, long currentTime);
     IobContribution CalcBolus(Bolus bolus, long currentTime);

@@ -128,7 +128,7 @@ public class WidgetSummaryServiceIobCobTests
     }
 
     private static IobCobReading Reading(IobResult iob, CobResult? cob, bool insulin, bool carbs = false) =>
-        new(iob, cob, new IobCobInputs([], [], carbs ? [new CarbIntake()] : []))
+        new(iob, cob, new IobCobInputs([], [], carbs ? [new CarbIntake()] : [], PumpSuspensions.None))
         {
             InsulinInWindow = insulin,
         };

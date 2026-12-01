@@ -29,6 +29,7 @@ using Nocturne.Infrastructure.Data.Abstractions;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 using static Nocturne.API.Tests.Services.Identity.TenantOverviewTestKit;
 
@@ -584,7 +585,7 @@ public partial class TenantOverviewReviewTests
                         Mock.Of<ICarbIntakeRepository>(),
                         Mock.Of<ITempBasalRepository>(),
                         Mock.Of<IBasalInjectionRepository>(),
-                        Mock.Of<IStateSpanRepository>(),
+                        MockStateSpans.Empty().Object,
                         Mock.Of<IBasalSegmentService>(),
                         therapy.Object,
                         statistics,

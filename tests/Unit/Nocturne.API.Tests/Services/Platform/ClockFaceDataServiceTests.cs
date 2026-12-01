@@ -71,7 +71,7 @@ public class ClockFaceDataServiceTests
     {
         _iobCob.Setup(r => r.ReadTotalAsync(It.IsAny<long>(), true, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new IobCobReading(
-                new IobResult { Iob = 1.2349, ReportedByDevice = true }, new CobResult(), new IobCobInputs([], [], [])));
+                new IobResult { Iob = 1.2349, ReportedByDevice = true }, new CobResult(), new IobCobInputs([], [], [], PumpSuspensions.None)));
 
         var data = await Service().ReadAsync(
             Face(new ClockElement { Type = "iob" }, new ClockElement { Type = "cob" }), AllScopes, CancellationToken.None);

@@ -7,6 +7,7 @@ using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.TestDoubles;
 
@@ -26,7 +27,7 @@ internal static class AnalyticsReaderServices
         services.TryAddSingleton(Mock.Of<ITempBasalRepository>());
         services.TryAddSingleton(Mock.Of<IBasalInjectionRepository>());
         services.TryAddSingleton(Mock.Of<IPatientDeviceRepository>());
-        services.TryAddSingleton(Mock.Of<IStateSpanRepository>());
+        services.TryAddSingleton(MockStateSpans.Empty().Object);
         services.TryAddSingleton(Mock.Of<IBasalSegmentService>());
         services.TryAddSingleton(Mock.Of<ITherapySettingsResolver>());
         services.TryAddSingleton(Mock.Of<IActiveProfileResolver>());

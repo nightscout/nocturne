@@ -70,6 +70,9 @@ public sealed record ChartDataContext
     public IReadOnlyList<DeviceEvent> DeviceEventList { get; init; } = [];
     public IReadOnlyList<TempBasal> TempBasalList { get; init; } = [];
 
+    /// <summary>The pump suspensions over the time <see cref="TempBasalList"/> was read over.</summary>
+    public PumpSuspensions Suspensions { get; init; } = PumpSuspensions.None;
+
     /// <summary>
     /// Temp basals as delivered that overlap the display window (StartTime..EndTime), which every
     /// reader of the window's basal delivery reads.

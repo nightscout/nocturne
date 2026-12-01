@@ -30,6 +30,7 @@ using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Cache.Abstractions;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Analytics;
@@ -230,6 +231,7 @@ public partial class StatisticsControllerTests
                 It.IsAny<IEnumerable<Bolus>>(),
                 It.IsAny<IEnumerable<Bolus>>(),
                 It.IsAny<IEnumerable<TempBasal>>(),
+                It.IsAny<PumpSuspensions>(),
                 It.IsAny<DateTime>(),
                 It.IsAny<long>(),
                 It.IsAny<TimeZoneInfo>(),
@@ -859,10 +861,11 @@ public partial class StatisticsControllerTests
         _statsServiceMock
             .Setup(s => s.CalculateBasalAnalysis(
                 It.IsAny<IEnumerable<TempBasal>>(),
+                It.IsAny<PumpSuspensions>(),
                 It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<long>(), It.IsAny<TimeZoneInfo?>(),
                 It.IsAny<IEnumerable<BasalInjection>?>()))
-            .Callback<IEnumerable<TempBasal>, DateTime, DateTime, long, TimeZoneInfo?, IEnumerable<BasalInjection>?>(
-                (tempBasals, _, _, _, _, _) => synthesized = tempBasals.ToList())
+            .Callback<IEnumerable<TempBasal>, PumpSuspensions, DateTime, DateTime, long, TimeZoneInfo?, IEnumerable<BasalInjection>?>(
+                (tempBasals, _, _, _, _, _, _) => synthesized = tempBasals.ToList())
             .Returns(new BasalAnalysisResponse());
 
         await CreateController().GetBasalAnalysis(start, start.AddDays(1));
@@ -874,6 +877,63 @@ public partial class StatisticsControllerTests
                 DateTimeOffset.FromUnixTimeMilliseconds(s.StartMills).UtcDateTime,
                 (DateTime?)DateTimeOffset.FromUnixTimeMilliseconds(s.EndMills).UtcDateTime,
                 s.UnitsPerHour)));
+    }
+
+    [Fact]
+    public async Task GetBasalAnalysis_WithNoTempBasals_CountsNoScheduledBasalWhileThePumpIsSuspended()
+    {
+        var start = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+        SetupEmptyTreatments();
+        _therapySettingsResolverMock
+            .Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _basalSegmentsMock
+            .Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Returns(AsAsync([new BasalSegment(Mills(start), Mills(start.AddDays(1)), 1.0, 1.0, "Default")]));
+        MockStateSpans.Hold(
+            _stateSpanRepoMock, MockStateSpans.Suspension(Mills(start.AddHours(6)), Mills(start.AddHours(7))));
+
+        var result = await CreateController(statisticsService: new StatisticsService(TimeProvider.System))
+            .GetBasalAnalysis(start, start.AddDays(1));
+
+        var payload = result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<BasalAnalysisResponse>().Subject;
+        payload.Stats.TotalDelivered.Should().Be(23);
+        payload.Stats.MinRate.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task GetBasalAnalysis_OverAPumpSuspensionLeftOpenAtTheStartOfATwoDayWindow_WithholdsTheScheduleForTheLongestTempBasalOnly()
+    {
+        var start = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+        SetupEmptyTreatments();
+        SetupProfileOf(1.0, start);
+        MockStateSpans.Hold(_stateSpanRepoMock, MockStateSpans.Suspension(Mills(start), null));
+
+        var result = await CreateController(statisticsService: new StatisticsService(TimeProvider.System))
+            .GetBasalAnalysis(start, start.AddDays(2));
+
+        result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<BasalAnalysisResponse>().Subject
+            .Stats.TotalDelivered.Should().Be(24);
+    }
+
+    [Fact]
+    public async Task GetHourlyInsulinDelivery_WithNoTempBasals_CountsNoScheduledBasalWhileThePumpIsSuspended()
+    {
+        var start = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+        SetupEmptyTreatments();
+        SetupProfileOf(1.0, start);
+        MockStateSpans.Hold(
+            _stateSpanRepoMock, MockStateSpans.Suspension(Mills(start.AddHours(6)), Mills(start.AddHours(7))));
+
+        var result = await CreateController(statisticsService: new StatisticsService(TimeProvider.System))
+            .GetHourlyInsulinDelivery(start, start.AddDays(1));
+
+        var hours = result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<HourlyInsulinDeliveryResponse>().Subject.Hours;
+        hours.Single(h => h.Hour == 6).Basal.Should().Be(0);
+        hours.Where(h => h.Hour != 6).Should().OnlyContain(h => h.Basal == 1);
     }
 
     [Fact]
@@ -898,10 +958,11 @@ public partial class StatisticsControllerTests
         _statsServiceMock
             .Setup(s => s.CalculateBasalAnalysis(
                 It.IsAny<IEnumerable<TempBasal>>(),
+                It.IsAny<PumpSuspensions>(),
                 It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<long>(), It.IsAny<TimeZoneInfo?>(),
                 It.IsAny<IEnumerable<BasalInjection>?>()))
-            .Callback<IEnumerable<TempBasal>, DateTime, DateTime, long, TimeZoneInfo?, IEnumerable<BasalInjection>?>(
-                (tempBasals, _, _, _, _, _) => synthesized = tempBasals.ToList())
+            .Callback<IEnumerable<TempBasal>, PumpSuspensions, DateTime, DateTime, long, TimeZoneInfo?, IEnumerable<BasalInjection>?>(
+                (tempBasals, _, _, _, _, _, _) => synthesized = tempBasals.ToList())
             .Returns(new BasalAnalysisResponse());
 
         await CreateController().GetBasalAnalysis(start, start.AddDays(1));
@@ -948,7 +1009,7 @@ public partial class StatisticsControllerTests
             x => x.GetSegmentsAsync(Mills(start.AddHours(-24)), Mills(start.AddDays(1)), cts.Token), Times.Once);
         _stateSpanRepoMock.Verify(
             r => r.GetByCategories(
-                It.IsAny<IEnumerable<StateSpanCategory>>(), start.AddHours(-24), start.AddDays(1), cts.Token),
+                It.Is<IEnumerable<StateSpanCategory>>(c => c.Contains(StateSpanCategory.Override)), start.AddHours(-24), start.AddDays(1), cts.Token),
             Times.Once);
     }
 
@@ -1052,12 +1113,12 @@ public partial class StatisticsControllerTests
         List<TempBasal>? passed = null;
         _statsServiceMock
             .Setup(s => s.CalculateHourlyInsulinDelivery(
-                It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<IEnumerable<Bolus>>(),
+                It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<PumpSuspensions>(), It.IsAny<IEnumerable<Bolus>>(),
                 It.IsAny<IEnumerable<Bolus>>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<long>(),
                 It.IsAny<TimeZoneInfo>(), It.IsAny<IEnumerable<BasalInjection>?>(),
                 It.IsAny<IEnumerable<BasalSegment>?>()))
-            .Callback<IEnumerable<TempBasal>, IEnumerable<Bolus>, IEnumerable<Bolus>, DateTime, DateTime, long, TimeZoneInfo?, IEnumerable<BasalInjection>?, IEnumerable<BasalSegment>?>(
-                (tempBasals, _, _, _, _, _, _, _, _) => passed = tempBasals.ToList())
+            .Callback<IEnumerable<TempBasal>, PumpSuspensions, IEnumerable<Bolus>, IEnumerable<Bolus>, DateTime, DateTime, long, TimeZoneInfo?, IEnumerable<BasalInjection>?, IEnumerable<BasalSegment>?>(
+                (tempBasals, _, _, _, _, _, _, _, _, _) => passed = tempBasals.ToList())
             .Returns(new HourlyInsulinDeliveryResponse());
 
         await CreateController().GetHourlyInsulinDelivery(start, start.AddDays(1));
@@ -1083,12 +1144,12 @@ public partial class StatisticsControllerTests
         List<BasalSegment>? passed = null;
         _statsServiceMock
             .Setup(s => s.CalculateHourlyInsulinDelivery(
-                It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<IEnumerable<Bolus>>(),
+                It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<PumpSuspensions>(), It.IsAny<IEnumerable<Bolus>>(),
                 It.IsAny<IEnumerable<Bolus>>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<long>(),
                 It.IsAny<TimeZoneInfo>(), It.IsAny<IEnumerable<BasalInjection>?>(),
                 It.IsAny<IEnumerable<BasalSegment>?>()))
-            .Callback<IEnumerable<TempBasal>, IEnumerable<Bolus>, IEnumerable<Bolus>, DateTime, DateTime, long, TimeZoneInfo?, IEnumerable<BasalInjection>?, IEnumerable<BasalSegment>?>(
-                (_, _, _, _, _, _, _, _, segments) => passed = segments?.ToList())
+            .Callback<IEnumerable<TempBasal>, PumpSuspensions, IEnumerable<Bolus>, IEnumerable<Bolus>, DateTime, DateTime, long, TimeZoneInfo?, IEnumerable<BasalInjection>?, IEnumerable<BasalSegment>?>(
+                (_, _, _, _, _, _, _, _, _, segments) => passed = segments?.ToList())
             .Returns(new HourlyInsulinDeliveryResponse());
 
         await CreateController().GetHourlyInsulinDelivery(start, start.AddDays(1));
@@ -1105,12 +1166,12 @@ public partial class StatisticsControllerTests
         List<BasalSegment>? passed = null;
         _statsServiceMock
             .Setup(s => s.CalculateHourlyInsulinDelivery(
-                It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<IEnumerable<Bolus>>(),
+                It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<PumpSuspensions>(), It.IsAny<IEnumerable<Bolus>>(),
                 It.IsAny<IEnumerable<Bolus>>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<long>(),
                 It.IsAny<TimeZoneInfo>(), It.IsAny<IEnumerable<BasalInjection>?>(),
                 It.IsAny<IEnumerable<BasalSegment>?>()))
-            .Callback<IEnumerable<TempBasal>, IEnumerable<Bolus>, IEnumerable<Bolus>, DateTime, DateTime, long, TimeZoneInfo?, IEnumerable<BasalInjection>?, IEnumerable<BasalSegment>?>(
-                (_, _, _, _, _, _, _, _, segments) => passed = segments?.ToList())
+            .Callback<IEnumerable<TempBasal>, PumpSuspensions, IEnumerable<Bolus>, IEnumerable<Bolus>, DateTime, DateTime, long, TimeZoneInfo?, IEnumerable<BasalInjection>?, IEnumerable<BasalSegment>?>(
+                (_, _, _, _, _, _, _, _, _, segments) => passed = segments?.ToList())
             .Returns(new HourlyInsulinDeliveryResponse());
 
         await CreateController().GetHourlyInsulinDelivery(start, start.AddDays(1));
@@ -1138,10 +1199,10 @@ public partial class StatisticsControllerTests
         _statsServiceMock
             .Setup(s => s.CalculateInsulinDeliveryStatistics(
                 It.IsAny<IEnumerable<Bolus>>(), It.IsAny<IEnumerable<Bolus>>(),
-                It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<IEnumerable<CarbIntake>>(),
+                It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<PumpSuspensions>(), It.IsAny<IEnumerable<CarbIntake>>(),
                 It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<long>(), It.IsAny<IEnumerable<BasalInjection>?>()))
-            .Callback<IEnumerable<Bolus>, IEnumerable<Bolus>, IEnumerable<TempBasal>, IEnumerable<CarbIntake>, DateTime, DateTime, long, IEnumerable<BasalInjection>?>(
-                (m, a, _, _, _, _, _, _) => { passedManual = m.ToList(); passedAlgorithm = a.ToList(); })
+            .Callback<IEnumerable<Bolus>, IEnumerable<Bolus>, IEnumerable<TempBasal>, PumpSuspensions, IEnumerable<CarbIntake>, DateTime, DateTime, long, IEnumerable<BasalInjection>?>(
+                (m, a, _, _, _, _, _, _, _) => { passedManual = m.ToList(); passedAlgorithm = a.ToList(); })
             .Returns(new InsulinDeliveryStatistics());
 
         await CreateController().GetInsulinDeliveryStatistics(start, start.AddDays(1));
@@ -1266,7 +1327,7 @@ public partial class StatisticsControllerTests
         SetupEmptyTreatments();
         _statsServiceMock
             .Setup(s => s.CalculateHourlyInsulinDelivery(
-                It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<IEnumerable<Bolus>>(),
+                It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<PumpSuspensions>(), It.IsAny<IEnumerable<Bolus>>(),
                 It.IsAny<IEnumerable<Bolus>>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<long>(),
                 It.IsAny<TimeZoneInfo>(), It.IsAny<IEnumerable<BasalInjection>?>(),
                 It.IsAny<IEnumerable<BasalSegment>?>()))
@@ -1694,7 +1755,7 @@ public partial class StatisticsControllerTests
     {
         _stateSpanRepoMock.Verify(
             r => r.GetByCategories(
-                It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), token),
+                It.Is<IEnumerable<StateSpanCategory>>(c => c.Contains(StateSpanCategory.Override)), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), token),
             Times.Once);
         _therapySettingsResolverMock.Verify(r => r.HasDataAsync(token), Times.Once);
         _basalSegmentsMock.Verify(
@@ -1754,7 +1815,7 @@ public partial class StatisticsControllerTests
         delivery.ScheduledBasal.Should().Be(22.2);
         _stateSpanRepoMock.Verify(
             r => r.GetByCategories(
-                It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()),
+                It.Is<IEnumerable<StateSpanCategory>>(c => c.Contains(StateSpanCategory.Override)), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -1969,7 +2030,7 @@ public partial class StatisticsControllerTests
             Times.Once);
         _stateSpanRepoMock.Verify(
             r => r.GetByCategories(
-                It.IsAny<IEnumerable<StateSpanCategory>>(), start.AddHours(-24), start.AddDays(1), cts.Token),
+                It.Is<IEnumerable<StateSpanCategory>>(c => c.Contains(StateSpanCategory.Override)), start.AddHours(-24), start.AddDays(1), cts.Token),
             Times.Once);
     }
 
@@ -3456,7 +3517,7 @@ public partial class StatisticsControllerTests
         StatisticsService stats)
     {
         var dailyBasalMap = new Dictionary<string, double>(StringComparer.Ordinal);
-        foreach (var d in stats.CalculateDailyBasalBolusRatios(manualBoluses, [], [], start.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), Mills(end.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)), tz, injections).DailyData)
+        foreach (var d in stats.CalculateDailyBasalBolusRatios(manualBoluses, [], [], PumpSuspensions.None, start.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), Mills(end.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)), tz, injections).DailyData)
         {
             if (!string.IsNullOrEmpty(d.Date)) dailyBasalMap[d.Date] = d.Basal;
         }

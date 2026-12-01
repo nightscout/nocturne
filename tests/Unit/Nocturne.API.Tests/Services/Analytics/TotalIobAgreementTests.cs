@@ -117,6 +117,7 @@ public class TotalIobAgreementTests
         _cob
             .Setup(c => c.CalculateTotalAsync(
                 It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(),
+                It.IsAny<PumpSuspensions>(),
                 It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CobResult());
         _carbs
@@ -160,10 +161,11 @@ public class TotalIobAgreementTests
 
     private bool _noTreatments;
 
-    private IobCobReader Reader(long at, IBolusRepository? boluses = null, ITempBasalRepository? temps = null) =>
+    private IobCobReader Reader(
+        long at, IBolusRepository? boluses = null, ITempBasalRepository? temps = null, IStateSpanRepository? spans = null) =>
         new IobCobReader(
             _calculator, _cob.Object, boluses ?? Boluses(at), temps ?? TempBasals(at), _carbs.Object, _timelines.Object,
-            MockStateSpans.Empty().Object, _aps.Object, _pump.Object, TestTenantCache.Create(), NullLogger<IobCobReader>.Instance);
+            spans ?? MockStateSpans.Empty().Object, _aps.Object, _pump.Object, TestTenantCache.Create(), NullLogger<IobCobReader>.Instance);
 
     private IobController V1(IobCobReader reader) =>
         new(_calculator, reader, reader, new FakeTimeProvider(Reading));
@@ -412,6 +414,7 @@ public class TotalIobAgreementTests
             It.IsAny<List<CarbIntake>>(),
             It.Is<List<Bolus>?>(b => b!.Single().Insulin == 0.5),
             It.Is<List<TempBasal>?>(t => t!.Single().Origin == TempBasalOrigin.Suspended),
+            It.IsAny<PumpSuspensions>(),
             It.IsAny<long>(), true, It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -515,6 +518,25 @@ public class TotalIobAgreementTests
     }
 
     [Fact]
+    public async Task V1Treatments_OverAPumpSuspensionNoTempBasalCovers_WithholdsTheScheduledBasal_AsASuspendedTempDoes()
+    {
+        var noTemps = new Mock<ITempBasalRepository>();
+        noTemps
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var suspended = MockStateSpans.With(MockStateSpans.Suspension(ReadingMills - 30 * Minute, ReadingMills));
+        var controller = V1(Reader(ReadingMills, temps: noTemps.Object, spans: suspended.Object));
+
+        var result = (await controller.GetIobFromTreatments(time: ReadingMills)).Result
+            .Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<IobResult>().Subject;
+
+        result.Iob.Should().Be(Total);
+        result.BasalIob.Should().Be(BasalPart);
+    }
+
+    [Fact]
     public async Task V1Hourly_ReadsTempBasalsUpToTheChartsLimit()
     {
         var temps = new Mock<ITempBasalRepository>();
@@ -566,7 +588,7 @@ public class TotalIobAgreementTests
         var series = new Mock<IIobCobSeriesReader>();
         series
             .Setup(r => r.ReadSeriesAsync(It.IsAny<IobCobSeriesWindow>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IobCobSeriesReading([], [], [], [], await _timelines.Object.BuildAsync(0, 1), new ScheduledBasal([], [])));
+            .ReturnsAsync(new IobCobSeriesReading([], [], [], [], PumpSuspensions.None, await _timelines.Object.BuildAsync(0, 1), new ScheduledBasal([], [])));
         var controller = new IobController(
             _calculator, Reader(ReadingMills), series.Object, new FakeTimeProvider(Reading));
         using var cts = new CancellationTokenSource();
