@@ -203,7 +203,7 @@ internal sealed class RollingFiguresDataset : ReportDataset<RollingFiguresParame
         return new ReportDatasetOutput
         {
             Rows = rows,
-            Summary = Summarise(heading, rows, omitted, request.UseMmol, clock, cutNote),
+            Summary = Summarise(heading, rows, omitted, request.UseMmol, clock, cutNote, request.Fields),
             Sentence = $"Each point shows the figures for {Days(parameters.WindowDays)} before it.",
             Context = $"{ReportFacts.Window(ends[0] - window, ends[^1], clock)}. {ReportFacts.Plural(rows.Count, "point")}.",
             Omitted = omitted,
@@ -257,22 +257,25 @@ internal sealed class RollingFiguresDataset : ReportDataset<RollingFiguresParame
         return (ends, false);
     }
 
+    /// <summary>Each point's figures: those a panel shows by default, and the <see cref="ReportField.OnRequest"/> ones <paramref name="asked"/> names.</summary>
     private static string Summarise(
         string heading,
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows,
         IReadOnlyList<ReportOmittedField> omitted,
         bool useMmol,
         ReportClock clock,
-        string? cutNote)
+        string? cutNote,
+        IReadOnlyList<string>? asked)
     {
         var lines = new List<string> { $"{heading}. Each row is one point, with the figures for the days before it." };
         foreach (var row in rows)
         {
             var figures = ValueFields
+                .Where(f => !f.OnRequest || asked?.Contains(f.Name) == true)
                 .Where(f => row.GetValueOrDefault(f.Name) is double)
                 .Select(f => (Field: f.ResolveUnit(useMmol), Format: useMmol && f.InGlucoseUnit ? "0.0" : "0.#"))
                 .Select(f => $"{f.Field.Label} {((double)row[f.Field.Name]!).ToString(f.Format, CultureInfo.InvariantCulture)}"
-                    + (f.Field.Unit == "%" ? "%" : $" {f.Field.Unit}"))
+                    + f.Field.Unit switch { null or "" => "", "%" => "%", var unit => $" {unit}" })
                 .ToList();
             var at = ReportFacts.Instant(DateTimeOffset.FromUnixTimeMilliseconds((long)row[TimeField]!), clock);
             lines.Add($"{at}: {(figures.Count == 0 ? "no data" : string.Join(", ", figures))}.");

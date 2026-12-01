@@ -66,8 +66,8 @@ public static class PeriodComparisonCalculator
         new(PeriodComparisonMetric.Icr, p => p.Insulin.IcRatio, 2, FromReadings: false),
 
         new(PeriodComparisonMetric.CgmActivePercent, p => p.Analysis.Analysis.DataQuality.CgmActivePercent, 1),
-        new(PeriodComparisonMetric.DaysWithData, p => p.Analysis.Analysis.DataSufficiency.DaysWithData, 0),
-        new(PeriodComparisonMetric.ReadingsPerDay, p => p.Analysis.Analysis.DataSufficiency.AverageReadingsPerDay, 0),
+        new(PeriodComparisonMetric.DaysWithData, p => p.Analysis.Analysis.DataSufficiency.DaysWithData, 0, FromReadings: false),
+        new(PeriodComparisonMetric.ReadingsPerDay, p => p.Analysis.Analysis.DataSufficiency.AverageReadingsPerDay, 0, FromReadings: false),
     ];
 
     private static readonly IReadOnlyDictionary<PeriodComparisonMetric, Metric> MetricsByKey = Metrics.ToDictionary(m => m.Key);

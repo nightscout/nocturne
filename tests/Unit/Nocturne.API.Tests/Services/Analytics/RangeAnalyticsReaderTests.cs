@@ -193,7 +193,7 @@ public class RangeAnalyticsReaderTests
     }
 
     [Fact]
-    public async Task InsulinDeliveryReadAsync_CountsEveryRecordItRead()
+    public async Task ReadDeliveryRecordsAsync_CountsEveryRecordItRead()
     {
         _boluses
             .Setup(r => r.GetAsync(
@@ -210,13 +210,13 @@ public class RangeAnalyticsReaderTests
             .ReturnsAsync([new CarbIntake { Timestamp = Start.AddHours(8), Carbs = 45 }]);
         SetupTempBasalWithoutAScheduledRate();
 
-        var read = await _insulinDelivery.ReadAsync(Start, End, CancellationToken.None);
+        var read = await _insulinDelivery.ReadDeliveryRecordsAsync(Start, End, CancellationToken.None);
 
-        read.RecordCount.Should().Be(5, "two manual boluses, one algorithm bolus, one temp basal and one carb intake");
+        read.Count.Should().Be(5, "two manual boluses, one algorithm bolus, one temp basal and one carb intake");
     }
 
     [Fact]
-    public async Task InsulinDeliveryReadAsync_WithoutTheScheduledRateFill_ReadsNoTherapySettings_AndTheTotalsAreTheSame()
+    public async Task CalculateOverTheDeliveryRecords_ReadsNoTherapySettings_AndTheTotalsAreTheSame()
     {
         SetupTempBasalWithoutAScheduledRate();
 
@@ -225,7 +225,7 @@ public class RangeAnalyticsReaderTests
         _therapy.Invocations.Clear();
         _stateSpans.Invocations.Clear();
 
-        var unfilled = (await _insulinDelivery.ReadAsync(Start, End, CancellationToken.None, fillScheduledRates: false)).Statistics;
+        var unfilled = _insulinDelivery.Calculate(await _insulinDelivery.ReadDeliveryRecordsAsync(Start, End, CancellationToken.None), Start, End);
 
         _therapy.Verify(r => r.HasDataAsync(It.IsAny<CancellationToken>()), Times.Never);
         _stateSpans.Invocations.Should().BeEmpty();

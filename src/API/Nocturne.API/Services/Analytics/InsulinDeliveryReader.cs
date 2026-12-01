@@ -47,11 +47,7 @@ public sealed record TreatmentRangeReads(
 /// <see cref="IStatisticsService.CalculateInsulinDeliveryStatistics"/> and its inputs, with the
 /// manual boluses behind <see cref="InsulinDeliveryStatistics.ManualBolus"/>.
 /// </summary>
-public sealed record InsulinDeliveryRead(InsulinDeliveryStatistics Statistics, List<Bolus> ManualBoluses)
-{
-    /// <summary>The records the statistics were computed from: boluses, temp basals, basal injections and carb intakes.</summary>
-    public int RecordCount { get; init; }
-}
+public sealed record InsulinDeliveryRead(InsulinDeliveryStatistics Statistics, List<Bolus> ManualBoluses);
 
 /// <summary>
 /// Reads the insulin records of a window (boluses, temp basals, basal injections) and the profile
@@ -180,17 +176,16 @@ public sealed class InsulinDeliveryReader(
     /// <remarks>
     /// <paramref name="treatments"/> holds the window's manual boluses and carbs when the caller has
     /// already started them for another reader; they are read here when <c>null</c>.
-    /// <paramref name="fillScheduledRates"/> runs <see cref="FillMissingScheduledRatesAsync"/>, which
-    /// reads the profile's basal schedule and the override spans. Only the split of
-    /// <see cref="InsulinDeliveryStatistics.TotalBasal"/> into scheduled and additional basal needs it,
-    /// so a caller that serves neither part and may not read therapy settings passes <c>false</c>.
+    /// <see cref="FillMissingScheduledRatesAsync"/> reads the profile's basal schedule and the override spans for the
+    /// split of <see cref="InsulinDeliveryStatistics.TotalBasal"/> into scheduled and additional basal. A caller that
+    /// serves neither part, and may not read therapy settings, computes over
+    /// <see cref="ReadDeliveryRecordsAsync(DateTime, DateTime, CancellationToken)"/> with <see cref="Calculate"/>.
     /// </remarks>
     public async Task<InsulinDeliveryRead> ReadAsync(
         DateTime startDate,
         DateTime endDate,
         CancellationToken ct,
-        TreatmentRangeReads? treatments = null,
-        bool fillScheduledRates = true)
+        TreatmentRangeReads? treatments = null)
     {
         var startDt = DateTime.SpecifyKind(startDate, DateTimeKind.Utc);
         var endDt = DateTime.SpecifyKind(endDate, DateTimeKind.Utc);
@@ -198,13 +193,9 @@ public sealed class InsulinDeliveryReader(
         treatments ??= TreatmentRangeReads.Start(bolusRepository, carbIntakeRepository, startDt, endDt, ct);
 
         var records = await ReadDeliveryRecordsAsync(startDt, endDt, treatments, ct);
-        if (fillScheduledRates)
-            await FillMissingScheduledRatesAsync(records.Insulin.TempBasals, startDt, endDt, ct);
+        await FillMissingScheduledRatesAsync(records.Insulin.TempBasals, startDt, endDt, ct);
 
-        return new InsulinDeliveryRead(Calculate(records, startDate, endDate), records.Insulin.ManualBoluses)
-        {
-            RecordCount = records.Count,
-        };
+        return new InsulinDeliveryRead(Calculate(records, startDate, endDate), records.Insulin.ManualBoluses);
     }
 
     /// <summary>

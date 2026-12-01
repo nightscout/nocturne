@@ -193,10 +193,24 @@ public class PeriodComparisonCalculatorTests
         noData.TimeInRange.Should().BeNull();
         data.HasData.Should().BeTrue();
         data.TimeInRange!.Target.Should().Be(70);
-        comparison.Metrics.Should().OnlyContain(m => m.Delta == null && m.PercentChange == null);
+        comparison.Metrics.Where(m => m.Metric is not (PeriodComparisonMetric.DaysWithData or PeriodComparisonMetric.ReadingsPerDay))
+            .Should().OnlyContain(m => m.Delta == null && m.PercentChange == null);
         var tir = Metric(comparison, PeriodComparisonMetric.TirTarget);
         (first ? tir.ValueA : tir.ValueB).Should().BeNull();
         (first ? tir.ValueB : tir.ValueA).Should().Be(70);
+    }
+
+    [Fact]
+    public void APeriodWithNoReadings_HasNoDaysWithData_AndNoReadingsPerDay()
+    {
+        var comparison = Compare(
+            Period(readings: 0),
+            Period(a => { a.DataSufficiency.DaysWithData = 14; a.DataSufficiency.AverageReadingsPerDay = 288; }));
+
+        var days = Metric(comparison, PeriodComparisonMetric.DaysWithData);
+        (days.ValueA, days.ValueB, days.Delta).Should().Be(((double?)0, (double?)14, (double?)14));
+        var readings = Metric(comparison, PeriodComparisonMetric.ReadingsPerDay);
+        (readings.ValueA, readings.ValueB, readings.Delta).Should().Be(((double?)0, (double?)288, (double?)288));
     }
 
     [Fact]

@@ -1012,8 +1012,9 @@ public class RecordDatasetTests
         var (glucoseReads, scheduleReads) = (harness.GlucoseReads, harness.ScheduleReads);
         var from = Now.AddDays(-14).UtcDateTime;
         var analysis = await harness.RangeAnalytics().ReadAsync(from, Now.UtcDateTime, DiabetesPopulation.Type1Adult, null, CancellationToken.None);
-        var insulin = (await context.Services.GetRequiredService<InsulinDeliveryReader>()
-            .ReadAsync(from, Now.UtcDateTime, CancellationToken.None, fillScheduledRates: false)).Statistics;
+        var reader = context.Services.GetRequiredService<InsulinDeliveryReader>();
+        var insulin = reader.Calculate(
+            await reader.ReadDeliveryRecordsAsync(from, Now.UtcDateTime, CancellationToken.None), from, Now.UtcDateTime);
         var period = new PeriodComparisonCalculator.PeriodFigures(analysis, insulin);
         var compared = PeriodComparisonCalculator.Build(period, period, GlucoseUnit.MgDl).Metrics.ToDictionary(m => m.Metric);
 
