@@ -8091,6 +8091,7 @@ msgstr "Řazení: naposledy přidané"
 
 #. 0: idx + 1; 1: REPORTS.length
 #. 0: current; 1: total
+#. 0: formatNumber(count.met); 1: formatNumber(count.judged)
 #. 0: r.wentBelowRange ?? 0; 1: plural(r.wentBelowRangeObserved ?? 0, ["# event", "# events"])
 #. 0: tracked; 1: nights
 #. 0: state.filteredFoods.length; 1: state.foods.length
@@ -8098,6 +8099,7 @@ msgstr "Řazení: naposledy přidané"
 #. 0: filteredRows.length; 1: allRows.length
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/coach-marks/copy.svelte.ts
+#: src/lib/components/people/GoalsCount.svelte
 #: src/lib/components/reports/loop-analysis/EventMetricsTable.svelte
 #: src/lib/components/reports/sleep/SleepWeeklyBreakdown.svelte
 #: src/routes/(authenticated)/food/+page.svelte
@@ -54499,6 +54501,10 @@ msgstr ""
 
 #: src/lib/components/goals/GoalStrip.svelte
 #: src/lib/components/goals/GoalsPage.svelte
+#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/PersonGoals.svelte
+#: src/lib/components/people/ReviewRow.svelte
+#: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/navigation/app-navigation.svelte.ts
 msgid "Goals"
 msgstr ""
@@ -55053,4 +55059,55 @@ msgstr ""
 #. 0: formatMinutesDuration(minutes)
 #: src/lib/components/migration/TimeRemaining.svelte
 msgid "About {0} remaining"
+msgstr ""
+
+#: src/lib/components/people/GoalsCount.svelte
+msgid "Loading goals"
+msgstr ""
+
+#: src/lib/components/people/GoalsCount.svelte
+#: src/lib/components/people/PersonGoals.svelte
+msgid "The goals did not load."
+msgstr ""
+
+#: src/lib/components/people/GoalsCount.svelte
+#: src/lib/components/people/PersonGoals.svelte
+msgid "None set"
+msgstr ""
+
+#: src/lib/components/people/GoalsCount.svelte
+msgid "Not judged"
+msgstr ""
+
+#: src/lib/components/people/PersonGoals.svelte
+msgid "<0/> You do not have access to this person's reports."
+msgstr ""
+
+#: src/lib/components/people/PersonGoals.svelte
+msgid "Loading progress…"
+msgstr ""
+
+#: src/lib/components/people/PersonGoals.svelte
+msgid "The progress did not load."
+msgstr ""
+
+#: src/lib/components/people/person-goals.svelte.ts
+msgid "# goal is not judged"
+msgid_plural "# goals are not judged"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/people/person-goals.svelte.ts
+msgid "# goal met"
+msgid_plural "# goals met"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: formatNumber(count.met); 1: plural(count.judged, ["# goal met", "# goals met"])
+#: src/lib/components/people/person-goals.svelte.ts
+msgid "{0} of {1}."
+msgstr ""
+
+#: src/lib/components/people/person-goals.svelte.ts
+msgid "Each goal uses its own number of days, not the period of this list."
 msgstr ""
