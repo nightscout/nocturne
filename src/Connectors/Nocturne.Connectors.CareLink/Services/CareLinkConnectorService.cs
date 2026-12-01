@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.CareLink.Configurations;
 using Nocturne.Connectors.CareLink.Mappers;
@@ -8,6 +9,7 @@ using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Timezones;
@@ -36,7 +38,7 @@ public class CareLinkConnectorService
         HttpClient httpClient,
         IConnectorServerResolver<CareLinkConnectorConfiguration> serverResolver,
         CareLinkAuthTokenProvider tokenProvider,
-        IConnectorConfigurationService configService,
+        [FromKeyedServices(ConnectorServiceKeys.Configuration)] IConnectorConfigurationService configService,
         ILogger<CareLinkConnectorService> logger,
         IRetryDelayStrategy retryDelayStrategy,
         IConnectorPublisher? publisher = null,
@@ -803,7 +805,7 @@ public class CareLinkConnectorService
             _logger.LogInformation("[{ConnectorSource}] Persisted updated refresh token", ConnectorSource);
             _initialRefreshToken = currentRefreshToken;
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, ct))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Failed to persist refresh token", ConnectorSource);
         }

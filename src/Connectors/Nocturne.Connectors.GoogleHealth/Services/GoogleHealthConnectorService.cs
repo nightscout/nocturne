@@ -22,7 +22,7 @@ public sealed class GoogleHealthConnectorService(
     GoogleHealthSessionStore sessions,
     [FromKeyedServices(GoogleHealthServiceKeys.Writer)] IGoogleHealthReadingWriter writer,
     IGoogleHealthSyncCoordinator coordinator,
-    IConnectorConfigurationService connectorConfigurations,
+    [FromKeyedServices(ConnectorServiceKeys.Configuration)] IConnectorConfigurationService connectorConfigurations,
     ITenantAccessor tenantAccessor,
     IConnectorConfigurationLoader<GoogleHealthConnectorConfiguration> configurationLoader,
     ILogger<GoogleHealthConnectorService> logger,

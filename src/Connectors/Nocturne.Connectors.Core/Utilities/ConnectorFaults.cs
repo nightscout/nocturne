@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Core.Utilities;
@@ -7,9 +8,10 @@ namespace Nocturne.Connectors.Core.Utilities;
 /// <summary>
 ///     What a connector catch takes. A catch that skips one record, lookup or fetch of the source and
 ///     lets the run go on takes a failure of the source (<see cref="IsSourceFailure"/>,
-///     <see cref="IsMalformedRecord"/>); anything else is a defect in the connector and fails the run
-///     so it is seen. A catch that fails or records the whole type or run takes everything but the
-///     caller's cancellation (<see cref="CallerCancellation.IsNot"/>).
+///     <see cref="IsMalformedRecord"/>); a catch that goes on without a store the connector holds takes
+///     the store's failure (<see cref="IsStoreFailure"/>). Anything else is a defect in the connector and
+///     fails the run so it is seen. A catch that fails or records the whole type or run takes everything
+///     but the caller's cancellation (<see cref="CallerCancellation.IsNot"/>).
 /// </summary>
 public static class ConnectorFaults
 {
@@ -38,6 +40,14 @@ public static class ConnectorFaults
         ex is HttpRequestException or TimeoutException or IOException or InvalidDataException
         || CallerCancellation.IsTimeout(ex, cancellationToken)
         || IsMalformedRecord(ex);
+
+    /// <summary>
+    ///     A store the connector holds that did not answer: its database failed
+    ///     (<see cref="ConnectorStoreUnavailableException"/>) or the call timed out. A cancellation the
+    ///     caller asked for through <paramref name="cancellationToken"/> is not one.
+    /// </summary>
+    public static bool IsStoreFailure(Exception ex, CancellationToken cancellationToken) =>
+        ex is ConnectorStoreUnavailableException || CallerCancellation.IsTimeout(ex, cancellationToken);
 
     /// <summary>
     ///     The elements of a vendor array a mapper can map. A <c>null</c> element is a malformed record

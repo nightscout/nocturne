@@ -89,6 +89,35 @@ public class MyFitnessPalConnectorServiceTests
     }
 
     [Fact]
+    public async Task SyncDataAsync_WhenTheSecretsStoreIsDownWhilePersistingTheConnectorState_StillSucceeds()
+    {
+        var fixture = new ServiceFixture(
+            new MyFitnessPalFakeHandler(),
+            publishSucceeds: true,
+            onSaveSecrets: _ => throw new ConnectorStoreUnavailableException(
+                "The database is down.", new InvalidOperationException("save failed")));
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Food] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue("a refresh token that could not be saved is minted again next run and costs no data");
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenPersistingTheConnectorStateFailsWithADefect_Propagates()
+    {
+        var fixture = new ServiceFixture(
+            new MyFitnessPalFakeHandler(),
+            publishSucceeds: true,
+            onSaveSecrets: _ => throw new InvalidOperationException("Secret encryption is not configured."));
+
+        var run = () => fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Food] }, fixture.Config, CancellationToken.None);
+
+        await run.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
     public async Task SyncDataAsync_WhenTheCallerCancelsWhilePersistingTheConnectorState_Propagates()
     {
         using var cancellation = new CancellationTokenSource();
