@@ -304,6 +304,13 @@ public class JobLedgerRepository : IJobLedger
             ct);
     }
 
+    /// <inheritdoc/>
+    public async Task<bool> IsPendingAsync(string job, Guid? tenantId, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreatePlatformAsync(ct);
+        return await db.JobLedger.AnyAsync(j => j.Job == job && j.TenantId == tenantId && j.NextDueAt != null, ct);
+    }
+
     private static DateTimeOffset? Utc(DateTime? at) =>
         at is { } value ? new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Utc)) : null;
 

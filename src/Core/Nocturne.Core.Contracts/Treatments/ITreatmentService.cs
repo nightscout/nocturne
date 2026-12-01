@@ -276,7 +276,7 @@ public interface ITreatmentService
     /// </summary>
     /// <returns>
     /// The keys of the spans the fold opened, each with when the record that opened it arrived
-    /// (<see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.CarryPumpSuspensionsAsync"/>).
+    /// (<see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.CarryPumpModeSpansAsync"/>).
     /// </returns>
     Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
         IReadOnlyCollection<Guid> deviceEventIds, CancellationToken cancellationToken = default);

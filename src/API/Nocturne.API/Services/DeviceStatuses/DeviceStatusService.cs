@@ -87,6 +87,18 @@ internal sealed class DeviceStatusService(
         IReadOnlyCollection<Guid> snapshotIds, CancellationToken cancellationToken = default) =>
         decomposer.ReplayPumpModesAsync(snapshotIds, cancellationToken);
 
+    public Task<IReadOnlySet<Guid>> GetPumpModeTransitionsAsync(
+        DateTime from, DateTime? storedAfter, DateTime storedThrough, CancellationToken cancellationToken = default) =>
+        decomposer.GetPumpModeTransitionsAsync(from, storedAfter, storedThrough, cancellationToken);
+
+    public Task<(DateTime At, TimeSpan Offset)?> FindFirstMisdatedCareLinkClockAsync(
+        CancellationToken cancellationToken = default) =>
+        decomposer.FindFirstMisdatedCareLinkClockAsync(cancellationToken);
+
+    public Task<(Guid? LastId, int Written)> CorrectCareLinkClocksAsync(
+        Guid afterId, int count, CancellationToken cancellationToken = default) =>
+        decomposer.CorrectCareLinkClocksAsync(afterId, count, cancellationToken);
+
     /// <remarks>
     /// The id may be only the wire form of the stored one, and the stored snapshots are found by the
     /// stored id.
