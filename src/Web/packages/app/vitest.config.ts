@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import { svelte, vitePreprocess } from "@sveltejs/vite-plugin-svelte";
+import { exclude, include } from "./coverage-sources.js";
 
 // The bot publishes built output; the parity test reads its sources so it needs no build.
 const botSource = join(dirname(createRequire(import.meta.url).resolve("@nocturne/bot/package.json")), "src");
@@ -29,8 +30,8 @@ export default defineConfig({
       provider: "v8",
       reporter: ["text-summary", "json-summary", "cobertura"],
       reportsDirectory: "coverage/unit",
-      include: ["src/**/*.{ts,js,svelte}"],
-      exclude: ["src/**/*.test.ts", "src/**/*.test.svelte", "src/**/test-stubs/**", "src/lib/api/generated/**", "src/**/*.generated.*", "**/*.d.ts"],
+      include,
+      exclude,
     },
     alias: {
       "@nocturne/bot/alert-text": join(botSource, "alert-text.ts"),

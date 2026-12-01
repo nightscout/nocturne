@@ -3,16 +3,20 @@
 // Cobertura's condition-coverage counts a line's branch arms without saying which, so only the raw
 // maps add up the arms that different shards hit.
 //
-//   node tools/merge-coverage.mjs <out-dir> <coverage-final.json>...
+//   node tools/merge-coverage.mjs <out-dir> <shard-count> [<coverage-final.json>...]
+//
+// It writes the report only when it read all <shard-count> of them: a partial merge would read as a
+// lower figure, so the coverage job marks the app incomplete instead.
 //
 // Run from this package: Cobertura paths are relative to it, like vitest's own report. The istanbul
 // libraries are the ones @vitest/coverage-v8 writes its reports with.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
-const [outDir, ...inputs] = process.argv.slice(2);
-if (!outDir || inputs.length === 0) {
-  console.error("usage: node tools/merge-coverage.mjs <out-dir> <coverage-final.json>...");
+const [outDir, shardCount, ...inputs] = process.argv.slice(2);
+const expected = Number(shardCount);
+if (!outDir || !Number.isInteger(expected) || expected < 1) {
+  console.error("usage: node tools/merge-coverage.mjs <out-dir> <shard-count> [<coverage-final.json>...]");
   process.exit(2);
 }
 
@@ -24,8 +28,7 @@ const reports = require("istanbul-reports");
 const sameMaps = (a, b) =>
   JSON.stringify([a.statementMap, a.fnMap, a.branchMap]) === JSON.stringify([b.statementMap, b.fnMap, b.branchMap]);
 
-// A shard whose report does not parse (cut short, say) is left out with a warning, so the rest still
-// make a report; the coverage job only reports what it has.
+// A shard whose report does not parse (cut short, say) counts as missing.
 function readShard(input) {
   let data;
   try {
@@ -68,8 +71,9 @@ for (const input of inputs) {
   }
 }
 
-if (read === 0) {
-  console.log("::warning::merge-coverage: no shard report could be read, so no browser coverage is written");
+console.log(`merge-coverage: read ${read} of ${expected} shard reports`);
+if (read < expected) {
+  console.log(`::warning::merge-coverage: read ${read} of ${expected} shard reports, so the app's coverage is incomplete and no browser report is written`);
   process.exit(0);
 }
 

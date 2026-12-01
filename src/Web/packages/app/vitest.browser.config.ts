@@ -3,6 +3,7 @@ import { svelte, vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import { playwright } from "@vitest/browser-playwright";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vitest/config";
+import { exclude } from "./coverage-sources.js";
 
 export default defineConfig({
   plugins: [
@@ -36,7 +37,9 @@ export default defineConfig({
       allowExternal: true,
       reporter: ["text-summary", "json-summary", "cobertura"],
       reportsDirectory: "coverage/browser",
-      exclude: ["src/**/*.test.ts", "src/**/*.test.svelte", "src/**/test-stubs/**", "src/lib/api/generated/**", "src/**/*.generated.*", "**/node_modules/**", "**/.svelte-kit/**", "**/vendor/**"],
+      exclude: [...exclude, "**/node_modules/**", "**/.svelte-kit/**", "**/vendor/**"],
+      // A shard with a failing test still writes its report, so main's merged figure stays whole.
+      reportOnFailure: true,
     },
     browser: {
       enabled: true,

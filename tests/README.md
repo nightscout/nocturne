@@ -222,7 +222,11 @@ manual runs (`APP_COVERAGE`), for the trend. An app figure from the node suite a
 understate it, so a pull request's report and gate leave the app out, and its patch line counts the
 changed app source lines as not measured. Each shard uploads its raw istanbul coverage, and the
 `coverage` job merges it with `src/Web/packages/app/tools/merge-coverage.mjs` before writing
-Cobertura, so a branch whose arms different shards hit counts as one run would count it. The
+Cobertura, so a branch whose arms different shards hit counts as one run would count it. A shard
+writes its report even when a test fails; when a shard's report is still missing, the app is
+reported as incomplete (`null` in main's baseline), not as a lower figure. The app's coverage
+globs live in `src/Web/packages/app/coverage-sources.js`, shared by both vitest configs and the
+report's count of a pull request's unmeasured app lines. The
 `coverage` job merges the .NET reports with ReportGenerator and runs
 `.github/scripts/coverage-report.mjs`, which writes line and branch coverage per area (API,
 Infrastructure, Core, Connectors, Services, app, bot, portal, bridge, cms), the change against
