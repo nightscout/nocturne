@@ -363,8 +363,8 @@ public class CareLinkConnectorService
         if (rise.Map(previous, current, data.MedicalDeviceFamily) is { } change)
         {
             _logger.LogInformation(
-                "[{ConnectorSource}] The {Consumable} level rose from {Before} to {After} {Unit}; recording a change",
-                ConnectorSource, rise.Consumable, previous!.Level, current.Level, rise.Unit);
+                "[{ConnectorSource}] The {Consumable} level rose from {Before} to {After} {Unit}; recording a {EventType}",
+                ConnectorSource, rise.Consumable, previous!.Level, current.Level, rise.Unit, change.EventType);
 
             try
             {

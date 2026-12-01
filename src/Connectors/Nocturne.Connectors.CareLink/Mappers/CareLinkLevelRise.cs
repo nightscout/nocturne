@@ -18,14 +18,14 @@ public sealed record CareLinkLevelReading(
 
 /// <summary>
 /// Reads a consumable change off two levels of one pump. The periodic payload carries no rewind,
-/// fill or battery event, only the levels, and a level only rises when its consumable is replaced.
+/// fill or battery event, only the levels, and a replaced consumable shows as a rise in its level.
 /// </summary>
 /// <remarks>
-/// The change happened somewhere between the two readings and is dated at the first: that time
-/// does not move when the same change is offered again, and it can only make the consumable read
-/// older than it is, so a reminder comes early and never late. A rise seen across a longer gap
-/// (<see cref="MaxGap"/>) records nothing, and the tracker then runs over and asks for the change
-/// to be entered.
+/// A real change happened somewhere between the two readings and is dated at the first: that time
+/// does not move when the same change is offered again, and it can only make the new consumable
+/// read older than it is. A rise seen across a longer gap (<see cref="MaxGap"/>) records nothing,
+/// and the tracker then runs over and asks for the change to be entered. How large a rise must be
+/// to rule out one that is not a change is each spec's own assumption.
 /// </remarks>
 public sealed class CareLinkLevelRise
 {
@@ -47,14 +47,20 @@ public sealed class CareLinkLevelRise
 
     /// <summary>
     /// The smallest battery rise read as a swap. An assumption from one capture, a 780G whose AA
-    /// battery was replaced reading 50% and then 100%. Alkaline cells can recover a step at rest, so
-    /// a smaller jump (75% to 100%) is missed on purpose.
+    /// battery was replaced reading 50% and then 100% at the next upload, a few minutes apart.
     /// </summary>
+    /// <remarks>
+    /// The battery level is not monotonic: an alkaline cell can recover a step at rest or when
+    /// warmed. This rise and <see cref="MinimumPercentAfterRise"/> are set so that such a recovery
+    /// does not read as a swap, at the cost of missing a swap from a cell that still read 75%. A
+    /// recovery larger than both would record a swap that did not happen, and the tracker would
+    /// then read the old cell as new.
+    /// </remarks>
     public const double MinimumRisePercent = 40;
 
     /// <summary>
-    /// The lowest battery level after a rise read as a swap. An assumption from the same capture as
-    /// <see cref="MinimumRisePercent"/>, where the fresh battery read 100%.
+    /// The lowest battery level after a rise read as a swap. Set with
+    /// <see cref="MinimumRisePercent"/>; the fresh battery there read 100%.
     /// </summary>
     public const double MinimumPercentAfterRise = 90;
 
@@ -71,6 +77,10 @@ public sealed class CareLinkLevelRise
     public static readonly TimeSpan RememberEvery = TimeSpan.FromMinutes(30);
 
     /// <summary>A reservoir fitted or refilled.</summary>
+    /// <remarks>
+    /// Zero reads as no reading, since a pump that is out of reach may report an empty reservoir.
+    /// The level before the reservoir ran out stays remembered, so its refill is still a rise.
+    /// </remarks>
     public static readonly CareLinkLevelRise Reservoir = new(
         consumable: "reservoir",
         unit: "U",
@@ -79,22 +89,35 @@ public sealed class CareLinkLevelRise
         eventType: DeviceEventType.ReservoirChange,
         minimumRise: MinimumRiseUnits,
         minimumLevelAfterRise: null,
+        zeroIsAReading: false,
         maximumLevel: MaximumUnits,
         readLevel: data => data.ReservoirRemainingUnits);
 
     /// <summary>A pump battery replaced.</summary>
+    /// <remarks>
+    /// Zero is a reading: a live pump that reports 0% is on a dead cell, which is when the battery
+    /// is replaced, and the level remembered from before it ran down may be older than
+    /// <see cref="MaxGap"/> by then. This assumes CareLink does not send 0% as a placeholder with a
+    /// fresh upload time; no capture shows that it does.
+    /// </remarks>
     public static readonly CareLinkLevelRise PumpBattery = new(
         consumable: "pump battery",
         unit: "%",
         stateKey: "pump-battery:level",
-        legacyIdKind: "battery",
+        legacyIdKind: "pumpbattery",
         eventType: DeviceEventType.PumpBatteryChange,
         minimumRise: MinimumRisePercent,
         minimumLevelAfterRise: MinimumPercentAfterRise,
+        zeroIsAReading: true,
         maximumLevel: MaximumPercent,
         readLevel: data => data.MedicalDeviceBatteryLevelPercent);
 
     private readonly string _legacyIdKind;
+    private readonly DeviceEventType _eventType;
+    private readonly double _minimumRise;
+    private readonly double? _minimumLevelAfterRise;
+    private readonly bool _zeroIsAReading;
+    private readonly double _maximumLevel;
     private readonly Func<CareLinkData, double?> _readLevel;
 
     private CareLinkLevelRise(
@@ -105,6 +128,7 @@ public sealed class CareLinkLevelRise
         DeviceEventType eventType,
         double minimumRise,
         double? minimumLevelAfterRise,
+        bool zeroIsAReading,
         double maximumLevel,
         Func<CareLinkData, double?> readLevel)
     {
@@ -112,10 +136,11 @@ public sealed class CareLinkLevelRise
         Unit = unit;
         StateKey = stateKey;
         _legacyIdKind = legacyIdKind;
-        EventType = eventType;
-        MinimumRise = minimumRise;
-        MinimumLevelAfterRise = minimumLevelAfterRise;
-        MaximumLevel = maximumLevel;
+        _eventType = eventType;
+        _minimumRise = minimumRise;
+        _minimumLevelAfterRise = minimumLevelAfterRise;
+        _zeroIsAReading = zeroIsAReading;
+        _maximumLevel = maximumLevel;
         _readLevel = readLevel;
     }
 
@@ -128,30 +153,19 @@ public sealed class CareLinkLevelRise
     /// <summary>The vendor state key holding the last <see cref="CareLinkLevelReading"/>.</summary>
     public string StateKey { get; }
 
-    public DeviceEventType EventType { get; }
-
-    public double MinimumRise { get; }
-
-    /// <summary>The lowest level a rise must reach to read as a change, or null for any level.</summary>
-    public double? MinimumLevelAfterRise { get; }
-
-    public double MaximumLevel { get; }
-
     /// <summary>
     /// The payload's reading, or null when it does not hold one: no pump serial to tell one pump's
-    /// level from another's, no upload time, or a level outside (0, <see cref="MaximumLevel"/>].
+    /// level from another's, no upload time, or a level below zero or above the spec's maximum.
+    /// Whether zero is a reading is the spec's (<see cref="Reservoir"/>, <see cref="PumpBattery"/>).
     /// </summary>
-    /// <remarks>
-    /// Zero reads as no reading: a pump that is out of reach may report an empty reservoir, and a
-    /// pump with no battery is off. The level before stays remembered, so the replacement is still
-    /// a rise.
-    /// </remarks>
     public CareLinkLevelReading? Read(CareLinkData data)
     {
         if (data.MedicalDeviceFamily?.Contains(GuardianFamily, StringComparison.OrdinalIgnoreCase) == true)
             return null;
 
-        if (_readLevel(data) is not { } level || !(level > 0 && level <= MaximumLevel))
+        if (_readLevel(data) is not { } level
+            || !(level >= 0 && level <= _maximumLevel)
+            || (level == 0 && !_zeroIsAReading))
             return null;
 
         if (string.IsNullOrWhiteSpace(data.MedicalDeviceSerialNumber)
@@ -180,16 +194,16 @@ public sealed class CareLinkLevelRise
 
     /// <summary>
     /// The change between two readings, or null when they are of different pumps, the level did not
-    /// rise by <see cref="MinimumRise"/> to at least <see cref="MinimumLevelAfterRise"/>, or the
-    /// readings are further apart than <see cref="MaxGap"/>.
+    /// rise by the spec's minimum to at least its minimum level after a rise, or the readings are
+    /// further apart than <see cref="MaxGap"/>.
     /// </summary>
     public DeviceEvent? Map(
         CareLinkLevelReading? previous, CareLinkLevelReading current, string? medicalDeviceFamily)
     {
         if (previous is null
             || !SamePump(previous, current)
-            || current.Level - previous.Level < MinimumRise
-            || current.Level < MinimumLevelAfterRise)
+            || current.Level - previous.Level < _minimumRise
+            || current.Level < _minimumLevelAfterRise)
             return null;
 
         var gapMs = current.ObservedAtMills - previous.ObservedAtMills;
@@ -203,7 +217,7 @@ public sealed class CareLinkLevelRise
             Device = $"CareLink {medicalDeviceFamily ?? "Unknown"}",
             SyncIdentifier = key,
             LegacyId = key,
-            EventType = EventType,
+            EventType = _eventType,
         };
     }
 

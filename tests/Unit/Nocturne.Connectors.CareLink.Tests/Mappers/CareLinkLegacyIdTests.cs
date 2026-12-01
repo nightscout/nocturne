@@ -70,8 +70,8 @@ public class CareLinkLegacyIdTests
             new CareLinkLevelReading(100, 1767261840000, "NG1"),
             "BLE")!;
 
-        change.LegacyId.Should().Be("carelink_battery_1767261600000");
-        change.SyncIdentifier.Should().Be("carelink_battery_1767261600000");
+        change.LegacyId.Should().Be("carelink_pumpbattery_1767261600000");
+        change.SyncIdentifier.Should().Be("carelink_pumpbattery_1767261600000");
     }
 
     [Fact]

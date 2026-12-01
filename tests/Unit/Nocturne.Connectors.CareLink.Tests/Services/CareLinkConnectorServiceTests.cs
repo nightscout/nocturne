@@ -463,12 +463,19 @@ public class CareLinkConnectorServiceTests
         store.Stored.Values.OfType<SystemEvent>().Count(e => e.Code == "816").Should().Be(1);
     }
 
-    private static CareLinkFakeHandler LevelsHandler(double? units, int? batteryPercent, long uploadedAt, string serial)
+    private static CareLinkFakeHandler LevelsHandler(
+        double? units, int? batteryPercent, long uploadedAt, string serial, bool withBolus = false)
     {
         var reservoir = units is { } u
             ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $", \"reservoirRemainingUnits\": {u}")
             : "";
         var battery = batteryPercent is { } b ? $", \"medicalDeviceBatteryLevelPercent\": {b}" : "";
+        var bolus = withBolus
+            ? """
+              , "markers": [{ "type": "INSULIN", "dateTime": "2026-01-01T09:30:00", "id": 1,
+                "bolusType": "NORMAL", "programmedFastAmount": 2.5, "deliveredFastAmount": 2.5 }]
+              """
+            : "";
         return new CareLinkFakeHandler
         {
             MonitorDataJson = $$"""
@@ -477,19 +484,20 @@ public class CareLinkConnectorServiceTests
                   "lastMedicalDeviceDataUpdateServerTime": {{uploadedAt}},
                   "medicalDeviceFamily": "BLE",
                   "medicalDeviceSerialNumber": "{{serial}}",
-                  "lastSG": {}{{reservoir}}{{battery}}
+                  "lastSG": {}{{reservoir}}{{battery}}{{bolus}}
                 }
                 """
         };
     }
 
-    private static CareLinkConnectorConfiguration DeviceEventsOnlyConfiguration(bool syncDeviceEvents = true) => new()
+    private static CareLinkConnectorConfiguration DeviceEventsOnlyConfiguration(
+        bool syncDeviceEvents = true, bool syncBoluses = false) => new()
     {
         Username = "user@example.com",
         Server = "EU",
         SyncGlucose = false,
         SyncDeviceStatus = false,
-        SyncBoluses = false,
+        SyncBoluses = syncBoluses,
         SyncCarbIntake = false,
         SyncTempBasals = false,
         SyncDeviceEvents = syncDeviceEvents,
@@ -497,10 +505,12 @@ public class CareLinkConnectorServiceTests
 
     private static async Task<SyncResult> SyncAsync(
         IConnectorPublisher store, double? units, long uploadedAt,
-        bool syncDeviceEvents = true, string serial = "NG1234567H", int? batteryPercent = null)
+        bool syncDeviceEvents = true, string serial = "NG1234567H", int? batteryPercent = null,
+        bool withBolus = false)
     {
         var fixture = new ServiceFixture(
-            LevelsHandler(units, batteryPercent, uploadedAt, serial), DeviceEventsOnlyConfiguration(syncDeviceEvents),
+            LevelsHandler(units, batteryPercent, uploadedAt, serial, withBolus),
+            DeviceEventsOnlyConfiguration(syncDeviceEvents, syncBoluses: withBolus),
             store: store);
         return await fixture.Service.SyncDataAsync(new SyncRequest(), fixture.Config, CancellationToken.None);
     }
@@ -661,9 +671,9 @@ public class CareLinkConnectorServiceTests
     }
 
     /// <summary>
-    /// A reservoir reading remembered before the reading was shared with the pump battery is stored
-    /// as <c>{units, observedAt, pump}</c> under its own key. Read as a level it would be zero, and the
-    /// first poll would record a refill.
+    /// A reservoir reading stored under <c>reservoir:last</c> in the shape
+    /// <c>{units, observedAt, pump}</c> is not read: as a level it would read zero, and the first
+    /// poll would record a refill.
     /// </summary>
     [Fact]
     public async Task SyncDataAsync_WithAReservoirReadingStoredInTheEarlierShape_PublishesNothingAndRemembersTheLevel()
@@ -680,10 +690,7 @@ public class CareLinkConnectorServiceTests
             .Should().NotBeNull();
     }
 
-    /// <summary>
-    /// A 780G whose AA battery was replaced: the upload before the swap read 50%, the next, four
-    /// minutes later, 100%.
-    /// </summary>
+    /// <summary>The captured swap of <see cref="CareLinkLevelRise.MinimumRisePercent"/>.</summary>
     [Fact]
     public async Task SyncDataAsync_ThroughTheCapturedBatterySwap_PublishesOneLivePumpBatteryChangeAtTheFiftyPercentReading()
     {
@@ -700,6 +707,50 @@ public class CareLinkConnectorServiceTests
         origin.Should().Be(WriteOrigin.Live);
     }
 
+    /// <summary>
+    /// A cell that ran down to 0% and sat there for longer than <see cref="CareLinkLevelRise.MaxGap"/>
+    /// before the swap: the level it fell from is too old to date the swap across, the zero is not.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenTheBatterySitsAtZeroBeforeTheSwap_PublishesOneChangeAtTheLastZeroReading()
+    {
+        var publisher = new LevelRisePublisher();
+
+        await SyncAsync(publisher, 150, FirstUpload, batteryPercent: 25);
+        var lastZero = FirstUpload;
+        for (var upload = FirstUpload + FiveMinutes; upload <= FirstUpload + 19 * FiveMinutes; upload += FiveMinutes)
+        {
+            await SyncAsync(publisher, 150, upload, batteryPercent: 0);
+            lastZero = upload;
+        }
+
+        await SyncAsync(publisher, 150, lastZero + FiveMinutes, batteryPercent: 100);
+
+        var (change, _) = publisher.Published.Should().ContainSingle().Subject;
+        change.EventType.Should().Be(DeviceEventType.PumpBatteryChange);
+        change.Mills.Should().Be(lastZero);
+    }
+
+    /// <summary>The steps of one poll are independent: a reservoir change that fails stops neither.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SyncDataAsync_WhenTheReservoirChangeFails_StillPublishesTheBatteryChangeAndTheTreatments(bool throws)
+    {
+        var publisher = new LevelRisePublisher();
+        await SyncAsync(publisher, 12, FirstUpload, batteryPercent: 50);
+        if (throws)
+            publisher.ThrowsOn = DeviceEventType.ReservoirChange;
+        else
+            publisher.Refuses = DeviceEventType.ReservoirChange;
+
+        var result = await SyncAsync(publisher, 300, FirstUpload + FiveMinutes, batteryPercent: 100, withBolus: true);
+
+        result.Success.Should().BeFalse();
+        publisher.Published.Select(p => p.Change.EventType).Should().Contain(DeviceEventType.PumpBatteryChange);
+        publisher.Boluses.Should().ContainSingle();
+    }
+
     [Fact]
     public async Task SyncDataAsync_WhenTheReservoirAndTheBatteryRiseInOnePoll_PublishesBothChanges()
     {
@@ -713,10 +764,14 @@ public class CareLinkConnectorServiceTests
         publisher.Published.Should().OnlyContain(p => p.Change.Mills == FirstUpload && p.Origin == WriteOrigin.Live);
     }
 
-    /// <summary>A publisher that records each device event with its origin and can refuse it.</summary>
+    /// <summary>
+    /// A publisher that records each device event with its origin and each bolus, and can refuse a
+    /// device event or throw on it.
+    /// </summary>
     private sealed class LevelRisePublisher : IConnectorPublisher
     {
         private readonly Mock<IDevicePublisher> _device = new();
+        private readonly Mock<ITreatmentPublisher> _treatments = new();
 
         internal LevelRisePublisher()
         {
@@ -726,18 +781,34 @@ public class CareLinkConnectorServiceTests
                     It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .Returns<IEnumerable<DeviceEvent>, string, WriteOrigin, CancellationToken>((batch, _, origin, _) =>
                 {
-                    Published.AddRange(batch.Select(change => (change, origin)));
-                    return Task.FromResult(Accepts);
+                    var changes = batch.ToList();
+                    if (changes.Any(change => change.EventType == ThrowsOn))
+                        throw new HttpRequestException("The device event publish failed.");
+
+                    Published.AddRange(changes.Select(change => (change, origin)));
+                    return Task.FromResult(Accepts && !changes.Any(change => change.EventType == Refuses));
+                });
+            _treatments
+                .Setup(p => p.PublishBolusesAsync(
+                    It.IsAny<IEnumerable<Bolus>>(), It.IsAny<string>(),
+                    It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                .Returns<IEnumerable<Bolus>, string, WriteOrigin, CancellationToken>((batch, _, _, _) =>
+                {
+                    Boluses.AddRange(batch);
+                    return Task.FromResult(true);
                 });
         }
 
         internal bool Accepts { get; set; } = true;
+        internal DeviceEventType? Refuses { get; set; }
+        internal DeviceEventType? ThrowsOn { get; set; }
         internal List<(DeviceEvent Change, WriteOrigin Origin)> Published { get; } = [];
+        internal List<Bolus> Boluses { get; } = [];
         internal FaultingStateStore Store { get; } = new();
 
         public bool IsAvailable => true;
         public IGlucosePublisher Glucose { get; } = Mock.Of<IGlucosePublisher>();
-        public ITreatmentPublisher Treatments { get; } = Mock.Of<ITreatmentPublisher>();
+        public ITreatmentPublisher Treatments => _treatments.Object;
         public IDevicePublisher Device => _device.Object;
         public IMetadataPublisher Metadata { get; } = Mock.Of<IMetadataPublisher>();
         public IConnectorStateStore State => Store;

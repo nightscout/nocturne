@@ -62,7 +62,7 @@ public class CareLinkLevelRiseTests
         Reservoir.Map(At(before, 0), At(after, 5), "BLE").Should().BeNull();
     }
 
-    /// <summary>A 780G whose AA battery was replaced read 50% at one upload and 100% at the next.</summary>
+    /// <summary>The captured swap of <see cref="CareLinkLevelRise.MinimumRisePercent"/>.</summary>
     [Fact]
     public void Map_WhenTheBatteryJumpsAsTheCapturedSwapDid_RecordsAChangeDatedAtTheEarlierReading()
     {
@@ -94,6 +94,7 @@ public class CareLinkLevelRiseTests
     [Theory]
     [InlineData(50, 90)]
     [InlineData(10, 95)]
+    [InlineData(0, 100)]
     public void Map_WhenTheBatteryRisesByTheMinimumToTheMinimumLevel_RecordsAChange(double before, double after)
     {
         Battery.Map(At(before, 0), At(after, 4), "BLE").Should().NotBeNull();
@@ -175,16 +176,20 @@ public class CareLinkLevelRiseTests
         Reservoir.Read(Payload(units: units)).Should().BeNull();
     }
 
-    /// <summary>A pump with no battery is off, so 0% says the level is unknown.</summary>
     [Theory]
     [InlineData(null)]
     [InlineData(-1)]
-    [InlineData(0)]
     [InlineData(101)]
     [InlineData(255)]
     public void Read_WithABatteryLevelOutsideAPercentage_ReadsNothing(int? percent)
     {
         Battery.Read(Payload(batteryPercent: percent)).Should().BeNull();
+    }
+
+    [Fact]
+    public void Read_OfAnEmptyBattery_IsAReading()
+    {
+        Battery.Read(Payload(batteryPercent: 0)).Should().Be(new CareLinkLevelReading(0, Start, Pump));
     }
 
     [Theory]
