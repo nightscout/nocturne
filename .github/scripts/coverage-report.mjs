@@ -7,6 +7,7 @@
 //     --base <sha> \
 //     [--baseline baseline/coverage-summary.json] \
 //     [--threshold 60] \
+//     [--note "<a line for the reader>"] \
 //     --out-markdown coverage.md --out-json coverage-summary.json
 //
 // Reads Cobertura XML only (coverlet and ReportGenerator for .NET, vitest's cobertura reporter
@@ -215,7 +216,7 @@ function ranges(numbers) {
   return out;
 }
 
-export function renderMarkdown({ areas, baseline, patch, threshold, meta }) {
+export function renderMarkdown({ areas, baseline, patch, threshold, note, meta }) {
   const out = ["<!-- nocturne-coverage -->", "## Coverage", ""];
   if (patch) {
     const p = pct(patch.covered, patch.coverable);
@@ -235,6 +236,7 @@ export function renderMarkdown({ areas, baseline, patch, threshold, meta }) {
     out.push(`| ${name} | ${fmt(lp)}${delta(lp, lb)} | ${fmt(bp)}${delta(bp, bb)} |`);
   }
   out.push("");
+  if (note) out.push(note, "");
   out.push(baseline ? `Changes in parentheses are percentage points against main at \`${baseline.commit?.slice(0, 7) ?? "?"}\`.` : "No main baseline was available, so no change against main is shown.");
   if (patch && patch.perFile.some((f) => f.missed.length > 0)) {
     out.push("", "<details><summary>Changed lines not covered</summary>", "", "| File | Covered | Lines not covered |", "|---|---|---|");
@@ -269,6 +271,7 @@ function main() {
     baseline,
     patch,
     threshold,
+    note: args.note,
     meta: `${reportFiles.length} reports, commit ${commit.slice(0, 7)}. Gate: patch coverage ≥ ${threshold}% (COVERAGE_PATCH_THRESHOLD).`,
   });
   if (args["out-markdown"]) writeFileSync(args["out-markdown"], markdown);

@@ -670,13 +670,57 @@ jobs:
           name: integration-db-trx
           path: "**/*.trx"
 
-  # The app's node unit suite and its browser component suite (vitest browser mode, headless
-  # chromium), both on the build job's generated client.
-  web-app-tests:
+  # The app's node unit suite, on the build job's generated client. The app's coverage, of this
+  # suite and of web-app-browser, is collected only on main (and manual runs) for the trend; a pull
+  # request's report leaves the app out rather than show it without the browser suite.
+  web-app-unit:
     needs: [changes, build]
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: src/Web/packages/app
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: src/Web
+      - uses: actions/download-artifact@v5
+        with:
+          name: api-client
+          path: src/Web/packages
+      - name: App unit tests
+        env:
+          COVERAGE: ${{ github.event_name != 'pull_request' }}
+        run: |
+          node tools/ensure-check-deps.mjs
+          pnpm exec svelte-kit sync
+          args=(--config vitest.config.ts --run)
+          [ "$COVERAGE" = true ] && args+=(--coverage)
+          pnpm exec vitest "${args[@]}"
+      - uses: actions/upload-artifact@v6
+        if: always() && github.event_name != 'pull_request'
+        with:
+          name: coverage-web-app-unit
+          path: src/Web/packages/app/coverage/*/cobertura-coverage.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The app's browser component suite (vitest browser mode, headless chromium), split by file across
+  # runners: one runner's Vite server is the bottleneck, so the suite scales out rather than up. The
+  # coverage job merges the shards' reports line by line (see web-app-unit for when it is collected).
+  web-app-browser:
+    name: web-app-browser (${{ matrix.shard }}/${{ matrix.total }})
+    needs: [changes, build]
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+        total: [4]
     defaults:
       run:
         working-directory: src/Web/packages/app
@@ -692,18 +736,20 @@ jobs:
       - uses: ./.github/actions/setup-playwright
         with:
           working-directory: src/Web/packages/app
-      - name: App unit tests
+      - name: App browser component tests
+        env:
+          COVERAGE: ${{ github.event_name != 'pull_request' }}
+          SHARD: ${{ matrix.shard }}/${{ matrix.total }}
         run: |
           node tools/ensure-check-deps.mjs
           pnpm exec svelte-kit sync
-          pnpm exec vitest --config vitest.config.ts --run --coverage
-      - name: App browser component tests
-        if: ${{ !cancelled() }}
-        run: pnpm exec vitest --config vitest.browser.config.ts --run --coverage
+          args=(--config vitest.browser.config.ts --run --shard="$SHARD")
+          [ "$COVERAGE" = true ] && args+=(--coverage)
+          pnpm exec vitest "${args[@]}"
       - uses: actions/upload-artifact@v6
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         with:
-          name: coverage-web-app
+          name: coverage-web-app-browser-${{ matrix.shard }}
           path: src/Web/packages/app/coverage/*/cobertura-coverage.xml
           if-no-files-found: ignore
           retention-days: 7
@@ -887,10 +933,11 @@ jobs:
           retention-days: 7
 
   # Merges the coverage every job above uploaded, writes the summary, posts it as the pull
-  # request's sticky comment, and applies the patch coverage gate. A fork's pull request runs with
+  # request's sticky comment, and applies the patch coverage gate. A pull request has no app
+  # coverage (see web-app-unit), so neither its table nor its gate covers the app. A fork's pull request runs with
   # a read-only token, so its comment is posted by coverage-comment.yml from the uploaded report.
   coverage:
-    needs: [changes, unit, integration-db, integration-api, web-static, web-app-tests, desktop-rust]
+    needs: [changes, unit, integration-db, integration-api, web-static, web-app-unit, web-app-browser, desktop-rust]
     if: >-
       ${{ !cancelled() && (needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.web == 'true'
       || needs.changes.outputs.desktop == 'true') }}
@@ -953,6 +1000,9 @@ jobs:
                 --out-markdown coverage.md --out-json coverage-summary.json)
           [ -f baseline/coverage-summary.json ] && args+=(--baseline baseline/coverage-summary.json)
           [ -n "$BASE_SHA" ] && args+=(--base "$BASE_SHA")
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            args+=(--note "The app is not shown: its coverage is collected on pushes to main only.")
+          fi
           status=0
           node .github/scripts/coverage-report.mjs "${args[@]}" > /dev/null || status=$?
           cat coverage.md >> "$GITHUB_STEP_SUMMARY"
@@ -1106,7 +1156,8 @@ jobs:
       - desktop-rust
       - web-static
       - portal-alerts-engine
-      - web-app-tests
+      - web-app-unit
+      - web-app-browser
       - ui-copy
       - integration-db
       - integration-api

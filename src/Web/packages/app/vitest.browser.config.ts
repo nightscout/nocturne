@@ -27,7 +27,7 @@ export default defineConfig({
     setupFiles: ["vitest-browser-svelte", "./vitest.browser.setup.ts"],
     // Two pages finish as fast as the default one-per-core here; the Vite server is the bottleneck.
     maxWorkers: 2,
-    // Off unless asked for (`--coverage`); CI collects it for the PR coverage report. No `include`:
+    // Off unless asked for (`--coverage`); CI collects it on main for the coverage trend. No `include`:
     // only files the browser loaded are reported, since the unit suite's report already lists every
     // source file (untested ones at zero) and instrumenting the rest here doubles time and memory.
     coverage: {
