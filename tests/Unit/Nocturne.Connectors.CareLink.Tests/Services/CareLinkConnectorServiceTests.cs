@@ -9,7 +9,6 @@ using Nocturne.Connectors.CareLink.Services;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Timezones;
@@ -954,6 +953,42 @@ public class CareLinkConnectorServiceTests
             "CareLink",
             It.Is<Dictionary<string, string>>(secrets => secrets["refresh_token"] == "rotated-refresh-token"),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    private const string MonitorDataWithNoReading = """{"currentServerTime":1767261600000,"lastSG":{}}""";
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheSecretsStoreIsDownWhilePersistingARotatedRefreshToken_RunsOn()
+    {
+        var fixture = new ServiceFixture(new CareLinkFakeHandler { MonitorDataJson = MonitorDataWithNoReading });
+        fixture.ConfigService
+            .Setup(s => s.SaveRuntimeSecretsAsync(
+                "CareLink", It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ConnectorStoreUnavailableException("The database is down.", new InvalidOperationException("save failed")));
+
+        var run = () => fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        await run.Should().NotThrowAsync();
+        fixture.ConfigService.Verify(s => s.SaveRuntimeSecretsAsync(
+            "CareLink",
+            It.Is<Dictionary<string, string>>(secrets => secrets["refresh_token"] == "rotated-refresh-token"),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenPersistingARotatedRefreshTokenFailsWithADefect_Propagates()
+    {
+        var fixture = new ServiceFixture(new CareLinkFakeHandler { MonitorDataJson = MonitorDataWithNoReading });
+        fixture.ConfigService
+            .Setup(s => s.SaveRuntimeSecretsAsync(
+                "CareLink", It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Secret encryption is not configured."));
+
+        var run = () => fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        await run.Should().ThrowAsync<InvalidOperationException>();
     }
 
     /// <summary>Leaves only the alarm step able to publish, so its failure cannot be confused for another step's.</summary>

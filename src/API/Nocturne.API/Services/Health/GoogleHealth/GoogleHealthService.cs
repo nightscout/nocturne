@@ -336,7 +336,7 @@ public sealed class GoogleHealthService(
         {
             await sessions.ReleaseUnstoredAsync(CancellationToken.None);
         }
-        catch (Exception ex) when (StoreFailure.Is(ex))
+        catch (Exception ex) when (StoreFailure.Is(ex) || ex is ConnectorStoreUnavailableException)
         {
             logger.LogWarning(ex, "Google Health could not release the hold of tenant {TenantId} on an unstored grant", TenantId);
         }

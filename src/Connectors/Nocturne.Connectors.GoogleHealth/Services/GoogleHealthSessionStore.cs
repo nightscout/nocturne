@@ -1,5 +1,7 @@
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.GoogleHealth.Configurations;
 using Nocturne.Connectors.GoogleHealth.Models;
 using Nocturne.Core.Contracts.Connectors;
@@ -13,9 +15,16 @@ namespace Nocturne.Connectors.GoogleHealth.Services;
 /// A tenant's Google session: the refresh token, its grant and the client it was issued to, kept
 /// in the connector's encrypted secrets, plus the cached access token.
 /// </summary>
+/// <param name="configurations">The connector's view of the stored configuration and secrets.</param>
+/// <param name="oauth">Holds the cached access token.</param>
+/// <param name="holders">Records which tenant holds the grant.</param>
+/// <param name="tenants">The tenant the session belongs to.</param>
+/// <param name="platform">The platform's Google client settings.</param>
+/// <param name="logger">Logs best-effort failures.</param>
+/// <param name="time">The clock for token expiry.</param>
 /// <param name="revokeTimeout">How long a best-effort revocation may wait for Google; five seconds unless set.</param>
 public sealed class GoogleHealthSessionStore(
-    IConnectorConfigurationService configurations,
+    [FromKeyedServices(ConnectorServiceKeys.Configuration)] IConnectorConfigurationService configurations,
     GoogleHealthAuthTokenProvider oauth,
     IGoogleHealthGrantHolders holders,
     ITenantAccessor tenants,
@@ -158,7 +167,9 @@ public sealed class GoogleHealthSessionStore(
     /// Also forget which Google account was connected, which is what lets a different account
     /// connect afterwards.
     /// </param>
+    /// <param name="subject">The member who asked, recorded as the saver of the cleared secrets.</param>
     /// <param name="revoke">Also revoke the stored refresh token (<see cref="RevokeAsync"/>).</param>
+    /// <param name="ct">Cancels the clear.</param>
     public async Task ClearAsync(bool removeAccount, Guid? subject, bool revoke, CancellationToken ct)
     {
         oauth.InvalidateToken();

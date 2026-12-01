@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
@@ -37,7 +38,7 @@ public class MyFitnessPalConnectorService
         ILogger<MyFitnessPalConnectorService> logger,
         IRetryDelayStrategy retryDelayStrategy,
         MyFitnessPalAuthTokenProvider tokenProvider,
-        IConnectorConfigurationService configService,
+        [FromKeyedServices(ConnectorServiceKeys.Configuration)] IConnectorConfigurationService configService,
         IConnectorPublisher? publisher = null,
         TimeProvider? timeProvider = null
     )
@@ -585,7 +586,7 @@ public class MyFitnessPalConnectorService
             if (await _configService.MergeSecretsAsync("MyFitnessPal", updates, _logger, cancellationToken))
                 _logger.LogInformation("[{ConnectorSource}] Persisted updated connector state", ConnectorSource);
         }
-        catch (Exception ex) when (ex is InvalidOperationException || CallerCancellation.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Failed to persist connector state", ConnectorSource);
         }

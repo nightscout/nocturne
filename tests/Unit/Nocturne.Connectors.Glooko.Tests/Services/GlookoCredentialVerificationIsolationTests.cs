@@ -6,7 +6,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
-using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -61,7 +60,7 @@ public class GlookoCredentialVerificationIsolationTests
         services.AddLogging();
         services.AddSingleton(new Mock<IRetryDelayStrategy>().Object);
         services.AddSingleton<ITenantAccessor>(new SettableTenantAccessor());
-        services.AddSingleton(new Mock<IConnectorConfigurationService>(MockBehavior.Strict).Object);
+        services.AddKeyedSingleton(ConnectorServiceKeys.Configuration, new Mock<IConnectorConfigurationService>(MockBehavior.Strict).Object);
 
         new GlookoConnectorInstaller().Install(
             services,

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models;
 
@@ -116,6 +117,9 @@ public abstract partial class BaseConnectorService<TConfig>
     ///     Any other exception, and a cancellation <paramref name="cancellationToken"/> asked for, fails the run.
     /// </summary>
     /// <param name="description">What the read was for, as the end of "Could not ...".</param>
+    /// <param name="fallback">The value used when the store fails.</param>
+    /// <param name="read">The read to run.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
     protected async Task<T> ReadStateBestEffortAsync<T>(
         string description, T fallback, Func<Task<T>> read, CancellationToken cancellationToken)
     {
@@ -123,8 +127,7 @@ public abstract partial class BaseConnectorService<TConfig>
         {
             return await read();
         }
-        catch (Exception ex) when (ex is ConnectorStoreUnavailableException
-                                   || CallerCancellation.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Could not {Description}", ConnectorSource, description);
             return fallback;
@@ -136,6 +139,8 @@ public abstract partial class BaseConnectorService<TConfig>
     ///     <see cref="ReadStateBestEffortAsync{T}"/> does a read.
     /// </summary>
     /// <param name="description">What the write was for, as the end of "Could not ...".</param>
+    /// <param name="write">The write to run.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>Whether the write was made.</returns>
     protected async Task<bool> WriteStateBestEffortAsync(
         string description, Func<Task> write, CancellationToken cancellationToken)
@@ -145,8 +150,7 @@ public abstract partial class BaseConnectorService<TConfig>
             await write();
             return true;
         }
-        catch (Exception ex) when (ex is ConnectorStoreUnavailableException
-                                   || CallerCancellation.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Could not {Description}", ConnectorSource, description);
             return false;
