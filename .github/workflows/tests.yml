@@ -967,7 +967,7 @@ jobs:
           node-version: "24"
           check-latest: true
       # A lone matching artifact (an app-only pull request uploads only coverage-web-packages) is
-      # extracted straight into coverage-input, without its coverage-<name> folder, so the report
+      # extracted straight into coverage-input, without its coverage-<name> folder, so the Cobertura
       # globs below find each family by its file name at any depth rather than by that folder.
       - uses: actions/download-artifact@v5
         with:
