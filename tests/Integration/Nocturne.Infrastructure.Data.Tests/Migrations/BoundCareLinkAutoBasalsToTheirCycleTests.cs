@@ -7,8 +7,8 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 
 /// <summary>
 /// Runs <c>BoundCareLinkAutoBasalsToTheirCycle</c> over two tenants holding CareLink auto-basals
-/// stretched across a gap, ones of a normal length, a user deletion and another source's long temp
-/// basal, then down and up again, on a real PostgreSQL as the migrator, which row level security binds.
+/// stretched across a gap, a stretched one a user deleted, ones of a normal length and another
+/// source's long temp basal, then down and up again, on a real PostgreSQL as the migrator, which row level security binds.
 /// </summary>
 public class BoundCareLinkAutoBasalsToTheirCycleFixture : IAsyncLifetime
 {
@@ -35,12 +35,13 @@ public class BoundCareLinkAutoBasalsToTheirCycleFixture : IAsyncLifetime
     internal static readonly Guid GlookoLongInA = Guid.Parse("c0000000-0000-7000-8000-000000000005");
     internal static readonly Guid StretchedInB = Guid.Parse("c0000000-0000-7000-8000-000000000006");
     internal static readonly Guid NoRateInB = Guid.Parse("c0000000-0000-7000-8000-000000000007");
+    internal static readonly Guid JustOverInB = Guid.Parse("c0000000-0000-7000-8000-000000000008");
 
     internal Dictionary<Guid, Row> Seeded { get; } = [];
     internal Dictionary<Guid, Row> AfterUp { get; } = [];
     internal Dictionary<Guid, Row> AfterSecondUp { get; } = [];
 
-    internal sealed record Row(DateTime Start, DateTime? End, double? Rate, DateTime SysUpdatedAt);
+    internal sealed record Row(DateTime Start, DateTime? End, double? Rate, DateTime SysUpdatedAt, DateTime? DeletedAt);
 
     public async Task InitializeAsync()
     {
@@ -76,14 +77,15 @@ public class BoundCareLinkAutoBasalsToTheirCycleFixture : IAsyncLifetime
             await conn.PinTenantAsync(tenant);
 
             await using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT id, start_timestamp, end_timestamp, rate, sys_updated_at FROM temp_basals;";
+            cmd.CommandText = "SELECT id, start_timestamp, end_timestamp, rate, sys_updated_at, deleted_at FROM temp_basals;";
             await using var reader = await cmd.ExecuteReaderAsync();
             while (await reader.ReadAsync())
                 rows[reader.GetGuid(0)] = new Row(
                     reader.GetDateTime(1),
                     reader.IsDBNull(2) ? null : reader.GetDateTime(2),
                     reader.IsDBNull(3) ? null : reader.GetDouble(3),
-                    reader.GetDateTime(4));
+                    reader.GetDateTime(4),
+                    reader.IsDBNull(5) ? null : reader.GetDateTime(5));
         }
     }
 
@@ -96,6 +98,7 @@ public class BoundCareLinkAutoBasalsToTheirCycleFixture : IAsyncLifetime
         var sixStart = StretchedStart.AddMinutes(-11);
         var deletedStart = StretchedStart.AddDays(-1);
         var noRateStart = StretchedStart.AddDays(-2);
+        var justOverStart = StretchedStart.AddDays(-3);
 
         await using var conn = new NpgsqlConnection(_migratorConnectionString);
         await conn.OpenAsync();
@@ -127,7 +130,9 @@ public class BoundCareLinkAutoBasalsToTheirCycleFixture : IAsyncLifetime
               ('{{StretchedInB}}', '{{TenantB}}', '{{CareLink}}', '{{StretchedStart:O}}', '{{StretchedStart.AddMinutes(60):O}}',
                0.3, 'Algorithm', '{{Key(StretchedStart)}}', '{{Key(StretchedStart)}}', '{{Older:O}}', NULL, false, false),
               ('{{NoRateInB}}', '{{TenantB}}', '{{CareLink}}', '{{noRateStart:O}}', '{{noRateStart.AddMinutes(60):O}}',
-               NULL, 'Algorithm', '{{Key(noRateStart)}}', '{{Key(noRateStart)}}', '{{Older:O}}', NULL, false, false);
+               NULL, 'Algorithm', '{{Key(noRateStart)}}', '{{Key(noRateStart)}}', '{{Older:O}}', NULL, false, false),
+              ('{{JustOverInB}}', '{{TenantB}}', '{{CareLink}}', '{{justOverStart:O}}', '{{justOverStart.AddSeconds(361):O}}',
+               1.0, 'Algorithm', '{{Key(justOverStart)}}', '{{Key(justOverStart)}}', '{{Older:O}}', NULL, false, false);
             """);
     }
 }
@@ -146,17 +151,20 @@ public class BoundCareLinkAutoBasalsToTheirCycleTests(BoundCareLinkAutoBasalsToT
         after.End.Should().Be(after.Start.AddMinutes(5));
         after.Rate!.Value.Should().BeApproximately(rate, 1e-6);
         after.SysUpdatedAt.Should().BeAfter(fixture.Seeded[id].SysUpdatedAt);
+        after.DeletedAt.Should().Be(fixture.Seeded[id].DeletedAt);
     }
 
     public static TheoryData<Guid, double> Stretched() => new()
     {
         { BoundCareLinkAutoBasalsToTheirCycleFixture.StretchedInA, 1.2 },
         { BoundCareLinkAutoBasalsToTheirCycleFixture.StretchedInB, 3.6 },
+        { BoundCareLinkAutoBasalsToTheirCycleFixture.UserDeletedStretchedInA, 1.2 },
+        { BoundCareLinkAutoBasalsToTheirCycleFixture.JustOverInB, 361.0 / 300.0 },
     };
 
     [Theory]
     [MemberData(nameof(Kept))]
-    public void A_row_the_mapper_still_writes_a_user_deletion_another_source_and_a_row_with_no_rate_are_kept(Guid id)
+    public void A_row_the_mapper_still_writes_another_source_and_a_row_with_no_rate_are_kept(Guid id)
     {
         fixture.AfterUp[id].Should().Be(fixture.Seeded[id]);
     }
@@ -165,7 +173,6 @@ public class BoundCareLinkAutoBasalsToTheirCycleTests(BoundCareLinkAutoBasalsToT
     {
         BoundCareLinkAutoBasalsToTheirCycleFixture.FiveMinutesInA,
         BoundCareLinkAutoBasalsToTheirCycleFixture.SixMinutesInA,
-        BoundCareLinkAutoBasalsToTheirCycleFixture.UserDeletedStretchedInA,
         BoundCareLinkAutoBasalsToTheirCycleFixture.GlookoLongInA,
         BoundCareLinkAutoBasalsToTheirCycleFixture.NoRateInB,
     };

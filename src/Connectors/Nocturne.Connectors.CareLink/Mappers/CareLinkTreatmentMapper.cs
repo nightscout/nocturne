@@ -34,8 +34,8 @@ public static class CareLinkTreatmentMapper
 
     /// <summary>
     /// The longest gap to the next auto-basal that still ends this one there: a SmartGuard cycle and
-    /// a minute of drift. A longer gap means cycles with no delivery (manual mode, a suspend, lost
-    /// contact), so the delivery keeps its own cycle and the gap stays empty.
+    /// a minute of drift. A longer gap holds cycles with no auto-basal marker (manual mode, a suspend,
+    /// lost contact), so the delivery keeps its own cycle and no temp basal covers the gap.
     /// </summary>
     private const int MaxAutoBasalIntervalMinutes = DefaultAutoBasalIntervalMinutes + 1;
 
