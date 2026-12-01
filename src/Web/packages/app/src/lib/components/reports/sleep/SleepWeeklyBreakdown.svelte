@@ -5,7 +5,7 @@
    */
   import { resolve } from "$app/paths";
   import type { SleepNightSummary, SleepWeekSummary } from "#lib/api/index.js";
-  import { formatMinutesDuration } from "#lib/utils/duration.js";
+  import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
   import { parseCalendarDate, weekdayIndex, weekdayLabels } from "#lib/components/calendar/calendar-date.js";
   import { formatLocale } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";

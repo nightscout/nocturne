@@ -1,6 +1,6 @@
 import type { FactSnapshotPoint } from "@nocturne/api-client";
 import type { ConditionNode } from "./types";
-import { formatMinutesDuration } from "#lib/utils/duration.js";
+import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
 import { bg, bgLabel } from "#lib/utils/formatting.js";
 import { ratePerMinuteText } from "./summarizeCondition.svelte";
 

@@ -2,7 +2,7 @@
   import Eye from "@lucide/svelte/icons/eye";
   import { Banner } from "#lib/components/ui/banner/index.js";
   import { Now } from "#lib/hooks/now.svelte.js";
-  import { formatCountdown } from "#lib/utils/duration.js";
+  import { formatCountdown } from "#lib/utils/duration.svelte.js";
 
   interface Props {
     expiresAt: string;

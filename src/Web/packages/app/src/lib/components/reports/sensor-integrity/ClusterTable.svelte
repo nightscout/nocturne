@@ -5,7 +5,7 @@
   import { bgRange, formatDateTimeCompact } from "#lib/utils/formatting.js";
   import { describeCluster } from "./format.svelte";
   import ConfidenceBadge from "./ConfidenceBadge.svelte";
-  import { formatMinutesDuration } from "#lib/utils/duration.js";
+  import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
 
   interface Props {
     clusters: GlucoseCluster[];

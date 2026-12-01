@@ -19,7 +19,7 @@
   import { GlucoseUnit, PeriodComparisonMetric, type MetricComparison } from "#lib/api/index.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { bgLabel, formatInsulinToCarbRatio, formatShortDate } from "#lib/utils/formatting.js";
-  import { formatMinutesDuration } from "#lib/utils/duration.js";
+  import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { parseDate } from "@internationalized/date";
   import { untrack } from "svelte";

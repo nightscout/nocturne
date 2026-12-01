@@ -3,7 +3,7 @@
   import { runCompatibilityTest } from "./data.remote";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { createPatch } from "diff";
-  import { formatElapsedMs } from "#lib/utils/duration.js";
+  import { formatElapsedMs } from "#lib/utils/duration.svelte.js";
 
   // UI Components
   import { Button } from "#lib/components/ui/button/index.js";

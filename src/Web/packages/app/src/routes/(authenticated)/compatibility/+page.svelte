@@ -6,7 +6,7 @@
   import { onMount } from "svelte";
   import { getCompatibilityData } from "./data.remote";
   import { formatDateTimeCompact } from "#lib/utils/formatting.js";
-  import { formatElapsedMs } from "#lib/utils/duration.js";
+  import { formatElapsedMs } from "#lib/utils/duration.svelte.js";
   import { getMatchTypeDisplay } from "#lib/utils/compatibility-match.js";
   import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
   import { EmptyState } from "#lib/components/shared/index.js";

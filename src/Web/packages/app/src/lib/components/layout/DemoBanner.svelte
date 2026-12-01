@@ -2,7 +2,7 @@
   import FlaskConical from "@lucide/svelte/icons/flask-conical";
   import { Banner } from "#lib/components/ui/banner/index.js";
   import { Now } from "#lib/hooks/now.svelte.js";
-  import { formatCountdown } from "#lib/utils/duration.js";
+  import { formatCountdown } from "#lib/utils/duration.svelte.js";
   import type { DemoPersona } from "#lib/authorization/demo-subject.js";
 
   interface Props {
