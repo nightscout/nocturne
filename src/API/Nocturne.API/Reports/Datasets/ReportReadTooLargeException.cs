@@ -3,7 +3,7 @@ using System.Globalization;
 namespace Nocturne.API.Reports.Datasets;
 
 /// <summary>
-/// A read the run's cache refused: the raw glucose readings the run would hold pass
+/// A read the run's cache refused: the glucose readings and chart glucose points the run would hold pass
 /// <see cref="ReportRunCache.MaxHeldReadings"/>. The panel or layer that asked for it is not drawn, and says why; the
 /// others are.
 /// </summary>

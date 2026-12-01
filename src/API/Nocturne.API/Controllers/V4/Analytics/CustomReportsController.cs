@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
@@ -91,9 +92,10 @@ public class CustomReportsController(
     /// <summary>
     /// Runs a spec for the caller. An invalid spec is not an error status: the response lists what
     /// to change, so a page can show it. A command, so the spec travels in the body: a spec up to
-    /// its 16 kB limit would not fit in a request line.
+    /// its 16 kB limit would not fit in a request line. A run past the tenant's limit of runs in flight waits its turn, and one past the wait is refused with a 429.
     /// </summary>
     [HttpPost("run")]
+    [EnableRateLimiting(ServiceRegistrationExtensions.CustomReportRunRateLimitPolicy)]
     [RemoteCommand]
     [RequestSizeLimit(MaxBodyBytes)]
     [ProducesResponseType(typeof(CustomReportRunResponse), StatusCodes.Status200OK)]
