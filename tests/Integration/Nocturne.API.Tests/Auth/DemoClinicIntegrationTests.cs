@@ -76,6 +76,47 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
     }
 
     [Fact]
+    public async Task Each_persons_goals_are_seeded_once_in_their_owners_and_the_clinics_names_and_afresh_after_a_reset()
+    {
+        string Owned(string key, string field, string state)
+        {
+            var name = DemoClinic.People.Single(p => p.Key == key).DisplayName;
+            return $"{key}:{field}:{state}:{name}:{name}";
+        }
+        string[] expected =
+        [
+            $"sam:timeInRangePercent:active:{DemoClinic.PersonaName}:Sam Steady",
+            $"sam:cv:active:{DemoClinic.PersonaName}:Sam Steady",
+            Owned("tom", "timeInRangePercent", "active"),
+            Owned("lena", "timeBelow", "active"),
+            Owned("liam", "timeInRangePercent", "reached"),
+            Owned("liam", "timeInRangePercent", "active"),
+            $"rory:timeAbove:proposed:{DemoClinic.PersonaName}:",
+            Owned("paula", "timeBelow", "active"),
+            Owned("katie", "sensorWornPercent", "active"),
+            Owned("john", "timeInRangePercent", "active"),
+        ];
+
+        await ProvisionAsync();
+        await ProvisionAsync();
+        (await GoalRowsAsync()).Should().BeEquivalentTo(expected);
+        var owners = await PersonOwnerIdsAsync();
+        owners.Should().HaveCount(DemoClinic.People.Count);
+
+        using (var admin = AdminClient())
+        {
+            var reset = await admin.PostAsync("/api/v4/admin/demo/reset", null);
+            reset.StatusCode.Should().Be(HttpStatusCode.OK, await reset.Content.ReadAsStringAsync());
+        }
+
+        (await GoalRowsAsync()).Should().BeEquivalentTo(expected);
+        (await PersonOwnerIdsAsync()).Should().HaveCount(DemoClinic.People.Count).And.NotIntersectWith(owners);
+        await using var conn = await OpenPostgresAsync();
+        foreach (var old in owners)
+            (await conn.ScalarAsync<long>("SELECT count(*) FROM subjects WHERE id = @s", ("s", old))).Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_second_provision_changes_nothing()
     {
         await ProvisionAsync();
@@ -621,6 +662,42 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         var token = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString();
         return AuthTestHelpers.CreateTenantBearerClient(Fixture, HostSlug, BaseDomain, token!);
+    }
+
+    /// <summary>Each person's goals as <c>key:field:state:proposer:accepter</c>, by the names their record gives.</summary>
+    private async Task<List<string>> GoalRowsAsync()
+    {
+        await using var conn = await OpenPostgresAsync();
+        var rows = new List<string>();
+        foreach (var person in DemoClinic.People)
+        {
+            rows.AddRange(await conn.QueryAsync(
+                """
+                SELECT g.field || ':' || g.state || ':' || coalesce(p.name, '') || ':' || coalesce(a.name, '')
+                FROM goals g JOIN tenants t ON t.id = g.tenant_id
+                LEFT JOIN subjects p ON p.id = g.proposed_by
+                LEFT JOIN subjects a ON a.id = g.agreed_by
+                WHERE t.slug = @slug
+                """,
+                r => $"{person.Key}:{r.GetString(0)}",
+                ("slug", DemoClinic.SlugOf(HostSlug, person))));
+        }
+
+        return rows;
+    }
+
+    private async Task<List<Guid>> PersonOwnerIdsAsync()
+    {
+        await using var conn = await OpenPostgresAsync();
+        return await conn.QueryAsync(
+            """
+            SELECT m.subject_id FROM tenant_members m
+            JOIN tenant_demo_config c ON c.tenant_id = m.tenant_id
+            JOIN subjects s ON s.id = m.subject_id
+            WHERE c.kind = 'person' AND m.username = @owner AND s.is_demo_subject
+            """,
+            r => r.GetGuid(0),
+            ("owner", DemoTenantService.PersonOwnerUsername));
     }
 
     private async Task<Guid> PersonaIdAsync()

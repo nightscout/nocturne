@@ -1,6 +1,9 @@
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
+using Nocturne.API.Reports.Goals;
 using Nocturne.Core.Contracts.Identity;
+using Nocturne.Core.Contracts.Reports;
+using Nocturne.Core.Models.Goals;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models;
 
@@ -73,9 +76,107 @@ internal static class DemoClinicSeeds
         await SeedAsync(views, rules, subjectId, ct);
     }
 
+    /// <summary>
+    /// The goals of each person of the clinic, keyed by <see cref="Nocturne.Core.Models.Demo.DemoClinicPerson.Key"/>, in
+    /// the order they are written, so the goal pages show every state a goal can be in. Each value is chosen from what the
+    /// person's archetype gives over the goal's days (<c>DemoArchetypeTests</c> pins each one). A person with no row has no
+    /// goal. The daily judging (<see cref="GoalJudgingJob"/>) records each active goal's reached event, so
+    /// the seed records only the one a next step replaces: Liam's first step.
+    /// </summary>
+    /// <remarks>
+    /// Katie's 1-day sensor wear goal is never met between two daily resets. Her sensor goes quiet 150 minutes before the
+    /// seed, so the goal is not met at first, has too little data from about five hours after the seed, when the sensor
+    /// has missed 30% of the day, and has no data from about 22 hours after it.
+    /// </remarks>
+    public static readonly IReadOnlyDictionary<string, IReadOnlyList<DemoGoal>> Goals = new Dictionary<string, IReadOnlyList<DemoGoal>>
+    {
+        ["sam"] =
+        [
+            Consensus(GoalCatalogue.ConsensusId, "timeInRangePercent", setDaysAgo: 21) with { ProposedByClinic = true, AgreedDaysAgo = 20 },
+            Consensus(GoalCatalogue.ConsensusId, "cv", setDaysAgo: 21) with { ProposedByClinic = true, AgreedDaysAgo = 20 },
+        ],
+        ["tom"] = [Consensus(GoalCatalogue.OlderAdultsId, "timeInRangePercent", setDaysAgo: 7) with { DueInDays = 21 }],
+        ["lena"] = [Consensus(GoalCatalogue.OlderAdultsId, "timeBelow", setDaysAgo: 35) with { DueInDays = -7 }],
+        ["liam"] =
+        [
+            new("timeInRangePercent", GoalCatalogue.PresetDays, GoalComparison.AtLeast, 55, SetDaysAgo: 28) { ReachedDaysAgo = 14 },
+            Consensus(GoalCatalogue.ConsensusId, "timeInRangePercent", setDaysAgo: 10) with { NextStep = true },
+        ],
+        ["rory"] = [Consensus(GoalCatalogue.ConsensusId, "timeAbove", setDaysAgo: 2) with { ProposedByClinic = true }],
+        ["paula"] = [Consensus(GoalCatalogue.ConsensusId, "timeBelow", setDaysAgo: 12)],
+        ["katie"] = [new(GlucoseStatisticsDataset.CoverageField, 1, GoalComparison.AtLeast, 95, SetDaysAgo: 5)],
+        ["john"] = [Consensus(GoalCatalogue.ConsensusId, "timeInRangePercent", setDaysAgo: 15)],
+    };
+
+    /// <summary>
+    /// Writes the goals of the person <paramref name="personKey"/> (<see cref="Goals"/>) through
+    /// <paramref name="goals"/>, the person's site, dated back from <paramref name="now"/>: each set by
+    /// <paramref name="ownerId"/>, or proposed by <paramref name="personaId"/> and accepted by the owner when the row says
+    /// so. Writes nothing to a site that holds any goal, so a second provision writes nothing.
+    /// </summary>
+    /// <returns>Whether it wrote the goals.</returns>
+    public static async Task<bool> SeedGoalsAsync(
+        IGoalRepository goals, string personKey, Guid ownerId, Guid personaId, DateTime now, CancellationToken ct)
+    {
+        if (!Goals.TryGetValue(personKey, out var seeds) || (await goals.GetAllAsync(ct)).Count > 0)
+            return false;
+
+        Guid? previous = null;
+        foreach (var seed in seeds)
+        {
+            var draft = new GoalDraft(
+                Statistics, seed.Field, seed.Days, seed.Comparison, seed.Value,
+                seed.DueInDays is { } due ? DateOnly.FromDateTime(now).AddDays(due) : null,
+                seed.NextStep ? previous : null);
+            var created = Written(await goals.CreateAsync(
+                draft, seed.ProposedByClinic ? personaId : ownerId, !seed.ProposedByClinic, now.AddDays(-seed.SetDaysAgo), ct));
+
+            if (seed.AgreedDaysAgo is { } agreed)
+                Written(await goals.AcceptAsync(created.Id, ownerId, now.AddDays(-agreed), ct));
+
+            if (seed.ReachedDaysAgo is { } reached)
+                await goals.RecordReachedAsync(created.Id, now.AddDays(-reached), ct);
+
+            previous = created.Id;
+        }
+
+        return true;
+    }
+
+    private static Goal Written(GoalWrite write) =>
+        write is { Change: GoalChange.Changed, Goal: { } goal }
+            ? goal
+            : throw new InvalidOperationException($"A seeded demo goal was refused: {write.Change}.");
+
+    private static DemoGoal Consensus(string setId, string field, int setDaysAgo)
+    {
+        var preset = GoalCatalogue.PresetSets.Single(s => s.Id == setId).Goals.Single(g => g.Field == field);
+        return new DemoGoal(preset.Field, preset.Days, preset.Comparison, preset.Value, setDaysAgo);
+    }
+
     private static FlagRuleDraft Preset(string field, NotificationUrgency level)
     {
         var preset = FlagRuleCatalogue.PresetRules.Single(p => p.Dataset == Statistics && p.Field == field);
         return new FlagRuleDraft(preset.Dataset, preset.Field, preset.Days, preset.Comparison, preset.Value, level);
     }
+}
+
+/// <summary>One seeded goal of a demo clinic person (<see cref="DemoClinicSeeds.Goals"/>), on a glucose statistics fact.</summary>
+/// <param name="SetDaysAgo">The days before the seed the goal was set or proposed.</param>
+internal sealed record DemoGoal(string Field, int Days, GoalComparison Comparison, double Value, int SetDaysAgo)
+{
+    /// <summary>The clinic persona proposed it; it waits for the owner unless <see cref="AgreedDaysAgo"/> is given.</summary>
+    public bool ProposedByClinic { get; init; }
+
+    /// <summary>The days before the seed the owner accepted the clinic's proposal.</summary>
+    public int? AgreedDaysAgo { get; init; }
+
+    /// <summary>The days from the seed's date to the goal's due date; negative for a date that has passed.</summary>
+    public int? DueInDays { get; init; }
+
+    /// <summary>The days before the seed the goal was first met, for a goal a next step replaces.</summary>
+    public int? ReachedDaysAgo { get; init; }
+
+    /// <summary>It is the next step of the goal seeded before it.</summary>
+    public bool NextStep { get; init; }
 }

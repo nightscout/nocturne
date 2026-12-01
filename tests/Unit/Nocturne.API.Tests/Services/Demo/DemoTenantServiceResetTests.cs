@@ -39,6 +39,7 @@ public class DemoTenantServiceResetTests : IDisposable
     private readonly Mock<ITenantService> _tenantService = new();
     private readonly Mock<ILogger<DemoTenantService>> _logger = new();
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2031, 5, 6, 7, 8, 9, TimeSpan.Zero));
+    private readonly InMemoryGoals _goals = new();
     private readonly DemoTenantService _service;
 
     public DemoTenantServiceResetTests()
@@ -85,7 +86,8 @@ public class DemoTenantServiceResetTests : IDisposable
             new Nocturne.API.Services.Auth.GrantRevocationService(new Nocturne.API.Services.Auth.GuestSessionCacheService(new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()))),
             new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()),
             views.Object,
-            rules.Object);
+            rules.Object,
+            _goals.Scopes());
     }
 
     [Fact]
@@ -103,6 +105,93 @@ public class DemoTenantServiceResetTests : IDisposable
         (await _service.IsClinicPersonaAsync(Guid.CreateVersion7())).Should().BeFalse();
         if (member is { } memberId)
             (await _service.IsClinicPersonaAsync(memberId)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ProvisionAsync_GivesEachPersonSiteADemoOwnerNamedForThePersonAndSeedsTheirGoals()
+    {
+        var hostId = SeedDemoTenant();
+
+        await _service.ProvisionAsync(hostId);
+
+        var persona = (await _service.FindClinicPersonaAsync((await _service.FindDemoTenantAsync())!))!.Value;
+        foreach (var person in DemoClinic.People)
+        {
+            var (siteId, owner) = await PersonOwnerAsync(person);
+            owner.Subject!.Name.Should().Be(person.DisplayName);
+            owner.Subject.IsDemoSubject.Should().BeTrue("a reset retires it, and nothing that names who can sign in counts it");
+            owner.MemberRoles.Select(r => r.TenantRole.Slug).Should().Equal(RoleSeeds.Owner);
+
+            var seeds = DemoClinicSeeds.Goals.GetValueOrDefault(person.Key) ?? [];
+            var goals = _goals.Sites.GetValueOrDefault(siteId) ?? [];
+            goals.Select(g => (g.Field, g.Value)).Should().Equal(seeds.Select(g => (g.Field, g.Value)), person.Key);
+            goals.SelectMany(g => g.Events).Where(e => e.SubjectId is not null).Select(e => e.SubjectId)
+                .Should().OnlyContain(id => id == owner.SubjectId || id == persona, "{0}'s goals name its owner or the clinic", person.Key);
+        }
+    }
+
+    [Fact]
+    public async Task ProvisionAsync_RunAgain_AddsNoOwnerAndNoGoal()
+    {
+        var hostId = SeedDemoTenant();
+        await _service.ProvisionAsync(hostId);
+        var owners = await AllPersonOwnersAsync();
+        var goals = _goals.Sites.ToDictionary(s => s.Key, s => s.Value.Select(g => g.Id).ToList());
+
+        await _service.ProvisionAsync(hostId);
+
+        (await AllPersonOwnersAsync()).Should().Equal(owners);
+        _goals.Sites.ToDictionary(s => s.Key, s => s.Value.Select(g => g.Id).ToList()).Should().BeEquivalentTo(goals);
+    }
+
+    [Fact]
+    public async Task ResetAsync_RetiresEachPersonOwnerQuietlyAndGivesTheSiteAFreshOne()
+    {
+        var hostId = SeedDemoTenant();
+        await _service.ProvisionAsync(hostId);
+        var before = await AllPersonOwnersAsync();
+
+        await _service.ResetAsync();
+
+        var after = await AllPersonOwnersAsync();
+        after.Should().HaveCount(DemoClinic.People.Count).And.NotIntersectWith(before);
+        await using (var db = _db.CreateContext())
+            (await db.Subjects.AnyAsync(s => before.Contains(s.Id))).Should().BeFalse("a reset retires each owner it unseats");
+        _logger.Verify(
+            l => l.Log(
+                LogLevel.Warning,
+                It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((state, _) => state!.ToString()!.Contains("no owner who can sign in")),
+                null,
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task ProvisionAsync_LeavesTheGoalsOfASiteWhoseOwnerMembershipIsNotADemoSubjectUnseeded()
+    {
+        var hostId = SeedDemoTenant();
+        await _service.ProvisionAsync(hostId);
+        var sam = DemoClinic.People.Single(p => p.Key == "sam");
+        var (siteId, owner) = await PersonOwnerAsync(sam);
+        await using (var db = _db.CreateContext())
+        {
+            (await db.Subjects.SingleAsync(s => s.Id == owner.SubjectId)).IsDemoSubject = false;
+            await db.SaveChangesAsync();
+        }
+        _goals.Sites[siteId].Clear();
+
+        await _service.ProvisionAsync(hostId);
+
+        _goals.Sites[siteId].Should().BeEmpty();
+        _logger.Verify(
+            l => l.Log(
+                LogLevel.Warning,
+                It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((state, _) => state!.ToString()!.Contains(sam.DisplayName)),
+                null,
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once);
     }
 
     [Fact]
@@ -604,6 +693,26 @@ public class DemoTenantServiceResetTests : IDisposable
         _service.ConfigureAccessAsync(tenant.Id).GetAwaiter().GetResult();
 
         return tenant.Id;
+    }
+
+    /// <summary>The site of <paramref name="person"/> and its owner membership.</summary>
+    private async Task<(Guid SiteId, TenantMemberEntity Owner)> PersonOwnerAsync(DemoClinicPerson person)
+    {
+        await using var db = _db.CreateContext();
+        var siteId = await db.Tenants.Where(t => t.Slug == DemoClinic.SlugOf(DemoSlug, person)).Select(t => t.Id).SingleAsync();
+        var owner = await db.TenantMembers
+            .Include(m => m.Subject)
+            .Include(m => m.MemberRoles).ThenInclude(r => r.TenantRole)
+            .SingleAsync(m => m.TenantId == siteId && m.Username == DemoTenantService.PersonOwnerUsername);
+        return (siteId, owner);
+    }
+
+    private async Task<List<Guid>> AllPersonOwnersAsync()
+    {
+        var owners = new List<Guid>();
+        foreach (var person in DemoClinic.People)
+            owners.Add((await PersonOwnerAsync(person)).Owner.SubjectId);
+        return owners;
     }
 
     /// <summary>Configuration and data a visitor could leave behind, all of which a reset must clear.</summary>

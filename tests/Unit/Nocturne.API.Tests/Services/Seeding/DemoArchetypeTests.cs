@@ -2,9 +2,11 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Services.Demo;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Demo;
+using Nocturne.Core.Models.Goals;
 using Nocturne.Services.Demo.Services;
 using Xunit;
 
@@ -560,6 +562,100 @@ public class DemoArchetypeTests
             (steps.Any(s => s.Loop is DemoLoopState.Closed)).Should().Be(archetype.Therapy == DemoTherapy.Loop, archetype.Key);
             (tempBasals > 0).Should().Be(archetype.Therapy != DemoTherapy.Mdi, archetype.Key);
         }
+    }
+
+    /// <summary>
+    /// Whether each person's data meets each goal they are seeded with that is judged now (<see cref="DemoClinicSeeds.Goals"/>):
+    /// their active goals and Rory's proposal. Katie's goal is pinned by
+    /// <see cref="Katie_Staledata_meets_her_sensor_wear_goal_at_no_look_and_has_too_little_data_and_then_none"/>.
+    /// </summary>
+    [Theory]
+    [InlineData("sam", "timeInRangePercent", true)]
+    [InlineData("sam", "cv", true)]
+    [InlineData("tom", "timeInRangePercent", false)]
+    [InlineData("lena", "timeBelow", false)]
+    [InlineData("liam", "timeInRangePercent", true)]
+    [InlineData("rory", "timeAbove", false)]
+    [InlineData("paula", "timeBelow", true)]
+    [InlineData("john", "timeInRangePercent", true)]
+    public void Each_seeded_goal_is_met_or_not_at_every_look_as_its_seed_intends(string key, string field, bool met)
+    {
+        var goal = DemoClinicSeeds.Goals[key].Last(g => g.Field == field);
+
+        foreach (var run in RunsOf(key))
+        {
+            foreach (var look in run.Looks().Where(l => l.Now.Minute == 0))
+                Meets(goal, GoalFigure(look, goal)).Should().Be(met, $"{key}'s {field} is {GoalFigure(look, goal):0.0} at {look.Now:u}");
+        }
+    }
+
+    [Fact]
+    public void Liam_Loop_met_his_first_step_on_the_day_it_is_seeded_as_reached()
+    {
+        var first = DemoClinicSeeds.Goals["liam"][0];
+
+        foreach (var run in RunsOf("liam"))
+        {
+            var reachedAt = run.SeedEnd.AddDays(-first.ReachedDaysAgo!.Value);
+            var mills = new DateTimeOffset(reachedAt).ToUnixTimeMilliseconds();
+            var look = new Look(reachedAt, null, [.. run.Readings.Where(r => r.Mills <= mills)]);
+            Meets(first, GoalFigure(look, first)).Should().BeTrue($"at {reachedAt:u}");
+        }
+    }
+
+    /// <summary>
+    /// Katie's sensor wear over the last day (<see cref="DemoClinicSeeds.Goals"/>): under the goal at every look, under the
+    /// 70% the engine judges on from five hours after the seed, and no reading at all from 22 hours after it.
+    /// </summary>
+    [Fact]
+    public void Katie_Staledata_meets_her_sensor_wear_goal_at_no_look_and_has_too_little_data_and_then_none()
+    {
+        var goal = DemoClinicSeeds.Goals["katie"].Single();
+        var window = TimeSpan.FromDays(goal.Days);
+
+        foreach (var run in RunsOf("katie"))
+        {
+            foreach (var look in run.Looks())
+            {
+                var worn = GoalFigure(look, goal);
+                Meets(goal, worn).Should().BeFalse($"she wore it {worn:0.0}% at {look.Now:u}");
+                if (look.Now >= run.SeedEnd.AddHours(5))
+                    worn.Should().BeLessThan(DataSufficiencyAssessment.MinimumCompleteness, $"at {look.Now:u}");
+                if (look.Now >= run.SeedEnd.AddHours(22))
+                    InWindow(look, window).Should().BeEmpty($"at {look.Now:u}");
+            }
+        }
+    }
+
+    private static bool Meets(DemoGoal goal, double figure) =>
+        goal.Comparison == GoalComparison.AtLeast ? figure >= goal.Value : figure <= goal.Value;
+
+    /// <summary>The figure of the goal's fact over its days before the look, as the statistics dataset counts it.</summary>
+    private static double GoalFigure(Look look, DemoGoal goal)
+    {
+        var window = TimeSpan.FromDays(goal.Days);
+        return goal.Field switch
+        {
+            "timeInRangePercent" => TimeInRange(look, window),
+            "timeBelow" => Share(look, window, sgv => sgv < 70),
+            "timeAbove" => Share(look, window, sgv => sgv > 180),
+            "cv" => CoefficientOfVariation(InWindow(look, window)),
+            "sensorWornPercent" => 100.0 * InWindow(look, window).Count * 5 / window.TotalMinutes,
+            _ => throw new ArgumentOutOfRangeException(nameof(goal), goal.Field, "No figure for this fact."),
+        };
+    }
+
+    private static List<Entry> InWindow(Look look, TimeSpan window)
+    {
+        var from = new DateTimeOffset(look.Now - window).ToUnixTimeMilliseconds();
+        return [.. look.Readings.Where(r => r.Mills > from)];
+    }
+
+    private static double CoefficientOfVariation(IReadOnlyList<Entry> readings)
+    {
+        var values = readings.Select(r => r.Sgv!.Value).ToList();
+        var mean = values.Average();
+        return 100.0 * Math.Sqrt(values.Average(v => (v - mean) * (v - mean))) / mean;
     }
 
     [Fact]
