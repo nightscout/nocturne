@@ -1,7 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.V4;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -9,7 +8,6 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
-using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Tests.Services.V4;
 
@@ -25,7 +23,6 @@ public class RefoldCareLinkPumpClockSpansJobTests
     private static readonly DateTime First = new(2026, 7, 1, 17, 59, 0, 418, DateTimeKind.Utc);
     private static readonly int FromMinute = Minute(new DateTime(2026, 7, 1, 9, 0, 0, DateTimeKind.Utc));
 
-    private readonly Mock<IPumpSnapshotRepository> _snapshots = new();
     private readonly Mock<IJobLedger> _ledger = new();
     private readonly Mock<IStateSpanRepository> _store = new();
     private readonly Mock<IDeviceStatusService> _statuses = new();
@@ -35,7 +32,7 @@ public class RefoldCareLinkPumpClockSpansJobTests
 
     public RefoldCareLinkPumpClockSpansJobTests()
     {
-        Clocks();
+        Misdated(null);
         _store.Setup(s => s.GetPumpSuspensionWindowStartAsync(It.IsAny<DateTime>(), It.IsAny<PumpFoldSpans>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime from, PumpFoldSpans spans, CancellationToken _) =>
             {
@@ -70,8 +67,6 @@ public class RefoldCareLinkPumpClockSpansJobTests
     [Fact]
     public async Task With_no_misdated_clock_the_job_is_done_without_asking_the_ledger()
     {
-        Clocks((First, "2026-07-01T19:59:00.418+02:00"), (First.AddMinutes(5), "2026-07-01T18:04:00.418Z"));
-
         (await RunAsync(cursor: null)).Should().Be(JobOutcome.Done);
 
         _ledger.VerifyNoOtherCalls();
@@ -81,7 +76,7 @@ public class RefoldCareLinkPumpClockSpansJobTests
     [Fact]
     public async Task While_the_cut_short_rebuild_has_still_to_run_the_job_waits_and_finds_no_window()
     {
-        Clocks((First, "2026-07-01T19:59:00.418-00:00"));
+        Misdated(TimeSpan.FromHours(2));
         Pending(true);
 
         (await RunAsync(cursor: null)).Should().Be(
@@ -97,7 +92,7 @@ public class RefoldCareLinkPumpClockSpansJobTests
     [Fact]
     public async Task The_window_of_a_pump_behind_utc_starts_where_its_misdated_spans_can_start()
     {
-        Clocks((First.AddDays(-1), "2026-06-30T17:59:00.418Z"), (First, "2026-07-01T10:59:00.418-00:00"));
+        Misdated(TimeSpan.FromHours(-7));
         Pending(false);
 
         var outcome = await RunAsync(cursor: null);
@@ -110,7 +105,7 @@ public class RefoldCareLinkPumpClockSpansJobTests
     [Fact]
     public async Task The_window_of_a_pump_ahead_of_utc_starts_an_hour_before_its_first_misdated_snapshot()
     {
-        Clocks((First, "2026-07-01T19:59:00.418"));
+        Misdated(TimeSpan.FromHours(2));
         Pending(false);
 
         var outcome = await RunAsync(cursor: null);
@@ -128,8 +123,7 @@ public class RefoldCareLinkPumpClockSpansJobTests
         var outcome = await RunAsync(new JobCursor(Id: after, Page: FromMinute), clocksPerRun: 3);
 
         outcome.Should().Be(JobOutcome.Resume(new JobCursor(Id: last, Page: FromMinute), Now));
-        _snapshots.Verify(s => s.CorrectClocksAsync(
-            DataSources.CareLinkConnector, after, 3, It.IsAny<Func<PumpSnapshot, PumpSnapshot?>>(), It.IsAny<CancellationToken>()));
+        _statuses.Verify(s => s.CorrectCareLinkClocksAsync(after, 3, It.IsAny<CancellationToken>()));
         _calls.Should().BeEmpty("the spans are rebuilt once every clock is corrected");
     }
 
@@ -188,29 +182,17 @@ public class RefoldCareLinkPumpClockSpansJobTests
             .ReturnsAsync(pending);
 
     private void Corrects(Guid after, Guid? last) =>
-        _snapshots.Setup(s => s.CorrectClocksAsync(
-                DataSources.CareLinkConnector, after, It.IsAny<int>(), It.IsAny<Func<PumpSnapshot, PumpSnapshot?>>(), It.IsAny<CancellationToken>()))
+        _statuses.Setup(s => s.CorrectCareLinkClocksAsync(after, It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((last, 2));
 
-    /// <summary>The stored CareLink clocks, each with its snapshot's date, read oldest first as the store reads them.</summary>
-    private void Clocks(params (DateTime At, string Clock)[] clocks) =>
-        _snapshots.Setup(s => s.FindFirstByClockAsync(
-                DataSources.CareLinkConnector, It.IsAny<Func<DateTime, string, bool>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, Func<DateTime, string, bool> matches, CancellationToken _) =>
-            {
-                foreach (var (at, clock) in clocks.OrderBy(c => c.At))
-                {
-                    if (matches(at, clock))
-                        return (DateTime?)at;
-                }
-
-                return null;
-            });
+    /// <summary>The first misdated CareLink snapshot, dated <see cref="First"/>, misdated by <paramref name="offset"/>; none when null.</summary>
+    private void Misdated(TimeSpan? offset) =>
+        _statuses.Setup(s => s.FindFirstMisdatedCareLinkClockAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(offset is { } by ? (First, by) : null);
 
     private async Task<JobOutcome> RunAsync(JobCursor? cursor, int clocksPerRun = RefoldCareLinkPumpClockSpansJob.ClocksPerRun, int attempts = 0)
     {
         await using var provider = new ServiceCollection()
-            .AddSingleton(_snapshots.Object)
             .AddSingleton(_ledger.Object)
             .AddSingleton(_store.Object)
             .AddSingleton(_statuses.Object)

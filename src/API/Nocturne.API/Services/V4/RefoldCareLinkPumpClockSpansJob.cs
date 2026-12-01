@@ -1,16 +1,14 @@
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Repositories;
-using Nocturne.Core.Contracts.V4.Repositories;
 
 namespace Nocturne.API.Services.V4;
 
 /// <summary>
 /// Corrects the pump clocks the CareLink connector stored as CareLink sends them
-/// (<see cref="CareLinkPumpClocks"/>), then rebuilds the tenant's suspensions and loop-mode spans
-/// (<see cref="PumpModeSpanRefold"/>) from the first snapshot it corrects on. The folds start those spans
-/// at the pump clock, so each was off by the pump's offset.
+/// (<see cref="IDeviceStatusService.CorrectCareLinkClocksAsync"/>), then rebuilds the tenant's suspensions
+/// and loop-mode spans (<see cref="PumpModeSpanRefold"/>) from the first snapshot it corrects on. The folds
+/// start those spans at the pump clock, so each was off by the pump's offset.
 /// </summary>
 /// <remarks>
 /// <para>The first run finds the first misdated snapshot and the window. The window starts no later than
@@ -47,7 +45,7 @@ internal sealed class RefoldCareLinkPumpClockSpansJob(
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        var snapshots = run.Services.GetRequiredService<IPumpSnapshotRepository>();
+        var statuses = run.Services.GetRequiredService<IDeviceStatusService>();
         if (run.Cursor is { Page: { } startMinute } cursor)
         {
             if (cursor.Id is not { } after)
@@ -56,32 +54,23 @@ internal sealed class RefoldCareLinkPumpClockSpansJob(
                     run, startMinute, cursor.At, PumpFoldSpans.SuspensionsAndLoopModes, inputsPerRun, logger, ct);
             }
 
-            var (last, written) = await snapshots.CorrectClocksAsync(
-                DataSources.CareLinkConnector, after, clocksPerRun, CareLinkPumpClocks.Corrected, ct);
+            var (last, written) = await statuses.CorrectCareLinkClocksAsync(after, clocksPerRun, ct);
             logger.LogInformation(
                 "Corrected {Count} CareLink pump clock(s) for tenant {TenantId}", written, run.Tenant!.TenantId);
             return JobOutcome.Resume(new JobCursor(Id: last, Page: startMinute), run.StartedAt);
         }
 
-        TimeSpan? offset = null;
-        var first = await snapshots.FindFirstByClockAsync(DataSources.CareLinkConnector, Misdated, ct);
-        if (first is null)
+        if (await statuses.FindFirstMisdatedCareLinkClockAsync(ct) is not { } misdated)
             return JobOutcome.Done;
+        var (first, offset) = misdated;
 
         if (await run.Services.GetRequiredService<IJobLedger>()
                 .IsPendingAsync(RefoldCutShortPumpModeSpansJob.JobName, run.Tenant!.TenantId, ct))
             return JobOutcome.Resume(null, run.StartedAt + CutShortRecheck);
 
-        var earliest = first.Value + (offset < TimeSpan.Zero ? offset.Value : TimeSpan.Zero) - OffsetChange;
+        var earliest = first + (offset < TimeSpan.Zero ? offset : TimeSpan.Zero) - OffsetChange;
         var start = await PumpModeSpanRefold.WindowStartAsync(
-            run.Services.GetRequiredService<IStateSpanRepository>(), run.Services.GetRequiredService<IDeviceStatusService>(),
-            earliest, PumpFoldSpans.SuspensionsAndLoopModes, ct);
+            run.Services.GetRequiredService<IStateSpanRepository>(), statuses, earliest, PumpFoldSpans.SuspensionsAndLoopModes, ct);
         return JobOutcome.Resume(new JobCursor(Id: Guid.Empty, Page: PumpModeSpanRefold.WholeMinutes(start)), run.StartedAt);
-
-        bool Misdated(DateTime at, string clock)
-        {
-            offset = CareLinkPumpClocks.MisdatedBy(at, clock);
-            return offset is not null;
-        }
     }
 }

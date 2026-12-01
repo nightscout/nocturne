@@ -61,6 +61,12 @@ internal interface IDeviceStatusDecomposer
     Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
         IReadOnlyCollection<Guid> snapshotIds, CancellationToken ct = default);
 
+    /// <inheritdoc cref="Nocturne.Core.Contracts.DeviceStatuses.IDeviceStatusService.FindFirstMisdatedCareLinkClockAsync"/>
+    Task<(DateTime At, TimeSpan Offset)?> FindFirstMisdatedCareLinkClockAsync(CancellationToken ct = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.DeviceStatuses.IDeviceStatusService.CorrectCareLinkClocksAsync"/>
+    Task<(Guid? LastId, int Written)> CorrectCareLinkClocksAsync(Guid afterId, int count, CancellationToken ct = default);
+
     /// <summary>
     /// Deletes every v4 record of the stored device status <paramref name="storedId"/> resolves to:
     /// its snapshots, extras and the override stored under its key.

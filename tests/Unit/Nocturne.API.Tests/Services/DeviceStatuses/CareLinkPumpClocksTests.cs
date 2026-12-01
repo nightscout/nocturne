@@ -1,10 +1,9 @@
 using System.Text.Json;
 using Nocturne.API.Services.DeviceStatuses;
-using Nocturne.API.Services.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
-namespace Nocturne.API.Tests.Services.V4;
+namespace Nocturne.API.Tests.Services.DeviceStatuses;
 
 [Trait("Category", "Unit")]
 public class CareLinkPumpClocksTests

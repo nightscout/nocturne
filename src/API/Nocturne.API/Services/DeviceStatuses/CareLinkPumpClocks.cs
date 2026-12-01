@@ -1,9 +1,8 @@
-using Nocturne.API.Services.DeviceStatuses;
 using Nocturne.Connectors.CareLink.Utilities;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
-namespace Nocturne.API.Services.V4;
+namespace Nocturne.API.Services.DeviceStatuses;
 
 /// <summary>
 /// The pump clocks the CareLink connector stored as CareLink sends them: the pump's wall clock with a zero

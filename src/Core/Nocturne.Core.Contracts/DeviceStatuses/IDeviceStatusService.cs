@@ -109,6 +109,22 @@ public interface IDeviceStatusService
     Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
         IReadOnlyCollection<Guid> snapshotIds, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The date of the first pump snapshot from the CareLink connector whose pump clock is stored as CareLink
+    /// sends it, the pump's wall clock without the pump's offset, with that offset; null when none is.
+    /// </summary>
+    Task<(DateTime At, TimeSpan Offset)?> FindFirstMisdatedCareLinkClockAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Writes the pump clock and pump IOB time of each misdated snapshot among the first <paramref name="count"/>
+    /// pump snapshots from the CareLink connector with a pump clock and a row id after <paramref name="afterId"/>,
+    /// by row id, as the connector writes them now: the instant they name, in the pump's offset.
+    /// </summary>
+    /// <returns>The row id of the last snapshot read, null when there were fewer than <paramref name="count"/>,
+    /// and how many were written.</returns>
+    Task<(Guid? LastId, int Written)> CorrectCareLinkClocksAsync(
+        Guid afterId, int count, CancellationToken cancellationToken = default);
+
     /// <summary>Deletes the stored status <paramref name="id"/> names.</summary>
     /// <returns>Whether a status was deleted.</returns>
     Task<bool> DeleteDeviceStatusAsync(string id, CancellationToken cancellationToken = default);

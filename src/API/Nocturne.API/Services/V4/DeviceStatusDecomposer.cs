@@ -654,6 +654,24 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         return spans.OpenedArrivals();
     }
 
+    /// <inheritdoc />
+    public async Task<(DateTime At, TimeSpan Offset)?> FindFirstMisdatedCareLinkClockAsync(CancellationToken ct = default)
+    {
+        TimeSpan? offset = null;
+        var first = await _pumpRepo.FindFirstByClockAsync(DataSources.CareLinkConnector, Misdated, ct);
+        return first is { } at && offset is { } by ? (at, by) : null;
+
+        bool Misdated(DateTime at, string clock)
+        {
+            offset = CareLinkPumpClocks.MisdatedBy(at, clock);
+            return offset is not null;
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<(Guid? LastId, int Written)> CorrectCareLinkClocksAsync(Guid afterId, int count, CancellationToken ct = default) =>
+        _pumpRepo.CorrectClocksAsync(DataSources.CareLinkConnector, afterId, count, CareLinkPumpClocks.Corrected, ct);
+
     /// <summary>
     /// The pump and uploader device of each status, resolved with its CGM in one call, so each device's
     /// seen window is written once for the batch. The CGM has no snapshot table: resolving it registers
