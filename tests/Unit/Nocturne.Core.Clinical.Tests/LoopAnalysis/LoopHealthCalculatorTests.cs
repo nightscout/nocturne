@@ -456,13 +456,15 @@ public class LoopHealthCalculatorTests
         });
     }
 
-    [Fact]
-    public void ForIaps_TheOrefFiguresAreReadAndUnknownOnlyWithoutAReason()
+    [Theory]
+    [InlineData(AidAlgorithm.IAPS)]
+    [InlineData(AidAlgorithm.Rockit)]
+    public void ForAnOrefSystem_TheOrefFiguresAreReadAndUnknownOnlyWithoutAReason(AidAlgorithm algorithm)
     {
         var from = Day0;
         var to = Day0 + Hour;
         var result = Calculate(from, to,
-            cycles: EveryFiveMinutes(from, to, t => Cycle(t, AidAlgorithm.IAPS, hasReason: false, suggestedChange: null)));
+            cycles: EveryFiveMinutes(from, to, t => Cycle(t, algorithm, hasReason: false, suggestedChange: null)));
 
         result.Unknown.AtMaxIob.Should().Be(LoopHealthUnknownReason.NoReasonRecorded);
         result.Unknown.SuggestedNotEnacted.Should().Be(LoopHealthUnknownReason.NoReasonRecorded);

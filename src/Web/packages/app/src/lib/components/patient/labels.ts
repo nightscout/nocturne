@@ -42,6 +42,7 @@ export const aidAlgorithmLabels: Record<AidAlgorithm, string> = {
   [AidAlgorithm.MedtronicSmartGuard]: "SmartGuard",
   [AidAlgorithm.None]: "None",
   [AidAlgorithm.Unknown]: "Unknown",
+  [AidAlgorithm.Rockit]: "Rockit",
 };
 
 export const insulinCategoryLabels: Record<InsulinCategory, string> = {

@@ -77,7 +77,8 @@ public static class LoopHealthCalculator
     private const int HoursPerDay = 24;
 
     public static bool IsOref(AidAlgorithm algorithm) =>
-        algorithm is AidAlgorithm.OpenAps or AidAlgorithm.AndroidAps or AidAlgorithm.Trio or AidAlgorithm.IAPS;
+        algorithm is AidAlgorithm.OpenAps or AidAlgorithm.AndroidAps or AidAlgorithm.Trio or AidAlgorithm.IAPS
+            or AidAlgorithm.Rockit;
 
     public static LoopHealthRange Calculate(LoopHealthInputs inputs, LoopAnalysisMask mask, long from, long to)
     {
