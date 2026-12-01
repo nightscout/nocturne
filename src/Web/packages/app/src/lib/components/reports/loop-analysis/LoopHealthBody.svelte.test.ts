@@ -33,8 +33,8 @@ describe("LoopHealthBody", () => {
     await tile("CGM active").toContain("98.7%");
     await tile("Pump active").toContain("92.4%");
     await tile("Loop gaps").toMatch(/2\s*periods/);
-    await tile("Loop gaps").toContain("1 h 55 min in total, longest 1 h 30 min");
-    await tile("Unrecorded delivery").toContain("5 h in total");
+    await tile("Loop gaps").toContain("1h 55m in total, longest 1h 30m");
+    await tile("Unrecorded delivery").toContain("5h in total");
     await tile("Algorithm zero temps").toContain("41.0%");
     await tile("Algorithm zero temps").toContain("Percent of the time with known delivery");
     await tile("Algorithm zero temps").toContain("Suspended 1.2%, manual zero temps 0.0%");
@@ -62,7 +62,7 @@ describe("LoopHealthBody", () => {
     await expect.element(links.first()).toHaveAccessibleName(/Open in Day in review/);
     await expect.element(links.nth(1)).toHaveAttribute("href", "/reports/day-in-review?date=2026-10-05&time=03:10");
     await expect.element(links.nth(2)).toHaveAttribute("href", "/reports/day-in-review?date=2026-10-08&time=06:00");
-    await expect.element(links.nth(2)).toHaveTextContent("5 h");
+    await expect.element(links.nth(2)).toHaveTextContent("5h");
   });
 
   it("shows the longest ten of a long list, and the rest on asking", async () => {
@@ -216,7 +216,7 @@ describe("LoopHealthBody", () => {
 
     await tile("Closed loop").toContain("Compared: 45.5%");
     await tile("Automatic boluses a day").toContain("Compared: 27.0");
-    await tile("Loop gaps").toContain("Compared: 2 periods, 1 h 55 min in total");
+    await tile("Loop gaps").toContain("Compared: 2 periods, 1h 55m in total");
     await expect.poll(() => page.getByText("Compared range", { exact: true }).elements().length).toBe(6);
     await expect.poll(() => page.getByTestId("compared-hour").elements().length).toBeGreaterThan(0);
 
