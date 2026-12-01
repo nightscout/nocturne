@@ -4,8 +4,13 @@ namespace Nocturne.Connectors.CareLink.Utilities;
 
 public static class CareLinkTimestampParser
 {
-    private const double MsPerHour = 3_600_000;
+    private const double QuarterHourMs = 900_000;
 
+    /// <remarks>
+    /// The server advances <paramref name="pumpTimeString"/> to its own time even while the pump is not
+    /// uploading, so its difference from <paramref name="serverTimeMs"/> is the zone offset plus a few
+    /// minutes of clock drift, and no upload lag.
+    /// </remarks>
     public static double CalculatePumpOffsetMs(string pumpTimeString, long serverTimeMs)
     {
         if (!UploaderTimestamp.TryParse(pumpTimeString, out var pumpLocal))
@@ -14,7 +19,7 @@ public static class CareLinkTimestampParser
         var pumpAsUtcMs = pumpLocal.ToUnixTimeMilliseconds();
         var diffMs = pumpAsUtcMs - serverTimeMs;
 
-        return Math.Round(diffMs / MsPerHour) * MsPerHour;
+        return Math.Round(diffMs / QuarterHourMs) * QuarterHourMs;
     }
 
     public static DateTime? ParseSgTimestamp(string? datetime, double pumpOffsetMs)
