@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
-using Nocturne.Infrastructure.Data.Converters;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
@@ -377,7 +376,8 @@ public class AlertRepository : IAlertRepository
                         context, instanceId, AlertExcursionEventKind.SnoozeExtended, Sweep(context), extendedAt, until,
                         token)
                     : null,
-            verifySucceeded: (extension, token) => SnoozeEventLandedAsync(context, extension, token),
+            verifySucceeded: async (extension, token) =>
+                extension is null || await context.AnyLandedAsync([extension], token),
             ct: ct);
         return extension is not null;
     }
@@ -429,26 +429,11 @@ public class AlertRepository : IAlertRepository
                 }
                 return written;
             },
-            verifySucceeded: (written, token) => SnoozeEventsLandedAsync(context, written, token),
+            verifySucceeded: async (written, token) =>
+                written is null || await context.AnyLandedAsync(written, token),
             ct: ct);
         return events is not null;
     }
-
-    /// <summary>
-    /// <see cref="SnoozeEventLandedAsync"/> for the events of one transaction, which commit together, so
-    /// the first decides.
-    /// </summary>
-    private static async Task<bool> SnoozeEventsLandedAsync(
-        NocturneDbContext context, IReadOnlyList<AlertExcursionEventEntity>? written, CancellationToken ct) =>
-        written is null || await context.AnyLandedAsync(written, ct);
-
-    /// <summary>
-    /// Whether a snooze write whose commit reported failure landed, judged by its event, which commits
-    /// with it and which no later writer changes. A write that lost its claim wrote nothing to replay.
-    /// </summary>
-    private static async Task<bool> SnoozeEventLandedAsync(
-        NocturneDbContext context, AlertExcursionEventEntity? written, CancellationToken ct) =>
-        written is null || await context.AnyLandedAsync([written], ct);
 
     /// <summary>
     /// Saves an event of the snooze on <paramref name="instanceId"/>, made by <paramref name="actor"/>, in
@@ -588,7 +573,8 @@ public class AlertRepository : IAlertRepository
                     .SetProperty(i => i.RenotifyCause, AlertRenotifyCauses.Interval)
                     .SetProperty(i => i.RenotifiedAt, at), token);
             // The clock above has moved by now, and a replay re-checks it and returns Lost again, so a
-            // Lost here needs no check of the commit.
+            // Lost here needs no check of the commit. The instance was snoozed after the read, and that
+            // snooze is itself a reason to stay quiet, so the next repeat waits one more interval.
             if (recorded == 0)
                 return QuietEnd.Lost;
 
@@ -607,15 +593,13 @@ public class AlertRepository : IAlertRepository
         await using var context = await _contexts.CreateAsync(ct);
         var from = NocturneDbContext.AtStoredPrecision(renotifyFrom);
 
-        return await context.ExecuteInTransactionAsync(
+        return await context.ExecuteInTransactionJudgedByCommitAsync(
             async token => await context.AlertExcursions.OfCondition()
                 .Where(e => e.Id == read.ExcursionId && e.EndedAt == null && e.AcknowledgedAt == null
                             && e.SilencedAt == null && e.HysteresisStartedAt == null && e.RenotifyFrom == null
                             && e.Instances.Any(i => i.Id == read.InstanceId && i.ResolvedAt == null && i.SnoozedUntil == null))
                 .ExecuteUpdateAsync(s => s.SetProperty(e => e.RenotifyFrom, from), token) == 1,
-            verifySucceeded: async (started, token) =>
-                !started
-                || await context.AlertExcursions.OfCondition().AnyAsync(e => e.Id == read.ExcursionId && e.RenotifyFrom == from, token),
+            standsWithoutCheck: started => !started,
             ct: ct);
     }
 
@@ -625,13 +609,11 @@ public class AlertRepository : IAlertRepository
         await using var context = await _contexts.CreateAsync(ct);
         var at = NocturneDbContext.AtStoredPrecision(silencedAt);
 
-        return await context.ExecuteInTransactionAsync(
+        return await context.ExecuteInTransactionJudgedByCommitAsync(
             async token => await context.AlertExcursions.OfCondition()
                 .Where(e => e.Id == excursionId && e.EndedAt == null && e.SilencedAt == null)
                 .ExecuteUpdateAsync(s => s.SetProperty(e => e.SilencedAt, at), token) == 1,
-            verifySucceeded: async (silenced, token) =>
-                !silenced
-                || await context.AlertExcursions.OfCondition().AnyAsync(e => e.Id == excursionId && e.SilencedAt == at, token),
+            standsWithoutCheck: silenced => !silenced,
             ct: ct);
     }
 
@@ -962,7 +944,7 @@ public class AlertRepository : IAlertRepository
         CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);
-        return await context.ExecuteInTransactionAsync<NoticeRecorded?>(async token =>
+        return await context.ExecuteInTransactionJudgedByCommitAsync<NoticeRecorded?>(async token =>
         {
             await context.LockForTransactionAsync(NoticeLockClass, ruleId, token);
 
@@ -996,9 +978,7 @@ public class AlertRepository : IAlertRepository
 
             return new NoticeRecorded(excursion.Id, instance.Id, Dispatched: false, excursion.OpenedOwedAt);
         },
-        verifySucceeded: async (recorded, token) =>
-            recorded is not null
-            && await context.AlertExcursions.StandingNotices().AnyAsync(e => e.Id == recorded.ExcursionId, token),
+        standsWithoutCheck: recorded => recorded is null,
         ct: ct);
     }
 
