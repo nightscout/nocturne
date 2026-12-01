@@ -966,6 +966,9 @@ jobs:
         with:
           node-version: "24"
           check-latest: true
+      # A lone matching artifact (an app-only pull request uploads only coverage-web-packages) is
+      # extracted straight into coverage-input, without its coverage-<name> folder, so the Cobertura
+      # globs below find each family by its file name at any depth rather than by that folder.
       - uses: actions/download-artifact@v5
         with:
           pattern: coverage-*
@@ -996,7 +999,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s globstar nullglob
-          reports=(coverage-input/coverage-dotnet-*/**/coverage.cobertura.xml)
+          reports=(coverage-input/**/coverage.cobertura.xml)
           if [ ${#reports[@]} -eq 0 ]; then
             echo "No .NET coverage in this run."
             exit 0
@@ -1026,7 +1029,7 @@ jobs:
           APP_INCOMPLETE: ${{ steps.app-browser.outputs.incomplete }}
         run: |
           set -o pipefail
-          args=(--reports 'coverage-merged/Cobertura.xml,coverage-input/coverage-web-*/**/cobertura-coverage.xml,coverage-input/coverage-rust-*/**/cobertura.xml'
+          args=(--reports 'coverage-merged/Cobertura.xml,coverage-input/**/cobertura-coverage.xml,coverage-input/**/cobertura.xml'
                 --threshold "$COVERAGE_PATCH_THRESHOLD"
                 --out-markdown coverage.md --out-json coverage-summary.json)
           [ -f baseline/coverage-summary.json ] && args+=(--baseline baseline/coverage-summary.json)
