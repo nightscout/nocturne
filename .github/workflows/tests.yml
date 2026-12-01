@@ -750,7 +750,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always() && env.APP_COVERAGE == 'true'
         with:
-          name: coverage-web-app-browser-${{ matrix.shard }}
+          name: coverage-web-app-browser-${{ matrix.shard }}-of-${{ matrix.total }}
           path: src/Web/packages/app/coverage/browser/coverage-final.json
           if-no-files-found: ignore
           retention-days: 7
@@ -969,18 +969,24 @@ jobs:
         if: env.APP_COVERAGE == 'true'
         with:
           install: src/Web
+      # Without every shard's report the app is reported as incomplete, not as a lower figure. A
+      # shard's artifact is named <shard>-of-<total>, so any one that arrived gives the total.
       - name: Merge the app's browser shards
+        id: app-browser
         if: env.APP_COVERAGE == 'true'
         working-directory: src/Web/packages/app
         run: |
           set -euo pipefail
           shopt -s globstar nullglob
-          shards=("$GITHUB_WORKSPACE"/coverage-input/coverage-web-app-browser-*/**/coverage-final.json)
-          if [ ${#shards[@]} -eq 0 ]; then
-            echo "No browser coverage in this run."
-            exit 0
+          dirs=("$GITHUB_WORKSPACE"/coverage-input/coverage-web-app-browser-*-of-*)
+          shards=("$GITHUB_WORKSPACE"/coverage-input/coverage-web-app-browser-*-of-*/**/coverage-final.json)
+          out="$GITHUB_WORKSPACE/coverage-input/coverage-web-app-browser/browser"
+          if [ ${#dirs[@]} -gt 0 ]; then
+            node tools/merge-coverage.mjs "$out" "${dirs[0]##*-of-}" "${shards[@]}"
+          else
+            echo "::warning::No browser shard uploaded coverage, so the app's coverage is incomplete."
           fi
-          node tools/merge-coverage.mjs "$GITHUB_WORKSPACE/coverage-input/coverage-web-app-browser/browser" "${shards[@]}"
+          [ -f "$out/cobertura-coverage.xml" ] || echo "incomplete=true" >> "$GITHUB_OUTPUT"
       - name: Merge the .NET reports
         run: |
           set -euo pipefail
@@ -1006,10 +1012,13 @@ jobs:
           if [ -n "$run_id" ]; then
             gh run download "$run_id" --name coverage-baseline --dir baseline || echo "No baseline in run $run_id"
           fi
+      - name: Report script tests
+        run: node --test .github/scripts/coverage-report.test.mjs
       - name: Report
         id: report
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          APP_INCOMPLETE: ${{ steps.app-browser.outputs.incomplete }}
         run: |
           set -o pipefail
           args=(--reports 'coverage-merged/Cobertura.xml,coverage-input/coverage-web-*/**/cobertura-coverage.xml,coverage-input/coverage-rust-*/**/cobertura.xml'
@@ -1018,6 +1027,7 @@ jobs:
           [ -f baseline/coverage-summary.json ] && args+=(--baseline baseline/coverage-summary.json)
           [ -n "$BASE_SHA" ] && args+=(--base "$BASE_SHA")
           [ "$APP_COVERAGE" = true ] || args+=(--unmeasured app)
+          [ "$APP_INCOMPLETE" = true ] && args+=(--incomplete app)
           status=0
           node .github/scripts/coverage-report.mjs "${args[@]}" > /dev/null || status=$?
           cat coverage.md >> "$GITHUB_STEP_SUMMARY"
