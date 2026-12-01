@@ -1,21 +1,16 @@
-using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.API.Services.ChartData;
 using Nocturne.Core.Clinical.Treatments;
-using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Mocks;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Analytics;
 

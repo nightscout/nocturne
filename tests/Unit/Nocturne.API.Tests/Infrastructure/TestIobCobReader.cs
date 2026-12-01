@@ -1,6 +1,4 @@
-using Moq;
 using Nocturne.Core.Contracts.Treatments;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Tests.Infrastructure;

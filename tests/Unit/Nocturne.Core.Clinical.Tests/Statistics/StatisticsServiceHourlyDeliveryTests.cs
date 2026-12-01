@@ -1,9 +1,6 @@
-using FluentAssertions;
 using Nocturne.Core.Clinical.Statistics;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
-using static Nocturne.Core.Clinical.Tests.Statistics.WindowEnd;
 
 namespace Nocturne.Core.Clinical.Tests.Statistics;
 

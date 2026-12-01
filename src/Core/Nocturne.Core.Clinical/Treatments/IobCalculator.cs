@@ -315,6 +315,11 @@ public class IobCalculator(
     }
 
     /// <param name="pieces">As <see cref="StatisticsService.ClipOverlappingTempBasals"/> returns them: ordered by start, each with an end.</param>
+    /// <param name="time">The instant the IOB is read at; the insulin curve is evaluated here.</param>
+    /// <param name="cutoff">Where delivery stops, in Unix milliseconds; no later than <paramref name="time"/>.</param>
+    /// <param name="profileDia">The profile DIA in hours, which a piece with a curve of its own overrides.</param>
+    /// <param name="sens">The insulin sensitivity the net basal converts to glucose by.</param>
+    /// <param name="scheduledUnder">The scheduled rate under a piece at an instant.</param>
     private static IobResult FromTempBasalsCore(
         List<TempBasal> pieces,
         long time,

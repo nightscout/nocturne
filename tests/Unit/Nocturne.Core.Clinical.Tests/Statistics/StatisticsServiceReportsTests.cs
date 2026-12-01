@@ -1,5 +1,4 @@
 using Nocturne.Core.Clinical.Statistics;
-using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.Tests.Statistics;

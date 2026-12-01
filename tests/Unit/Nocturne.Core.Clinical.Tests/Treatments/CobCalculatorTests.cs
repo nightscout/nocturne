@@ -1,20 +1,17 @@
 using Microsoft.Extensions.Logging;
-using Moq;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
-using Xunit;
 
 namespace Nocturne.Core.Clinical.Tests.Treatments;
 
 /// <summary>
 /// Tests for the V4-native <see cref="CobCalculator"/> operating on <see cref="CarbIntake"/>
-/// and <see cref="Bolus"/> records. Verifies the same decay algorithm as <see cref="CobServiceTests"/>
-/// but via the <see cref="ICobCalculator"/> interface, without legacy absorption adjustments.
+/// and <see cref="Bolus"/> records. Verifies the decay algorithm
+/// via the <see cref="ICobCalculator"/> interface, without legacy absorption adjustments.
 /// </summary>
 public class CobCalculatorTests
 {

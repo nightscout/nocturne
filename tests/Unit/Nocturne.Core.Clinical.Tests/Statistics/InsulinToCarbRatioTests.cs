@@ -1,4 +1,3 @@
-using FluentAssertions;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Models.V4;
 

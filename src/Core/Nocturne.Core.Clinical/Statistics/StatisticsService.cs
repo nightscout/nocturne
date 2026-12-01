@@ -2248,6 +2248,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     }
 
     /// <param name="Paired">Per bolus, in the order given, whether it pairs with a meal.</param>
+    /// <param name="Ratio">Grams of paired carbs per unit of meal insulin, rounded to one place; null when no meal has insulin.</param>
+    /// <param name="UnpairedCarbs">Grams of the meals no bolus pairs with.</param>
     private readonly record struct MealBolusPairing(double? Ratio, double UnpairedCarbs, bool[] Paired);
 
     /// <summary>
@@ -3118,7 +3120,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
     /// <summary>
     /// Adds a constant-rate delivery interval's insulin into per-local-hour-of-day
-    /// buckets, sliced by <see cref="LocalSlotBinning.Distribute"/>. Also records the local
+    /// buckets, sliced by <see cref="LocalSlotBinning.Distribute(long, long, TimeZoneInfo, int, Action{DateTime, long})"/>. Also records the local
     /// days the interval touches.
     /// </summary>
     private static void DistributeInsulinAcrossHourOfDay(
@@ -3140,7 +3142,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
     /// <summary>
     /// Adds (rate, overlapMs) entries to each local hour-of-day bucket the interval crosses,
-    /// sliced by <see cref="LocalSlotBinning.Distribute"/>.
+    /// sliced by <see cref="LocalSlotBinning.Distribute(long, long, TimeZoneInfo, int, Action{DateTime, long})"/>.
     /// </summary>
     private static void DistributeAcrossHourOfDay(
         long startMills,
