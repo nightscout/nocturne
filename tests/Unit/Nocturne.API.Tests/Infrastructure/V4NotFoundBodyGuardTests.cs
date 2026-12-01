@@ -21,10 +21,10 @@ public class V4NotFoundBodyGuardTests
     public void NoV4ControllerAnswersNotFoundWithABody()
     {
         var root = RepositoryRoot();
-        var offenders = Directory.EnumerateFiles(Path.Combine(root, Folder), "*.cs", SearchOption.AllDirectories)
+        var offenders = Directory.EnumerateFiles(Path.Join(root, Folder), "*.cs", SearchOption.AllDirectories)
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
             .Where(path => !path.StartsWith($"{Folder}/DevOnly/", StringComparison.Ordinal))
-            .Where(path => NotFoundWithBody.IsMatch(string.Join('\n', File.ReadLines(Path.Combine(root, path))
+            .Where(path => NotFoundWithBody.IsMatch(string.Join('\n', File.ReadLines(Path.Join(root, path))
                 .Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal)))))
             .ToList();
 
@@ -54,7 +54,7 @@ public class V4NotFoundBodyGuardTests
 
         while (directory is not null)
         {
-            if (Directory.Exists(Path.Combine(directory.FullName, "tests", "Unit")))
+            if (Directory.Exists(Path.Join(directory.FullName, "tests", "Unit")))
                 return directory.FullName;
 
             directory = directory.Parent;
