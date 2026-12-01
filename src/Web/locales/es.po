@@ -55476,7 +55476,7 @@ msgstr ""
 
 #: src/lib/components/goals/GoalsPage.svelte
 msgid "Could not get the goals. Try again."
-msgstr ""
+msgstr "No se han podido cargar los objetivos. Vuelve a intentarlo."
 
 #. 0: selectedGoal.label; 1: formatNumber(selectedGoal.days)
 #: src/lib/components/goals/GoalsPage.svelte
@@ -55753,11 +55753,11 @@ msgstr ""
 
 #: src/lib/components/goals/GoalEditor.svelte
 msgid "Add a goal"
-msgstr ""
+msgstr "Añadir un objetivo"
 
 #: src/lib/components/goals/GoalEditor.svelte
 msgid "Propose a goal"
-msgstr ""
+msgstr "Proponer un objetivo"
 
 #: src/lib/components/goals/GoalEditor.svelte
 msgid "Set goal"
@@ -55775,7 +55775,7 @@ msgstr ""
 
 #: src/lib/components/goals/GoalEditorForm.svelte
 msgid "Could not save the goal. Try again."
-msgstr ""
+msgstr "No se ha podido guardar el objetivo. Vuelve a intentarlo."
 
 #: src/lib/components/goals/GoalEditorForm.svelte
 msgid "Could not get the measures. Try again."
@@ -55835,11 +55835,11 @@ msgstr ""
 
 #: src/lib/components/goals/GoalProposalAnswer.svelte
 msgid "Could not accept the proposal. Try again."
-msgstr ""
+msgstr "No se ha podido aceptar la propuesta. Vuelve a intentarlo."
 
 #: src/lib/components/goals/GoalProposalAnswer.svelte
 msgid "Could not decline the proposal. Try again."
-msgstr ""
+msgstr "No se ha podido rechazar la propuesta. Vuelve a intentarlo."
 
 #: src/lib/components/goals/GoalProposalAnswer.svelte
 msgid "Accept this next step?"
@@ -55930,7 +55930,7 @@ msgstr ""
 
 #: src/lib/components/goals/goal-editor-phrases.svelte.ts
 msgid "The goal changed after this page got it. Try again."
-msgstr ""
+msgstr "El objetivo ha cambiado desde que se cargó esta página. Vuelve a intentarlo."
 
 #: src/lib/components/goals/goal-editor-phrases.svelte.ts
 msgid "Only an owner of this site can accept, decline or retire a goal."
@@ -55998,7 +55998,7 @@ msgstr ""
 #. 0: formatMinutesDuration(minutes)
 #: src/lib/components/migration/TimeRemaining.svelte
 msgid "About {0} remaining"
-msgstr ""
+msgstr "Tiempo restante aproximado: {0}"
 
 #: src/lib/components/people/GoalsCount.svelte
 msgid "Loading goals"
