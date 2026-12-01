@@ -177,9 +177,25 @@ public class WellKnownController : ControllerBase
         );
     }
 
+    /// <summary>
+    /// The origin that serves the advertised endpoints for the site this request resolved to.
+    /// </summary>
+    /// <remarks>
+    /// A site answers <c>/api/oauth/*</c> on its own host. The apex answers them only as the sole
+    /// site of a single-site install, which may serve no subdomain, so a request there keeps the
+    /// apex. The request host only chooses between the two: the origin is the configured base
+    /// domain and the resolved site's slug. A public share host advertises its site's origin
+    /// too, since it honours no credential and no authorization can complete on it.
+    /// </remarks>
     private string GetBaseUrl()
     {
-        return _baseDomain.PublicOrigin ?? $"{Request.PublicScheme()}://{Request.Host}";
+        var onSubdomain =
+            SubdomainParser.Extract(Request.Host.Host, _baseDomain.BaseDomain) is not null;
+        var origin = onSubdomain && HttpContext.GetTenantContext() is { } site
+            ? _baseDomain.TenantOrigin(site.Slug)
+            : _baseDomain.PublicOrigin;
+
+        return origin ?? $"{Request.PublicScheme()}://{Request.Host}";
     }
 }
 
