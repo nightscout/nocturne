@@ -36,7 +36,9 @@
   const copy = createCopyFeedback();
 
   const hasOAuthFlow = $derived(
-    selectedUploader?.id === "xdrip" || selectedUploader?.id === "prelude",
+    selectedUploader?.id === "xdrip" ||
+      selectedUploader?.id === "prelude" ||
+      selectedUploader?.id === "rockit",
   );
 
   let apiToken = $state<string | null>(null);
@@ -205,6 +207,13 @@
                 settings, paste the URL into Nightscout URL and the API token into NS access token.
               </p>
             {/if}
+          {/if}
+
+          {#if selectedUploader.id === "rockit"}
+            <p class="text-sm text-muted-foreground">
+              In Rockit, open Uploads, select Add an upload, then select Nocturne. Enter the URL.
+              Rockit opens your browser. Sign in there and allow Rockit to send your records.
+            </p>
           {/if}
 
         <Separator />
