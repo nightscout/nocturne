@@ -8,8 +8,22 @@ namespace Nocturne.Infrastructure.Data.Tests;
 /// machine that shares a server.
 /// </summary>
 [Trait("Category", "Integration")]
-public class SharedPostgresNameLengthTests
+public class SharedPostgresNameLengthTests(SharedPostgresNameLengthTests.Database database)
+    : IClassFixture<SharedPostgresNameLengthTests.Database>
 {
+    private const int LongestPrefixThatFits = 46;
+
+    /// <summary>A database whose prefix, with its sequence number, takes all the room there is.</summary>
+    public sealed class Database : IAsyncLifetime
+    {
+        public TestDatabase Created { get; private set; } = null!;
+
+        public async Task InitializeAsync() =>
+            Created = await SharedPostgres.CreateEmptyDatabaseAsync(new string('x', LongestPrefixThatFits));
+
+        public Task DisposeAsync() => Task.CompletedTask;
+    }
+
     [Fact]
     public async Task APrefixWithNoRoomForTheRunPrefix_Fails()
     {
@@ -19,10 +33,6 @@ public class SharedPostgresNameLengthTests
     }
 
     [Fact]
-    public async Task APrefixThatLeavesRoomForTheRunPrefix_GetsADatabase()
-    {
-        var created = await SharedPostgres.CreateEmptyDatabaseAsync(new string('x', 46));
-
-        created.Name.Should().Contain(new string('x', 46));
-    }
+    public void APrefixThatLeavesRoomForTheRunPrefix_GetsADatabase() =>
+        database.Created.Name.Should().Contain(new string('x', LongestPrefixThatFits));
 }
