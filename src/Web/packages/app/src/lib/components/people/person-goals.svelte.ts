@@ -51,6 +51,23 @@ export function goalsPending(person: Pick<TenantOverviewItem, "goals"> | undefin
   return person?.goals?.state === TenantOverviewGoalsState.Pending;
 }
 
+/**
+ * The rows a list shows. Where goals are wanted and the rows were read without
+ * them, each person carries the pending goals the API gives for a goal it is
+ * still reading, so its goals cell loads in place of stating it has nothing.
+ */
+export function rowsForGoals(
+  rows: TenantOverviewItem[],
+  wanted: boolean,
+  readWithGoals: boolean
+): TenantOverviewItem[] {
+  if (!wanted || readWithGoals) return rows;
+  return rows.map((person) => ({
+    ...person,
+    goals: { state: TenantOverviewGoalsState.Pending },
+  }));
+}
+
 /** Whether the 24-hour limit keeps the reader from every one of the goals, so the reason is stated once. */
 export function allHistoryLimited(goals: GoalView[]): boolean {
   return goals.length > 0 && goals.every((goal) => goal.uncheckable === GoalUncheckableReason.HistoryLimited);
