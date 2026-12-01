@@ -76,7 +76,7 @@ display_path() {
 # also take turns, on a slot of their own in its git directory.
 
 # shellcheck source=lib/slots.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/slots.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib/slots.sh" || exit 2
 
 mapfile -t SLOT_DIRS < <(for i in $(seq 1 "$HEAVY_SLOTS"); do echo "$SLOT_ROOT/slot-$i"; done)
 
@@ -88,11 +88,24 @@ show_slots() {
   echo "  all $HEAVY_SLOTS slots free" >&2
 }
 
+WORKTREE_LOCK="$(git -C "$REPO_ROOT" rev-parse --absolute-git-dir)/test-gate.lock"
+
 # Takes this worktree's slot, then a machine-wide one, for command $1.
 take_slots() {
-  slot_take "the other run in this worktree, which builds the same outputs" "$1" \
-    "$(git -C "$REPO_ROOT" rev-parse --absolute-git-dir)/test-gate.lock"
+  slot_take "the other run in this worktree, which builds the same outputs" "$1" "$WORKTREE_LOCK"
   slot_take "one of the $HEAVY_SLOTS machine-wide slots" "$1" "${SLOT_DIRS[@]}"
+}
+
+# Says which slots the last slot_release_all found lost.
+report_lost() {
+  local i
+  for i in "${!SLOT_LOST_DIRS[@]}"; do
+    if [ "${SLOT_LOST_DIRS[i]}" = "$WORKTREE_LOCK" ]; then
+      say "this run lost its slot at ${SLOT_LOST_AT[i]}; another run shared it, so the build outputs may be mixed"
+    else
+      say "this run lost its slot at ${SLOT_LOST_AT[i]}; another run shared it"
+    fi
+  done
 }
 
 # --- shared Postgres -------------------------------------------------------------------------------
@@ -277,19 +290,22 @@ run_logged() {
   take_slots "$description"
   say "$description"
   say "log: $(display_path "$LOG")"
-  local started=$SECONDS status
+  local started=$SECONDS status lost=0
   NO_COLOR=1 FORCE_COLOR=0 "$@" >>"$LOG" 2>&1
   status=$?
-  slot_release_all
+  slot_release_all || lost=1
   case "$kind" in
     dotnet | full-dotnet) summarize_dotnet "$LOG" ;;
     *) summarize_vitest "$LOG" "$JSON" ;;
   esac
-  if [ "$status" -eq 0 ]; then
+  if [ "$status" -ne 0 ]; then
+    say "FAILED (exit $status) in $((SECONDS - started))s; full output: $(display_path "$LOG")"
+  elif [ "$lost" -eq 0 ]; then
     say "passed in $((SECONDS - started))s; log: $(display_path "$LOG")"
   else
-    say "FAILED (exit $status) in $((SECONDS - started))s; full output: $(display_path "$LOG")"
+    say "exit 0 in $((SECONDS - started))s; log: $(display_path "$LOG")"
   fi
+  report_lost
   return "$status"
 }
 
@@ -378,7 +394,7 @@ case "$mode" in
     slot_take "one of the $HEAVY_SLOTS machine-wide slots" "$*" "${SLOT_DIRS[@]}"
     "$@"
     status=$?
-    slot_release_all
+    slot_release_all || report_lost
     exit "$status"
     ;;
   pg)

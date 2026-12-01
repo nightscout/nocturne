@@ -1174,18 +1174,26 @@ jobs:
       - name: Verify models tolerate unknown fields and enum values
         run: bash sdk/verify-tolerant-java-models.sh sdk/java/out
 
-  # The single check to require on the branch: green when every job it needs passed or was
-  # skipped for want of relevant changes.
-  # The machine-wide slots scripts/test-gate.sh takes (scripts/lib/slots.sh).
+  # The machine-wide slots scripts/test-gate.sh takes (scripts/lib/slots.sh). Agents run them in
+  # Git Bash on Windows, where every fork is far slower.
   slots:
     needs: changes
     if: needs.changes.outputs.slots == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 20 || 5 }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v5
       - run: bash scripts/lib/slots.test.sh
 
+  # The single check to require on the branch: green when every job it needs passed or was
+  # skipped for want of relevant changes.
   tests-passed:
     needs:
       - changes
