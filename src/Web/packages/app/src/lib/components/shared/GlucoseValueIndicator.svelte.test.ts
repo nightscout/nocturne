@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { cdp, page } from "vitest/browser";
-import { afterEach, describe, it, expect } from "vitest";
-import { createRawSnippet } from "svelte";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { createRawSnippet, tick } from "svelte";
 import { GlucoseStatus } from "@nocturne/api-client";
 import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
 import { GlucoseValueIndicator } from "./index";
@@ -94,22 +94,32 @@ function animationsOf(element: Element, name: string) {
 }
 
 describe("GlucoseValueIndicator pulse", () => {
-  /** Well under the pulse's 0.6 s, so only the animation's own end can clear the class in time. */
-  const BEFORE_A_TIMER = { timeout: 200 };
+  afterEach(() => vi.useRealTimers());
 
   it("pulses once on a value change and ends the pulse with its animation", async () => {
     const { rerender } = render(GlucoseValueIndicator, { displayValue: 170 });
     await expect.element(page.getByText("170")).toBeVisible();
     expect(page.getByText("170").element()).not.toHaveClass("pulse-once");
 
+    vi.useFakeTimers({ toFake: ["setTimeout", "setInterval"] });
     await rerender({ displayValue: 171 });
     const tile = page.getByText("171");
-    await expect.element(tile).toHaveClass("pulse-once");
+    expect(tile.element()).toHaveClass("pulse-once");
     const pulses = animationsOf(tile.element(), "pulse-once");
     expect(pulses).toHaveLength(1);
-    pulses[0].finish();
 
-    await expect.element(tile, BEFORE_A_TIMER).not.toHaveClass("pulse-once");
+    // The held animation cannot end the pulse, so only a timer could clear it; the fake clock runs one at once.
+    // Paused before it starts, the animation fires no animationend on finish().
+    await pulses[0].ready;
+    pulses[0].pause();
+    vi.advanceTimersByTime(60_000);
+    // A fired timer's state change reaches the DOM only after this tick.
+    await tick();
+    expect(tile.element()).toHaveClass("pulse-once");
+
+    vi.useRealTimers();
+    pulses[0].finish();
+    await expect.element(tile).not.toHaveClass("pulse-once");
   });
 
   it("ends the pulse when loading starts, and does not replay it when loading ends", async () => {
@@ -158,6 +168,7 @@ describe("GlucoseValueIndicator reduced motion", () => {
     expect(pulses).toHaveLength(1);
     expect(movesTheTile(pulses[0])).toBe(false);
 
+    pulses[0].finish();
     await expect.element(tile).not.toHaveClass("pulse-once");
   });
 
