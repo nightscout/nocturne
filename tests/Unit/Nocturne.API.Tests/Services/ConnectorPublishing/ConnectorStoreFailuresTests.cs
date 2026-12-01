@@ -1,20 +1,21 @@
 using System.Reflection;
-using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using Nocturne.API.Extensions;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Health.GoogleHealth;
+using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.GoogleHealth.Services;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Health;
 using Npgsql;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.ConnectorPublishing;
 
@@ -36,6 +37,7 @@ public class ConnectorStoreFailuresTests
         typeof(IMetadataPublisher),
         typeof(IConnectorStateStore),
         typeof(IGoogleHealthReadingWriter),
+        typeof(IConnectorConfigurationService),
     ];
 
     private static readonly Exception[] StoreFailures =
@@ -229,6 +231,70 @@ public class ConnectorStoreFailuresTests
 
         (await held.Should().ThrowAsync<ConnectorStoreUnavailableException>()).Which.InnerException.Should().BeSameAs(failure);
         (await raw.Should().ThrowAsync<DbUpdateException>()).Which.Should().BeSameAs(failure);
+    }
+
+    [Fact]
+    public async Task The_configuration_service_a_connector_holds_raises_the_named_exception_and_the_apis_keeps_the_raw_failure()
+    {
+        var failure = new DbUpdateException("save failed", new NpgsqlException("connection refused"));
+        var services = new ServiceCollection();
+        services.AddScoped(_ => Failing<IConnectorConfigurationService>.Of(failure));
+        services.AddConnectorConfigurationView();
+        await using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        var connector = scope.ServiceProvider.GetRequiredKeyedService<IConnectorConfigurationService>(ConnectorServiceKeys.Configuration);
+        var api = scope.ServiceProvider.GetRequiredService<IConnectorConfigurationService>();
+
+        var held = () => connector.SaveRuntimeSecretsAsync("MyFitnessPal", []);
+        var raw = () => api.SaveRuntimeSecretsAsync("MyFitnessPal", []);
+
+        (await held.Should().ThrowAsync<ConnectorStoreUnavailableException>()).Which.InnerException.Should().BeSameAs(failure);
+        (await raw.Should().ThrowAsync<DbUpdateException>()).Which.Should().BeSameAs(failure);
+    }
+
+    [Fact]
+    public async Task The_apis_connector_infrastructure_hands_connectors_the_view_over_the_raw_service_it_keeps_unkeyed()
+    {
+        var failure = new DbUpdateException("save failed", new NpgsqlException("connection refused"));
+        var services = new ServiceCollection();
+        services.AddConnectorInfrastructure(new ConfigurationBuilder().Build());
+        services.Should().ContainSingle(d => d.ServiceType == typeof(IConnectorConfigurationService) && !d.IsKeyedService)
+            .Which.ImplementationType.Should().Be(typeof(ConnectorConfigurationService));
+        services.RemoveAll<IConnectorConfigurationService>();
+        services.AddScoped(_ => Failing<IConnectorConfigurationService>.Of(failure));
+        await using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        var connector = scope.ServiceProvider.GetRequiredKeyedService<IConnectorConfigurationService>(ConnectorServiceKeys.Configuration);
+        var held = () => connector.SaveRuntimeSecretsAsync("MyFitnessPal", []);
+
+        (await held.Should().ThrowAsync<ConnectorStoreUnavailableException>()).Which.InnerException.Should().BeSameAs(failure);
+    }
+
+    /// <summary>Built by the loader and the verifier from the view they hold; never resolved from the container.</summary>
+    private static readonly string[] ConstructedFromTheView = ["ConnectorConfigurationReader`1"];
+
+    [Fact]
+    public void No_connector_class_takes_the_raw_configuration_service_from_the_container()
+    {
+        var connectors = ConnectorAssemblies.Load();
+        connectors.Select(assembly => assembly.GetName().Name).Should().Contain(
+            ["Nocturne.Connectors.Core", "Nocturne.Connectors.MyFitnessPal", "Nocturne.Connectors.CareLink", "Nocturne.Connectors.Glooko", "Nocturne.Connectors.GoogleHealth"]);
+
+        var raw = connectors
+            .SelectMany(assembly => assembly.LoadableTypes())
+            .Where(type => !ConstructedFromTheView.Contains(type.Name))
+            .SelectMany(type => type.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
+            .SelectMany(ctor => ctor.GetParameters().Select(parameter => (ctor, parameter)))
+            .Where(p => p.parameter.ParameterType == typeof(IConnectorConfigurationService)
+                && p.parameter.GetCustomAttribute<FromKeyedServicesAttribute>()?.Key as string != ConnectorServiceKeys.Configuration)
+            .Select(p => $"{p.ctor.DeclaringType!.FullName}({p.parameter.Name})")
+            .ToList();
+
+        raw.Should().BeEmpty(
+            "a connector reads and writes configuration through the view that raises ConnectorStoreUnavailableException; " +
+            "the unkeyed service is the API's own and raises the raw failure");
     }
 
     [Fact]

@@ -134,7 +134,9 @@ public sealed record CustomReportOpMark([property: Required] string Name, [prope
 /// <param name="Parameters">Its parameters as JSON Schema (<see cref="ReportParametersSchema"/>).</param>
 /// <param name="Fields">Every field of its rows, in the tenant's glucose unit.</param>
 /// <param name="XKinds">The horizontal axes its layers may lie along.</param>
-/// <param name="PanelKinds">The kinds of panel other than a chart that may show it, each with the fields it may show.</param>
+/// <param name="PanelKinds">
+/// The kinds of panel other than a chart that may show it, each with the fields a panel of it shows when it names none.
+/// </param>
 /// <param name="Marks">The marks a chart layer of it may be drawn as, the default first, with their bindings.</param>
 /// <param name="DefaultRangeHours">The range a panel gets when neither it nor the report gives one.</param>
 /// <param name="MaxRangeHours">The longest range one read of it covers, in hours.</param>
@@ -184,7 +186,7 @@ public sealed record CustomReportField(
     string? Marker,
     [property: Required] bool Setting);
 
-/// <summary>A kind of panel that may show a dataset, and the fields it may show.</summary>
+/// <summary>A kind of panel that may show a dataset, and the fields it shows when it names none.</summary>
 public sealed record CustomReportDatasetPanelKind([property: Required] string Name, [property: Required] IReadOnlyList<string> Columns);
 
 /// <summary>A mark that may draw a dataset.</summary>
@@ -350,7 +352,7 @@ internal sealed class ReportCatalogue(
             [.. dataset.Marks.SelectMany(ReportMarks.XKinds).Distinct()
                 .Where(k => chartFields.Any(f => f.AxisKind == k)).Select(EnumWireNames<ReportXKind>.Of)],
             [.. dataset.PanelKinds.Select(k => new CustomReportDatasetPanelKind(
-                EnumWireNames<ReportPanelKind>.Of(k), [.. dataset.FieldsFor(k).Where(f => !f.Companion).Select(f => f.Name)]))],
+                EnumWireNames<ReportPanelKind>.Of(k), [.. dataset.FieldsFor(k).Where(f => !f.Companion && !f.OnRequest).Select(f => f.Name)]))],
             [.. dataset.Marks.Select(m => new CustomReportDatasetMark(EnumWireNames<ReportMark>.Of(m), DefaultBindings(dataset, m, useMmol), Slots(dataset, m)))],
             dataset.DefaultRange.TotalHours,
             dataset.MaxRange.TotalHours,

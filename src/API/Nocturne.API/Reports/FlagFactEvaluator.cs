@@ -173,9 +173,9 @@ internal sealed record FlagFactKeep(FlagFigures? Figures, DateTimeOffset ReadAt)
 /// a keep's refresh never leaves a goal pending.
 /// </para>
 /// <para>
-/// A caller never reads a dataset and never waits on a read. The current status facts, and the pump's device status
-/// facts when the newest snapshot decides them (<see cref="DeviceStatusDataset.PumpRowOf"/>), are judged on the
-/// overview's own reads on every call. Every other fact is served from its keep. A person whose keep is missing or
+/// A caller never reads a dataset and never waits on a read. The facts an <see cref="ILiveFactDataset"/> takes, when
+/// the overview's own reads decide them (<see cref="ILiveFactDataset.LiveRowOf"/>), are judged on those reads on
+/// every call. Every other fact is served from its keep. A person whose keep is missing or
 /// past its life is pending: the read runs in the background (<see cref="FlagFactReads"/>), and the person is judged
 /// on a later call. A keep of figures past <see cref="RefreshAfter"/> of its life is served and read again in the
 /// background, so a page that polls does not see it run out. A failed keep is read again only once its life is over.
@@ -456,27 +456,15 @@ internal sealed class FlagFactEvaluator(
         {
             FlagFactCondition Of(int i) => slots[i];
             var first = Of(group[0]);
-            var from = now - first.Dataset.DefaultRange;
-            var readLog = new ReportReadLog();
-            IReadOnlyList<int> judged;
-            Dictionary<string, object?>? row;
-            if (first.Dataset.Name == CurrentStatusParameters.Name)
-            {
-                judged = group;
-                var trackers = group.Any(i => Of(i).Field.Scope == Scope.AlertsRead) ? live.ActiveTrackers : null;
-                var onBoard = group.Any(i => Of(i).Field.Scope == Scope.TreatmentsRead) ? live.OnBoard : null;
-                row = CurrentStatusDataset.RowOf(live.Latest, trackers, onBoard, now, readLog);
-            }
-            else if (first.Dataset.Name == DeviceStatusParameters.Name)
-            {
-                judged = [.. group.Where(i => DeviceStatusDataset.PumpFields.Contains(Of(i).Field.Name))];
-                row = judged.Count > 0 ? DeviceStatusDataset.PumpRowOf(live.Pump, from, now, readLog) : null;
-            }
-            else
-            {
+            if (first.Dataset is not ILiveFactDataset dataset)
                 return null;
-            }
-            if (row is null)
+            IReadOnlyList<int> judged = [.. group.Where(i => dataset.JudgedOnLiveReads(Of(i).Field))];
+            if (judged.Count == 0)
+                return null;
+
+            var from = now - dataset.DefaultRange;
+            var readLog = new ReportReadLog();
+            if (dataset.LiveRowOf(live, [.. judged.Select(i => Of(i).Field)], from, now, readLog) is not { } row)
                 return null;
 
             var figures = new FlagFigures(row, new ReportWindow(from.ToUnixTimeMilliseconds(), now.ToUnixTimeMilliseconds()), now, readLog);
@@ -575,11 +563,10 @@ internal sealed class FlagFactEvaluator(
 
     /// <summary>
     /// Whether <paramref name="condition"/> is judged on the overview's own reads of a person (<see cref="FlagLiveReads"/>)
-    /// rather than on a kept read: the current status facts, and the pump's device status facts.
+    /// rather than on a kept read, which its dataset decides (<see cref="ILiveFactDataset.JudgedOnLiveReads"/>).
     /// </summary>
     internal static bool JudgedOnOwnReads(FlagFactCondition condition) =>
-        condition.Dataset.Name == CurrentStatusParameters.Name
-        || (condition.Dataset.Name == DeviceStatusParameters.Name && DeviceStatusDataset.PumpFields.Contains(condition.Field.Name));
+        condition.Dataset is ILiveFactDataset dataset && dataset.JudgedOnLiveReads(condition.Field);
 
     /// <summary>The fields <paramref name="shared"/> ask of one read, and the scopes it is read under.</summary>
     private static (ReportReadShape Shape, IReadOnlySet<string> Granted) ShapeOf(IReadOnlyList<FlagFactCondition> shared) =>
@@ -630,10 +617,10 @@ internal sealed class FlagFactEvaluator(
         if (Number(row.GetValueOrDefault(condition.Field.Name)) is not { } value)
             return new FlagJudgement(FlagOutcome.NoData, false, null, window, null, null, null, null);
 
-        var bound = condition.Fact.OwnRange
-            && Number(row.GetValueOrDefault(ReportFlagFact.OwnRangeLowField)) is { } low
-            && Number(row.GetValueOrDefault(ReportFlagFact.OwnRangeHighField)) is { } high
-                ? new FlagBound(low, high, row.GetValueOrDefault(ReportFlagFact.OwnRangeVariesField) is "yes")
+        var bound = condition.Fact.BoundFields is { } edges
+            && Number(row.GetValueOrDefault(edges.Low)) is { } low
+            && Number(row.GetValueOrDefault(edges.High)) is { } high
+                ? new FlagBound(low, high, row.GetValueOrDefault(edges.Varies) is "yes")
                 : null;
         var coverage = condition.Fact.CoverageField is { } field ? Number(row.GetValueOrDefault(field)) : null;
         var matches = condition.Matches(value);

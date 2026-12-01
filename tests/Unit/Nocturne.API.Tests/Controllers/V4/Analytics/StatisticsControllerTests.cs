@@ -53,7 +53,6 @@ public partial class StatisticsControllerTests
     private readonly Mock<IAidMetricsService> _aidMetricsServiceMock = new();
     private readonly Mock<IStateSpanRepository> _stateSpanRepoMock = new();
     private readonly Mock<ITenantGlucoseUnits> _glucoseUnitsMock = new();
-    private readonly Mock<ILogger<StatisticsController>> _loggerMock = new();
     private readonly Mock<ILogger<TenantClockResolver>> _clockLoggerMock = new();
     private static readonly DateTimeOffset DefaultNow = new(2030, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
@@ -111,7 +110,6 @@ public partial class StatisticsControllerTests
         var controller = new StatisticsController(
             statistics,
             cache ?? TestTenantCache.Create(partition: null),
-            Mock.Of<IProfileProjectionService>(),
             _stateSpanRepoMock.Object,
             _glucoseRepoMock.Object,
             _carbIntakeRepoMock.Object,
@@ -141,13 +139,14 @@ public partial class StatisticsControllerTests
                 _activeProfileResolverMock.Object,
                 _targetRangeScheduleRepoMock.Object,
                 insulinDelivery,
-                clock),
+                clock,
+                Mock.Of<ILogger<RangeAnalyticsReader>>()),
             insulinDelivery,
+            new PunchCardReader(_glucoseRepoMock.Object, _carbIntakeRepoMock.Object, insulinDelivery, statistics, clock),
             _deviceEventRepoMock.Object,
             tenantClock,
             _glucoseUnitsMock.Object,
-            clock,
-            _loggerMock.Object);
+            clock);
 
         var httpContext = new DefaultHttpContext();
         httpContext.Items["GrantedScopes"] = new HashSet<string> { Scope.FullAccess };
@@ -405,7 +404,7 @@ public partial class StatisticsControllerTests
             .ReturnsAsync("Default");
         _targetRangeScheduleRepoMock
             .Setup(r => r.GetActiveAtAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("db down"));
+            .ThrowsAsync(new Npgsql.NpgsqlException("db down"));
 
         var controller = CreateController();
 

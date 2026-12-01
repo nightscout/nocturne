@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
@@ -65,6 +66,9 @@ public class ReportRunCacheRecordTests
 
         public IServiceProvider Reader() => new ServiceCollection()
             .AddSingleton(Boluses.Object).AddSingleton(Carbs.Object).AddSingleton(Temps.Object).AddSingleton(Injections.Object)
+            .AddSingleton<Core.Contracts.Analytics.IStatisticsService>(new StatisticsService(new RecordDatasetTests.FixedTime(Now)))
+            .AddSingleton<TimeProvider>(new RecordDatasetTests.FixedTime(Now))
+            .AddAnalyticsReaders()
             .BuildServiceProvider();
 
         public int Reads => Boluses.Invocations.Count + Carbs.Invocations.Count + Temps.Invocations.Count + Injections.Invocations.Count;
@@ -99,7 +103,7 @@ public class ReportRunCacheRecordTests
         var alone = await new ReportRunCache().InsulinAsync(Request(reader, from, to, null), CancellationToken.None);
 
         JsonSerializer.Serialize(slice).Should().Be(JsonSerializer.Serialize(alone), $"the records of {range} are those of its own read");
-        slice.TempBasals.Should().Contain(t => t.StartTimestamp < from.UtcDateTime, "a temp basal begun before the range can still run in it");
+        slice.Insulin.TempBasals.Should().Contain(t => t.StartTimestamp < from.UtcDateTime, "a temp basal begun before the range can still run in it");
         log.Datasets.Should().Equal("treatments");
         var wide = await new ReportRunCache().InsulinAsync(Request(reader, Now.AddDays(-14), Now, null), CancellationToken.None);
         log.RecordCount.Should().Be(wide.Count, "the wide read is counted once, and the range taken from it is not counted again");
@@ -131,6 +135,7 @@ public class ReportRunCacheRecordTests
             .AddSingleton(stores.Boluses.Object).AddSingleton(stores.Carbs.Object).AddSingleton(stores.Temps.Object).AddSingleton(stores.Injections.Object)
             .AddSingleton<Core.Contracts.Analytics.IStatisticsService>(new StatisticsService(new RecordDatasetTests.FixedTime(Now)))
             .AddSingleton<TimeProvider>(new RecordDatasetTests.FixedTime(Now))
+            .AddAnalyticsReaders()
             .BuildServiceProvider();
         var cache = new ReportRunCache();
 

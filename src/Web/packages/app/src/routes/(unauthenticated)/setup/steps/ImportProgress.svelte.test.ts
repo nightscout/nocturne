@@ -279,8 +279,8 @@ describe("ImportProgress", () => {
   });
 
   it.each([
-    ["00:03:00", "About 3 min remaining"],
-    ["1.02:03:04", "About 26 h 3 min remaining"],
+    ["00:03:00", "About 3m remaining"],
+    ["1.02:03:04", "About 26h 3m remaining"],
     ["00:00:20.5000000", "Less than 1 minute remaining"],
   ])("words the time remaining %s", async (estimatedTimeRemaining, expected) => {
     status = {

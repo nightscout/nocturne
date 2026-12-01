@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.AspNetCore.WebUtilities;
+using Nocturne.API.Reports.Datasets;
 using Nocturne.Core.Models.LoopAnalysis;
 
 namespace Nocturne.API.Reports;

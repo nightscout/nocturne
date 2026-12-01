@@ -1,10 +1,71 @@
+using System.ComponentModel;
 using System.Globalization;
+using System.Runtime.Serialization;
+using System.Text.Json.Serialization;
 using Nocturne.API.Extensions;
-using Nocturne.API.Services.Analytics;
+using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Reports.Datasets;
+
+/// <summary>A pair of periods the comparison report offers, as the web report names them: the later period is B.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ReportComparisonPreset>))]
+internal enum ReportComparisonPreset
+{
+    [Description("Last 7 days and the 7 days before")]
+    [EnumMember(Value = "last7-prior7"), JsonStringEnumMemberName("last7-prior7")]
+    Last7Prior7,
+
+    [Description("Last 14 days and the 14 days before")]
+    [EnumMember(Value = "last14-prior14"), JsonStringEnumMemberName("last14-prior14")]
+    Last14Prior14,
+
+    [Description("Last 30 days and the 30 days before")]
+    [EnumMember(Value = "last30-prior30"), JsonStringEnumMemberName("last30-prior30")]
+    Last30Prior30,
+
+    [Description("This month and last month")]
+    [EnumMember(Value = "thisMonth-lastMonth"), JsonStringEnumMemberName("thisMonth-lastMonth")]
+    ThisMonthLastMonth,
+}
+
+/// <summary>A period of local days, both ends counted.</summary>
+[Description("A period of whole local days: 'from' and 'to', both counted.")]
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record ReportDayPeriod
+{
+    [Description("The first day, yyyy-MM-dd.")]
+    [JsonRequired]
+    public DateOnly From { get; init; }
+
+    [Description("The last day, yyyy-MM-dd, counted.")]
+    [JsonRequired]
+    public DateOnly To { get; init; }
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record PeriodComparisonParameters : ReportDatasetParameters
+{
+    public const string Name = "period_comparison";
+
+    /// <summary>The longest period either side covers.</summary>
+    public const int MaxPeriodDays = 90;
+
+    [Description(
+        "A pair of periods ending today: last7-prior7, last14-prior14 (the default), last30-prior30 or thisMonth-lastMonth. "
+        + "Do not send with 'a' and 'b'.")]
+    public ReportComparisonPreset? Preset { get; init; }
+
+    [Description("Period A, the earlier or reference period. Send with 'b', in place of 'preset'.")]
+    [DisplayName("Period A")]
+    public ReportDayPeriod? A { get; init; }
+
+    [Description("Period B, compared with A. Send with 'a', in place of 'preset'.")]
+    [DisplayName("Period B")]
+    public ReportDayPeriod? B { get; init; }
+}
 
 /// <summary>
 /// The web comparison report (<c>/reports/comparison</c>) as a dataset: two periods of local days,
@@ -12,17 +73,18 @@ namespace Nocturne.API.Reports.Datasets;
 /// and, with treatments.read, the insulin delivery figures of <c>insulin-delivery-stats</c>), and one
 /// row per figure with both values, the change and whether the change is better or worse.
 /// </summary>
-internal sealed class PeriodComparisonDataset : IReportDataset
+/// <remarks>
+/// Every number of a row is <see cref="PeriodComparisonCalculator"/>'s, as
+/// <c>GET /api/v4/statistics/period-comparison</c> serves it. The dataset adds the words, the grouping
+/// and the verdict (<see cref="Figures"/>).
+/// </remarks>
+internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonParameters>
 {
-    public string Name => PeriodComparisonParameters.Name;
+    public override string Label => "Period comparison";
 
-    public string Label => "Period comparison";
+    public override string Description => "Two periods side by side, figure by figure.";
 
-    public string Description => "Two periods side by side, figure by figure.";
-
-    public Type ParametersType => typeof(PeriodComparisonParameters);
-
-    public string RequiredScope => Scope.GlucoseRead;
+    public override string RequiredScope => Scope.GlucoseRead;
 
     private static readonly IReadOnlyList<ReportField> RowFields =
     [
@@ -41,25 +103,24 @@ internal sealed class PeriodComparisonDataset : IReportDataset
         new("color", "Color", ReportFieldKind.Category, null, "A glucose range's theme color, for the time in each range rows; their bar is drawn in it."),
     ];
 
-    public IReadOnlyList<ReportField> Fields => RowFields;
+    public override IReadOnlyList<ReportField> Fields => RowFields;
 
-    public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Comparison, ReportPanelKind.Table];
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Comparison, ReportPanelKind.Table];
 
-    public IReadOnlyList<ReportMark> Marks { get; } = [];
+    public override IReadOnlyList<ReportMark> Marks { get; } = [];
 
-    public TimeSpan DefaultRange => TimeSpan.FromDays(28);
+    public override TimeSpan DefaultRange => TimeSpan.FromDays(28);
 
     /// <summary>The panel's own range is not read; each period is checked against <see cref="PeriodComparisonParameters.MaxPeriodDays"/>.</summary>
-    public TimeSpan MaxRange => TimeSpan.FromDays(PeriodComparisonParameters.MaxPeriodDays);
+    public override TimeSpan MaxRange => TimeSpan.FromDays(PeriodComparisonParameters.MaxPeriodDays);
 
-    public int PointBudget => 40;
+    public override int PointBudget => 40;
 
     /// <summary>Each panel reads and analyses two periods, so a report holds at most two.</summary>
-    public int MaxPanelsPerReport => 2;
+    public override int MaxPanelsPerReport => 2;
 
-    public IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters)
+    public override IEnumerable<(string Field, string Message)> Validate(PeriodComparisonParameters p)
     {
-        var p = (PeriodComparisonParameters)parameters;
         if (p.Preset is not null && (p.A is not null || p.B is not null))
             yield return ("preset", "Use a preset, or period A and period B, not both.");
         else if ((p.A is null) != (p.B is null))
@@ -110,80 +171,98 @@ internal sealed class PeriodComparisonDataset : IReportDataset
         return (new Period($"Prior {span} days", aTo.AddDays(-(span - 1)), aTo), new Period($"Last {span} days", bFrom, today));
     }
 
-    /// <summary>One side's figures: the range analysis, and the insulin delivery figures where read.</summary>
-    internal sealed record Side(ExtendedGlucoseAnalytics Analysis, InsulinDeliveryStatistics? Insulin)
-    {
-        public bool HasReadings => Analysis.BasicStats.Count > 0;
-    }
-
     /// <summary>Which way a figure is better, or neither.</summary>
     internal enum Better { Neither, Higher, Lower }
 
-    /// <summary>One figure of the comparison: its key, group, words, unit, which way is better, its rounding, and how it is read.</summary>
-    internal sealed record Metric(
+    /// <summary>How one figure of the comparison is shown: its row key, group, words, unit and which way is better.</summary>
+    /// <param name="Insulin">Read from insulin and carb records, so left out without <see cref="Scope.TreatmentsRead"/>.</param>
+    internal sealed record Figure(
+        PeriodComparisonMetric Metric,
         string Key,
         string Group,
         string Label,
         string Unit,
         Better Better,
-        int Digits,
-        Func<Side, double?> Get,
         bool Insulin = false,
-        ChartColor? Color = null);
+        ChartColor? Color = null)
+    {
+        /// <summary>
+        /// What the figure is. A figure with one is also a field of <c>glucose_statistics</c>
+        /// (<see cref="GlucoseStatisticsDataset.ComparisonFigures"/>); one without is a figure that dataset has a field
+        /// of its own for, or does not serve.
+        /// </summary>
+        public string? Description { get; init; }
+    }
 
     internal const string RangesGroup = "Time in each range";
+
+    /// <summary>The figures that say how much data a period holds.</summary>
+    internal const string DataQualityGroup = "Data quality";
+
     internal const string GlucoseUnitToken = "glucose";
 
-    private static double? Variability(Side s, Func<GlycemicVariability, double?> pick) =>
-        s.Analysis.GlycemicVariability is { } v ? pick(v) : null;
-
-    /// <summary>The figures, in the web report's groups and order; the time in each range rows carry their band's colour.</summary>
-    internal static readonly IReadOnlyList<Metric> Metrics =
+    /// <summary>
+    /// The figures, in the web report's groups and order; the time in each range rows carry their band's colour.
+    /// The own-range figure has a row only where the calculator has one: a caller holding
+    /// <see cref="Scope.TherapyRead"/> and a target range schedule.
+    /// </summary>
+    internal static readonly IReadOnlyList<Figure> Figures =
     [
-        new("veryLow", RangesGroup, "Very low", "%", Better.Lower, 1, s => s.Analysis.TimeInRange.Percentages.VeryLow, Color: ChartColor.GlucoseVeryLow),
-        new("low", RangesGroup, "Low", "%", Better.Lower, 1, s => s.Analysis.TimeInRange.Percentages.Low, Color: ChartColor.GlucoseLow),
-        new("inRange", RangesGroup, "In range", "%", Better.Higher, 1, s => s.Analysis.TimeInRange.Percentages.Target, Color: ChartColor.GlucoseInRange),
-        new("high", RangesGroup, "High", "%", Better.Lower, 1, s => s.Analysis.TimeInRange.Percentages.High, Color: ChartColor.GlucoseHigh),
-        new("veryHigh", RangesGroup, "Very high", "%", Better.Lower, 1, s => s.Analysis.TimeInRange.Percentages.VeryHigh, Color: ChartColor.GlucoseVeryHigh),
+        new(PeriodComparisonMetric.VeryLowPercent, "veryLow", RangesGroup, "Very low", "%", Better.Lower, Color: ChartColor.GlucoseVeryLow),
+        new(PeriodComparisonMetric.LowPercent, "low", RangesGroup, "Low", "%", Better.Lower, Color: ChartColor.GlucoseLow),
+        new(PeriodComparisonMetric.TirTarget, "inRange", RangesGroup, "In range", "%", Better.Higher, Color: ChartColor.GlucoseInRange),
+        new(PeriodComparisonMetric.HighPercent, "high", RangesGroup, "High", "%", Better.Lower, Color: ChartColor.GlucoseHigh),
+        new(PeriodComparisonMetric.VeryHighPercent, "veryHigh", RangesGroup, "Very high", "%", Better.Lower, Color: ChartColor.GlucoseVeryHigh),
+        new(PeriodComparisonMetric.PersonalRangePercent, "inOwnRange", RangesGroup, "In own range", "%", Better.Higher),
 
-        new("gmi", "Overview", "GMI", "%", Better.Lower, 2, s => s.Analysis.GMI.Value),
-        new("cv", "Overview", "Variability (CV)", "%", Better.Lower, 1, s => Variability(s, v => v.CoefficientOfVariation)),
-        new("gri", "Overview", "Glycemic risk index", "", Better.Lower, 0, s => s.Analysis.GRI.Score),
-        new("mean", "Overview", "Mean glucose", GlucoseUnitToken, Better.Neither, 0, s => s.Analysis.BasicStats.Mean),
-        new("highMinutesPerDay", "Overview", "Time high per day", "min", Better.Lower, 0, s => s.Analysis.TimeInRange.AverageDailyMinutes.High),
-        new("highEpisodesPerDay", "Overview", "High episodes per day", "", Better.Lower, 2, s => s.Analysis.TimeInRange.AverageDailyEpisodes.AboveRange),
-        new("lowMinutesPerDay", "Overview", "Time low per day", "min", Better.Lower, 0, s => s.Analysis.TimeInRange.AverageDailyMinutes.Low),
-        new("lowEpisodesPerDay", "Overview", "Low episodes per day", "", Better.Lower, 2, s => s.Analysis.TimeInRange.AverageDailyEpisodes.BelowRange),
+        new(PeriodComparisonMetric.Gmi, "gmi", "Overview", "GMI", "%", Better.Lower),
+        new(PeriodComparisonMetric.Cv, "cv", "Overview", "Variability (CV)", "%", Better.Lower),
+        new(PeriodComparisonMetric.Gri, "gri", "Overview", "Glycemic risk index", "", Better.Lower)
+            { Description = "Glycemic risk index: a score from 0 to 100 computed from the percent of time very low, low, high and very high." },
+        new(PeriodComparisonMetric.Mean, "mean", "Overview", "Mean glucose", GlucoseUnitToken, Better.Neither),
+        new(PeriodComparisonMetric.HyperMinutesPerDay, "highMinutesPerDay", "Overview", "Time high per day", "min", Better.Lower)
+            { Description = "Minutes per day with glucose above the consensus range (high and very high), over the days the readings cover." },
+        new(PeriodComparisonMetric.HyperEventsPerDay, "highEpisodesPerDay", "Overview", "High episodes per day", "", Better.Lower)
+            { Description = "Episodes per day of 15 minutes or more above the consensus range, over the days the readings cover." },
+        new(PeriodComparisonMetric.HypoMinutesPerDay, "lowMinutesPerDay", "Overview", "Time low per day", "min", Better.Lower)
+            { Description = "Minutes per day with glucose below the consensus range (low and very low), over the days the readings cover." },
+        new(PeriodComparisonMetric.HypoEventsPerDay, "lowEpisodesPerDay", "Overview", "Low episodes per day", "", Better.Lower)
+            { Description = "Episodes per day of 15 minutes or more below the consensus range, over the days the readings cover." },
 
-        new("sd", "Variability and risk", "Standard deviation", GlucoseUnitToken, Better.Lower, 0, s => Variability(s, v => v.StandardDeviation)),
-        new("median", "Variability and risk", "Median glucose", GlucoseUnitToken, Better.Neither, 0, s => s.Analysis.BasicStats.Median),
-        new("lbgi", "Variability and risk", "LBGI", "", Better.Lower, 1, s => Variability(s, v => v.LowBloodGlucoseIndex)),
-        new("hbgi", "Variability and risk", "HBGI", "", Better.Lower, 1, s => Variability(s, v => v.HighBloodGlucoseIndex)),
-        new("mage", "Variability and risk", "MAGE", GlucoseUnitToken, Better.Lower, 0, s => Variability(s, v => v.MeanAmplitudeGlycemicExcursions)),
-        new("conga", "Variability and risk", "CONGA", GlucoseUnitToken, Better.Lower, 0, s => Variability(s, v => v.ContinuousOverlappingNetGlycemicAction)),
-        new("adrr", "Variability and risk", "ADRR", "", Better.Lower, 1, s => Variability(s, v => v.AverageDailyRiskRange)),
+        new(PeriodComparisonMetric.Sd, "sd", "Variability and risk", "Standard deviation", GlucoseUnitToken, Better.Lower),
+        new(PeriodComparisonMetric.Median, "median", "Variability and risk", "Median glucose", GlucoseUnitToken, Better.Neither)
+            { Description = "The median glucose, in the display unit." },
+        new(PeriodComparisonMetric.Lbgi, "lbgi", "Variability and risk", "LBGI", "", Better.Lower)
+            { Description = "Low blood glucose index: a risk score that grows with how often and how far the readings are low." },
+        new(PeriodComparisonMetric.Hbgi, "hbgi", "Variability and risk", "HBGI", "", Better.Lower)
+            { Description = "High blood glucose index: a risk score that grows with how often and how far the readings are high." },
+        new(PeriodComparisonMetric.Mage, "mage", "Variability and risk", "MAGE", GlucoseUnitToken, Better.Lower)
+            { Description = "Mean amplitude of glycemic excursions: the mean size of the glucose swings larger than one standard deviation, in the display unit." },
+        new(PeriodComparisonMetric.Conga, "conga", "Variability and risk", "CONGA", GlucoseUnitToken, Better.Lower)
+            { Description = "Continuous overlapping net glycemic action: the standard deviation of the differences between readings two hours apart, in the display unit." },
+        new(PeriodComparisonMetric.Adrr, "adrr", "Variability and risk", "ADRR", "", Better.Lower)
+            { Description = "Average daily risk range: the mean over the days of each day's peak low risk and peak high risk added together." },
 
-        new("insulinPerDay", "Insulin and carbs", "Total insulin per day", "U", Better.Neither, 1,
-            s => s.Insulin is { InsulinEventCount: > 0 } i ? i.Tdd : null, Insulin: true),
-        new("basalPerDay", "Insulin and carbs", "Basal per day", "U", Better.Neither, 1,
-            s => s.Insulin is { InsulinEventCount: > 0 } i ? i.TotalBasalPerDay : null, Insulin: true),
-        new("basalPercent", "Insulin and carbs", "Basal share of insulin", "%", Better.Neither, 1,
-            s => s.Insulin is { InsulinEventCount: > 0 } i ? i.BasalPercent : null, Insulin: true),
-        new("bolusesPerDay", "Insulin and carbs", "Manual boluses per day", "", Better.Neither, 1,
-            s => s.Insulin is { InsulinEventCount: > 0 } i ? i.BolusesPerDay : null, Insulin: true),
-        new("carbsPerDay", "Insulin and carbs", "Carbs per day", "g", Better.Neither, 0,
-            s => s.Insulin is { CarbCount: > 0 } i ? i.CarbsPerDay : null, Insulin: true),
-        new("icr", "Insulin and carbs", "Carb ratio", "g/U", Better.Neither, 1, s => s.Insulin?.IcRatio, Insulin: true),
+        new(PeriodComparisonMetric.InsulinPerDay, "insulinPerDay", "Insulin and carbs", "Total insulin per day", "U", Better.Neither, Insulin: true),
+        new(PeriodComparisonMetric.BasalPerDay, "basalPerDay", "Insulin and carbs", "Basal per day", "U", Better.Neither, Insulin: true)
+            { Description = "Basal insulin over the range, per day." },
+        new(PeriodComparisonMetric.BasalPercent, "basalPercent", "Insulin and carbs", "Basal share of insulin", "%", Better.Neither, Insulin: true),
+        new(PeriodComparisonMetric.BolusesPerDay, "bolusesPerDay", "Insulin and carbs", "Manual boluses per day", "", Better.Neither, Insulin: true)
+            { Description = "The number of manual boluses over the range, per day." },
+        new(PeriodComparisonMetric.CarbsPerDay, "carbsPerDay", "Insulin and carbs", "Carbs per day", "g", Better.Neither, Insulin: true),
+        new(PeriodComparisonMetric.Icr, "icr", "Insulin and carbs", "Carb ratio", "g/U", Better.Neither, Insulin: true)
+            { Description = "Carb ratio as dosed: grams of carbs in the meals given a manual bolus, per unit of the boluses given with those meals." },
 
-        new("cgmActivePercent", "Data quality", "CGM active time", "%", Better.Higher, 1, s => s.Analysis.DataQuality.CgmActivePercent),
-        new("daysWithData", "Data quality", "Days with data", "", Better.Neither, 0, s => s.Analysis.DataSufficiency.DaysWithData),
-        new("readingsPerDay", "Data quality", "Readings per day", "", Better.Neither, 0, s => s.Analysis.DataSufficiency.AverageReadingsPerDay),
+        new(PeriodComparisonMetric.CgmActivePercent, "cgmActivePercent", DataQualityGroup, "CGM active time", "%", Better.Higher),
+        new(PeriodComparisonMetric.DaysWithData, "daysWithData", DataQualityGroup, "Days with data", "", Better.Neither)
+            { Description = "The number of days in the range with glucose readings." },
+        new(PeriodComparisonMetric.ReadingsPerDay, "readingsPerDay", DataQualityGroup, "Readings per day", "", Better.Neither)
+            { Description = "Glucose readings per day, over the days with readings." },
     ];
 
-    public async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public override async Task<ReportDatasetOutput> RunAsync(PeriodComparisonParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
-        var parameters = (PeriodComparisonParameters)request.Parameters;
-        var clock = await request.Services.GetRequiredService<TenantClockResolver>().ResolveAsync(cancellationToken);
+        var clock = await request.Cache.ClockAsync(request, cancellationToken);
         var zone = clock.Zone ?? TimeZoneInfo.Utc;
         var now = request.Now ?? request.Services.GetRequiredService<TimeProvider>().GetUtcNow();
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
@@ -204,14 +283,16 @@ internal sealed class PeriodComparisonDataset : IReportDataset
             };
 
         var treatments = request.HasScope(Scope.TreatmentsRead);
-        var sideA = await SideAsync(request, a, zone, treatments, cancellationToken);
-        var sideB = await SideAsync(request, b, zone, treatments, cancellationToken);
-        var rows = Rows(sideA, sideB, treatments, request.UseMmol);
+        var comparison = PeriodComparisonCalculator.Build(
+            await FiguresAsync(request, a, zone, cancellationToken),
+            await FiguresAsync(request, b, zone, cancellationToken),
+            request.UseMmol ? GlucoseUnit.Mmol : GlucoseUnit.MgDl);
+        var rows = Rows(comparison, treatments);
 
         return new ReportDatasetOutput
         {
             Rows = rows,
-            Summary = Summarise(a, b, rows, sideA.HasReadings, sideB.HasReadings, treatments, clock.Zone is null),
+            Summary = Summarise(a, b, rows, comparison.PeriodA.HasData, comparison.PeriodB.HasData, treatments, clock.Zone is null),
             Facts = FactsOf(rows),
             Sentence = $"A is {a.Describe(dates)}; B is {b.Describe(dates)}."
                 + (treatments ? "" : " Insulin and carb figures need the treatments.read scope, which this token does not hold."),
@@ -261,61 +342,60 @@ internal sealed class PeriodComparisonDataset : IReportDataset
         return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(zone.IsInvalidTime(local) ? local.AddHours(1) : local, zone), TimeSpan.Zero);
     }
 
-    /// <summary>A period read as the comparison report reads it: the range analysis over its local days, and the insulin figures where the token reads treatments.</summary>
-    private static async Task<Side> SideAsync(ReportDatasetRequest request, Period period, TimeZoneInfo zone, bool treatments, CancellationToken ct)
+    /// <summary>
+    /// A period read as the comparison report reads it: the range analysis over its local days, the time in the
+    /// person's own range where the token reads therapy settings, and the insulin figures where it reads treatments.
+    /// </summary>
+    private static async Task<PeriodComparisonCalculator.PeriodFigures> FiguresAsync(
+        ReportDatasetRequest request, Period period, TimeZoneInfo zone, CancellationToken ct)
     {
         var side = request with { From = Start(period.From, zone), To = Start(period.To.AddDays(1), zone) };
-        var analysis = await side.Cache.AnalysisAsync(side, ct);
-        var insulin = treatments ? await GlucoseStatisticsDataset.InsulinAsync(side, ct) : null;
-        return new Side(analysis, insulin);
+        var (entries, analysis) = await GlucoseStatisticsDataset.AnalyseAsync(side, ct);
+        var own = side.HasScope(Scope.TherapyRead) ? await GlucoseStatisticsDataset.OwnRangeAsync(side, entries, ct) : null;
+        var insulin = side.HasScope(Scope.TreatmentsRead) ? await GlucoseStatisticsDataset.InsulinAsync(side, ct) : null;
+        return new(
+            new ReportAnalysisResult { Analysis = analysis, PersonalRange = own?.Time },
+            insulin ?? new InsulinDeliveryStatistics());
     }
 
-    /// <summary>
-    /// One row per figure, insulin figures only for a token that reads treatments. A side with no readings has
-    /// no glucose figures, as the web report reads an analysis of zeros as absent.
-    /// </summary>
-    internal static IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows(Side a, Side b, bool treatments, bool useMmol)
-    {
-        var rows = new List<IReadOnlyDictionary<string, object?>>();
-        foreach (var metric in Metrics)
-        {
-            if (metric.Insulin && !treatments)
-                continue;
-            var glucose = metric.Unit == GlucoseUnitToken;
-            var digits = glucose && useMmol ? 1 : metric.Digits;
-            double? Read(Side side)
-            {
-                if (!metric.Insulin && !side.HasReadings)
-                    return null;
-                var value = metric.Get(side);
-                if (value is not { } v || double.IsNaN(v) || double.IsInfinity(v))
-                    return null;
-                return ScaledRounding.Round(glucose ? ReportGlucose.Scale(v, useMmol) : v, digits);
-            }
+    /// <summary>JSON has no number for a figure the analysis could not compute, so its cell is empty.</summary>
+    internal static double? Finite(double? value) => value is { } v && double.IsFinite(v) ? v : null;
 
-            var va = Read(a);
-            var vb = Read(b);
-            double? delta = va is { } x && vb is { } y ? ScaledRounding.Round(y - x, digits) : null;
-            double? change = va is { } from && vb is { } to
-                ? ScaledRounding.Round(from == 0 ? (to == from ? 0 : Math.Sign(to - from) * 100) : (to - from) / Math.Abs(from) * 100, 1)
-                : null;
-            var verdict = delta is { } d && d != 0 && metric.Better != Better.Neither
-                ? (d > 0) == (metric.Better == Better.Higher) ? "better" : "worse"
+    /// <summary>
+    /// One row per figure the calculator compared, insulin figures only for a token that reads treatments. The
+    /// percent change is rounded to one decimal for the cell.
+    /// </summary>
+    internal static IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows(PeriodComparison comparison, bool treatments)
+    {
+        var compared = comparison.Metrics.ToDictionary(m => m.Metric);
+        var glucoseUnit = comparison.Units == GlucoseUnit.Mmol ? "mmol/L" : "mg/dL";
+        var rows = new List<IReadOnlyDictionary<string, object?>>();
+        foreach (var figure in Figures)
+        {
+            if (figure.Insulin && !treatments)
+                continue;
+            if (!compared.TryGetValue(figure.Metric, out var metric))
+                continue;
+
+            var delta = Finite(metric.Delta);
+            double? change = Finite(metric.PercentChange) is { } percent ? ScaledRounding.Round(percent, 1) : null;
+            var verdict = delta is { } d && d != 0 && figure.Better != Better.Neither
+                ? (d > 0) == (figure.Better == Better.Higher) ? "better" : "worse"
                 : null;
 
             rows.Add(new Dictionary<string, object?>
             {
-                ["metric"] = metric.Key,
-                ["group"] = metric.Group,
-                ["label"] = metric.Label,
-                ["a"] = va,
-                ["b"] = vb,
+                ["metric"] = figure.Key,
+                ["group"] = figure.Group,
+                ["label"] = figure.Label,
+                ["a"] = Finite(metric.ValueA),
+                ["b"] = Finite(metric.ValueB),
                 ["delta"] = delta,
                 ["changePercent"] = change,
                 ["direction"] = delta switch { null => null, 0 => "flat", > 0 => "up", _ => "down" },
-                ["unit"] = glucose ? (useMmol ? "mmol/L" : "mg/dL") : metric.Unit,
+                ["unit"] = figure.Unit == GlucoseUnitToken ? glucoseUnit : figure.Unit,
                 ["verdict"] = verdict,
-                ["color"] = metric.Color,
+                ["color"] = figure.Color,
             });
         }
         return rows;

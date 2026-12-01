@@ -1,9 +1,13 @@
+using System.ComponentModel;
 using System.Globalization;
+using System.Runtime.Serialization;
+using System.Text.Json.Serialization;
 using Nocturne.API.Reports.Derived;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.LoopAnalysis;
+using static Nocturne.API.Reports.Datasets.EventListDataset;
 using static Nocturne.API.Reports.Datasets.LoopAnalysisDatasetRun;
 
 namespace Nocturne.API.Reports.Datasets;
@@ -122,49 +126,23 @@ internal static class EventFigures
 /// time, so the endpoint lists it only with <c>treatments.read</c>; without it these datasets draw nothing.
 /// The comparison range's events are not listed, so it takes none.
 /// </summary>
-internal abstract class EventListDataset : IReportDataset
+internal abstract class EventListDataset<TParameters> : ReportDataset<TParameters>
+    where TParameters : EventListParameters
 {
-    public abstract string Name { get; }
+    public override string RequiredScope => Scope.GlucoseRead;
 
-    public abstract string Label { get; }
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [];
 
-    public abstract string Description { get; }
+    public override string? SharedRead(TParameters parameters) => EventResponseDataset.SharedReadKey(parameters);
 
-    public abstract Type ParametersType { get; }
+    public override TimeSpan DefaultRange => TimeSpan.FromDays(30);
 
-    public string RequiredScope => Scope.GlucoseRead;
+    public override TimeSpan MaxRange => LoopAnalysisDatasetRun.MaxRange;
 
-    public abstract IReadOnlyList<ReportField> Fields { get; }
+    public override int PointBudget => EventResponseDataset.MaxEvents;
 
-    public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [];
-
-    public abstract IReadOnlyList<ReportMark> Marks { get; }
-
-    public abstract ReportLayerBindings? DefaultBindings(ReportMark mark);
-
-    public string? SharedRead(ReportDatasetParameters parameters) => EventResponseDataset.SharedReadKey((EventResponseParameters)parameters);
-
-    public virtual string? ReadVariant(ReportReadShape shape) => null;
-
-    public virtual IEnumerable<(string Field, string Message)> ValidateBindings(ReportLayerBindings bindings) => [];
-
-    public TimeSpan DefaultRange => TimeSpan.FromDays(30);
-
-    public TimeSpan MaxRange => LoopAnalysisDatasetRun.MaxRange;
-
-    public int PointBudget => EventResponseDataset.MaxEvents;
-
-    /// <summary>A count of the events of group <paramref name="group"/> (1 to the most groups), as a bar field.</summary>
-    internal static string EventsField(int group) => $"events{group}";
-
-    internal static IEnumerable<ReportField> EventCountFields(string what) =>
-        Enumerable.Range(1, EventResponseParameters.MaxGroups).Select(n => new ReportField(
-            EventsField(n), $"Group {n}", ReportFieldKind.Number, null, $"Events of group {n} {what}; empty for a group not asked for.",
-            Scope.TreatmentsRead, EventResponseDataset.GroupHue(n), Aggregate: ReportAggregate.Sum));
-
-    public virtual IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters)
+    public override IEnumerable<(string Field, string Message)> Validate(TParameters p)
     {
-        var p = (EventListParameters)parameters;
         foreach (var error in new EventResponseDataset().Validate(p))
             yield return error;
         if (p.ComparisonRange is not null)
@@ -174,8 +152,18 @@ internal abstract class EventListDataset : IReportDataset
                 ? "There is one group. Send 1, or remove the group."
                 : $"Send a group number from 1 to {p.AppliedCohorts.Count}.");
     }
+}
 
-    public abstract Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken);
+/// <summary>What the event list datasets share, whatever their parameters (<see cref="EventListDataset{TParameters}"/>).</summary>
+internal static class EventListDataset
+{
+    /// <summary>A count of the events of group <paramref name="group"/> (1 to the most groups), as a bar field.</summary>
+    internal static string EventsField(int group) => $"events{group}";
+
+    internal static IEnumerable<ReportField> EventCountFields(string what) =>
+        Enumerable.Range(1, EventResponseParameters.MaxGroups).Select(n => new ReportField(
+            EventsField(n), $"Group {n}", ReportFieldKind.Number, null, $"Events of group {n} {what}; empty for a group not asked for.",
+            Scope.TreatmentsRead, EventResponseDataset.GroupHue(n), Aggregate: ReportAggregate.Sum));
 
     /// <summary>The groups drawn, by their number as asked: every group shown, or the one <see cref="EventListParameters.Group"/> names.</summary>
     internal static IReadOnlyList<int> Shown(EventResponseDataset.EventRun run, EventListParameters parameters) =>
@@ -236,6 +224,12 @@ internal abstract class EventListDataset : IReportDataset
     };
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record EventOutcomesParameters : EventListParameters
+{
+    public new const string Name = "event_outcomes";
+}
+
 /// <summary>
 /// Each event as a point: one figure up against the state at the event along the axis, the
 /// least-squares line of the figure on that state with it, for one group or every group.
@@ -245,17 +239,13 @@ internal abstract class EventListDataset : IReportDataset
 /// events, not five-minute slots from them, so its fields, marks and default bindings differ, and a
 /// derived source of Meals and events keeps reading slots.
 /// </remarks>
-internal sealed class EventOutcomesDataset : EventListDataset
+internal sealed class EventOutcomesDataset : EventListDataset<EventOutcomesParameters>
 {
-    public override string Name => EventOutcomesParameters.Name;
-
     public override string Label => "Each event";
 
     public override string Description =>
         "Each event of the Meals and events groups as a point: a figure such as the peak rise against the glucose, carbs, IOB, "
         + "minutes since the last carbs or time of day at the event, with a least-squares line.";
-
-    public override Type ParametersType => typeof(EventOutcomesParameters);
 
     /// <summary>The outcomes a point may show; the glucose at the event lies along the axis instead.</summary>
     internal static readonly IReadOnlyList<EventOutcomeInfo> Outcomes = [.. EventOutcomeInfo.All.Where(o => o.Outcome != EventOutcome.StartGlucose)];
@@ -308,9 +298,8 @@ internal sealed class EventOutcomesDataset : EventListDataset
     public override ReportLayerBindings? DefaultBindings(ReportMark mark) =>
         mark == ReportMark.Points ? new ReportLayerBindings { X = "startGlucose", Y = ["peakRise"], Fit = "peakRiseFit" } : null;
 
-    public override async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public override async Task<ReportDatasetOutput> RunAsync(EventOutcomesParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
-        var parameters = (EventOutcomesParameters)request.Parameters;
         var useMmol = request.UseMmol;
         var run = await EventResponseDataset.ComputeAsync(request, parameters, cancellationToken);
         var shown = Shown(run, parameters);
@@ -426,23 +415,47 @@ internal sealed class EventOutcomesDataset : EventListDataset
     }
 }
 
+/// <summary>A figure of each event, as the spread of a group counts it.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<EventOutcome>))]
+internal enum EventOutcome
+{
+    [EnumMember(Value = "peakRise"), JsonStringEnumMemberName("peakRise")] PeakRise,
+    [EnumMember(Value = "minutesToPeak"), JsonStringEnumMemberName("minutesToPeak")] MinutesToPeak,
+    [EnumMember(Value = "minutesBackToStart"), JsonStringEnumMemberName("minutesBackToStart")] MinutesBackToStart,
+    [EnumMember(Value = "drop"), JsonStringEnumMemberName("drop")] Drop,
+    [EnumMember(Value = "nadir"), JsonStringEnumMemberName("nadir")] [Description("Lowest reading")] Nadir,
+    [EnumMember(Value = "minutesToNadir"), JsonStringEnumMemberName("minutesToNadir")] [Description("Minutes to lowest")] MinutesToNadir,
+    [EnumMember(Value = "glucoseAt2Hours"), JsonStringEnumMemberName("glucoseAt2Hours")] [Description("Glucose 2 hours after")] GlucoseAt2Hours,
+    [EnumMember(Value = "startGlucose"), JsonStringEnumMemberName("startGlucose")] [Description("Glucose at the event")] StartGlucose,
+    [EnumMember(Value = "netInsulin"), JsonStringEnumMemberName("netInsulin")] NetInsulin,
+    [EnumMember(Value = "gramsPerUnit"), JsonStringEnumMemberName("gramsPerUnit")] [Description("Carbs per unit")] GramsPerUnit,
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record EventOutcomeSpreadParameters : EventListParameters
+{
+    public new const string Name = "event_outcome_spread";
+
+    [Description(
+        "The figure to count. Peak rise, minutes to peak and minutes back to the start are figures of meals, unannounced "
+        + "rises, sensor starts and high starts; drop, lowest reading and minutes to lowest of the other events.")]
+    [DisplayName("Figure")]
+    public EventOutcome Outcome { get; init; } = EventOutcome.PeakRise;
+}
+
 /// <summary>
 /// The spread of one figure in each group: the events counted in equal ranges of the figure, a bar
 /// per group in each range, with each group's median and middle half as its figures.
 /// </summary>
-internal sealed class EventOutcomeSpreadDataset : EventListDataset
+internal sealed class EventOutcomeSpreadDataset : EventListDataset<EventOutcomeSpreadParameters>
 {
     /// <summary>The most ranges the figure is cut into; the width is a round number that keeps them under it.</summary>
     public const int MaxBins = 12;
-
-    public override string Name => EventOutcomeSpreadParameters.Name;
 
     public override string Label => "Event outcome spread";
 
     public override string Description =>
         "How one figure of each event, such as the peak rise, is spread in each Meals and events group: events counted in ranges of the figure.";
-
-    public override Type ParametersType => typeof(EventOutcomeSpreadParameters);
 
     public override IReadOnlyList<ReportField> Fields { get; } =
     [
@@ -458,9 +471,8 @@ internal sealed class EventOutcomeSpreadDataset : EventListDataset
             ? new ReportLayerBindings { X = "range", Y = [.. Enumerable.Range(1, EventResponseParameters.MaxGroups).Select(EventsField)] }
             : null;
 
-    public override async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public override async Task<ReportDatasetOutput> RunAsync(EventOutcomeSpreadParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
-        var parameters = (EventOutcomeSpreadParameters)request.Parameters;
         var useMmol = request.UseMmol;
         var outcome = EventOutcomeInfo.Of(parameters.Outcome);
         var run = await EventResponseDataset.ComputeAsync(request, parameters, cancellationToken);
@@ -549,16 +561,18 @@ internal sealed class EventOutcomeSpreadDataset : EventListDataset
     }
 }
 
-/// <summary>When the events of each group happen: counted by local hour of the day or, along the weekday, by local weekday.</summary>
-internal sealed class EventOccurrenceDataset : EventListDataset
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record EventOccurrenceParameters : EventListParameters
 {
-    public override string Name => EventOccurrenceParameters.Name;
+    public new const string Name = "event_occurrence";
+}
 
+/// <summary>When the events of each group happen: counted by local hour of the day or, along the weekday, by local weekday.</summary>
+internal sealed class EventOccurrenceDataset : EventListDataset<EventOccurrenceParameters>
+{
     public override string Label => "When events happen";
 
     public override string Description => "The events of each Meals and events group counted by local hour of the day, or by local weekday.";
-
-    public override Type ParametersType => typeof(EventOccurrenceParameters);
 
     private static readonly string[] Weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -577,9 +591,8 @@ internal sealed class EventOccurrenceDataset : EventListDataset
             ? new ReportLayerBindings { X = "hour", Y = [.. Enumerable.Range(1, EventResponseParameters.MaxGroups).Select(EventsField)] }
             : null;
 
-    public override async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public override async Task<ReportDatasetOutput> RunAsync(EventOccurrenceParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
-        var parameters = (EventOccurrenceParameters)request.Parameters;
         var run = await EventResponseDataset.ComputeAsync(request, parameters, cancellationToken);
         var shown = Shown(run, parameters);
         var events = Events(run, shown);

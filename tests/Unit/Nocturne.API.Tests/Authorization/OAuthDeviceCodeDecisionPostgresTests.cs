@@ -1,19 +1,14 @@
 using System.Data.Common;
-using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using Nocturne.API.Services.Auth;
-using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
-using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
-using Xunit;
 
 namespace Nocturne.API.Tests.Authorization;
 
@@ -182,6 +177,41 @@ public class OAuthDeviceCodeDecisionPostgresTests(OAuthDeviceCodeDecisionPostgre
         await ServiceOver(approving, seeded).ApproveDeviceCodeAsync(seeded.UserCode, seeded.OtherSubject, FullAccess);
 
         (await GrantsAsync(seeded)).Should().ContainSingle().Which.Id.Should().Be(seeded.Grant);
+    }
+
+    [Fact]
+    public async Task AnApprovalWhoseCommitReportsFailureIsApprovedOnceWhenTheCommitWasRolledBack()
+    {
+        var seeded = await SeedPendingCodeAsync();
+        var fault = new FirstTransactionFault(TransactionFault.BeforeCommit);
+        var approving = new SuppliedContextFactory(() => TestContexts.Context(
+            database.AppConnectionString, seeded.Tenant, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d))));
+
+        var approved = await ServiceOver(approving, seeded)
+            .ApproveDeviceCodeAsync(seeded.UserCode, seeded.OtherSubject, FullAccess);
+
+        fault.Fired.Should().BeTrue();
+        approved.Should().BeTrue();
+        (await GrantsAsync(seeded)).Should().HaveCount(2, "the approval created its grant");
+    }
+
+    [Fact]
+    public async Task AnApprovalWhoseCommitLandedButReportedFailureIsApprovedOnceEvenWhenTheTokenExchangeDeletedTheCodeAfter()
+    {
+        var seeded = await SeedPendingCodeAsync();
+        var deleter = new OAuthTokenRepository(seeded.Contexts);
+        var codeId = (await StoredAsync(seeded))!.Id;
+        var fault = new FirstTransactionFault(
+            TransactionFault.AfterCommit, () => deleter.DeleteDeviceCodeAsync(codeId, CancellationToken.None));
+        var approving = new SuppliedContextFactory(() => TestContexts.Context(
+            database.AppConnectionString, seeded.Tenant, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d))));
+
+        var approved = await ServiceOver(approving, seeded)
+            .ApproveDeviceCodeAsync(seeded.UserCode, seeded.OtherSubject, FullAccess);
+
+        fault.Fired.Should().BeTrue();
+        approved.Should().BeTrue();
+        (await GrantsAsync(seeded)).Should().HaveCount(2, "the approval created its grant");
     }
 
     [Fact]

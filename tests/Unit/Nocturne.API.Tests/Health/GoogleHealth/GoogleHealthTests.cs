@@ -11,11 +11,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Controllers.V4.Health;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Audit;
-using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Health.GoogleHealth;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -27,7 +25,6 @@ using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Health;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -37,8 +34,6 @@ using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
-using Xunit;
-using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Tests.Health.GoogleHealth;
 
@@ -1523,18 +1518,19 @@ public class GoogleHealthTests : IDisposable
     }
 
     private async Task<(GoogleHealthService Service, InMemoryGoogleHealthGrantHolders Holders)> ServiceRefusingASecondAccountAsync(
-        List<string>? revoked = null)
+        List<string>? revoked = null, TestConnectorStore? store = null)
     {
+        store ??= new TestConnectorStore();
         var accounts = 0;
         var holders = new InMemoryGoogleHealthGrantHolders();
         var handler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
         {
             "/token" => Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"openid {{GoogleHealthClient.MetricsScope}}"}"""),
-            "/v1/userinfo" => Json($$"""{"sub":"account-{{++accounts}}"}"""),
+            "/v1/userinfo" => Json($$"""{"sub":"account-{{store.ArmSecretsReadFailureOnAccount(++accounts)}}"}"""),
             "/revoke" => Revoked(request, revoked ?? []),
             _ => Json("{}")
         });
-        var service = Service(new TestConnectorStore(), handler, Guid.NewGuid(), holders: holders);
+        var service = Service(store, handler, Guid.NewGuid(), holders: holders);
         await ConnectAsync(service);
         await service.DisconnectAsync(Guid.NewGuid(), default);
         return (service, holders);
@@ -1545,6 +1541,19 @@ public class GoogleHealthTests : IDisposable
     {
         var (service, holders) = await ServiceRefusingASecondAccountAsync();
         holders.ReleaseFailure = new NpgsqlException("connection refused");
+
+        var error = await Assert.ThrowsAsync<GoogleHealthException>(() => ConnectAsync(service));
+
+        Assert.Equal("account_mismatch", error.Message);
+    }
+
+    [Fact]
+    public async Task A_down_store_behind_the_connectors_view_while_releasing_the_hold_does_not_hide_why_the_sign_in_was_refused()
+    {
+        var store = new TestConnectorStore();
+        var (service, _) = await ServiceRefusingASecondAccountAsync(store: store);
+        store.SecretsReadFailure = new ConnectorStoreUnavailableException(
+            "connection refused", new NpgsqlException("connection refused"));
 
         var error = await Assert.ThrowsAsync<GoogleHealthException>(() => ConnectAsync(service));
 
@@ -2045,6 +2054,19 @@ public class GoogleHealthTests : IDisposable
         public bool FailConfigurationSaves { get; set; }
         public bool FailTokenSaves { get; set; }
         public bool FailActivationWrite { get; set; }
+        public Exception? SecretsReadFailure { get; set; }
+        private int? secretReadsBeforeFailure;
+
+        /// <summary>
+        /// Once the second account is looked up, the read that follows the account check fails with
+        /// <see cref="SecretsReadFailure"/>: the session store's read when it releases the hold.
+        /// </summary>
+        public int ArmSecretsReadFailureOnAccount(int account)
+        {
+            if (account == 2 && SecretsReadFailure is not null) secretReadsBeforeFailure = 1;
+            return account;
+        }
+
         public async Task<bool> EnabledAsync() => (await Loader.LoadForTenantAsync(default)).Enabled;
 
         public InMemoryConnectorStateStore State { get; } = new();
@@ -2076,6 +2098,11 @@ public class GoogleHealthTests : IDisposable
                 .Returns<string, CancellationToken>((_, ct) =>
                 {
                     ct.ThrowIfCancellationRequested();
+                    if (secretReadsBeforeFailure-- == 0 && SecretsReadFailure is { } failure)
+                    {
+                        SecretsReadFailure = null;
+                        return Task.FromException<Dictionary<string, string>>(failure);
+                    }
                     return Task.FromResult(new Dictionary<string, string>(secrets, StringComparer.OrdinalIgnoreCase));
                 });
             void RecordSecrets(Dictionary<string, string> values, CancellationToken ct, bool invalidatesCaches)

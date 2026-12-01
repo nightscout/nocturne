@@ -34,7 +34,9 @@ export function formatCountdown(
   endsAt: Date | string,
   now: number
 ): string | null {
-  const msLeft = new Date(endsAt).getTime() - now;
+  const end = toDate(endsAt);
+  if (!end) return null;
+  const msLeft = end.getTime() - now;
   if (msLeft <= 0) return null;
   return formatMinutesDuration(Math.floor(msLeft / 60_000));
 }

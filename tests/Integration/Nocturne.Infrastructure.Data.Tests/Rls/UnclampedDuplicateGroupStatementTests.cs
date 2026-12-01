@@ -79,7 +79,8 @@ public class UnclampedDuplicateGroupStatementTests : IAsyncLifetime
             duplicates: DuplicateDelete.EveryCopy);
 
         store.Recorder.All.Should().HaveCount(
-            8, "the stamp, the matched ids, two reads of links, the rows, their audit rows, the ids to write, one update");
+            9, "the stamp, the matched ids, two reads of links, the rows, their audit rows, the ids to write, one update, "
+            + "then the transaction id the commit is judged by");
         store.ShouldNotTouchTheClamp();
     }
 

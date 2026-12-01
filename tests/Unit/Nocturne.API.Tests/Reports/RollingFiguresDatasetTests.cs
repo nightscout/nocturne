@@ -359,6 +359,24 @@ public class RollingFiguresDatasetTests
     }
 
     [Fact]
+    public async Task The_summary_names_an_on_request_figure_only_when_the_read_asks_for_it()
+    {
+        var harness = Arrange();
+        var services = Services(harness);
+        var dataset = new RollingFiguresDataset();
+        var parameters = new RollingFiguresParameters { WindowDays = 7, Every = ReportRollingStep.Week };
+
+        var plain = await dataset.RunAsync(
+            Request(services, parameters, Now.AddDays(-14), Now, fields: [RollingFiguresDataset.TimeField, "timeInRangePercent"]), CancellationToken.None);
+        var asked = await dataset.RunAsync(
+            Request(services, parameters, Now.AddDays(-14), Now, fields: [RollingFiguresDataset.TimeField, "timeInRangePercent", "gri"]), CancellationToken.None);
+
+        plain.Summary.Should().NotContain("Glycemic risk index");
+        asked.Summary.Should().Contain("Glycemic risk index ");
+        asked.Summary.Should().NotContain(" ,").And.NotContain(" .", "a figure with no unit has no space after its value");
+    }
+
+    [Fact]
     public async Task Fields_the_reader_lacks_the_scope_for_are_omitted_as_glucose_statistics_omits_them()
     {
         var harness = Arrange();

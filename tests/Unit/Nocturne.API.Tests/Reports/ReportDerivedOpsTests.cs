@@ -203,6 +203,10 @@ public class ReportDerivedOpsTests
     private static readonly string[] Directions =
         ["consider", "suggest", "should", "adjust", "increase", "decrease", "recommend", "too high", "too low", "better", "worse", "try "];
 
+    /// <summary>The <see cref="Directions"/> in <paramref name="text"/>, each where a word starts: "entry (g)" holds no "try".</summary>
+    private static IEnumerable<string> DirectionsIn(string text) =>
+        Directions.Where(w => Regex.IsMatch(text, $@"\b{Regex.Escape(w)}", RegexOptions.IgnoreCase));
+
     [Fact]
     public void No_derived_sentence_or_fact_gives_a_direction()
     {
@@ -229,7 +233,7 @@ public class ReportDerivedOpsTests
 
         texts.Should().NotBeEmpty();
         foreach (var text in texts)
-            Directions.Where(w => text.Contains(w, StringComparison.OrdinalIgnoreCase)).Should().BeEmpty(text);
+            DirectionsIn(text).Should().BeEmpty(text);
     }
 
     /// <summary>
@@ -267,6 +271,6 @@ public class ReportDerivedOpsTests
 
         literals.Should().HaveCountGreaterThan(500);
         foreach (var (file, text) in literals.Where(l => !(l.File == "PeriodComparisonDataset.cs" && DirectionCells.Contains(l.Text))))
-            Directions.Where(w => text.Contains(w, StringComparison.OrdinalIgnoreCase)).Should().BeEmpty($"{file}: {text}");
+            DirectionsIn(text).Should().BeEmpty($"{file}: {text}");
     }
 }

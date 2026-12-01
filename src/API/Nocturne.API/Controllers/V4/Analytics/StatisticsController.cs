@@ -64,50 +64,47 @@ public class StatisticsController : ControllerBase
 
     private readonly IStatisticsService _statisticsService;
     private readonly ITenantCache _cache;
-    private readonly IProfileProjectionService _profileProjectionService;
     private readonly IStateSpanRepository _stateSpanRepository;
     private readonly ISensorGlucoseRepository _sensorGlucoseRepository;
     private readonly ICarbIntakeRepository _carbIntakeRepository;
     private readonly AidSystemMetricsReader _aidSystemMetrics;
     private readonly RangeAnalyticsReader _rangeAnalytics;
     private readonly InsulinDeliveryReader _insulinDelivery;
+    private readonly PunchCardReader _punchCard;
     private readonly IDeviceEventRepository _deviceEventRepository;
     private readonly TenantClockResolver _tenantClock;
     private readonly ITenantGlucoseUnits _glucoseUnits;
     private readonly TimeProvider _timeProvider;
-    private readonly ILogger<StatisticsController> _logger;
 
     public StatisticsController(
         IStatisticsService statisticsService,
         ITenantCache cache,
-        IProfileProjectionService profileProjectionService,
         IStateSpanRepository stateSpanRepository,
         ISensorGlucoseRepository sensorGlucoseRepository,
         ICarbIntakeRepository carbIntakeRepository,
         AidSystemMetricsReader aidSystemMetrics,
         RangeAnalyticsReader rangeAnalytics,
         InsulinDeliveryReader insulinDelivery,
+        PunchCardReader punchCard,
         IDeviceEventRepository deviceEventRepository,
         TenantClockResolver tenantClock,
         ITenantGlucoseUnits glucoseUnits,
-        TimeProvider timeProvider,
-        ILogger<StatisticsController> logger
+        TimeProvider timeProvider
     )
     {
         _statisticsService = statisticsService;
         _cache = cache;
-        _profileProjectionService = profileProjectionService;
         _stateSpanRepository = stateSpanRepository;
         _sensorGlucoseRepository = sensorGlucoseRepository;
         _carbIntakeRepository = carbIntakeRepository;
         _aidSystemMetrics = aidSystemMetrics;
         _rangeAnalytics = rangeAnalytics;
         _insulinDelivery = insulinDelivery;
+        _punchCard = punchCard;
         _deviceEventRepository = deviceEventRepository;
         _timeProvider = timeProvider;
         _tenantClock = tenantClock;
         _glucoseUnits = glucoseUnits;
-        _logger = logger;
     }
 
     private long UntilMills(DateTime endUtc) =>
@@ -139,9 +136,13 @@ public class StatisticsController : ControllerBase
             || StatisticsService.DeliveredWithin(tempBasals, startUtc, untilMills).Count > 0)
             return;
 
-        var scheduled = new ScheduledBasal(
+        var scheduled = await InsulinDeliveryReader.ScheduledBasalAsync(
+            _stateSpanRepository,
             profileSegments ?? await _insulinDelivery.ReadProfileBasalSegmentsAsync(startUtc, endUtc, ct),
-            overrides ?? await ScheduledBasal.OverridesAsync(_stateSpanRepository, startUtc.ToMills(), endUtc.ToMills(), ct));
+            startUtc.ToMills(),
+            endUtc.ToMills(),
+            ct,
+            overrides);
         foreach (var step in scheduled.Segments([]))
         {
             tempBasals.Add(new TempBasal
@@ -457,18 +458,14 @@ public class StatisticsController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        if (this.RejectDateSpan(startDate, endDate) is { } overlong)
-            return overlong;
+        var (rejected, window) = await this.ResolveAnalyticsWindowAsync(startDate, endDate, _tenantClock, cancellationToken);
+        if (rejected is not null)
+            return rejected;
+        if (window.Clock.Zone is not { } tz)
+            return Ok(new WeekdayAveragesResponse { TimeZoneUnavailableReason = window.Clock.Reason });
 
-        var clock = await _tenantClock.ResolveAsync(cancellationToken);
-        if (clock.Zone is not { } tz)
-            return Ok(new WeekdayAveragesResponse { TimeZoneUnavailableReason = clock.Reason });
-
-        var startDt = DateTime.SpecifyKind(startDate, DateTimeKind.Utc);
-        var endDt = DateTime.SpecifyKind(endDate, DateTimeKind.Utc);
-
-        // Uncapped and canonicalised for the same reasons as RangeAnalyticsReader.
-        var entries = (await _sensorGlucoseRepository.GetForAnalyticsAsync(startDt, endDt, null, null, int.MaxValue, descending: false, ct: cancellationToken, streams: GlucoseStreams.Canonical)).ToList();
+        var entries = (await RangeAnalyticsReader.ReadGlucoseAsync(
+            _sensorGlucoseRepository, window.StartUtc, window.EndUtc, cancellationToken)).ToList();
 
         return Ok(new WeekdayAveragesResponse
         {
@@ -494,19 +491,15 @@ public class StatisticsController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        if (this.RejectDateSpan(startDate, endDate) is { } overlong)
-            return overlong;
+        var (rejected, window) = await this.ResolveAnalyticsWindowAsync(startDate, endDate, _tenantClock, cancellationToken);
+        if (rejected is not null)
+            return rejected;
 
-        var startDt = DateTime.SpecifyKind(startDate, DateTimeKind.Utc);
-        var endDt = DateTime.SpecifyKind(endDate, DateTimeKind.Utc);
+        var entries = (await RangeAnalyticsReader.ReadGlucoseAsync(
+            _sensorGlucoseRepository, window.StartUtc, window.EndUtc, cancellationToken)).ToList();
 
-        // Uncapped and canonicalised for the same reasons as RangeAnalyticsReader.
-        var entries = (await _sensorGlucoseRepository.GetForAnalyticsAsync(startDt, endDt, null, null, int.MaxValue, descending: false, ct: cancellationToken, streams: GlucoseStreams.Canonical)).ToList();
-
-        var clock = await _tenantClock.ResolveAsync(cancellationToken);
-
-        var patterns = _statisticsService.CalculateHourlyPatterns(entries, clock.Zone);
-        patterns.TimeZoneUnavailableReason = clock.Reason;
+        var patterns = _statisticsService.CalculateHourlyPatterns(entries, window.Clock.Zone);
+        patterns.TimeZoneUnavailableReason = window.Clock.Reason;
         return Ok(patterns);
     }
 
@@ -713,7 +706,7 @@ public class StatisticsController : ControllerBase
         // Every window ends at `now`, so the 90-day read contains every shorter window and the repositories'
         // inclusive lower bound on Timestamp is reproduced by the slices below.
         var widestStart = now.AddDays(-periods.Max());
-        var glucoseTask = _sensorGlucoseRepository.GetForAnalyticsAsync(from: (DateTime?)widestStart, to: (DateTime?)now, device: null, source: null, limit: int.MaxValue, descending: false, ct: cancellationToken, streams: GlucoseStreams.Canonical);
+        var glucoseTask = RangeAnalyticsReader.ReadGlucoseAsync(_sensorGlucoseRepository, widestStart, now, cancellationToken);
         var carbTask    = _carbIntakeRepository.GetAsync(from: (DateTime?)widestStart, to: (DateTime?)now, device: null, source: null, limit: int.MaxValue, descending: false, ct: cancellationToken);
         var sessionTask = _deviceEventRepository.GetAllCopiesAsync(widestStart, now, SensorSessionInference.SessionEventTypes, cancellationToken);
         var insulin = await _insulinDelivery.ReadRecordsAsync(widestStart, now, cancellationToken, glucoseTask, carbTask, sessionTask);
@@ -826,15 +819,13 @@ public class StatisticsController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        if (this.RejectDateSpan(startDate, endDate) is { } overlong)
-            return overlong;
+        var (rejected, window) = await this.ResolveAnalyticsWindowAsync(startDate, endDate, _tenantClock, cancellationToken);
+        if (rejected is not null)
+            return rejected;
+        if (window.Clock.Zone is not { } tz)
+            return Ok(new DailyBasalBolusRatioResponse { TimeZoneUnavailableReason = window.Clock.Reason });
 
-        var clock = await _tenantClock.ResolveAsync(cancellationToken);
-        if (clock.Zone is not { } tz)
-            return Ok(new DailyBasalBolusRatioResponse { TimeZoneUnavailableReason = clock.Reason });
-
-        var startDt = DateTime.SpecifyKind(startDate, DateTimeKind.Utc);
-        var endDt = DateTime.SpecifyKind(endDate, DateTimeKind.Utc);
+        var (startDt, endDt) = (window.StartUtc, window.EndUtc);
 
         var carbTask = _carbIntakeRepository.GetAsync(startDt, endDt, null, null, int.MaxValue, descending: false, ct: cancellationToken);
 
@@ -885,33 +876,8 @@ public class StatisticsController : ControllerBase
         if (clock.Zone is not { } tz)
             return Ok(new PunchCardResponse { TimeZoneUnavailableReason = clock.Reason });
 
-        var (startDt, endDt) = StatisticsService.PunchCardRange(startDate, endDate, tz);
-
-        var rawGlucoseTask = _sensorGlucoseRepository.GetForAnalyticsAsync(startDt, endDt, null, null, int.MaxValue, descending: false, ct: cancellationToken, streams: GlucoseStreams.Canonical);
         var treatmentsAllowed = StatisticsReadScopeGuard.AllowsTreatmentAggregates(HttpContext.GetGrantedScopes());
-        var carbTask = treatmentsAllowed
-            ? _carbIntakeRepository.GetAsync(startDt, endDt, null, null, int.MaxValue, descending: false, ct: cancellationToken)
-            : Task.FromResult(Enumerable.Empty<CarbIntake>());
-
-        var (manualBoluses, algorithmBoluses, tempBasals, basalInjections) = treatmentsAllowed
-            ? await _insulinDelivery.ReadRecordsAsync(startDt, endDt, cancellationToken, rawGlucoseTask, carbTask)
-            : new InsulinRecords([], [], [], []);
-
-        var glucoseData = (await rawGlucoseTask).ToList();
-        var carbs       = await carbTask;
-
-        return Ok(_statisticsService.CalculatePunchCard(
-            glucoseData,
-            manualBoluses,
-            algorithmBoluses,
-            carbs,
-            tempBasals,
-            basalInjections,
-            startDate,
-            endDate,
-            tz,
-            _timeProvider.GetUtcNow(),
-            cancellationToken));
+        return Ok((await _punchCard.ReadAsync(startDate, endDate, tz, treatmentsAllowed, cancellationToken)).Card);
     }
 
     /// <summary>
@@ -959,13 +925,11 @@ public class StatisticsController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        if (this.RejectDateSpan(startDate, endDate) is { } overlong)
-            return overlong;
+        var (rejected, window) = await this.ResolveAnalyticsWindowAsync(startDate, endDate, _tenantClock, cancellationToken);
+        if (rejected is not null)
+            return rejected;
 
-        // Force UTC kind to avoid DateTimeOffset throwing when the server's local
-        // timezone offset would push DateTime.MinValue/MaxValue out of the valid range.
-        var startUtc = DateTime.SpecifyKind(startDate, DateTimeKind.Utc);
-        var endUtc = DateTime.SpecifyKind(endDate, DateTimeKind.Utc);
+        var (startUtc, endUtc, clock) = window;
 
         // Uncapped for the reason given on InsulinDeliveryReader.ReadRecordsAsync.
         var tempBasalTask = _insulinDelivery.ReadTempBasalsAsync(startUtc, endUtc, cancellationToken);
@@ -977,8 +941,6 @@ public class StatisticsController : ControllerBase
         await _insulinDelivery.FillMissingScheduledRatesAsync(tempBasals, startUtc, endUtc, cancellationToken);
 
         await AddScheduledBasalFallbackAsync(tempBasals, startUtc, endUtc, basalInjections, cancellationToken);
-
-        var clock = await _tenantClock.ResolveAsync(cancellationToken);
 
         var result = _statisticsService.CalculateBasalAnalysis(
             tempBasals,
@@ -1015,13 +977,11 @@ public class StatisticsController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        if (this.RejectDateSpan(startDate, endDate) is { } overlong)
-            return overlong;
+        var (rejected, window) = await this.ResolveAnalyticsWindowAsync(startDate, endDate, _tenantClock, cancellationToken);
+        if (rejected is not null)
+            return rejected;
 
-        var startUtc = DateTime.SpecifyKind(startDate, DateTimeKind.Utc);
-        var endUtc = DateTime.SpecifyKind(endDate, DateTimeKind.Utc);
-
-        var clock = await _tenantClock.ResolveAsync(cancellationToken);
+        var (startUtc, endUtc, clock) = window;
         if (clock.Zone is not { } userTz)
             return Ok(new HourlyInsulinDeliveryResponse
             {

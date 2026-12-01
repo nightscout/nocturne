@@ -1,14 +1,11 @@
 using System.Globalization;
 using Nocturne.Core.Models;
+using static Nocturne.API.Reports.Datasets.LaneDataset;
 
 namespace Nocturne.API.Reports.Datasets;
 
-/// <summary>
-/// A dataset whose rows are drawn in lanes as spans, each from its start to its end: the shape every lane dataset
-/// shares, so its rows, sentences and cut are written once. A record of one instant (a site change, an alarm) is a
-/// span whose end is its start; the chart draws it as a tick.
-/// </summary>
-internal abstract class LaneDataset : IReportDataset
+/// <summary>What a lane dataset reads, whatever its parameters (<see cref="LaneDataset{TParameters}"/>).</summary>
+internal static class LaneDataset
 {
     /// <summary>One span before it is a row: <paramref name="Lane"/> is the lane it is drawn in.</summary>
     internal sealed record Span(string Lane, string Label, long Start, long End, ChartColor Color);
@@ -19,16 +16,24 @@ internal abstract class LaneDataset : IReportDataset
     /// </summary>
     internal sealed record LaneRead(IReadOnlyList<Span> Spans, bool Cut = false);
 
-    public abstract string Name { get; }
+    /// <summary>Each span cut to the range, in start order; an instant is kept where it falls in it.</summary>
+    internal static List<Span> Clip(IEnumerable<Span> spans, long from, long to, bool instants) =>
+    [
+        .. spans
+            .Where(s => instants ? s.Start >= from && s.Start < to : s.Start < to && s.End > from)
+            .Select(s => instants ? s with { End = s.Start } : s with { Start = Math.Max(s.Start, from), End = Math.Min(s.End, to) })
+            .OrderBy(s => s.Start),
+    ];
+}
 
-    public abstract string Label { get; }
-
-    public abstract string Description { get; }
-
-    public abstract Type ParametersType { get; }
-
-    public abstract string RequiredScope { get; }
-
+/// <summary>
+/// A dataset whose rows are drawn in lanes as spans, each from its start to its end: the shape every lane dataset
+/// shares, so its rows, sentences and cut are written once. A record of one instant (a site change, an alarm) is a
+/// span whose end is its start; the chart draws it as a tick.
+/// </summary>
+internal abstract class LaneDataset<TParameters> : ReportDataset<TParameters>
+    where TParameters : ReportDatasetParameters
+{
     /// <summary>What a lane is: the words of the <c>kind</c> field's description.</summary>
     protected abstract string LaneWords { get; }
 
@@ -38,7 +43,7 @@ internal abstract class LaneDataset : IReportDataset
     /// <summary>What one row is, singular: "event", "alarm", "stage".</summary>
     protected abstract string Noun { get; }
 
-    /// <summary>The source the read log names; null for spans worked out of a read the run's cache records.</summary>
+    /// <summary>The <see cref="ReportReadCategory"/> its spans are audited under; null for spans worked out of a read the run's cache records.</summary>
     protected abstract string? ReadName { get; }
 
     /// <summary>
@@ -50,13 +55,11 @@ internal abstract class LaneDataset : IReportDataset
     /// <summary>Each row is one instant: its end is its start.</summary>
     protected virtual bool Instants => false;
 
-    public virtual TimeSpan DefaultRange => TimeSpan.FromDays(7);
+    public override TimeSpan DefaultRange => TimeSpan.FromDays(7);
 
-    public abstract TimeSpan MaxRange { get; }
+    public override int PointBudget => 2000;
 
-    public virtual int PointBudget => 2000;
-
-    public IReadOnlyList<ReportField> Fields => _fields ??=
+    public override IReadOnlyList<ReportField> Fields => _fields ??=
     [
         new("kind", "Kind", ReportFieldKind.Category, null, LaneWords),
         new("label", "Name", ReportFieldKind.Category, null, LabelWords, ColorField: "color"),
@@ -69,39 +72,28 @@ internal abstract class LaneDataset : IReportDataset
 
     private IReadOnlyList<ReportField>? _fields;
 
-    public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
 
-    public IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Spans];
+    public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Spans];
 
-    public ReportLayerBindings? DefaultBindings(ReportMark mark) => mark == ReportMark.Spans
+    public override ReportLayerBindings? DefaultBindings(ReportMark mark) => mark == ReportMark.Spans
         ? new ReportLayerBindings { Start = "start", End = "end", Category = "kind" }
         : null;
 
-    public virtual IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters) => [];
-
     /// <summary>The first spans in [<paramref name="from"/>, <paramref name="to"/>), at most <paramref name="limit"/> of them.</summary>
-    protected abstract Task<LaneRead> ReadAsync(ReportDatasetRequest request, long from, long to, int limit, CancellationToken cancellationToken);
+    protected abstract Task<LaneRead> ReadAsync(TParameters parameters, ReportDatasetRequest request, long from, long to, int limit, CancellationToken cancellationToken);
 
-    public async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public override async Task<ReportDatasetOutput> RunAsync(TParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         var from = request.From.ToUnixTimeMilliseconds();
         var to = request.To.ToUnixTimeMilliseconds();
-        var read = await ReadAsync(request, from, to, PointBudget + 1, cancellationToken);
+        var read = await ReadAsync(parameters, request, from, to, PointBudget + 1, cancellationToken);
         if (read.Spans.Count > 0 && ReadName is { } source)
             request.ReadLog.Record(source, read.Spans.Count);
         // Whether the read reached its limit is decided on what it read: clipping to the range can drop spans the
         // limit counted, and the spans past the limit were never read.
         return Output(Clip(read.Spans, from, to, Instants), request, PointBudget, read.Cut || read.Spans.Count > PointBudget);
     }
-
-    /// <summary>Each span cut to the range, in start order; an instant is kept where it falls in it.</summary>
-    internal static List<Span> Clip(IEnumerable<Span> spans, long from, long to, bool instants) =>
-    [
-        .. spans
-            .Where(s => instants ? s.Start >= from && s.Start < to : s.Start < to && s.End > from)
-            .Select(s => instants ? s with { End = s.Start } : s with { Start = Math.Max(s.Start, from), End = Math.Min(s.End, to) })
-            .OrderBy(s => s.Start),
-    ];
 
     /// <summary>
     /// The first <paramref name="budget"/> spans as rows, cut where there are more, or where the read stopped at a limit
@@ -148,8 +140,6 @@ internal abstract class LaneDataset : IReportDataset
             Resolution = new ReportResolution(0, 0, spans.Count, kept.Count, cut),
         };
     }
-
-    protected static long Mills(DateTime at) => new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc)).ToUnixTimeMilliseconds();
 
     protected static DateTime Utc(long mills) => DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime;
 }

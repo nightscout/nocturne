@@ -654,6 +654,37 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         return spans.OpenedArrivals();
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// <see cref="FoldSuspension"/> and <see cref="FoldPumpMode"/> write nothing for a snapshot whose
+    /// suspension, and whose pump mode where it has one, are its prior's. The prior
+    /// <see cref="FoldPumpModesAsync"/> gives a snapshot folded again is one at the latest date before it among
+    /// those stored by then, so a snapshot whose every snapshot at the latest date before it was stored no
+    /// later and is in its state has a prior in its state, when the upload it is folded in holds the snapshots
+    /// it held when stored. The rest are left to the folds (<see cref="IPumpSnapshotRepository.GetStateChangesAsync"/>).
+    /// </remarks>
+    public Task<IReadOnlySet<Guid>> GetPumpModeTransitionsAsync(
+        DateTime from, DateTime? storedAfter, DateTime storedThrough, CancellationToken ct = default) =>
+        _pumpRepo.GetStateChangesAsync(from, storedAfter, storedThrough, ct);
+
+    /// <inheritdoc />
+    public async Task<(DateTime At, TimeSpan Offset)?> FindFirstMisdatedCareLinkClockAsync(CancellationToken ct = default)
+    {
+        TimeSpan? offset = null;
+        var first = await _pumpRepo.FindFirstByClockAsync(DataSources.CareLinkConnector, Misdated, ct);
+        return first is { } at && offset is { } by ? (at, by) : null;
+
+        bool Misdated(DateTime at, string clock)
+        {
+            offset = CareLinkPumpClocks.MisdatedBy(at, clock);
+            return offset is not null;
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<(Guid? LastId, int Written)> CorrectCareLinkClocksAsync(Guid afterId, int count, CancellationToken ct = default) =>
+        _pumpRepo.CorrectClocksAsync(DataSources.CareLinkConnector, afterId, count, CareLinkPumpClocks.Corrected, ct);
+
     /// <summary>
     /// The pump and uploader device of each status, resolved with its CGM in one call, so each device's
     /// seen window is written once for the batch. The CGM has no snapshot table: resolving it registers
@@ -1106,7 +1137,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     }
 
     private const string SuspendedSpanKey = PumpSuspensionSpanKeys.StatusPrefix;
-    private const string ModeSpanKey = "pump-mode:";
+    private const string ModeSpanKey = PumpModeSpanKeys.Prefix;
 
     /// <summary>The id of the snapshot whose transition opened <paramref name="span"/>, read off its key.</summary>
     private static Guid? OpenerId(StateSpan span)

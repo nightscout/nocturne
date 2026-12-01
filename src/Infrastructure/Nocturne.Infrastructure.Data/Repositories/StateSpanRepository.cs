@@ -845,24 +845,28 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <inheritdoc />
-    public async Task<DateTime> GetPumpSuspensionWindowStartAsync(DateTime from, CancellationToken cancellationToken = default)
+    public async Task<DateTime> GetPumpModeWindowStartAsync(
+        DateTime from, PumpFoldSpans spans = PumpFoldSpans.Suspensions, CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var start = from;
-        while (await PumpSuspensions(db.StateSpans.AsNoTracking())
-                   .Where(s => s.StartTimestamp < start && (s.EndTimestamp == null || s.EndTimestamp >= start))
+        while (await Refolded(db.StateSpans.AsNoTracking(), spans)
+                   .Where(s => s.StartTimestamp < start
+                       && (s.EndTimestamp == null || s.EndTimestamp > start
+                           || (s.EndTimestamp == start && !s.LegacyId!.StartsWith(PumpModeSpanKeys.Prefix))))
                    .MinAsync(s => (DateTime?)s.StartTimestamp, cancellationToken) is { } earlier)
             start = earlier;
         return start;
     }
 
     /// <inheritdoc />
-    public async Task<int> ResetPumpSuspensionsAsync(DateTime from, CancellationToken cancellationToken = default)
+    public async Task<int> ResetPumpModeSpansAsync(
+        DateTime from, PumpFoldSpans spans = PumpFoldSpans.Suspensions, CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var deleted = await db.ExecuteInTransactionAsync(async token =>
         {
-            Guid[] rebuilt = [.. await KeyedToRecordsFrom(db, from).Select(s => s.Id).ToListAsync(token)];
+            Guid[] rebuilt = [.. await KeyedToRecordsFrom(db, from, spans).Select(s => s.Id).ToListAsync(token)];
             if (rebuilt.Length == 0)
                 return 0;
 
@@ -870,7 +874,8 @@ public class StateSpanRepository : IStateSpanRepository
             // First, so the delete's own release, which would end them at a deleted span's own end, finds none.
             await db.ReopenSupersededAsync(rebuilt, StateSpanSupersessionExtensions.ReleaseCause.Rewritten, token);
             return await db.AuditedSoftDeleteAsync(
-                db.StateSpans.Where(s => rebuilt.Contains(s.Id)), auditContext: null, "pump-suspension-rebuild", token);
+                db.StateSpans.Where(s => rebuilt.Contains(s.Id)), auditContext: null,
+                spans == PumpFoldSpans.Suspensions ? "pump-suspension-rebuild" : "pump-mode-span-rebuild", token);
         }, ct: cancellationToken);
         if (deleted > 0)
             await ReportWrittenAsync();
@@ -878,13 +883,15 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <inheritdoc />
-    public async Task<int> CarryPumpSuspensionsAsync(
+    public async Task<int> CarryPumpModeSpansAsync(
         IReadOnlyDictionary<string, DateTime> opened,
+        PumpFoldSpans spans = PumpFoldSpans.Suspensions,
         CancellationToken cancellationToken = default)
     {
         string[] keys = [.. opened.Keys.Where(k =>
             k.StartsWith(PumpSuspensionSpanKeys.StatusPrefix, StringComparison.Ordinal)
-            || k.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix, StringComparison.Ordinal))];
+            || k.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix, StringComparison.Ordinal)
+            || (spans == PumpFoldSpans.SuspensionsAndLoopModes && k.StartsWith(PumpModeSpanKeys.Prefix, StringComparison.Ordinal)))];
         if (keys.Length == 0)
             return 0;
 
@@ -892,10 +899,10 @@ public class StateSpanRepository : IStateSpanRepository
         var carried = await db.ExecuteInTransactionAsync(async token =>
         {
             await db.PlanForEachArrayAsync(keys.Length, token);
-            var spans = await PumpSuspensions(db.StateSpans).Where(s => keys.Contains(s.LegacyId!)).ToListAsync(token);
+            var live = await Refolded(db.StateSpans, spans).Where(s => keys.Contains(s.LegacyId!)).ToListAsync(token);
             var deleted = await DeletedRowsAsync(db, keys, token);
             var count = 0;
-            foreach (var span in spans)
+            foreach (var span in live)
             {
                 var arrived = opened[span.LegacyId!];
                 var metadata = deleted.TryGetValue(span.LegacyId!, out var row)
@@ -919,13 +926,17 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <inheritdoc />
-    public async Task<int> KeepPumpSuspensionEndsAsync(DateTime from, CancellationToken cancellationToken = default)
+    public async Task<int> KeepPumpModeSpanEndsAsync(
+        DateTime from,
+        PumpFoldSpans spans = PumpFoldSpans.Suspensions,
+        bool moveWithStart = false,
+        CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var ended = await db.ExecuteInTransactionAsync(async token =>
         {
             var count = 0;
-            var open = await KeyedToRecordsFrom(db, from).Where(s => s.EndTimestamp == null).ToListAsync(token);
+            var open = await KeyedToRecordsFrom(db, from, spans).Where(s => s.EndTimestamp == null).ToListAsync(token);
             while (open.Count > 0)
             {
                 string[] keys = [.. open.Select(s => s.LegacyId!)];
@@ -934,7 +945,11 @@ public class StateSpanRepository : IStateSpanRepository
                 var closed = new List<StateSpanEntity>();
                 foreach (var span in open)
                 {
-                    if (deleted.GetValueOrDefault(span.LegacyId!).End is { } end && end >= span.StartTimestamp)
+                    if (!deleted.TryGetValue(span.LegacyId!, out var row) || row.End is not { } end)
+                        continue;
+                    if (moveWithStart)
+                        end += span.StartTimestamp - row.Start;
+                    if (end >= span.StartTimestamp)
                     {
                         (span.EndTimestamp, span.SupersededById) = (end, null);
                         closed.Add(span);
@@ -954,7 +969,7 @@ public class StateSpanRepository : IStateSpanRepository
                     break;
 
                 await db.PlanForEachArrayAsync(reopened.Length, token);
-                open = await PumpSuspensions(db.StateSpans)
+                open = await Refolded(db.StateSpans, spans)
                     .Where(s => reopened.Contains(s.Id) && s.EndTimestamp == null)
                     .ToListAsync(token);
             }
@@ -980,34 +995,58 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <summary>
-    /// The <see cref="PumpSuspensions"/> opened for a record dated from <paramref name="from"/> on: a pump
+    /// The live <see cref="PumpSuspensions"/>, with the live spans the loop-mode fold opened
+    /// (<see cref="PumpModeSpanKeys"/>) when <paramref name="which"/> takes them.
+    /// </summary>
+    private static IQueryable<StateSpanEntity> Refolded(IQueryable<StateSpanEntity> spans, PumpFoldSpans which)
+    {
+        if (which == PumpFoldSpans.Suspensions)
+            return PumpSuspensions(spans);
+
+        const string category = nameof(StateSpanCategory.PumpMode);
+        const string suspended = nameof(PumpModeState.Suspended);
+        return spans.Where(s => s.Category == category
+            && ((s.State == suspended
+                    && (s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.StatusPrefix)
+                        || s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix)))
+                || s.LegacyId!.StartsWith(PumpModeSpanKeys.Prefix)));
+    }
+
+    /// <summary>
+    /// The <see cref="Refolded"/> spans opened for a record dated from <paramref name="from"/> on: a pump
     /// snapshot, or the device event of a Pump Suspend a treatment was decomposed into.
     /// </summary>
-    private static IQueryable<StateSpanEntity> KeyedToRecordsFrom(NocturneDbContext db, DateTime from)
+    private static IQueryable<StateSpanEntity> KeyedToRecordsFrom(NocturneDbContext db, DateTime from, PumpFoldSpans which)
     {
         const string suspend = nameof(DeviceEventType.PumpSuspend);
-        var statuses = db.PumpSnapshots
-            .Where(p => p.Timestamp >= from)
-            .Select(p => PumpSuspensionSpanKeys.StatusPrefix + p.Id.ToString());
+        var snapshots = db.PumpSnapshots.Where(p => p.Timestamp >= from);
+        var statuses = snapshots.Select(p => PumpSuspensionSpanKeys.StatusPrefix + p.Id.ToString());
         var treatments = db.DeviceEvents
             .Where(e => e.Timestamp >= from && e.EventType == suspend && e.CorrelationId != null && e.LegacyId != null)
             .Select(e => PumpSuspensionSpanKeys.TreatmentPrefix + e.LegacyId);
-        return PumpSuspensions(db.StateSpans)
-            .Where(s => statuses.Contains(s.LegacyId!) || treatments.Contains(s.LegacyId!));
+        if (which == PumpFoldSpans.Suspensions)
+        {
+            return Refolded(db.StateSpans, which)
+                .Where(s => statuses.Contains(s.LegacyId!) || treatments.Contains(s.LegacyId!));
+        }
+
+        var modes = snapshots.Select(p => PumpModeSpanKeys.Prefix + p.Id.ToString());
+        return Refolded(db.StateSpans, which)
+            .Where(s => statuses.Contains(s.LegacyId!) || treatments.Contains(s.LegacyId!) || modes.Contains(s.LegacyId!));
     }
 
-    /// <summary>The end and metadata of the latest row the system deleted under each of <paramref name="keys"/>.</summary>
-    private static async Task<Dictionary<string, (DateTime? End, string? MetadataJson)>> DeletedRowsAsync(
+    /// <summary>The start, end and metadata of the latest row the system deleted under each of <paramref name="keys"/>.</summary>
+    private static async Task<Dictionary<string, (DateTime Start, DateTime? End, string? MetadataJson)>> DeletedRowsAsync(
         NocturneDbContext db, string[] keys, CancellationToken ct) =>
         (await db.StateSpans.IncludingDeleted().AsNoTracking()
             .Where(s => s.DeletedAt != null
                 && !EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty)
                 && keys.Contains(s.LegacyId!))
-            .Select(s => new { s.LegacyId, s.DeletedAt, s.EndTimestamp, s.MetadataJson })
+            .Select(s => new { s.LegacyId, s.DeletedAt, s.StartTimestamp, s.EndTimestamp, s.MetadataJson })
             .ToListAsync(ct))
         .GroupBy(s => s.LegacyId!, StringComparer.Ordinal)
         .Select(g => g.MaxBy(s => s.DeletedAt)!)
-        .ToDictionary(s => s.LegacyId!, s => (s.EndTimestamp, s.MetadataJson), StringComparer.Ordinal);
+        .ToDictionary(s => s.LegacyId!, s => (s.StartTimestamp, s.EndTimestamp, s.MetadataJson), StringComparer.Ordinal);
 
     /// <summary><paramref name="metadata"/> with each key of <paramref name="carried"/> it lacks.</summary>
     private static string? WithMetadataOf(string? metadata, string? carried)

@@ -1,5 +1,7 @@
+using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using System.Globalization;
-using Nocturne.API.Controllers.V4.Base;
+using System.Text.Json.Serialization;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Models;
@@ -8,25 +10,32 @@ using static Nocturne.API.Reports.Datasets.LoopAnalysisDatasetRun;
 
 namespace Nocturne.API.Reports.Datasets;
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record GlucoseDistributionByHourParameters : ReportDatasetParameters
+{
+    public const string Name = "glucose_distribution_by_hour";
+
+    [Description("Only readings on these local weekdays. Optional; every day when missing.")]
+    [DisplayName("Weekdays")]
+    [Length(1, 7)]
+    public IReadOnlyList<ReportWeekday>? DayOfWeek { get; init; }
+}
+
 /// <summary>
 /// The hourly distribution the Glucose distribution report draws
 /// (<c>ReportAnalysisResult.AveragedStats</c>, from <see cref="IStatisticsService.CalculateAveragedStats"/>
 /// over the canonical stream in the tenant zone): one row per local hour with its percentiles and
 /// the share of time in each glucose range.
 /// </summary>
-internal sealed class GlucoseDistributionByHourDataset : IReportDataset
+internal sealed class GlucoseDistributionByHourDataset : ReportDataset<GlucoseDistributionByHourParameters>
 {
-    public string Name => GlucoseDistributionByHourParameters.Name;
+    public override string Label => "Glucose by hour of day";
 
-    public string Label => "Glucose by hour of day";
+    public override string Description => "Glucose percentiles and the time in each range for each hour of the day.";
 
-    public string Description => "Glucose percentiles and the time in each range for each hour of the day.";
+    public override string RequiredScope => Scope.GlucoseRead;
 
-    public Type ParametersType => typeof(GlucoseDistributionByHourParameters);
-
-    public string RequiredScope => Scope.GlucoseRead;
-
-    public IReadOnlyList<ReportField> Fields { get; } =
+    public override IReadOnlyList<ReportField> Fields { get; } =
     [
         new("hour", "Hour", ReportFieldKind.TimeOfDay, "min", "Start of the local hour, minutes after midnight."),
         new("glucoseP10", "Glucose P10", ReportFieldKind.Number, ReportField.GlucoseUnit, "10th percentile of the hour's readings.", Aggregate: ReportAggregate.Mean),
@@ -48,7 +57,7 @@ internal sealed class GlucoseDistributionByHourDataset : IReportDataset
             "One sentence that states the hour's glucose figures; the chart shows it for the hour under the pointer.", Companion: true),
     ];
 
-    public ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
+    public override ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
     {
         ReportMark.Band => new ReportLayerBindings
         {
@@ -61,28 +70,25 @@ internal sealed class GlucoseDistributionByHourDataset : IReportDataset
         _ => null,
     };
 
-    public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
 
-    public IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Band, ReportMark.Line, ReportMark.Bars];
+    public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Band, ReportMark.Line, ReportMark.Bars];
 
-    public TimeSpan DefaultRange => TimeSpan.FromDays(14);
+    public override TimeSpan DefaultRange => TimeSpan.FromDays(14);
 
-    public TimeSpan MaxRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
+    public override int PointBudget => 24;
 
-    public int PointBudget => 24;
-
-    public IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters)
+    public override IEnumerable<(string Field, string Message)> Validate(GlucoseDistributionByHourParameters parameters)
     {
-        if (((GlucoseDistributionByHourParameters)parameters).DayOfWeek is { } days && days.Distinct().Count() != days.Count)
+        if (parameters.DayOfWeek is { } days && days.Distinct().Count() != days.Count)
             yield return ("dayOfWeek", "A weekday is named twice.");
     }
 
-    public async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public override async Task<ReportDatasetOutput> RunAsync(GlucoseDistributionByHourParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         var services = request.Services;
-        var parameters = (GlucoseDistributionByHourParameters)request.Parameters;
         var entries = await request.Cache.GlucoseAsync(request, cancellationToken);
-        var clock = await services.GetRequiredService<TenantClockResolver>().ResolveAsync(cancellationToken);
+        var clock = await request.Cache.ClockAsync(request, cancellationToken);
         if (parameters.DayOfWeek is { Count: > 0 } weekdays)
         {
             var days = weekdays.Select(d => d.ToDayOfWeek()).ToHashSet();
@@ -152,7 +158,7 @@ internal sealed class GlucoseDistributionByHourDataset : IReportDataset
     /// <summary>The fields of the hour's glucose: a median, a percentile or the mean.</summary>
     private const string GlucoseFields = "glucoseP10|glucoseP25|glucoseP50|glucoseP75|glucoseP90|mean";
 
-    public IReadOnlyList<string>? RowSentenceAbout => [GlucoseFields];
+    public override IReadOnlyList<string>? RowSentenceAbout => [GlucoseFields];
 
     internal static string SentenceOf(IReadOnlyList<AveragedStats> hours, bool utc)
     {

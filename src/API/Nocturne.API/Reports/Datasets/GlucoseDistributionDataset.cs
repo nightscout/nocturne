@@ -1,10 +1,16 @@
 using System.Globalization;
-using Nocturne.API.Controllers.V4.Base;
+using System.Text.Json.Serialization;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Reports.Datasets;
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record GlucoseDistributionParameters : ReportDatasetParameters
+{
+    public const string Name = "glucose_distribution";
+}
 
 /// <summary>
 /// The range's time in each clinical glucose band, from the analysis <c>glucose_statistics</c> reads
@@ -12,17 +18,13 @@ namespace Nocturne.API.Reports.Datasets;
 /// bar draws. Drawn as a bar, one row per band, each row carrying its band's theme colour; as stat
 /// tiles, one row with a field per band.
 /// </summary>
-internal sealed class GlucoseDistributionDataset : IReportDataset
+internal sealed class GlucoseDistributionDataset : ReportDataset<GlucoseDistributionParameters>
 {
-    public string Name => GlucoseDistributionParameters.Name;
+    public override string Label => "Time in each glucose range";
 
-    public string Label => "Time in each glucose range";
+    public override string Description => "The percent of the time in each glucose range.";
 
-    public string Description => "The percent of the time in each glucose range.";
-
-    public Type ParametersType => typeof(GlucoseDistributionParameters);
-
-    public string RequiredScope => Scope.GlucoseRead;
+    public override string RequiredScope => Scope.GlucoseRead;
 
     private static readonly IReadOnlyList<ReportField> BarFields =
     [
@@ -42,38 +44,34 @@ internal sealed class GlucoseDistributionDataset : IReportDataset
         new("veryHigh", "Very high", ReportFieldKind.Percent, "%", "Percent of the covered time very high.", Color: ChartColor.GlucoseVeryHigh, Aggregate: ReportAggregate.Mean),
     ];
 
-    public IReadOnlyList<ReportField> Fields { get; } = [.. BarFields, PeriodField, .. TileFields];
+    public override IReadOnlyList<ReportField> Fields { get; } = [.. BarFields, PeriodField, .. TileFields];
 
     private static readonly ReportField PeriodField =
         new("period", "Period", ReportFieldKind.Category, null, "The range, as one category: bind it as x with the band fields as y for one stacked bar.");
 
-    public IReadOnlyList<ReportField> FieldsFor(ReportPanelKind kind) =>
+    public override IReadOnlyList<ReportField> FieldsFor(ReportPanelKind kind) =>
         kind == ReportPanelKind.Chart ? [.. BarFields, PeriodField, .. TileFields] : TileFields;
 
     /// <summary>Tiles, or bars along <c>period</c>: one row for the whole range, the bands as its columns.</summary>
     internal static bool OneRow(ReportDatasetRequest request) =>
         request.Kind != ReportPanelKind.Chart || request.X == PeriodField.Name;
 
-    public ReportLayerBindings? DefaultBindings(ReportMark mark) => mark == ReportMark.Bars
+    public override ReportLayerBindings? DefaultBindings(ReportMark mark) => mark == ReportMark.Bars
         ? new ReportLayerBindings { X = "band", Y = ["percent"], Stacked = false }
         : null;
 
-    public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.StatTiles];
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.StatTiles];
 
-    public IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Bars];
+    public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Bars];
 
-    public TimeSpan DefaultRange => TimeSpan.FromDays(14);
+    public override TimeSpan DefaultRange => TimeSpan.FromDays(14);
 
-    public TimeSpan MaxRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
-
-    public int PointBudget => 5;
-
-    public IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters) => [];
+    public override int PointBudget => 5;
 
     /// <summary>One clinical band: its key, its words, its limits in mg/dL (null for open) and its colour.</summary>
     internal sealed record Band(string Key, string Label, double? Low, double? High, ChartColor Color, double Percent, double Minutes);
 
-    public async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public override async Task<ReportDatasetOutput> RunAsync(GlucoseDistributionParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         var (_, analysis) = await GlucoseStatisticsDataset.AnalyseAsync(request, cancellationToken);
         var count = analysis.BasicStats.Count;

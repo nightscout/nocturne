@@ -262,7 +262,7 @@ public class PumpModeRemovedSupersederReleaseTests : IAsyncLifetime
         before.SupersededById.Should().Be((await ReadAsync(Treatment)).Id);
 
         await using (var scope = _provider.CreateAsyncScope())
-            (await Repository(scope).ResetPumpSuspensionsAsync(Noon)).Should().Be(1);
+            (await Repository(scope).ResetPumpModeSpansAsync(Noon)).Should().Be(1);
         var reopened = Suspension(Treatment, 20, null);
         reopened.Id = null;
         await UpsertAsync(reopened);

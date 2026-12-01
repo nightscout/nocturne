@@ -88,7 +88,36 @@ public class ReportSpecValidatorTests
 
         var stats = spec.Panels[1];
         stats.Range!.From.Should().Be(new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero));
-        stats.Bindings!.Columns.Should().Equal(new GlucoseStatisticsDataset().Fields.Select(f => f.Name));
+        stats.Bindings!.Columns.Should().Equal(new GlucoseStatisticsDataset().Fields.Where(f => !f.OnRequest).Select(f => f.Name));
+    }
+
+    [Fact]
+    public void A_field_shown_on_request_follows_the_others_is_no_default_column_and_may_be_named()
+    {
+        string[] byDefault =
+        [
+            "timeInRangePercent", "timeBelow", "timeVeryLow", "timeAbove", "timeVeryHigh", "mean", "gmi", "cv", "sd", "readings",
+            "targetLow", "targetHigh", "sensorWornPercent", "timeInOwnRange", "timeBelowOwnRange", "timeAboveOwnRange", "ownRangeLow",
+            "ownRangeHigh", "ownRangeVaries", "tdd", "basalPercent", "carbsPerDay",
+        ];
+        var onRequest = GlucoseStatisticsDataset.ComparisonFigures.Select(f => f.Key).ToArray();
+        var statistics = ReportCatalogueTests.Catalogue().Datasets.Single(d => d.Name == "glucose_statistics");
+
+        new GlucoseStatisticsDataset().Fields.Select(f => f.Name).Should().Equal(byDefault.Concat(onRequest));
+        foreach (var kind in new[] { "stat_tiles", "table" })
+        {
+            var unasked = Validate($$"""{ "version": 1, "panels": [ { "kind": "{{kind}}", "dataset": { "name": "glucose_statistics" } } ] }""");
+            unasked.Spec!.Panels[0].Bindings!.Columns.Should().Equal(byDefault);
+            statistics.PanelKinds.Single(k => k.Name == kind).Columns.Should().Equal(byDefault);
+        }
+        statistics.Fields.Select(f => f.Name).Should().Contain(onRequest);
+
+        var named = Validate("""
+            { "version": 1, "panels": [ { "kind": "stat_tiles", "dataset": { "name": "glucose_statistics" },
+              "bindings": { "columns": ["gri", "timeBelow", "icr"] } } ] }
+            """);
+        named.Errors.Should().BeEmpty();
+        named.Spec!.Panels[0].Bindings!.Columns.Should().Equal("gri", "timeBelow", "icr");
     }
 
     [Fact]

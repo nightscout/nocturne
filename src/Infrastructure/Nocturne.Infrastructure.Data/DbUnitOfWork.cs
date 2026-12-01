@@ -7,11 +7,12 @@ namespace Nocturne.Infrastructure.Data;
 /// One context, owned by the caller that opened it, for writes that must commit together. Every
 /// other context is opened and disposed inside the one method that uses it, so two writers share a
 /// transaction, an advisory lock or tracked entities only by being handed the same unit: the owner
-/// opens it, passes it to each writer taking part, and commits it with <see cref="CommitAsync{T}"/>.
+/// opens it, passes it to each writer taking part, and commits it with <see cref="CommitAsync{T}"/> or
+/// <see cref="CommitJudgedByCommitAsync{T}"/>.
 /// </summary>
 /// <remarks>
 /// A writer that accepts a unit runs on <see cref="Context"/> and never saves outside the owner's
-/// <see cref="CommitAsync{T}"/>, disposes it or opens a transaction of its own; it may call
+/// commit, disposes it or opens a transaction of its own; it may call
 /// <c>SaveChangesAsync</c> inside the work, which the commit's transaction then holds.
 /// </remarks>
 public sealed class DbUnitOfWork : IAsyncDisposable
@@ -66,6 +67,17 @@ public sealed class DbUnitOfWork : IAsyncDisposable
         Func<object, bool>? detachBeforeEachAttempt = null,
         CancellationToken ct = default) =>
         Context.ExecuteInTransactionAsync(work, verifySucceeded, detachBeforeEachAttempt, ct);
+
+    /// <summary>
+    /// <see cref="CommitAsync{T}"/> judged by the transaction itself
+    /// (<see cref="RetryingTransactionExtensions.ExecuteInTransactionJudgedByCommitAsync{T}"/>), whose
+    /// remarks say what a commit that reported failure is judged by and what the work must be.
+    /// </summary>
+    public Task<T> CommitJudgedByCommitAsync<T>(
+        Func<CancellationToken, Task<T>> work,
+        Func<T, bool> standsWithoutCheck,
+        CancellationToken ct = default) =>
+        Context.ExecuteInTransactionJudgedByCommitAsync(work, standsWithoutCheck, ct);
 
     /// <inheritdoc cref="CommitAsync{T}"/>
     public Task CommitAsync(Func<CancellationToken, Task> work, CancellationToken ct = default) =>

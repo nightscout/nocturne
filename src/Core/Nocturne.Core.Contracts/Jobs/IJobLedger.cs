@@ -105,6 +105,12 @@ public interface IJobLedger
     /// tenants does not run such a row again until the tenant is active, so its failure is not current.
     /// </summary>
     Task<int> CountFailingAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Whether <paramref name="job"/> has a row for <paramref name="tenantId"/> (null for the platform row)
+    /// that is still to run: due, leased or waiting, rather than finished. A job with no row is not pending.
+    /// </summary>
+    Task<bool> IsPendingAsync(string job, Guid? tenantId, CancellationToken ct);
 }
 
 /// <summary>A row <see cref="IJobLedger.ClaimDueAsync"/> leased.</summary>
