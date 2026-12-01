@@ -77,7 +77,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
     /// </summary>
     public const string PersonOwnerUsername = "owner";
 
-    /// <summary>The audit actor the seeding of a person's goals writes as.</summary>
+    /// <summary>The audit actor the seeding and the visitor reset of a person's goals write as.</summary>
     internal const string GoalSeedActor = "demo:clinic-goals";
 
     private readonly INocturneDbContextFactory _factory;
@@ -280,7 +280,10 @@ public sealed class DemoTenantService : IDemoPersonaReader
         foreach (var (tenant, person) in people)
         {
             if (await EnsurePersonOwnerAsync(tenant.Id, person, ct) is { } ownerId)
-                await SeedGoalsAsync(tenant, person, ownerId, personaId, ct);
+            {
+                await WriteGoalsAsync(
+                    tenant, (goals, now) => DemoClinicSeeds.SeedGoalsAsync(goals, person.Key, ownerId, personaId, now, ct), ct);
+            }
         }
     }
 
@@ -333,22 +336,22 @@ public sealed class DemoTenantService : IDemoPersonaReader
             : null;
 
     /// <summary>
-    /// Seeds the person's goals (<see cref="DemoClinicSeeds.SeedGoalsAsync"/>) in a scope of their site that reads as no
-    /// one and writes as the system; each goal's record names the subject that set, proposed or accepted it. A seed that
-    /// writes clears the goals the People overview keeps for the site (<see cref="TenantCacheFamily.Goals"/>).
+    /// Runs <paramref name="write"/>, a write of the person's goals that says whether it changed any
+    /// (<see cref="DemoClinicSeeds.SeedGoalsAsync"/>, <see cref="DemoClinicSeeds.ResetGoalsAsync"/>), in a scope of their
+    /// site that reads as no one and writes as the system; each goal's record names the subject that set, proposed or
+    /// accepted it. A write that changes goals clears the ones the People overview keeps for the site
+    /// (<see cref="TenantCacheFamily.Goals"/>).
     /// </summary>
-    private async Task SeedGoalsAsync(
-        TenantRecord tenant, DemoClinicPerson person, Guid ownerId, Guid personaId, CancellationToken ct)
+    private async Task WriteGoalsAsync(
+        TenantRecord tenant, Func<IGoalRepository, DateTime, Task<bool>> write, CancellationToken ct)
     {
         await using var scope = TenantJobScope.Open(
             _scopes, new TenantContext(tenant.Id, tenant.Slug, tenant.DisplayName, tenant.IsActive, tenant.IsDemo), GoalSeedActor);
-        // A seed that throws may have written some of the goals first.
+        // A write that throws may have changed some of the goals first.
         var wrote = true;
         try
         {
-            wrote = await DemoClinicSeeds.SeedGoalsAsync(
-                scope.ServiceProvider.GetRequiredService<IGoalRepository>(), person.Key, ownerId, personaId,
-                _time.GetUtcNow().UtcDateTime, ct);
+            wrote = await write(scope.ServiceProvider.GetRequiredService<IGoalRepository>(), _time.GetUtcNow().UtcDateTime);
         }
         finally
         {
@@ -402,13 +405,14 @@ public sealed class DemoTenantService : IDemoPersonaReader
     }
 
     /// <summary>The person tenants of the host's archetypes that exist, as <see cref="EnsurePeopleAsync"/> would adopt them.</summary>
-    private async Task<IReadOnlyList<TenantRecord>> FindPeopleAsync(TenantRecord host, CancellationToken ct)
+    private async Task<IReadOnlyList<(TenantRecord Tenant, DemoClinicPerson Person)>> FindPeopleAsync(
+        TenantRecord host, CancellationToken ct)
     {
-        var people = new List<TenantRecord>();
+        var people = new List<(TenantRecord, DemoClinicPerson)>();
         foreach (var person in DemoClinic.People)
         {
             if (await _tenants.FindBySlugAsync(DemoClinic.SlugOf(host.Slug, person), ct) is { } tenant && IsDemoPerson(tenant))
-                people.Add(tenant);
+                people.Add((tenant, person));
         }
 
         return people;
@@ -525,15 +529,15 @@ public sealed class DemoTenantService : IDemoPersonaReader
         // person's owner by their site's membership, which the wipes take, and the persona by the team. Retired first, so
         // a reset that fails or is retried part-way never leaves one that nothing can find again.
         await RetireDemoSubjectAsync(await FindDemoMemberSubjectIdAsync(host.Id, ct), ct);
-        foreach (var person in people)
-            await RetireDemoSubjectAsync(await FindPersonOwnerAsync(person.Id, ct), ct, leftOwnerless: person.Id);
+        foreach (var (site, _) in people)
+            await RetireDemoSubjectAsync(await FindPersonOwnerAsync(site.Id, ct), ct, leftOwnerless: site.Id);
         await RetireDemoSubjectAsync(await FindClinicPersonaAsync(host, ct), ct);
         if (host.DemoConfig?.ClinicTeamId is { } teamId)
             await RemoveClinicTeamAsync(teamId, ct);
 
         await WipeAsync(host.Id, ct);
-        foreach (var person in people)
-            await WipeAsync(person.Id, ct);
+        foreach (var (site, _) in people)
+            await WipeAsync(site.Id, ct);
 
         await ProvisionHeldAsync(host.Id, ct);
     }
@@ -554,7 +558,8 @@ public sealed class DemoTenantService : IDemoPersonaReader
 
     /// <summary>
     /// Returns the clinic persona's saved views to their seeds and deletes any personal flag rule it holds
-    /// (<see cref="DemoClinicSeeds.ReplaceAsync"/>). The team's rules are left as they are: neither the persona nor a
+    /// (<see cref="DemoClinicSeeds.ReplaceAsync"/>), and puts each person's goals back to their seed
+    /// (<see cref="DemoClinicSeeds.ResetGoalsAsync"/>). The team's rules are left as they are: neither the persona nor a
     /// visitor can change them. The persona is not retired, so the sessions visitors hold for it
     /// keep working. Holds the host's <see cref="ClinicLockClass"/> lock, so it cannot seed a persona a world reset is
     /// retiring, or seed beside a provision.
@@ -576,6 +581,15 @@ public sealed class DemoTenantService : IDemoPersonaReader
                 return;
 
             await DemoClinicSeeds.ReplaceAsync(_views, _rules, personaId, token);
+            foreach (var (tenant, person) in await FindPeopleAsync(current, token))
+            {
+                if (await FindPersonOwnerAsync(tenant.Id, token) is { } ownerId)
+                {
+                    await WriteGoalsAsync(
+                        tenant, (goals, now) => DemoClinicSeeds.ResetGoalsAsync(goals, person.Key, ownerId, personaId, now, token), token);
+                }
+            }
+
             reset = true;
         }, ct);
         return reset;

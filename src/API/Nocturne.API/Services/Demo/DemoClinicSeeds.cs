@@ -164,6 +164,23 @@ internal static class DemoClinicSeeds
     }
 
     /// <summary>
+    /// Puts the goals of the person <paramref name="personKey"/>'s site back to the seed: removes every proposal that is
+    /// no row of it (<see cref="SeededOf"/>, <see cref="IGoalRepository.RemoveProposalsAsync"/>), then writes what it
+    /// lacks (<see cref="SeedGoalsAsync"/>). The persona a visitor acts as can only propose, so what a visitor leaves is
+    /// proposals, and the rows of the seed keep their record.
+    /// </summary>
+    /// <returns>Whether it removed or wrote anything.</returns>
+    public static async Task<bool> ResetGoalsAsync(
+        IGoalRepository goals, string personKey, Guid ownerId, Guid personaId, DateTime now, CancellationToken ct)
+    {
+        var all = await goals.GetAllAsync(ct);
+        var seeded = SeededOf(Goals.GetValueOrDefault(personKey) ?? [], all, ownerId, personaId)
+            .OfType<Goal>().Select(g => g.Id).ToHashSet();
+        var removed = await goals.RemoveProposalsAsync([.. all.Where(g => !seeded.Contains(g.Id)).Select(g => g.Id)], now, ct);
+        return await SeedGoalsAsync(goals, personKey, ownerId, personaId, now, ct) || removed > 0;
+    }
+
+    /// <summary>
     /// The goal of <paramref name="all"/> (oldest first) each row of <paramref name="seeds"/> was written as, in the rows'
     /// order; null for a row that is not written. A row is the oldest goal no earlier row took with its fact, comparison,
     /// value and days, set or proposed by its author, and following the goal of the row before it when it is a next

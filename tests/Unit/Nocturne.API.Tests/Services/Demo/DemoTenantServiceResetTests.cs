@@ -12,6 +12,7 @@ using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Demo;
+using Nocturne.Core.Models.Goals;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -173,6 +174,37 @@ public class DemoTenantServiceResetTests : IDisposable
         var (liamsSite, _) = await PersonOwnerAsync(DemoClinic.People.Single(p => p.Key == "liam"));
         _goals.Sites[liamsSite].Should().ContainSingle("the first step is written before its reached event is refused");
         _goals.ClearedFamilies.Should().Contain((liamsSite, TenantCacheFamily.Goals));
+    }
+
+    [Fact]
+    public async Task ResetVisitorStateAsync_RemovesTheProposalsVisitorsMadeAndPutsEachPersonsGoalsBackToTheSeed()
+    {
+        var hostId = SeedDemoTenant();
+        await _service.ProvisionAsync(hostId);
+        var persona = (await _service.FindClinicPersonaAsync((await _service.FindDemoTenantAsync())!))!.Value;
+        var sites = new Dictionary<string, Guid>();
+        foreach (var person in DemoClinic.People)
+            sites[person.Key] = (await PersonOwnerAsync(person)).SiteId;
+        var seeded = DemoClinic.People.ToDictionary(p => p.Key, p => (_goals.Sites.GetValueOrDefault(sites[p.Key]) ?? []).ToList());
+        var now = _time.GetUtcNow().UtcDateTime;
+        static GoalDraft Draft(string field, GoalComparison comparison, double value, Guid? previous = null) =>
+            new("glucose_statistics", field, 14, comparison, value, null, previous);
+        await _goals.For(sites["maddie"]).CreateAsync(Draft("timeInRangePercent", GoalComparison.AtLeast, 70), persona, false, now, default);
+        var liamsStep = _goals.Sites[sites["liam"]].Single(g => g.State == GoalState.Active);
+        await _goals.For(sites["liam"]).CreateAsync(
+            Draft("timeInRangePercent", GoalComparison.AtLeast, 80, liamsStep.Id), persona, false, now, default);
+        await _goals.For(sites["rory"]).CreateAsync(Draft("timeAbove", GoalComparison.AtMost, 25), persona, false, now, default);
+        _goals.Sites[sites["sam"]].RemoveAt(1);
+        _goals.ClearedFamilies.Clear();
+
+        (await _service.ResetVisitorStateAsync()).Should().BeTrue();
+
+        foreach (var person in DemoClinic.People.Where(p => p.Key != "sam"))
+            (_goals.Sites.GetValueOrDefault(sites[person.Key]) ?? []).Should().Equal(seeded[person.Key], person.Key);
+        _goals.Sites[sites["sam"]].Select(g => (g.Field, g.State)).Should().Equal(
+            ("timeInRangePercent", GoalState.Active), ("cv", GoalState.Active));
+        _goals.ClearedFamilies.Should().BeEquivalentTo(
+            new[] { "maddie", "liam", "rory", "sam" }.Select(key => (sites[key], TenantCacheFamily.Goals)));
     }
 
     [Fact]

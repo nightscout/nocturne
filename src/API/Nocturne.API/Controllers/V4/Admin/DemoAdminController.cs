@@ -197,7 +197,7 @@ public class DemoAdminController : ControllerBase
     }
 
     /// <summary>
-    /// Returns the clinic persona's saved views and flag rules to their seeds
+    /// Returns the clinic persona's saved views and flag rules, and each clinic person's goals, to their seeds
     /// (<see cref="DemoTenantService.ResetVisitorStateAsync"/>). Called by the demo background service on its visitor
     /// reset schedule.
     /// </summary>

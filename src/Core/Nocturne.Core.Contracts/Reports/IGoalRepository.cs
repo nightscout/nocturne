@@ -40,4 +40,13 @@ public interface IGoalRepository
     /// stays active.
     /// </summary>
     Task<bool> RecordReachedAsync(Guid goalId, DateTime at, CancellationToken ct);
+
+    /// <summary>
+    /// Removes those of <paramref name="goalIds"/> that are proposals, as if never made: soft-deleted at
+    /// <paramref name="now"/>, with no event. A goal that is not a proposal is left as it is. Its one caller is the demo
+    /// visitor reset, which removes the proposals a visitor made rather than declining them, so the next visitor reads no
+    /// decline that nobody made.
+    /// </summary>
+    /// <returns>How many it removed.</returns>
+    Task<int> RemoveProposalsAsync(IReadOnlyCollection<Guid> goalIds, DateTime now, CancellationToken ct);
 }

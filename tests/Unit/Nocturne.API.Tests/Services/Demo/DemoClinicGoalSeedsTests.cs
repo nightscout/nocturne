@@ -256,6 +256,40 @@ public class DemoClinicGoalSeedsTests
     }
 
     [Fact]
+    public async Task A_reset_removes_each_proposal_that_is_no_row_and_keeps_the_rows_and_any_other_goal()
+    {
+        var store = new InMemoryGoals();
+        var site = Guid.CreateVersion7();
+        (await DemoClinicSeeds.SeedGoalsAsync(store.For(site), "rory", Owner, Persona, Now, CancellationToken.None)).Should().BeTrue();
+        var seeded = store.Sites[site].Single();
+        Written(await store.For(site).CreateAsync(
+            new GoalDraft("glucose_statistics", "timeAbove", 14, GoalComparison.AtMost, 25, null, null), Persona, false, Now, CancellationToken.None));
+        Written(await store.For(site).CreateAsync(
+            new GoalDraft("glucose_statistics", "cv", 14, GoalComparison.AtMost, 33, null, null), Persona, false, Now, CancellationToken.None));
+        var older = Written(await store.For(site).CreateAsync(
+            new GoalDraft("glucose_statistics", "mean", 14, GoalComparison.AtMost, 150, null, null), Owner, true, Now, CancellationToken.None));
+
+        (await DemoClinicSeeds.ResetGoalsAsync(store.For(site), "rory", Owner, Persona, Now, CancellationToken.None)).Should().BeTrue();
+
+        store.Sites[site].Should().Equal(seeded, older);
+        (await DemoClinicSeeds.ResetGoalsAsync(store.For(site), "rory", Owner, Persona, Now, CancellationToken.None)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_reset_of_a_person_with_no_row_removes_every_proposal()
+    {
+        var store = new InMemoryGoals();
+        var site = Guid.CreateVersion7();
+        Written(await store.For(site).CreateAsync(
+            new GoalDraft("glucose_statistics", "timeInRangePercent", 14, GoalComparison.AtLeast, 70, null, null), Persona, false, Now,
+            CancellationToken.None));
+
+        (await DemoClinicSeeds.ResetGoalsAsync(store.For(site), "maddie", Owner, Persona, Now, CancellationToken.None)).Should().BeTrue();
+
+        store.Sites[site].Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_refused_write_stops_the_seed()
     {
         var goals = new Mock<IGoalRepository>();

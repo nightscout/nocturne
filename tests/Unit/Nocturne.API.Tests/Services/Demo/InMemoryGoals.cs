@@ -115,6 +115,9 @@ internal sealed class InMemoryGoals
             return Task.FromResult(true);
         }
 
+        public Task<int> RemoveProposalsAsync(IReadOnlyCollection<Guid> goalIds, DateTime now, CancellationToken ct) =>
+            Task.FromResult(Goals.RemoveAll(g => goalIds.Contains(g.Id) && g.State == GoalState.Proposed));
+
         private void Replace(Goal previous, Guid subjectId, DateTime now)
         {
             var index = Goals.IndexOf(previous);
