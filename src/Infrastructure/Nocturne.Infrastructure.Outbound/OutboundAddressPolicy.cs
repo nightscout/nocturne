@@ -6,8 +6,7 @@ namespace Nocturne.Infrastructure.Outbound;
 public enum OutboundAddressPolicy
 {
     /// <summary>
-    /// Every address must be publicly routable. For alert webhooks, which notify a third-party
-    /// service on the internet: nothing private is a legitimate target.
+    /// Every address must be publicly routable. The default for alert webhooks.
     /// </summary>
     PubliclyRoutable,
 
