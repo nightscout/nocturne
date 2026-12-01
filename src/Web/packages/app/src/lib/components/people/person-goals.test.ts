@@ -14,6 +14,7 @@ import {
   goalsPending,
   notJudgedLabel,
   ownDaysNote,
+  rowsForGoals,
 } from "./person-goals.svelte.js";
 
 function goalsOf(goals: GoalView[], over: Partial<TenantOverviewGoals> = {}): TenantOverviewGoals {
@@ -29,6 +30,34 @@ describe("goalsPending", () => {
     expect(goalsPending({ goals: goalsOf(goals) })).toBe(false);
     expect(goalsPending({})).toBe(false);
     expect(goalsPending(undefined)).toBe(false);
+  });
+});
+
+describe("rowsForGoals", () => {
+  const people = [
+    { slug: "amy", displayName: "Amy" },
+    { slug: "ben", goals: goalsOf([]) },
+  ];
+
+  it("gives every person the pending goals the API gives for a read it has not finished, where goals are wanted and the rows were read without them", () => {
+    const listed = rowsForGoals(people, true, false);
+
+    expect(listed.map((person) => person.slug)).toEqual(["amy", "ben"]);
+    expect(listed.map((person) => goalsCount(person.goals))).toEqual([
+      { kind: "loading" },
+      { kind: "loading" },
+    ]);
+    expect(listed.every(goalsPending)).toBe(true);
+    expect(people[0].goals).toBeUndefined();
+  });
+
+  it("lists the rows as they are where they were read with goals, so a reader with none stays absent", () => {
+    expect(rowsForGoals(people, true, true)).toBe(people);
+  });
+
+  it("lists the rows as they are where goals are not wanted", () => {
+    expect(rowsForGoals(people, false, false)).toBe(people);
+    expect(rowsForGoals(people, false, true)).toBe(people);
   });
 });
 
