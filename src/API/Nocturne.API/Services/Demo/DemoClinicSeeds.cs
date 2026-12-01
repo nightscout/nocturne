@@ -85,8 +85,8 @@ internal static class DemoClinicSeeds
     /// </summary>
     /// <remarks>
     /// Katie's 1-day sensor wear goal is never met between two daily resets. Her sensor goes quiet 150 minutes before the
-    /// seed, so the goal is not met at first, has too little data from about five hours after the seed, when the sensor
-    /// has missed 30% of the day, and has no data from about 22 hours after it.
+    /// seed, so the goal is not met until about 22 hours after the seed, and has no data from then on. Sensor wear is its
+    /// own coverage, so the engine never judges it on too little data.
     /// </remarks>
     public static readonly IReadOnlyDictionary<string, IReadOnlyList<DemoGoal>> Goals = new Dictionary<string, IReadOnlyList<DemoGoal>>
     {

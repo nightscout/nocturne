@@ -594,7 +594,7 @@ public class DemoArchetypeTests
     /// Each goal a person is seeded with that is judged now (<see cref="DemoClinicSeeds.Goals"/>), their active goals and
     /// Rory's proposal, judged by the engine as the daily judging judges it, at every hour of each run: met or not as its
     /// seed intends, never on too little data. Katie's goal is pinned by
-    /// <see cref="Katie_Staledata_meets_her_sensor_wear_goal_at_no_look_and_has_too_little_data_and_then_none"/>.
+    /// <see cref="Katie_Staledata_meets_her_sensor_wear_goal_at_no_look_and_has_no_data_from_22_hours_after_the_seed"/>.
     /// </summary>
     [Theory]
     [InlineData("sam", "timeInRangePercent", true)]
@@ -634,24 +634,21 @@ public class DemoArchetypeTests
 
     /// <summary>
     /// Katie's sensor wear over the last day (<see cref="DemoClinicSeeds.Goals"/>), judged by the engine at every look: not
-    /// met at the seed, too little data from five hours after it, no data from 22 hours after it, and never met.
+    /// met until 22 hours after the seed, and no data from then on. Sensor wear is its own coverage, so the engine never
+    /// judges it on too little data.
     /// </summary>
     [Fact]
-    public async Task Katie_Staledata_meets_her_sensor_wear_goal_at_no_look_and_has_too_little_data_and_then_none()
+    public async Task Katie_Staledata_meets_her_sensor_wear_goal_at_no_look_and_has_no_data_from_22_hours_after_the_seed()
     {
         var goal = DemoClinicSeeds.Goals["katie"].Single();
 
         foreach (var run in RunsOf("katie"))
         {
-            (await JudgedAsync(run, run.SeedEnd, goal)).Outcome.Should().Be(FlagOutcome.NotMatched, "she wore it under 95% of the day");
             foreach (var now in LookTimes(run, TimeSpan.FromMinutes(5)))
             {
                 var judged = await JudgedAsync(run, now, goal);
-                judged.Outcome.Should().NotBe(FlagOutcome.Matched, $"she wore it {judged.Value}% at {now:u}");
-                if (now >= run.SeedEnd.AddHours(22))
-                    judged.Outcome.Should().Be(FlagOutcome.NoData, $"at {now:u}");
-                else if (now >= run.SeedEnd.AddHours(5))
-                    judged.Outcome.Should().Be(FlagOutcome.TooLittleData, $"she wore it {judged.Value}% at {now:u}");
+                judged.Outcome.Should().Be(
+                    now >= run.SeedEnd.AddHours(22) ? FlagOutcome.NoData : FlagOutcome.NotMatched, $"she wore it {judged.Value}% at {now:u}");
             }
         }
     }

@@ -230,6 +230,9 @@ public class DemoTenantServiceResetTests : IDisposable
         var hostId = SeedDemoTenant();
         await _service.ProvisionAsync(hostId);
         var before = await AllPersonOwnersAsync();
+        // The wipe's tenant cascade clears the goals, which the in-memory store stands outside of.
+        foreach (var goals in _goals.Sites.Values)
+            goals.Clear();
 
         await _service.ResetAsync();
 
