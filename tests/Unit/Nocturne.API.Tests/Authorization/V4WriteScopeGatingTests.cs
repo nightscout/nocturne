@@ -181,6 +181,7 @@ public class V4WriteScopeGatingTests
             ["SubjectAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["TenantCreationInviteAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["PlatformPolicyController"] = V4ScopeGuardExemptions.PlatformAdminRole,
+            ["TenantNotificationsController"] = V4ScopeGuardExemptions.PlatformAdminRole,
 
             ["DeduplicationController"] = NotDataCategory.SuperuserAttribute,
             ["MigrationController"] = NotDataCategory.SuperuserAttribute,
@@ -296,15 +297,41 @@ public class V4WriteScopeGatingTests
             // The clock face is the capability, and the face's owner turned acknowledging on.
             ["ClockFaceAlertsController.MarkClockAlertSeen"] = NotDataCategory.AnonymousByDeclaration,
 
+            // The clock face is the capability; each action is behind its own opt-in, which takes the
+            // owner's direct alerts.readwrite and is served only while the owner may still give it.
+            ["ClockFaceAlertsController.AcknowledgeClockAlert"] = NotDataCategory.AnonymousByDeclaration,
+            ["ClockFaceAlertsController.SnoozeClockAlert"] = NotDataCategory.AnonymousByDeclaration,
+
+            // The page-view beacon adds one to an instance-wide count of a route id and stores
+            // nothing about the caller or the tenant, and pages a viewer opens before signing in
+            // are counted too.
+            ["PageViewController.RecordPageView"] = NotDataCategory.AnonymousByDeclaration,
+
             // Actions in a controller of GateExemptControllers that declare no admission. The
             // controller entry waives only the data-category mapping, so each is named here.
             ["CoachMarkController.UpdateStatus"] = NotDataCategory.PresentationState,
             ["CoachMarkController.DeleteAll"] = NotDataCategory.PresentationState,
             ["UserPreferencesController.UpdatePreferences"] = NotDataCategory.PresentationState,
             ["DebugController.PreviewEntries"] = NotDataCategory.ComputesAndReturns,
+            // Reads the query's body forced off GET: the service reads each person under the caller's own
+            // access to them, as the overview's GET did, and stores nothing.
+            ["MyTenantsController.GetOverview"] = NotDataCategory.ComputesAndReturns,
+            ["MyTenantsController.GetReview"] = NotDataCategory.ComputesAndReturns,
             ["SupportController.CreateIssue"] = NotDataCategory.OutboundOnly,
 
             ["RecoveryEmailController.SetRecoveryEmail"] = NotDataCategory.OwnIdentity,
+            // A rule is found only on a context pinned to the caller's subject, under a strict subject_pin.
+            ["FlagRulesController.CreateFlagRule"] = NotDataCategory.OwnIdentity,
+            ["FlagRulesController.UpdateFlagRule"] = NotDataCategory.OwnIdentity,
+            ["FlagRulesController.DeleteFlagRule"] = NotDataCategory.OwnIdentity,
+            ["FlagRulesController.CreateTeamFlagRule"] = NotDataCategory.OwnTeams,
+            ["FlagRulesController.UpdateTeamFlagRule"] = NotDataCategory.OwnTeams,
+            ["FlagRulesController.DeleteTeamFlagRule"] = NotDataCategory.OwnTeams,
+            // A view is found only on a context pinned to the caller's subject, under a strict subject_pin.
+            ["PeopleViewsController.CreatePeopleView"] = NotDataCategory.OwnIdentity,
+            ["PeopleViewsController.UpdatePeopleView"] = NotDataCategory.OwnIdentity,
+            ["PeopleViewsController.DeletePeopleView"] = NotDataCategory.OwnIdentity,
+            ["PeopleViewsController.ReorderPeopleViews"] = NotDataCategory.OwnIdentity,
             ["RecoveryEmailController.DeleteRecoveryEmail"] = NotDataCategory.OwnIdentity,
             ["AvatarController.Upload"] = NotDataCategory.OwnIdentity,
             ["AvatarController.Delete"] = NotDataCategory.OwnIdentity,
@@ -345,6 +372,14 @@ public class V4WriteScopeGatingTests
             ["TeamsController.UpdateStaff"] = NotDataCategory.OwnTeams,
             // A manager removes any staff member, and a staff member only their own row, which is leaving.
             ["TeamsController.RemoveStaff"] = NotDataCategory.OwnTeams,
+            ["TeamsController.CreateGroup"] = NotDataCategory.OwnTeams,
+            ["TeamsController.RenameGroup"] = NotDataCategory.OwnTeams,
+            ["TeamsController.DeleteGroup"] = NotDataCategory.OwnTeams,
+            ["TeamsController.AddGroupPerson"] = NotDataCategory.OwnTeams,
+            ["TeamsController.RemoveGroupPerson"] = NotDataCategory.OwnTeams,
+            ["TeamsController.AddGroupStaff"] = NotDataCategory.OwnTeams,
+            ["TeamsController.RemoveGroupStaff"] = NotDataCategory.OwnTeams,
+            ["TeamsController.SetStaffReach"] = NotDataCategory.OwnTeams,
             // The invite token is what admits the caller to the team.
             ["TeamsController.AcceptInvite"] = NotDataCategory.CapabilityToken,
             ["TeamsController.AcceptStaffInvite"] = NotDataCategory.CapabilityToken,
@@ -425,6 +460,10 @@ public class V4WriteScopeGatingTests
             // therapy: body_weights has no category scope of its own. The record is patient clinical
             // configuration written from the Patient Record settings form alongside therapy settings.
             ["BodyWeightController"] = Scope.TherapyReadWrite,
+
+            // goals: goals and goal_events have a write scope of their own, which every write needs
+            // alone. The reads need reports.read, since a goal is judged with the reports engine.
+            ["GoalsController"] = Scope.GoalsWrite,
             ["GoogleHealthController"] = Scope.TenantSettings,
 
             // connectors: a connector's configuration and secrets. ConnectorConfigurationScopeTests
@@ -492,6 +531,10 @@ public class V4WriteScopeGatingTests
 
             // See the ClockFacesController remarks.
             ["ClockFacesController"] = Scope.SharingManage,
+
+            // Its POSTs write nothing: they preview the values and the chart of a layout the editor
+            // has not saved, under the same scope as saving one.
+            ["ClockFaceDataController"] = Scope.SharingManage,
         };
 
     /// <summary>
@@ -522,6 +565,11 @@ public class V4WriteScopeGatingTests
             // only the connector_food_entries status, which is the food category.
             ["MealMatchingController.AcceptMatch"] = Scope.TreatmentsReadWrite,
             ["MealMatchingController.DismissMatch"] = Scope.FoodReadWrite,
+
+            // A connected app's notices for members' trays: no data category, a capability scope
+            // of their own. The handler also refuses any credential but an app's access token.
+            ["ExternalNotificationsController.Send"] = Scope.NotificationsSend,
+            ["ExternalNotificationsController.Withdraw"] = Scope.NotificationsSend,
 
             // Setup is the owner's: entering or confirming therapy settings takes full access as
             // well as the therapy.readwrite the controller declares.

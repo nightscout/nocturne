@@ -2,8 +2,8 @@ using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Services;
-using Npgsql;
 using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
 
 namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 
@@ -12,10 +12,8 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 /// commands, in two tenants, rewritten by <see cref="ApsSnapshotCurvesRewriter"/> as the background
 /// backfill runs it, on a real PostgreSQL.
 /// </summary>
-public class ApsSnapshotCurvesRewriterFixture : IAsyncLifetime
+public class ApsSnapshotCurvesRewriterFixture() : MigratedDatabase("aps_curves_rewriter")
 {
-    private string _migratorConnectionString = string.Empty;
-
     internal static readonly Guid TenantA = Guid.Parse("a1111111-1111-7111-8111-111111111111");
     internal static readonly Guid TenantB = Guid.Parse("b2222222-2222-7222-8222-222222222222");
 
@@ -31,17 +29,22 @@ public class ApsSnapshotCurvesRewriterFixture : IAsyncLifetime
     /// <summary>A Loop status, with its recommended, enacted and predicted values copied out.</summary>
     internal static readonly Guid Loop = Guid.Parse("c0000000-0000-7000-8000-000000000004");
 
+    /// <summary>An AAPS snapshot whose commands hold no curves and whose default column copies its IOB curve.</summary>
+    internal static readonly Guid CopiedDefault = Guid.Parse("c0000000-0000-7000-8000-000000000005");
+
+    /// <summary>An AAPS snapshot whose default column holds a curve of its own.</summary>
+    internal static readonly Guid OwnDefault = Guid.Parse("c0000000-0000-7000-8000-000000000006");
+
     internal Dictionary<Guid, Row> Rewritten { get; } = [];
     internal int CrossTenantChanged { get; private set; }
     internal int FirstRewriteChanged { get; private set; }
     internal int RerunChanged { get; private set; }
 
-    internal sealed record Row(string? Suggested, string? Enacted, string? Loop);
+    internal sealed record Row(string? Suggested, string? Enacted, string? Loop, string? Default);
 
-    public async Task InitializeAsync()
+    public override async Task InitializeAsync()
     {
-        var database = await SharedPostgres.CreateMigratedDatabaseAsync("aps_curves_rewriter");
-        _migratorConnectionString = database.MigratorConnectionString;
+        await base.InitializeAsync();
 
         await SeedAsync();
         CrossTenantChanged = await RewriteAsync(pinnedTo: TenantA, tenant: TenantB, pageSize: 500);
@@ -50,13 +53,8 @@ public class ApsSnapshotCurvesRewriterFixture : IAsyncLifetime
         RerunChanged = await RewriteAllAsync(pageSize: 500);
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
-
     private DbContextOptions<NocturneDbContext> Options() =>
-        new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(_migratorConnectionString)
-            .AddInterceptors(new TenantConnectionInterceptor())
-            .Options;
+        TestContexts.Options(MigratorConnectionString);
 
     /// <summary>
     /// Both tenants, as the job runs them: a page of one walks every row's own page, and each page is
@@ -85,26 +83,25 @@ public class ApsSnapshotCurvesRewriterFixture : IAsyncLifetime
 
     private async Task ReadAsync(Dictionary<Guid, Row> rows)
     {
-        await using var conn = new NpgsqlConnection(_migratorConnectionString);
+        await using var conn = new NpgsqlConnection(MigratorConnectionString);
         await conn.OpenAsync();
         foreach (var tenant in new[] { TenantA, TenantB })
         {
-            await using (var pin = conn.CreateCommand())
-            {
-                pin.CommandText = "SELECT set_config('app.current_tenant_id', @tenant, false);";
-                pin.Parameters.AddWithValue("tenant", tenant.ToString());
-                await pin.ExecuteNonQueryAsync();
-            }
+            await conn.PinTenantAsync(tenant);
 
             await using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT id, suggested_json::text, enacted_json::text, loop_json::text FROM aps_snapshots;";
+            cmd.CommandText = """
+                SELECT id, suggested_json::text, enacted_json::text, loop_json::text, predicted_default_json::text
+                FROM aps_snapshots;
+                """;
             await using var reader = await cmd.ExecuteReaderAsync();
             while (await reader.ReadAsync())
             {
                 rows[reader.GetGuid(0)] = new Row(
                     reader.IsDBNull(1) ? null : reader.GetString(1),
                     reader.IsDBNull(2) ? null : reader.GetString(2),
-                    reader.IsDBNull(3) ? null : reader.GetString(3));
+                    reader.IsDBNull(3) ? null : reader.GetString(3),
+                    reader.IsDBNull(4) ? null : reader.GetString(4));
             }
         }
     }
@@ -114,29 +111,33 @@ public class ApsSnapshotCurvesRewriterFixture : IAsyncLifetime
         const string curves = """{"IOB": [120, 115, 110], "ZT": [120, 118], "COB": null, "UAM": [120, 130]}""";
         const string olderCurves = """{"IOB": [125, 121, 117], "ZT": null, "COB": null, "UAM": null}""";
 
-        await using var conn = new NpgsqlConnection(_migratorConnectionString);
+        await using var conn = new NpgsqlConnection(MigratorConnectionString);
         await conn.OpenAsync();
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = $$"""
-            INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at) VALUES
-              ('{{TenantA}}', 'tenant-a', 'Tenant A', true, now(), now()),
-              ('{{TenantB}}', 'tenant-b', 'Tenant B', true, now(), now());
+        await conn.SeedTenantAsync(TenantA, "tenant-a", "Tenant A");
+        await conn.SeedTenantAsync(TenantB, "tenant-b", "Tenant B");
 
-            SELECT set_config('app.current_tenant_id', '{{TenantA}}', false);
+        await conn.PinTenantAsync(TenantA);
+        await conn.ExecuteAsync($$"""
             INSERT INTO aps_snapshots
               (id, tenant_id, timestamp, aps_system, enacted, suggested_json, enacted_json,
-               predicted_iob_json, predicted_zt_json, predicted_uam_json)
+               predicted_default_json, predicted_iob_json, predicted_zt_json, predicted_uam_json)
             VALUES
               ('{{SameCycle}}', '{{TenantA}}', '2026-01-01T00:00:00Z', 'OpenAps', true,
                '{"bg": 120, "tick": null, "timestamp": "2026-01-01T00:00:00Z", "predBGs": {{curves}} }',
                '{"bg": 120, "rate": 0.8, "smb": null, "timestamp": "2026-01-01T00:00:00Z", "predBGs": {{curves}} }',
-               '[120, 115, 110]', '[120, 118]', '[120, 130]'),
+               '[120, 115, 110]', '[120, 115, 110]', '[120, 118]', '[120, 130]'),
               ('{{OneSided}}', '{{TenantA}}', '2026-01-01T00:05:00Z', 'Trio', true,
                '{"bg": 91, "tick": null, "timestamp": "2026-01-01T00:05:00Z", "predBGs": null}',
                '{"bg": 91, "rate": 0.6, "timestamp": "2026-01-01T00:05:00Z", "predBGs": {{curves}} }',
-               '[120, 115, 110]', '[120, 118]', '[120, 130]');
+               '[120, 115, 110]', '[120, 115, 110]', '[120, 118]', '[120, 130]'),
+              ('{{CopiedDefault}}', '{{TenantA}}', '2026-01-01T00:20:00Z', 'AndroidAps', true,
+               '{"bg": 100, "timestamp": "2026-01-01T00:20:00Z"}',
+               NULL,
+               '[100, 98, 96]', '[100, 98, 96]', NULL, NULL);
+            """);
 
-            SELECT set_config('app.current_tenant_id', '{{TenantB}}', false);
+        await conn.PinTenantAsync(TenantB);
+        await conn.ExecuteAsync($$"""
             INSERT INTO aps_snapshots
               (id, tenant_id, timestamp, aps_system, enacted, suggested_json, enacted_json,
                predicted_iob_json, predicted_zt_json, predicted_uam_json)
@@ -157,10 +158,12 @@ public class ApsSnapshotCurvesRewriterFixture : IAsyncLifetime
                  "enacted": {"rate": 2.0, "duration": 30, "received": true},
                  "predicted": {"values": [130, 125, 120], "startDate": "2026-01-01T00:15:00Z"} }',
                '[130, 125, 120]');
-
-            SELECT set_config('app.current_tenant_id', '', false);
-            """;
-        await cmd.ExecuteNonQueryAsync();
+            INSERT INTO aps_snapshots
+              (id, tenant_id, timestamp, aps_system, enacted, suggested_json, predicted_default_json, predicted_iob_json)
+            VALUES
+              ('{{OwnDefault}}', '{{TenantB}}', '2026-01-01T00:25:00Z', 'AndroidAps', false,
+               '{"bg": 100, "timestamp": "2026-01-01T00:25:00Z"}', '[100, 99]', '[100, 98, 96]');
+            """);
     }
 }
 
@@ -180,7 +183,7 @@ public class ApsSnapshotCurvesRewriterTests(ApsSnapshotCurvesRewriterFixture fix
     [Fact]
     public void The_rewrite_changes_every_seeded_row_once_and_a_rerun_writes_nothing()
     {
-        fixture.FirstRewriteChanged.Should().Be(4);
+        fixture.FirstRewriteChanged.Should().Be(5);
         fixture.RerunChanged.Should().Be(0);
     }
 
@@ -192,6 +195,7 @@ public class ApsSnapshotCurvesRewriterTests(ApsSnapshotCurvesRewriterFixture fix
         Json(row.Suggested).Should().NotContainKeys("predBGs", "tick");
         Json(row.Enacted).Should().NotContainKeys("predBGs", "smb");
         Json(row.Enacted)["rate"]!.GetValue<double>().Should().Be(0.8);
+        row.Default.Should().BeNull();
     }
 
     [Fact]
@@ -202,6 +206,33 @@ public class ApsSnapshotCurvesRewriterTests(ApsSnapshotCurvesRewriterFixture fix
         Json(row.Suggested).Should().ContainKey("predBGs").WhoseValue.Should().BeNull();
         Json(row.Suggested).Should().NotContainKey("tick");
         Json(row.Enacted).Should().NotContainKey("predBGs");
+    }
+
+    [Fact]
+    public void A_default_curve_that_copies_the_iob_curve_goes_and_the_command_is_left_alone()
+    {
+        var row = fixture.Rewritten[ApsSnapshotCurvesRewriterFixture.CopiedDefault];
+
+        row.Default.Should().BeNull();
+        Json(row.Suggested)["bg"]!.GetValue<int>().Should().Be(100);
+    }
+
+    [Fact]
+    public void A_default_curve_of_its_own_stays()
+    {
+        fixture.Rewritten[ApsSnapshotCurvesRewriterFixture.OwnDefault].Default.Should().Be("[100, 99]");
+    }
+
+    [Fact]
+    public void Trio_keeps_a_default_curve_it_was_given()
+    {
+        fixture.Rewritten[ApsSnapshotCurvesRewriterFixture.OneSided].Default.Should().Be("[120, 115, 110]");
+    }
+
+    [Fact]
+    public void Loop_keeps_its_default_curve()
+    {
+        fixture.Rewritten[ApsSnapshotCurvesRewriterFixture.Loop].Default.Should().Be("[130, 125, 120]");
     }
 
     [Fact]

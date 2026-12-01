@@ -1,6 +1,6 @@
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.CareLink.Configurations;
 using Nocturne.Connectors.CareLink.Mappers;
@@ -13,6 +13,8 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Timezones;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.CareLink.Services;
 
@@ -36,7 +38,7 @@ public class CareLinkConnectorService
         HttpClient httpClient,
         IConnectorServerResolver<CareLinkConnectorConfiguration> serverResolver,
         CareLinkAuthTokenProvider tokenProvider,
-        IConnectorConfigurationService configService,
+        [FromKeyedServices(ConnectorServiceKeys.Configuration)] IConnectorConfigurationService configService,
         ILogger<CareLinkConnectorService> logger,
         IRetryDelayStrategy retryDelayStrategy,
         IConnectorPublisher? publisher = null,
@@ -107,6 +109,8 @@ public class CareLinkConnectorService
         await PublishSensorGlucoseStepAsync(data, config, activeTypes, isStale, result, cancellationToken);
         await PublishDeviceStatusStepAsync(data, config, activeTypes, result, cancellationToken);
         await PublishAlarmStepAsync(data, config, activeTypes, result, cancellationToken);
+        await PublishLevelRiseStepAsync(CareLinkLevelRise.Reservoir, data, config, activeTypes, result, cancellationToken);
+        await PublishLevelRiseStepAsync(CareLinkLevelRise.PumpBattery, data, config, activeTypes, result, cancellationToken);
         await PublishTreatmentsStepAsync(data, config, activeTypes, result, cancellationToken);
 
         return result;
@@ -325,6 +329,81 @@ public class CareLinkConnectorService
     }
 
     /// <summary>
+    ///     Publishes the change <paramref name="rise"/> reads (<see cref="CareLinkLevelRise"/>) when the
+    ///     level rose since the last pump upload the connector remembers, then remembers this one.
+    ///     Without a state store there is no earlier reading and nothing is published.
+    /// </summary>
+    /// <remarks>
+    ///     The remembered reading moves on only once the change it shows has reached the tenant, and
+    ///     not at all when it could not be read: writing then would put the new level over the one
+    ///     the rise is measured from. The change is written as live whatever the source has stored,
+    ///     because it is always a current one and a backfill write starts no tracker.
+    /// </remarks>
+    private async Task PublishLevelRiseStepAsync(
+        CareLinkLevelRise rise,
+        CareLinkData data,
+        CareLinkConnectorConfiguration config,
+        HashSet<SyncDataType> activeTypes,
+        SyncResult result,
+        CancellationToken cancellationToken)
+    {
+        if (!activeTypes.Contains(SyncDataType.DeviceEvents))
+            return;
+
+        if (rise.Read(data) is not { } current)
+            return;
+
+        var (wasRead, previous) = await ReadStateBestEffortAsync<(bool, CareLinkLevelReading?)>(
+            $"read the last {rise.Consumable} level; recording no {rise.Consumable} change",
+            (false, null),
+            async () => (true, await VendorStateAsync<CareLinkLevelReading>(rise.StateKey, cancellationToken)),
+            cancellationToken);
+
+        if (!wasRead || !rise.IsNewer(previous, current))
+            return;
+
+        if (rise.Map(previous, current, data.MedicalDeviceFamily) is { } change)
+        {
+            _logger.LogInformation(
+                "[{ConnectorSource}] The {Consumable} level rose from {Before} to {After} {Unit}; recording a {EventType}",
+                ConnectorSource, rise.Consumable, previous!.Level, current.Level, rise.Unit, change.EventType);
+
+            try
+            {
+                var published = await PublishRecordTypeAsync(result, activeTypes,
+                    new List<Nocturne.Core.Models.V4.DeviceEvent> { change }, config, cancellationToken,
+                    context: $"from a rise in the {rise.Consumable} level",
+                    origin: WriteOrigin.Live);
+                if (!published)
+                    return;
+            }
+            catch (HttpRequestException ex)
+            {
+                FailLevelRise(rise, ex, result);
+                return;
+            }
+            catch (InvalidOperationException ex)
+            {
+                FailLevelRise(rise, ex, result);
+                return;
+            }
+        }
+
+        if (rise.ShouldRemember(previous, current))
+            await WriteStateBestEffortAsync(
+                $"record the {rise.Consumable} level",
+                () => SetVendorStateAsync(rise.StateKey, current, cancellationToken),
+                cancellationToken);
+    }
+
+    private void FailLevelRise(CareLinkLevelRise rise, Exception ex, SyncResult result)
+    {
+        _logger.LogError(ex, "[{ConnectorSource}] Error publishing the {Consumable} change", ConnectorSource, rise.Consumable);
+        result.Success = false;
+        result.Errors.Add($"{char.ToUpperInvariant(rise.Consumable[0])}{rise.Consumable[1..]} change error: {ex.Message}");
+    }
+
+    /// <summary>
     ///     Publishes treatments (boluses, carbs, temp basals) plus notification events from the
     ///     periodic payload. These are historical markers with their own timestamps, so staleness
     ///     does not apply.
@@ -395,7 +474,7 @@ public class CareLinkConnectorService
             if (seeded)
                 _logger.LogInformation("[{ConnectorSource}] Seeded timezone timeline origin: {Zone}", ConnectorSource, iana);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, ct))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             // Never fail a sync over timeline setup.
             _logger.LogWarning(ex, "[{ConnectorSource}] Failed to configure timezone timeline", ConnectorSource);
@@ -726,7 +805,7 @@ public class CareLinkConnectorService
             _logger.LogInformation("[{ConnectorSource}] Persisted updated refresh token", ConnectorSource);
             _initialRefreshToken = currentRefreshToken;
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, ct))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Failed to persist refresh token", ConnectorSource);
         }

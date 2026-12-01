@@ -64,6 +64,9 @@ public enum PermissionAtom
     [EnumMember(Value = "reports.read"), JsonStringEnumMemberName("reports.read")]
     ReportsRead,
 
+    [EnumMember(Value = "goals.write"), JsonStringEnumMemberName("goals.write")]
+    GoalsWrite,
+
     [EnumMember(Value = "therapy.read"), JsonStringEnumMemberName("therapy.read")]
     TherapyRead,
 

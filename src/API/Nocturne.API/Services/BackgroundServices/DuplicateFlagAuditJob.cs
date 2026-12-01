@@ -11,7 +11,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// <remarks>
 /// The run keeps no cursor: a run cut short is read again whole next time, and a repair rewrites only
 /// rows that still disagree. The scheduler's scope reads as no one, so no history clamp narrows the
-/// read. An inactive tenant's row is parked for <see cref="IScheduledJob.InactiveTenantRecheck"/>.
+/// read. An inactive tenant's row is not claimed (<see cref="SkipsInactiveTenants"/>).
 /// </remarks>
 internal sealed class DuplicateFlagAuditJob(ILogger<DuplicateFlagAuditJob> logger) : IScheduledJob
 {
@@ -25,11 +25,10 @@ internal sealed class DuplicateFlagAuditJob(ILogger<DuplicateFlagAuditJob> logge
 
     public TimeSpan Spread => Interval;
 
+    public bool SkipsInactiveTenants => true;
+
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        if (!run.Tenant!.IsActive)
-            return JobOutcome.Resume(null, run.StartedAt + IScheduledJob.InactiveTenantRecheck);
-
         var drift = await run.Services.GetRequiredService<IDuplicateReconciler>().AuditDuplicateFlagsAsync(ct);
         foreach (var table in drift)
         {

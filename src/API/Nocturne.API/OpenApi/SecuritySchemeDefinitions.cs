@@ -77,10 +77,12 @@ public static class SecuritySchemeDefinitions
             [Scope.AlertsReadWrite] = "Read and write alert configuration",
             [Scope.AlertsAcknowledge] = "Silence an alarm for everyone for a time",
             [Scope.ReportsRead] = "Read reports",
+            [Scope.GoalsWrite] = "Propose goals for the person; an owner sets, accepts, declines and retires them",
             [Scope.IdentityRead] = "Read identity information",
             [Scope.SharingReadWrite] = "Manage sharing settings",
             [Scope.DeviceNotify] = "Send alert notifications to a registered client device",
             [Scope.DeviceActuate] = "Start an alert action on a registered client device",
+            [Scope.NotificationsSend] = "Put an informational notice in the notification tray of the member who granted it (or of the owners or members, when an owner or an administrator granted it)",
         };
 
     /// <summary>

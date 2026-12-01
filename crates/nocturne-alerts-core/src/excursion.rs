@@ -5,10 +5,14 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, TimeDelta, Utc};
+use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::clock_anomaly::ClockAnchor;
 use crate::eval::elapsed::{Elapsed, Measure};
+use crate::lifecycle::{self, ActOutcome, Action, Lifecycle, Open, Renotification};
+use crate::renotify::Renotify;
+use crate::supersession::Supersession;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -112,6 +116,9 @@ pub struct Transition {
     /// The excursion involved, as its rule's 1-based ordinal for it.
     pub excursion: Option<u32>,
     pub close_reason: Option<CloseReason>,
+    /// An opening while the rule is silent (engine-semantics.md §6.5.6),
+    /// which is settled without sending.
+    pub silent: bool,
 }
 
 impl Transition {
@@ -120,7 +127,27 @@ impl Transition {
             kind: TransitionType::None,
             excursion: None,
             close_reason: None,
+            silent: false,
         }
+    }
+
+    /// `{type, excursion_ordinal?, close_reason?, silent?}`; the ordinal names
+    /// the excursion the transition involved, which a close has already
+    /// cleared from the state.
+    #[must_use]
+    pub fn to_json(self) -> Value {
+        let mut o = Map::new();
+        o.insert("type".into(), self.kind.wire().into());
+        if let Some(excursion) = self.excursion {
+            o.insert("excursion_ordinal".into(), excursion.into());
+        }
+        if let Some(reason) = self.close_reason {
+            o.insert("close_reason".into(), reason.wire().into());
+        }
+        if self.silent {
+            o.insert("silent".into(), true.into());
+        }
+        Value::Object(o)
     }
 }
 
@@ -147,6 +174,9 @@ pub struct TrackerState {
     /// an unbroken run of held evaluations. Cleared by any evaluation whose
     /// root is known or read as known.
     pub held_since: Option<DateTime<Utc>>,
+    /// The open excursion's acknowledgement and snooze (engine-semantics.md
+    /// §6.5); empty while no excursion is open.
+    pub lifecycle: Lifecycle,
 }
 
 impl TrackerState {
@@ -168,6 +198,7 @@ impl TrackerState {
             hysteresis_started_at: None,
             awaiting_rearm: false,
             held_since: None,
+            lifecycle: Lifecycle::default(),
         }
     }
 
@@ -188,8 +219,20 @@ impl TrackerState {
         self.held_since.map(|since| Elapsed {
             anchor: since,
             source: Some(ClockAnchor::HeldSince),
-            measure: Measure::AtLeast(HOLD_BOUND),
+            measure: Measure::at_least(HOLD_BOUND),
         })
+    }
+
+    /// The last decision's instant and how far ahead of `now` it is, when
+    /// beyond the tolerance (engine-semantics.md §5.4): a held evaluation
+    /// reads it to tell whether the hold is continuous.
+    pub(crate) fn updated_ahead(&self, now: DateTime<Utc>) -> Option<(ClockAnchor, TimeDelta)> {
+        Elapsed {
+            anchor: self.updated_at,
+            source: Some(ClockAnchor::UpdatedAt),
+            measure: Measure::at_least(TimeDelta::zero()),
+        }
+        .ahead(now)
     }
 
     /// A stored hold this engine cannot have written (engine-semantics.md
@@ -254,6 +297,17 @@ impl TrackerState {
             hysteresis_started_at: None,
             awaiting_rearm: false,
             held_since: None,
+            lifecycle: Lifecycle::default(),
+        }
+    }
+
+    /// Where the open excursion stands; `None` with no excursion open.
+    fn open(&self) -> Option<Open> {
+        self.active_excursion?;
+        match self.state {
+            TrackerStateKind::Active => Some(Open::Active),
+            TrackerStateKind::Hysteresis => Some(Open::Hysteresis),
+            TrackerStateKind::Idle => None,
         }
     }
 
@@ -273,12 +327,6 @@ pub struct HeldOutcome {
     pub transition: Transition,
     /// This evaluation reached the hold's bound: once per hold.
     pub held_too_long: bool,
-}
-
-/// Rule inputs consumed by the tracker.
-#[derive(Debug, Clone, Copy)]
-pub struct TrackerRuleConfig {
-    pub hysteresis_minutes: i32,
 }
 
 /// In-memory tracker for a set of rules. Each rule numbers its own
@@ -302,10 +350,14 @@ impl ExcursionTracker {
     /// Restores persisted per-rule state. State in hysteresis with no
     /// `hysteresis_started_at` adopts its `updated_at` as the start. A last
     /// ordinal below the active one is raised to it, so the next excursion
-    /// never reuses the active one's ordinal.
+    /// never reuses the active one's ordinal. A lifecycle is kept only while
+    /// an excursion is open.
     pub fn restore_state(&mut self, rule_id: Uuid, mut state: TrackerState) {
         if state.state == TrackerStateKind::Hysteresis && state.hysteresis_started_at.is_none() {
             state.hysteresis_started_at = Some(state.updated_at);
+        }
+        if state.open().is_none() {
+            state.lifecycle = Lifecycle::default();
         }
         state.last_excursion = state
             .last_excursion
@@ -347,7 +399,6 @@ impl ExcursionTracker {
     pub fn process_evaluation(
         &mut self,
         rule_id: Uuid,
-        config: TrackerRuleConfig,
         condition_met: bool,
         auto_resolve_met: bool,
         now: DateTime<Utc>,
@@ -357,7 +408,7 @@ impl ExcursionTracker {
             .entry(rule_id)
             .or_insert_with(|| TrackerState::fresh(now));
         state.held_since = None;
-        advance(state, config, condition_met, auto_resolve_met, now)
+        advance(state, condition_met, auto_resolve_met, now)
     }
 
     /// An evaluation the rule holds (§6.4). The first of a hold records its
@@ -366,13 +417,10 @@ impl ExcursionTracker {
     /// reported, once per hold, and from it an open excursion reads its root as
     /// not met, so it goes through hysteresis and closes; a rule with none is
     /// left as it is. The bound's start beyond the tolerance ahead of `now`
-    /// is not reached on that evaluation (§5.4).
-    pub fn process_held(
-        &mut self,
-        rule_id: Uuid,
-        config: TrackerRuleConfig,
-        now: DateTime<Utc>,
-    ) -> HeldOutcome {
+    /// is not reached on that evaluation (§5.4). A hold that starts while
+    /// `updated_at` is ahead of `now` moves it back to `now`: left ahead, it
+    /// would read as written after the hold began, and restart the hold.
+    pub fn process_held(&mut self, rule_id: Uuid, now: DateTime<Utc>) -> HeldOutcome {
         let state = self
             .states
             .entry(rule_id)
@@ -380,19 +428,22 @@ impl ExcursionTracker {
         if state.hold_is_stale() {
             state.held_since = None;
         }
-        state.held_since.get_or_insert(now);
+        if state.held_since.is_none() {
+            state.held_since = Some(now);
+            state.updated_at = state.updated_at.min(now);
+        }
         let reached = state
             .hold_bound()
             .is_some_and(|bound| bound.truth(now).is_true());
         if !reached {
             return HeldOutcome {
-                transition: self.close_elapsed_hysteresis(rule_id, config, now),
+                transition: self.close_elapsed_hysteresis(rule_id, now),
                 held_too_long: false,
             };
         }
         let held_too_long = !state.hold_bound_reported();
         let transition = if state.active_excursion.is_some() {
-            advance(state, config, false, false, now)
+            advance(state, false, false, now)
         } else {
             if held_too_long {
                 state.updated_at = now;
@@ -409,18 +460,11 @@ impl ExcursionTracker {
     /// elapsed (§6.1), without an evaluation: a host's periodic check for
     /// windows no evaluation arrives to close. Any other state is a `None`
     /// transition and unchanged.
-    pub fn close_elapsed_hysteresis(
-        &mut self,
-        rule_id: Uuid,
-        config: TrackerRuleConfig,
-        now: DateTime<Utc>,
-    ) -> Transition {
+    pub fn close_elapsed_hysteresis(&mut self, rule_id: Uuid, now: DateTime<Utc>) -> Transition {
         let Some(state) = self.states.get_mut(&rule_id) else {
             return Transition::none();
         };
-        if state.state != TrackerStateKind::Hysteresis
-            || !hysteresis_elapsed(state, config.hysteresis_minutes, now)
-        {
+        if state.state != TrackerStateKind::Hysteresis || !hysteresis_elapsed(state, now) {
             return Transition::none();
         }
         state.touch(now);
@@ -447,12 +491,100 @@ impl ExcursionTracker {
         state.state = TrackerStateKind::Idle;
         state.active_excursion = None;
         state.hysteresis_started_at = None;
+        state.lifecycle = Lifecycle::default();
         state.touch(now);
         Transition {
             kind: TransitionType::ExcursionClosed,
             excursion: Some(excursion),
             close_reason: Some(reason),
+            silent: false,
         }
+    }
+
+    /// Applies a lifecycle action to the rule's open excursion
+    /// (engine-semantics.md §6.5), reading the rule's `renotify`. Only the
+    /// lifecycle changes: the state machine's fields, `updated_at` among them,
+    /// are left as they are. A rule with no excursion open refuses it.
+    pub fn act(
+        &mut self,
+        rule_id: Uuid,
+        action: &Action,
+        renotify: Option<&Renotify>,
+        now: DateTime<Utc>,
+    ) -> ActOutcome {
+        let Some(state) = self.states.get_mut(&rule_id) else {
+            return lifecycle::act(
+                &mut Lifecycle::default(),
+                None,
+                rule_id,
+                action,
+                renotify,
+                now,
+            );
+        };
+        let open = state.open();
+        lifecycle::act(&mut state.lifecycle, open, rule_id, action, renotify, now)
+    }
+
+    /// Starts the repeat clock of an excursion `transition` opened, unless it
+    /// opened silent: the opening is its first notification
+    /// (engine-semantics.md §6.5.7). A rule without `renotify` has no clock.
+    pub fn start_renotify_clock(
+        &mut self,
+        rule_id: Uuid,
+        transition: Transition,
+        renotify: Option<&Renotify>,
+        now: DateTime<Utc>,
+    ) {
+        if transition.kind != TransitionType::ExcursionOpened
+            || transition.silent
+            || renotify.is_none()
+        {
+            return;
+        }
+        if let Some(state) = self.states.get_mut(&rule_id) {
+            state.lifecycle.renotify_from = Some(now);
+        }
+    }
+
+    /// The interval repeat of the rule's open excursion due at `now`, if one
+    /// is (engine-semantics.md §6.5.7).
+    pub fn repeat(
+        &mut self,
+        rule_id: Uuid,
+        renotify: &Renotify,
+        now: DateTime<Utc>,
+    ) -> Option<Renotification> {
+        let state = self.states.get_mut(&rule_id)?;
+        let open = state.open()?;
+        state.lifecycle.repeat(open, renotify, now)
+    }
+
+    /// Where the rule's next interval repeat falls while one can.
+    #[must_use]
+    pub fn repeat_due_at(&self, rule_id: Uuid, renotify: &Renotify) -> Option<DateTime<Utc>> {
+        let state = self.states.get(&rule_id)?;
+        state.lifecycle.repeat_due_at(state.open()?, renotify)
+    }
+
+    /// Marks `transition` silent when it opened the rule's excursion while
+    /// `supersession` silences the rule, and starts that excursion's
+    /// lifecycle silenced from `now` (engine-semantics.md §6.5.6).
+    pub fn silence_opening(
+        &mut self,
+        rule_id: Uuid,
+        mut transition: Transition,
+        supersession: &Supersession,
+        now: DateTime<Utc>,
+    ) -> Transition {
+        if transition.kind != TransitionType::ExcursionOpened || !supersession.silent(rule_id) {
+            return transition;
+        }
+        if let Some(state) = self.states.get_mut(&rule_id) {
+            state.lifecycle.silenced_since = Some(now);
+            transition.silent = true;
+        }
+        transition
     }
 }
 
@@ -460,7 +592,6 @@ impl ExcursionTracker {
 /// whatever the transition.
 fn advance(
     state: &mut TrackerState,
-    config: TrackerRuleConfig,
     condition_met: bool,
     auto_resolve_met: bool,
     now: DateTime<Utc>,
@@ -468,7 +599,7 @@ fn advance(
     let transition = match state.state {
         TrackerStateKind::Idle => handle_idle(state, condition_met, auto_resolve_met),
         TrackerStateKind::Active => handle_active(state, condition_met, now),
-        TrackerStateKind::Hysteresis => handle_hysteresis(state, config, condition_met, now),
+        TrackerStateKind::Hysteresis => handle_hysteresis(state, condition_met, now),
     };
     state.updated_at = now;
     transition
@@ -496,10 +627,12 @@ fn open_excursion(state: &mut TrackerState) -> Transition {
     let ordinal = state.last_excursion;
     state.state = TrackerStateKind::Active;
     state.active_excursion = Some(ordinal);
+    state.lifecycle = Lifecycle::default();
     Transition {
         kind: TransitionType::ExcursionOpened,
         excursion: Some(ordinal),
         close_reason: None,
+        silent: false,
     }
 }
 
@@ -509,6 +642,7 @@ fn handle_active(state: &mut TrackerState, condition_met: bool, now: DateTime<Ut
             kind: TransitionType::ExcursionContinues,
             excursion: state.active_excursion,
             close_reason: None,
+            silent: false,
         };
     }
     state.state = TrackerStateKind::Hysteresis;
@@ -517,26 +651,30 @@ fn handle_active(state: &mut TrackerState, condition_met: bool, now: DateTime<Ut
         kind: TransitionType::HysteresisStarted,
         excursion: state.active_excursion,
         close_reason: None,
+        silent: false,
     }
 }
 
 fn handle_hysteresis(
     state: &mut TrackerState,
-    config: TrackerRuleConfig,
     condition_met: bool,
     now: DateTime<Utc>,
 ) -> Transition {
     if condition_met {
         state.state = TrackerStateKind::Active;
         state.hysteresis_started_at = None;
+        if let Some(from) = state.lifecycle.renotify_from {
+            state.lifecycle.renotify_from = Some(from.max(now));
+        }
         return Transition {
             kind: TransitionType::HysteresisResumed,
             excursion: state.active_excursion,
             close_reason: None,
+            silent: false,
         };
     }
 
-    if hysteresis_elapsed(state, config.hysteresis_minutes, now) {
+    if hysteresis_elapsed(state, now) {
         return close_from_hysteresis(state);
     }
     Transition::none()
@@ -561,28 +699,29 @@ fn close_from_hysteresis(state: &mut TrackerState) -> Transition {
     state.active_excursion = None;
     state.hysteresis_started_at = None;
     state.awaiting_rearm = false;
+    state.lifecycle = Lifecycle::default();
     Transition {
         kind: TransitionType::ExcursionClosed,
         excursion,
         close_reason: Some(reason),
+        silent: false,
     }
 }
 
-/// `now - hysteresis_started_at >= hysteresis_minutes` (§6.1). Every
-/// hysteresis state has a start: entering hysteresis sets one and
+/// `now >= hysteresis_started_at` (§6.1). Every hysteresis state has a
+/// start: entering hysteresis sets one and
 /// [`ExcursionTracker::restore_state`] adopts one. A start beyond the
 /// tolerance ahead of `now` does not close the window (§5.4).
-fn hysteresis_elapsed(state: &TrackerState, hysteresis_minutes: i32, now: DateTime<Utc>) -> bool {
-    hysteresis_window(state, hysteresis_minutes).is_some_and(|w| w.truth(now).is_true())
+fn hysteresis_elapsed(state: &TrackerState, now: DateTime<Utc>) -> bool {
+    hysteresis_window(state).is_some_and(|w| w.truth(now).is_true())
 }
 
-/// The window that `state` started, as exact whole minutes since the start,
-/// so a non-positive window has always elapsed; `None` without a start. One
-/// whose end is past the representable calendar never elapses.
-pub(crate) fn hysteresis_window(state: &TrackerState, hysteresis_minutes: i32) -> Option<Elapsed> {
+/// The window that `state` started, which has elapsed once its start is not
+/// beyond the tolerance ahead (§5.4); `None` without a start.
+pub(crate) fn hysteresis_window(state: &TrackerState) -> Option<Elapsed> {
     state.hysteresis_started_at.map(|started| Elapsed {
         anchor: started,
         source: Some(ClockAnchor::HysteresisStartedAt),
-        measure: Measure::AtLeast(TimeDelta::minutes(i64::from(hysteresis_minutes))),
+        measure: Measure::at_least(TimeDelta::zero()),
     })
 }

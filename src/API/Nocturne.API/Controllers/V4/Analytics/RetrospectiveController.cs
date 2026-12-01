@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Analytics;
@@ -97,7 +98,7 @@ public class RetrospectiveController : ControllerBase
     {
         if (time <= 0)
         {
-            return Problem(detail: "Time parameter must be a positive Unix timestamp in milliseconds", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Time parameter must be a positive Unix timestamp in milliseconds");
         }
         // Get glucose entries for context (entries around the target time)
         // Use JSON format for the findQuery with mills field
@@ -199,11 +200,11 @@ public class RetrospectiveController : ControllerBase
     {
         if (string.IsNullOrEmpty(date) || !UploaderTimestamp.TryParse(date, out var parsedDate))
         {
-            return Problem(detail: "Date parameter must be in YYYY-MM-DD format", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Date parameter must be in YYYY-MM-DD format");
         }
         if (intervalMinutes < 1 || intervalMinutes > 60)
         {
-            return Problem(detail: "Interval must be between 1 and 60 minutes", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Interval must be between 1 and 60 minutes");
         }
         // Calculate day boundaries
         var dayStart = new DateTimeOffset(parsedDate.Year, parsedDate.Month, parsedDate.Day, 0, 0, 0, TimeSpan.Zero);
@@ -284,7 +285,7 @@ public class RetrospectiveController : ControllerBase
     {
         if (string.IsNullOrEmpty(date) || !UploaderTimestamp.TryParse(date, out var parsedDate))
         {
-            return Problem(detail: "Date parameter must be in YYYY-MM-DD format", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Date parameter must be in YYYY-MM-DD format");
         }
         // Calculate day boundaries
         var dayStart = new DateTimeOffset(parsedDate.Year, parsedDate.Month, parsedDate.Day, 0, 0, 0, TimeSpan.Zero);
@@ -292,10 +293,8 @@ public class RetrospectiveController : ControllerBase
         var startMills = dayStart.ToUnixTimeMilliseconds();
         var endMills = dayEnd.ToUnixTimeMilliseconds();
         var fetchTo = dayEnd.UtcDateTime;
-        var tempBasals = (await _tempBasalRepository.GetAsync(
-            from: StatisticsService.TempBasalReadStart(dayStart.UtcDateTime), to: fetchTo, device: null, source: null,
-            limit: int.MaxValue, offset: 0, descending: false, ct: cancellationToken
-        )).ToList();
+        var tempBasals = (await InsulinDeliveryReader.ReadTempBasalsAsync(
+            _tempBasalRepository, dayStart.UtcDateTime, fetchTo, cancellationToken)).ToList();
         var delivered = StatisticsService.ClipOverlappingTempBasals(
             tempBasals, Math.Min(endMills, _timeProvider.GetUtcNow().ToUnixTimeMilliseconds()));
         // Generate basal timeline
@@ -421,8 +420,7 @@ public class RetrospectiveController : ControllerBase
     private async Task<ScheduledBasal> ScheduledBasalAsync(long from, long to, CancellationToken ct)
     {
         var timeline = await _therapyTimelineResolver.BuildAsync(from, to + 1, ct: ct);
-        return new ScheduledBasal(
-            timeline.BasalSegments(), await ScheduledBasal.OverridesAsync(_stateSpanRepository, from, to, ct));
+        return await InsulinDeliveryReader.ScheduledBasalAsync(_stateSpanRepository, timeline.BasalSegments(), from, to, ct);
     }
 
     /// <summary>

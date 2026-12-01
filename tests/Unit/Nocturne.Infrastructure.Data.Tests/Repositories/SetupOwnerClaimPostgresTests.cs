@@ -24,32 +24,10 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
     : IClassFixture<SetupOwnerClaimPostgresTests.Database>
 {
     private static readonly CancellationToken Ct = CancellationToken.None;
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
-
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
-        public async Task InitializeAsync()
-        {
-            var database = await SharedPostgres.CreateMigratedDatabaseAsync("setup_owner_claim");
-            AppConnectionString = database.AppConnectionString;
-            MigratorConnectionString = database.MigratorConnectionString;
-        }
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("setup_owner_claim");
 
     private static NocturneDbContext Context(string connectionString, Guid tenant, bool retrying = false) =>
-        new(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(connectionString, o =>
-            {
-                if (retrying)
-                    o.EnableRetryOnFailure();
-            })
-            .AddInterceptors(new TenantConnectionInterceptor())
-            .Options) { TenantId = tenant };
+        TestContexts.Context(connectionString, tenant, npgsql: retrying ? TestContexts.Retrying : null);
 
     /// <summary>Contexts as the setup request's scope opens them: no tenant, with the runtime retry strategy.</summary>
     private SuppliedContextFactory Contexts(bool retrying) =>
@@ -63,10 +41,7 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
     {
         var tenant = Guid.NewGuid();
         var slug = $"{name}-{tenant:N}";
-        await ExecuteAsync(database.MigratorConnectionString, $"""
-            INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-            VALUES ('{tenant}', '{slug}', 'setup-claim', true, now(), now());
-            """);
+        await NpgsqlTestCommands.SeedTenantAsync(database.MigratorConnectionString, tenant, slug, "setup-claim");
         var seeding = Contexts(retrying: false);
         var owner = await new SubjectRepository(seeding, AccountLinkRoutes.Off)
             .CreateSetupOwnerAsync(tenant, new NewSubject("Owner", Username: $"owner-{tenant:N}"), Ct);
@@ -114,7 +89,7 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
         await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, stored);
         await held.CommitAsync();
 
-        (await stored.WaitAsync(Wait)).Should().BeNull();
+        (await stored.WaitAsync(Eventually.DefaultPatience)).Should().BeNull();
         (await CredentialsAsync(site.Owner)).Should().Be(0);
         (await RecordAsync(site.Tenant)).Should().BeNull();
     }
@@ -132,7 +107,7 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
         await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, stored);
         await held.RollbackAsync();
 
-        (await stored.WaitAsync(Wait)).Should().NotBeNull();
+        (await stored.WaitAsync(Eventually.DefaultPatience)).Should().NotBeNull();
         (await CredentialsAsync(site.Owner)).Should().Be(1);
         (await RecordAsync(site.Tenant)).Should().BeNull();
     }
@@ -159,7 +134,7 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
         await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, adoption);
         await held.CommitAsync();
 
-        (await adoption.WaitAsync(Wait)).Should().BeFalse();
+        (await adoption.WaitAsync(Eventually.DefaultPatience)).Should().BeFalse();
         (await members.FindMemberAsync(site.Tenant, holder, Ct)).Should().BeNull();
         (await members.FindMemberAsync(site.Tenant, site.Owner, Ct)).Should().NotBeNull();
         (await seedingSubjects.GetAsync(site.Owner, Ct)).Should().NotBeNull("a refused adoption keeps the owner-step subject");
@@ -199,12 +174,12 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
             await holding.LockMembershipAsync(site.Tenant, holder, Ct);
             adoption = new SubjectRepository(site.Runtime, AccountLinkRoutes.Off).AdoptForSetupAsync(site.Owner, holder, identity, site.Slug, Ct);
             await PostgresLockWaits.UntilWaitingAsync(database.AppConnectionString, 1, adoption);
-            deletion = new SubjectRepository(site.Runtime, AccountLinkRoutes.Off).DeleteAsync(holder, Ct);
+            deletion = SubjectDeletions.DeleteAsync(site.Runtime, AccountLinkRoutes.Off, holder, Ct);
         }
         else
         {
             await holding.LockTeamManagersAsync(team, Ct);
-            deletion = new SubjectRepository(site.Runtime, AccountLinkRoutes.Off).DeleteAsync(holder, Ct);
+            deletion = SubjectDeletions.DeleteAsync(site.Runtime, AccountLinkRoutes.Off, holder, Ct);
             await PostgresLockWaits.UntilWaitingAsync(database.AppConnectionString, 1, deletion);
             adoption = new SubjectRepository(site.Runtime, AccountLinkRoutes.Off).AdoptForSetupAsync(site.Owner, holder, identity, site.Slug, Ct);
         }
@@ -212,8 +187,8 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
         await PostgresLockWaits.UntilWaitingAsync(database.AppConnectionString, 2, adoption, deletion);
         await held.RollbackAsync();
 
-        (await adoption.WaitAsync(Wait)).Should().Be(adoptFirst);
-        var deleted = await deletion.WaitAsync(Wait);
+        (await adoption.WaitAsync(Eventually.DefaultPatience)).Should().Be(adoptFirst);
+        var deleted = await deletion.WaitAsync(Eventually.DefaultPatience);
         if (adoptFirst)
         {
             deleted.Should().BeOfType<SubjectChange.LastOwnerOf>();
@@ -258,13 +233,5 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
     {
         await using var db = Context(database.AppConnectionString, Guid.Empty);
         return await db.Tenants.AsNoTracking().Where(t => t.Id == tenant).Select(t => t.SetupOwnerSubjectId).SingleAsync();
-    }
-
-    private static async Task ExecuteAsync(string connectionString, string sql)
-    {
-        await using var conn = new NpgsqlConnection(connectionString);
-        await conn.OpenAsync();
-        await using var cmd = new NpgsqlCommand(sql, conn);
-        await cmd.ExecuteNonQueryAsync();
     }
 }

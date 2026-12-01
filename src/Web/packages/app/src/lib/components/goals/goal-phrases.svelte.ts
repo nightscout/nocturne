@@ -1,0 +1,327 @@
+import {
+  GoalComparison,
+  GoalEventKind,
+  GoalOutcome,
+  GoalState,
+  GoalUncheckableReason,
+  type GoalProgress,
+  type GoalRecordEntry,
+  type GoalView,
+} from "@nocturne/api-client";
+import { scopeLabels } from "#lib/constants/scope-labels.svelte.js";
+import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
+import { bg, bgLabel, formatLocale, formatMediumDate, formatNumber } from "#lib/utils/formatting.js";
+import { plural } from "#lib/utils/plural.js";
+
+/** The unit the API gives a glucose fact's values in; the page shows them in the reader's unit. */
+const GLUCOSE_UNIT = "mg/dL";
+
+const isGlucose = (goal: Pick<GoalView, "unit">) => goal.unit === GLUCOSE_UNIT;
+
+/** The places the app writes glucose at in the reader's unit: one in mmol/L, none in mg/dL. */
+const glucosePlaces = () => (glucoseUnits.current === "mmol" ? 1 : 0);
+
+/** The decimal places a number is given to. */
+function placesOf(value: number): number {
+  const text = String(value);
+  if (text.includes("e")) return 0;
+  const point = text.indexOf(".");
+  return point < 0 ? 0 : text.length - point - 1;
+}
+
+function written(value: number, places: number): string {
+  return value.toLocaleString(formatLocale(), { minimumFractionDigits: places, maximumFractionDigits: places });
+}
+
+/** A glucose value in mg/dL as a number in the reader's unit, through the app's glucose conversion and at its places. */
+function glucose(mgdl: number): string {
+  return written(bg(mgdl), glucosePlaces());
+}
+
+/** The goal's terms: its fact's unit and its value. */
+type FiguredGoal = Pick<GoalView, "unit" | "value">;
+
+/**
+ * A value of the goal's fact as a number. A glucose value is written as the app writes glucose everywhere, so a goal
+ * reads the same in the strip, the record and the chart. Any other value is written at the places the API gives it,
+ * which keeps a figure of 69.6% from reading as a goal of 70%.
+ */
+function valueNumber(goal: FiguredGoal, value: number): string {
+  return isGlucose(goal) ? glucose(value) : written(value, placesOf(value));
+}
+
+/** The unit as the page writes it after a number. */
+function unitWords(goal: Pick<GoalView, "unit">): string {
+  return isGlucose(goal) ? bgLabel() : (goal.unit ?? "");
+}
+
+/** A value of the goal's fact with its unit, in the reader's glucose unit, at the places the API gives it. */
+export function measureValue(goal: FiguredGoal, value: number): string {
+  const number = valueNumber(goal, value);
+  if (goal.unit === "%") return `${number}%`;
+  const unit = unitWords(goal);
+  return unit ? `${number} ${unit}` : number;
+}
+
+/** The value and its unit apart, for a figure set large beside a small unit. */
+export function figureParts(goal: FiguredGoal, value: number): { value: string; unit: string } {
+  return { value: valueNumber(goal, value), unit: unitWords(goal) };
+}
+
+/**
+ * A goal's due date in words. It is a calendar date with no time or zone, so it is written from its own year, month
+ * and day: a date read as an instant shows the day before to a reader west of UTC.
+ */
+export function dueDate(dueOn: string): string {
+  const [year, month, day] = dueOn.slice(0, 10).split("-").map(Number);
+  return new Intl.DateTimeFormat(formatLocale(), {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(Date.UTC(year, month - 1, day));
+}
+
+type RuledGoal = FiguredGoal & Pick<GoalView, "comparison" | "dueOn">;
+
+/** The goal as a rule: "At least 60% by 1 Mar 2027". */
+export function goalRule(goal: RuledGoal): string {
+  const value = measureValue(goal, goal.value);
+  const rule = goal.comparison === GoalComparison.AtLeast ? `At least ${value}` : `At most ${value}`;
+  return goal.dueOn ? `${rule} by ${dueDate(goal.dueOn)}` : rule;
+}
+
+/** The rule inside a sentence: "at least 60% by 1 Mar 2027". */
+function ruleInSentence(goal: RuledGoal): string {
+  const value = measureValue(goal, goal.value);
+  const rule = goal.comparison === GoalComparison.AtLeast ? `at least ${value}` : `at most ${value}`;
+  return goal.dueOn ? `${rule} by ${dueDate(goal.dueOn)}` : rule;
+}
+
+/** The glucose the fact counts, in the reader's unit: "70-180 mg/dL", "under 70 mg/dL" or "over 180 mg/dL". */
+function countedRange(goal: Pick<GoalView, "range">): string | null {
+  const low = goal.range?.low;
+  const high = goal.range?.high;
+  if (low != null && high != null) return `${glucose(low)}-${glucose(high)} ${bgLabel()}`;
+  if (high != null) return `under ${glucose(high)} ${bgLabel()}`;
+  if (low != null) return `over ${glucose(low)} ${bgLabel()}`;
+  return null;
+}
+
+/**
+ * The fact's name with the glucose it counts: "Time in consensus range, 70-180 mg/dL". An own range that changes
+ * during the day is given by its widest limits, and the name says so.
+ */
+export function measureName(goal: Pick<GoalView, "label" | "range">): string {
+  const range = countedRange(goal);
+  if (!range) return goal.label;
+  return goal.range?.variesOverDay ? `${goal.label}, ${range} at the widest limits` : `${goal.label}, ${range}`;
+}
+
+/**
+ * A distance or a change, above zero, in the reader's unit: points for a percent, at the places the API gives it. A
+ * glucose amount is written at the app's glucose places; one too small to show there is "less than" the least amount
+ * those places hold, so an amount the API gives is never written as zero.
+ */
+function amount(goal: Pick<GoalView, "unit">, size: number): string {
+  if (goal.unit === "%") return plural(size, ["# point", "# points"]);
+  if (isGlucose(goal)) {
+    const places = glucosePlaces();
+    const shown = bg(size);
+    return shown === 0
+      ? `less than ${written(10 ** -places, places)} ${bgLabel()}`
+      : `${written(shown, places)} ${bgLabel()}`;
+  }
+  const number = written(size, placesOf(size));
+  const unit = unitWords(goal);
+  return unit ? `${number} ${unit}` : number;
+}
+
+/** `words` as the start of a sentence. */
+const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+
+/**
+ * Where the figure stands against the goal, as the API judged it. Empty when there is nothing to state. A goal the API
+ * says is overdue says so first: "Due 1 Mar 2027. Not met."
+ */
+export function standing(goal: GoalView): string {
+  const progress = goal.progress;
+  if (!progress) return "";
+  const days = formatNumber(goal.days);
+  const overdue = goal.overdue && goal.dueOn ? `Due ${dueDate(goal.dueOn)}. ` : "";
+  switch (progress.outcome) {
+    case GoalOutcome.Met:
+      return `${overdue}Met.`;
+    case GoalOutcome.NoData:
+      return `${overdue}No data in the last ${days} days.`;
+    case GoalOutcome.TooLittleData:
+      return progress.coverage == null
+        ? `${overdue}Too little data in the last ${days} days.`
+        : `${overdue}Too little data. The sensor data covers ${written(progress.coverage, placesOf(progress.coverage))}% of the last ${days} days.`;
+    default: {
+      const notMet = overdue ? `${overdue}Not met.` : "";
+      if (progress.distance == null || progress.distance === 0) return notMet || "Not met.";
+      const size = sentence(amount(goal, Math.abs(progress.distance)));
+      const distance = progress.distance < 0 ? `${size} below the goal.` : `${size} above the goal.`;
+      return notMet ? `${notMet} ${distance}` : distance;
+    }
+  }
+}
+
+/** The change from the previous period, or why there is none to state. Empty when the goal has no figure. */
+export function changeLine(goal: GoalView): string {
+  const progress = goal.progress;
+  if (!progress || progress.value == null) return "";
+  const days = formatNumber(goal.days);
+  if (progress.previousOutcome === GoalOutcome.TooLittleData || progress.previousOutcome === GoalOutcome.NoData)
+    return `The previous ${days} days had too little data to compare.`;
+  const change = progress.change;
+  if (change == null) return "";
+  if (change === 0) return `No change from the previous ${days} days.`;
+  const size = amount(goal, Math.abs(change));
+  return change > 0 ? `Up ${size} from the previous ${days} days.` : `Down ${size} from the previous ${days} days.`;
+}
+
+/** The quiet statement of when the goal was first reached, if it was. */
+export function reachedLine(goal: Pick<GoalView, "reachedAt">): string | null {
+  return goal.reachedAt ? `Reached ${formatMediumDate(goal.reachedAt)}.` : null;
+}
+
+/** Why the reader gets no progress for the goal, or null when they do. */
+export function uncheckableLine(goal: Pick<GoalView, "uncheckable" | "missingScope">): string | null {
+  switch (goal.uncheckable) {
+    case GoalUncheckableReason.HistoryLimited:
+      return "24 hours only. Progress over a period is not available.";
+    case GoalUncheckableReason.MissingScope: {
+      const labels: Record<string, string> = scopeLabels();
+      const scope = goal.missingScope ? labels[goal.missingScope] : undefined;
+      return scope
+        ? `Your access does not include "${scope}". Progress is not available.`
+        : "Your access does not include this data. Progress is not available.";
+    }
+    case GoalUncheckableReason.UnknownFact:
+      return "Nocturne cannot measure this goal. Progress is not available.";
+    default:
+      return null;
+  }
+}
+
+/**
+ * What a pin draws: a goal's terms and scale, and the figure it stands on. A goal that is not saved has a figure
+ * without a judgement.
+ */
+export type PinnedGoal = Pick<GoalView, "unit" | "comparison" | "value" | "dueOn" | "state" | "scaleMax" | "color"> & {
+  progress?: Partial<Pick<GoalProgress, "value" | "outcome" | "met">>;
+};
+
+/** Whether the page states a met or not met judgement for the goal: only for a goal in force with a judged figure. */
+export function isJudged(goal: Pick<PinnedGoal, "state" | "progress">): boolean {
+  const outcome = goal.progress?.outcome;
+  return goal.state === GoalState.Active && (outcome === GoalOutcome.Met || outcome === GoalOutcome.NotMet);
+}
+
+/** A member as a line names them: the reader as "You". */
+function memberName(
+  member: { subjectId?: string; name?: string } | undefined,
+  viewerId: string | undefined,
+): string {
+  if (member?.subjectId && member.subjectId === viewerId) return "You";
+  return member?.name ?? "A person whose account was deleted";
+}
+
+/**
+ * One line of a goal's record, with the goal's rule, since a record can hold the steps before the goal too.
+ * `viewerId` is the reader's own subject, who is written as "You".
+ */
+export function recordLine(goal: RuledGoal, entry: GoalRecordEntry, viewerId: string | undefined): string {
+  if (entry.kind === GoalEventKind.Reached) return `Reached ${ruleInSentence({ ...goal, dueOn: undefined })}.`;
+  const rule = ruleInSentence(goal);
+  const who = memberName(entry, viewerId);
+  switch (entry.kind) {
+    case GoalEventKind.Set:
+      return `${who} set ${rule}.`;
+    case GoalEventKind.Proposed:
+      return `${who} proposed ${rule}.`;
+    case GoalEventKind.Agreed:
+      return `${who} agreed to ${rule}.`;
+    case GoalEventKind.Declined:
+      return `${who} declined ${rule}.`;
+    case GoalEventKind.Retired:
+      return `${who} retired ${rule}.`;
+    default:
+      return `${who} set a next step after ${rule}.`;
+  }
+}
+
+/**
+ * The terms of the goal a next step follows, in brackets after a sentence's words for that goal: " (at most 36%)". Empty
+ * where the goal's steps do not hold the goal it follows.
+ */
+function followedTerms(goal: Pick<GoalView, "previousGoalId" | "steps" | "unit">): string {
+  const followed = goal.steps.find((step) => step.goalId === goal.previousGoalId);
+  return followed ? ` (${ruleInSentence({ unit: goal.unit, comparison: followed.comparison, value: followed.value, dueOn: undefined })})` : "";
+}
+
+/**
+ * A proposal that waits for an owner: who proposed a goal for which fact, the goal's terms, and when. A proposal that
+ * is the next step of a goal says so, with the terms of the goal it follows: accepting it ends that goal.
+ */
+export function proposalLine(goal: GoalView, viewerId: string | undefined): string {
+  const proposed = goal.record.find((entry) => entry.kind === GoalEventKind.Proposed);
+  const who = memberName(goal.proposedBy ?? proposed, viewerId);
+  const days = formatNumber(goal.days);
+  const on = formatMediumDate(proposed?.at ?? goal.createdAt);
+  const terms = `${ruleInSentence(goal)}, for the last ${days} days. Proposed ${on}.`;
+  return goal.previousGoalId
+    ? `${who} proposed the next step of the goal for ${measureName(goal)}${followedTerms(goal)}. The next step is ${terms}`
+    : `${who} proposed a goal for ${measureName(goal)}. The goal is ${terms}`;
+}
+
+/** What accepting a next step does to the goal it follows, for the confirmation an owner gets. */
+export function acceptStepLine(goal: Pick<GoalView, "previousGoalId" | "steps" | "unit">): string {
+  return `The goal in force${followedTerms(goal)} moves to Past goals. Its record stays.`;
+}
+
+/** What an owner's next step does to the goal it follows: the sentence `acceptStepLine` gives for a proposal. */
+export function setStepLine(follows: Pick<GoalView, "unit" | "comparison" | "value">): string {
+  const terms = ruleInSentence({ unit: follows.unit, comparison: follows.comparison, value: follows.value, dueOn: undefined });
+  return `The goal in force (${terms}) moves to Past goals. Its record stays.`;
+}
+
+/** How a goal that is no longer in force ended. */
+export function endedLine(goal: Pick<GoalView, "state" | "endedAt">): string {
+  const on = goal.endedAt ? ` ${formatMediumDate(goal.endedAt)}` : "";
+  switch (goal.state) {
+    case GoalState.Reached:
+      return `Reached and replaced${on}.`;
+    case GoalState.Retired:
+      return `Retired${on}.`;
+    case GoalState.Declined:
+      return `Declined${on}.`;
+    default:
+      return `Replaced${on}.`;
+  }
+}
+
+/** Who declined a proposal and when, as its record says; when alone where the record has no such entry. */
+export function declinedLine(goal: Pick<GoalView, "record" | "state" | "endedAt">, viewerId: string | undefined): string {
+  const declined = goal.record.find((entry) => entry.kind === GoalEventKind.Declined);
+  if (!declined) return endedLine(goal);
+  return `${memberName(declined, viewerId)} declined it ${formatMediumDate(declined.at)}.`;
+}
+
+/** What a screen reader says for the bar and its pin. */
+export function pinLabel(goal: PinnedGoal): string {
+  const rule = ruleInSentence(goal);
+  if (goal.state === GoalState.Proposed) return `Goal: ${rule}. Proposed. Not in force.`;
+  const value = goal.progress?.value;
+  if (value == null) return `Goal: ${rule}.`;
+  const figure = measureValue(goal, value);
+  if (!isJudged(goal)) return `${figure}. Goal: ${rule}.`;
+  return `${figure}. Goal: ${rule}. ${goal.progress?.met ? "Met" : "Not met"}.`;
+}
+
+/** The unit a reader enters and reads a fact's values in: the reader's glucose unit, or the fact's own. */
+export function unitLabel(goal: Pick<GoalView, "unit">): string {
+  return isGlucose(goal) ? bgLabel() : (goal.unit ?? "");
+}

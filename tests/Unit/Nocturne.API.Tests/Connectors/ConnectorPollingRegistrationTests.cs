@@ -115,8 +115,8 @@ public class ConnectorPollingRegistrationTests
     /// A configuration write reaches a poller only through the <see cref="ConnectorPollerNudge"/> its
     /// constructor forwards to the base. A hand-written poller that takes the parameter but does not
     /// forward it, or omits it, is scheduled and syncs, but never hears that a tenant saved or enabled
-    /// the connector, and waits out the recheck interval instead. Each scheduled poller is built the
-    /// way the host builds it and the nudge is asked whether it subscribed.
+    /// the connector, and never syncs a tenant that had no configuration stored before. Each scheduled
+    /// poller is built the way the host builds it and the nudge is asked whether it subscribed.
     /// </summary>
     [Fact]
     public void EveryScheduledPoller_SubscribesToTheNudge()

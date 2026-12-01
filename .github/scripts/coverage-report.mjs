@@ -7,6 +7,7 @@
 //     --base <sha> \
 //     [--baseline baseline/coverage-summary.json] \
 //     [--threshold 60] \
+//     [--unmeasured app] [--incomplete app] \
 //     --out-markdown coverage.md --out-json coverage-summary.json
 //
 // Reads Cobertura XML only (coverlet and ReportGenerator for .NET, vitest's cobertura reporter
@@ -15,13 +16,20 @@
 // covered/total any report saw. Paths are made repository-relative from each report's <source>
 // roots.
 //
+// --unmeasured names areas whose coverage this run does not collect (the app's, on a pull
+// request): the patch line counts their changed sources (COVERED_SOURCES) as not measured rather
+// than leave them out unsaid. --incomplete names areas whose reports this run did not all produce
+// (a browser shard's, on main): they are left out, as null in the JSON, rather than reported low.
+// Tests: node --test .github/scripts/coverage-report.test.mjs
+//
 // Exit code: 1 when patch coverage is below --threshold and the patch has coverable lines;
 // otherwise 0. Nothing else fails the job: low coverage elsewhere only reports.
-// No dependencies beyond Node.
+// No dependencies beyond Node and the app's coverage-sources.js.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync, globSync } from "node:fs";
-import { isAbsolute, join, normalize, relative, resolve } from "node:path";
+import { isAbsolute, join, normalize, posix, relative, resolve } from "node:path";
+import { exclude as appExclude, include as appInclude } from "../../src/Web/packages/app/coverage-sources.js";
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((pairs, arg, i, all) => {
@@ -194,6 +202,31 @@ export function patchCoverage(files, added) {
   return { coverable, covered, perFile };
 }
 
+/** Whether a repository path is one of a package's sources, by its coverage globs. */
+const sourcesOf = (root, include, exclude) => (path) => {
+  if (!path.startsWith(root)) return false;
+  const rel = path.slice(root.length);
+  return include.some((glob) => posix.matchesGlob(rel, glob)) && !exclude.some((glob) => posix.matchesGlob(rel, glob));
+};
+
+/** The files each area's coverage measures, as its vitest config reads them, for --unmeasured. */
+export const COVERED_SOURCES = {
+  app: sourcesOf("src/Web/packages/app/", appInclude, appExclude),
+};
+
+/** Changed lines in the sources of `areaNames` that no report covers: { lines, files }. */
+export function unmeasuredLines(files, added, areaNames) {
+  let lines = 0;
+  let count = 0;
+  for (const [path, lineNumbers] of added) {
+    if (files.has(path) || !areaNames.some((name) => COVERED_SOURCES[name]?.(path))) continue;
+    lines += lineNumbers.size;
+    count++;
+  }
+  return { lines, files: count, areas: areaNames };
+}
+
+const plural = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 const pct = (covered, total) => (total === 0 ? null : (100 * covered) / total);
 const fmt = (value) => (value === null ? "–" : `${value.toFixed(1)}%`);
 const delta = (now, before) => {
@@ -215,18 +248,29 @@ function ranges(numbers) {
   return out;
 }
 
-export function renderMarkdown({ areas, baseline, patch, threshold, meta }) {
+export function renderMarkdown({ areas, baseline, patch, unmeasured, incomplete = [], threshold, meta }) {
   const out = ["<!-- nocturne-coverage -->", "## Coverage", ""];
   if (patch) {
     const p = pct(patch.covered, patch.coverable);
+    const skipped = unmeasured?.lines > 0;
     const verdict =
-      p === null ? "no coverable lines changed" : p >= threshold ? `meets the ${threshold}% gate` : `**below the ${threshold}% gate**`;
-    out.push(`**Patch coverage: ${fmt(p)}** of ${patch.coverable} changed coverable lines (${verdict}).`, "");
+      p === null
+        ? `no ${skipped ? "measured" : "coverable"} lines changed`
+        : p >= threshold
+          ? `meets the ${threshold}% gate`
+          : `**below the ${threshold}% gate**`;
+    let line = `**Patch coverage: ${fmt(p)}** of ${patch.coverable} changed coverable lines (${verdict}).`;
+    if (skipped) {
+      line +=
+        ` **Not measured:** ${plural(unmeasured.lines, "changed line")} in ${plural(unmeasured.files, `${unmeasured.areas.join(" and ")} source file`)}, ` +
+        `whose coverage is collected on pushes to main only, not on pull requests.`;
+    }
+    out.push(line, "");
   }
   out.push("| Area | Lines | Branches |", "|---|---|---|");
   for (const [name] of AREAS) {
     const a = areas[name];
-    if (a.lines === 0) continue;
+    if (!a || a.lines === 0) continue;
     const b = baseline?.areas?.[name];
     const lp = pct(a.coveredLines, a.lines);
     const bp = pct(a.coveredBranches, a.branches);
@@ -235,6 +279,9 @@ export function renderMarkdown({ areas, baseline, patch, threshold, meta }) {
     out.push(`| ${name} | ${fmt(lp)}${delta(lp, lb)} | ${fmt(bp)}${delta(bp, bb)} |`);
   }
   out.push("");
+  if (incomplete.length > 0) {
+    out.push(`**Incomplete:** the ${incomplete.join(" and ")} coverage is left out, since not every report of this run arrived (see the job's warnings).`, "");
+  }
   out.push(baseline ? `Changes in parentheses are percentage points against main at \`${baseline.commit?.slice(0, 7) ?? "?"}\`.` : "No main baseline was available, so no change against main is shown.");
   if (patch && patch.perFile.some((f) => f.missed.length > 0)) {
     out.push("", "<details><summary>Changed lines not covered</summary>", "", "| File | Covered | Lines not covered |", "|---|---|---|");
@@ -258,22 +305,38 @@ function main() {
     console.error("::error::coverage-report: no Cobertura reports matched");
     process.exit(2);
   }
+  const unmeasuredAreas = (args.unmeasured ?? "").split(",").filter(Boolean);
+  const incomplete = (args.incomplete ?? "").split(",").filter(Boolean);
+  const unknownAreas = [
+    ...unmeasuredAreas.filter((name) => !COVERED_SOURCES[name]),
+    ...incomplete.filter((name) => !AREAS.some(([area]) => area === name)),
+  ];
+  if (unknownAreas.length > 0) {
+    console.error(`::error::coverage-report: no such area for --unmeasured or --incomplete: ${unknownAreas.join(",")}`);
+    process.exit(2);
+  }
   const files = mergeReports(reportFiles.map((f) => parseCobertura(readFileSync(f, "utf8"), f)));
+  for (const path of [...files.keys()]) if (incomplete.includes(areaOf(path))) files.delete(path);
   const areas = summarise(files);
+  for (const name of incomplete) areas[name] = null;
   const baseline = args.baseline && existsSync(args.baseline) ? JSON.parse(readFileSync(args.baseline, "utf8")) : null;
-  const patch = args.base ? patchCoverage(files, addedLines(args.base)) : null;
+  const added = args.base ? addedLines(args.base) : null;
+  const patch = added ? patchCoverage(files, added) : null;
+  const unmeasured = added && unmeasuredAreas.length > 0 ? unmeasuredLines(files, added, unmeasuredAreas) : null;
 
   const commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
   const markdown = renderMarkdown({
     areas,
     baseline,
     patch,
+    unmeasured,
+    incomplete,
     threshold,
     meta: `${reportFiles.length} reports, commit ${commit.slice(0, 7)}. Gate: patch coverage ≥ ${threshold}% (COVERAGE_PATCH_THRESHOLD).`,
   });
   if (args["out-markdown"]) writeFileSync(args["out-markdown"], markdown);
   if (args["out-json"]) {
-    writeFileSync(args["out-json"], JSON.stringify({ commit, areas, patch: patch && { coverable: patch.coverable, covered: patch.covered } }, null, 2));
+    writeFileSync(args["out-json"], JSON.stringify({ commit, areas, ...(incomplete.length > 0 && { incomplete }), patch: patch && { coverable: patch.coverable, covered: patch.covered } }, null, 2));
   }
   process.stdout.write(markdown);
 

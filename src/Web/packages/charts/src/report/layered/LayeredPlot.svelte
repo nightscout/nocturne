@@ -9,7 +9,7 @@
   keyboard.
 -->
 <script lang="ts">
-  import { Axis, getChartContext, Group, Line, Text } from "layerchart";
+  import { Axis, getChartContext, Group, Line, Rect, Text } from "layerchart";
   import { scaleLinear, scaleTime } from "d3-scale";
   import { untrack } from "svelte";
   import type { ChartLabels } from "../../labels.js";
@@ -32,6 +32,7 @@
     trackBands,
     xExtent,
     xFieldOf,
+    type ChartHorizon,
     type PlotFocus,
     type SharedSides,
     type SideScale,
@@ -44,6 +45,7 @@
   import MarkMarkers from "../marks/MarkMarkers.svelte";
   import MarkPoints from "../marks/MarkPoints.svelte";
   import MarkSpans from "../marks/MarkSpans.svelte";
+  import MarkSteps from "../marks/MarkSteps.svelte";
   import type { MarkText } from "../marks/mark-text.js";
 
   interface Props {
@@ -66,6 +68,8 @@
     valueExtents?: Record<string, SharedSides>;
     /** The paint of a texture's ink laid over a mark's own fill; none where the layer cannot draw one (a canvas). */
     texture?: (key: TextureKey) => string | undefined;
+    /** Time after the data that the axis shows: `now` is marked and the time after it shaded. */
+    horizon?: ChartHorizon;
   }
 
   let {
@@ -81,6 +85,7 @@
     valueExtents,
     texture,
     onfocus,
+    horizon,
   }: Props = $props();
 
   const chart = getChartContext();
@@ -200,12 +205,47 @@
     return drawnLayers(panel.tracks[t]).some((l) => (l.side === "right") === right && l.fields.some((f) => f.glucoseScale));
   }
 
+  /** Where the horizon's `now` is on the first run's axis, when that run is along time and `now` is inside the plot. */
+  const nowX = $derived.by(() => {
+    if (!horizon || groups.length === 0 || groups[0].kind !== "time") return null;
+    const px = pixelOf(0, horizon.now);
+    return Number.isFinite(px) && px >= 0 && px < chart.width ? px : null;
+  });
+
+  /** The pixels the words of `now` take each side of its rule, which the named time's words keep clear of. */
+  const NOW_WORDS = 28;
+  /** About the width of one character of the horizon's words, at their size. */
+  const WORD_PIXELS = 6.5;
+
+  /**
+   * The horizon's named time: where its rule is, or no rule for a time after the axis ends, and where its words are.
+   * Null when the plot has no horizon, or the time is before the axis starts.
+   */
+  const named = $derived.by(() => {
+    if (!horizon?.mark || nowX === null) return null;
+    const px = pixelOf(0, horizon.mark.at);
+    if (!Number.isFinite(px) || px < 0) return null;
+    if (px > chart.width) return { rule: null, x: chart.width, anchor: "end" as const };
+    if (chart.width - px < 48) return { rule: px, x: chart.width, anchor: "end" as const };
+    if (px < nowX) {
+      // Words that end at the rule would start before the plot does where the rule is near its left edge.
+      const x = Math.min(px, nowX - NOW_WORDS);
+      return x < horizon.mark.label.length * WORD_PIXELS
+        ? { rule: px, x: px + 4, anchor: "start" as const }
+        : { rule: px, x, anchor: "end" as const };
+    }
+    return { rule: px, x: Math.max(px, nowX + NOW_WORDS), anchor: px - nowX < NOW_WORDS * 2 ? ("start" as const) : ("middle" as const) };
+  });
+
   const LIMITS = [
     "color-mix(in srgb, var(--glucose-low) 60%, var(--background))",
     "color-mix(in srgb, var(--glucose-high) 60%, var(--background))",
   ];
 </script>
 
+{#if horizon && nowX !== null}
+  <Rect x={nowX} y={0} width={chart.width - nowX} height={chart.height} class="fill-muted/70" data-testid="report-horizon" />
+{/if}
 {#each panel.tracks as track, t (track.id)}
   {@const band = bands[t]}
   {@const sides = scales[t]}
@@ -255,6 +295,8 @@
         <MarkBars {layer} {x} y={side.toPixel} {paint} plotWidth={chart.width} {texture} behind={drawnLayers(track).some((l) => l.mark === "line" || l.mark === "points" || l.mark === "band")} />
       {:else if layer.mark === "points"}
         <MarkPoints {layer} {x} y={side.toPixel} {paint} />
+      {:else if layer.mark === "steps"}
+        <MarkSteps {layer} {x} y={side.toPixel} {paint} {text} formatDate={(at) => formatTick(at, "day")} />
       {/if}
     {/if}
   {/each}
@@ -278,6 +320,24 @@
       <Text x={chart.width} y={axisY(g) - 4} value={words} textAnchor="end" fontSize={11} {...text.muted} />
     {/if}
   {/each}
+{/if}
+{#if horizon && nowX !== null}
+  <Line x1={nowX} x2={nowX} y1={0} y2={chart.height} class="stroke-muted-foreground" data-testid="report-horizon-now" />
+  <Text x={nowX} y={-8} value={horizon.nowLabel} textAnchor="middle" fontSize={11} {...text.muted} data-testid="report-horizon-now-label" />
+  {#if horizon.mark && named}
+    {#if named.rule !== null}
+      <Line x1={named.rule} x2={named.rule} y1={0} y2={chart.height} class="stroke-muted-foreground" dashArray="2 3" data-testid="report-horizon-mark" />
+    {/if}
+    <Text
+      x={named.x}
+      y={-8}
+      value={horizon.mark.label}
+      textAnchor={named.anchor}
+      fontSize={11}
+      {...text.strong}
+      data-testid="report-horizon-mark-label"
+    />
+  {/if}
 {/if}
 {#if hover && pointed}
   {@const span = groupSpan(groups, bands, pointed.group)}

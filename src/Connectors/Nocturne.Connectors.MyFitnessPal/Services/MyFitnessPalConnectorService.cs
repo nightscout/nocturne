@@ -1,8 +1,8 @@
 using System.Globalization;
 using System.Net;
-using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
@@ -38,7 +38,7 @@ public class MyFitnessPalConnectorService
         ILogger<MyFitnessPalConnectorService> logger,
         IRetryDelayStrategy retryDelayStrategy,
         MyFitnessPalAuthTokenProvider tokenProvider,
-        IConnectorConfigurationService configService,
+        [FromKeyedServices(ConnectorServiceKeys.Configuration)] IConnectorConfigurationService configService,
         IConnectorPublisher? publisher = null,
         TimeProvider? timeProvider = null
     )
@@ -49,6 +49,12 @@ public class MyFitnessPalConnectorService
     }
 
     public override string ServiceName => "MyFitnessPal";
+
+    /// <summary>
+    ///     The diary is read newest first until a page falls before the window, so a start before any
+    ///     diary reads it to its first entry, within <see cref="MyFitnessPalConstants.MaxPagesPerSync"/>.
+    /// </summary>
+    protected override DateTime? HistoryStart(MyFitnessPalConnectorConfiguration config) => DateTime.UnixEpoch;
 
     /// <inheritdoc />
     protected override IReadOnlyDictionary<string, IReadOnlyCollection<SyncDataType>> ResumeStamps { get; } =
@@ -76,7 +82,7 @@ public class MyFitnessPalConnectorService
             return result;
         }
 
-        // The food diary has no stored record to resume from, so a run with no lower bound, the
+        // The food diary has no stored record to resume from, so a run with neither bound, the
         // scheduled one included, reads the diary's own window. The request carries UTC instants;
         // pin the kind so the window is not reinterpreted as local.
         var from = AsUtc(request.From ?? Clock.GetUtcNow().UtcDateTime.AddDays(-config.LookbackDays));
@@ -430,7 +436,7 @@ public class MyFitnessPalConnectorService
                 .ToList();
         }
         // Losing one day costs that day its meal names; it must never fail the whole sync.
-        catch (OperationCanceledException ex) when (ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (OperationCanceledException ex) when (CallerCancellation.IsTimeout(ex, cancellationToken))
         {
             // An HttpClient timeout surfaces as TaskCanceledException without the token being set.
             _logger.LogWarning(ex, "MyFitnessPal diary request for {Date} timed out", date);
@@ -580,7 +586,7 @@ public class MyFitnessPalConnectorService
             if (await _configService.MergeSecretsAsync("MyFitnessPal", updates, _logger, cancellationToken))
                 _logger.LogInformation("[{ConnectorSource}] Persisted updated connector state", ConnectorSource);
         }
-        catch (Exception ex) when (ex is InvalidOperationException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Failed to persist connector state", ConnectorSource);
         }

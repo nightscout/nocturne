@@ -113,6 +113,12 @@ public interface IStateSpanService
         IReadOnlyList<StateSpan> stateSpans,
         CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.RewriteFromUpstreamAsync"/>
+    Task<IReadOnlyList<string>> RewriteFromUpstreamAsync(
+        string source,
+        IReadOnlyList<StateSpan> stateSpans,
+        CancellationToken cancellationToken = default);
+
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetStateSpansAroundAsync"/>
     Task<IReadOnlyList<StateSpan>> GetStateSpansAroundAsync(
         StateSpanCategory category,
@@ -120,6 +126,13 @@ public interface IStateSpanService
         DateTime through,
         IReadOnlyCollection<string?> followingSources,
         int following,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetStateSpansKeyedOrEndingAsync"/>
+    Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingAsync(
+        StateSpanCategory category,
+        IReadOnlyCollection<string> originalIds,
+        IReadOnlyCollection<DateTime> endingAt,
         CancellationToken cancellationToken = default);
 
     /// <returns>True if deleted successfully, false otherwise</returns>
@@ -162,6 +175,13 @@ public interface IStateSpanService
         StateSpanCategory category,
         string? state,
         DateTime at,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetAllCopiesAsync"/>
+    Task<IReadOnlyList<StateSpan>> GetAllCopiesAsync(
+        StateSpanCategory category,
+        DateTime from,
+        DateTime? to,
         CancellationToken cancellationToken = default);
 
     /// <summary>

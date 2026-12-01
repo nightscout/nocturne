@@ -3,16 +3,15 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
-using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.EventParser;
 using Nocturne.Connectors.Tandem.Mappers;
 using Nocturne.Connectors.Tandem.Models;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Timezones;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Timezones;
-using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.Tandem.Services;
 
@@ -118,7 +117,7 @@ public class TandemConnectorService
                 result.Message = string.Join(" ", new[] { ClampNotice(request, device, time), unclosed }
                     .Where(notice => notice is not null));
         }
-        catch (OperationCanceledException ex) when (!ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (OperationCanceledException ex) when (!CallerCancellation.IsTimeout(ex, cancellationToken))
         {
             _logger.LogInformation("[{Source}] Tandem sync canceled", ConnectorSource);
             throw;
@@ -226,9 +225,9 @@ public class TandemConnectorService
         // The pump's newest event is a hard ceiling: there is nothing above it to ask for.
         var now = Clock.GetUtcNow().UtcDateTime;
         var ceiling = ParseWallClockUtc(device.MaxDateOfEvents, time) ?? now;
-        var end = request.To is { } until && until < ceiling ? until : ceiling;
+        var end = TimeBounds.Earlier(ceiling, request.To);
 
-        var start = ResolveStart(request, device, time);
+        var start = ResolveStart(request, device, time, config);
         if (start >= end)
         {
             _logger.LogInformation(
@@ -246,8 +245,8 @@ public class TandemConnectorService
         var window = request.To is null
             ? (PublishWindow?)null
             : new PublishWindow(start.Date, end.Date.AddDays(1).AddTicks(-1));
-        var fetchFrom = window is null ? start : Later(start.Date.AddDays(-1), FirstEvent(device, time));
-        var fetchTo = window is null ? end : Earlier(end.AddDays(1), ceiling);
+        var fetchFrom = window is null ? start : TimeBounds.Later(start.Date.AddDays(-1), FirstEvent(device, time));
+        var fetchTo = window is null ? end : TimeBounds.Earlier(end.AddDays(1), ceiling);
 
         // LID_DAILY_BASAL (device status) is not in the backend's default event filter, so the full
         // history log must be requested when device status is enabled — matching tconnectsync.
@@ -315,12 +314,6 @@ public class TandemConnectorService
     /// <summary>The oldest event the pump still holds, or <c>null</c> when it does not say.</summary>
     private static DateTime? FirstEvent(TandemBffPump device, TandemTimeResolver time) =>
         ParseWallClockUtc(device.AvailableDataRange?.Start, time);
-
-    private static DateTime Later(DateTime value, DateTime? floor) =>
-        floor is { } bound && bound > value ? bound : value;
-
-    private static DateTime Earlier(DateTime value, DateTime ceiling) =>
-        value < ceiling ? value : ceiling;
 
     /// <returns>What the run has to say about a span it could not close, or <c>null</c>.</returns>
     private async Task<string?> PublishEventsAsync(
@@ -412,21 +405,22 @@ public class TandemConnectorService
     /// missed — never earlier than the pump's first event, which is where <see cref="ClampNotice"/>
     /// reports a caller's bound below.
     /// </summary>
-    private DateTime ResolveStart(SyncRequest request, TandemBffPump device, TandemTimeResolver time)
+    private DateTime ResolveStart(
+        SyncRequest request, TandemBffPump device, TandemTimeResolver time, TandemConnectorConfiguration config)
     {
-        DateTime ResumePoint()
+        DateTime? ResumePoint()
         {
             var candidates = new[] { request.Resume.Point(ResumeFamily.Glucose), request.Resume.Point(ResumeFamily.Treatments) }
                 .Where(d => d.HasValue).Select(d => d!.Value).ToList();
-            return candidates.Count > 0 ? candidates.Min() : DefaultInitialSyncFloor();
+            return candidates.Count > 0 ? candidates.Min() : ConcreteFirstSyncStart(config);
         }
 
-        // The pump's own range is how far back this source goes, and the floor a range naming no
-        // lower bound resolves to — named, rather than left to the clamp below to arrive at.
+        // The pump's own range is how far back this source goes, so an open start begins at its
+        // first event.
         var first = FirstEvent(device, time);
-        var start = ResumeFrom(request, ResumePoint, first ?? DefaultInitialSyncFloor());
+        var start = ResumeFrom(request, ResumePoint) ?? first ?? DefaultInitialSyncFloor();
 
-        return Later(start, first);
+        return TimeBounds.Later(start, first);
     }
 
     /// <summary>
@@ -504,8 +498,7 @@ public class TandemConnectorService
         while (cursor <= last)
         {
             var windowEnd = cursor.AddDays(TandemConstants.PumpLogsWindowDays - 1);
-            if (windowEnd > last)
-                windowEnd = last;
+            windowEnd = TimeBounds.Earlier(last, windowEnd);
             yield return (cursor, windowEnd);
             cursor = windowEnd.AddDays(1);
         }

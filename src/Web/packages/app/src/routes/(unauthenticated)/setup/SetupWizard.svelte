@@ -4,6 +4,7 @@
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { tick } from "svelte";
+  import { prefersReducedMotion } from "svelte/motion";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Sprout from "@lucide/svelte/icons/sprout";
@@ -229,8 +230,7 @@
     void tick().then(() => {
       if (!stepCard) return;
       if (stepCard.getBoundingClientRect().top < 0) {
-        const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-        stepCard.scrollIntoView({ block: "start", behavior: reduceMotion ? "auto" : "smooth" });
+        stepCard.scrollIntoView({ block: "start", behavior: prefersReducedMotion.current ? "auto" : "smooth" });
       }
       const heading = stepCard.querySelector<HTMLElement>("h1");
       if (heading) {

@@ -93,9 +93,13 @@ public class TenantResolutionMiddleware
         // service pins each tenant itself and never reads as the request's tenant.
         "/api/v4/me/tenants/overview",
         // The same aggregation over a period, reached from the same host.
-        new TenantlessPath("/api/v4/me/tenants/overview/review", HttpMethods.Get),
+        new TenantlessPath("/api/v4/me/tenants/overview/review", HttpMethods.Post),
+        // The staff groups that same page offers as tabs, read on the same terms.
+        new TenantlessPath("/api/v4/me/tenants/overview/groups", HttpMethods.Get),
         // One person of the same aggregation, read for the panel beside the list.
         new TenantlessPath("/api/v4/me/tenants/overview/person", HttpMethods.Get),
+        // That person's period statistics, for the same panel.
+        new TenantlessPath("/api/v4/me/tenants/overview/person/review", HttpMethods.Get),
         // The tenants whose live changes the same page hears about, which the web app signs into
         // the bridge's overview ticket. Keyed on SubjectId and refused to every credential issued
         // for one tenant.
@@ -114,6 +118,19 @@ public class TenantResolutionMiddleware
         new TenantlessPath("/api/v4/me/teams/", HttpMethods.Post, Prefix: true),
         new TenantlessPath("/api/v4/me/teams/", HttpMethods.Put, Prefix: true),
         new TenantlessPath("/api/v4/me/teams/", HttpMethods.Delete, Prefix: true),
+        // The subject's own flag rules, which span every site they follow and belong to none. Keyed on SubjectId
+        // alone and refused to every credential but the person's own session.
+        new TenantlessPath("/api/v4/me/flag-rules", HttpMethods.Get),
+        new TenantlessPath("/api/v4/me/flag-rules", HttpMethods.Post),
+        new TenantlessPath("/api/v4/me/flag-rules/", HttpMethods.Get, Prefix: true),
+        new TenantlessPath("/api/v4/me/flag-rules/", HttpMethods.Put, Prefix: true),
+        new TenantlessPath("/api/v4/me/flag-rules/", HttpMethods.Delete, Prefix: true),
+        // The subject's own saved views of the People page, which belong to no site, on the same terms.
+        new TenantlessPath("/api/v4/me/people-views", HttpMethods.Get),
+        new TenantlessPath("/api/v4/me/people-views", HttpMethods.Post),
+        new TenantlessPath("/api/v4/me/people-views/", HttpMethods.Post, Prefix: true),
+        new TenantlessPath("/api/v4/me/people-views/", HttpMethods.Put, Prefix: true),
+        new TenantlessPath("/api/v4/me/people-views/", HttpMethods.Delete, Prefix: true),
         // The caller's own global subject-role scopes. Tenantless, MemberScopeMiddleware
         // returns before applying tenant-derived scopes, so this reports whatever the JWT
         // carries — empty for an ordinary subject, non-empty for one holding global roles.
@@ -132,6 +149,9 @@ public class TenantResolutionMiddleware
         // The web server's bot reports which chat platforms are online from the apex it was
         // configured with. The instance key authenticates it; the channel read stays per tenant.
         new TenantlessPath("/api/v4/system/heartbeat", HttpMethods.Post),
+        // The page-view beacon. Counts are summed over every tenant and the request's tenant is
+        // never read, so the apex's login and dashboard pages are counted like any other.
+        new TenantlessPath("/api/v4/telemetry/page-view", HttpMethods.Post),
         "/api/v4/chat-identity/directory/resolve",
         "/api/v4/chat-identity/directory/pending-links",
         // OIDC login can be initiated from the apex (no subdomain) — e.g. the
@@ -220,6 +240,8 @@ public class TenantResolutionMiddleware
         new TenantlessPath("/api/v4/admin/platform-settings", Prefix: true),
         new TenantlessPath("/api/v4/admin/tenant-invites", Prefix: true),
         new TenantlessPath("/api/v4/admin/tenants", Prefix: true),
+        new TenantlessPath("/api/v4/admin/telemetry/page-counts", HttpMethods.Get),
+        new TenantlessPath("/api/v4/admin/telemetry/page-routes", HttpMethods.Get),
         new TenantlessPath("/api/v4/dev-only/", Prefix: true),
         new TenantlessPath("/api/v4/platform/", Prefix: true),
         new TenantlessPath("/api/v4/setup/", Prefix: true),

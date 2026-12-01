@@ -25,6 +25,7 @@ public static partial class AlertsInterop
     private const string TzdbVersionExport = "nocturne_alerts_tzdb_version";
     private const string ClockToleranceExport = "nocturne_alerts_clock_tolerance_ms";
     private const string HoldBoundExport = "nocturne_alerts_hold_bound_ms";
+    private const string SnoozeTrendHistoryExport = "nocturne_alerts_snooze_trend_history_ms";
     private const string EvaluateExport = "nocturne_alerts_evaluate";
     private const string EvaluateNodeExport = "nocturne_alerts_evaluate_node";
     private const string LeafPathsExport = "nocturne_alerts_leaf_paths";
@@ -34,14 +35,16 @@ public static partial class AlertsInterop
     private const string DescribeExport = "nocturne_alerts_describe";
     private const string ReferencesWallClockExport = "nocturne_alerts_references_wall_clock";
     private const string RuleReadsExport = "nocturne_alerts_rule_reads";
+    private const string MigrateExport = "nocturne_alerts_migrate";
 
     /// <summary>Every export bound below; <see cref="Probe"/> resolves each one.</summary>
     private static readonly string[] BoundExports =
     [
-        FreeStringExport, VersionExport, TzdbVersionExport, ClockToleranceExport, HoldBoundExport, EvaluateExport, EvaluateNodeExport,
+        FreeStringExport, VersionExport, TzdbVersionExport, ClockToleranceExport, HoldBoundExport, SnoozeTrendHistoryExport,
+        EvaluateExport, EvaluateNodeExport,
         LeafPathsExport, ClassifyExport, ValidateExport, ReplayExport, DescribeExport,
-        ReferencesWallClockExport, RuleReadsExport,
-        TrackerProcessExport, TrackerForceCloseExport, TrackerCloseElapsedHysteresisExport,
+        ReferencesWallClockExport, RuleReadsExport, MigrateExport,
+        TrackerProcessExport, TrackerForceCloseExport, TrackerCloseElapsedHysteresisExport, TrackerActExport, SnoozePolicyExport,
     ];
 
     /// <summary>
@@ -139,6 +142,13 @@ public static partial class AlertsInterop
     private static partial long HoldBoundNative();
 
     /// <summary>
+    /// How far before now a lapsed snooze's trend gate reads readings, in milliseconds
+    /// (docs/alerts/engine-semantics.md §6.5). A plain integer, not freed.
+    /// </summary>
+    [LibraryImport(LibraryName, EntryPoint = SnoozeTrendHistoryExport)]
+    private static partial long SnoozeTrendHistoryNative();
+
+    /// <summary>
     /// Evaluates one rule for one tick. Request/response are the JSON envelopes
     /// documented in crates/nocturne-alerts-ffi/README.md. Must be freed with FreeString.
     /// </summary>
@@ -206,6 +216,14 @@ public static partial class AlertsInterop
     [LibraryImport(LibraryName, EntryPoint = RuleReadsExport, StringMarshalling = StringMarshalling.Utf8)]
     private static partial IntPtr RuleReadsNative(string requestJson);
 
+    /// <summary>
+    /// Rewrites one stored condition tree from condition schema 1 to schema 2. Request/response are
+    /// the JSON envelopes documented in crates/nocturne-alerts-ffi/README.md. Must be freed with
+    /// FreeString.
+    /// </summary>
+    [LibraryImport(LibraryName, EntryPoint = MigrateExport, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial IntPtr MigrateNative(string requestJson);
+
     /// <summary>Get the nocturne_alerts library version as a managed string.</summary>
     public static string GetVersion() => ConsumeString(VersionNative(), string.Empty);
 
@@ -217,6 +235,9 @@ public static partial class AlertsInterop
 
     /// <summary>The engine's hold bound (docs/alerts/engine-semantics.md §6.4).</summary>
     public static TimeSpan GetHoldBound() => TimeSpan.FromMilliseconds(HoldBoundNative());
+
+    /// <summary>The trend gate's reading history (docs/alerts/engine-semantics.md §6.5).</summary>
+    public static TimeSpan GetSnoozeTrendHistory() => TimeSpan.FromMilliseconds(SnoozeTrendHistoryNative());
 
     /// <summary>Raw evaluate call: request envelope JSON in, response envelope JSON out.</summary>
     public static string Evaluate(string requestJson) => ConsumeString(EvaluateNative(requestJson), "{}");
@@ -245,6 +266,9 @@ public static partial class AlertsInterop
 
     /// <summary>Raw rule-reads call: request envelope JSON in, response envelope JSON out.</summary>
     public static string RuleReads(string requestJson) => ConsumeString(RuleReadsNative(requestJson), "{}");
+
+    /// <summary>Raw migrate call: request envelope JSON in, response envelope JSON out.</summary>
+    public static string Migrate(string requestJson) => ConsumeString(MigrateNative(requestJson), "{}");
 
     private static string ConsumeString(IntPtr ptr, string fallback)
     {

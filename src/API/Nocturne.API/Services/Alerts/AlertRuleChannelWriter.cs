@@ -83,8 +83,8 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
 
             if (ChannelDestinations.SupersededBy(ch.ChannelType) is { } replacements)
             {
-                return $"A {WireName(ch.ChannelType)} channel has no delivery path. Use "
-                    + $"{string.Join(" or ", replacements.Select(WireName))} instead.";
+                return $"A {EnumWireNames<ChannelType>.Of(ch.ChannelType)} channel has no delivery path. Use "
+                    + $"{string.Join(" or ", replacements.Select(EnumWireNames<ChannelType>.Of))} instead.";
             }
 
             if (ChannelDestinations.RoutesToMember(ch.ChannelType))
@@ -95,10 +95,10 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
                 if (member is null)
                 {
                     return goesToSaver
-                        ? $"A {WireName(ch.ChannelType)} channel without a member to name is "
+                        ? $"A {EnumWireNames<ChannelType>.Of(ch.ChannelType)} channel without a member to name is "
                             + "delivered to the member who saves it, and this caller is not a "
                             + "member of this site."
-                        : $"A {WireName(ch.ChannelType)} channel's destination must be the subject "
+                        : $"A {EnumWireNames<ChannelType>.Of(ch.ChannelType)} channel's destination must be the subject "
                             + $"id of a member of this site; got '{ch.Destination}'.";
                 }
 
@@ -114,20 +114,23 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
                 if (ch.Destination is null)
                 {
                     var name = PlatformDisplayName(platform);
-                    return $"No linked {name} account for this user. Link {name} under "
-                        + $"Connectors & Apps, or enter a {name} user ID as the destination.";
+                    return platform == "whatsapp"
+                        ? "No linked WhatsApp account for this user. Send /connect to the Nocturne bot "
+                            + "in WhatsApp, or enter a WhatsApp number as the destination."
+                        : $"No linked {name} account for this user. Link {name} under "
+                            + $"Connectors & Apps, or enter a {name} user ID as the destination.";
                 }
             }
 
             if (ChannelDestinations.RequiresDestination(ch.ChannelType)
                 && string.IsNullOrWhiteSpace(ch.Destination))
             {
-                return $"A {WireName(ch.ChannelType)} channel requires a destination.";
+                return $"A {EnumWireNames<ChannelType>.Of(ch.ChannelType)} channel requires a destination.";
             }
 
             if (!ChannelDestinations.IsWellFormed(ch.ChannelType, ch.Destination))
             {
-                return $"A {WireName(ch.ChannelType)} channel's destination must be "
+                return $"A {EnumWireNames<ChannelType>.Of(ch.ChannelType)} channel's destination must be "
                     + $"{ChannelDestinations.DescribeDestination(ch.ChannelType)}; "
                     + $"got '{ch.Destination}'.";
             }
@@ -154,7 +157,7 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
         var bytes = System.Text.Encoding.UTF8.GetByteCount(secret);
         return bytes <= SecretMaxBytes
             ? null
-            : $"A {WireName(ch.ChannelType)} channel's signing secret must be at most "
+            : $"A {EnumWireNames<ChannelType>.Of(ch.ChannelType)} channel's signing secret must be at most "
                 + $"{SecretMaxBytes} bytes once UTF-8 encoded; got {bytes}.";
     }
 
@@ -240,12 +243,11 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
     public static readonly IReadOnlySet<string> NoStoredRecipients = new HashSet<string>();
 
     /// <summary>A chat platform's name as a person reads it.</summary>
-    internal static string PlatformDisplayName(string platform) =>
-        char.ToUpperInvariant(platform[0]) + platform[1..];
-
-    /// <summary>Serialised name of a channel type, so error text matches the request wire format.</summary>
-    private static string WireName(ChannelType channelType) =>
-        JsonSerializer.Serialize(channelType).Trim('"');
+    internal static string PlatformDisplayName(string platform) => platform switch
+    {
+        "whatsapp" => "WhatsApp",
+        _ => char.ToUpperInvariant(platform[0]) + platform[1..],
+    };
 
     /// <summary>
     /// The channels as stored, once <see cref="ResolveAndValidateAsync"/> has accepted them. A
@@ -284,11 +286,14 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
         {
             var destination = req.Destination ?? string.Empty;
             var mode = ChannelDestinations.ModeOf(req.ChannelType);
-            var stamped = mode == ChannelDestinationMode.UserSupplied && saverId is not null;
             Guid? recipient = mode == ChannelDestinationMode.LinkedIdentity
-                              && links.TryGetValue((ChannelDestinations.PlatformOf(req.ChannelType)!, destination), out var linked)
+                              && links.TryGetValue(
+                                  (ChannelDestinations.PlatformOf(req.ChannelType)!,
+                                   ChannelDestinations.LinkKey(req.ChannelType, destination)),
+                                  out var linked)
                 ? linked
                 : null;
+            var stamped = ChannelDestinations.IsTypedIn(req.ChannelType, recipient) && saverId is not null;
             return new AlertRuleChannelWrite(
                 req.ChannelType,
                 destination,
@@ -298,7 +303,8 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
                 req.DestinationLabel,
                 SerializeMetadata(req.Metadata),
                 Secret: req.Secret is null ? null : EncryptSecret(req.Secret),
-                KeepsStoredSecret: req.Secret is null);
+                KeepsStoredSecret: req.Secret is null,
+                FromLevel: req.FromLevel);
         }).ToList();
     }
 

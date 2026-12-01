@@ -3,7 +3,7 @@ import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { flushSync } from "svelte";
 import { page as pageState } from "$app/state";
-import { AlertConditionType, AlertReceiptActorKind, type ActiveExcursionResponse } from "@nocturne/api-client";
+import { AlertConditionType, AlertActorKind, type ActiveExcursionResponse } from "@nocturne/api-client";
 import { formatDateTimeCompact } from "#lib/utils/formatting.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
@@ -44,15 +44,15 @@ describe("AlertBanner", () => {
 		activeAlerts = [{
 			...firing,
 			receipts: [
-				{ actorKind: AlertReceiptActorKind.PublicLink, seenAt: new Date().toISOString() },
-				{ actorKind: AlertReceiptActorKind.Guest, actorLabel: "Grandma", seenAt: new Date().toISOString() },
+				{ actorKind: AlertActorKind.PublicLink, seenAt: new Date().toISOString() },
+				{ actorKind: AlertActorKind.Guest, actorLabel: "Grandma", seenAt: new Date().toISOString() },
 			],
 		}];
 
 		render(AlertBanner);
 
 		await expect
-			.element(page.getByText("Seen by Public link, Grandma (guest link)"))
+			.element(page.getByText("Seen by Public link and Grandma (guest link)"))
 			.toBeVisible();
 		await expect.element(page.getByRole("button", { name: "Acknowledge" })).toBeVisible();
 	});
@@ -186,6 +186,15 @@ describe("AlertBanner", () => {
 
 		await expect.element(page.getByText(/Snoozed until/)).toBeVisible();
 		expect(page.getByRole("button", { name: /Snooze for/ }).elements()).toHaveLength(0);
+	});
+
+	it("keeps a silent alert listed and marks it", async () => {
+		pageState.data = { hasAccount: true, effectivePermissions: ["alerts.readwrite", "alerts.acknowledge"] };
+		activeAlerts = [{ ...firing, activeInstances: [{ id: "i" }], silencedAt: new Date().toISOString() }];
+
+		render(AlertBanner);
+
+		await expect.element(page.getByTestId("alert-silent")).toBeVisible();
 	});
 
 	it("drops an alert once the server closes it", async () => {

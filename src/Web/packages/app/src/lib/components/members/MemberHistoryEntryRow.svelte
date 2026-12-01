@@ -10,8 +10,10 @@
     type TenantRoleDto,
   } from "@nocturne/api-client";
   import { scopeLabels } from "#lib/constants/scope-labels.svelte.js";
-  import { formatDateTime, formatMediumDate } from "#lib/utils/formatting.js";
+  import { formatDateTime, formatList, formatMediumDate } from "#lib/utils/formatting.js";
   import { accessEndDate } from "#lib/components/members/access-end.js";
+  import { RULE_OWNER_APPROVES, RULE_TEAM_DECIDES, RULE_TEAM_TRUSTED } from "#lib/teams/site-staff.svelte.js";
+  import { REACH_EVERY_PERSON, REACH_THEIR_GROUPS } from "#lib/teams/staff-reach.svelte.js";
 
   interface Props {
     entry: MemberHistoryEntry;
@@ -46,8 +48,10 @@
   }
 
   const actor = $derived(actorName(entry.actor));
+  // @wc-include
   const member = $derived(entry.member?.name ?? "a deleted member");
   const memberFirst = $derived(entry.member?.name ?? "A deleted member");
+  // @wc-include
   const by = $derived(entry.by ? (entry.by.name ?? "a deleted member") : undefined);
   const approver = $derived(entry.by ? (entry.by.name ?? "A deleted member") : actor);
   const role = $derived(
@@ -71,11 +75,11 @@
   );
   const teamRoleCount = $derived(entry.roles?.length ?? 0);
   const teamRoles = $derived(
-    (entry.roles ?? []).map((slug) => roles.find((r) => r.slug === slug)?.name ?? slug).join(", "),
+    formatList((entry.roles ?? []).map((slug) => roles.find((r) => r.slug === slug)?.name ?? slug)),
   );
   const teamLimited = $derived(entry.historyLimit === MemberHistoryLimit.TwentyFourHours);
-  const gained = $derived((entry.gained ?? []).map((p) => labels[p] ?? p).join(", "));
-  const lost = $derived((entry.lost ?? []).map((p) => labels[p] ?? p).join(", "));
+  const gained = $derived(formatList((entry.gained ?? []).map((p) => labels[p] ?? p)));
+  const lost = $derived(formatList((entry.lost ?? []).map((p) => labels[p] ?? p)));
 </script>
 
 <li class="@container flex flex-col gap-1 p-4 @md:flex-row @md:gap-6">
@@ -223,6 +227,35 @@
             {/if}
           {/if}
         {/if}
+      {:else if entry.kind === MemberHistoryKind.TeamAccessChanged}
+        {#if entry.team?.name}
+          {actor} changed what the team {entry.team.name} can do on this site.
+        {:else}
+          {actor} changed what a team that was deleted can do on this site.
+        {/if}
+        {#if teamRoleCount === 0}
+          The detail is no longer stored.
+        {:else if teamRoleCount === 1}
+          {#if teamLimited && accessEnd}
+            After this change, the team had access with the role {teamRoles} to the last 24 hours only, until {accessEnd}.
+          {:else if teamLimited}
+            After this change, the team had access with the role {teamRoles} to the last 24 hours only.
+          {:else if accessEnd}
+            After this change, the team had access with the role {teamRoles} until {accessEnd}.
+          {:else}
+            After this change, the team had access with the role {teamRoles}.
+          {/if}
+        {:else}
+          {#if teamLimited && accessEnd}
+            After this change, the team had access with the roles {teamRoles} to the last 24 hours only, until {accessEnd}.
+          {:else if teamLimited}
+            After this change, the team had access with the roles {teamRoles} to the last 24 hours only.
+          {:else if accessEnd}
+            After this change, the team had access with the roles {teamRoles} until {accessEnd}.
+          {:else}
+            After this change, the team had access with the roles {teamRoles}.
+          {/if}
+        {/if}
       {:else if entry.kind === MemberHistoryKind.TeamStaffApproved}
         {#if entry.team?.name}
           {actor} approved {member} as staff of the team {entry.team.name}.
@@ -235,19 +268,71 @@
         {:else}
           {actor} declined {member} as staff of a team that was deleted.
         {/if}
+      {:else if entry.kind === MemberHistoryKind.TeamStaffBlocked}
+        {actor} stopped {member} from seeing this site through any team.
+      {:else if entry.kind === MemberHistoryKind.TeamStaffUnblocked}
+        {actor} let {member} see this site through teams again.
       {:else if entry.kind === MemberHistoryKind.TeamStaffRuleChanged}
-        {#if entry.team?.name && entry.teamManagesStaff === false}
-          {actor} turned off "the team manages its own staff" for the team {entry.team.name}. New staff now wait for an owner's approval.
-        {:else if entry.team?.name && entry.teamManagesStaff === true}
-          {actor} let the team {entry.team.name} approve its own staff.
-        {:else if entry.teamManagesStaff === false}
-          {actor} turned off "the team manages its own staff" for a team that was deleted.
-        {:else if entry.teamManagesStaff === true}
-          {actor} let a team that was deleted approve its own staff.
+        {#if entry.team?.name && entry.staffRule === RULE_OWNER_APPROVES}
+          {actor} set the team {entry.team.name} so that an owner approves each staff member.
+        {:else if entry.team?.name && entry.staffRule === RULE_TEAM_DECIDES}
+          {actor} set the team {entry.team.name} so that the team decides who on its staff can see this site.
+        {:else if entry.team?.name && entry.staffRule === RULE_TEAM_TRUSTED}
+          {actor} set the team {entry.team.name} so that every staff member of the team can see this site.
+        {:else if entry.staffRule === RULE_OWNER_APPROVES}
+          {actor} set a team that was deleted so that an owner approves each staff member.
+        {:else if entry.staffRule === RULE_TEAM_DECIDES}
+          {actor} set a team that was deleted so that the team decides who on its staff can see this site.
+        {:else if entry.staffRule === RULE_TEAM_TRUSTED}
+          {actor} set a team that was deleted so that every staff member of the team can see this site.
         {:else if entry.team?.name}
           {actor} changed who approves the staff of the team {entry.team.name}. The detail is no longer stored.
         {:else}
           {actor} changed who approves the staff of a team that was deleted. The detail is no longer stored.
+        {/if}
+      {:else if entry.kind === MemberHistoryKind.TeamGroupPersonAdded}
+        {#if entry.team?.name}
+          The team {entry.team.name} added this site to a group.
+        {:else}
+          A team that was deleted added this site to a group.
+        {/if}
+      {:else if entry.kind === MemberHistoryKind.TeamGroupPersonRemoved}
+        {#if entry.team?.name}
+          The team {entry.team.name} removed this site from a group.
+        {:else}
+          A team that was deleted removed this site from a group.
+        {/if}
+      {:else if entry.kind === MemberHistoryKind.TeamGroupStaffAdded}
+        {#if entry.team?.name}
+          The team {entry.team.name} added {member} to a group with this site.
+        {:else}
+          A team that was deleted added {member} to a group with this site.
+        {/if}
+      {:else if entry.kind === MemberHistoryKind.TeamGroupStaffRemoved}
+        {#if entry.team?.name}
+          The team {entry.team.name} removed {member} from a group with this site.
+        {:else}
+          A team that was deleted removed {member} from a group with this site.
+        {/if}
+      {:else if entry.kind === MemberHistoryKind.TeamGroupDeleted}
+        {#if entry.team?.name}
+          The team {entry.team.name} removed a group with this site.
+        {:else}
+          A team that was deleted removed a group with this site.
+        {/if}
+      {:else if entry.kind === MemberHistoryKind.TeamStaffReachChanged}
+        {#if entry.team?.name && entry.staffReach === REACH_THEIR_GROUPS}
+          The team {entry.team.name} set its staff to see only the people in their groups.
+        {:else if entry.team?.name && entry.staffReach === REACH_EVERY_PERSON}
+          The team {entry.team.name} set its staff to see every person that the team follows.
+        {:else if entry.staffReach === REACH_THEIR_GROUPS}
+          A team that was deleted set its staff to see only the people in their groups.
+        {:else if entry.staffReach === REACH_EVERY_PERSON}
+          A team that was deleted set its staff to see every person that the team follows.
+        {:else if entry.team?.name}
+          The team {entry.team.name} changed which people its staff see. The detail is no longer stored.
+        {:else}
+          A team that was deleted changed which people its staff see. The detail is no longer stored.
         {/if}
       {:else if entry.kind === MemberHistoryKind.RolePermissionsChanged}
         {#if entry.role}

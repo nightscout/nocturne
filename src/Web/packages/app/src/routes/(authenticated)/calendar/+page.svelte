@@ -227,15 +227,6 @@
     return defs.find((d) => d.id === instance.definitionId);
   }
 
-  function formatTrackerAge(hours: number | undefined): string {
-    if (hours === undefined || hours === null) return "n/a";
-    if (hours < 1) return `${Math.floor(hours * 60)}m`;
-    if (hours < 24) return `${Math.floor(hours)}h`;
-    const days = Math.floor(hours / 24);
-    const h = Math.floor(hours % 24);
-    return h > 0 ? `${days}d ${h}h` : `${days}d`;
-  }
-
   function getTrackerLevel(instance: TrackerInstanceDto): string {
     return reachedUrgency(instance, Date.now())?.toLowerCase() ?? "none";
   }
@@ -433,7 +424,6 @@
                         getTrackerLevel={getTrackerLevel}
                         getTrackerTone={getTrackerTone}
                         formatTrackerStartTime={formatTrackerStartTime}
-                        formatTrackerAge={formatTrackerAge}
                         openCompletionDialog={openCompletionDialog}
                       />
                     {/each}

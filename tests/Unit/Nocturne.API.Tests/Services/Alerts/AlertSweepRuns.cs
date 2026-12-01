@@ -39,6 +39,9 @@ internal static class AlertSweepRuns
         repository
             .Setup(r => r.GetStandingUnevaluableNoticesAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
+        repository
+            .Setup(r => r.GetSupersessionAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AlertSupersession.None);
         return repository;
     }
 

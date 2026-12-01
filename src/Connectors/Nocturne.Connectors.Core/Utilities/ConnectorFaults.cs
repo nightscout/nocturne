@@ -1,12 +1,17 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Core.Utilities;
 
 /// <summary>
-///     The failures a connector survives by skipping what raised them. Anything outside these is a
-///     defect in the connector rather than in what the source sent, and is left to fail the run so it
-///     is seen.
+///     What a connector catch takes. A catch that skips one record, lookup or fetch of the source and
+///     lets the run go on takes a failure of the source (<see cref="IsSourceFailure"/>,
+///     <see cref="IsMalformedRecord"/>); a catch that goes on without a store the connector holds takes
+///     the store's failure (<see cref="IsStoreFailure"/>). Anything else is a defect in the connector and
+///     fails the run so it is seen. A catch that fails or records the whole type or run takes everything
+///     but the caller's cancellation (<see cref="CallerCancellation.IsNot"/>).
 /// </summary>
 public static class ConnectorFaults
 {
@@ -25,14 +30,6 @@ public static class ConnectorFaults
             or JsonException;
 
     /// <summary>
-    ///     A request that ran out of time. An HttpClient timeout surfaces as an
-    ///     <see cref="OperationCanceledException"/> while the caller's token is still live; with the
-    ///     token cancelled the same exception is a cancellation the caller asked for.
-    /// </summary>
-    public static bool IsTimeout(Exception ex, CancellationToken cancellationToken) =>
-        ex is OperationCanceledException && !cancellationToken.IsCancellationRequested;
-
-    /// <summary>
     ///     A source that did not answer usably: unreachable, refused, timed out, or answered with a
     ///     payload that will not read. A fetch catches these to report its types as not fetched and let
     ///     the rest of the run continue. A cancellation the caller asked for through
@@ -41,8 +38,16 @@ public static class ConnectorFaults
     /// </summary>
     public static bool IsSourceFailure(Exception ex, CancellationToken cancellationToken) =>
         ex is HttpRequestException or TimeoutException or IOException or InvalidDataException
-        || IsTimeout(ex, cancellationToken)
+        || CallerCancellation.IsTimeout(ex, cancellationToken)
         || IsMalformedRecord(ex);
+
+    /// <summary>
+    ///     A store the connector holds that did not answer: its database failed
+    ///     (<see cref="ConnectorStoreUnavailableException"/>) or the call timed out. A cancellation the
+    ///     caller asked for through <paramref name="cancellationToken"/> is not one.
+    /// </summary>
+    public static bool IsStoreFailure(Exception ex, CancellationToken cancellationToken) =>
+        ex is ConnectorStoreUnavailableException || CallerCancellation.IsTimeout(ex, cancellationToken);
 
     /// <summary>
     ///     The elements of a vendor array a mapper can map. A <c>null</c> element is a malformed record

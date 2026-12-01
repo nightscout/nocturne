@@ -39,7 +39,6 @@ public static class ScenarioConversions
             Name = rule.Name,
             ConditionType = conditionType,
             ConditionParams = rule.ConditionParams.GetRawText(),
-            HysteresisMinutes = rule.HysteresisMinutes,
             AutoResolveEnabled = rule.AutoResolveEnabled,
             AutoResolveParams = rule.AutoResolveParams?.GetRawText(),
             OnUnknown = rule.OnUnknown ?? AlertRuleOnUnknown.Hold,
@@ -77,6 +76,8 @@ public static class ScenarioConversions
                 ? new ApsDetermination(
                     Utc(determination.At)!.Value, determination.EventualMgdl, determination.CarbsRequiredGrams)
                 : null,
+            GlucoseSeries = ctx.GlucoseSeries?.Select(p => new GlucoseSeriesPoint(Utc(p.At)!.Value, p.Mgdl)).ToList()
+                ?? (IReadOnlyList<GlucoseSeriesPoint>)[],
             ActiveAlerts = ctx.ActiveAlerts?.ToDictionary(
                     a => a.AlertId,
                     a => new ActiveAlertSnapshot(a.State, Utc(a.TriggeredAt)!.Value, Utc(a.AcknowledgedAt)))
@@ -93,7 +94,7 @@ public static class ScenarioConversions
             TransmitterResistance = ctx.TransmitterResistance,
             TransmitterDays = ctx.TransmitterDays,
             ActiveOverride = ctx.ActiveOverride is { } ov
-                ? new OverrideSnapshot(Utc(ov.StartedAt)!.Value, null, null, null)
+                ? new OverrideSnapshot(Utc(ov.StartedAt)!.Value)
                 : null,
             ActivePumpSuspension = ctx.ActivePumpSuspension is { } ps
                 ? new PumpSuspensionSnapshot(Utc(ps.StartedAt)!.Value)
@@ -129,7 +130,11 @@ public static class ScenarioConversions
                 ?? new Dictionary<Guid, ActiveTrackerReference>(),
             SleepSessionActive = ctx.SleepSessionActive,
             SensorState = ctx.SensorState is { } sensor
-                ? new SensorStateSnapshot(ParseWireEnum<SensorState>(sensor.State)!.Value, Utc(sensor.Since), Utc(sensor.Until))
+                ? new SensorStateSnapshot(
+                    ParseWireEnum<SensorState>(sensor.State)!.Value, Utc(sensor.Since), Utc(sensor.Until),
+                    sensor.OnceLapsed is { } lapsed
+                        ? new LapsedSensorState(ParseWireEnum<SensorState>(lapsed.State)!.Value, Utc(lapsed.Since))
+                        : null)
                 : null,
         };
     }

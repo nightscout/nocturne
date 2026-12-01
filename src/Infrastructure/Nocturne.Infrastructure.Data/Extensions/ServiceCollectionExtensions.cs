@@ -17,9 +17,11 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Core.Contracts.Telemetry;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Uploads;
@@ -111,9 +113,12 @@ public static class ServiceCollectionExtensions
         // Audit config cache (singleton — uses IDbContextFactory internally)
         services.TryAddSingleton<ITenantAuditConfigCache, TenantAuditConfigCache>();
 
-        var dataSource = PostgresRuntimeOptions.BuildRuntimeDataSource(config);
-        services.AddSingleton(new ContextDataSource(dataSource));
-        services.AddSingleton(PostgresRuntimeOptions.BuildRawDataSource(config));
+        // Built once here so a bad pool setting fails at registration. Each provider builds its own
+        // pools through a factory, because a provider disposes only what it created: a pool
+        // registered as an instance keeps its connections open after its provider is disposed.
+        PostgresRuntimeOptions.BuildRuntimeDataSource(config).Dispose();
+        services.AddSingleton(_ => new ContextDataSource(PostgresRuntimeOptions.BuildRuntimeDataSource(config)));
+        services.AddSingleton(_ => PostgresRuntimeOptions.BuildRawDataSource(config));
 
         // Non-pooled: each acquisition is a fresh context, discarded after use. A faulted context
         // is never returned to a pool and reused, so a fault cannot poison later callers. Database
@@ -122,7 +127,7 @@ public static class ServiceCollectionExtensions
             (sp, options) =>
             {
                 options.UseNpgsql(
-                    dataSource,
+                    sp.GetRequiredService<ContextDataSource>().Source,
                     npgsqlOptions =>
                     {
                         npgsqlOptions.EnableRetryOnFailure(
@@ -176,6 +181,7 @@ public static class ServiceCollectionExtensions
             sp.GetService<ICategoryReadContext>(),
             sp.GetService<IAuditContext>()));
         services.TryAddSingleton(sp => new RootServiceProvider(sp));
+        services.AddScoped<ScopeConnection>();
         services.TryAddTransient<NocturneDbContextFactory>();
         services.TryAddTransient<INocturneDbContextFactory>(sp => sp.GetRequiredService<NocturneDbContextFactory>());
         services.AddScoped<IReaderCachePartition, ReaderCachePartition>();
@@ -197,6 +203,8 @@ public static class ServiceCollectionExtensions
         services.AddTransient<ITenantCreationInviteRepository, TenantCreationInviteRepository>();
         services.AddTransient<IPlatformPolicyRepository, PlatformPolicyRepository>();
         services.AddTransient<ITeamRepository, TeamRepository>();
+        services.AddTransient<IFlagRuleRepository, FlagRuleRepository>();
+        services.AddTransient<IPeopleViewRepository, PeopleViewRepository>();
         services.AddTransient<ISubjectRepository, SubjectRepository>();
         services.AddTransient<ITenantRepository, TenantRepository>();
         services.AddTransient<ITenantMembershipRepository, TenantMembershipRepository>();
@@ -214,6 +222,8 @@ public static class ServiceCollectionExtensions
         services.AddTransient<IConnectorResetJobRepository, ConnectorResetJobRepository>();
         services.TryAddSingleton(TimeProvider.System);
         services.AddTransient<IJobLedger, JobLedgerRepository>();
+        services.AddTransient<ITenantUsageReader, TenantUsageReader>();
+        services.AddTransient<IPageViewCountStore, PageViewCountRepository>();
         services.AddScoped<SourceOwnedDataRepository>();
         services.AddScoped<ISourceOwnedDataReader>(sp => sp.GetRequiredService<SourceOwnedDataRepository>());
         services.AddScoped<ISourceOwnedDataPurge>(sp => sp.GetRequiredService<SourceOwnedDataRepository>());
@@ -258,11 +268,13 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IDeviceEventRepository, DeviceEventRepository>();
         services.AddScoped<IBolusCalculationRepository, BolusCalculationRepository>();
         services.AddScoped<IDecomposedTreatmentKeys, DecomposedTreatmentKeys>();
+        services.AddScoped<IDecomposedEntryKeys, DecomposedEntryKeys>();
         services.AddScoped<IWriteBackSentRecords>(sp => sp.GetRequiredService<IDecomposedTreatmentKeys>());
         services.AddScoped<IDeviceRepository, DeviceRepository>();
 
         services.AddScoped<ILabHbA1cResultRepository, LabHbA1cResultRepository>();
         services.AddScoped<IReportSpecRepository, ReportSpecRepository>();
+        services.AddScoped<IGoalRepository, GoalRepository>();
 
         services.AddScoped<IApsSnapshotRepository, ApsSnapshotRepository>();
         services.AddScoped<IPumpSnapshotRepository, PumpSnapshotRepository>();

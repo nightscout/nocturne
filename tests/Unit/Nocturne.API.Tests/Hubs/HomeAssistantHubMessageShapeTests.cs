@@ -124,10 +124,36 @@ public class HomeAssistantHubMessageShapeTests
 
         PropertyNames(json).Should().BeEquivalentTo(
             "kind", "alertType", "ruleName", "glucoseValue", "trend", "trendRate", "readingTimestamp",
-            "excursionId", "instanceId", "tenantId", "subjectName", "activeExcursionCount", "severity");
+            "excursionId", "instanceId", "tenantId", "subjectName", "activeExcursionCount", "severity", "level");
         json.GetProperty("kind").GetString().Should().Be("excursion");
         json.GetProperty("alertType").GetString().Should().Be("threshold");
         json.GetProperty("severity").GetString().Should().Be("critical");
+        json.GetProperty("level").GetInt32().Should().Be(0);
+    }
+
+    [Fact]
+    public void AlertDispatch_OfARepeatCarriesItsLevelAndCause()
+    {
+        var json = Wire(new AlertPayload
+        {
+            AlertType = AlertConditionType.Threshold,
+            RuleName = "Urgent Low",
+            GlucoseValue = 55,
+            Trend = null,
+            TrendRate = -2.0m,
+            ReadingTimestamp = At,
+            ExcursionId = ExcursionId,
+            InstanceId = RuleId,
+            TenantId = TenantId,
+            SubjectName = "Test User",
+            ActiveExcursionCount = 1,
+            Severity = AlertRuleSeverity.Critical,
+            Level = 3,
+            Cause = AlertRenotifyCause.SnoozeLapse,
+        });
+
+        json.GetProperty("level").GetInt32().Should().Be(3);
+        json.GetProperty("cause").GetString().Should().Be("snooze_lapse");
     }
 
     [Fact]

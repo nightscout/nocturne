@@ -2,8 +2,10 @@ using System.Text.Json;
 using FluentAssertions;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
+using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
 using Xunit;
 using static Nocturne.API.Tests.Reports.RecordDatasetTests;
 
@@ -66,24 +68,41 @@ public class PeriodComparisonTests
         validation.Errors.Should().OnlyContain(e => !e.Message.Contains("System.") && !e.Message.Contains("Nocturne."));
     }
 
-    private static PeriodComparisonDataset.Side Side(double target, double mean, double? cv, InsulinDeliveryStatistics? insulin = null, int count = 2016) => new(
-        new ExtendedGlucoseAnalytics
+    private static PeriodComparisonCalculator.PeriodFigures Side(
+        double target,
+        double mean,
+        double? cv,
+        InsulinDeliveryStatistics? insulin = null,
+        int count = 2016,
+        double veryLow = 1,
+        double gmi = 6.9,
+        double? ownRange = null) => new(
+        new ReportAnalysisResult
         {
-            BasicStats = new BasicGlucoseStats { Count = count, Mean = mean, Median = mean - 5 },
-            TimeInRange = new TimeInRangeMetrics
+            Analysis = new ExtendedGlucoseAnalytics
             {
-                Percentages = new TimeInRangePercentages { VeryLow = 1, Low = 3, Target = target, High = 96 - target - 5, VeryHigh = 5 },
+                BasicStats = new BasicGlucoseStats { Count = count, Mean = mean, Median = mean - 5 },
+                TimeInRange = new TimeInRangeMetrics
+                {
+                    Percentages = new TimeInRangePercentages { VeryLow = veryLow, Low = 3, Target = target, High = 96 - target - 5, VeryHigh = 5 },
+                },
+                GlycemicVariability = cv is { } c ? new GlycemicVariability { CoefficientOfVariation = c, StandardDeviation = mean * c / 100 } : null,
+                GMI = new GlucoseManagementIndicator { Value = gmi },
             },
-            GlycemicVariability = cv is { } c ? new GlycemicVariability { CoefficientOfVariation = c, StandardDeviation = mean * c / 100 } : null,
-            GMI = new GlucoseManagementIndicator { Value = 6.9 },
+            PersonalRange = ownRange is { } own ? new PersonalRangeTimeInRange { InRangePercent = own } : null,
         },
-        insulin);
+        insulin ?? new InsulinDeliveryStatistics());
+
+    /// <summary>The dataset's rows over the calculator's comparison of two periods, by figure key.</summary>
+    private static Dictionary<string, IReadOnlyDictionary<string, object?>> Rows(
+        PeriodComparisonCalculator.PeriodFigures a, PeriodComparisonCalculator.PeriodFigures b, bool treatments, bool useMmol = false) =>
+        PeriodComparisonDataset.Rows(PeriodComparisonCalculator.Build(a, b, useMmol ? GlucoseUnit.Mmol : GlucoseUnit.MgDl), treatments)
+            .ToDictionary(r => (string)r["metric"]!);
 
     [Fact]
     public void Each_figure_is_a_row_with_both_values_the_change_and_a_verdict_only_where_one_way_is_better()
     {
-        var rows = PeriodComparisonDataset.Rows(Side(60, 160, 38), Side(70, 150, 34), treatments: false, useMmol: false)
-            .ToDictionary(r => (string)r["metric"]!);
+        var rows = Rows(Side(60, 160, 38), Side(70, 150, 34), treatments: false);
 
         rows["inRange"].Should().Contain(new Dictionary<string, object?>
         {
@@ -96,32 +115,96 @@ public class PeriodComparisonTests
         rows["mean"]["verdict"].Should().BeNull("neither a lower nor a higher mean is better in itself");
         rows["mean"]["delta"].Should().Be(-10.0);
         rows["mean"]["unit"].Should().Be("mg/dL");
-        rows.Keys.Should().NotContain(["insulinPerDay", "basalPerDay", "basalPercent", "bolusesPerDay", "carbsPerDay", "icr"]);
+        rows.Keys.Should().NotContain(["insulinPerDay", "basalPerDay", "basalPercent", "bolusesPerDay", "carbsPerDay", "icr", "inOwnRange"]);
         rows.Values.Where(r => r["color"] is not null).Select(r => r["metric"]).Should().Equal("veryLow", "low", "inRange", "high", "veryHigh");
     }
 
     [Fact]
-    public void Glucose_figures_are_in_the_display_unit_and_a_side_without_readings_has_no_figures()
+    public void Every_number_of_a_row_is_the_calculators()
     {
-        var rows = PeriodComparisonDataset.Rows(Side(60, 180, 38, count: 0), Side(70, 180, 34), treatments: true, useMmol: true)
-            .ToDictionary(r => (string)r["metric"]!);
+        var insulin = new InsulinDeliveryStatistics { InsulinEventCount = 30, Tdd = 42.04, IcRatio = 9.876, CarbCount = 12, CarbsPerDay = 180.4 };
+        var a = Side(60, 160.4, 38, insulin, veryLow: 0, gmi: 6.84, ownRange: 55.4);
+        var b = Side(70, 150.6, 34, insulin, veryLow: 2, gmi: 6.91, ownRange: 61.2);
+        var comparison = PeriodComparisonCalculator.Build(a, b, GlucoseUnit.MgDl);
+
+        var rows = PeriodComparisonDataset.Rows(comparison, treatments: true);
+
+        var figures = PeriodComparisonDataset.Figures.ToDictionary(f => f.Key, f => f.Metric);
+        foreach (var row in rows)
+        {
+            var metric = comparison.Metrics.Single(m => m.Metric == figures[(string)row["metric"]!]);
+            (row["a"], row["b"], row["delta"]).Should().Be(((object?)metric.ValueA, (object?)metric.ValueB, (object?)metric.Delta), (string)row["metric"]!);
+        }
+        rows.Should().HaveCount(comparison.Metrics.Count, "each figure the calculator compares has one row");
+    }
+
+    [Fact]
+    public void A_figure_is_in_the_glucose_unit_exactly_where_the_calculator_converts_it()
+    {
+        foreach (var figure in PeriodComparisonDataset.Figures)
+            (figure.Unit == PeriodComparisonDataset.GlucoseUnitToken).Should().Be(PeriodComparisonCalculator.IsGlucose(figure.Metric), figure.Key);
+    }
+
+    [Fact]
+    public void The_change_is_taken_on_the_unrounded_values_at_the_calculators_precision()
+    {
+        var insulin = new InsulinDeliveryStatistics { InsulinEventCount = 30, Tdd = 42.04, IcRatio = 9.876 };
+        var rows = Rows(Side(60, 160.4, 38, insulin, gmi: 6.84), Side(70, 150.6, 34, insulin, gmi: 6.91), treatments: true);
+
+        (rows["mean"]["a"], rows["mean"]["b"], rows["mean"]["delta"]).Should().Be(((object?)160.0, (object?)151.0, (object?)-10.0),
+            "160.4 to 150.6 is a fall of 9.8, which is 10 at the figure's rounding, not the 9 between the rounded values");
+        (rows["gmi"]["a"], rows["gmi"]["b"], rows["gmi"]["delta"]).Should().Be(((object?)6.8, (object?)6.9, (object?)0.07),
+            "GMI is shown to one decimal and its change to two");
+        rows["gmi"]["verdict"].Should().Be("worse");
+        rows["icr"]["a"].Should().Be(9.88, "the carb ratio is shown to two decimals");
+    }
+
+    [Fact]
+    public void A_figure_that_starts_at_zero_has_a_change_and_no_percent_change()
+    {
+        var rows = Rows(Side(60, 160, 38, veryLow: 0), Side(70, 150, 34, veryLow: 2), treatments: false);
+
+        rows["veryLow"].Should().Contain(new Dictionary<string, object?>
+        {
+            ["a"] = 0.0, ["b"] = 2.0, ["delta"] = 2.0, ["changePercent"] = null, ["direction"] = "up", ["verdict"] = "worse",
+        });
+    }
+
+    [Fact]
+    public void The_own_range_figure_is_a_row_of_the_ranges_group_without_a_band_colour()
+    {
+        var rows = Rows(Side(60, 160, 38, ownRange: 55.4), Side(70, 150, 34, ownRange: 61.2), treatments: false);
+
+        rows["inOwnRange"].Should().Contain(new Dictionary<string, object?>
+        {
+            ["group"] = "Time in each range", ["label"] = "In own range", ["a"] = 55.4, ["b"] = 61.2, ["delta"] = 5.8, ["unit"] = "%",
+            ["verdict"] = "better", ["color"] = null,
+        });
+    }
+
+    [Fact]
+    public void Glucose_figures_are_in_the_display_unit_and_a_side_without_readings_has_only_its_insulin_figures()
+    {
+        var insulin = new InsulinDeliveryStatistics { InsulinEventCount = 30, Tdd = 42.04 };
+        var rows = Rows(Side(60, 180, 38, insulin, count: 0), Side(70, 180, 34, insulin), treatments: true, useMmol: true);
 
         rows["mean"]["b"].Should().Be(10.0);
         rows["mean"]["unit"].Should().Be("mmol/L");
         rows["mean"]["a"].Should().BeNull();
         rows["mean"]["delta"].Should().BeNull();
         rows["mean"]["verdict"].Should().BeNull();
-        rows["insulinPerDay"]["a"].Should().BeNull("no insulin record was read on either side");
+        rows["insulinPerDay"]["a"].Should().Be(42.0, "insulin figures are read from insulin records, not readings");
+        rows["insulinPerDay"]["b"].Should().Be(42.0);
     }
 
     [Fact]
     public void Insulin_rows_need_treatments_and_count_only_a_period_with_insulin_records()
     {
         var insulin = new InsulinDeliveryStatistics { InsulinEventCount = 30, Tdd = 42.04, TotalBasalPerDay = 20, BasalPercent = 47.6, CarbCount = 0 };
-        var rows = PeriodComparisonDataset.Rows(Side(60, 160, 38, insulin), Side(70, 150, 34, insulin), treatments: true, useMmol: false)
-            .ToDictionary(r => (string)r["metric"]!);
+        var rows = Rows(Side(60, 160, 38, insulin), Side(70, 150, 34), treatments: true);
 
         rows["insulinPerDay"]["a"].Should().Be(42.0);
+        rows["insulinPerDay"]["b"].Should().BeNull("no insulin record was read in period B");
         rows["insulinPerDay"]["verdict"].Should().BeNull();
         rows["carbsPerDay"]["a"].Should().BeNull("a period with no carb entries has nothing to average");
     }
@@ -166,6 +249,40 @@ public class PeriodComparisonTests
         panel.Rows.Select(r => r["metric"]).Should().Contain("insulinPerDay");
         panel.Summary.Should().NotContain("not shown");
         readLog.Datasets.Should().Equal("glucose", "treatments");
+    }
+
+    [Fact]
+    public async Task With_therapy_read_the_own_range_row_is_read_for_each_period_and_recorded()
+    {
+        var harness = new Harness();
+        harness.WithTargetRange(("00:00", 80, 160));
+        var (runner, context, readLog) = harness.Arrange(Scope.GlucoseRead, Scope.TherapyRead);
+
+        var panel = (await runner.RunAsync(Spec("""
+            { "version": 1, "panels": [ { "dataset": { "name": "period_comparison", "preset": "last7-prior7" }, "kind": "comparison" } ] }
+            """), context, CancellationToken.None)).Panels.Single();
+
+        var own = panel.Rows.Single(r => (string?)r["metric"] == "inOwnRange");
+        own["a"].Should().BeOfType<double>();
+        own["b"].Should().BeOfType<double>();
+        own["label"].Should().Be("In own range");
+        harness.VerifyNoInsulinRead();
+        readLog.Datasets.Should().Equal("glucose", "profiles");
+    }
+
+    [Fact]
+    public async Task Without_therapy_read_no_target_range_is_read_and_there_is_no_own_range_row()
+    {
+        var harness = new Harness();
+        harness.WithTargetRange(("00:00", 80, 160));
+        var (runner, context, _) = harness.Arrange(Scope.GlucoseRead, Scope.TreatmentsRead);
+
+        var panel = (await runner.RunAsync(Spec("""
+            { "version": 1, "panels": [ { "dataset": { "name": "period_comparison", "preset": "last7-prior7" }, "kind": "comparison" } ] }
+            """), context, CancellationToken.None)).Panels.Single();
+
+        panel.Rows.Select(r => r["metric"]).Should().NotContain("inOwnRange");
+        harness.ScheduleReads.Should().Be(0);
     }
 
     [Fact]

@@ -16,6 +16,11 @@ public class GlookoConnectorInstaller()
         })
 {
     /// <inheritdoc />
-    protected override void InstallAdditional(IServiceCollection services, GlookoConnectorConfiguration config) =>
+    protected override void InstallAdditional(IServiceCollection services, GlookoConnectorConfiguration config)
+    {
         services.AddConnectorCredentialVerifier<GlookoCredentialVerifier>();
+        services.AddHttpClient(GlookoAuthTokenProvider.RegionLookupClientName)
+            .ConfigureConnectorClient(
+                null, userAgent: GlookoConstants.UserAgent, timeout: GlookoConstants.RegionLookupTimeout);
+    }
 }

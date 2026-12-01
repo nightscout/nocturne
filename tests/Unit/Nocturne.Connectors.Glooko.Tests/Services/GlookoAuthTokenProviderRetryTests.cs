@@ -45,7 +45,7 @@ public class GlookoAuthTokenProviderRetryTests
         var token = await AuthenticateAsync(handler);
 
         token.Should().BeNull();
-        handler.CallCount.Should().Be(1, "retrying a rejected credential cannot help and risks lockout");
+        handler.SignInCount.Should().Be(1, "retrying a rejected credential cannot help and risks lockout");
     }
 
     /// <summary>
@@ -130,6 +130,7 @@ public class GlookoAuthTokenProviderRetryTests
         {
             Email = "someone@example.com",
             Password = "hunter2",
+            Server = GlookoConstants.RegionUS,
             UseV3Api = useV3Api,
             MaxRetryAttempts = maxRetryAttempts
         };
@@ -153,11 +154,15 @@ public class GlookoAuthTokenProviderRetryTests
         : HttpMessageHandler
     {
         private int _callCount;
+        private int _signInCount;
         public int CallCount => _callCount;
+        public int SignInCount => _signInCount;
 
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (request.RequestUri!.AbsolutePath.Contains("sign_in", StringComparison.Ordinal))
+                Interlocked.Increment(ref _signInCount);
             var index = Interlocked.Increment(ref _callCount) - 1;
             var step = steps[Math.Min(index, steps.Length - 1)];
             return Task.FromResult(step(request));

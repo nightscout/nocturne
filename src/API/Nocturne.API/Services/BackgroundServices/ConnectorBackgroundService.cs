@@ -10,6 +10,7 @@ using Nocturne.API.Services.Jobs;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Core.Models;
 
 namespace Nocturne.API.Services.BackgroundServices;
 
@@ -25,10 +26,15 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// A run loads the tenant's configuration afresh through
 /// <see cref="IConnectorConfigurationLoader{TConfig}"/>, syncs it when it is enabled, and comes due
 /// again after <c>SyncIntervalMinutes</c>, or sooner when <see cref="GetAlignedSyncTimeAsync"/> says
-/// the source has new data then. A tenant with no usable configuration is parked for
-/// <see cref="UnconfiguredRecheckInterval"/>, and a configuration write reopens it a minute later
-/// (<see cref="RequestConfigurationRead"/>). A sync that throws or times out fails the run, and the
-/// ledger retries it after its backoff, capped at <see cref="ConnectorMaxBackoff"/>.
+/// the source has new data then. A sync that throws or times out fails the run, and the ledger
+/// retries it after its backoff, capped at <see cref="ConnectorMaxBackoff"/>.
+/// </para>
+/// <para>
+/// Every tenant gets a row, and most tenants never configure most connectors. A tenant with no stored
+/// configuration finishes its row: only a configuration write can store one, and the write's request
+/// (<see cref="RequestConfigurationRead"/>) makes the row due a minute later. A tenant whose stored
+/// configuration is not usable is parked for <see cref="UnconfiguredRecheckInterval"/>, since it can
+/// become usable without a write.
 /// </para>
 /// <para>
 /// A tenant's row is first due at its <see cref="JobPhase"/> within <see cref="Spread"/>, and every
@@ -97,7 +103,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     /// <param name="ledger">The job ledger a configuration write or listener event makes a tenant due in.</param>
     /// <param name="logger">Logger instance.</param>
     /// <param name="timeProvider">Clock the schedule is computed against.</param>
-    /// <param name="nudge">Delivers configuration writes for this connector; absent, a change is noticed on the tenant's next run.</param>
+    /// <param name="nudge">Delivers configuration writes for this connector; absent, a change is noticed on the tenant's next run, which a tenant with no stored configuration never has.</param>
     /// <param name="metrics">Connector sync instruments; absent, the sync runs unmeasured.</param>
     /// <param name="runGuard">Refuses a sync for a key another run already holds; absent, no exclusion.</param>
     protected ConnectorBackgroundService(
@@ -131,6 +137,8 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     /// <summary>A minute: the shortest interval a tenant can configure.</summary>
     public TimeSpan Spread => TimeSpan.FromMinutes(1);
 
+    public bool SkipsInactiveTenants => true;
+
     /// <summary>
     /// Leaves slots to the other jobs while every connector's tenants are stuck against unreachable
     /// upstreams, each run held to <see cref="PerTenantSyncTimeout"/>: the cap is shared by every
@@ -155,7 +163,15 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     /// <see cref="ConnectorPollerNudge"/> delivers, whenever it was due before. A request made while
     /// the tenant's sync runs is kept, and the run that follows reads it.
     /// </summary>
-    private void RequestConfigurationRead(Guid tenantId) => _ = RequestAsync(tenantId, ConfigurationSettleDelay);
+    private void RequestConfigurationRead(Guid tenantId) =>
+        _ = RequestAsync(tenantId, ConfigurationSettleDelay, ConfigurationRequestRetryDelays);
+
+    /// <summary>
+    /// The waits before each further attempt at a configuration write's request: a tenant with no
+    /// configuration stored before the write has a finished row, which nothing but this request reopens.
+    /// </summary>
+    internal static readonly TimeSpan[] ConfigurationRequestRetryDelays =
+        [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30)];
 
     /// <summary>
     /// Makes the tenant due now for a real-time listener's event. Events within
@@ -170,26 +186,48 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             return;
 
         _lastNudgeByTenant[tenantId] = now;
-        _ = RequestAsync(tenantId, TimeSpan.Zero);
+        _ = RequestAsync(tenantId, TimeSpan.Zero, []);
     }
 
-    private async Task RequestAsync(Guid tenantId, TimeSpan after)
+    private async Task RequestAsync(Guid tenantId, TimeSpan after, IReadOnlyList<TimeSpan> retryDelays)
     {
-        try
+        for (var attempt = 0; ; attempt++)
         {
-            await (after == TimeSpan.Zero
-                ? _ledger.RequestAsync(Name, tenantId, CancellationToken.None)
-                : _ledger.RequestAsync(Name, tenantId, after, CancellationToken.None));
-            Logger.LogDebug(
-                "Sync requested for {ConnectorName} tenant {TenantId} in {After}",
-                ConnectorName, tenantId, after);
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(
-                ex,
-                "Could not request a {ConnectorName} sync for tenant {TenantId}; it syncs at its next due time",
-                ConnectorName, tenantId);
+            try
+            {
+                await (after == TimeSpan.Zero
+                    ? _ledger.RequestAsync(Name, tenantId, CancellationToken.None)
+                    : _ledger.RequestAsync(Name, tenantId, after, CancellationToken.None));
+                Logger.LogDebug(
+                    "Sync requested for {ConnectorName} tenant {TenantId} in {After}",
+                    ConnectorName, tenantId, after);
+                return;
+            }
+            catch (Exception ex) when (attempt < retryDelays.Count)
+            {
+                Logger.LogWarning(
+                    ex,
+                    "Could not request a {ConnectorName} sync for tenant {TenantId}; trying again in {Delay}",
+                    ConnectorName, tenantId, retryDelays[attempt]);
+            }
+            catch (Exception ex) when (retryDelays.Count == 0)
+            {
+                Logger.LogWarning(
+                    ex,
+                    "Could not request a {ConnectorName} sync for tenant {TenantId}; it syncs at its next due time",
+                    ConnectorName, tenantId);
+                return;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError(
+                    ex,
+                    "Could not request a {ConnectorName} sync for tenant {TenantId}; it syncs at its next due time, and a tenant that had no configuration stored before this write not until its configuration is written again",
+                    ConnectorName, tenantId);
+                return;
+            }
+
+            await Task.Delay(retryDelays[attempt], _timeProvider);
         }
     }
 
@@ -207,9 +245,11 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     protected static string AuditEndpoint => $"connector:{Registration.ConnectorId}";
 
     /// <summary>
-    /// How long a tenant with no usable configuration is parked: enablement can change without a
-    /// configuration write (platform options from the environment, a secret that decrypts again after
-    /// a key restore), and a write's request still reopens the row within a minute.
+    /// How long a tenant whose stored configuration is not usable (turned off, missing a required
+    /// value, or with secrets that do not decrypt) is parked. It can become usable without a
+    /// configuration write: a connector default from the environment, a secret that decrypts again
+    /// after a key restore, a release that reads the configuration differently. A write's request still
+    /// reopens the row within a minute.
     /// </summary>
     internal static readonly TimeSpan UnconfiguredRecheckInterval = TimeSpan.FromDays(1);
 
@@ -378,8 +418,6 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
         var tenant = run.Tenant!;
-        if (!tenant.IsActive)
-            return JobOutcome.Resume(null, run.StartedAt + IScheduledJob.InactiveTenantRecheck);
 
         // Waiting for a slot is not the tenant's time, so the timeout starts once one is held.
         using var slot = await AcquireSlotAsync(tenant.Slug, ct);
@@ -441,7 +479,13 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             .LoadForTenantAsync(stoppingToken);
 
         if (!config.Enabled || config.SyncIntervalMinutes <= 0)
-            return JobOutcome.Resume(null, run.StartedAt + UnconfiguredRecheckInterval);
+        {
+            var stored = await run.Services.GetRequiredService<IConnectorConfigurationService>()
+                .GetConfigurationAsync(ConnectorName, stoppingToken);
+            return stored is null
+                ? JobOutcome.Done
+                : JobOutcome.Resume(null, run.StartedAt + UnconfiguredRecheckInterval);
+        }
 
         var intervalDue = OnPhase(run.StartedAt, TimeSpan.FromMinutes(config.SyncIntervalMinutes), tenantId);
 
@@ -521,7 +565,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                 cancellationToken: stoppingToken);
 
             var aligned = await AlignedSyncAtAsync(run.Services, tenantSlug, config, stoppingToken);
-            return JobOutcome.Resume(null, aligned < intervalDue ? aligned.Value : intervalDue);
+            return JobOutcome.Resume(null, TimeBounds.Earlier(intervalDue, aligned));
         }
 
         // Distinct because the same message repeats per chunk; see
@@ -577,8 +621,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             return null;
 
         var earliest = UtcNow + MinimumAlignedSyncSpacing;
-        if (at < earliest)
-            at = earliest;
+        at = TimeBounds.Later(earliest, at);
 
         Logger.LogDebug(
             "{ConnectorName} next sync for tenant {TenantSlug} aligned to {AlignedAt:HH:mm:ss} UTC",

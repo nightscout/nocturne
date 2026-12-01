@@ -51,6 +51,9 @@ public enum OAuthScope
     [EnumMember(Value = "reports.read"), JsonStringEnumMemberName("reports.read")]
     ReportsRead,
 
+    [EnumMember(Value = "goals.write"), JsonStringEnumMemberName("goals.write")]
+    GoalsWrite,
+
     [EnumMember(Value = "identity.read"), JsonStringEnumMemberName("identity.read")]
     IdentityRead,
 
@@ -92,6 +95,9 @@ public enum OAuthScope
 
     [EnumMember(Value = "device.actuate"), JsonStringEnumMemberName("device.actuate")]
     DeviceActuate,
+
+    [EnumMember(Value = "notifications.send"), JsonStringEnumMemberName("notifications.send")]
+    NotificationsSend,
 
     [EnumMember(Value = "health.read"), JsonStringEnumMemberName("health.read")]
     HealthRead,

@@ -5,7 +5,6 @@ using Moq;
 using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data;
@@ -31,26 +30,10 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
     private static readonly DateTime HeldSince = new(2026, 11, 20, 8, 0, 0, DateTimeKind.Utc);
     private static DateTime Bound => HeldSince + RustAlertEngine.HoldBound();
 
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
-        public async Task InitializeAsync()
-        {
-            var database = await SharedPostgres.CreateMigratedDatabaseAsync("held_notice");
-            AppConnectionString = database.AppConnectionString;
-            MigratorConnectionString = database.MigratorConnectionString;
-        }
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("held_notice");
 
     private NocturneDbContext Context(Guid tenant) =>
-        new(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(database.AppConnectionString)
-            .AddInterceptors(new TenantConnectionInterceptor())
-            .Options) { TenantId = tenant };
+        TestContexts.Context(database.AppConnectionString, tenant);
 
     /// <summary>A repository on connections of its own, as one instance of the API has.</summary>
     private AlertRepository Instance(Guid tenant) => new(new SuppliedContextFactory(() => Context(tenant)));
@@ -65,14 +48,7 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
         {
             await conn.OpenAsync();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
-                INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-                VALUES (@id, @slug, 'held-test', true, now(), now())
-                """;
-            cmd.Parameters.Add(new NpgsqlParameter("@id", tenant));
-            cmd.Parameters.Add(new NpgsqlParameter("@slug", $"held-{tenant:N}"));
-            await cmd.ExecuteNonQueryAsync();
+            await conn.SeedTenantAsync(tenant, $"held-{tenant:N}", "held-test");
         }
 
         var rule = Guid.CreateVersion7();
@@ -83,7 +59,7 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
             TenantId = tenant,
             Name = "Urgent Low",
             ConditionType = AlertConditionType.Threshold,
-            ConditionParams = """{"direction": "below", "value": 54}""",
+            ConditionParams = """{"schema_version": 2, "operator": "<", "value": 54}""",
             Severity = AlertRuleSeverity.Critical,
             IsEnabled = true,
             CreatedAt = HeldSince,
@@ -103,7 +79,7 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
     }
 
     private static AlertRuleSnapshot Snapshot(Guid tenant, Guid rule) =>
-        new(rule, tenant, "Urgent Low", AlertConditionType.Threshold, """{"direction": "below", "value": 54}""",
+        new(rule, tenant, "Urgent Low", AlertConditionType.Threshold, """{"schema_version": 2, "operator": "<", "value": 54}""",
             AlertRuleSeverity.Critical, "{}", 0, false, null);
 
     private sealed record Sent(Mock<IAlertDeliveryService> Delivery, HeldRuleNotice Notice);
@@ -120,7 +96,7 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
         var enricher = new Mock<ISensorContextEnricher>();
         enricher.Setup(e => e.EnrichAsync(It.IsAny<SensorContext>(), It.IsAny<IEnumerable<AlertRuleSnapshot>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SensorContext { LatestValue = null, LatestTimestamp = null, TrendRate = null, LastReadingAt = null });
-        var tenantAccessor = Mock.Of<ITenantAccessor>(a => a.TenantId == tenant);
+        var tenantAccessor = SettableTenantAccessor.Resolved(tenant);
         return new Sent(delivery, new HeldRuleNotice(
             repository ?? Instance(tenant), rules.Object, tenantAccessor, delivery.Object, enricher.Object,
             Mock.Of<IExcursionResolutionHandler>(), TimeProvider.System, NullLogger<HeldRuleNotice>.Instance));
@@ -171,7 +147,7 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
         (await repository.GetActiveAlertSnapshotsAsync(CancellationToken.None)).Should().BeEmpty();
         (await repository.GetStandingUnevaluableNoticesAsync(null, CancellationToken.None)).Should().BeEmpty();
         (await repository.GetStandingHeldNoticesAsync(rule, CancellationToken.None))
-            .Should().Equal(new StandingHeldNotice(notice.ExcursionId, notice.InstanceId, rule, HeldSince, false));
+            .Should().Equal(new StandingHeldNotice(notice.ExcursionId, notice.InstanceId, rule, HeldSince, false, Bound));
         var snapshot = (await repository.GetExcursionRuleAsync(notice.ExcursionId, CancellationToken.None))!;
         (snapshot.IsHeldNotice, snapshot.IsUnevaluableNotice).Should().Be((true, false));
     }
@@ -250,13 +226,14 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
             .Should().BeEmpty();
     }
 
-    /// <summary>A repository whose record of one rule's notice fails, as a broken write does.</summary>
-    private sealed class FailingFor(Guid failing, Func<NocturneDbContext> create) : AlertRepository(new SuppliedContextFactory(create))
+    /// <summary>A repository whose record of one rule's notice fails with <paramref name="failure"/>.</summary>
+    private sealed class FailingFor(Guid failing, Exception failure, Func<NocturneDbContext> create)
+        : AlertRepository(new SuppliedContextFactory(create))
     {
         public override Task<NoticeRecorded?> RecordHeldNoticeAsync(
             Guid ruleId, DateTime heldSince, DateTime at, CancellationToken ct) =>
             ruleId == failing
-                ? throw new DbUpdateException("the write failed")
+                ? throw failure
                 : base.RecordHeldNoticeAsync(ruleId, heldSince, at, ct);
     }
 
@@ -270,7 +247,7 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
             db.AlertRules.Add(new AlertRuleEntity
             {
                 Id = other, TenantId = tenant, Name = "Urgent Low", ConditionType = AlertConditionType.Threshold,
-                ConditionParams = """{"direction": "below", "value": 54}""", Severity = AlertRuleSeverity.Critical,
+                ConditionParams = """{"schema_version": 2, "operator": "<", "value": 54}""", Severity = AlertRuleSeverity.Critical,
                 IsEnabled = true, CreatedAt = HeldSince, UpdatedAt = HeldSince,
             });
             db.AlertTrackerState.Add(new AlertTrackerStateEntity
@@ -281,7 +258,8 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
             await db.SaveChangesAsync();
         }
 
-        var sent = Process(tenant, failing, repository: new FailingFor(failing, () => Context(tenant)));
+        var sent = Process(
+            tenant, failing, repository: new FailingFor(failing, new DbUpdateException("the write failed"), () => Context(tenant)));
         await sent.Notice.CheckAsync([Snapshot(tenant, failing), Snapshot(tenant, other)], CancellationToken.None);
 
         sent.Delivery.Verify(d => d.DispatchAsync(
@@ -289,6 +267,18 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
             It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()), Times.Once);
         (await Instance(tenant).GetStandingHeldNoticesAsync(other, CancellationToken.None)).Should().ContainSingle();
         (await Instance(tenant).GetStandingHeldNoticesAsync(failing, CancellationToken.None)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_defect_in_a_notice_is_not_swallowed()
+    {
+        var (tenant, failing) = await SeedAsync();
+        var defect = new InvalidOperationException("a second operation was started on this context");
+
+        var sent = Process(tenant, failing, repository: new FailingFor(failing, defect, () => Context(tenant)));
+        var check = () => sent.Notice.CheckAsync([Snapshot(tenant, failing)], CancellationToken.None);
+
+        (await check.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(defect);
     }
 
     [Fact]

@@ -6,8 +6,8 @@
 | .NET integration, database | `tests/Integration/Nocturne.Infrastructure.Data.Tests`, `Nocturne.Connectors.Tests`, `Category=Integration` in `tests/Unit/Nocturne.API.Tests` | xUnit, one shared Postgres container | `integration-db` |
 | .NET integration, API | `tests/Integration/Nocturne.API.Tests` | the API in-process on a real port, shared Postgres; Nightscout + MongoDB containers for parity and migration | `integration-api` |
 | Alert engine parity | `tests/Parity`, `tests/Unit/Nocturne.Alerts.Native.Tests` | golden corpus, Rust FFI | `alert-corpus-check`, `alerts-ffi-parity` |
-| Web unit | `src/Web/packages/{app,bot,bridge,cms,portal}` | vitest (node) | `web-app-tests`, `web-static` |
-| Web components | `src/Web/packages/app/**/*.svelte.test.ts` | vitest browser mode, headless chromium | `web-app-tests` |
+| Web unit | `src/Web/packages/{app,bot,bridge,cms,portal}` | vitest (node) | `web-app-unit`, `web-static` |
+| Web components | `src/Web/packages/app/**/*.svelte.test.ts` | vitest browser mode, headless chromium | `web-app-browser`, four shards (`--shard`) |
 | Web server render | `src/Web/packages/app/**/*.render.test.ts` | vitest | `web-static` |
 | End to end | `e2e/` | docker compose on the production images, vitest (API) + Playwright (web) | `e2e` |
 | Migration upgrade | `e2e/scripts/migration-upgrade.ts` | the latest release, then this checkout, on one database | `migration-upgrade` |
@@ -16,6 +16,23 @@
 No test starts Aspire. Docker is required for everything but the unit suites.
 
 ## Running
+
+Locally, run tests through `scripts/test-gate.sh`, and only the tests near your change; the full
+suites and e2e run in CI. `AGENTS.md` ("Running tests locally") has the commands. The gate takes
+turns with every other run on the machine (`HEAVY_SLOTS` machine-wide slots, the owner format and
+dead-holder rules at the top of its slot functions) and shares one Postgres container,
+`nocturne-test-pg`, between them.
+
+That container reaches `SharedPostgres` as `NOCTURNE_TEST_PG`, a superuser connection string: with
+it set, a test process starts no container and keeps to databases named `ntr_<run>_…` on that
+server, which it drops on exit (and the next process drops those of a run that died). A test
+process that loses its hold on the server (a restart, or the machine asleep) fails its next
+fixture rather than run on. Any PostgreSQL 17 server kept for tests will do, since `SharedPostgres`
+resets the passwords of the `nocturne_*` roles on it. A database name a fixture asks for may take
+50 bytes, so that the 13 bytes of a shared server's prefix keep it within PostgreSQL's 63, in CI too.
+
+What CI and the gate run underneath (these start one Postgres container per test process unless
+`NOCTURNE_TEST_PG` is set):
 
 ```bash
 # .NET unit tests (name a project on Linux/macOS: the solution carries Windows-only projects)
@@ -32,7 +49,7 @@ pnpm --filter @nocturne/app run test:unit --run
 pnpm --filter @nocturne/app exec vitest --config vitest.browser.config.ts --run
 pnpm --filter @nocturne/bot run test
 
-# End to end (from e2e/)
+# End to end (from e2e/; CI only for agents)
 pnpm install
 pnpm e2e            # build the images whose inputs changed, start, run everything, stop
 pnpm e2e:api        # the same, API specs only
@@ -216,7 +233,17 @@ A difference that is a Nocturne bug is quarantined instead.
 CI collects Cobertura coverage from the .NET jobs (`unit`, `integration-db` and `integration-api`;
 `--settings tests/coverage.runsettings --collect "XPlat Code Coverage"`, which excludes test
 assemblies, migrations and generated code). The quarantined run in `integration-api` collects none.
-CI also collects coverage from the web vitest suites (`--coverage`, the v8 provider). The
+CI also collects coverage from the web vitest suites (`--coverage`, the v8 provider). The app's
+suites (`web-app-unit` and the `web-app-browser` shards) collect it only on pushes to main and
+manual runs (`APP_COVERAGE`), for the trend. An app figure from the node suite alone would
+understate it, so a pull request's report and gate leave the app out, and its patch line counts the
+changed app source lines as not measured. Each shard uploads its raw istanbul coverage, and the
+`coverage` job merges it with `src/Web/packages/app/tools/merge-coverage.mjs` before writing
+Cobertura, so a branch whose arms different shards hit counts as one run would count it. A shard
+writes its report even when a test fails; when a shard's report is still missing, the app is
+reported as incomplete (`null` in main's baseline), not as a lower figure. The app's coverage
+globs live in `src/Web/packages/app/coverage-sources.js`, shared by both vitest configs and the
+report's count of a pull request's unmeasured app lines. The
 `coverage` job merges the .NET reports with ReportGenerator and runs
 `.github/scripts/coverage-report.mjs`, which writes line and branch coverage per area (API,
 Infrastructure, Core, Connectors, Services, app, bot, portal, bridge, cms), the change against
@@ -262,9 +289,9 @@ pull request does not touch; pushes to main and manual runs test everything. Req
 
 `build` compiles every test project once and runs the API client codegen; `unit`, `integration-db`,
 `integration-api`, `alert-corpus-check` and `alerts-ffi-parity` run its assemblies with
-`--no-build`, and `web-static` (typechecks, lint, the node suites) and `web-app-tests` read its
-generated client. `images` builds the API and web images once and `e2e` and `migration-upgrade`
-load them from artifacts. It runs beside `build` to keep the e2e path short, so it generates its
+`--no-build`, and `web-static` (typechecks, lint, the node suites), `web-app-unit` and
+`web-app-browser` read its generated client. `images` builds the API and web images once and `e2e`
+and `migration-upgrade` load them from artifacts. It runs beside `build` to keep the e2e path short, so it generates its
 own client for the web image. The repeated setup lives in composite actions under
 `.github/actions/`: .NET and the NuGet cache, Node and pnpm with the store cache, Playwright's
 chromium shell, and unpacking the build's assemblies.

@@ -1,6 +1,7 @@
 using Nocturne.Connectors.Core.Constants;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Core.Services;
 
@@ -16,7 +17,7 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     {
         /// <summary>This outcome followed by <paramref name="next"/>, which ran only because this one succeeded.</summary>
         public PagedCrawlOutcome Plus(PagedCrawlOutcome next) =>
-            new(Count + next.Count, next.Success, Earlier(Oldest, next.Oldest));
+            new(Count + next.Count, next.Success, TimeBounds.Earlier(Oldest, next.Oldest));
     }
 
     /// <inheritdoc />
@@ -27,6 +28,23 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     private DateTimeOffset? _backfillDeadline;
 
     private bool BackfillBudgetSpent => _backfillDeadline is { } deadline && Clock.GetUtcNow() >= deadline;
+
+    /// <summary>
+    ///     Starts the backfill budget when <paramref name="armed"/>, for a run that crawls like the
+    ///     scheduled poll; disposing the result ends it. Both entry points that run the scheduled
+    ///     path take it here, so they cannot budget differently.
+    /// </summary>
+    private BackfillBudgetScope ArmBackfillBudget(bool armed = true)
+    {
+        if (armed)
+            _backfillDeadline = Clock.GetUtcNow() + BackfillBudget;
+        return new BackfillBudgetScope(this);
+    }
+
+    private readonly struct BackfillBudgetScope(BaseConnectorService<TConfig> owner) : IDisposable
+    {
+        public void Dispose() => owner._backfillDeadline = null;
+    }
 
     /// <summary>The run's <see cref="ResumePointAsync"/> of each collection; null until the run asks for one.</summary>
     private Dictionary<string, DateTime>? _resumedFrom;
@@ -45,7 +63,7 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     protected async Task<DateTime?> ResumePointAsync(
         string collection, DateTime? stored, CancellationToken cancellationToken)
     {
-        var point = Later(stored, TryCalculateCatchUpSince(
+        var point = TimeBounds.Later(stored, TryCalculateCatchUpSince(
             (await ResumeStateAsync(cancellationToken)).TryGetValue(ThroughKey(collection), out var through)
                 ? through
                 : null,
@@ -193,7 +211,7 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
         var progress = new CrawlProgress();
         var wroteAhead = false;
         var reaches = to is null
-            && from <= Later(through, _resumedFrom?.TryGetValue(collection, out var point) == true ? point : null);
+            && from <= TimeBounds.Later(through, _resumedFrom?.TryGetValue(collection, out var point) == true ? point : null);
 
         async Task WriteAsync(Dictionary<string, DateTime?> changes)
         {
@@ -301,8 +319,8 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
             progress.LastPageLength = page.Length;
             foreach (var at in page.Select(crawl.TimeOf).OfType<DateTime>())
             {
-                progress.Lowest = Earlier(progress.Lowest, at);
-                progress.Newest = Later(progress.Newest, at);
+                progress.Lowest = TimeBounds.Earlier(progress.Lowest, at);
+                progress.Newest = TimeBounds.Later(progress.Newest, at);
             }
 
             if (afterPage is not null)
@@ -315,10 +333,6 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
             }
         }
     }
-
-    private static DateTime? Earlier(DateTime? a, DateTime? b) => a is { } x && b is { } y ? (x < y ? x : y) : a ?? b;
-
-    private static DateTime? Later(DateTime? a, DateTime? b) => a is { } x && b is { } y ? (x > y ? x : y) : a ?? b;
 
     private sealed record PageCrawl<T>(
         Func<DateTime?, DateTime?, IAsyncEnumerable<T[]>> Pages,
@@ -345,7 +359,7 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
         /// <summary>The smallest range covering this and <paramref name="other"/>.</summary>
         public Gap Hull(Gap? other) => other is null
             ? this
-            : new(From < other.From ? From : other.From, To > other.To ? To : other.To);
+            : new(TimeBounds.Earlier(From, other.From), TimeBounds.Later(To, other.To));
     }
 
     /// <summary>

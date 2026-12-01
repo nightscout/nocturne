@@ -13,7 +13,8 @@ namespace Nocturne.API.Services.Alerts;
 /// §1.4). Those trees are the body, the auto-resolve tree when auto-resolve is on, and the
 /// smart-snooze conditions when smart snooze is on. A smart-snooze <c>conditions</c> value that
 /// is neither a list nor null is reported as <c>invalid_field</c> on <c>conditions</c>, since the
-/// sweep cannot read it (<see cref="SmartSnoozeConfig.ConditionsUnreadable"/>).
+/// engine cannot read it (<see cref="RustSnoozeConditions.Unreadable"/>). The rule's repeat policy is
+/// checked by the same call, under the <c>renotify</c> scope (§6.5.7).
 /// </summary>
 public interface IAlertRuleConditionValidator
 {
@@ -21,13 +22,15 @@ public interface IAlertRuleConditionValidator
     /// The problems with the rule's trees; empty when there are none. A tree that is not JSON is
     /// reported as <c>not_an_object</c> at its root.
     /// </summary>
+    /// <param name="renotify">The rule's repeat policy; null has none to check.</param>
     /// <exception cref="RustAlertEngineException">The engine failed or rejected the request.</exception>
     IReadOnlyList<RustValidationIssue> Validate(
         AlertConditionType conditionType,
         string conditionParamsJson,
         bool autoResolveEnabled,
         string? autoResolveParamsJson,
-        string? clientConfigurationJson);
+        string? clientConfigurationJson,
+        AlertRenotify? renotify);
 }
 
 /// <inheritdoc />
@@ -49,15 +52,18 @@ public sealed class AlertRuleConditionValidator : IAlertRuleConditionValidator
         string conditionParamsJson,
         bool autoResolveEnabled,
         string? autoResolveParamsJson,
-        string? clientConfigurationJson)
+        string? clientConfigurationJson,
+        AlertRenotify? renotify)
     {
         var autoResolve = autoResolveEnabled ? autoResolveParamsJson : null;
-        var snooze = SmartSnoozeConfig.Parse(clientConfigurationJson);
+        var snooze = RustAlertEngine.SnoozePolicy(clientConfigurationJson);
         if (JsonIssues(conditionType, conditionParamsJson, autoResolve) is { Count: > 0 } unreadable)
             return unreadable;
-        var issues = NativeValidate(
-            conditionType, conditionParamsJson, autoResolve, snooze.SmartSnooze ? snooze.Conditions : null).Issues!;
-        return snooze.SmartSnooze && snooze.ConditionsUnreadable
+        var conditions = snooze is { SmartSnooze: true, Conditions: RustSnoozeConditions.Configured }
+            ? SmartSnoozeConditions.StoredConditions(clientConfigurationJson)
+            : null;
+        var issues = NativeValidate(conditionType, conditionParamsJson, autoResolve, conditions, renotify).Issues!;
+        return snooze is { SmartSnooze: true, Conditions: RustSnoozeConditions.Unreadable }
             ? [.. issues, new(SnoozeScope, AlertConditionTypeNames.SnoozePathRoot, "invalid_field", "conditions")]
             : issues;
     }
@@ -83,16 +89,19 @@ public sealed class AlertRuleConditionValidator : IAlertRuleConditionValidator
         AlertConditionType conditionType,
         string conditionParamsJson,
         string? autoResolveJson,
-        JsonElement? snooze)
+        JsonElement? snooze,
+        AlertRenotify? renotify)
     {
         TryParse(conditionParamsJson, out var body);
         TryParse(autoResolveJson, out var autoResolve);
+        TryParse(AlertRenotify.ToStored(renotify), out var repeat);
         return RustAlertEngine.Validate(new RustValidateRequest
         {
             ConditionType = AlertConditionTypeNames.ToWireString(conditionType),
             ConditionParams = body ?? JsonNull,
             AutoResolveParams = autoResolve,
             SnoozeConditions = snooze,
+            Renotify = repeat,
         });
     }
 

@@ -5,8 +5,6 @@ import { page as pageState } from "$app/state";
 import { encodeBase64Utf8 } from "#lib/utils/index.js";
 import type { LiveClock, MountOptions, PlayerState, TimedOp, WasmModule } from "water-ui";
 
-const reducedMotion = vi.hoisted(() => ({ current: false }));
-
 /**
  * The live suitcase's engine, as the page drives it. Like the real player it
  * builds the scene once the engine has loaded, then reports ready, then live;
@@ -35,11 +33,6 @@ vi.mock("$app/navigation", () => ({
     pageState.url = new URL(url) as typeof pageState.url;
     return Promise.resolve();
   }),
-}));
-
-vi.mock("svelte/motion", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("svelte/motion")>()),
-  prefersReducedMotion: reducedMotion,
 }));
 
 vi.mock("water-ui", async (importOriginal) => {
@@ -140,7 +133,6 @@ const replayedBands = (index: number) =>
 
 describe("packing list suitcase", () => {
   beforeEach(() => {
-    reducedMotion.current = false;
     vi.clearAllMocks();
     Object.assign(live, { mode: "live", motion: "full", autoBuild: true, autoReady: true, scenes: [], paints: [], calls: [] });
     pageState.url = listUrl([

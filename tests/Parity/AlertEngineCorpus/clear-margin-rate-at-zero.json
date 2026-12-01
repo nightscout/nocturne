@@ -8,11 +8,11 @@
       "name": "rule-1",
       "condition_type": "rate_of_change",
       "condition_params": {
-        "direction": "falling",
-        "rate": 2,
-        "clear_margin": 2
-      },
-      "hysteresis_minutes": 0
+        "schema_version": 2,
+        "clear_margin": 2,
+        "operator": "<=",
+        "value": -2
+      }
     }
   ],
   "ticks": [

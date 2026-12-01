@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
@@ -47,6 +48,7 @@ public class MembershipRequestService : IMembershipRequestService
     private readonly ILogger<MembershipRequestService> _logger;
     private readonly IAccountLinkRoute _linkRoute;
     private readonly GrantRevocationService _grantRevocation;
+    private readonly TeamStaffAnnouncer _teamStaff;
 
     public MembershipRequestService(
         ITenantRepository tenants,
@@ -59,7 +61,8 @@ public class MembershipRequestService : IMembershipRequestService
         TimeProvider timeProvider,
         ILogger<MembershipRequestService> logger,
         IAccountLinkRoute linkRoute,
-        GrantRevocationService grantRevocation)
+        GrantRevocationService grantRevocation,
+        TeamStaffAnnouncer teamStaff)
     {
         _tenants = tenants ?? throw new ArgumentNullException(nameof(tenants));
         _members = members ?? throw new ArgumentNullException(nameof(members));
@@ -72,6 +75,7 @@ public class MembershipRequestService : IMembershipRequestService
         _logger = logger;
         _linkRoute = linkRoute;
         _grantRevocation = grantRevocation ?? throw new ArgumentNullException(nameof(grantRevocation));
+        _teamStaff = teamStaff;
     }
 
     /// <inheritdoc />
@@ -234,6 +238,7 @@ public class MembershipRequestService : IMembershipRequestService
             return refusal;
 
         _grantRevocation.EvictSessions(revoked);
+        await _teamStaff.RecountOwnerChangeAsync(tenantId, request.SubjectId);
 
         _logger.LogInformation(
             "MembershipRequestAudit: {Event} request_id={RequestId} tenant_id={TenantId} subject_id={SubjectId} decided_by={DecidedBy}",
@@ -244,7 +249,7 @@ public class MembershipRequestService : IMembershipRequestService
 
         await _notificationService.CreateNotificationAsync(
             request.SubjectId.ToString(),
-            "membership.approved",
+            InAppNotificationType.MembershipApproved.ToWireString(),
             "Your membership request has been approved",
             sourceId: requestId.ToString(),
             cancellationToken: ct);
@@ -303,7 +308,7 @@ public class MembershipRequestService : IMembershipRequestService
 
         await _notificationService.CreateNotificationAsync(
             request.SubjectId.ToString(),
-            "membership.denied",
+            InAppNotificationType.MembershipDenied.ToWireString(),
             "Your membership request has been denied",
             sourceId: requestId.ToString(),
             cancellationToken: ct);
@@ -348,7 +353,7 @@ public class MembershipRequestService : IMembershipRequestService
             {
                 await _notificationService.CreateNotificationAsync(
                     recipientSubjectId.ToString(),
-                    "membership.requested",
+                    InAppNotificationType.MembershipRequested.ToWireString(),
                     $"Membership request from {subjectName}",
                     subtitle: message,
                     sourceId: requestId.ToString(),

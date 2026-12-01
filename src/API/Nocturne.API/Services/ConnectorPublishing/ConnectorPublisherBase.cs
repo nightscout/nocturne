@@ -6,13 +6,14 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.ConnectorPublishing;
 
 /// <summary>
 /// The write shape every connector publisher shares: materialise the batch, skip an empty one,
-/// bulk-create it under system audit attribution, and report a failure as <c>false</c> instead of
-/// propagating it into the connector's sync loop.
+/// bulk-create it under system audit attribution, and report a store failure as <c>false</c>. Any
+/// other exception is a defect and reaches the connector's run.
 /// </summary>
 internal abstract class ConnectorPublisherBase
 {
@@ -91,8 +92,7 @@ internal abstract class ConnectorPublisherBase
                 "Published {Count} {RecordType} records for {Source}", recordList.Count, recordType, source);
             return true;
         }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             LogPublishFailure(ex, recordList, source);
             return false;
@@ -146,8 +146,7 @@ internal abstract class ConnectorPublisherBase
 
             unheld = identified.Where(r => !KeysOf(r).Any(held.Contains)).ToList();
         }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             Logger.LogError(ex, "Failed to compare recent {RecordType} records with what is stored for {Source}",
                 typeof(TRecord).Name, source);
@@ -158,6 +157,25 @@ internal abstract class ConnectorPublisherBase
             return 0;
 
         return await publish(unheld);
+    }
+
+    /// <summary>
+    /// The fingerprint each of <paramref name="records"/> is written under, keyed as
+    /// <see cref="Infrastructure.Data.Services.UpstreamFingerprintScope"/> reads it: by the record's
+    /// own data source, else <paramref name="source"/>, and its id.
+    /// </summary>
+    protected static Dictionary<(string? Source, string LegacyId), string?> FingerprintsOf<TRecord>(
+        IEnumerable<TRecord> records, string source, Func<TRecord, string?> sourceOf, Func<TRecord, string> fingerprint)
+        where TRecord : ProcessableDocumentBase
+    {
+        var fingerprints = new Dictionary<(string? Source, string LegacyId), string?>();
+        foreach (var record in records)
+        {
+            if (record.Id is { Length: > 0 } id)
+                fingerprints[(sourceOf(record) ?? source, id)] = fingerprint(record);
+        }
+
+        return fingerprints;
     }
 
     private static IEnumerable<string> KeysOf(ProcessableDocumentBase record)

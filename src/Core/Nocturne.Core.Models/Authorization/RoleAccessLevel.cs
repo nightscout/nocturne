@@ -9,7 +9,7 @@ namespace Nocturne.Core.Models.Authorization;
 [JsonConverter(typeof(JsonStringEnumConverter<RoleAccessLevel>))]
 public enum RoleAccessLevel
 {
-    /// <summary>Reads only, plus control of the member's own devices.</summary>
+    /// <summary>Reads only, plus control of the member's own devices and proposing goals, which an owner decides.</summary>
     ReadOnly,
 
     /// <summary>Reads, plus logging treatments, managing alerts and setting up data sources.</summary>
@@ -38,5 +38,5 @@ public static class RoleAccessLevels
 
     private static bool IsRead(string permission) =>
         permission.EndsWith(".read", StringComparison.Ordinal)
-        || permission is Scope.DeviceNotify or Scope.DeviceActuate;
+        || permission is Scope.DeviceNotify or Scope.DeviceActuate or Scope.GoalsWrite;
 }

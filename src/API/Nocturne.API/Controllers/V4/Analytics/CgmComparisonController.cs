@@ -61,22 +61,19 @@ public class CgmComparisonController : ControllerBase
         [FromQuery] double toleranceMinutes = 5,
         CancellationToken cancellationToken = default)
     {
-        if (startDate == default || endDate == default)
-            return Problem(detail: "startDate and endDate must be later than 0001-01-01.", statusCode: 400, title: "Bad Request");
-
-        if (endDate <= startDate)
-            return Problem(detail: "endDate must be after startDate.", statusCode: 400, title: "Bad Request");
+        if (this.RejectEmptyDateRange(startDate, endDate) is { } empty)
+            return empty;
 
         if (await this.RejectAnalyticsSpanAsync(startDate, endDate, _tenantClock, cancellationToken) is { } overlong)
             return overlong;
 
         if (deviceAId == deviceBId)
-            return Problem(detail: "deviceAId and deviceBId must be different devices.", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("deviceAId and deviceBId must be different devices.");
 
         // Stated as what a tolerance must be rather than what it must not be, so NaN — which
         // compares false against every bound — is rejected rather than reaching TimeSpan.
         if (!(toleranceMinutes > 0 && toleranceMinutes <= MaxToleranceMinutes))
-            return Problem(detail: $"toleranceMinutes must be greater than 0 and at most {MaxToleranceMinutes}.", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem($"toleranceMinutes must be greater than 0 and at most {MaxToleranceMinutes}.");
 
         var deviceA = await _patientDeviceRepository.GetByIdAsync(deviceAId, cancellationToken);
         var deviceB = await _patientDeviceRepository.GetByIdAsync(deviceBId, cancellationToken);
@@ -85,7 +82,7 @@ public class CgmComparisonController : ControllerBase
             return Problem(detail: "One or both devices were not found.", statusCode: 404, title: "Not Found");
 
         if (deviceA.DeviceCategory != DeviceCategory.CGM || deviceB.DeviceCategory != DeviceCategory.CGM)
-            return Problem(detail: "Both devices must be CGMs.", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Both devices must be CGMs.");
 
         // Kind=Unspecified is what query-bound dates arrive as when the client omits an offset, and
         // Npgsql rejects those against timestamptz. Same normalization as StatisticsController.
@@ -113,6 +110,5 @@ public class CgmComparisonController : ControllerBase
 
     private Task<IEnumerable<SensorGlucose>> ReadAsync(
         DateTime from, DateTime to, Guid patientDeviceId, CancellationToken ct) =>
-        _sensorGlucoseRepository.GetForAnalyticsAsync(
-            from, to, null, null, int.MaxValue, descending: false, ct: ct, patientDeviceId: patientDeviceId);
+        RangeAnalyticsReader.ReadGlucoseAsync(_sensorGlucoseRepository, from, to, ct, patientDeviceId);
 }

@@ -3,7 +3,6 @@ using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
@@ -17,14 +16,13 @@ namespace Nocturne.API.Services.Identity;
 /// <inheritdoc cref="IAccessRequestService"/>
 public class AccessRequestService(
     ISubjectRepository subjects,
-    ITenantMembershipRepository members,
     INocturneDbContextFactory contexts,
     ITenantRoleService tenantRoleService,
-    IInAppNotificationService notificationService,
     TimeProvider time,
     ILogger<AccessRequestService> logger,
     IAccountLinkRoute linkRoute,
-    GrantRevocationService grantRevocation) : IAccessRequestService
+    GrantRevocationService grantRevocation,
+    TeamStaffAnnouncer teamStaff) : IAccessRequestService
 {
     /// <inheritdoc />
     public async Task<ApproveAccessRequestResult> ApproveAsync(
@@ -91,6 +89,7 @@ public class AccessRequestService(
                 if (!added)
                     return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.AlreadyMember);
                 grantRevocation.EvictSessions(lost);
+                await teamStaff.RecountOwnerChangeAsync(tenant, subjectId);
             }
             catch (DbUpdateConcurrencyException)
             {
@@ -103,16 +102,6 @@ public class AccessRequestService(
         }
 
         LogApproved(subjectId, subject.Name, roleIds.Count);
-
-        foreach (var ownerId in await members.GetOwnerSubjectIdsAsync(tenant, ct))
-        {
-            await notificationService.ArchiveBySourceAsync(
-                ownerId.ToString(),
-                "passkey.anonymous_login_request",
-                subjectId.ToString(),
-                NotificationArchiveReason.Completed,
-                ct);
-        }
 
         return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.Approved);
     }

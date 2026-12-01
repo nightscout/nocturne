@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
 
@@ -65,9 +66,30 @@ public interface IFoodRepository
     /// Create multiple food entries
     /// </summary>
     /// <param name="foods">The food entries to create</param>
+    /// <param name="origin">Whether clients are told of the write: an import is not announced.</param>
     /// <returns>Collection of created food entries</returns>
     Task<IEnumerable<Food>> CreateFoodAsync(
         IEnumerable<Food> foods,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// The ids among <paramref name="ids"/> a stored food was written under, each with whether that food
+    /// is deleted.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, bool>> GetStoredIdsAsync(
+        IReadOnlyCollection<string> ids,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// Stores <paramref name="foods"/> as rows already deleted, so only v3 history serves them, with
+    /// <c>isValid: false</c>. <see cref="CreateFoodAsync"/> of the same id restores the row.
+    /// </summary>
+    /// <returns>The foods as stored, in order.</returns>
+    Task<IReadOnlyList<Food>> StoreDeletedAsync(
+        IReadOnlyCollection<Food> foods,
         CancellationToken cancellationToken = default
     );
 
@@ -79,8 +101,9 @@ public interface IFoodRepository
         CancellationToken cancellationToken = default
     );
 
+    /// <param name="origin">Whether clients are told of the delete: an import is not announced.</param>
     /// <returns>True if deleted, false if not found</returns>
-    Task<bool> DeleteFoodAsync(string id, CancellationToken cancellationToken = default);
+    Task<bool> DeleteFoodAsync(string id, WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Deletes the food entries a legacy <c>find</c> selects.

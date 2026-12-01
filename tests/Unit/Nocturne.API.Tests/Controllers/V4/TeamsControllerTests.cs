@@ -55,12 +55,14 @@ public class TeamsControllerTests
         Enum.GetValues<AuthType>().Where(t => t is not (AuthType.SessionCookie or AuthType.LegacyJwt or AuthType.None));
 
     [Fact]
-    public void Every_action_is_one_of_the_twenty_team_routes() =>
+    public void Every_action_is_one_of_the_twenty_eight_team_routes() =>
         Actions.Select(m => m.Name).Should().BeEquivalentTo(
             "GetMyTeams", "CreateTeam", "GetTeam", "RenameTeam", "RemoveManager", "CreateManagerInvite",
             "RevokeManagerInvite", "GetInviteInfo", "AcceptInvite", "DeleteTeam",
             "CreateStaffInvite", "RevokeStaffInvite", "GetStaffInviteInfo", "AcceptStaffInvite", "UpdateStaff", "RemoveStaff",
-            "CreateAccessLink", "RevokeAccessLink", "GetAccessLinkInfo", "ApproveAccessLink");
+            "CreateAccessLink", "RevokeAccessLink", "GetAccessLinkInfo", "ApproveAccessLink",
+            "CreateGroup", "RenameGroup", "DeleteGroup", "AddGroupPerson", "RemoveGroupPerson", "AddGroupStaff",
+            "RemoveGroupStaff", "SetStaffReach");
 
     [Theory]
     [MemberData(nameof(ActionNames))]
@@ -79,11 +81,6 @@ public class TeamsControllerTests
 
     [Theory]
     [MemberData(nameof(ActionNames))]
-    public async Task Every_action_refuses_the_demo_subject(string action) =>
-        (await AuthorizeAsync(action, Session(), isDemo: true)).Should().BeOfType<ForbidResult>();
-
-    [Theory]
-    [MemberData(nameof(ActionNames))]
     public async Task Every_action_admits_a_persons_own_session(string action) =>
         (await AuthorizeAsync(action, Session(), isDemo: false)).Should().BeNull();
 
@@ -97,10 +94,23 @@ public class TeamsControllerTests
     {
         Policy(restricted);
         _teams.Setup(t => t.GetTeamsOfAsync(Caller, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _subjects.Setup(s => s.IsDemoSubjectAsync(Caller, It.IsAny<CancellationToken>())).ReturnsAsync(false);
 
         var result = await Controller(Session(isPlatformAdmin)).GetMyTeams(default);
 
         result.Should().BeOfType<OkObjectResult>().Which.Value.Should().Be(new MyTeamsResponse([], canCreate));
+    }
+
+    [Fact]
+    public async Task A_demo_subject_is_not_offered_team_creation_on_an_open_site()
+    {
+        Policy(restricted: false);
+        _teams.Setup(t => t.GetTeamsOfAsync(Caller, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _subjects.Setup(s => s.IsDemoSubjectAsync(Caller, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var result = await Controller(Session()).GetMyTeams(default);
+
+        result.Should().BeOfType<OkObjectResult>().Which.Value.Should().Be(new MyTeamsResponse([], CanCreate: false));
     }
 
     [Fact]
@@ -346,7 +356,7 @@ public class TeamsControllerTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Looking_up_a_staff_invite_says_what_narrows_the_staff_member_and_whether_the_caller_is_a_member(bool member)
+    public async Task Looking_up_a_staff_invite_says_what_narrows_the_staff_member_whether_the_caller_is_a_member_and_the_role_names(bool member)
     {
         var narrowing = new TeamStaffNarrowing(RoleSeeds.Viewer, true, DateTime.UtcNow.AddDays(3));
         _teams.Setup(t => t.GetStaffInviteInfoAsync(It.IsAny<string>(), Caller, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
@@ -355,7 +365,7 @@ public class TeamsControllerTests
         var result = await Controller(Session()).GetStaffInviteInfo("token", default);
 
         result.Should().BeOfType<OkObjectResult>().Which.Value.Should()
-            .Be(new TeamStaffInviteDetails(TeamId, "Camp", "Sam", narrowing, member));
+            .Be(new TeamStaffInviteDetails(TeamId, "Camp", "Sam", narrowing, member, TeamSuggestableRoles.All));
     }
 
     [Fact]
@@ -549,7 +559,7 @@ public class TeamsControllerTests
             "TenantId", "DisplayName", "AlreadyGiven", "Roles", "DefaultRoleId", "LimitForced", "LatestEnd");
         typeof(TeamSiteAccess).GetProperties().Select(p => p.Name).Should().BeEquivalentTo(
             ["TenantId", "DisplayName", "RoleNames", "LimitTo24Hours", "AccessEndsAt", "HasEnded", "GivenAt",
-                "TeamManagesStaff", "PendingStaffCount", "DeclinedStaffCount"],
+                "StaffRule", "PendingStaffCount", "DeclinedStaffCount"],
             "a team learns a site's name, what it was given and how many of its staff wait or were declined, never who approved, who decided or who is in it");
     }
 
@@ -602,13 +612,15 @@ public class TeamsControllerTests
             [new TenantMemberRoleRecord(Guid.CreateVersion7(), "Owner", RoleSeeds.Owner, [Scope.FullAccess])],
             null, null, null, false, null, null, null, DateTime.UtcNow, []));
 
+    private static SiteNotices Sites() => new(Mock.Of<ITenantRepository>(), new ServiceCollection().BuildServiceProvider());
+
     private TeamRenameAnnouncer Announcer() => new(
-        _teams.Object, _members.Object, Mock.Of<ITenantRepository>(), new ServiceCollection().BuildServiceProvider(),
-        TimeProvider.System, NullLogger<TeamRenameAnnouncer>.Instance);
+        _teams.Object, _members.Object, Sites(), TimeProvider.System, NullLogger<TeamRenameAnnouncer>.Instance);
 
     private TeamAccessService Access() => new(
         _teams.Object, _members.Object, _roles.Object, TimeProvider.System, Mock.Of<INocturneDbContextFactory>(),
-        new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()))));
+        new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()))),
+        new TeamStaffAnnouncer(_teams.Object, _members.Object, Sites(), TimeProvider.System, NullLogger<TeamStaffAnnouncer>.Instance));
 
     private static object? CodeOf(ObjectResult problem) =>
         problem.Value.Should().BeOfType<ProblemDetails>().Which.Extensions["code"];
@@ -654,7 +666,7 @@ public class TeamsControllerTests
         var method = typeof(TeamsController).GetMethod(action)!;
         var filters = typeof(TeamsController).GetCustomAttributes(true).Concat(method.GetCustomAttributes(true)).ToList();
         var context = new AuthorizationFilterContext(
-            new ActionContext(HttpContext(auth), new RouteData(), new ActionDescriptor()), []);
+            new ActionContext(HttpContext(auth), new RouteData(), new ActionDescriptor { EndpointMetadata = filters }), []);
 
         foreach (var filter in filters)
         {

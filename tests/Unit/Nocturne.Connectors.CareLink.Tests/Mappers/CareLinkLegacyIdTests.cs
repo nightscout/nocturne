@@ -51,6 +51,30 @@ public class CareLinkLegacyIdTests
     }
 
     [Fact]
+    public void ReservoirChange()
+    {
+        var change = CareLinkLevelRise.Reservoir.Map(
+            new CareLinkLevelReading(12, 1767261600000, "NG1"),
+            new CareLinkLevelReading(300, 1767261900000, "NG1"),
+            "BLE")!;
+
+        change.LegacyId.Should().Be("carelink_reservoir_1767261600000");
+        change.SyncIdentifier.Should().Be("carelink_reservoir_1767261600000");
+    }
+
+    [Fact]
+    public void PumpBatteryChange()
+    {
+        var change = CareLinkLevelRise.PumpBattery.Map(
+            new CareLinkLevelReading(50, 1767261600000, "NG1"),
+            new CareLinkLevelReading(100, 1767261840000, "NG1"),
+            "BLE")!;
+
+        change.LegacyId.Should().Be("carelink_pumpbattery_1767261600000");
+        change.SyncIdentifier.Should().Be("carelink_pumpbattery_1767261600000");
+    }
+
+    [Fact]
     public void AutoBasal()
     {
         var data = new CareLinkData

@@ -3,7 +3,6 @@
   import { glucoseChartLabels } from "#lib/components/dashboard/glucose-chart/chart-labels.svelte.js";
   import { Chart, Svg } from "layerchart";
   import { scaleTime } from "d3-scale";
-  import BasalRateTrack from "./BasalRateTrack.svelte";
   import { IobCobTrack } from "@nocturne/charts";
   import { PredictionVisualizations } from "@nocturne/charts";
   import { partialView, setGlucoseChartContext } from "@nocturne/charts";
@@ -11,7 +10,7 @@
   import type { PredictionData } from "#lib/api/predictions.remote.js";
 
   interface Props {
-    track: "basalRate" | "iobCob" | "predictions";
+    track: "iobCob" | "predictions";
     width?: number;
     height?: number;
     predictionError?: string | null;
@@ -78,11 +77,6 @@
   setGlucoseChartContext(ctx);
 
   const xDomain = $derived<[Date, Date]>([at(0), at(5)]);
-
-  const basalTrackContext = {
-    xScale: (d: Date) => (d.getTime() - baseTime) / stepMs,
-    yScale: (v: number) => v,
-  };
 </script>
 
 <div class="h-(--harness-h) w-(--harness-w)" style:--harness-w="{width}px" style:--harness-h="{height}px" data-testid="harness-root">
@@ -96,17 +90,7 @@
     padding={{ left: 0, right: 0, top: 0, bottom: 0 }}
   >
     <Svg>
-      {#if track === "basalRate"}
-        <BasalRateTrack
-          {maxBasalRate}
-          trackHeight={80}
-          trackTop={20}
-          chartHeight={height}
-          {glucoseYMax}
-          context={basalTrackContext}
-          showAxis={false}
-        />
-      {:else if track === "iobCob"}
+      {#if track === "iobCob"}
         <IobCobTrack />
       {:else}
         <PredictionVisualizations

@@ -40,8 +40,7 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
         using (var provision = CreateAuthenticatedClient())
             (await provision.GetAsync("/api/v1/status")).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        await using var conn = new NpgsqlConnection(await GetPostgresConnectionStringAsync());
-        await conn.OpenAsync();
+        await using var conn = await OpenPostgresAsync();
 
         _tenantAId = await AuthTestHelpers.GetTenantIdAsync(conn);
         await using (var cmd = conn.CreateCommand())
@@ -167,6 +166,32 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task A_goal_steps_layer_drawing_a_field_the_goals_do_not_have_is_refused_by_run_validate_and_save()
+    {
+        using var owner = Session(_slugA, _sessionA);
+        var spec = JsonSerializer.Deserialize<JsonElement>("""
+            { "version": 1, "range": { "hours": 720 }, "panels": [ { "kind": "chart", "tracks": [ { "layers": [
+              { "dataset": { "name": "goals" }, "mark": "steps", "bindings": { "y": ["nope"] } } ] } ] } ] }
+            """);
+        const string Path = "panels[0].tracks[0].layers[0].bindings.y";
+        const string Message = "'nope' is not a field here.";
+
+        foreach (var route in new[] { $"{Route}/run", $"{Route}/validate" })
+        {
+            var response = await owner.PostAsJsonAsync(route, new { spec });
+            var body = await response.Content.ReadAsStringAsync();
+            response.StatusCode.Should().Be(HttpStatusCode.OK, body);
+            var errors = JsonSerializer.Deserialize<JsonElement>(body).GetProperty("errors");
+            errors.EnumerateArray().Should().Contain(e => e.ToString().Contains(Path) && e.ToString().Contains(Message), body);
+        }
+
+        var saved = await owner.PostAsJsonAsync(Route, new { name = "Goal steps typo", spec });
+        var savedBody = await saved.Content.ReadAsStringAsync();
+        saved.StatusCode.Should().Be(HttpStatusCode.BadRequest, savedBody);
+        JsonSerializer.Deserialize<JsonElement>(savedBody).GetProperty("errors").GetProperty(Path)[0].GetString().Should().Contain(Message);
+    }
+
+    [Fact]
     public async Task A_share_host_and_a_delegated_credential_cannot_change_saved_reports()
     {
         string shareHost;
@@ -200,9 +225,8 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
         var saved = await ReadAsync(await owner.PostAsJsonAsync(Route, new { name = "Two weeks", spec = Spec() }), HttpStatusCode.OK);
 
         Guid subject;
-        await using (var conn = new NpgsqlConnection(await GetPostgresConnectionStringAsync()))
+        await using (var conn = await OpenPostgresAsync())
         {
-            await conn.OpenAsync();
             (subject, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, _tenantAId, "Reports Clamped");
             await using var cmd = conn.CreateCommand();
             cmd.CommandText = """
@@ -233,18 +257,12 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
         unclamped.GetProperty("result").GetProperty("panels")[1].GetProperty("rows")[0].GetProperty("readings").GetInt32().Should().Be(2);
 
         // A report the clamped member made before the clamp: its creator may not replace what every member's copy reads.
-        await using (var conn = new NpgsqlConnection(await GetPostgresConnectionStringAsync()))
+        await using (var conn = await OpenPostgresAsync())
         {
-            await conn.OpenAsync();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
-                SELECT set_config('app.current_tenant_id', @tenant, false);
-                UPDATE report_specs SET created_by_subject_id = @subject WHERE id = @id;
-                """;
-            cmd.Parameters.AddWithValue("tenant", _tenantAId.ToString());
-            cmd.Parameters.AddWithValue("subject", subject);
-            cmd.Parameters.AddWithValue("id", saved.GetProperty("id").GetGuid());
-            await cmd.ExecuteNonQueryAsync();
+            await conn.PinTenantAsync(_tenantAId);
+            await conn.ExecuteAsync(
+                "UPDATE report_specs SET created_by_subject_id = @subject WHERE id = @id;",
+                ("subject", subject), ("id", saved.GetProperty("id").GetGuid()));
         }
         var own = await ReadAsync(await clamped.GetAsync($"{Route}/{saved.GetProperty("id").GetGuid()}"), HttpStatusCode.OK);
         own.GetProperty("canEdit").GetBoolean().Should().BeTrue("the clamped member made it");
@@ -258,19 +276,15 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
     public async Task A_stored_spec_of_an_older_version_opens_with_the_validators_message()
     {
         var id = Guid.CreateVersion7();
-        await using (var conn = new NpgsqlConnection(await GetPostgresConnectionStringAsync()))
+        await using (var conn = await OpenPostgresAsync())
         {
-            await conn.OpenAsync();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
-                SELECT set_config('app.current_tenant_id', @tenant, false);
+            await conn.PinTenantAsync(_tenantAId);
+            await conn.ExecuteAsync(
+                """
                 INSERT INTO report_specs (id, tenant_id, name, spec, version, created_at, updated_at)
                 VALUES (@id, @tenantId, 'Old', '{"version":0,"panels":[{"kind":"table","dataset":{"name":"glucose_series"}}]}'::jsonb, 0, now(), now());
-                """;
-            cmd.Parameters.AddWithValue("tenant", _tenantAId.ToString());
-            cmd.Parameters.AddWithValue("id", id);
-            cmd.Parameters.AddWithValue("tenantId", _tenantAId);
-            await cmd.ExecuteNonQueryAsync();
+                """,
+                ("id", id), ("tenantId", _tenantAId));
         }
 
         using var a = Session(_slugA, _sessionA);
@@ -341,14 +355,8 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
         }), HttpStatusCode.OK);
         (await a.DeleteAsync($"{Route}/{id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        await using var conn = new NpgsqlConnection(await GetPostgresConnectionStringAsync());
-        await conn.OpenAsync();
-        await using (var tenant = conn.CreateCommand())
-        {
-            tenant.CommandText = "SELECT set_config('app.current_tenant_id', @tenantId, false);";
-            tenant.Parameters.AddWithValue("tenantId", _tenantAId.ToString());
-            await tenant.ExecuteNonQueryAsync();
-        }
+        await using var conn = await OpenPostgresAsync();
+        await conn.PinTenantAsync(_tenantAId);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT action, changes::text FROM mutation_audit_log WHERE entity_id = @id ORDER BY created_at";
         cmd.Parameters.AddWithValue("id", id);
@@ -441,20 +449,11 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
                 "the run's read audit row",
                 async () =>
                 {
-                    var found = new List<string>();
-                    await using var conn = new NpgsqlConnection(await GetPostgresConnectionStringAsync());
-                    await conn.OpenAsync();
-                    await using var cmd = conn.CreateCommand();
-                    cmd.CommandText = """
-                        SELECT set_config('app.current_tenant_id', @t, false);
-                        SELECT endpoint FROM read_access_log WHERE endpoint LIKE '%/reports/custom%' AND created_at >= @since;
-                        """;
-                    cmd.Parameters.AddWithValue("t", _tenantAId.ToString());
-                    cmd.Parameters.AddWithValue("since", since);
-                    await using var reader = await cmd.ExecuteReaderAsync();
-                    await reader.NextResultAsync();
-                    while (await reader.ReadAsync())
-                        found.Add(reader.GetString(0));
+                    await using var conn = await OpenPostgresAsync();
+                    await conn.PinTenantAsync(_tenantAId);
+                    var found = await conn.QueryAsync(
+                        "SELECT endpoint FROM read_access_log WHERE endpoint LIKE '%/reports/custom%' AND created_at >= @since;",
+                        reader => reader.GetString(0), ("since", since));
                     return found.Count > 0 ? found : null;
                 },
                 step: TimeSpan.FromMilliseconds(250));
@@ -478,29 +477,15 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
             await ReadAsync(await a.PostAsJsonAsync($"{Route}/run", new { spec = Spec() }), HttpStatusCode.OK);
             await ReadAsync(await a.PostAsJsonAsync($"{Route}/run", new { spec = Spec(), preview = true }), HttpStatusCode.OK);
 
-            var rows = new List<(string Endpoint, int Status, string? Entities)>();
-            var settled = false;
-            for (var attempt = 0; attempt < 60 && !settled; attempt++)
-            {
-                // Once a row is there, read once more after a pause, so a second row has time to land.
-                settled = rows.Count > 1;
-                await Task.Delay(rows.Count > 1 ? 1000 : 100);
-                rows.Clear();
-                await using var conn = new NpgsqlConnection(await GetPostgresConnectionStringAsync());
-                await conn.OpenAsync();
-                await using var cmd = conn.CreateCommand();
-                cmd.CommandText = """
-                    SELECT set_config('app.current_tenant_id', @t, false);
-                    SELECT endpoint, status_code, entity_type FROM read_access_log
-                    WHERE endpoint LIKE 'POST /api/v4/reports/custom/run%' AND created_at >= @since;
-                    """;
-                cmd.Parameters.AddWithValue("t", _tenantAId.ToString());
-                cmd.Parameters.AddWithValue("since", since);
-                await using var reader = await cmd.ExecuteReaderAsync();
-                await reader.NextResultAsync();
-                while (await reader.ReadAsync())
-                    rows.Add((reader.GetString(0), reader.GetInt32(1), reader.IsDBNull(2) ? null : reader.GetString(2)));
-            }
+            List<(string Endpoint, int Status, string? Entities)> rows = [];
+            await Eventually.UntilAsync(
+                "both run audit rows to land",
+                async () => (rows = await ReadRunAuditRowsAsync(since)).Count > 1,
+                step: TimeSpan.FromMilliseconds(100),
+                lastSeen: () => string.Join(", ", rows.Select(r => r.Endpoint)));
+            // A further row could still be landing, so read once more after a pause.
+            await Task.Delay(1000);
+            rows = await ReadRunAuditRowsAsync(since);
 
             rows.Select(r => r.Endpoint).Should().BeEquivalentTo(
                 ["POST /api/v4/reports/custom/run", "POST /api/v4/reports/custom/run (preview)"],
@@ -512,6 +497,60 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
         {
             (await a.PutAsJsonAsync("/api/v4/audit/config", new { readAuditEnabled = false })).StatusCode.Should().Be(HttpStatusCode.OK);
         }
+    }
+
+    [Fact]
+    public async Task A_run_draws_time_in_range_each_week_and_its_last_point_is_the_figure_over_the_last_two_weeks()
+    {
+        foreach (var (sgv, age) in new[] { (140, 5), (250, 60 * 24 * 3), (65, 60 * 24 * 9), (120, 60 * 24 * 16), (180, 60 * 24 * 25) })
+            await PostGlucoseAsync(_slugA, _sessionA, sgv, TimeSpan.FromMinutes(age));
+        using var a = Session(_slugA, _sessionA);
+
+        var run = await ReadAsync(await a.PostAsJsonAsync($"{Route}/run", new
+        {
+            spec = new
+            {
+                version = 1,
+                range = new { hours = 720 },
+                panels = new object[]
+                {
+                    new
+                    {
+                        kind = "chart",
+                        tracks = new[] { new { layers = new[] { new
+                        {
+                            dataset = new { name = "rolling_figures", source = "glucose_statistics", windowDays = 14, every = "week" },
+                            mark = "line",
+                            bindings = new { x = "time", y = new[] { "timeInRangePercent" } },
+                        } } } },
+                    },
+                    new { kind = "stat_tiles", dataset = new { name = "glucose_statistics" }, range = new { hours = 336 } },
+                },
+            },
+        }), HttpStatusCode.OK);
+
+        run.GetProperty("errors").GetArrayLength().Should().Be(0);
+        var panels = run.GetProperty("result").GetProperty("panels");
+        var layer = panels[0].GetProperty("tracks")[0].GetProperty("layers")[0];
+        layer.GetProperty("status").GetString().Should().Be("ok");
+        var rows = layer.GetProperty("rows").EnumerateArray().ToList();
+        rows.Should().HaveCountGreaterThanOrEqualTo(4, "a step each week over 30 days");
+        rows.Select(r => r.GetProperty("time").GetInt64()).Should().BeInAscendingOrder();
+        rows[^1].GetProperty("timeInRangePercent").GetDouble().Should().Be(
+            panels[1].GetProperty("rows")[0].GetProperty("timeInRangePercent").GetDouble(),
+            "the last step's window is the last 14 days to the run's now, the range of the figures panel");
+    }
+
+    private async Task<List<(string Endpoint, int Status, string? Entities)>> ReadRunAuditRowsAsync(DateTime since)
+    {
+        await using var conn = await OpenPostgresAsync();
+        await conn.PinTenantAsync(_tenantAId);
+        return await conn.QueryAsync("""
+            SELECT endpoint, status_code, entity_type FROM read_access_log
+            WHERE endpoint LIKE 'POST /api/v4/reports/custom/run%' AND created_at >= @since;
+            """,
+            reader => (Endpoint: reader.GetString(0), Status: reader.GetInt32(1), Entities: reader.IsDBNull(2) ? null : reader.GetString(2)),
+            ("since", since));
     }
 
     [Fact]
@@ -712,16 +751,12 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
 
     private async Task<(Guid Subject, string Session)> SeedViewerAsync(string name)
     {
-        await using var conn = new NpgsqlConnection(await GetPostgresConnectionStringAsync());
-        await conn.OpenAsync();
+        await using var conn = await OpenPostgresAsync();
         var (subject, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, _tenantAId, name);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
+        await conn.ExecuteAsync("""
             DELETE FROM subject_roles WHERE subject_id = @subject;
             UPDATE tenant_members SET direct_permissions = '["glucose.read","reports.read"]'::jsonb WHERE subject_id = @subject;
-            """;
-        cmd.Parameters.AddWithValue("subject", subject);
-        await cmd.ExecuteNonQueryAsync();
+            """, ("subject", subject));
         return (subject, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, subject));
     }
 
@@ -756,19 +791,16 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
     [Fact]
     public async Task The_101st_report_is_refused_with_a_message()
     {
-        await using (var conn = new NpgsqlConnection(await GetPostgresConnectionStringAsync()))
+        await using (var conn = await OpenPostgresAsync())
         {
-            await conn.OpenAsync();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
-                SELECT set_config('app.current_tenant_id', @tenant, false);
+            await conn.PinTenantAsync(_tenantAId);
+            await conn.ExecuteAsync(
+                """
                 INSERT INTO report_specs (id, tenant_id, name, spec, version, created_at, updated_at)
                 SELECT gen_random_uuid(), @tenantId, 'Seeded ' || n, '{"version":1,"panels":[]}'::jsonb, 1, now(), now()
                 FROM generate_series(1, 100) AS n;
-                """;
-            cmd.Parameters.AddWithValue("tenant", _tenantAId.ToString());
-            cmd.Parameters.AddWithValue("tenantId", _tenantAId);
-            await cmd.ExecuteNonQueryAsync();
+                """,
+                ("tenantId", _tenantAId));
         }
 
         using var a = Session(_slugA, _sessionA);

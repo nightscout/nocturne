@@ -190,7 +190,7 @@ public class DataSourceService : IDataSourceService
                 result[key] = new TableStats(
                     existing.Count + add.Count,
                     existing.CountLast24H + add.CountLast24H,
-                    add.Latest > existing.Latest ? add.Latest : existing.Latest,
+                    TimeBounds.Later(add.Latest, existing.Latest),
                     add.Oldest.HasValue && (!existing.Oldest.HasValue || add.Oldest.Value < existing.Oldest.Value)
                         ? add.Oldest : existing.Oldest,
                     CombineHandles(existing.Handle, add.Handle));
@@ -418,7 +418,8 @@ public class DataSourceService : IDataSourceService
     }
 
     /// <inheritdoc />
-    public ConnectorCapabilities? GetConnectorCapabilities(string connectorId)
+    public async Task<ConnectorCapabilities?> GetConnectorCapabilitiesAsync(
+        string connectorId, bool readsConfiguration, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(connectorId))
         {
@@ -439,9 +440,10 @@ public class DataSourceService : IDataSourceService
                 .ToList()
                 ?? new List<string>(),
             SupportsHistoricalSync = registration.SupportsHistoricalSync,
-            MaxHistoricalDays = registration.MaxHistoricalDays > 0
-                ? registration.MaxHistoricalDays
-                : null,
+            HistoryReach = (readsConfiguration
+                    ? await _connectorConfiguration.GetHistoryReachAsync(connectorId, cancellationToken)
+                    : null)
+                ?? registration.HistoryReach,
             SupportsManualSync = registration.SupportsManualSync
         };
     }

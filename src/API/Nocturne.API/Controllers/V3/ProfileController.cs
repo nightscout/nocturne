@@ -65,45 +65,37 @@ public class ProfileController : BaseV3Controller<Profile>
     [ErrorEnvelope]
     public async Task<ActionResult> GetProfiles(CancellationToken cancellationToken = default)
     {
-        try
+        var parameters = ParseV3QueryParameters();
+
+        // Get profiles from projection service
+        var profiles = await _projectionService.GetProfilesAsync(
+            count: parameters.Limit,
+            skip: parameters.Offset,
+            descending: parameters.Sort.Descending,
+            ct: cancellationToken
+        );
+
+        var profilesList = profiles.ToList();
+
+        var lastModified = GetLastModified(profilesList.Cast<object>());
+
+        if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
         {
-            var parameters = ParseV3QueryParameters();
-
-            // Get profiles from projection service
-            var profiles = await _projectionService.GetProfilesAsync(
-                count: parameters.Limit,
-                skip: parameters.Offset,
-                descending: parameters.Sort.Descending,
-                ct: cancellationToken
-            );
-
-            var profilesList = profiles.ToList();
-
-            var lastModified = GetLastModified(profilesList.Cast<object>());
-
-            if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
-            {
-                return StatusCode(304);
-            }
-
-            _logger.LogDebug(
-                "Successfully returned {Count} profiles with V3 format",
-                profilesList.Count
-            );
-
-            // CreateV3CollectionResponse returns the {status, result} envelope IActionResult;
-            // wrapping it in Ok(...) again would serialize the ActionResult object itself.
-            return (ActionResult)CreateV3CollectionResponse(
-                profilesList.Select(p => ToV3Document(p, p.Id)).ToList(),
-                parameters,
-                lastModified
-            );
+            return StatusCode(304);
         }
-        catch (ArgumentException ex)
-        {
-            _logger.LogWarning(ex, "Invalid V3 profile request parameters");
-            return CreateV3ErrorResponse(400, "Invalid request parameters", ex.Message);
-        }
+
+        _logger.LogDebug(
+            "Successfully returned {Count} profiles with V3 format",
+            profilesList.Count
+        );
+
+        // CreateV3CollectionResponse returns the {status, result} envelope IActionResult;
+        // wrapping it in Ok(...) again would serialize the ActionResult object itself.
+        return (ActionResult)CreateV3CollectionResponse(
+            profilesList.Select(p => ToV3Document(p, p.Id)).ToList(),
+            parameters,
+            lastModified
+        );
     }
 
     /// <summary>
@@ -150,7 +142,7 @@ public class ProfileController : BaseV3Controller<Profile>
     /// <returns>Single profile in V3 format</returns>
     [HttpGet("{id}")]
     [NightscoutEndpoint("/api/v3/profile/{id}")]
-    [ProducesResponseType(typeof(Profile), 200)]
+    [ProducesResponseType(typeof(V3Envelope<object>), 200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(500)]
     [RequireScope(Scope.TherapyRead)]
@@ -183,7 +175,7 @@ public class ProfileController : BaseV3Controller<Profile>
 
         _logger.LogDebug("Successfully returned profile with ID {Id}", id);
 
-        return Ok(result);
+        return CreateV3SuccessResponse(result!);
     }
 
     /// <summary>
@@ -205,46 +197,41 @@ public class ProfileController : BaseV3Controller<Profile>
         CancellationToken cancellationToken = default
     )
     {
-        try
+        var profiles = ParseCreateRequestFromJsonElement(profileData);
+
+        if (!profiles.Any())
         {
-            var profiles = ParseCreateRequestFromJsonElement(profileData);
-
-            if (!profiles.Any())
-            {
-                return CreateV3ErrorResponse(
-                    400,
-                    "Invalid request body",
-                    "Request body must contain valid profile data"
-                );
-            }
-
-            // Process each profile (date parsing, validation, etc.)
-            foreach (var profile in profiles)
-            {
-                ProcessProfileForCreation(profile);
-            }
-
-            // Create profiles with deduplication support
-            var createdProfiles = await _writeService.CreateProfilesAsync(
-                profiles,
-                cancellationToken
+            return CreateV3ErrorResponse(
+                400,
+                "Invalid request body",
+                "Request body must contain valid profile data"
             );
-
-            _logger.LogDebug("Successfully created {Count} profiles", createdProfiles.Count());
-
-            if (profileData.ValueKind == JsonValueKind.Array)
-            {
-                return StatusCode(201, createdProfiles.ToArray());
-            }
-
-            var created = createdProfiles.First();
-            return V3Created(nameof(GetProfileById), created.Id);
         }
-        catch (ArgumentException ex)
+
+        // Process each profile (date parsing, validation, etc.)
+        foreach (var profile in profiles)
         {
-            _logger.LogWarning(ex, "Invalid V3 profile create request");
-            return CreateV3ErrorResponse(400, "Invalid request data", ex.Message);
+            ProcessProfileForCreation(profile);
         }
+
+        // Create profiles with deduplication support
+        var createdProfiles = await _writeService.CreateProfilesAsync(
+            profiles,
+            cancellationToken
+        );
+
+        _logger.LogDebug("Successfully created {Count} profiles", createdProfiles.Count());
+
+        if (profileData.ValueKind == JsonValueKind.Array)
+        {
+            return StatusCode(201, createdProfiles.ToArray());
+        }
+
+        if (createdProfiles.Invalidated is [var invalidated])
+            return V3Deduplicated(invalidated.Id, srvModified: null);
+
+        var created = createdProfiles.First();
+        return V3Created(nameof(GetProfileById), created.Id);
     }
 
     /// <summary>
@@ -253,12 +240,12 @@ public class ProfileController : BaseV3Controller<Profile>
     /// <param name="id">Profile ID to update</param>
     /// <param name="profile">Updated profile data</param>
     /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Updated profile</returns>
+    /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
     [HttpPut("{id}")]
     [Authorize]
     [RequireScope(Scope.TherapyReadWrite)]
     [NightscoutEndpoint("/api/v3/profile/{id}")]
-    [ProducesResponseType(typeof(Profile), 200)]
+    [ProducesResponseType(200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(500)]
@@ -275,43 +262,38 @@ public class ProfileController : BaseV3Controller<Profile>
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
-        try
+        if (profile == null)
         {
-            if (profile == null)
-            {
-                return CreateV3ErrorResponse(
-                    400,
-                    "Invalid request body",
-                    "Request body must contain valid profile data"
-                );
-            }
-
-            ProcessProfileForCreation(profile);
-
-            var updatedProfile = await _writeService.UpdateProfileAsync(
-                id,
-                profile,
-                cancellationToken
+            return CreateV3ErrorResponse(
+                400,
+                "Invalid request body",
+                "Request body must contain valid profile data"
             );
-
-            if (updatedProfile == null)
-            {
-                return CreateV3ErrorResponse(
-                    404,
-                    "Profile not found",
-                    $"Profile with ID '{id}' was not found"
-                );
-            }
-
-            _logger.LogDebug("Successfully updated profile with ID {Id}", id);
-
-            return Ok(updatedProfile);
         }
-        catch (ArgumentException ex)
+
+        if (profile.IsValid == false)
+            return IsValidImmutable();
+
+        ProcessProfileForCreation(profile);
+
+        var updatedProfile = await _writeService.UpdateProfileAsync(
+            id,
+            profile,
+            cancellationToken
+        );
+
+        if (updatedProfile == null)
         {
-            _logger.LogWarning(ex, "Invalid V3 profile update request for ID {Id}", id);
-            return CreateV3ErrorResponse(400, "Invalid request data", ex.Message);
+            return CreateV3ErrorResponse(
+                404,
+                "Profile not found",
+                $"Profile with ID '{id}' was not found"
+            );
         }
+
+        _logger.LogDebug("Successfully updated profile with ID {Id}", id);
+
+        return V3Replaced();
     }
 
     /// <summary>
@@ -430,7 +412,7 @@ public class ProfileController : BaseV3Controller<Profile>
         catch (JsonException ex)
         {
             _logger.LogWarning(ex, "Failed to parse profile data from JsonElement");
-            throw new ArgumentException("Invalid profile data format", ex);
+            throw new V3InvalidRequestException("Invalid request data");
         }
     }
 

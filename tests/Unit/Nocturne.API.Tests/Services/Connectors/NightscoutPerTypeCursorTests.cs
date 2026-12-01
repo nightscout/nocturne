@@ -14,6 +14,7 @@ using Nocturne.Core.Models;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Connectors;
 
@@ -35,7 +36,8 @@ public class NightscoutPerTypeCursorTests
         DateTime? latestTreatment = null,
         DateTime? latestDeviceStatus = null,
         DateTime? latestActivity = null,
-        bool entriesAdvanceTheWatermark = false)
+        bool entriesAdvanceTheWatermark = false,
+        DateTime? lastEntriesFullReconcile = null)
     {
         var storedEntry = latestEntry;
         var glucose = new Mock<IGlucosePublisher>();
@@ -74,7 +76,10 @@ public class NightscoutPerTypeCursorTests
         publisher.Setup(p => p.Treatments).Returns(treatments.Object);
         publisher.Setup(p => p.Device).Returns(device.Object);
         publisher.Setup(p => p.Metadata).Returns(metadata.Object);
-        publisher.Setup(p => p.State).Returns(new InMemoryConnectorStateStore());
+        var state = new InMemoryConnectorStateStore();
+        if (lastEntriesFullReconcile is { } last)
+            state.Resume["EntriesFullReconcile"] = last;
+        publisher.Setup(p => p.State).Returns(state);
 
         var httpClient = new HttpClient(handler) { BaseAddress = new Uri(config.Url) };
 
@@ -84,6 +89,8 @@ public class NightscoutPerTypeCursorTests
             Mock.Of<ILogger<NightscoutConnectorService>>(),
             Mock.Of<IRetryDelayStrategy>(),
             new ConnectorRegistration<NightscoutConnectorConfiguration>(config, "Nightscout"),
+            new NightscoutLookups(),
+            SettableTenantAccessor.Resolved(),
             publisher.Object);
     }
 
@@ -249,7 +256,8 @@ public class NightscoutPerTypeCursorTests
         handler.Enqueue(JsonResponse(new[] { new Entry { Mills = newest.ToMills(), Sgv = 120, Type = "sgv" } }));
 
         var config = Config();
-        var service = CreateService(handler, config, entriesAdvanceTheWatermark: true);
+        var service = CreateService(
+            handler, config, entriesAdvanceTheWatermark: true, lastEntriesFullReconcile: DateTime.UtcNow);
 
         (await service.SyncDataAsync(config, CancellationToken.None)).Success.Should().BeTrue();
         handler.RequestUrls.First(u => u.Contains("entries.json") && u.Contains($"count={MaxCount}"))
@@ -261,6 +269,7 @@ public class NightscoutPerTypeCursorTests
 
         // The wire bound reaches below the resume point by the recent re-read window, so the
         // second run is compared with a catch-up a caller started from the resume point itself.
+        // The full reconcile recorded at the start keeps both to that window.
         handler.RequestUrls.Clear();
         await service.SyncDataAsync(
             new SyncRequest { From = newest.AddMinutes(-5), DataTypes = [SyncDataType.Glucose] }, config, CancellationToken.None);

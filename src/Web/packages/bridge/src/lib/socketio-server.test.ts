@@ -1899,8 +1899,13 @@ describe('SocketIOServer v3 /alarm namespace', () => {
     expect(socket.disconnect).toHaveBeenCalledWith(true);
   });
 
-  it('forwards an ack from a subscriber whose credential may silence alarms', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(admission({ tenantRelay: true, mayAck: true })));
+  it('forwards an ack from a subscriber whose credential may silence alarms, naming the subscriber', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(admission({
+      tenantRelay: true,
+      mayAck: true,
+      subjectId: '00000000-0000-4000-8000-000000000001',
+      grantId: '00000000-0000-4000-8000-000000000002',
+    })));
     const server = makeAlarmServer();
     const onAlarmAck = vi.fn();
     server.onAlarmAck = onAlarmAck;
@@ -1909,7 +1914,26 @@ describe('SocketIOServer v3 /alarm namespace', () => {
 
     server.handleAlarmAck(socket as never, 2, 'excursion-id', '1800000');
 
-    expect(onAlarmAck).toHaveBeenCalledExactlyOnceWith('rhys', 2, 'excursion-id', 1800000);
+    expect(onAlarmAck).toHaveBeenCalledExactlyOnceWith('rhys', 2, 'excursion-id', 1800000, {
+      subjectId: '00000000-0000-4000-8000-000000000001',
+      grantId: '00000000-0000-4000-8000-000000000002',
+    });
+  });
+
+  it('forwards an ack from a subscriber whose credential names no member and no grant, naming no one', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(admission({ tenantRelay: true, mayAck: true })));
+    const server = makeAlarmServer();
+    const onAlarmAck = vi.fn();
+    server.onAlarmAck = onAlarmAck;
+    const socket = alarmSocket('rhys');
+    await server.handleAlarmSubscribe(socket as never, { accessToken: 'legacy-token' });
+
+    server.handleAlarmAck(socket as never, 2, 'excursion-id', 1800000);
+
+    expect(onAlarmAck).toHaveBeenCalledExactlyOnceWith('rhys', 2, 'excursion-id', 1800000, {
+      subjectId: undefined,
+      grantId: undefined,
+    });
   });
 
   it.each([

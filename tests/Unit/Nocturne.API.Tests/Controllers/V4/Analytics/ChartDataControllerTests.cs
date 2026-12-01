@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.Core.Contracts.Analytics;
@@ -29,7 +28,7 @@ public class ChartDataControllerTests
             .Setup(s => s.GetBasalDeliverySpansAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
-        _controller = new ChartDataController(_service.Object, NullLogger<ChartDataController>.Instance)
+        _controller = new ChartDataController(_service.Object)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

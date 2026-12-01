@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "name": "renotify-silent-excursion-has-no-clock-until-released",
+  "description": "a silent opening is not a notification, so the excursion repeats nothing while silent; its release re-notifies and starts the clock",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "condition_met": true,
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "supersession": {
+        "supersedes": {
+          "00000000-0000-0000-0000-000000000001": [
+            "00000000-0000-0000-0000-000000000002"
+          ]
+        },
+        "open": [
+          "00000000-0000-0000-0000-000000000001"
+        ]
+      },
+      "renotify": {
+        "interval_minutes": 10
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:30:00Z",
+      "action": {
+        "type": "repeat"
+      },
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "renotify": {
+        "interval_minutes": 10
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:31:00Z",
+      "action": {
+        "type": "supersession",
+        "supersession": {
+          "supersedes": {
+            "00000000-0000-0000-0000-000000000001": [
+              "00000000-0000-0000-0000-000000000002"
+            ]
+          },
+          "open": []
+        }
+      },
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "renotify": {
+        "interval_minutes": 10
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:40:59Z",
+      "action": {
+        "type": "repeat"
+      },
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "renotify": {
+        "interval_minutes": 10
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:41:00Z",
+      "action": {
+        "type": "repeat"
+      },
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "renotify": {
+        "interval_minutes": 10
+      }
+    }
+  ]
+}

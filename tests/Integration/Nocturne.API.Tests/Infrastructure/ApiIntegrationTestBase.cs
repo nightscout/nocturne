@@ -5,6 +5,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
 using Xunit.Abstractions;
@@ -211,14 +212,23 @@ public abstract class ApiIntegrationTestBase : IAsyncLifetime
     }
 
     /// <summary>
+    /// An open connection to the PostgreSQL database, for the caller to dispose.
+    /// </summary>
+    protected async Task<NpgsqlConnection> OpenPostgresAsync()
+    {
+        var conn = new NpgsqlConnection(await GetPostgresConnectionStringAsync());
+        await conn.OpenAsync();
+        return conn;
+    }
+
+    /// <summary>
     /// An authenticated client whose credential is clamped to the last 24 hours of history.
     /// </summary>
     protected async Task<HttpClient> CreateHistoryClampedClientAsync(
         string name = "Clamped Follower",
         Guid? tenantId = null)
     {
-        await using var conn = new NpgsqlConnection(await GetPostgresConnectionStringAsync());
-        await conn.OpenAsync();
+        await using var conn = await OpenPostgresAsync();
         var (_, token) = await AuthTestHelpers.SeedHistoryClampedSubjectAsync(
             conn, tenantId ?? Fixture.TenantId, name);
         return AuthTestHelpers.CreateAuthenticatedSubjectClient(Fixture, token);
@@ -235,6 +245,17 @@ public abstract class ApiIntegrationTestBase : IAsyncLifetime
             new TenantContext(Fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, false));
         return await action(scope.ServiceProvider);
     }
+
+    /// <summary>
+    /// Call before a v3 history read or a search by <c>srvModified</c> that follows a write; see
+    /// <see cref="HistorySettle"/>.
+    /// </summary>
+    protected Task SettleHistoryAsync() =>
+        WithTenantScopeAsync(async sp =>
+        {
+            await HistorySettle.UntilHorizonPassesAsync(sp);
+            return true;
+        });
 
     /// <summary>
     /// Logs a message to the test output

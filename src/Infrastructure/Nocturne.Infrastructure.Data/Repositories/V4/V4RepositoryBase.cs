@@ -306,6 +306,18 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         return entities.Select(ToDomain);
     }
 
+    /// <inheritdoc cref="Core.Contracts.V4.Repositories.ILegacyKeyedRepository{T}.GetIncludingDeletedAsync" />
+    /// <remarks>Reads through <see cref="PagedRead"/> over the rows with the soft-delete filter lifted.</remarks>
+    public async Task<IReadOnlyList<HistoryRecord<TModel>>> GetIncludingDeletedAsync(
+        DateTime? from, DateTime? to, string? source, int limit, bool descending, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var entities = await PagedRead(
+            ctx.Set<TEntity>().IncludingDeleted().AsNoTracking(),
+            from, to, device: null, source, limit, offset: 0, descending).ToListAsync(ct);
+        return entities.Select(e => new HistoryRecord<TModel>(ToDomain(e), e.DeletedAt is not null)).ToList();
+    }
+
     /// <summary>
     /// The read every <c>GetAsync</c> of a record type serves: the time window, device and source,
     /// <paramref name="extra"/>, the duplicate filter (<see cref="ReadVisibilityFilter.ExcludeDuplicatesWhereFlagged{TEntity}"/>),
@@ -388,8 +400,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     internal static IQueryable<TEntity> InWindow(
         IQueryable<TEntity> query, DateTime? from, DateTime? to, string? device)
     {
-        if (from.HasValue) query = query.Where(e => e.Timestamp >= from.Value);
-        if (to.HasValue) query = query.Where(e => e.Timestamp <= to.Value);
+        query = query.InWindow(from, to);
         if (device != null) query = query.Where(e => e.Device == device);
         return query;
     }
@@ -971,6 +982,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             ?? throw new KeyNotFoundException($"{typeof(TModel).Name} {id} not found");
         var before = ToDomain(entity);
         ApplyUpdate(entity, model);
+        V4RecordTables.CutRecordTimes(ctx.Entry(entity));
         var materiallyChanged = HasMaterialChange(ctx, entity);
         await SaveWriteAsync(ctx, entity, before.Timestamp, ct);
         var updated = ToDomain(entity);
@@ -1221,6 +1233,22 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             DuplicateDelete.PromoteSurvivor, origin, ct);
     }
 
+    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.DeleteFromSourceAsync" />
+    public async Task<int> DeleteFromSourceAsync(
+        string source, IReadOnlyCollection<string> legacyIds, WriteOrigin origin, CancellationToken ct = default)
+    {
+        if (legacyIds.Count == 0)
+            return 0;
+
+        string[] keys = [.. legacyIds.Distinct(StringComparer.Ordinal)];
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await AuditedSoftDeleteAndBroadcastAsync(
+            ctx,
+            ctx.Set<TEntity>().FromSource(source, keys),
+            $"data_source={source};legacy_id={string.Join(",", keys)}",
+            DuplicateDelete.PromoteSurvivor, origin, ct);
+    }
+
     /// <summary>
     /// Audited soft-delete of <paramref name="rows"/>, with <paramref name="scope"/> naming the key
     /// the delete was issued against on the audit row.
@@ -1230,7 +1258,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         NocturneDbContext ctx, IQueryable<TEntity> rows, string scope, DuplicateDelete duplicates,
         WriteOrigin origin, CancellationToken ct)
     {
-        var result = await ctx.AuditedSoftDeleteWithEntitiesAsync(rows, AuditContext, scope, ct, duplicates);
+        var result = await ctx.AuditedSoftDeleteWithEntitiesAsync(rows, AuditContext, scope, duplicates, ct);
 
         if (result.Collapsed)
         {
@@ -1322,6 +1350,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 SentForHidden[entity] = sentForHidden;
 
             var entry = ctx.Entry(entity);
+            V4RecordTables.CutRecordTimes(entry);
             if (NocturneDbContext.WritesNothing(entry))
             {
                 Unchanged.Add(entity);

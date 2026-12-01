@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { glucoseChartLookback, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import {
   paletteItems,
   paletteItemsFor,
   paletteKeywordWords,
+  paletteStatValues,
   type PaletteKeywordKey,
 } from "./command-palette-items.svelte.js";
 import { isTenantlessRoute } from "#lib/navigation/tenantless-navigation.js";
@@ -75,13 +77,13 @@ describe("paletteItemsFor", () => {
   });
 });
 
-describe("the demo visitor", () => {
+describe("a viewer who may not read teams", () => {
   it("is not offered Teams by the palette flag", () => {
     const all = paletteItems();
     const teams = all.find((item) => item.id === "settings-teams");
 
-    expect(teams?.notForDemoSubject).toBe(true);
-    expect(all.filter((item) => item.notForDemoSubject).map((item) => item.id)).toEqual(["settings-teams"]);
+    expect(teams?.needsTeamReads).toBe(true);
+    expect(all.filter((item) => item.needsTeamReads).map((item) => item.id)).toEqual(["settings-teams"]);
   });
 });
 
@@ -195,5 +197,69 @@ describe("search keywords", () => {
     for (const item of paletteItems()) {
       expect(item.keywords?.length, item.id).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("quick-settings labels", () => {
+  const labelOf = (id: string) => paletteItems().find((item) => item.id === id)?.label;
+
+  afterEach(() => {
+    glucoseUnits.current = "mg/dl";
+    glucoseChartLookback.current = 12;
+  });
+
+  it("shows the unit in use", () => {
+    expect(labelOf("qs-glucose-units")).toBe("Units: mg/dL");
+
+    glucoseUnits.current = "mmol";
+    expect(labelOf("qs-glucose-units")).toBe("Units: mmol/L");
+  });
+
+  it("shows the chart lookback in use", () => {
+    glucoseChartLookback.current = 6;
+    expect(labelOf("qs-chart-lookback")).toBe("Chart lookback: 6h");
+  });
+
+  it("still finds the units and lookback items by the verbs they once carried", () => {
+    const keywords = (id: string) => paletteItems().find((item) => item.id === id)?.keywords;
+
+    expect(keywords("qs-glucose-units")).toContain("switch");
+    expect(keywords("qs-chart-lookback")).toContain("change");
+  });
+
+  it("shows a dark mode that follows the system", () => {
+    expect(labelOf("qs-dark-mode")).toBe("Dark mode: System");
+  });
+});
+
+describe("stat labels", () => {
+  const NOW = Date.UTC(2026, 9, 25, 12, 0, 0);
+  const labelOf = (id: string, values = {}) =>
+    paletteItems(undefined, values).find((item) => item.id === id)?.label;
+
+  it("carry the live value after the name", () => {
+    expect(labelOf("stat-iob", { iob: "1.2 U" })).toBe("IOB: 1.2 U");
+    expect(labelOf("stat-cob", { cob: "5 g" })).toBe("COB: 5 g");
+    expect(labelOf("stat-cage", { cage: "2d 2h" })).toBe("CAGE: 2d 2h");
+    expect(labelOf("stat-sage", { sage: "5h" })).toBe("SAGE: 5h");
+  });
+
+  it("are the bare name while there is no value", () => {
+    expect(labelOf("stat-iob")).toBe("IOB");
+    expect(labelOf("stat-sage", { iob: "1.2 U" })).toBe("SAGE");
+  });
+
+  it("read the pills and the consumable ages off the realtime store", () => {
+    const values = paletteStatValues({
+      pillsData: { iob: { display: "1.2 U" } },
+      nowMinute: NOW,
+      legacyFallbacks: [
+        { kind: "Site", latestEventAt: new Date(NOW - 50 * 3600_000).toISOString(), ageHours: 1 },
+      ],
+      legacyCoverage: [],
+      trackerInstances: [],
+    } as unknown as Parameters<typeof paletteStatValues>[0]);
+
+    expect(values).toEqual({ iob: "1.2 U", cob: undefined, cage: "2d 2h", sage: undefined });
   });
 });

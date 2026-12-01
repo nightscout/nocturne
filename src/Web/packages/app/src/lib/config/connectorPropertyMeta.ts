@@ -189,6 +189,9 @@ export const connectorPropertyMeta = {
     label: 'Server',
     description: 'Server region (US, EU, or other regional endpoint)',
     category: 'General',
+    optionLabels: {
+      Auto: 'Automatic',
+    },
   },
   Region: {
     label: 'Region',

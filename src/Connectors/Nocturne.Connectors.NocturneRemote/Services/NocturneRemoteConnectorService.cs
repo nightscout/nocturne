@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
-using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
@@ -116,7 +115,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
         // The retry loop re-throws every cancellation, and a client timeout reaches it as one. Only
         // the caller's own token means the run was withdrawn and must travel; the rest is the remote
         // falling silent.
-        catch (OperationCanceledException ex) when (ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (OperationCanceledException ex) when (CallerCancellation.IsTimeout(ex, cancellationToken))
         {
             return UnansweredResult(transportFailure);
         }
@@ -207,10 +206,8 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
         // ResumeFrom from the request and its own resume point, because each is fetched from its
         // own endpoint. An explicit range (request.To set, as a cursor reset sends) bypasses the
         // catch-up bounds entirely.
-        var openEnded = request.To is null;
-
-        async Task<DateTime?> BoundAsync(SyncDataType type, Func<DateTime?> resumePoint) =>
-            openEnded ? ResumeFrom(request.From, await ResumePointAsync(type.ToString(), resumePoint(), cancellationToken)) : request.From;
+        Task<DateTime?> BoundAsync(SyncDataType type, Func<DateTime?> resumePoint) =>
+            ResumeFromAsync(request, () => ResumePointAsync(type.ToString(), resumePoint(), cancellationToken));
 
         Task<DateTime?> TreatmentFromAsync(SyncDataType type) =>
             BoundAsync(type, () => request.Resume.Point(type));
@@ -247,7 +244,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
                     _ => Task.CompletedTask
                 });
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
                 RecordTypeSyncError(result, type.ToString(), ex);
             }
@@ -561,7 +558,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
         Func<T, DateTime?>? timeOf = null) where T : class
     {
         const int reachable = V4ApiLimits.MaxMergedPageWindow;
-        var floor = from is { } lower ? MillisecondOf(lower) : (DateTime?)null;
+        var floor = from is { } lower ? RecordTime.AtMillisecond(lower) : (DateTime?)null;
         var offset = 0;
         var stepped = false;
         DateTime? oldest = null;
@@ -616,11 +613,8 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
         }
     }
 
-    private static DateTime MillisecondOf(DateTime at) =>
-        at.AddTicks(-(at.Ticks % TimeSpan.TicksPerMillisecond));
-
     private static DateTime EndOfMillisecond(DateTime at) =>
-        MillisecondOf(at) + TimeSpan.FromMilliseconds(1) - TimeSpan.FromMicroseconds(1);
+        RecordTime.AtMillisecond(at) + TimeSpan.FromMilliseconds(1) - TimeSpan.FromMicroseconds(1);
 
     private async Task<List<T>> FetchAllAsync<T>(
         string endpoint, DateTime? from, DateTime? to,

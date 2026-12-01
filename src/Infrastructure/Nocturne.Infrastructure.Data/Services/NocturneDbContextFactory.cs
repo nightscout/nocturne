@@ -14,7 +14,8 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// <remarks>
 /// Resolved from the root provider (a singleton or a hosted service) the factory has no scope, and
 /// its contexts read <see cref="TenantReadContext.FailClosed"/>: no tenant, not a share, no clamp, no
-/// audit actor. A root-resolved factory never reads any request's scope. Background work that needs
+/// audit actor. A root-resolved factory never reads any request's scope. Every context stamps with the
+/// registered <see cref="TimeProvider"/>, the system clock unless a host replaces it. Background work that needs
 /// a tenant's scope state opens a scope with the tenant set and resolves the factory there.
 /// <para>
 /// Each open context holds its own pooled connection while it runs a query, so a caller that runs
@@ -24,7 +25,10 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// </remarks>
 public interface INocturneDbContextFactory
 {
-    /// <summary>Creates a context that reads as the scope's reader, including its resolved tenant.</summary>
+    /// <summary>
+    /// Creates a context that reads as the scope's reader, including its resolved tenant. While the scope's
+    /// <see cref="ScopeConnection"/> is held, the context runs on that connection.
+    /// </summary>
     ValueTask<NocturneDbContext> CreateAsync(CancellationToken ct = default);
 
     /// <summary>Creates a context pinned to <paramref name="tenantId"/> in place of the scope's tenant.</summary>
@@ -91,8 +95,18 @@ internal sealed class NocturneDbContextFactory(
         ? TenantReadContext.FailClosed
         : services.GetRequiredService<TenantReadContext>();
 
-    public ValueTask<NocturneDbContext> CreateAsync(CancellationToken ct = default) =>
-        ValueTask.FromResult(Create());
+    private readonly ScopeConnection? _held = ReferenceEquals(services, root.Root)
+        ? null
+        : services.GetRequiredService<ScopeConnection>();
+
+    private readonly TimeProvider _clock = services.GetRequiredService<TimeProvider>();
+
+    public ValueTask<NocturneDbContext> CreateAsync(CancellationToken ct = default)
+    {
+        var context = Create();
+        _held?.Attach(context);
+        return ValueTask.FromResult(context);
+    }
 
     public ValueTask<NocturneDbContext> CreateForTenantAsync(Guid tenantId, CancellationToken ct = default)
     {
@@ -120,6 +134,7 @@ internal sealed class NocturneDbContextFactory(
     {
         var context = contexts.CreateDbContext();
         context.ReadContext = new TenantReadContext(null, null, _readContext.AuditContext);
+        context.Clock = _clock;
         context.TenantId = tenantId;
         return ValueTask.FromResult(context);
     }
@@ -128,6 +143,7 @@ internal sealed class NocturneDbContextFactory(
     {
         var context = contexts.CreateDbContext();
         context.ReadContext = _readContext;
+        context.Clock = _clock;
         return context;
     }
 }

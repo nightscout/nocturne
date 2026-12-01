@@ -15,10 +15,9 @@
     "test:copy-guard": "node --test \"utils/lintUiCopy/*.test.ts\"",
     "lint:copy": "pnpm run test:copy-guard && cd packages/app && wuchale -l warn && cd ../.. && node utils/lintUiCopy/index.ts",
     "clean": "pnpm --recursive clean && rm -rf node_modules",
-    "generate-api-client": "cd ../API/Nocturne.API && nswag run nswag.json",
     "generate-zod-schemas": "node utils/generateZodSchemas/index.ts",
     "generate-remote-functions": "openapi-remote-codegen",
-    "generate-api": "pnpm run generate-api-client && pnpm run generate-zod-schemas && pnpm run generate-remote-functions",
+    "generate-api": "dotnet build ../API/Nocturne.API/Nocturne.API.csproj -p:GenerateNSwagClient=true",
     "translations:stage": "cd ../.. && git ls-files src/Web/locales/ | xargs git update-index --no-skip-worktree && git add src/Web/locales/",
     "hide-generated": "cd ../.. && git ls-files src/Web/locales/ | xargs git update-index --skip-worktree",
     "unhide-generated": "cd ../.. && git ls-files src/Web/locales/ deploy/ | xargs git update-index --no-skip-worktree"
@@ -26,7 +25,7 @@
   "devDependencies": {
     "@types/node": "^24.10.1",
     "@typescript/native-preview": "7.0.0-dev.20260513.1",
-    "openapi-remote-codegen": "0.9.0",
+    "openapi-remote-codegen": "0.9.2",
     "prettier": "^3.7.2",
     "tsx": "^4.20.6",
     "typescript": "^6.0.3",

@@ -92,13 +92,18 @@ public interface IStatisticsService
     );
 
     /// <summary>
-    /// Calculate extended glucose analytics including GMI, GRI, and clinical assessment
+    /// Calculate extended glucose analytics including GMI, GRI, and clinical assessment.
+    /// <paramref name="startDate"/> and <paramref name="endDate"/> are the window the readings were
+    /// requested for: <see cref="DataQuality.CgmActivePercent"/> is measured over them, so a sensor off
+    /// for part of the window scores that part as missed. A null bound is the first or last reading.
     /// </summary>
     ExtendedGlucoseAnalytics AnalyzeGlucoseDataExtended(
         IEnumerable<SensorGlucose> entries,
         IEnumerable<Bolus> boluses,
         IEnumerable<CarbIntake> carbIntakes,
         int windowDays,
+        DateTime? startDate,
+        DateTime? endDate,
         DiabetesPopulation population = DiabetesPopulation.Type1Adult,
         ExtendedAnalysisConfig? config = null,
         TimeZoneInfo? timeZone = null
@@ -349,7 +354,8 @@ public interface IStatisticsService
     /// the report (sensors worn at once are one stretch of time), and only covered time inside it
     /// counts. Where no devices are given the period is the report itself, which runs from the
     /// first reading to the last where <paramref name="reportStart"/> or
-    /// <paramref name="reportEnd"/> is absent.
+    /// <paramref name="reportEnd"/> is absent. The period ends no later than now: a report that
+    /// has not finished owes no readings yet for the time still to come.
     /// </summary>
     /// <returns><c>null</c> without readings, or without a period to measure them against.</returns>
     double? CalculateCgmActivePercent(

@@ -38,7 +38,7 @@
   import { toast } from "svelte-sonner";
   import { getOAuthScopeDescription } from "#lib/constants/oauth-scopes.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
-  import { getDataTypeLabel } from "#lib/utils/data-type-labels.js";
+  import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
   import { formatMediumDate, formatNumber } from "#lib/utils/formatting.js";
   import { accessEndDate } from "#lib/components/members/access-end.js";
   import ConnectionLogo from "./ConnectionLogo.svelte";
@@ -83,14 +83,19 @@
   const timeZoneNote = $derived.by(() => {
     switch (connection?.timeZone?.source) {
       case ConnectorTimeZoneSource.ConnectorZone:
+        // @wc-include
         return "set on this connection";
       case ConnectorTimeZoneSource.ConnectorOffset:
+        // @wc-include
         return "offset set on this connection";
       case ConnectorTimeZoneSource.TenantZone:
+        // @wc-include
         return "from your Timezone setting";
       case ConnectorTimeZoneSource.TenantTimeline:
+        // @wc-include
         return "from your Timezone history";
       case ConnectorTimeZoneSource.Utc:
+        // @wc-include
         return "no time zone is set";
       default:
         return undefined;
@@ -174,7 +179,7 @@
       <span aria-hidden="true">&nbsp;&middot;&nbsp;</span>
     {/if}
     <span class="whitespace-nowrap">
-      {getDataTypeLabel(type)}
+      {dataTypeLabel(type)}
       <span class="tabular-nums text-foreground">{formatNumber(count)}</span>
     </span>
   {/each}

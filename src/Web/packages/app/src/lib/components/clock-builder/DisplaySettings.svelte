@@ -9,9 +9,15 @@
   import * as Popover from "#lib/components/ui/popover/index.js";
   import Settings from "@lucide/svelte/icons/settings";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
-  import type { ClockSettings } from "#lib/api/index.js";
+  import type { ClockPartAccessDto, ClockSettings } from "#lib/api/index.js";
   import { page } from "$app/state";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
+  import {
+    canAdd,
+    clockSnoozeMinutes,
+    missingScopeFor,
+    missingScopeReason,
+  } from "#lib/components/clock/clock-face-data.svelte.js";
 
   interface Props {
     settings: ClockSettings;
@@ -20,6 +26,8 @@
     onOpenChange: (open: boolean) => void;
     onSettingsChange: (settings: ClockSettings) => void;
     onReset: () => void;
+    /** What the caller may put on a face, as the API reports it; undefined until it answers. */
+    parts?: readonly ClockPartAccessDto[];
   }
 
   let {
@@ -29,12 +37,32 @@
     onOpenChange,
     onSettingsChange,
     onReset,
+    parts,
   }: Props = $props();
+
+  type ClockAction = "allowAcknowledge" | "allowSnooze";
+
+  // Acknowledge and snooze act for everyone, so they take the owner's own alerts.readwrite, which
+  // only the API can judge (access through a team does not count).
+  function actionMissing(action: ClockAction): string | null {
+    return parts ? missingScopeFor(parts, "settings", action) : null;
+  }
+
+  function actionDisabled(action: ClockAction): boolean {
+    return !settings.showAlerts || (!settings[action] && !canAdd(parts, "settings", action));
+  }
 
   // A face that shows alerts hands them to anyone with its link, so only a
   // member who may read alerts can turn it on.
   const canShareAlerts = $derived(
     satisfiesScope(page.data.effectivePermissions ?? [], "alerts.read")
+  );
+
+  const snoozeMinutes = $derived(clockSnoozeMinutes(parts));
+  const snoozeHelp = $derived(
+    snoozeMinutes === null
+      ? "A person at this clock can hold a button to snooze an alert. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
+      : `A person at this clock can hold a button to snooze an alert for ${snoozeMinutes} minutes. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock.`
   );
 
   function updateSetting<K extends keyof ClockSettings>(
@@ -44,6 +72,32 @@
     onSettingsChange({ ...settings, [key]: value });
   }
 </script>
+
+{#snippet action(key: ClockAction, label: string, help: string)}
+  {@const missing = actionMissing(key)}
+  <div class="flex items-start justify-between gap-2">
+    <div class="space-y-1">
+      <Label for="clock-{key}">{label}</Label>
+      <p class="text-xs text-muted-foreground">{help}</p>
+      {#if missing !== null}
+        {#if settings[key]}
+          <p class="text-xs font-medium" data-testid="clock-{key}-not-offered">
+            The clock does not offer this now.
+          </p>
+        {/if}
+        <p class="text-xs text-muted-foreground" data-testid="clock-{key}-missing">
+          {missingScopeReason(missing)}
+        </p>
+      {/if}
+    </div>
+    <Checkbox
+      id="clock-{key}"
+      checked={settings[key] ?? false}
+      onCheckedChange={(v: boolean) => updateSetting(key, !!v)}
+      disabled={actionDisabled(key)}
+    />
+  </div>
+{/snippet}
 
 <Popover.Root {open} {onOpenChange}>
   <Popover.Trigger>
@@ -145,26 +199,52 @@
         />
       </div>
       {#if canShareAlerts}
-        <div class="flex items-center justify-between">
-          <Label>Show firing alerts</Label>
+        <div class="flex items-start justify-between gap-2">
+          <div class="space-y-1">
+            <Label for="clock-showAlerts">Show firing alerts</Label>
+            <p class="text-xs text-muted-foreground" data-testid="clock-showAlerts-limits">
+              The clock shows the alerts that fire.
+              {#if !settings.allowAcknowledge && !settings.allowSnooze}
+                It cannot stop an alert.
+              {/if}
+              It makes a sound only after a person selects Sound on this screen on the device.
+              Sound plays only while the clock page is open and the screen is on.
+            </p>
+          </div>
           <Checkbox
+            id="clock-showAlerts"
             checked={settings.showAlerts ?? false}
             onCheckedChange={(v: boolean) =>
               onSettingsChange({
                 ...settings,
                 showAlerts: !!v,
                 allowMarkSeen: v ? settings.allowMarkSeen : false,
+                allowAcknowledge: v ? settings.allowAcknowledge : false,
+                allowSnooze: v ? settings.allowSnooze : false,
               })}
           />
         </div>
-        <div class="flex items-center justify-between">
-          <Label>Let viewers mark alerts as seen</Label>
+        <div class="flex items-start justify-between gap-2">
+          <div class="space-y-1">
+            <Label for="clock-allowMarkSeen">Let viewers mark alerts as seen</Label>
+            <p class="text-xs text-muted-foreground" data-testid="clock-allowMarkSeen-limits">
+              A person at this clock can select Seen. This records that the clock saw the alert.
+              It does not stop the alert.
+            </p>
+          </div>
           <Checkbox
+            id="clock-allowMarkSeen"
             checked={settings.allowMarkSeen ?? false}
             onCheckedChange={(v: boolean) => updateSetting("allowMarkSeen", !!v)}
             disabled={!settings.showAlerts}
           />
         </div>
+        {@render action(
+          "allowAcknowledge",
+          "Let viewers acknowledge alerts",
+          "A person at this clock can hold a button to acknowledge an alert. This stops the alert for all people. The alert history shows the name of this clock."
+        )}
+        {@render action("allowSnooze", "Let viewers snooze alerts", snoozeHelp)}
       {/if}
       <div class="flex items-center justify-between">
         <Label>Screensaver mode (bouncing)</Label>

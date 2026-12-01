@@ -112,6 +112,11 @@ public class ReadEndpointScopeEnforcementTests
             ["ChatIdentityController.GetPending"] = V4Reason.CapabilityToken,
             ["BackupSignInPromptController.GetBackupSignInPrompt"] = V4Reason.OwnData,
             ["RecoveryEmailController.GetRecoveryEmail"] = V4Reason.OwnDataInteractiveOnly,
+            ["FlagRulesController.GetFlagRules"] = V4Reason.OwnDataInteractiveOnly,
+            ["FlagRulesController.GetFlagRuleFacts"] = V4Reason.OwnDataInteractiveOnly,
+            ["FlagRulesController.GetTeamFlagRules"] = V4Reason.OwnDataInteractiveOnly,
+            ["FlagRulesController.PreviewFlagRule"] = V4Reason.ActionChecksAccess,
+            ["PeopleViewsController.GetPeopleViews"] = V4Reason.OwnDataInteractiveOnly,
             ["RecoveryEmailPromptController.GetRecoveryEmailPrompt"] = V4Reason.OwnData,
             ["MembershipRequestController.GetMyRequest"] = V4Reason.OwnData,
             ["MyPermissionsController.GetMyPermissions"] = V4Reason.OwnData,
@@ -121,9 +126,9 @@ public class ReadEndpointScopeEnforcementTests
             ["TeamsController.GetInviteInfo"] = V4Reason.CapabilityToken,
             ["TeamsController.GetStaffInviteInfo"] = V4Reason.CapabilityToken,
             ["TeamsController.GetAccessLinkInfo"] = V4Reason.CapabilityToken,
-            ["MyTenantsController.GetOverview"] = V4Reason.ActionChecksAccess,
-            ["MyTenantsController.GetReview"] = V4Reason.ActionChecksAccess,
             ["MyTenantsController.GetPerson"] = V4Reason.ActionChecksAccess,
+            ["MyTenantsController.GetPersonReview"] = V4Reason.ActionChecksAccess,
+            ["MyTenantsController.GetGroups"] = V4Reason.OwnData,
             ["OverviewAdmissionController.GetOverviewAdmission"] = V4Reason.ActionChecksAccess,
             ["PlatformController.GetTenants"] = V4Reason.OwnData,
             ["FoodsController.GetFavorites"] = V4Reason.OwnData,
@@ -153,19 +158,24 @@ public class ReadEndpointScopeEnforcementTests
             ["TrackersController.GetDeviceEventTypes"] = V4Reason.StaticReference,
             ["ServicesController.GetUploaderApps"] = V4Reason.StaticReference,
             ["ServicesController.GetUploaderSetup"] = V4Reason.StaticReference,
-            ["ServicesController.GetConnectorCapabilities"] = V4Reason.StaticReference,
             ["ServicesController.GetApiInfo"] = V4Reason.StaticReference,
             ["SupportController.GetFallbackUrl"] = V4Reason.StaticReference,
 
             ["DatabaseCapacityController.Get"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["JobLedgerController.List"] = V4ScopeGuardExemptions.PlatformAdminRole,
+            ["PageCountsAdminController.GetPageCounts"] = V4ScopeGuardExemptions.PlatformAdminRole,
+            ["PageCountsAdminController.GetPageRoutes"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["TenantCreationInviteAdminController.GetOverview"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["PlatformPolicyController.GetPolicy"] = V4ScopeGuardExemptions.PlatformAdminRole,
+            ["TenantUsageController.Get"] = V4ScopeGuardExemptions.PlatformAdminRole,
 
             ["WebhookSettingsController.GetWebhookSettings"] = V4Reason.NotStored,
 
             // Drops the sections whose UISettingsSection.ReadScope the caller does not hold.
             ["UISettingsController.GetUISettings"] = V4Reason.CallerNarrowedAnswer,
+
+            // The history reach follows the tenant's connector configuration only for a caller holding connectors.read.
+            ["ServicesController.GetConnectorCapabilities"] = V4Reason.CallerNarrowedAnswer,
         };
 
     [Fact]

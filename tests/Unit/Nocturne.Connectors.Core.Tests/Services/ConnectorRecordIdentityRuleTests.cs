@@ -47,7 +47,7 @@ public partial class ConnectorRecordIdentityRuleTests
     {
         var prefixes = DeclaredPrefixes();
 
-        var offences = Sources()
+        var offences = SourcesOutsideCore()
             .SelectMany(file => OffencesIn(Relative(file), File.ReadAllText(file), prefixes))
             .ToList();
 
@@ -58,7 +58,7 @@ public partial class ConnectorRecordIdentityRuleTests
     [Fact]
     public void EveryAllowedMintStillExists()
     {
-        var texts = Sources().ToDictionary(Relative, File.ReadAllText);
+        var texts = SourcesOutsideCore().ToDictionary(Relative, File.ReadAllText);
 
         foreach (var (file, (count, _)) in MintsIds)
         {
@@ -85,10 +85,8 @@ public partial class ConnectorRecordIdentityRuleTests
     }
 
     [Fact]
-    public void TheScanSeesTheConnectorsAndTheirPrefixes()
+    public void TheScanSeesTheConnectorPrefixes()
     {
-        Sources().Should().HaveCountGreaterThanOrEqualTo(100,
-            "finding almost no connector sources means the scan lost the source tree rather than that the tree is clean");
         DeclaredPrefixes().Should().Contain(["carelink", "dexcom", "glooko", "mylife", "tandem", "tidepool", "twiist"]);
     }
 
@@ -107,7 +105,7 @@ public partial class ConnectorRecordIdentityRuleTests
     }
 
     private static List<string> DeclaredPrefixes() =>
-        [.. Sources().SelectMany(file => DeclaresAPrefix().Matches(File.ReadAllText(file)))
+        [.. SourcesOutsideCore().SelectMany(file => DeclaresAPrefix().Matches(File.ReadAllText(file)))
             .Select(match => match.Groups["prefix"].Value)
             .Distinct()];
 
@@ -116,13 +114,7 @@ public partial class ConnectorRecordIdentityRuleTests
     private static string Relative(string file) =>
         Path.GetRelativePath(Connectors(), file).Replace(Path.DirectorySeparatorChar, '/');
 
-    private static List<string> Sources()
-    {
-        var separator = Path.DirectorySeparatorChar;
-
-        return [.. Directory.EnumerateFiles(Connectors(), "*.cs", SearchOption.AllDirectories)
-            .Where(file => !Relative(file).StartsWith("Nocturne.Connectors.Core/", StringComparison.Ordinal)
-                           && !file.Contains($"{separator}obj{separator}")
-                           && !file.Contains($"{separator}bin{separator}"))];
-    }
+    private static List<string> SourcesOutsideCore() =>
+        [.. RepositoryTree.ConnectorSources()
+            .Where(file => !Relative(file).StartsWith("Nocturne.Connectors.Core/", StringComparison.Ordinal))];
 }

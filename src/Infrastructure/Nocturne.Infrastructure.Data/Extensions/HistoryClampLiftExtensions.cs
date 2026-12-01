@@ -18,12 +18,14 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// inserts, or targets rows the clamp already shows its caller, and reads back only the rows it
 /// wrote. The exceptions are writes that must reach hidden rows and return only a count: the supersession
 /// a removed or arrived span leaves (<see cref="StateSpanSupersessionExtensions"/>), which sets the end and
-/// pointer of the spans it ends from a lifted read of their successors and answers them only to a restore,
-/// which takes them onto the rows it gives back, the duplicate flag
+/// pointer of the spans it ends from a lifted read of their successors and answers them only to a restore
+/// and an upload, which take them onto the rows they give back, the duplicate flag
 /// (<see cref="DuplicateGroupPrimaries.SetPrimariesAsync"/>) and the stream flag
 /// (<see cref="GlucoseStreamFlags"/>), which reads the whole of each bucket it decides, the stamp of a
-/// promoted copy (<see cref="DuplicateGroupPrimaries.TouchAsync"/>), and the stamp of what write-back
-/// is sending and sent (<see cref="Repositories.V4.DecomposedTreatmentKeys.RecordSendingAsync"/>, <see cref="Repositories.V4.DecomposedTreatmentKeys.RecordSentAsync"/>). A lifted statement may also be a read
+/// promoted copy (<see cref="DuplicateGroupPrimaries.TouchAsync"/>), the stamp of what write-back
+/// is sending and sent (<see cref="Repositories.V4.DecomposedTreatmentKeys.RecordSendingAsync"/>, <see cref="Repositories.V4.DecomposedTreatmentKeys.RecordSentAsync"/>), and the erasure of a deleted
+/// account's notices in every tenant (<see cref="Repositories.SubjectRepository"/>), which returns the notices
+/// it erased only to broadcast each to the person who held it. A lifted statement may also be a read
 /// whose rows feed only an internal decision and never reach the caller: the repick's reads
 /// (<see cref="DuplicateGroupPrimaries.LiveIdsAsync"/>, <see cref="DuplicateGroupPrimaries.LiveSpanEndsAsync"/>)
 /// and matching's (<see cref="LinkedRecordTypes.LoadRecordInfoAsync"/>, <see cref="LinkedRecordTypes.UnlinkedAsync"/>),

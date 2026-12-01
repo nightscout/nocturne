@@ -27,6 +27,9 @@ public sealed record RustValidateRequest
     /// <summary><c>client_configuration.snooze.conditions</c>, or null to skip them.</summary>
     [JsonPropertyName("snooze_conditions")]
     public JsonElement? SnoozeConditions { get; init; }
+
+    /// <summary>The rule's <c>renotify</c>, or null to skip it.</summary>
+    public JsonElement? Renotify { get; init; }
 }
 
 /// <summary>Response envelope for <c>nocturne_alerts_validate</c>.</summary>
@@ -50,7 +53,7 @@ public sealed record RustValidateResponse : IRustResponseEnvelope
 /// One problem that keeps a condition tree from being evaluated, which a rule save rejects
 /// (docs/alerts/engine-semantics.md §1.4).
 /// </summary>
-/// <param name="Scope"><c>condition</c>, <c>auto_resolve</c> or <c>snooze</c>.</param>
+/// <param name="Scope"><c>condition</c>, <c>auto_resolve</c>, <c>snooze</c> or <c>renotify</c>.</param>
 /// <param name="Path">Condition path of the offending node.</param>
 /// <param name="Reason">Stable reason code; never carries a payload value.</param>
 /// <param name="Field">The payload field the problem is on, when there is one.</param>

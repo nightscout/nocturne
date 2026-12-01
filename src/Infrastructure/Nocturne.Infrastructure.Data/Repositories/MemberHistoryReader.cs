@@ -25,11 +25,14 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// <c>access_ends_at</c> key: a string is the new end, a null is a cleared end, and no key is a row
 /// whose detail is unknown.
 /// <para>
-/// A team's access to the site given or stopped is a <see cref="TeamAudit"/> row with
+/// A team's access to the site given, changed or stopped is a <see cref="TeamAudit"/> row with
 /// <c>kind</c> = <c>team_access</c> and no target, so it never appears in a page narrowed to a member.
 /// It names the team by its name now, or the name the row recorded once the team is gone. An owner's
 /// approval or decline of a staff member is a <c>team_access</c> row that targets the staff member, so it
-/// appears in their page too; a change of the switch has no target.
+/// appears in their page too; a change of the switch has no target. An owner's stop of one person through
+/// any team, set or removed, is a <c>team_access</c> row with no team that targets that person. A manager's
+/// change to the team's groups or to which people its staff reach is a <c>team_access</c> row of the system
+/// (<see cref="TeamAudit"/>), so the page names the team and never the manager.
 /// </para>
 /// <para>
 /// A change an invite made is <see cref="MemberHistoryEntry.InRecordedJoin"/> when a
@@ -39,22 +42,6 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// </remarks>
 public class MemberHistoryReader(INocturneDbContextFactory contexts) : IMemberHistoryReader
 {
-    private static readonly string[] EventTypes =
-    [
-        AuthAuditEventType.RoleAssigned,
-        AuthAuditEventType.RoleRemoved,
-        AuthAuditEventType.HistoryLimitChanged,
-        AuthAuditEventType.AccessEndChanged,
-        AuthAuditEventType.RolePermissionsChanged,
-        AuthAuditEventType.MemberJoined,
-        AuthAuditEventType.MemberRemoved,
-        AuthAuditEventType.TeamAccessGiven,
-        AuthAuditEventType.TeamAccessStopped,
-        AuthAuditEventType.TeamStaffApproved,
-        AuthAuditEventType.TeamStaffDeclined,
-        AuthAuditEventType.TeamStaffRuleChanged,
-    ];
-
     private const string MemberChangeRows =
         $"SELECT * FROM auth_audit_log WHERE details IS NULL OR details ->> '{AuthAuditKind.Key}' IN ('{AuthAuditKind.Tenant}', '{AuthAuditKind.TeamAccess}')";
 
@@ -66,7 +53,7 @@ public class MemberHistoryReader(INocturneDbContextFactory contexts) : IMemberHi
         var rows = db.AuthAuditLog
             .FromSqlRaw(MemberChangeRows)
             .AsNoTracking()
-            .Where(a => a.TenantId == tenantId && EventTypes.Contains(a.EventType));
+            .Where(a => a.TenantId == tenantId && EF.Constant(AuthAuditEventType.MemberChanges).Contains(a.EventType));
         if (memberSubjectId is { } member)
             rows = rows.Where(a => a.TargetSubjectId == member);
 
@@ -170,9 +157,18 @@ public class MemberHistoryReader(INocturneDbContextFactory contexts) : IMemberHi
             AuthAuditEventType.MemberRemoved => MemberHistoryKind.Removed,
             AuthAuditEventType.TeamAccessGiven => MemberHistoryKind.TeamAccessGiven,
             AuthAuditEventType.TeamAccessStopped => MemberHistoryKind.TeamAccessStopped,
+            AuthAuditEventType.TeamAccessChanged => MemberHistoryKind.TeamAccessChanged,
             AuthAuditEventType.TeamStaffApproved => MemberHistoryKind.TeamStaffApproved,
             AuthAuditEventType.TeamStaffDeclined => MemberHistoryKind.TeamStaffDeclined,
             AuthAuditEventType.TeamStaffRuleChanged => MemberHistoryKind.TeamStaffRuleChanged,
+            AuthAuditEventType.TeamStaffBlocked => MemberHistoryKind.TeamStaffBlocked,
+            AuthAuditEventType.TeamStaffUnblocked => MemberHistoryKind.TeamStaffUnblocked,
+            AuthAuditEventType.TeamGroupPersonAdded => MemberHistoryKind.TeamGroupPersonAdded,
+            AuthAuditEventType.TeamGroupPersonRemoved => MemberHistoryKind.TeamGroupPersonRemoved,
+            AuthAuditEventType.TeamGroupStaffAdded => MemberHistoryKind.TeamGroupStaffAdded,
+            AuthAuditEventType.TeamGroupStaffRemoved => MemberHistoryKind.TeamGroupStaffRemoved,
+            AuthAuditEventType.TeamGroupDeleted => MemberHistoryKind.TeamGroupDeleted,
+            AuthAuditEventType.TeamStaffReachChanged => MemberHistoryKind.TeamStaffReachChanged,
             AuthAuditEventType.AccessEndChanged => details switch
             {
                 { AccessEndRecorded: false } => MemberHistoryKind.AccessEndChanged,
@@ -207,7 +203,8 @@ public class MemberHistoryReader(INocturneDbContextFactory contexts) : IMemberHi
                 && joins.Contains((member, via, row.CreatedAt)),
             row.TeamId is { } team ? new MemberHistoryTeam(team, teamNames.GetValueOrDefault(team) ?? details.Name) : null,
             details.Roles,
-            kind == MemberHistoryKind.TeamStaffRuleChanged ? details.TeamManagesStaff : null);
+            kind == MemberHistoryKind.TeamStaffRuleChanged ? details.StaffRule : null,
+            kind == MemberHistoryKind.TeamStaffReachChanged ? details.StaffReach : null);
     }
 
     /// <summary>
@@ -240,9 +237,9 @@ public class MemberHistoryReader(INocturneDbContextFactory contexts) : IMemberHi
         string? Role, string? Permission, MemberHistoryLimit? HistoryLimit, Guid? InviteId,
         IReadOnlyList<string>? Gained, IReadOnlyList<string>? Lost, bool AccessEndRecorded, DateTime? AccessEndsAt,
         MembershipJoinHow? JoinedHow, MembershipEndHow? RemovedHow, Guid? By, string? Name, IReadOnlyList<string>? Roles,
-        bool? TeamManagesStaff)
+        string? StaffRule, string? StaffReach)
     {
-        private static readonly Details Unknown = new(null, null, null, null, null, null, false, null, null, null, null, null, null, null);
+        private static readonly Details Unknown = new(null, null, null, null, null, null, false, null, null, null, null, null, null, null, null);
 
         public static Details Of(string? json)
         {
@@ -276,11 +273,21 @@ public class MemberHistoryReader(INocturneDbContextFactory contexts) : IMemberHi
                 Guid.TryParse(Text(root, MemberAccessAudit.ByKey), out var by) ? by : null,
                 Text(root, TeamAudit.NameKey),
                 List(root, TeamAudit.RolesKey),
-                root.TryGetProperty(TeamAudit.TeamManagesStaffKey, out var manages)
-                    && manages.ValueKind is JsonValueKind.True or JsonValueKind.False
-                    ? manages.GetBoolean()
-                    : null);
+                StaffRuleOf(root),
+                Text(root, TeamAudit.StaffReachKey) is { } reach && TeamStaffReach.IsKnown(reach) ? reach : null);
         }
+
+        private static string? StaffRuleOf(JsonElement root) =>
+            Text(root, TeamAudit.StaffRuleKey) is { } rule
+                ? TeamStaffRule.IsKnown(rule) ? rule : null
+                : root.TryGetProperty(TeamAudit.TeamManagesStaffKey, out var manages)
+                    ? manages.ValueKind switch
+                    {
+                        JsonValueKind.True => TeamStaffRule.TeamDecides,
+                        JsonValueKind.False => TeamStaffRule.OwnerApproves,
+                        _ => null,
+                    }
+                    : null;
 
         private static string? Text(JsonElement root, string key) =>
             root.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;

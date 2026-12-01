@@ -1,4 +1,13 @@
 import { a1cLabel } from "#lib/utils/a1c-formatting.js";
+import { LegacyConsumableKind } from "#lib/api/index.js";
+import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+import { formatAge } from "#lib/components/trackers/age.svelte.js";
+import { consumableAgeHours } from "./consumable-age";
+import {
+	getColorScheme,
+	getGlucoseUnits,
+	glucoseChartLookback,
+} from "#lib/stores/appearance-store.svelte.js";
 import {
 	estimatedA1cTitle,
 	reportTitle,
@@ -65,7 +74,7 @@ export interface CommandPaletteItem {
 	/** Shown only to a platform administrator. */
 	platformAdmin?: boolean;
 	/** Not offered to the demo visitor, whom the API refuses on the page behind it. */
-	notForDemoSubject?: boolean;
+	needsTeamReads?: boolean;
 	href?: string;
 	linkedHref?: string;
 }
@@ -119,8 +128,8 @@ const ENGLISH_PALETTE_KEYWORDS = {
 	pageCommunity: ["community", "github", "discord", "documentation", "foundation"],
 	pageTranslations: ["translations", "translate", "language", "locale"],
 	qsDarkMode: ["dark mode", "light mode", "theme", "toggle"],
-	qsGlucoseUnits: ["glucose units", "mg/dl", "mmol/l", "units"],
-	qsChartLookback: ["lookback", "time range", "chart period", "hours"],
+	qsGlucoseUnits: ["glucose units", "mg/dl", "mmol/l", "units", "switch"],
+	qsChartLookback: ["lookback", "time range", "chart period", "hours", "change"],
 	actionAddTreatment: ["add treatment", "log", "bolus", "carbs"],
 	actionAddFood: ["add food", "nutrition", "new food"],
 	actionManualSync: ["sync", "refresh", "fetch", "update"],
@@ -210,9 +219,9 @@ export function paletteKeywordWords(): Record<PaletteKeywordKey, string[]> {
 		// @wc-include
 		qsDarkMode: ["dark mode", "light mode", "theme", "toggle"],
 		// @wc-include
-		qsGlucoseUnits: ["glucose units", "mg/dL", "mmol/L", "units"],
+		qsGlucoseUnits: ["glucose units", "mg/dL", "mmol/L", "units", "switch"],
 		// @wc-include
-		qsChartLookback: ["lookback", "time range", "chart period", "hours"],
+		qsChartLookback: ["lookback", "time range", "chart period", "hours", "change"],
 		// @wc-include
 		actionAddTreatment: ["add treatment", "log", "bolus", "carbs"],
 		// @wc-include
@@ -227,16 +236,52 @@ function paletteKeywords(key: PaletteKeywordKey, translated: Partial<Record<Pale
 	return withEnglishWords(translated[key] ?? [], ENGLISH_PALETTE_KEYWORDS[key]);
 }
 
+/** The live value each stat shows after its name; absent while the store has none. */
+export interface PaletteStatValues {
+	iob?: string;
+	cob?: string;
+	cage?: string;
+	sage?: string;
+}
+
+/** The stats' live values, read from the realtime store. */
+export function paletteStatValues(
+	store: Pick<RealtimeStore, "pillsData" | "legacyFallbacks" | "legacyCoverage" | "trackerInstances" | "nowMinute">,
+): PaletteStatValues {
+	const age = (kind: LegacyConsumableKind) => {
+		const hours = consumableAgeHours(kind, store.legacyFallbacks, store.legacyCoverage, store.trackerInstances, store.nowMinute);
+		return hours === undefined ? undefined : formatAge(hours);
+	};
+	return {
+		iob: store.pillsData.iob?.display ?? undefined,
+		cob: store.pillsData.cob?.display ?? undefined,
+		cage: age(LegacyConsumableKind.Site),
+		sage: age(LegacyConsumableKind.Sensor),
+	};
+}
+
+function statLabel(name: string, value: string | undefined): string {
+	return value ? `${name}: ${value}` : name;
+}
+
+function darkModeState(): string {
+	const scheme = getColorScheme();
+	return scheme === "dark" ? "On" : scheme === "light" ? "Off" : "System";
+}
+
 /**
  * Built per call so the labels and words are read in the current locale: wuchale translates strings
  * inside a function on each call, and a module-level constant only once.
  */
-export function paletteItems(words: Partial<Record<PaletteKeywordKey, string[]>> = paletteKeywordWords()): CommandPaletteItem[] {
+export function paletteItems(
+	words: Partial<Record<PaletteKeywordKey, string[]>> = paletteKeywordWords(),
+	stats: PaletteStatValues = {},
+): CommandPaletteItem[] {
 	return [
 		// ─── Stats ───────────────────────────────────────────────────────────
 		{
 			id: "stat-iob",
-			label: "IOB",
+			label: statLabel("IOB", stats.iob),
 			group: "stats",
 			description: "Insulin on board",
 			keywords: paletteKeywords("statIob", words),
@@ -245,7 +290,7 @@ export function paletteItems(words: Partial<Record<PaletteKeywordKey, string[]>>
 		},
 		{
 			id: "stat-cob",
-			label: "COB",
+			label: statLabel("COB", stats.cob),
 			group: "stats",
 			description: "Carbs on board",
 			keywords: paletteKeywords("statCob", words),
@@ -254,7 +299,7 @@ export function paletteItems(words: Partial<Record<PaletteKeywordKey, string[]>>
 		},
 		{
 			id: "stat-cage",
-			label: "CAGE",
+			label: statLabel("CAGE", stats.cage),
 			group: "stats",
 			description: "Cannula age",
 			keywords: paletteKeywords("statCage", words),
@@ -263,7 +308,7 @@ export function paletteItems(words: Partial<Record<PaletteKeywordKey, string[]>>
 		},
 		{
 			id: "stat-sage",
-			label: "SAGE",
+			label: statLabel("SAGE", stats.sage),
 			group: "stats",
 			description: "Sensor age",
 			keywords: paletteKeywords("statSage", words),
@@ -408,7 +453,7 @@ export function paletteItems(words: Partial<Record<PaletteKeywordKey, string[]>>
 			keywords: paletteKeywords("settingsTeams", words),
 			icon: UsersRound,
 			href: "/settings/teams",
-			notForDemoSubject: true,
+			needsTeamReads: true,
 		},
 		{
 			id: "settings-profile",
@@ -550,7 +595,7 @@ export function paletteItems(words: Partial<Record<PaletteKeywordKey, string[]>>
 		// ─── Quick Settings ──────────────────────────────────────────────────
 		{
 			id: "qs-dark-mode",
-			label: "Toggle dark mode",
+			label: `Dark mode: ${darkModeState()}`,
 			group: "quick-settings",
 			description: "Switch between light and dark themes",
 			keywords: paletteKeywords("qsDarkMode", words),
@@ -558,7 +603,7 @@ export function paletteItems(words: Partial<Record<PaletteKeywordKey, string[]>>
 		},
 		{
 			id: "qs-glucose-units",
-			label: "Switch glucose units",
+			label: `Units: ${getGlucoseUnits() === "mg/dl" ? "mg/dL" : "mmol/L"}`,
 			group: "quick-settings",
 			description: "Toggle between mg/dL and mmol/L",
 			keywords: paletteKeywords("qsGlucoseUnits", words),
@@ -566,7 +611,7 @@ export function paletteItems(words: Partial<Record<PaletteKeywordKey, string[]>>
 		},
 		{
 			id: "qs-chart-lookback",
-			label: "Change chart lookback",
+			label: `Chart lookback: ${glucoseChartLookback.current}h`,
 			group: "quick-settings",
 			description: "Adjust the time window for charts",
 			keywords: paletteKeywords("qsChartLookback", words),
@@ -624,7 +669,8 @@ export function paletteItemsFor(
 	tenantless: boolean,
 	viewer: ReportViewer,
 	words: Partial<Record<PaletteKeywordKey, string[]>> = paletteKeywordWords(),
+	stats: PaletteStatValues = {},
 ): CommandPaletteItem[] {
-	const all = [...paletteItems(words), ...reportItems(viewer)];
+	const all = [...paletteItems(words, stats), ...reportItems(viewer)];
 	return tenantless ? filterTenantlessNav(all) : all;
 }

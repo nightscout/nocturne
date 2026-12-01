@@ -19,36 +19,49 @@ internal static class ModelConventions
     /// </summary>
     internal static void ConfigureSharedRecordIndexes(ModelBuilder modelBuilder)
     {
-        foreach (var entity in V4TimeSeriesRecordEntities.Select(t => modelBuilder.Entity(t)))
+        foreach (var entity in TimestampIndexedEntities.Select(t => modelBuilder.Entity(t)))
         {
-            entity.HasIndex(nameof(IV4TimeSeriesEntity.Timestamp))
+            entity.HasIndex(nameof(IObservationTimestamped.Timestamp))
                 .HasDatabaseName($"ix_{entity.Metadata.GetTableName()}_timestamp")
                 .IsDescending();
         }
 
-        // The connector watermark -- V4RepositoryBase.GetLatestTimestampAsync -- asks for the
-        // newest timestamp of one tenant and one data source. With neither column leading, the
-        // planner walks ix_<table>_timestamp backwards across every other tenant's rows, so a
-        // tenant whose newest row for that source is old reads most of the table to return one
-        // value. The deleted_at filter keeps the scan index-only: soft-deleted rows left in the
-        // index have to be skipped a heap fetch at a time, which is why it is not a size saving.
-        foreach (var entity in V4WatermarkedEntities.Select(t => modelBuilder.Entity(t)))
+        // Every table SourceTimestampIndexedEntities names gets the index, whether or not a connector
+        // watermarks it. The connector watermark -- V4RepositoryBase.GetLatestTimestampAsync and
+        // ObservedHealthSeriesRepository.GetLatestTimestampAsync -- asks for the newest timestamp of
+        // one tenant and one data source. With neither column leading, the planner walks
+        // ix_<table>_timestamp backwards across every other tenant's rows, so a tenant whose newest
+        // row for that source is old reads most of the table to return one value. The deleted_at
+        // filter keeps the scan index-only: soft-deleted rows left in the index have to be skipped a
+        // heap fetch at a time, which is why it is not a size saving.
+        foreach (var entity in SourceTimestampIndexedEntities.Select(t => modelBuilder.Entity(t)))
         {
             entity.HasIndex(
                     nameof(ITenantScoped.TenantId),
-                    nameof(IV4TimeSeriesEntity.DataSource),
-                    nameof(IV4TimeSeriesEntity.Timestamp))
+                    nameof(ISourcedEntity.DataSource),
+                    nameof(IObservationTimestamped.Timestamp))
                 .HasDatabaseName($"ix_{entity.Metadata.GetTableName()}_tenant_source_timestamp")
                 .IsDescending(false, false, true)
                 .HasFilter("deleted_at IS NULL");
         }
 
-        // A source's stats (V4RecordTables.Counted) and its counts read the rows only their Device names as ranges of
-        // this index (SourceFilter.Parts). Without it each read scans the whole table, for every
-        // connector on every Connections page load. Rows a connector writes usually carry its id in
-        // both handles, so the ranges that leave out DataSource = Device are usually empty.
-        foreach (var entity in V4RecordTables.Counted
-                     .Select(t => t.Table.Entity)
+        // The DataSource = source part of a source's count (SourceFilter.Parts) on a table the
+        // source-timestamp index cannot cover: its only (tenant_id, data_source) index is the partial sync
+        // key, which a count does not imply.
+        foreach (var entity in SourceCountedWithoutTimestampEntities.Select(t => modelBuilder.Entity(t)))
+        {
+            entity.HasIndex(nameof(ITenantScoped.TenantId), nameof(ISourcedEntity.DataSource))
+                .HasDatabaseName($"ix_{entity.Metadata.GetTableName()}_tenant_source")
+                .HasFilter("deleted_at IS NULL");
+        }
+
+        // The connector page's per-source count (CountsBySourceAsync, every table in V4RecordTables.All)
+        // and the stats over V4RecordTables.Counted read the rows only their Device names as ranges
+        // of this index (SourceFilter.Parts). Without it each read goes through the tenant's rows of
+        // that table, for every connector on every page load. Rows a connector writes usually carry
+        // its id in both handles, so the ranges that leave out DataSource = Device are usually empty.
+        foreach (var entity in V4RecordTables.All
+                     .Select(t => t.Entity)
                      .Where(typeof(ISourcedEntity).IsAssignableFrom)
                      .Select(t => modelBuilder.Entity(t)))
         {
@@ -89,6 +102,34 @@ internal static class ModelConventions
                 .HasFilter("deleted_at IS NULL AND NOT is_duplicate");
         }
 
+        // A tenant's range reads by timestamp. Not partial on deleted_at, unlike the list indexes above,
+        // because the window reads over some of these tables take deleted rows too. Without it a deleted-inclusive window read of the largest tenant
+        // walks the instance-wide ix_<table>_timestamp past every other tenant's rows: on a tenant of
+        // 100k bolus calculations, half the instance, 325 ms and 127k buffers for a 100k-row read
+        // against 84 ms and 2k with it. Named for the column, which is start_timestamp on the span tables.
+        foreach (var entity in TenantTimestampIndexedEntities.Select(t => modelBuilder.Entity(t)))
+        {
+            var column = entity.Property(nameof(IObservationTimestamped.Timestamp)).Metadata.GetColumnName();
+            var index = entity.HasIndex(nameof(ITenantScoped.TenantId), nameof(IObservationTimestamped.Timestamp))
+                .HasDatabaseName($"ix_{entity.Metadata.GetTableName()}_tenant_{column}");
+            if (!TenantTimestampAscending.ContainsKey(entity.Metadata.ClrType))
+                index.IsDescending(false, true);
+        }
+
+        // A table with a list index takes that index's columns, so a live read keeps the partial list
+        // index, the smaller of the two once any row is deleted (until then they hold the same entries),
+        // and only a read that takes deleted rows needs this one. With fewer columns this index would be
+        // the smaller, and a live read ordered by timestamp alone would walk it past deleted rows. Named
+        // in HasIndex because EF keys an unnamed index by its columns, which the list index already holds.
+        foreach (var entity in V4DeletedInclusiveWindowEntities.Where(V4SortedListEntities.Contains).Select(t => modelBuilder.Entity(t)))
+        {
+            var column = entity.Property(nameof(IObservationTimestamped.Timestamp)).Metadata.GetColumnName();
+            var name = $"ix_{entity.Metadata.GetTableName()}_tenant_{column}_id_any";
+            entity.HasIndex([nameof(ITenantScoped.TenantId), nameof(IObservationTimestamped.Timestamp), nameof(IIdentified.Id)], name)
+                .HasDatabaseName(name)
+                .IsDescending(false, true, true);
+        }
+
         // The legacy-id uniqueness must drop soft-deleted rows, or the next resync of a
         // system-swept legacy id is a 23505 — see SoftDeleteDedupExtensions.GetBlockingLegacyIdsAsync.
         foreach (var entity in LegacyIdKeyedEntities.Select(t => modelBuilder.Entity(t)))
@@ -112,6 +153,21 @@ internal static class ModelConventions
             entity.HasIndex([nameof(ITenantScoped.TenantId), nameof(ILegacyIdentified.LegacyId)], name)
                 .HasDatabaseName(name)
                 .HasFilter($"{LegacyIdColumn(entity)} IS NOT NULL AND deleted_by_user");
+        }
+
+        // Every soft-deleted row, for the isValid:false upload paths, which ask whichever way a row
+        // was deleted (GetDeletedLegacyIdsAsync, DecomposedTreatmentTable.DeletedAsync). Without it
+        // the lookup walks every tenant's deleted rows through ix_<table>_deleted_at: 133 ms and 49k
+        // buffers for 200 ids on a tenant of 1.5M sensor_glucose rows, 4% deleted, on an instance
+        // twice that. The tombstone index above cannot be widened to serve it: EF folds the
+        // tombstone arm of WhereBlocksRecreation to a bare deleted_by_user, which only the
+        // user-tombstone index's filter implies.
+        foreach (var entity in DeletedLegacyIdLookupEntities.Select(t => modelBuilder.Entity(t)))
+        {
+            var name = $"ix_{entity.Metadata.GetTableName()}_tenant_legacy_id_deleted";
+            entity.HasIndex([nameof(ITenantScoped.TenantId), nameof(ILegacyIdentified.LegacyId)], name)
+                .HasDatabaseName(name)
+                .HasFilter($"{LegacyIdColumn(entity)} IS NOT NULL AND deleted_at IS NOT NULL");
         }
 
         // Matches HistoryPage's (sys_updated_at, id) order under the tenant filter, so a poll reads

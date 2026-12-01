@@ -9,6 +9,8 @@ public class AlertRuleChannelResponse
     public string Destination { get; set; } = string.Empty;
     public string? DestinationLabel { get; set; }
     public int SortOrder { get; set; }
+    /// <summary>The lowest escalation level a send goes to this channel at; 0 for every send.</summary>
+    public int FromLevel { get; set; }
     /// <summary>Channel-specific config (e.g. device_action capabilities). Null when unset.</summary>
     public object? Metadata { get; set; }
     /// <summary>Whether a webhook signing secret is stored for this channel. The secret itself is
@@ -23,6 +25,10 @@ public class AlertRuleChannelResponse
     /// <summary>The name of the member a channel in <see cref="AlertChannelState.NoRecipient"/>
     /// goes to, when known.</summary>
     public string? MemberName { get; set; }
+    /// <summary>Whether the channel's destination is typed in, so it stops with the access of the
+    /// member who added it and can be kept by another. A WhatsApp number a member has linked since
+    /// it was typed in goes to that member, and is not.</summary>
+    public bool? TypedIn { get; set; }
     /// <summary>The name of the member who added a channel whose destination was typed in, when
     /// known.</summary>
     public string? AddedByName { get; set; }

@@ -9,14 +9,12 @@ using Microsoft.Extensions.Options;
 using Moq;
 using Nocturne.API.Controllers.V3;
 using Nocturne.API.Hubs;
-using Nocturne.API.Services.Caching;
-using Nocturne.API.Services.Effects;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V3;
@@ -54,18 +52,15 @@ public class SettingsBroadcastTests : IDisposable
             StubHub<AlertHub>(),
             StubHub<HomeAssistantHub>(),
             StubHub<OverviewHub>(),
-            MockTenantAccessor.Create().Object,
+            SettableTenantAccessor.Resolved(),
             Options.Create(_protocol),
             NullLogger<SignalRBroadcastService>.Instance
         );
 
         _controller = new SettingsController(
-            new SettingsRepository(_context.AsFactory()),
-            new WriteSideEffectsService(
-                Mock.Of<ITenantCache>(),
-                broadcast,
-                NullLogger<WriteSideEffectsService>.Instance
-            ),
+            new SettingsRepository(
+                _context.AsFactory(),
+                new SubscribersPublisher(new LegacyStorageRecordChangeSubscriber(broadcast))),
             Mock.Of<IDocumentProcessingService>(),
             NullLogger<SettingsController>.Instance
         )
@@ -150,7 +145,7 @@ public class SettingsBroadcastTests : IDisposable
     }
 
     private static string SettingsGroup =>
-        TenantAwareHub.FormatTenantGroup(MockTenantAccessor.DefaultTenantId.ToString(), "settings");
+        TenantAwareHub.FormatTenantGroup(SettableTenantAccessor.DefaultTenantId.ToString(), "settings");
 
     /// <summary>
     /// The one event sent, as <see cref="JsonHubProtocol"/> puts it on the wire to the bridge, which

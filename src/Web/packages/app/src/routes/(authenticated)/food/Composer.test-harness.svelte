@@ -7,7 +7,7 @@
   let {
     onadd,
     onclose = () => {},
-  }: { onadd: (food: Food) => Promise<Food | null>; onclose?: () => void } = $props();
+  }: { onadd: (food: Food) => Promise<unknown>; onclose?: () => void } = $props();
 
   setFoodState({ foods: [], categories: [] } as unknown as FoodState);
 </script>

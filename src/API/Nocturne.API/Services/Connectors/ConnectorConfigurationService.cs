@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.Connectors;
+using Nocturne.Core.Models.Services;
 using Nocturne.API.Services.Realtime;
 
 namespace Nocturne.API.Services.Connectors;
@@ -215,12 +216,9 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
     private async Task<(BaseConnectorConfiguration Baseline, JsonDocument? Stored, bool HoldsStoredSecret)?> GuardStateAsync(
         string connectorName, CancellationToken ct)
     {
-        var configType = FindConfigurationType(connectorName, _logger);
-        if (configType is null || Activator.CreateInstance(configType) is not BaseConnectorConfiguration baseline)
+        var configType = ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName);
+        if (configType is null || InstanceBaseline(configType, connectorName) is not { } baseline)
             return null;
-
-        var bindingName = configType.GetCustomAttribute<ConnectorRegistrationAttribute>()?.ConnectorName ?? connectorName;
-        _configuration.BindConnectorConfiguration(baseline, bindingName);
 
         var entity = await _configurations.FindAsync(connectorName, ct);
         var stored = entity is null ? null : JsonDocument.Parse(entity.ConfigurationJson);
@@ -394,7 +392,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
         }
 
         // Find the configuration class type
-        var configType = FindConfigurationType(connectorName, _logger);
+        var configType = ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName);
         if (configType == null)
         {
             _logger.LogWarning("Could not find configuration type for connector {ConnectorName}", connectorName);
@@ -408,7 +406,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
     /// <inheritdoc />
     public Task<IReadOnlyDictionary<string, Type>?> GetBoundKeysAsync(string connectorName, CancellationToken ct = default)
     {
-        var configType = FindConfigurationType(connectorName, _logger);
+        var configType = ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName);
         return Task.FromResult<IReadOnlyDictionary<string, Type>?>(configType is null ? null : ConnectorConfigurationBinder.BoundKeyTypes(configType));
     }
 
@@ -509,73 +507,76 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
         string connectorName,
         CancellationToken ct = default)
     {
-        var configType = FindConfigurationType(connectorName, _logger);
+        var configType = ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName);
         if (configType == null)
         {
             _logger.LogWarning("Unknown connector {ConnectorName} for effective config", connectorName);
             return null;
         }
 
-        if (Activator.CreateInstance(configType) is not BaseConnectorConfiguration config)
+        if (InstanceBaseline(configType, connectorName) is not { } config)
         {
             _logger.LogWarning("Could not create configuration for connector {ConnectorName}", connectorName);
             return null;
         }
 
-        var registration = configType.GetCustomAttribute<ConnectorRegistrationAttribute>();
-        var bindingName = registration?.ConnectorName ?? connectorName;
-
-        _configuration.BindConnectorConfiguration(
-            config,
-            bindingName
-        );
-
         return GetEffectiveConfiguration(config);
     }
 
-    /// <summary>
-    /// Finds the configuration class Type for a given connector name.
-    /// </summary>
-    private static Type? FindConfigurationType(string connectorName, ILogger logger)
+    /// <inheritdoc />
+    public async Task<ConnectorHistoryReach?> GetHistoryReachAsync(string connectorName, CancellationToken ct = default)
     {
-        var assemblies = AppDomain.CurrentDomain.GetAssemblies()
-            .Where(a => a.FullName?.Contains("Nocturne.Connectors") == true)
-            .ToList();
+        var configType = ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName);
+        if (configType is null)
+            return null;
 
-        foreach (var assembly in assemblies)
-        {
-            foreach (var type in assembly.LoadableTypes(logger))
-            {
-                var attr = type.GetCustomAttribute<ConnectorRegistrationAttribute>();
-                if (attr != null && ConnectorNames.Canonical(attr.ConnectorName) == ConnectorNames.Canonical(connectorName))
-                {
-                    return type;
-                }
-            }
-        }
+        var entity = await _configurations.FindAsync(connectorName, ct);
+        if (entity is null || InstanceBaseline(configType, connectorName) is not { } config)
+            return null;
 
-        return null;
+        using var stored = JsonDocument.Parse(entity.ConfigurationJson);
+        ConnectorConfigurationBinder.ApplyJsonToConfig(stored, config);
+        return config.HistoryReach();
+    }
+
+    /// <summary>
+    /// A new <paramref name="configType"/> bound over the instance's own settings
+    /// (<c>CONNECT_{NAME}_*</c>), which every tenant's connector starts from; null when the type
+    /// cannot be created.
+    /// </summary>
+    private BaseConnectorConfiguration? InstanceBaseline(Type configType, string connectorName)
+    {
+        if (Activator.CreateInstance(configType) is not BaseConnectorConfiguration baseline)
+            return null;
+
+        var bindingName = configType.GetCustomAttribute<ConnectorRegistrationAttribute>()?.ConnectorName ?? connectorName;
+        _configuration.BindConnectorConfiguration(baseline, bindingName);
+        return baseline;
     }
 
     /// <summary>
     /// Generates a JSON Schema from a configuration type based on attributes.
     /// Includes default values and environment variable names for UI display.
     /// </summary>
-    private static JsonDocument GenerateSchemaFromType(Type configType)
+    internal static JsonDocument GenerateSchemaFromType(Type configType)
     {
         var properties = new Dictionary<string, object>();
         var required = new List<string>();
         var secrets = new List<string>();
 
-        // Create an instance to get default values
+        // A type that cannot be instantiated still has a schema, without defaults.
         object? defaultInstance = null;
         try
         {
             defaultInstance = Activator.CreateInstance(configType);
         }
-        catch (Exception)
+        catch (TargetInvocationException)
         {
-            // Could not create default instance - continue without defaults
+            defaultInstance = null;
+        }
+        catch (MemberAccessException)
+        {
+            defaultInstance = null;
         }
 
         var allProps = configType.GetProperties(BindingFlags.Public | BindingFlags.Instance);
@@ -630,24 +631,16 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
 
             // Get default value from instance
             object? defaultValue = null;
-            if (defaultInstance != null)
-            {
-                try
-                {
-                    defaultValue = property.GetValue(defaultInstance);
-                }
-                catch (TargetInvocationException)
-                {
-                    continue;
-                }
-                catch (InvalidOperationException)
-                {
-                    continue;
-                }
-            }
+            if (defaultInstance != null && !TryGetValue(property, defaultInstance, out defaultValue))
+                continue;
 
             var propertySchema = GeneratePropertySchema(
                 property.PropertyType, connectorPropAttr, envPrefix, defaultValue);
+
+            if (DelegatedConfigurationGuard.ChoosesDestination(property))
+            {
+                propertySchema[ConnectorAddresses.SchemaMarker] = true;
+            }
 
             properties[propName] = propertySchema;
 
@@ -678,7 +671,27 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
         return JsonDocument.Parse(json);
     }
 
-    private static Dictionary<string, object?> GetEffectiveConfiguration(IConnectorConfiguration config)
+    /// <summary>Reads a property whose getter may throw; such a property has no value to show.</summary>
+    private static bool TryGetValue(PropertyInfo property, object instance, out object? value)
+    {
+        try
+        {
+            value = property.GetValue(instance);
+            return true;
+        }
+        catch (TargetInvocationException)
+        {
+            value = null;
+            return false;
+        }
+        catch (InvalidOperationException)
+        {
+            value = null;
+            return false;
+        }
+    }
+
+    internal static Dictionary<string, object?> GetEffectiveConfiguration(IConnectorConfiguration config)
     {
         var result = new Dictionary<string, object?>();
         var configType = config.GetType();
@@ -699,19 +712,16 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
                 && !supportedDataTypes.Contains(gatedDataType))
                 continue;
 
-            object? value = null;
-            try
-            {
-                value = property.GetValue(config);
-            }
-            catch
-            {
+            if (!TryGetValue(property, config, out var value))
                 continue;
-            }
 
             if (value != null && property.PropertyType.IsEnum)
             {
                 value = value.ToString();
+            }
+            else if (value is string address && DelegatedConfigurationGuard.ChoosesDestination(property))
+            {
+                value = ConnectorAddresses.ShownForm(address);
             }
 
             result[ToCamelCase(connectorPropAttr.GetKeyName())] = value;

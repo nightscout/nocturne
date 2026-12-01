@@ -12,14 +12,36 @@ public interface IGlucosePublisher
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Publishes the entries a source may already have delivered that nothing stored holds yet under
-    /// their id. A held entry is left as it is stored, and one the user deleted does not come back.
+    /// Publishes entries a source may already have delivered: one never stored is created, and one the
+    /// source has changed since it was stored is written again, which deletes it when the source now
+    /// marks it <c>isValid: false</c>. An edit made in Nocturne stays until the source changes the
+    /// entry, and nothing the user deleted comes back.
     /// </summary>
     /// <returns>How many were written, or null when the write failed.</returns>
     Task<int?> PublishRecentEntriesAsync(
         IEnumerable<Entry> entries,
         string source,
         WriteOrigin origin,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The legacy ids of the readings <paramref name="source"/> has stored with a time in
+    /// [<paramref name="from"/>, <paramref name="to"/>], each with that time.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, DateTime>> GetStoredEntryIdsAsync(
+        string source,
+        DateTime from,
+        DateTime to,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes <paramref name="source"/>'s readings under <paramref name="legacyIds"/> as a system sweep,
+    /// so the source can publish them again should they reappear. Other sources' readings are left alone.
+    /// </summary>
+    /// <returns>How many readings were deleted.</returns>
+    Task<int> DeleteEntriesAsync(
+        string source,
+        IReadOnlySet<string> legacyIds,
         CancellationToken cancellationToken = default);
 
     Task<bool> PublishSensorGlucoseAsync(

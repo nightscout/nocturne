@@ -1,5 +1,5 @@
+using System.Text.Json.Serialization;
 using Nocturne.API.Authorization;
-using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
@@ -8,29 +8,31 @@ using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Reports.Datasets;
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record GlucoseSeriesParameters : ReportDatasetParameters
+{
+    public const string Name = "glucose_series";
+}
+
 /// <summary>
 /// Glucose readings with the target range and the insulin, carbs and basal at each reading, read
 /// through the dashboard chart's stages (<see cref="IChartDataService"/>) and redacted as its endpoint
 /// redacts (<see cref="ChartDataReadScopeGuard"/>).
 /// </summary>
-internal sealed class GlucoseSeriesDataset : IReportDataset
+internal sealed class GlucoseSeriesDataset : ReportDataset<GlucoseSeriesParameters>
 {
     public const int Budget = 2000;
 
-    public string Name => GlucoseSeriesParameters.Name;
+    public override string Label => "Glucose readings";
 
-    public string Label => "Glucose readings";
+    public override string Description => "Glucose readings over time, with insulin on board, carbs on board and the basal rate.";
 
-    public string Description => "Glucose readings over time, with insulin on board, carbs on board and the basal rate.";
-
-    public Type ParametersType => typeof(GlucoseSeriesParameters);
-
-    public string RequiredScope => Scope.GlucoseRead;
+    public override string RequiredScope => Scope.GlucoseRead;
 
     /// <summary>The readings' fields, which the glucose facts and sentence are about.</summary>
     private static readonly string[] GlucoseFields = ["glucose|glucoseMgdl"];
 
-    public IReadOnlyList<ReportField> Fields { get; } =
+    public override IReadOnlyList<ReportField> Fields { get; } =
     [
         new("time", "Time", ReportFieldKind.Time, null, "When the reading was taken, Unix milliseconds."),
         new("glucose", "Glucose", ReportFieldKind.Number, ReportField.GlucoseUnit,
@@ -54,46 +56,38 @@ internal sealed class GlucoseSeriesDataset : IReportDataset
             Scope.TreatmentsRead, ChartColor.InsulinBasal, Step: true, Aggregate: ReportAggregate.Last),
     ];
 
-    public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
 
-    public IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Line, ReportMark.Points, ReportMark.Area, ReportMark.Band];
+    public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Line, ReportMark.Points, ReportMark.Area, ReportMark.Band];
 
-    public ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
+    public override ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
     {
         ReportMark.Band => new ReportLayerBindings { X = "time", Edges = ["targetLow", "targetHigh"] },
         ReportMark.Line or ReportMark.Points or ReportMark.Area => new ReportLayerBindings { X = "time", Y = ["glucose"] },
         _ => null,
     };
 
-    public TimeSpan DefaultRange => TimeSpan.FromHours(6);
+    public override TimeSpan DefaultRange => TimeSpan.FromHours(6);
 
-    public TimeSpan MaxRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
-
-    public int PointBudget => Budget;
-
-    public IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters) => [];
+    public override int PointBudget => Budget;
 
     /// <summary>
     /// A whole read keeps every reading (a source or a layer folded onto a grid), so it is cached apart from a sampled
     /// one; both are rows of one chart read (<see cref="ReportRunCache.ChartAsync"/>), so the read cap counts them once.
     /// </summary>
-    public string? ReadVariant(ReportReadShape shape) => shape.Whole ? "whole" : null;
+    public override string? ReadVariant(ReportReadShape shape) => shape.Whole ? "whole" : null;
 
-    public string? SharedRead(ReportDatasetParameters parameters) => Name;
+    public override string? SharedRead(GlucoseSeriesParameters parameters) => Name;
 
-    public bool FoldsWhole => true;
+    public override bool FoldsWhole => true;
 
-    public async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public override async Task<ReportDatasetOutput> RunAsync(GlucoseSeriesParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         var data = await request.Cache.ChartAsync(request, cancellationToken);
         RecordReads(data, request.ReadLog);
-        var treatments = request.HasScope(Scope.TreatmentsRead);
         var interval = request.Whole ? 1 : IntervalFor(request.From, request.To, 1, Budget);
         var sampled = Downsample(data.GlucoseData, request.From.ToUnixTimeMilliseconds(), interval);
-
-        var omitted = treatments
-            ? []
-            : Fields.Where(f => f.Scope == Scope.TreatmentsRead).Select(f => new ReportOmittedField(f.Name, Scope.TreatmentsRead)).ToList();
+        var omitted = ReportOmittedField.Of(Fields, request);
 
         var statistics = request.Services.GetRequiredService<IStatisticsService>();
         var thresholds = GlucoseSummary.Thresholds(data.Thresholds);
@@ -192,9 +186,9 @@ internal sealed class GlucoseSeriesDataset : IReportDataset
     internal static void RecordReads(DashboardChartData data, ReportReadLog readLog)
     {
         if (data.GlucoseData.Count > 0)
-            readLog.Record("glucose", data.GlucoseData.Count);
+            readLog.Record(ReportReadCategory.Glucose, data.GlucoseData.Count);
         var treatments = data.IobSeries.Count + data.CobSeries.Count + data.BasalSeries.Count;
         if (treatments > 0)
-            readLog.Record("treatments", treatments);
+            readLog.Record(ReportReadCategory.Treatments, treatments);
     }
 }

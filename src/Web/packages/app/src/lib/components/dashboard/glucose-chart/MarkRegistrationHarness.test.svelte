@@ -9,15 +9,17 @@
     SystemEventType,
   } from "#lib/api/index.js";
   import MarkCounter from "./MarkCounter.test.svelte";
-  import { BolusMarker, CarbMarker, DeviceEventMarker, SystemEventMarker, TrackerExpirationMarker, BasalInjectionMarker, BasalTrack } from "@nocturne/charts";
+  import { BolusMarker, CarbMarker, DeviceEventMarker, SystemEventMarker, TrackerExpirationMarker, BasalInjectionMarker, BasalTrack, SwimLaneTrack } from "@nocturne/charts";
   import { partialView, setGlucoseChartContext } from "@nocturne/charts";
   import { computeTrackLayout } from "@nocturne/charts/core";
-  import type { ChartBasalPoint, DisplayTempBasalSpan } from "@nocturne/charts";
+  import type { ChartBasalPoint, DisplayProfileSpan, DisplaySpan, DisplayTempBasalSpan } from "@nocturne/charts";
 
   interface Props {
     counter: { marks: number; components: number };
-    /** Datum count per marker kind, and per basal span / inferred step. */
+    /** Datum count per marker kind, and per basal span / swim-lane span / inferred step. */
     n?: number;
+    /** Spans of each kind placed after the x domain ends, which no track may draw. */
+    offDomain?: number;
     width?: number;
     height?: number;
     onMarkerClick?: (treatmentId: string) => void;
@@ -26,6 +28,7 @@
   let {
     counter,
     n = 60,
+    offDomain = 0,
     width = 800,
     height = 400,
     onMarkerClick = () => {},
@@ -39,6 +42,7 @@
   const maxBasalRate = 3;
 
   const indices = $derived(Array.from({ length: n }, (_, i) => i));
+  const spanIndices = $derived(Array.from({ length: n + offDomain }, (_, i) => i));
 
   // Every basal point carries Inferred origin so the whole series lands in the
   // hatched branch — the densest per-datum path in BasalTrack.
@@ -56,7 +60,7 @@
   );
 
   const tempBasalSpans = $derived(
-    indices.map(
+    spanIndices.map(
       (i): DisplayTempBasalSpan => ({
         id: `span-${i}`,
         startTime: at(i),
@@ -72,7 +76,26 @@
 
   const staleBasalData = $derived({ start: at(0), end: at(n) });
 
-  // Minimal ChartDataView stub — BasalTrack reads only these fields.
+  function laneSpans(lane: string): DisplaySpan[] {
+    return spanIndices.map((i) => ({
+      id: `${lane}-${i}`,
+      state: `${lane} ${i}`,
+      startTime: at(i),
+      endTime: at(i + 1),
+      displayStart: at(i),
+      displayEnd: at(i + 1),
+      color: `var(--lane-${lane})`,
+    }));
+  }
+
+  const pumpModeSpans = $derived(laneSpans("pump-mode"));
+  const overrideSpans = $derived(laneSpans("override"));
+  const profileSpans = $derived(
+    laneSpans("profile").map((span): DisplayProfileSpan => ({ ...span, profileName: span.state ?? "" })),
+  );
+  const activitySpans = $derived(laneSpans("activity"));
+
+  // Minimal ChartDataView stub: BasalTrack and SwimLaneTrack read only these fields.
   const engineStub = partialView({
     get basalData() {
       return basalData;
@@ -86,6 +109,18 @@
     get staleBasalData() {
       return staleBasalData;
     },
+    get displayPumpModeSpans() {
+      return pumpModeSpans;
+    },
+    get displayOverrideSpans() {
+      return overrideSpans;
+    },
+    get displayProfileSpans() {
+      return profileSpans;
+    },
+    get displayActivitySpans() {
+      return activitySpans;
+    },
     maxBasalRate,
   });
 
@@ -96,7 +131,7 @@
       maxBasalRate,
       1,
       { basal: true, iob: false, cob: false },
-      { pumpMode: false, override: false, profile: false, activity: false },
+      { pumpMode: true, override: true, profile: true, activity: true },
     ),
   );
 
@@ -126,6 +161,7 @@
     <Svg>
       <MarkCounter {counter} />
       <BasalTrack />
+      <SwimLaneTrack />
       {#each indices as i (i)}
         <BolusMarker
           xPos={i * 10}

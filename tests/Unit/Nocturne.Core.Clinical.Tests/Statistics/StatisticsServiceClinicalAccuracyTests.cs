@@ -970,7 +970,7 @@ public class StatisticsServiceClinicalAccuracyTests
             new CarbIntake { Carbs = 45 },
         };
 
-        var result = _sut.AnalyzeGlucoseDataExtended(entries, boluses, carbIntakes, windowDays: 14);
+        var result = _sut.AnalyzeGlucoseDataExtended(entries, boluses, carbIntakes, windowDays: 14, startDate: null, endDate: null);
 
         // Core analytics should be populated
         result.BasicStats.Count.Should().Be(288);
@@ -997,7 +997,7 @@ public class StatisticsServiceClinicalAccuracyTests
         var result = _sut.AnalyzeGlucoseDataExtended(
             Array.Empty<SensorGlucose>(),
             Array.Empty<Bolus>(),
-            Array.Empty<CarbIntake>(), windowDays: 14
+            Array.Empty<CarbIntake>(), windowDays: 14, startDate: null, endDate: null
         );
 
         result.BasicStats.Count.Should().Be(0);

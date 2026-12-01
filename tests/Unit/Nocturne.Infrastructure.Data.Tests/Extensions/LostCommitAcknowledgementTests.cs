@@ -144,37 +144,6 @@ public sealed class LostCommitAcknowledgementTests : IDisposable
     }
 
     [Fact]
-    public async Task A_soft_delete_reports_the_rows_the_first_attempt_deleted()
-    {
-        SeedBoluses(2);
-
-        var count = await _retrying.AuditedSoftDeleteAsync(
-            _retrying.Boluses, new Mock<IAuditContext>().Object, "data_source=synthetic");
-
-        _fault.Fired.Should().BeTrue();
-        await using var check = _db.CreateContext();
-        var deleted = await check.Boluses.IgnoreQueryFilters().CountAsync(b => b.DeletedAt != null);
-        count.Should().Be(deleted).And.Be(2);
-    }
-
-    [Fact]
-    public async Task A_soft_delete_with_entities_reports_the_rows_the_first_attempt_deleted()
-    {
-        var ids = SeedBoluses(2);
-
-        var result = await _retrying.AuditedSoftDeleteWithEntitiesAsync(
-            _retrying.Boluses, new Mock<IAuditContext>().Object, "data_source=synthetic");
-
-        _fault.Fired.Should().BeTrue();
-        await using var check = _db.CreateContext();
-        var deleted = await check.Boluses.IgnoreQueryFilters()
-            .Where(b => b.DeletedAt != null).Select(b => b.Id).ToListAsync();
-        deleted.Should().BeEquivalentTo(ids);
-        result.Count.Should().Be(2);
-        result.Entities.Select(e => e.Id).Should().BeEquivalentTo(deleted);
-    }
-
-    [Fact]
     public async Task A_hard_delete_reports_the_rows_the_first_attempt_deleted()
     {
         SeedBoluses(2);

@@ -63,6 +63,7 @@ describe("setup account step after a failure", () => {
     for (const fn of [mocks.ownerOptions, mocks.ownerComplete, mocks.setAuthCookies, mocks.startRegistration]) {
       fn.mockReset();
     }
+    mocks.setAuthCookies.mockResolvedValue({ success: true });
     mocks.ownerOptions.mockResolvedValue({ options: "{}", challengeToken: "setup-token" });
     mocks.startRegistration.mockResolvedValue({ id: "cred-1" });
   });

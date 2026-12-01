@@ -2,7 +2,6 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.CareLink.Mappers;
 using Nocturne.Connectors.CareLink.Models;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
@@ -36,6 +35,20 @@ public class CareLinkSensorGlucoseMapperTests
 
         result.Should().HaveCount(2);
         result.Should().OnlyContain(sg => sg.Mgdl > 0);
+    }
+
+    [Fact]
+    public void Map_StoresTheUtcInstant_ForAPumpInAHalfHourZone()
+    {
+        var data = CreateTestData();
+        data.MedicalDeviceTime = "2024-01-15T23:00:00";
+        data.CurrentServerTime = new DateTimeOffset(2024, 1, 15, 13, 30, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        data.Sgs = [new CareLinkSensorGlucose { Sg = 120, Datetime = "2024-01-15T22:55:00", Kind = "SG" }];
+
+        var result = _mapper.Map(data);
+
+        result.Should().ContainSingle()
+            .Which.Timestamp.Should().Be(new DateTime(2024, 1, 15, 13, 25, 0, DateTimeKind.Utc));
     }
 
     [Fact]

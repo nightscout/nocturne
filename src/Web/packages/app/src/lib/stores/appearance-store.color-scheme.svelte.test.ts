@@ -17,6 +17,7 @@ vi.mock("mode-watcher", () => ({
 const {
   PREFS_COOKIE_NAME,
   glucoseUnits,
+  presentOwnerPreferences,
   setColorScheme,
   parseColorSchemeCookie,
   parsePrefsCookie,
@@ -66,5 +67,23 @@ describe("color scheme cookie mirroring", () => {
       .filter((row) => row.startsWith(`${PREFS_COOKIE_NAME}=`));
     expect(rows).toHaveLength(1);
     expect(parseColorSchemeCookie(storedCookie())).toBe("dark");
+  });
+});
+
+describe("color scheme on a host that holds nothing", () => {
+  it("keeps every other field of the cookie, nested ones included", () => {
+    presentOwnerPreferences({});
+    document.cookie = `${PREFS_COOKIE_NAME}=${encodeURIComponent(
+      JSON.stringify({ timeFormat: "24", chart: { someFutureKey: "kept" }, someFutureField: 1 })
+    )};path=/`;
+
+    setColorScheme("dark");
+
+    expect(parsePrefsCookie(storedCookie())).toEqual({
+      timeFormat: "24",
+      chart: { someFutureKey: "kept" },
+      someFutureField: 1,
+      colorScheme: "dark",
+    });
   });
 });

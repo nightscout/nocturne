@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Nocturne.API.Services.Audit;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
@@ -7,6 +8,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.V4;
 
@@ -19,6 +21,35 @@ public abstract class DecomposerBase
     protected ILogger Logger { get; }
 
     protected DecomposerBase(ILogger logger) => Logger = logger;
+
+    /// <summary>
+    /// A stable hash of the fields that define what an upstream record says, for
+    /// <see cref="UpstreamFingerprintScope"/>. A decomposer's field list is fixed: adding a field
+    /// re-applies every stored record it covers once, overwriting edits made in Nocturne.
+    /// </summary>
+    internal static string Fingerprint(object?[] fields) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(fields))));
+
+    /// <summary>
+    /// Clears the upstream fingerprint of the rows <paramref name="records"/> name when they are
+    /// decomposed with no connector publish under way, per <see cref="UpstreamFingerprintScope"/>.
+    /// </summary>
+    /// <param name="records">Each record's data source and legacy id.</param>
+    protected static IDisposable? OpenRestatedScope(IEnumerable<(string? Source, string? LegacyId)> records)
+    {
+        if (UpstreamFingerprintScope.IsOpen)
+            return null;
+
+        var cleared = new Dictionary<(string? Source, string LegacyId), string?>();
+        foreach (var (source, legacyId) in records)
+        {
+            if (legacyId is { Length: > 0 } id)
+                cleared[(source, id)] = null;
+        }
+
+        return UpstreamFingerprintScope.Open(cleared);
+    }
 
     /// <summary>
     /// Writes <paramref name="model"/> onto <paramref name="stored"/>, a row its caller resolved by its
@@ -585,11 +616,11 @@ public abstract class DecomposerBase
     /// they are system-attributed, except a user's edit of one entry
     /// (<see cref="Entries.IEntryDecomposer.DecomposeAsync"/>). A legacy treatment or profile persists only as its decomposed
     /// rows, so their audit rows are the whole trail of a careportal entry or an edit: a live treatment
-    /// keeps the caller's attribution and only a backfill is system-attributed, except the removal of a
-    /// reclassified treatment's rows (<see cref="TreatmentDecomposer.DropAbsentAsync"/>), and
-    /// <see cref="ProfileDecomposer"/> scopes only store removals during document replacement, since
-    /// an unchanged re-upsert writes nothing to audit. Connector syncs are system-attributed by the
-    /// sync scope's own audit context.
+    /// keeps the caller's attribution and only a backfill is system-attributed. The deletes and writes
+    /// the system decides on rather than the caller, such as a reclassified treatment's rows
+    /// (<see cref="TreatmentDecomposer.DropAbsentAsync"/>), a profile's dropped stores or a document
+    /// sent with <c>isValid: false</c> (<see cref="InvalidUploads{TUpload}"/>), are system-attributed
+    /// whatever the origin. Connector syncs are system-attributed by the sync scope's own audit context.
     /// </remarks>
     protected static IDisposable SystemAttributedBatchWrites(IAuditContext auditContext)
         => SystemAuditScope.Push(auditContext, keepWriter: true);

@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "scenario": "snooze-lapse-quiet-in-hysteresis-or-acknowledged",
+  "steps": [
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:05:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "hysteresis_started",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "hysteresis",
+        "snoozed_until": "2026-01-05T12:05:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "snooze_ended",
+        "lapse": "smart-snooze-off",
+        "quiet": "hysteresis"
+      },
+      "tracker": {
+        "state": "hysteresis",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "hysteresis_resumed",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "active",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "acknowledged"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:06:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:06:00Z",
+        "snoozed_until": "2026-01-05T12:11:00Z",
+        "snooze_count": 2
+      }
+    },
+    {
+      "transition": {
+        "type": "snooze_ended",
+        "lapse": "smart-snooze-off",
+        "quiet": "acknowledged"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:06:00Z",
+        "snooze_count": 2
+      }
+    }
+  ]
+}

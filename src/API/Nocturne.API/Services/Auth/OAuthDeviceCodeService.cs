@@ -250,7 +250,7 @@ public class OAuthDeviceCodeService : IOAuthDeviceCodeService
         StagedGrantConsent consent;
         try
         {
-            consent = await unit.CommitAsync(
+            consent = await unit.CommitJudgedByCommitAsync(
                 async token =>
                 {
                     var staged = await _consent.StageAsync(
@@ -268,8 +268,7 @@ public class OAuthDeviceCodeService : IOAuthDeviceCodeService
                         throw new RefusedCommitException<ApprovalRefusal>(ApprovalRefusal.NoLongerPending);
                     return staged;
                 },
-                verifySucceeded: async (staged, token) =>
-                    (await codes.FindDeviceCodeByUserCodeAsync(normalized, token))?.GrantId == staged.Grant.Id,
+                standsWithoutCheck: _ => false,
                 ct: ct);
         }
         catch (RefusedCommitException<ApprovalRefusal> refused)

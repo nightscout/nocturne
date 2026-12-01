@@ -5,6 +5,7 @@
 <script lang="ts">
   import { getFood, getFoods } from "#lib/api/generated/foods.generated.remote.js";
   import { isHttpError } from "@sveltejs/kit";
+  import { errorStatus } from "#lib/forms/submit-error.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import Plus from "@lucide/svelte/icons/plus";
@@ -44,9 +45,9 @@
           <span>
             {#if food.current}
               {food.current.name}
-            {:else if isHttpError(food.error) && food.error.status === 404}
+            {:else if errorStatus(food.error) === 404}
               A food that no longer exists
-            {:else if isHttpError(food.error) && food.error.status === 403}
+            {:else if errorStatus(food.error) === 403}
               A food you cannot read
             {:else if food.error}
               A food that Nocturne could not load

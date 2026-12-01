@@ -48,12 +48,12 @@ public static class CareLinkDeviceStatusMapper
                     Percent = data.MedicalDeviceBatteryLevelPercent,
                 },
                 Reservoir = data.ReservoirRemainingUnits,
-                Clock = data.MedicalDeviceTime,
+                Clock = CareLinkTimestampParser.ToPumpTime(data.MedicalDeviceTime, pumpOffsetMs),
                 Iob = data.ActiveInsulin != null
                     ? new PumpIob
                     {
                         Iob = data.ActiveInsulin.Amount,
-                        Timestamp = data.ActiveInsulin.Datetime,
+                        Timestamp = CareLinkTimestampParser.ToPumpTime(data.ActiveInsulin.Datetime, pumpOffsetMs),
                     }
                     : null,
                 Manufacturer = "Medtronic",

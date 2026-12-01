@@ -37,7 +37,7 @@ public static class RoleSeeds
         [
             Scope.GlucoseReadWrite, Scope.TreatmentsReadWrite, Scope.DevicesReadWrite,
             Scope.HeartRateReadWrite, Scope.StepCountReadWrite, Scope.SleepReadWrite, Scope.FoodReadWrite,
-            Scope.ReportsRead,
+            Scope.ReportsRead, Scope.GoalsWrite,
             Scope.TherapyReadWrite, Scope.AlertsReadWrite,
             Scope.IdentityRead,
             Scope.MembersInvite, Scope.MembersManage, Scope.TenantSettings, Scope.RolesManage,
@@ -49,7 +49,7 @@ public static class RoleSeeds
         [
             Scope.GlucoseRead, Scope.TreatmentsReadWrite, Scope.DevicesRead,
             Scope.FoodRead, Scope.HeartRateRead, Scope.StepCountRead, Scope.SleepRead,
-            Scope.ReportsRead,
+            Scope.ReportsRead, Scope.GoalsWrite,
             Scope.TherapyRead, Scope.AlertsReadWrite,
             Scope.ConnectorsReadWrite,
             Scope.DeviceNotify, Scope.DeviceActuate,
@@ -58,7 +58,7 @@ public static class RoleSeeds
         [
             Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead,
             Scope.FoodRead, Scope.HeartRateRead, Scope.StepCountRead, Scope.SleepRead,
-            Scope.ReportsRead,
+            Scope.ReportsRead, Scope.GoalsWrite,
             Scope.TherapyRead, Scope.AlertsRead,
             Scope.DeviceNotify, Scope.DeviceActuate,
         ],

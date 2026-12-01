@@ -3,6 +3,7 @@ import { svelte, vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import { playwright } from "@vitest/browser-playwright";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vitest/config";
+import { exclude } from "./coverage-sources.js";
 
 export default defineConfig({
   plugins: [
@@ -27,7 +28,7 @@ export default defineConfig({
     setupFiles: ["vitest-browser-svelte", "./vitest.browser.setup.ts"],
     // Two pages finish as fast as the default one-per-core here; the Vite server is the bottleneck.
     maxWorkers: 2,
-    // Off unless asked for (`--coverage`); CI collects it for the PR coverage report. No `include`:
+    // Off unless asked for (`--coverage`); CI collects it on main for the coverage trend. No `include`:
     // only files the browser loaded are reported, since the unit suite's report already lists every
     // source file (untested ones at zero) and instrumenting the rest here doubles time and memory.
     coverage: {
@@ -36,7 +37,9 @@ export default defineConfig({
       allowExternal: true,
       reporter: ["text-summary", "json-summary", "cobertura"],
       reportsDirectory: "coverage/browser",
-      exclude: ["src/**/*.test.ts", "src/**/*.test.svelte", "src/**/test-stubs/**", "src/lib/api/generated/**", "src/**/*.generated.*", "**/node_modules/**", "**/.svelte-kit/**", "**/vendor/**"],
+      exclude: [...exclude, "**/node_modules/**", "**/.svelte-kit/**", "**/vendor/**"],
+      // A shard with a failing test still writes its report, so main's merged figure stays whole.
+      reportOnFailure: true,
     },
     browser: {
       enabled: true,

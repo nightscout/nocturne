@@ -1,17 +1,16 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Helpers;
+using Nocturne.API.Services.Entries;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
-using System.Linq;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
-using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities.V4;
-using Nocturne.API.Services.Entries;
 
 namespace Nocturne.API.Services.V4;
 
@@ -69,7 +68,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         => await DecomposeBatchAsync([entry], origin, edit: true, ct);
 
     /// <inheritdoc />
-    public Task<EntryDecomposition> DecomposeBatchAsync(
+    public Task<InvalidatingDecomposition<Entry>> DecomposeBatchAsync(
         IReadOnlyList<Entry> entries, WriteOrigin origin, CancellationToken ct = default)
         => DecomposeBatchAsync(entries, origin, edit: false, ct);
 
@@ -86,12 +85,14 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     /// other entry is pointed at the reading it names (<see cref="PointEntriesAtStoredRecordsAsync"/>),
     /// where a write-back echo is skipped too.
     /// </remarks>
-    private async Task<EntryDecomposition> DecomposeBatchAsync(
+    private async Task<InvalidatingDecomposition<Entry>> DecomposeBatchAsync(
         IReadOnlyList<Entry> entries, WriteOrigin origin, bool edit, CancellationToken ct)
     {
-        var result = new EntryDecomposition();
+        var result = new InvalidatingDecomposition<Entry>();
         if (entries.Count == 0)
             return result;
+
+        using var restated = OpenRestatedScope(entries.Select(e => (e.DataSource, e.Id)));
 
         var sensor = new EntryTable<SensorGlucose>(_sensorGlucoseRepository, (entry, id) => BuildSensorGlucoseAsync(entry, id, ct));
         var meter = new EntryTable<MeterGlucose>(_meterGlucoseRepository, (entry, id) => Task.FromResult(MapToMeterGlucose(entry, id)));
@@ -389,7 +390,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         /// invalid uploads as rows already deleted with no device attributed, so a deleted document
         /// registers none.
         /// </summary>
-        public async Task SettleInvalidAsync(EntryDecomposition result, WriteOrigin origin, CancellationToken ct)
+        public async Task SettleInvalidAsync(InvalidatingDecomposition<Entry> result, WriteOrigin origin, CancellationToken ct)
         {
             if (_invalidatedLegacyIds.Count > 0 || _invalidatedIds.Count > 0)
             {
@@ -477,7 +478,6 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     public async Task<long> BulkDeleteAsync(string? find, WriteOrigin origin, CancellationToken ct = default)
     {
         var findQuery = Core.Models.Queries.FindQuery.Parse(find);
-        var (fromMills, toMills) = (findQuery.FromMills, findQuery.ToMills);
 
         if (findQuery.IsEmpty)
         {
@@ -501,21 +501,17 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             return 0;
         }
 
+        if (!findQuery.TryGetTimeWindow(out var from, out var to))
+            return 0;
+
         // NIGHTSCOUT-COMPAT: Legacy Nightscout allowed arbitrary MongoDB find queries for
         // bulk delete. If the caller passed a find but we couldn't extract any time bounds or
         // a type filter, refuse to delete, otherwise we'd wipe all records.
-        if (!fromMills.HasValue && !toMills.HasValue && typeFilter is null)
+        if (from is null && to is null && typeFilter is null)
         {
             Logger.LogWarning("BulkDelete refused: the find has no parseable time range or type");
             return 0;
         }
-
-        DateTime? from = fromMills.HasValue
-            ? fromMills.Value.ToUtcDateTime()
-            : null;
-        DateTime? to = toMills.HasValue
-            ? toMills.Value.ToUtcDateTime()
-            : null;
 
         var sgDeleted = typeFilter is null or "sgv"
             ? await _sensorGlucoseRepository.DeleteByTimeRangeAsync(from, to, origin, ct) : 0;
@@ -563,6 +559,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             Rssi = entry.Rssi,
             Device = entry.Device,
             App = entry.App,
+            AdditionalProperties = EntryUploadedFields.Keep(entry),
             DataSource = entry.DataSource,
             UtcOffset = entry.UtcOffset,
             CorrelationId = correlationId
@@ -582,6 +579,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             Mgdl = WrittenMgdl(entry),
             Device = entry.Device,
             App = entry.App,
+            AdditionalProperties = EntryUploadedFields.Keep(entry),
             DataSource = entry.DataSource,
             UtcOffset = entry.UtcOffset,
             CorrelationId = correlationId
@@ -603,6 +601,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             Scale = entry.Scale,
             Device = entry.Device,
             App = entry.App,
+            AdditionalProperties = EntryUploadedFields.Keep(entry),
             DataSource = entry.DataSource,
             UtcOffset = entry.UtcOffset,
             CorrelationId = correlationId

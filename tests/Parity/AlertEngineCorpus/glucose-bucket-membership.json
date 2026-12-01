@@ -8,12 +8,12 @@
       "name": "rule-1",
       "condition_type": "glucose_bucket",
       "condition_params": {
+        "schema_version": 2,
         "buckets": [
           "very_low",
           "low"
         ]
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -21,9 +21,9 @@
       "name": "rule-2",
       "condition_type": "glucose_bucket",
       "condition_params": {
+        "schema_version": 2,
         "buckets": []
       },
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     }
   ],

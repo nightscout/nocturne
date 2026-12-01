@@ -76,7 +76,10 @@ public class FfiCorpusParityTests
                         timers.GetValueOrDefault(rule.Id),
                         trackers.GetValueOrDefault(rule.Id),
                         includeLeaves: true,
-                        notTrue: notTrue.GetValueOrDefault(rule.Id));
+                        notTrue: notTrue.GetValueOrDefault(rule.Id),
+                        supersession: tick.Supersession is { } supersession
+                            ? new RustSupersession { Supersedes = supersession.Supersedes, Open = supersession.Open }
+                            : null);
                 }
                 catch (RustAlertEngineException ex) when (ex.Message.Contains("malformed condition_params for "))
                 {
@@ -136,11 +139,12 @@ public class FfiCorpusParityTests
         Id = rule.Id,
         ConditionType = rule.ConditionType,
         ConditionParams = rule.ConditionParams,
-        HysteresisMinutes = rule.HysteresisMinutes,
         AutoResolveEnabled = rule.AutoResolveEnabled,
         AutoResolveParams = rule.AutoResolveParams,
         OnUnknown = rule.OnUnknown ?? "hold",
         GlucoseFreshnessMinutes = rule.GlucoseFreshnessMinutes,
         EnabledAt = rule.EnabledAt,
+        Supersedes = rule.Supersedes,
+        Renotify = rule.Renotify?.Deserialize<RustRenotify>(AlertEnvelopeJson.Options),
     };
 }

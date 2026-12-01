@@ -140,6 +140,13 @@ public class StateSpanService : IStateSpanService
         => _repository.UpdateStateSpansAsync(stateSpans, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<string>> RewriteFromUpstreamAsync(
+        string source,
+        IReadOnlyList<StateSpan> stateSpans,
+        CancellationToken cancellationToken = default)
+        => _repository.RewriteFromUpstreamAsync(source, stateSpans, cancellationToken);
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<StateSpan>> GetStateSpansAroundAsync(
         StateSpanCategory category,
         DateTime from,
@@ -148,6 +155,14 @@ public class StateSpanService : IStateSpanService
         int following,
         CancellationToken cancellationToken = default)
         => _repository.GetStateSpansAroundAsync(category, from, through, followingSources, following, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingAsync(
+        StateSpanCategory category,
+        IReadOnlyCollection<string> originalIds,
+        IReadOnlyCollection<DateTime> endingAt,
+        CancellationToken cancellationToken = default)
+        => _repository.GetStateSpansKeyedOrEndingAsync(category, originalIds, endingAt, cancellationToken);
 
     /// <inheritdoc />
     public async Task<bool> DeleteStateSpanAsync(
@@ -199,6 +214,14 @@ public class StateSpanService : IStateSpanService
     {
         return await _repository.GetActiveAtAsync(category, state, at, cancellationToken);
     }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<StateSpan>> GetAllCopiesAsync(
+        StateSpanCategory category,
+        DateTime from,
+        DateTime? to,
+        CancellationToken cancellationToken = default)
+        => _repository.GetAllCopiesAsync(category, from, to, cancellationToken);
 
     #region Activity Compatibility Methods
 

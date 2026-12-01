@@ -343,14 +343,15 @@ public class TotalIobAgreementTests
             Mock.Of<ISleepService>(),
             Mock.Of<ITrackerRepository>(),
             Mock.Of<IReservoirEstimationService>(),
-            Mock.Of<Nocturne.Core.Contracts.V4.Repositories.ISensorStateReportRepository>(r => r.GetReportedAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()) == Task.FromResult<IReadOnlyList<Nocturne.Core.Models.V4.SensorStateReport>>(Array.Empty<Nocturne.Core.Models.V4.SensorStateReport>())),
+            Mock.Of<Nocturne.Core.Contracts.V4.Repositories.ISensorStateReportRepository>(),
+            Mock.Of<Nocturne.Core.Contracts.Glucose.ICanonicalGlucoseService>(),
             Options.Create(new AlertEvaluationOptions()));
         var enricher = new SensorContextEnricher(
             deps, new ServiceCollection().BuildServiceProvider(), new FakeTimeProvider(Reading),
             NullLogger<SensorContextEnricher>.Instance);
         var rule = new AlertRuleSnapshot(
             Id: Guid.NewGuid(), TenantId: Guid.NewGuid(), Name: "iob", ConditionType: AlertConditionType.Iob,
-            ConditionParams: """{"operator":"<","value":0}""", Severity: AlertRuleSeverity.Warning,
+            ConditionParams: """{"schema_version":2,"operator":"<","value":0}""", Severity: AlertRuleSeverity.Warning,
             ClientConfiguration: "{}", SortOrder: 0, AutoResolveEnabled: false, AutoResolveParams: null);
         var asOf = Reading.UtcDateTime;
 

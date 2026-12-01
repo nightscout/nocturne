@@ -30,7 +30,7 @@ vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", async () => ({
       return { enabled: providers.length > 0, providers };
     },
   }),
-  setAuthCookies: (request: unknown) => signIn.setAuthCookies(request),
+  setAuthCookies: () => signIn.setAuthCookies(),
   signInWithAuthenticator: {
     pending: 0,
     enhance: () => ({}),
@@ -63,7 +63,7 @@ const signIn = vi.hoisted(() => {
   const state = {
     result: {} as Record<string, unknown>,
     loginComplete: vi.fn(async (_request: unknown) => state.result),
-    setAuthCookies: vi.fn(async (_request: unknown): Promise<unknown> => ({ success: true })),
+    setAuthCookies: vi.fn(async (): Promise<unknown> => ({ success: true })),
     goToReturnUrl: vi.fn(async (_url: string, _options?: unknown) => {}),
     invalidateAll: vi.fn(async () => {}),
     autofillAvailable: false,
@@ -94,7 +94,8 @@ vi.mock("$app/navigation", async (importOriginal) => ({
 }));
 
 import LoginForm from "./LoginForm.svelte";
-import LoginDialog from "./login-dialog.svelte";
+import ConfirmIdentityDialog from "./ConfirmIdentityDialog.svelte";
+import { confirmIdentity } from "./confirm-identity.svelte";
 
 /** The layout server load puts the parsed hint cookie here; the form only reads it. */
 function setLastSignIn(hint: LastSignIn | null) {
@@ -111,6 +112,19 @@ beforeEach(() => {
   signIn.autofillAvailable = false;
   signIn.beforeAssertion = undefined;
 });
+
+afterEach(() => {
+  confirmIdentity.settle(false);
+});
+
+/** Opens the sign-in prompt over the real form; `asked` answers as the caller that opened it would hear. */
+function openSignInDialog() {
+  render(ConfirmIdentityDialog);
+  const asked = confirmIdentity.request();
+  const settled = vi.fn();
+  void asked.then(settled);
+  return { asked, settled };
+}
 
 describe("LoginForm on a tenantless host", () => {
   beforeEach(() => {
@@ -353,10 +367,33 @@ describe("LoginForm after a passkey sign-in that issued the first recovery codes
     await expect.element(page.getByText(/sign-in failed/i)).not.toBeInTheDocument();
   });
 
+  it("still shows the codes when the session does not validate, since they are stored and shown nowhere else", async () => {
+    signIn.setAuthCookies.mockResolvedValue({ success: false });
+    signIn.result = { success: true, accessToken: "t", recoveryCodes: ["AAAAA-BBBBB"] };
+    render(LoginForm, { props: { returnUrl: "/reports" } });
+
+    await page.getByRole("button", { name: "Sign in with passkey" }).click();
+
+    await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
+    await expect.element(page.getByText("Could not sign you in. Try again.")).not.toBeInTheDocument();
+  });
+
+  it("does not report a sign-in as made when the session does not validate and no codes were issued", async () => {
+    signIn.setAuthCookies.mockResolvedValue({ success: false });
+    signIn.result = { success: true, accessToken: "t" };
+    render(LoginForm, { props: { returnUrl: "/reports" } });
+
+    await page.getByRole("button", { name: "Sign in with passkey" }).click();
+
+    await expect.element(page.getByText("Could not sign you in. Try again.")).toBeVisible();
+    expect(signIn.setAuthCookies).toHaveBeenCalledExactlyOnceWith();
+    expect(signIn.goToReturnUrl).not.toHaveBeenCalled();
+    expect(signIn.invalidateAll).not.toHaveBeenCalled();
+  });
+
   it("keeps the sign-in dialog open while the codes are on screen", async () => {
     signIn.result = { success: true, accessToken: "t", recoveryCodes: ["AAAAA-BBBBB"] };
-    const onCancel = vi.fn();
-    render(LoginDialog, { props: { open: true, onCancel } });
+    const { settled } = openSignInDialog();
     await expect.element(page.getByRole("button", { name: "Close" })).toBeVisible();
 
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
@@ -368,7 +405,7 @@ describe("LoginForm after a passkey sign-in that issued the first recovery codes
       position: { x: 5, y: 5 },
     });
     await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
-    expect(onCancel).not.toHaveBeenCalled();
+    expect(settled).not.toHaveBeenCalled();
   });
 
   it("moves straight on when the sign-in issued no codes", async () => {
@@ -408,12 +445,12 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
     return onBusyChange.mock.calls.at(-1)?.[0];
   }
 
-  /** The dialog reports a close to its caller from a zero-delay timer, so one has to elapse. */
+  /** Lets a close that the presses caused reach the caller before it is checked for. */
   async function nextMacrotask() {
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
 
-  async function expectCannotClose(onCancel: ReturnType<typeof vi.fn>) {
+  async function expectCannotClose(settled: ReturnType<typeof vi.fn>) {
     await expect.element(page.getByRole("button", { name: "Close" })).not.toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
     // The press that follows a click inside the dialog is not read as outside it, so it takes two.
@@ -423,8 +460,8 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
       });
     }
     await nextMacrotask();
-    await expect.element(page.getByText("Sign in required")).toBeVisible();
-    expect(onCancel).not.toHaveBeenCalled();
+    await expect.element(page.getByText("Confirm it is you")).toBeVisible();
+    expect(settled).not.toHaveBeenCalled();
   }
 
   beforeEach(() => {
@@ -444,31 +481,29 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
   it("cannot be closed while login/complete is in flight, and shows the codes it answers with", async () => {
     const request = hold<Record<string, unknown>>();
     signIn.loginComplete.mockImplementation(() => request.promise);
-    const onCancel = vi.fn();
-    render(LoginDialog, { props: { open: true, onCancel } });
+    const { settled } = openSignInDialog();
     await expect.element(page.getByRole("button", { name: "Close" })).toBeVisible();
 
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
     await vi.waitFor(() => expect(signIn.loginComplete).toHaveBeenCalled());
 
-    await expectCannotClose(onCancel);
+    await expectCannotClose(settled);
 
     request.release(RESULT_WITH_CODES);
 
     await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
-    await expectCannotClose(onCancel);
+    await expectCannotClose(settled);
   });
 
   it("cannot be closed while the passkey ceremony is waiting on the person", async () => {
     const ceremony = hold<void>();
     signIn.beforeAssertion = () => ceremony.promise;
     signIn.result = RESULT_WITH_CODES;
-    const onCancel = vi.fn();
-    render(LoginDialog, { props: { open: true, onCancel } });
+    const { settled } = openSignInDialog();
 
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
 
-    await expectCannotClose(onCancel);
+    await expectCannotClose(settled);
     expect(signIn.loginComplete).not.toHaveBeenCalled();
 
     ceremony.release();
@@ -479,13 +514,12 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
     const cookies = hold<unknown>();
     signIn.setAuthCookies.mockImplementation(() => cookies.promise);
     signIn.result = RESULT_WITH_CODES;
-    const onCancel = vi.fn();
-    render(LoginDialog, { props: { open: true, onCancel } });
+    const { settled } = openSignInDialog();
 
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
     await vi.waitFor(() => expect(signIn.setAuthCookies).toHaveBeenCalled());
 
-    await expectCannotClose(onCancel);
+    await expectCannotClose(settled);
 
     cookies.release({ success: true });
     await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
@@ -494,24 +528,22 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
   it("can be closed again when the sign-in is refused", async () => {
     const request = hold<Record<string, unknown>>();
     signIn.loginComplete.mockImplementation(() => request.promise);
-    const onCancel = vi.fn();
-    render(LoginDialog, { props: { open: true, onCancel } });
+    const { asked } = openSignInDialog();
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
     await vi.waitFor(() => expect(signIn.loginComplete).toHaveBeenCalled());
     await expect.element(page.getByRole("button", { name: "Close" })).not.toBeInTheDocument();
 
-    request.release({ success: false, error: "That passkey is not recognised." });
+    request.release({ success: false });
 
-    await expect.element(page.getByText("That passkey is not recognised.")).toBeVisible();
+    await expect.element(page.getByText("Could not sign you in. Try again.")).toBeVisible();
     await page.getByRole("button", { name: "Close" }).click();
-    await vi.waitFor(() => expect(onCancel).toHaveBeenCalled());
+    await expect(asked).resolves.toBe(false);
   });
 
   it("can be closed again when the request fails", async () => {
     const request = hold<Record<string, unknown>>();
     signIn.loginComplete.mockImplementation(() => request.promise);
-    const onCancel = vi.fn();
-    render(LoginDialog, { props: { open: true, onCancel } });
+    const { asked } = openSignInDialog();
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
     await vi.waitFor(() => expect(signIn.loginComplete).toHaveBeenCalled());
     await expect.element(page.getByRole("button", { name: "Close" })).not.toBeInTheDocument();
@@ -520,7 +552,7 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
 
     await expect.element(page.getByRole("button", { name: "Close" })).toBeVisible();
     await page.getByRole("button", { name: "Close" }).click();
-    await vi.waitFor(() => expect(onCancel).toHaveBeenCalled());
+    await expect(asked).resolves.toBe(false);
   });
 
   it("reports not busy once a sign-in that issued no codes has handed back to the caller", async () => {
@@ -555,20 +587,21 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
   it("is not left locked when the dialog is closed from outside and opened again", async () => {
     const request = hold<Record<string, unknown>>();
     signIn.loginComplete.mockImplementation(() => request.promise);
-    const dialog = render(LoginDialog, { props: { open: true } });
+    const { asked } = openSignInDialog();
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
     await vi.waitFor(() => expect(signIn.loginComplete).toHaveBeenCalled());
 
-    await dialog.rerender({ open: false });
-    await expect.element(page.getByText("Sign in required")).not.toBeInTheDocument();
-    await dialog.rerender({ open: true });
+    confirmIdentity.settle(false);
+    await expect(asked).resolves.toBe(false);
+    await expect.element(page.getByText("Confirm it is you")).not.toBeInTheDocument();
+    void confirmIdentity.request();
     request.release(RESULT_WITH_CODES);
     await vi.waitFor(() => expect(signIn.setAuthCookies).toHaveBeenCalled());
     await nextMacrotask();
 
     await expect.element(page.getByRole("button", { name: "Close" })).toBeVisible();
     await userEvent.keyboard("{Escape}");
-    await expect.element(page.getByText("Sign in required")).not.toBeInTheDocument();
+    await expect.element(page.getByText("Confirm it is you")).not.toBeInTheDocument();
   });
 
   it("stays locked through an explicit sign-in that aborted the pending autofill ceremony", async () => {
@@ -582,8 +615,7 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
       autofill.fail(abort);
       return explicit.promise;
     };
-    const onCancel = vi.fn();
-    render(LoginDialog, { props: { open: true, onCancel } });
+    const { settled } = openSignInDialog();
     await page.getByRole("button", { name: "Sign in with username" }).click();
     await expect.element(page.getByRole("button", { name: "Back" })).toBeEnabled();
 
@@ -591,7 +623,7 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
     await page.getByRole("button", { name: "Continue with passkey" }).click();
     await nextMacrotask();
 
-    await expectCannotClose(onCancel);
+    await expectCannotClose(settled);
     await expect.element(page.getByRole("button", { name: "Back" })).toBeDisabled();
 
     explicit.release();

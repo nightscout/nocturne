@@ -267,6 +267,12 @@ public static class AuthAuditEventType
     public const string TeamAccessGiven = "team_access_given";
 
     /// <summary>
+    /// Event type when an owner of a site changes what a team's access to it gives: its roles, its 24-hour
+    /// limit or its end. The row names the tenant and the team, and no target.
+    /// </summary>
+    public const string TeamAccessChanged = "team_access_changed";
+
+    /// <summary>
     /// Event type when a team's access to a site stops: the site stopped it, or the team was deleted.
     /// The row names the tenant and the team, and no target.
     /// </summary>
@@ -285,8 +291,98 @@ public static class AuthAuditEventType
     public const string TeamStaffDeclined = "team_staff_declined";
 
     /// <summary>
-    /// Event type when an owner of a site turns "the team manages its own staff" on or off for a team
-    /// with access to it. The row names the tenant and the team, and no target.
+    /// Event type when an owner of a site sets who decides which staff of a team with access to it reach it
+    /// (<c>TeamStaffRule</c>). The row names the tenant and the team, and no target.
     /// </summary>
     public const string TeamStaffRuleChanged = "team_staff_rule_changed";
+
+    /// <summary>
+    /// Event type when an owner of a site stops one person reaching it through any team. The row names the
+    /// tenant, no team, and targets that person.
+    /// </summary>
+    public const string TeamStaffBlocked = "team_staff_blocked";
+
+    /// <summary>
+    /// Event type when an owner of a site removes the stop on one person reaching it through teams. The row
+    /// names the tenant, no team, and targets that person.
+    /// </summary>
+    public const string TeamStaffUnblocked = "team_staff_unblocked";
+
+    /// <summary>Event type when a manager makes a group in a team. The details hold the group and its name.</summary>
+    public const string TeamGroupCreated = "team_group_created";
+
+    /// <summary>Event type when a manager renames a team's group. The details hold the group, the old and the new name.</summary>
+    public const string TeamGroupRenamed = "team_group_renamed";
+
+    /// <summary>
+    /// Event type when a manager deletes a team's group. The team's row holds its name; while the team narrows
+    /// to groups, each site in it has a row too, naming the tenant and the team, and no target.
+    /// </summary>
+    public const string TeamGroupDeleted = "team_group_deleted";
+
+    /// <summary>
+    /// Event type when a manager puts a site in a team's group. The team's row holds the group and the site;
+    /// while the team narrows to groups, the site has a row too, naming the tenant and the team, and no target.
+    /// </summary>
+    public const string TeamGroupPersonAdded = "team_group_person_added";
+
+    /// <summary>Event type when a manager takes a site out of a team's group, recorded as <see cref="TeamGroupPersonAdded"/> is.</summary>
+    public const string TeamGroupPersonRemoved = "team_group_person_removed";
+
+    /// <summary>
+    /// Event type when a manager puts a staff member in a team's group. The team's row targets the staff
+    /// member and holds the group; while the team narrows to groups, each site in it has a row too, naming
+    /// the tenant and the team, and targeting the staff member.
+    /// </summary>
+    public const string TeamGroupStaffAdded = "team_group_staff_added";
+
+    /// <summary>Event type when a manager takes a staff member out of a team's group, recorded as <see cref="TeamGroupStaffAdded"/> is.</summary>
+    public const string TeamGroupStaffRemoved = "team_group_staff_removed";
+
+    /// <summary>
+    /// Event type when a manager sets which people a team's staff reach (<c>TeamStaffReach</c>). The team's row
+    /// and one row for each site the team follows, naming the tenant and the team with no target, hold the
+    /// new value.
+    /// </summary>
+    public const string TeamStaffReachChanged = "team_staff_reach_changed";
+
+    /// <summary>Event type when a manager adds a flag rule to a team. The details hold the rule.</summary>
+    public const string TeamFlagRuleCreated = "team_flag_rule_created";
+
+    /// <summary>Event type when a manager changes a team's flag rule. The details hold the rule before and after.</summary>
+    public const string TeamFlagRuleChanged = "team_flag_rule_changed";
+
+    /// <summary>Event type when a manager deletes a team's flag rule. The details hold the rule.</summary>
+    public const string TeamFlagRuleDeleted = "team_flag_rule_deleted";
+
+    /// <summary>
+    /// The event types the member history reads. The two partial indexes that serve it are filtered on this
+    /// list, so the read must send it as constants for the planner to use them. Adding a type changes both
+    /// filters: its migration drops and rebuilds both through <c>ConcurrentIndexBuilder.Drop</c> and
+    /// <c>ConcurrentIndexBuilder.Build</c>, never the generated plain <c>CreateIndex</c>.
+    /// </summary>
+    public static readonly IReadOnlyList<string> MemberChanges =
+    [
+        RoleAssigned,
+        RoleRemoved,
+        HistoryLimitChanged,
+        AccessEndChanged,
+        RolePermissionsChanged,
+        MemberJoined,
+        MemberRemoved,
+        TeamAccessGiven,
+        TeamAccessStopped,
+        TeamAccessChanged,
+        TeamStaffApproved,
+        TeamStaffDeclined,
+        TeamStaffRuleChanged,
+        TeamStaffBlocked,
+        TeamStaffUnblocked,
+        TeamGroupPersonAdded,
+        TeamGroupPersonRemoved,
+        TeamGroupStaffAdded,
+        TeamGroupStaffRemoved,
+        TeamGroupDeleted,
+        TeamStaffReachChanged,
+    ];
 }

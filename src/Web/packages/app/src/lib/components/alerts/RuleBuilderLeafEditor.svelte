@@ -15,6 +15,7 @@
   } from "#lib/utils/formatting.js";
   import { conditionIssueSentence } from "./conditionIssues.svelte";
   import { alertWeekdayLabel } from "./summarizeCondition.svelte";
+  import { valueStep } from "./valueStep";
   import {
     ALERT_STATES,
     alertStateLabel,
@@ -22,15 +23,16 @@
     glucoseBucketLabel,
     limitSourceLabel,
     pumpModeLabel,
-    rateDirectionLabel,
     sensorStateLabel,
     stateSpanCategoryLabel,
     tempBasalMetricLabel,
     transmitterBatteryMetricLabel,
     trendBucketLabel,
+    windowExtremeLabel,
   } from "./alert-labels.svelte";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { untrack } from "svelte";
+  import DurationInput from "./DurationInput.svelte";
   import { getDefinitions } from "#lib/api/generated/trackers.generated.remote.js";
   import type { TrackerDefinitionDto } from "#lib/api/index.js";
   import {
@@ -58,6 +60,11 @@
     isLimitSource,
     limitSource,
     setLimitSource,
+    AlertWindowExtreme,
+    WINDOW_MINUTES_SHOWN,
+    windowTally,
+    setWindowTally,
+    type WindowTally,
   } from "./types";
   import { AlertComparisonOperator } from "@nocturne/api-client";
 
@@ -95,6 +102,8 @@
       case "threshold":
       case "predicted":
       case "eventual_glucose":
+      case "glucose_change":
+      case "glucose_extreme":
         return bg(mgdl);
       case "rate_of_change":
         return convertRateToDisplayUnits(mgdl, glucoseUnits.current);
@@ -109,31 +118,13 @@
       case "threshold":
       case "predicted":
       case "eventual_glucose":
+      case "glucose_change":
+      case "glucose_extreme":
         return convertFromDisplayUnits(entered, glucoseUnits.current);
       case "rate_of_change":
         return convertRateFromDisplayUnits(entered, glucoseUnits.current);
       default:
         return entered;
-    }
-  }
-
-  /** The step of a leaf's value input and of its clear margin input, which are the same. */
-  function valueStep(kind: string): string {
-    switch (kind) {
-      case "threshold":
-      case "predicted":
-      case "eventual_glucose":
-        return glucoseUnits.current === "mmol" ? "0.1" : "1";
-      case "carbs_required":
-        return "1";
-      case "rate_of_change":
-        return glucoseUnits.current === "mmol" ? "0.01" : "0.1";
-      case "sensitivity_ratio":
-        return "0.01";
-      case "transmitter_battery":
-        return "1";
-      default:
-        return "0.1";
     }
   }
 
@@ -161,10 +152,13 @@
   function curveChoiceLabel(choice: CurveChoice): string {
     switch (choice) {
       case "curve":
+        // @wc-include
         return "one curve";
       case "min_of":
+        // @wc-include
         return "lowest of";
       case "max_of":
+        // @wc-include
         return "highest of";
     }
   }
@@ -180,6 +174,19 @@
     AlertLimitFact.LatestGlucose,
   ];
 
+  function windowTallyLabel(tally: WindowTally): string {
+    switch (tally) {
+      case "count":
+        return "Number";
+      case "percent":
+        return "Percent";
+    }
+  }
+
+  function isWindowTally(value: string): value is WindowTally {
+    return value === "count" || value === "percent";
+  }
+
   function isCurveChoice(value: string): value is CurveChoice {
     return value === "curve" || value === "min_of" || value === "max_of";
   }
@@ -192,12 +199,16 @@
   function operatorLabel(operator: string): string {
     switch (operator) {
       case ">=":
+        // @wc-include
         return "at least";
       case ">":
+        // @wc-include
         return "more than";
       case "<=":
+        // @wc-include
         return "at most";
       case "<":
+        // @wc-include
         return "less than";
       default:
         return operator;
@@ -236,10 +247,6 @@
       case "cob":
       case "carbs_required":
         return "g";
-      case "site_age":
-        return "h";
-      case "sensor_age":
-        return "d";
       case "pump_battery":
       case "uploader_battery":
         return "%";
@@ -317,23 +324,67 @@
   {/if}
 {/snippet}
 
+{#snippet comparison(p: { operator?: string }, label: string)}
+  <Select.Root
+    type="single"
+    value={p.operator ?? ">="}
+    onValueChange={(v) => {
+      p.operator = v;
+    }}
+  >
+    <Select.Trigger size="sm" class="w-28" aria-label={label}>
+      {operatorLabel(p.operator ?? ">=")}
+    </Select.Trigger>
+    <Select.Content>
+      {#each OPERATORS as op (op)}
+        <Select.Item value={op} label={operatorLabel(op)} />
+      {/each}
+    </Select.Content>
+  </Select.Root>
+{/snippet}
+
+{#snippet glucoseValue(p: { value?: number }, label: string)}
+  <Input
+    type="number"
+    aria-label={label}
+    step={valueStep(node.type)}
+    size="sm"
+    class="w-20 text-right tabular-nums"
+    value={bg(p.value ?? 0)}
+    oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
+      p.value = convertFromDisplayUnits(
+        parseNumber(e.currentTarget.value, bg(p.value ?? 0)),
+        glucoseUnits.current,
+      );
+    }}
+  />
+{/snippet}
+
+{#snippet windowMinutes(p: { window_minutes?: number })}
+  <span class="text-xs text-muted-foreground">in</span>
+  <Input
+    type="number"
+    aria-label="Window minutes"
+    min="5"
+    max="180"
+    step="1"
+    size="sm"
+    class="w-16 text-right tabular-nums"
+    value={p.window_minutes ?? WINDOW_MINUTES_SHOWN}
+    oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
+      p.window_minutes = parseNumber(e.currentTarget.value, p.window_minutes ?? WINDOW_MINUTES_SHOWN);
+    }}
+  />
+  <span class="text-xs text-muted-foreground">min</span>
+{/snippet}
+
+{#snippet windowNote()}
+  <span class="w-full text-xs text-muted-foreground">The time window ends at the newest reading.</span>
+{/snippet}
+
 <div class="flex flex-wrap items-center gap-1.5">
   {#if node.type === "threshold" && node.threshold}
-    <Select.Root
-      type="single"
-      value={node.threshold.direction ?? "below"}
-      onValueChange={(v) => {
-        if (node.threshold) node.threshold.direction = v;
-      }}
-    >
-      <Select.Trigger size="sm" class="w-24" aria-label="Direction">
-        {node.threshold.direction === "above" ? "above" : "below"}
-      </Select.Trigger>
-      <Select.Content>
-        <Select.Item value="below" label="below" />
-        <Select.Item value="above" label="above" />
-      </Select.Content>
-    </Select.Root>
+    {@render comparison(node.threshold, "Comparison")}
     {@render glucoseLimit(node.threshold, THRESHOLD_LIMIT_FACTS)}
     <span class="text-xs text-muted-foreground">{bgLabel()}</span>
     {@render targetNote(node.threshold)}
@@ -458,42 +509,107 @@
     <span class="text-xs text-muted-foreground">{bgLabel()}</span>
     {@render targetNote(eventual)}
   {:else if node.type === "rate_of_change" && node.rate_of_change}
-    <Select.Root
-      type="single"
-      value={node.rate_of_change.direction ?? "falling"}
-      onValueChange={(v) => {
-        if (node.rate_of_change)
-          node.rate_of_change.direction = v;
-      }}
-    >
-      <Select.Trigger size="sm" class="w-24" aria-label="Direction">
-        {rateDirectionLabel(node.rate_of_change.direction ?? "falling")}
-      </Select.Trigger>
-      <Select.Content>
-        <Select.Item value="falling" label={rateDirectionLabel("falling")} />
-        <Select.Item value="rising" label={rateDirectionLabel("rising")} />
-      </Select.Content>
-    </Select.Root>
-    <span class="text-xs text-muted-foreground">at least</span>
+    {@const rate = node.rate_of_change}
+    {@render comparison(rate, "Comparison")}
     <Input
       type="number"
       aria-label="Value"
       step={valueStep(node.type)}
       size="sm"
       class="w-20 text-right tabular-nums"
-      value={convertRateToDisplayUnits(node.rate_of_change.rate ?? 0, glucoseUnits.current)}
+      value={convertRateToDisplayUnits(rate.value ?? 0, glucoseUnits.current)}
       oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-        if (node.rate_of_change)
-          node.rate_of_change.rate = convertRateFromDisplayUnits(
-            parseNumber(
-              e.currentTarget.value,
-              convertRateToDisplayUnits(node.rate_of_change.rate ?? 0, glucoseUnits.current),
-            ),
-            glucoseUnits.current,
-          );
+        rate.value = convertRateFromDisplayUnits(
+          parseNumber(
+            e.currentTarget.value,
+            convertRateToDisplayUnits(rate.value ?? 0, glucoseUnits.current),
+          ),
+          glucoseUnits.current,
+        );
       }}
     />
-    <span class="text-xs text-muted-foreground">{bgLabel()}/min</span>
+    <span class="text-xs text-muted-foreground">{bgLabel()} per minute</span>
+    <span class="w-full text-xs text-muted-foreground">A fall is a negative number.</span>
+  {:else if node.type === "glucose_change" && node.glucose_change}
+    {@const change = node.glucose_change}
+    {@render comparison(change, "Comparison")}
+    {@render glucoseValue(change, "Value")}
+    <span class="text-xs text-muted-foreground">{bgLabel()}</span>
+    {@render windowMinutes(change)}
+    <span class="w-full text-xs text-muted-foreground">
+      The time window ends at the newest reading. The change is the newest reading minus the oldest
+      reading in the window. A fall is a negative number.
+    </span>
+  {:else if node.type === "glucose_extreme" && node.glucose_extreme}
+    {@const extreme = node.glucose_extreme}
+    <Select.Root
+      type="single"
+      value={extreme.of ?? AlertWindowExtreme.Min}
+      onValueChange={(v) => {
+        if (isStringEnumMember(AlertWindowExtreme, v)) extreme.of = v;
+      }}
+    >
+      <Select.Trigger size="sm" class="w-24" aria-label="Lowest or highest">
+        {windowExtremeLabel(extreme.of ?? AlertWindowExtreme.Min)}
+      </Select.Trigger>
+      <Select.Content>
+        {#each Object.values(AlertWindowExtreme) as of (of)}
+          <Select.Item value={of} label={windowExtremeLabel(of)} />
+        {/each}
+      </Select.Content>
+    </Select.Root>
+    <span class="text-xs text-muted-foreground">glucose</span>
+    {@render windowMinutes(extreme)}
+    {@render comparison(extreme, "Comparison")}
+    {@render glucoseValue(extreme, "Value")}
+    <span class="text-xs text-muted-foreground">{bgLabel()}</span>
+    {@render windowNote()}
+  {:else if node.type === "glucose_count" && node.glucose_count}
+    {@const count = node.glucose_count}
+    {@const tally = windowTally(count)}
+    {@const compared = tally === "percent" ? count.percent : count.count}
+    <Select.Root
+      type="single"
+      value={tally}
+      onValueChange={(v) => {
+        if (isWindowTally(v)) setWindowTally(count, v);
+      }}
+    >
+      <Select.Trigger size="sm" class="w-28" aria-label="Number or percent">
+        {windowTallyLabel(tally)}
+      </Select.Trigger>
+      <Select.Content>
+        {#each ["count", "percent"] as const as option (option)}
+          <Select.Item value={option} label={windowTallyLabel(option)} />
+        {/each}
+      </Select.Content>
+    </Select.Root>
+    <span class="text-xs text-muted-foreground">of readings</span>
+    {#if count.reading}
+      {@render comparison(count.reading, "Reading comparison")}
+      {@render glucoseValue(count.reading, "Reading value")}
+      <span class="text-xs text-muted-foreground">{bgLabel()}</span>
+    {/if}
+    {@render windowMinutes(count)}
+    {#if compared}
+      <span class="text-xs text-muted-foreground">is</span>
+      {@render comparison(compared, "Comparison")}
+      <Input
+        type="number"
+        aria-label={tally === "percent" ? "Percent" : "Number of readings"}
+        min="0"
+        max={tally === "percent" ? "100" : undefined}
+        step="1"
+        size="sm"
+        class="w-16 text-right tabular-nums"
+        value={compared.value ?? 0}
+        oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
+          compared.value = parseNumber(e.currentTarget.value, compared.value ?? 0);
+        }}
+      />
+      <span class="text-xs text-muted-foreground">{tally === "percent" ? "%" : "readings"}</span>
+    {/if}
+    {@render windowNote()}
   {:else if node.type === "trend" && node.trend}
     <Select.Root
       type="single"
@@ -511,39 +627,16 @@
         {/each}
       </Select.Content>
     </Select.Root>
-  {:else if node.type === "staleness" && node.staleness}
-    <Select.Root
-      type="single"
-      value={node.staleness.operator ?? ">="}
-      onValueChange={(v) => {
-        if (node.staleness) node.staleness.operator = v;
-      }}
-    >
-      <Select.Trigger size="sm" class="w-28" aria-label="Comparison">
-        {operatorLabel(node.staleness.operator ?? ">=")}
-      </Select.Trigger>
-      <Select.Content>
-        {#each OPERATORS as op (op)}
-          <Select.Item value={op} label={operatorLabel(op)} />
-        {/each}
-      </Select.Content>
-    </Select.Root>
-    <Input
-      type="number"
-      aria-label="Value"
-      min="1"
-      size="sm"
-      class="w-16 text-right tabular-nums"
-      value={node.staleness.value ?? 0}
-      oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-        if (node.staleness)
-          node.staleness.value = parseNumber(
-            e.currentTarget.value,
-            node.staleness.value ?? 0,
-          );
+  {:else if (node.type === "staleness" || node.type === "site_age" || node.type === "sensor_age") && node[node.type]}
+    {@const payload = node[node.type]!}
+    {@render comparison(payload, "Comparison")}
+    <DurationInput
+      label="Duration"
+      minutes={payload.minutes}
+      onChange={(minutes) => {
+        payload.minutes = minutes;
       }}
     />
-    <span class="text-xs text-muted-foreground">min</span>
   {:else if node.type === "time_of_day" && node.time_of_day}
     <Input
       type="time"
@@ -587,7 +680,7 @@
         <X class="h-3.5 w-3.5" />
       </Button>
     {/if}
-  {:else if (node.type === "iob" || node.type === "cob" || node.type === "reservoir" || node.type === "site_age" || node.type === "sensor_age" || node.type === "pump_battery" || node.type === "uploader_battery" || node.type === "sensitivity_ratio" || node.type === "carbs_required") && node[node.type]}
+  {:else if (node.type === "iob" || node.type === "cob" || node.type === "reservoir" || node.type === "pump_battery" || node.type === "uploader_battery" || node.type === "sensitivity_ratio" || node.type === "carbs_required") && node[node.type]}
     {@const payload = node[node.type]!}
     {@const suffix = leafSuffix(node.type)}
     <Select.Root
@@ -1143,8 +1236,12 @@
     />
     <span class="text-xs text-muted-foreground">
       {node.type === "rate_of_change"
-        ? `${bgLabel()}/min`
-        : node.type === "threshold" || node.type === "predicted" || node.type === "eventual_glucose"
+        ? `${bgLabel()} per minute`
+        : node.type === "threshold" ||
+            node.type === "predicted" ||
+            node.type === "eventual_glucose" ||
+            node.type === "glucose_change" ||
+            node.type === "glucose_extreme"
           ? bgLabel()
           : leafSuffix(node.type)}
     </span>
