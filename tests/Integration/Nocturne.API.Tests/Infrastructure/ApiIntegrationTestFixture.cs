@@ -19,8 +19,8 @@ using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Jobs;
-using Nocturne.API.Services.Seeding;
 using Nocturne.API.Services.Platform;
+using Nocturne.API.Services.Seeding;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Configuration;
@@ -102,7 +102,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     /// </summary>
     public OffsetClock JwtClock { get; } = new();
 
-    internal AlertEvaluationGate AlertEvaluations { get; } = new();
+    internal CleanupEvaluationGate AlertEvaluations { get; } = new();
 
     public string ApiBaseUrl { get; private set; } = string.Empty;
 

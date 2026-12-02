@@ -33,14 +33,14 @@ public class FixtureHostTests : ApiIntegrationTestBase
         Fixture.Services.GetServices<IHostedService>().Should().NotContain(s => s is SampleDataLiveFeedService);
     }
 
-    /// <summary>See <see cref="AlertEvaluationGate"/>.</summary>
+    /// <summary>See <see cref="CleanupEvaluationGate"/>.</summary>
     [Fact]
     public void The_hosts_alert_evaluations_go_through_the_cleanup_gate()
     {
         using var scope = Fixture.Services.CreateScope();
 
         scope.ServiceProvider.GetRequiredService<ICanonicalAlertEvaluator>()
-            .Should().BeOfType<AlertEvaluationGate.GatedEvaluator>();
+            .Should().BeOfType<CleanupEvaluationGate.GatedEvaluator>();
     }
 
     /// <summary>
@@ -65,11 +65,20 @@ public class FixtureHostTests : ApiIntegrationTestBase
             await transaction.CommitAsync();
             return true;
         });
-        await holding.Task;
+        Task cleanup;
+        try
+        {
+            await Task.WhenAny(holding.Task, evaluation);
+            if (evaluation.IsCompleted)
+                await evaluation;
 
-        var cleanup = Fixture.CleanupDatabaseAsync();
-        await Eventually.UntilAsync("the cleanup to hold back alert evaluations", () => Fixture.AlertEvaluations.Closed);
-        release.SetResult();
+            cleanup = Fixture.CleanupDatabaseAsync();
+            await Eventually.UntilAsync("the cleanup to hold back alert evaluations", () => Fixture.AlertEvaluations.Closed);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
 
         (await evaluation).Should().BeTrue();
         await cleanup;

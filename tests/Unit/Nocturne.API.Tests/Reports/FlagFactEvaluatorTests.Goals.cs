@@ -110,6 +110,24 @@ public partial class FlagFactEvaluatorTests
         harness.GlucoseReads.Should().Be(2, "the period and the period before, once each for every goal over the same days");
     }
 
+    /// <summary>The control for <see cref="Harness.RequestGlucoseReads"/>: a read on the marked call path is counted.</summary>
+    [Fact]
+    public async Task A_read_on_the_requests_own_call_path_counts_as_the_requests()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+
+        await JudgeAsRequestAsync();
+
+        harness.RequestGlucoseReads.Should().Be(2).And.Be(harness.GlucoseReads);
+
+        async Task JudgeAsRequestAsync()
+        {
+            harness.CountReadsAsRequest();
+            await JudgeGoalsAsync(harness, person, new GoalReader(Reports, false), GoalOn("timeBelow", GoalComparison.AtMost, 4));
+        }
+    }
+
     [Theory]
     [InlineData(GoalState.Active, 1, true)]
     [InlineData(GoalState.Active, 0, false)]

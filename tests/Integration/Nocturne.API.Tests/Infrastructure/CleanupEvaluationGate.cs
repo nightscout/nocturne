@@ -16,7 +16,7 @@ namespace Nocturne.API.Tests.Integration.Infrastructure;
 /// no order of the table list is safe from every order an evaluation locks in
 /// (<see cref="ApiIntegrationTestFixture.RemoveJobScheduler"/>).
 /// </remarks>
-internal sealed class AlertEvaluationGate
+internal sealed class CleanupEvaluationGate
 {
     private readonly Lock _lock = new();
     private int _running;
@@ -78,6 +78,8 @@ internal sealed class AlertEvaluationGate
         Task idle;
         lock (_lock)
         {
+            if (!_open.Task.IsCompleted)
+                throw new InvalidOperationException("A cleanup already holds the gate.");
             _open = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             idle = _idle.Task;
         }
@@ -101,7 +103,7 @@ internal sealed class AlertEvaluationGate
         return completed;
     }
 
-    internal sealed class GatedEvaluator(ICanonicalAlertEvaluator inner, AlertEvaluationGate gate) : ICanonicalAlertEvaluator
+    internal sealed class GatedEvaluator(ICanonicalAlertEvaluator inner, CleanupEvaluationGate gate) : ICanonicalAlertEvaluator
     {
         public Task<bool> EvaluateAsync(
             MovedFacts moved, ReadingReport report = ReadingReport.Here, CancellationToken ct = default) =>
