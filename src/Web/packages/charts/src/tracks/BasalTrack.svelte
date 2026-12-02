@@ -217,12 +217,13 @@
   {/if}
 
   <!-- Scheduled basal rate line -->
-  {#if scheduledBasalData.length > 0}
+  {#if ctx.view.hasScheduledBasal}
     <ChartClipPath>
       <Spline
         data={scheduledBasalData}
         x={(d) => new Date(d.timestamp ?? 0)}
         y={(d) => basalScale(d.rate ?? 0)}
+        defined={(d) => d.rate != null}
         curve={curveStepAfter}
         class={SCHEDULED_LINE[variant]}
         stroke-dasharray={dashOf("insulin-scheduled-basal")}

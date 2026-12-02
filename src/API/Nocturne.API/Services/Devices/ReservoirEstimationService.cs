@@ -17,8 +17,8 @@ namespace Nocturne.API.Services.Devices;
 /// <param name="IsLowerBound">True when the value only proves the reservoir holds at
 /// least this much (capped reading like "50+", or a bound overriding a lower estimate).</param>
 /// <param name="IsEstimated">True when the value was projected from an older reading
-/// rather than taken directly from the newest snapshot, or when basal the scheduled fallback
-/// could not count (no schedule in force) may have left the reservoir since that reading.</param>
+/// rather than taken directly from the newest snapshot, or when no basal schedule covers part of the
+/// time since that reading, so basal delivered then is not counted.</param>
 public sealed record ReservoirEstimate(decimal Units, bool IsLowerBound, bool IsEstimated);
 
 /// <summary>
@@ -51,9 +51,9 @@ public interface IReservoirEstimationService
 /// ignored — depletion drift over longer windows makes the projection meaningless.
 /// </para>
 /// <para>
-/// A tenant with no basal schedule (no therapy settings) has no scheduled basal to count, so the
-/// fallback depletes nothing for the time no schedule covers and the estimate is marked
-/// <see cref="ReservoirEstimate.IsEstimated"/>: it is an upper bound, the true level at most this.
+/// The fallback depletes nothing for time no basal schedule covers (<see cref="IBasalSegmentService"/>)
+/// and marks the estimate <see cref="ReservoirEstimate.IsEstimated"/>: it is an upper bound, the true
+/// level at most this.
 /// The alert engine reads only <see cref="ReservoirEstimate.Units"/> and
 /// <see cref="ReservoirEstimate.IsLowerBound"/>, so a reservoir rule does not yet see that bound.
 /// </para>

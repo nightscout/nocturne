@@ -163,9 +163,8 @@ public class BasalPoint
     public double Rate { get; set; }
 
     /// <summary>
-    /// The rate the basal schedule called for at this instant, or <c>null</c> when
-    /// there is no therapy profile to read one from. Consumers fall back to
-    /// <see cref="Rate"/> rather than substituting a placeholder.
+    /// The rate the basal schedule called for at this instant, or <c>null</c> when no schedule
+    /// covers it. A null is no scheduled rate: it is not <see cref="Rate"/>, and nothing stands in for it.
     /// </summary>
     public double? ScheduledRate { get; set; }
     public BasalDeliveryOrigin Origin { get; set; }

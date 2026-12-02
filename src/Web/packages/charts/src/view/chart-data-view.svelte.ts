@@ -163,7 +163,7 @@ const metadataNumber = (value: unknown): number | undefined =>
 /** A basal series point with its colours resolved to CSS values */
 export type ChartBasalPoint = TransformedChartData["basalSeries"][number];
 
-/** Scheduled basal point for the dotted overlay */
+/** Scheduled basal point for the dotted overlay; no rate where no schedule covers the point. */
 export interface ScheduledBasalPoint {
   timestamp?: number;
   rate?: number;
@@ -237,6 +237,7 @@ export interface ChartDataView {
   readonly cobData: SeriesPoint[];
   readonly basalData: ChartBasalPoint[];
   readonly scheduledBasalData: ScheduledBasalPoint[];
+  readonly hasScheduledBasal: boolean;
   readonly maxIOB: number;
   readonly minIOB: number;
   readonly maxBasalRate: number;
@@ -367,9 +368,10 @@ export function createChartDataView(
   const scheduledBasalData = $derived(
     basalData.map((d) => ({
       timestamp: d.timestamp,
-      rate: d.scheduledRate ?? d.rate,
+      rate: d.scheduledRate,
     }))
   );
+  const hasScheduledBasal = $derived(scheduledBasalData.some((d) => d.rate != null));
 
   // ---- Thresholds ----
   const resolvedThresholds = $derived(
@@ -703,6 +705,9 @@ export function createChartDataView(
     },
     get scheduledBasalData() {
       return scheduledBasalData;
+    },
+    get hasScheduledBasal() {
+      return hasScheduledBasal;
     },
     get maxIOB() {
       return maxIOB;

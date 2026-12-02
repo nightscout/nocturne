@@ -20,7 +20,7 @@ public static class BasalCalculator
     /// <summary>
     /// Walk the assignments, emit clipped segments in chronological order. Empty input or an invalid
     /// window yields no segments. Assignments that don't overlap the window are skipped, and an
-    /// assignment with no entries yields none: with no schedule there is no scheduled basal. Assignments
+    /// assignment with no entries yields none. Assignments
     /// must already be non-overlapping; the orchestrator is responsible for sub-dividing at profile-
     /// switch and schedule-version boundaries.
     /// </summary>

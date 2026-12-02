@@ -112,7 +112,7 @@ public class BasalSeriesBuilderTests
     }
 
     [Fact]
-    public async Task BuildAsync_TimeNoScheduleCovers_IsLeftEmptyAfterATemp()
+    public async Task BuildAsync_TimeNoScheduleCovers_GetsNoPointOfItsOwn_SoTheLastPointHoldsAcrossIt()
     {
         var startTime = TestMills;
         var endTime = TestMills + 60 * Minute;

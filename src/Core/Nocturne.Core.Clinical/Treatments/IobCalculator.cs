@@ -365,8 +365,8 @@ public class IobCalculator(
     /// from its start, the last one partial, and each chunk decays from its own start on the same
     /// insulin curve as a bolus (<see cref="CalcInsulin"/>).
     /// A temp below the schedule, or a suspend, withholds insulin, so its chunks are negative and so
-    /// are the IOB and activity they give. A chunk with no scheduled rate under it gives none, since
-    /// there is nothing to measure it against. Delivery stops at <paramref name="deliveryEnd"/>, the
+    /// are the IOB and activity they give. A chunk with no scheduled rate under it gives none
+    /// (<see cref="IBasalSegmentService"/>). Delivery stops at <paramref name="deliveryEnd"/>, the
     /// caller's cutoff at the latest; the curve is read at <paramref name="time"/>, which can be
     /// later.
     /// </summary>

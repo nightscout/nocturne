@@ -15,7 +15,7 @@ public readonly record struct ScaleFactorInterval(long Start, long End, double F
 /// <see cref="TempBasal.ScheduledRate"/> it is that rate, which is what the device measured the temp
 /// against. Elsewhere it is the profile's rate, scaled by the override with an insulin-needs scale
 /// factor in force; where overrides overlap, the one that started last is in force. Outside the
-/// profile there is no scheduled rate, so nothing is measured against it.
+/// profile there is no scheduled rate (<see cref="Nocturne.Core.Contracts.Profiles.Resolvers.IBasalSegmentService"/>).
 /// </summary>
 public sealed class ScheduledBasal
 {

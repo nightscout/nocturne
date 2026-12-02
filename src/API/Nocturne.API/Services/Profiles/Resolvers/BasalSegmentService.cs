@@ -20,8 +20,8 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 /// mid-window schedule edits are reflected (matching the per-instant behavior of <see cref="IBasalRateResolver"/>).
 /// An activation that carries its own schedules is one assignment. Every other stretch reads the store
 /// <see cref="IActiveProfileResolver.GetProfileSpansForRangeAsync"/> names for it, sub-divided by schedule
-/// version. A stretch with no schedule yields no segment, since <see cref="BasalCalculator"/> renders
-/// no entries as nothing: a tenant without therapy settings has no scheduled basal.
+/// version. A stretch with no schedule yields no segment, as <see cref="IBasalSegmentService"/> states;
+/// <see cref="BasalCalculator"/> renders no entries as nothing.
 ///
 /// Per-window assemble cache (5s TTL) in <see cref="ITenantCache"/> absorbs the multi-period dashboard
 /// pattern where 1d/3d/7d/30d/90d are requested back-to-back.

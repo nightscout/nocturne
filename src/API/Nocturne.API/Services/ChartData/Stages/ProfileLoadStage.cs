@@ -10,7 +10,8 @@ namespace Nocturne.API.Services.ChartData.Stages;
 /// used by all subsequent stages: timezone, glucose thresholds, and default basal rate.
 /// </summary>
 /// <remarks>
-/// Thresholds are built by <see cref="ChartThresholdsBuilder"/>. With no basal schedule there is no scheduled rate.
+/// Thresholds are built by <see cref="ChartThresholdsBuilder"/>. The default basal rate is null where no
+/// schedule is in force (<see cref="IBasalSegmentService"/>).
 /// </remarks>
 /// <seealso cref="IChartDataStage"/>
 /// <seealso cref="ChartDataContext"/>

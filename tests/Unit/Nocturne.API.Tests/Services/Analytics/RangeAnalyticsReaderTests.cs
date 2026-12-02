@@ -239,7 +239,7 @@ public class RangeAnalyticsReaderTests
     }
 
     [Fact]
-    public async Task ReadAsync_WithNoBasalSchedule_CountsNoScheduledBasalUnderATemp()
+    public async Task ReadAsync_WithNoBasalSchedule_CountsNoScheduledBasal_AndTheWholeTempAsAdditional()
     {
         SetupTempBasalWithoutAScheduledRate();
 

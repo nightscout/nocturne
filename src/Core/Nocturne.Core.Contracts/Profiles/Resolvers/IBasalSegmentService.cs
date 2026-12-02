@@ -12,6 +12,11 @@ namespace Nocturne.Core.Contracts.Profiles.Resolvers;
 /// thousands of <see cref="IBasalRateResolver.GetBasalRateAsync"/> calls when integrating over
 /// a window. <see cref="IBasalRateResolver"/> stays for genuine point queries (current rate
 /// for UI, alert-engine evaluation, etc.).
+/// <para>
+/// Time no basal schedule covers yields no segment, and nothing stands in for it: a tenant without
+/// therapy settings has no scheduled basal. An invented rate would be read as the wearer's own, and
+/// delivery measured against it as if above or below their schedule.
+/// </para>
 /// </remarks>
 public interface IBasalSegmentService
 {

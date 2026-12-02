@@ -14,8 +14,9 @@ namespace Nocturne.API.Services.ChartData;
 /// TempBasal records are the v4 source of truth for pump-confirmed basal delivery.
 /// Gaps in TempBasal coverage are filled from <see cref="ScheduledBasal"/>, stepping
 /// at its exact boundaries; when no TempBasal records exist the entire series is
-/// inferred from it. Time no schedule covers is left empty rather than invented:
-/// a fabricated flat rate renders as real delivery on the chart.
+/// inferred from it. Time no schedule covers gets no point of its own. The series is a step
+/// series, so the last point holds until the next one: a stretch with no schedule after a point
+/// shows that point's rate, and the series has no way to mark the gap.
 /// </summary>
 internal sealed class BasalSeriesBuilder(
     IBasalSegmentService basalSegmentService,

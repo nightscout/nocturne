@@ -557,7 +557,7 @@ public class BasalDataPoint
     public int Minute { get; set; }
     public string? TimeLabel { get; set; }
 
-    /// <summary>The temp basal rate in force, else the scheduled rate; null when there is neither.</summary>
+    /// <summary>As <see cref="RetrospectiveDataPoint.BasalRate"/>.</summary>
     public double? Rate { get; set; }
     public bool IsTemp { get; set; }
 }

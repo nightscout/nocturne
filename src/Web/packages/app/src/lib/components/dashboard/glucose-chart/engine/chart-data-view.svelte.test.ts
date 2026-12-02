@@ -126,7 +126,38 @@ describe("createStaticChartView", () => {
     expect(finders.findSeriesValue(engine.glucoseData, date(99))?.sgv).toBe(110);
     expect(finders.findPreviousGlucose(date(12))?.sgv).toBe(105);
     expect(finders.findPreviousGlucose(date(0))).toBeUndefined();
-    expect(engine.scheduledBasalData.map((p) => p.rate)).toEqual([0.8, 1.2]);
+  });
+
+  it("draws the scheduled basal line only where a schedule covers the point, never at a temp's rate", () => {
+    const engine = engineFor({
+      basalSeries: [
+        { timestamp: at(0), rate: 0.8, scheduledRate: 0.8 },
+        { timestamp: at(30), rate: 2.0 },
+        { timestamp: at(60), rate: 1.2, scheduledRate: 1.2 },
+      ],
+    });
+
+    expect(engine.scheduledBasalData.map((p) => p.rate)).toEqual([
+      0.8,
+      undefined,
+      1.2,
+    ]);
+    expect(engine.hasScheduledBasal).toBe(true);
+  });
+
+  it("has no scheduled basal line when no point has a schedule", () => {
+    const engine = engineFor({
+      basalSeries: [
+        { timestamp: at(0), rate: 2.0 },
+        { timestamp: at(30), rate: 0.5 },
+      ],
+    });
+
+    expect(engine.scheduledBasalData.map((p) => p.rate)).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(engine.hasScheduledBasal).toBe(false);
   });
 
   it("marks basal stale from the last pump sync to the end of the window", () => {
