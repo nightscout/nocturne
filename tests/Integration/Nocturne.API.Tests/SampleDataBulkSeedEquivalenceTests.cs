@@ -24,8 +24,9 @@ using Xunit.Abstractions;
 namespace Nocturne.API.Tests;
 
 /// <summary>
-/// A tenant seeded through <see cref="SampleDataHistoryWriter"/>, newest day first, reads the same as one whose same
-/// generated history went through the upload services in time order, 500 records a batch, as seeds wrote it before.
+/// A tenant seeded through <see cref="SampleDataHistoryWriter"/>, newest day first, reads the same as one seeded in the
+/// same seeder order but with its whole generated history written through the upload services in time order, 500
+/// records a batch, once the seeder completes the history.
 /// </summary>
 /// <remarks>
 /// Row ids, correlation ids and write times are minted per write and so left out. A device id is minted per tenant,
@@ -191,8 +192,8 @@ public sealed class SampleDataBulkSeedEquivalenceTests(
     }
 
     /// <summary>
-    /// The writes a seed made before the bulk writer: every chunk kept until the last, then the whole history through
-    /// the upload services in time order, 500 records a batch.
+    /// The reference arm: every chunk kept until the seeder completes the history, after the parts it writes between
+    /// its two passes, then the whole history through the upload services in time order, 500 records a batch.
     /// </summary>
     private sealed class UploadServicesWriter(IServiceProvider services) : ISampleDataHistoryWriter
     {

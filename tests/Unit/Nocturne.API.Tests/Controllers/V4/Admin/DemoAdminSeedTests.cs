@@ -57,7 +57,7 @@ public class DemoAdminSeedTests
         var result = await Controller().SeedExtras(new DemoSeedExtrasDto(Days: 365), _ledger.Object, CancellationToken.None);
 
         result.Should().BeOfType<AcceptedResult>().Which.Value.Should().BeEquivalentTo(
-            new DemoSeedStatusDto(Pending: true, Attempts: 0, LastError: null, LastCompletedAt: null));
+            new DemoSeedStatusDto(Pending: true, GaveUp: false, Attempts: 0, LastError: null, LastCompletedAt: null));
         _tenants.Verify(t => t.UpdateAsync(
             HostId, It.Is<TenantEdit>(e => e.DemoConfig!.BackfillDays == 365), It.IsAny<CancellationToken>()));
         _ledger.Verify(l => l.RequestAsync(DemoSampleSeedJob.JobName, HostId, It.IsAny<CancellationToken>()));
@@ -127,7 +127,7 @@ public class DemoAdminSeedTests
         var result = await Controller().SeedStatus(person: null, _ledger.Object, CancellationToken.None);
 
         result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeEquivalentTo(
-            new DemoSeedStatusDto(Pending: false, Attempts: 0, LastError: null, LastCompletedAt: completed));
+            new DemoSeedStatusDto(Pending: false, GaveUp: false, Attempts: 0, LastError: null, LastCompletedAt: completed));
     }
 
     [Fact]
@@ -138,7 +138,30 @@ public class DemoAdminSeedTests
         var result = await Controller().SeedStatus(Person.Key, _ledger.Object, CancellationToken.None);
 
         result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeEquivalentTo(
-            new DemoSeedStatusDto(Pending: true, Attempts: 2, LastError: "boom", LastCompletedAt: null));
+            new DemoSeedStatusDto(Pending: true, GaveUp: false, Attempts: 2, LastError: "boom", LastCompletedAt: null));
+    }
+
+    [Fact]
+    public async Task The_status_of_a_given_up_seed_says_so_with_its_last_error_whatever_finished_before_it()
+    {
+        var earlier = DateTimeOffset.UtcNow.AddDays(-1);
+        RowIs(PersonId, Row(PersonId, nextDueAt: null, attempts: DemoClinic.SeedAttempts, error: "boom", completedAt: earlier));
+
+        var result = await Controller().SeedStatus(Person.Key, _ledger.Object, CancellationToken.None);
+
+        result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeEquivalentTo(
+            new DemoSeedStatusDto(Pending: false, GaveUp: true, Attempts: DemoClinic.SeedAttempts, LastError: "boom", LastCompletedAt: earlier));
+    }
+
+    [Fact]
+    public async Task The_status_of_a_given_up_seed_requested_again_is_pending()
+    {
+        RowIs(HostId, Row(HostId, DateTimeOffset.UtcNow, attempts: DemoClinic.SeedAttempts, error: "boom"));
+
+        var result = await Controller().SeedStatus(person: null, _ledger.Object, CancellationToken.None);
+
+        result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeEquivalentTo(
+            new DemoSeedStatusDto(Pending: true, GaveUp: false, Attempts: DemoClinic.SeedAttempts, LastError: "boom", LastCompletedAt: null));
     }
 
     [Fact]

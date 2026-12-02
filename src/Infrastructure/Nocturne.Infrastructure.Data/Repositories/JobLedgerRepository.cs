@@ -80,7 +80,7 @@ public class JobLedgerRepository : IJobLedger
         SET attempts = attempts + 1, last_error = @error,
             next_due_at = CASE
                 WHEN next_due_at IS DISTINCT FROM @claimed_due
-                     AND (next_due_at > @failed OR next_due_at < @retry) THEN next_due_at
+                     AND (next_due_at > @failed OR @retry IS NULL OR next_due_at < @retry) THEN next_due_at
                 ELSE @retry END,
             lease_holder = NULL, lease_until = NULL
         WHERE id = @id AND lease_holder = @holder
@@ -220,7 +220,7 @@ public class JobLedgerRepository : IJobLedger
             Text("cursor", cursor is null ? null : JsonSerializer.Serialize(cursor, CursorJson)));
 
     /// <inheritdoc/>
-    public Task FailAsync(JobLease lease, string error, DateTimeOffset retryAt, CancellationToken ct) =>
+    public Task FailAsync(JobLease lease, string error, DateTimeOffset? retryAt, CancellationToken ct) =>
         ExecuteAsync(
             FailSql,
             ct,

@@ -490,14 +490,46 @@ public class DemoDataHostedServiceStartupTests
     }
 
     [Fact]
-    public async Task A_seed_whose_job_keeps_failing_is_not_recorded_as_a_reset()
+    public async Task A_seed_the_job_gave_up_is_not_recorded_as_a_reset()
     {
-        var api = new FakeDemoApi { PollsPerSeed = 10, SeedAttempts = DemoClinic.SeedAttempts };
+        var api = new FakeDemoApi { PollsPerSeed = 2, SeedGivesUp = true };
 
         await RunStartupAsync(Config(resetIntervalMinutes: 60), api);
 
         api.Calls.Should().ContainInOrder(FakeDemoApi.Reset, FakeDemoApi.Seed);
         api.Calls.Should().NotContain(FakeDemoApi.StatusUpdate);
+    }
+
+    [Fact]
+    public async Task The_next_reset_is_measured_from_the_reset_the_api_stamped()
+    {
+        var api = new FakeDemoApi { ResetTakes = TimeSpan.FromMinutes(10) };
+
+        await RunStartupAsync(Config(resetIntervalMinutes: 60), api);
+
+        api.StatusPatches.Select(p => p.NextResetAt).OfType<DateTime>().Should().ContainSingle()
+            .Which.Should().Be(api.LastResetAt!.Value.AddMinutes(60));
+    }
+
+    [Fact]
+    public void A_given_up_seed_has_not_finished_whatever_finished_before_it() =>
+        new DemoSeedStatus(Pending: false, GaveUp: true, Attempts: DemoClinic.SeedAttempts, LastError: "boom", LastCompletedAt: Now.AddDays(-1))
+            .Finished.Should().BeFalse();
+
+    [Fact]
+    public async Task A_reset_whose_time_cannot_be_read_back_is_measured_from_when_the_regeneration_started()
+    {
+        var api = new FakeDemoApi { StatusFailuresAfterReset = 1 };
+
+        await RunStartupAsync(Config(resetIntervalMinutes: 60), api, then: (_, until) => until("two more ticks", () =>
+        {
+            lock (api.Calls)
+                return api.Calls.Count(c => c == FakeDemoApi.Tick) >= 3;
+        }));
+
+        api.Calls.Count(c => c == FakeDemoApi.Reset).Should().Be(1, "the next reset is an interval after this one");
+        api.StatusPatches.Select(p => p.NextResetAt).OfType<DateTime>().Should().ContainSingle()
+            .Which.Should().BeCloseTo(Now.AddMinutes(60), TimeSpan.FromMinutes(1));
     }
 
     [Fact]
@@ -754,6 +786,14 @@ public class DemoDataHostedServiceStartupTests
 
         public bool ResetFails { get; set; }
 
+        /// <summary>How long a reset takes on the clock; the API stamps the reset once it is done.</summary>
+        public TimeSpan ResetTakes { get; set; }
+
+        /// <summary>The reads of the tenant's status after each reset that fail before one succeeds.</summary>
+        public int StatusFailuresAfterReset { get; set; }
+
+        private int _statusFailures;
+
         /// <summary>The reads of a running seed's status that fail before any succeeds.</summary>
         public int StatusReadFailures { get; set; }
 
@@ -765,8 +805,11 @@ public class DemoDataHostedServiceStartupTests
         /// <summary>How long each person's seed takes on the clock.</summary>
         public TimeSpan PersonSeedTakes { get; set; }
 
-        /// <summary>The failed runs in a row a seed reports.</summary>
-        public int SeedAttempts { get; set; }
+        /// <summary>
+        /// Whether a seed ends given up, after <see cref="DemoClinic.SeedAttempts"/> failures, with the time of an
+        /// earlier seed that finished.
+        /// </summary>
+        public bool SeedGivesUp { get; set; }
 
         /// <summary>What the tenant holds once the seed running finishes.</summary>
         public Action<FakeDemoApi>? SeedFinishes { get; set; }
@@ -817,6 +860,10 @@ public class DemoDataHostedServiceStartupTests
 
             switch (call)
             {
+                case "GET /api/v4/admin/demo/status" when _statusFailures > 0:
+                    _statusFailures--;
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+
                 case "POST /api/v4/admin/demo/provision":
                 case "GET /api/v4/admin/demo/status":
                     return Ok(new { tenantId = "demo", isActive = true, lastResetAt = LastResetAt, nextVisitorResetAt = NextVisitorResetAt });
@@ -837,7 +884,9 @@ public class DemoDataHostedServiceStartupTests
                     return new HttpResponseMessage(HttpStatusCode.InternalServerError);
 
                 case Reset:
-                    LastResetAt = now;
+                    Clock.Advance(ResetTakes);
+                    LastResetAt = Clock.GetUtcNow().UtcDateTime;
+                    _statusFailures = StatusFailuresAfterReset;
                     (_oldest, _newest) = (null, null);
                     return Ok(new { tenantId = "demo" });
 
@@ -913,7 +962,9 @@ public class DemoDataHostedServiceStartupTests
         }
 
         private object Status(bool pending, DateTime now) =>
-            new { pending, attempts = SeedAttempts, lastCompletedAt = pending ? (DateTime?)null : now };
+            pending || !SeedGivesUp
+                ? new { pending, gaveUp = false, attempts = 0, lastError = (string?)null, lastCompletedAt = pending ? (DateTime?)null : now }
+                : new { pending, gaveUp = true, attempts = DemoClinic.SeedAttempts, lastError = (string?)"boom", lastCompletedAt = (DateTime?)now.AddDays(-1) };
 
         private void Finish()
         {

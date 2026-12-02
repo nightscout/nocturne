@@ -149,24 +149,14 @@ public class Program
         });
 
         app.MapPost("/reconfigure", (IServiceProvider sp, TimeProvider time) =>
-        {
-            var hostedService = GetDemoHostedService(sp);
-            if (hostedService == null)
-                return Results.Problem("Demo data hosted service not found");
-
-            hostedService.Reconfigure();
-            return Results.Accepted(value: new { message = "Demo data reconfiguration requested", state = hostedService.State.ToString(), timestamp = time.GetUtcNow().UtcDateTime });
-        });
+            GetDemoHostedService(sp) is { } hostedService
+                ? DemoRegenerationEndpoints.Reconfigure(hostedService, time)
+                : Results.Problem("Demo data hosted service not found"));
 
         app.MapPost("/regenerate", (IServiceProvider sp, TimeProvider time) =>
-        {
-            var hostedService = GetDemoHostedService(sp);
-            if (hostedService == null)
-                return Results.Problem("Demo data hosted service not found");
-
-            hostedService.RequestRegeneration();
-            return Results.Accepted(value: new { message = "Demo data regeneration requested", timestamp = time.GetUtcNow().UtcDateTime });
-        });
+            GetDemoHostedService(sp) is { } hostedService
+                ? DemoRegenerationEndpoints.Regenerate(hostedService, time)
+                : Results.Problem("Demo data hosted service not found"));
 
         app.MapGet("/status", (IServiceProvider sp, IDemoDataGenerator generator) =>
         {

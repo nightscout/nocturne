@@ -10,8 +10,8 @@ using Nocturne.Tests.Shared.Logging;
 namespace Nocturne.API.Tests.Services.Demo;
 
 /// <summary>
-/// <see cref="DemoSampleSeedJob"/> gives up a seed that failed <see cref="DemoClinic.SeedAttempts"/> runs instead of
-/// purging and rewriting the tenant again.
+/// <see cref="DemoSampleSeedJob"/> leaves giving a seed up to the scheduler, after <see cref="DemoClinic.SeedAttempts"/>
+/// failed runs, so a seed requested again after that runs.
 /// </summary>
 [Trait("Category", "Unit")]
 public class DemoSampleSeedJobTests
@@ -33,22 +33,19 @@ public class DemoSampleSeedJobTests
     }
 
     [Fact]
-    public async Task A_seed_that_failed_every_attempt_ends_with_an_error_and_touches_nothing()
+    public void The_job_gives_a_seed_up_after_as_many_failures_as_the_demo_service_waits_through()
     {
-        var outcome = await RunAsync(DemoClinic.SeedAttempts);
+        IScheduledJob job = new DemoSampleSeedJob(_logger);
 
-        outcome.Should().Be(JobOutcome.Done);
-        _logger.Errors.Should().ContainSingle().Which.Should().Contain("giving it up");
-        _tenants.VerifyNoOtherCalls();
-        _purge.VerifyNoOtherCalls();
+        job.MaxAttempts.Should().Be(DemoClinic.SeedAttempts);
     }
 
     [Fact]
-    public async Task A_seed_with_an_attempt_left_runs_again()
+    public async Task A_seed_requested_again_after_it_was_given_up_runs()
     {
         _tenants.Setup(t => t.GetAsync(Tenant.TenantId, It.IsAny<CancellationToken>())).ReturnsAsync((TenantRecord?)null);
 
-        var outcome = await RunAsync(DemoClinic.SeedAttempts - 1);
+        var outcome = await RunAsync(DemoClinic.SeedAttempts);
 
         outcome.Should().Be(JobOutcome.Done);
         _tenants.Verify(t => t.GetAsync(Tenant.TenantId, It.IsAny<CancellationToken>()));

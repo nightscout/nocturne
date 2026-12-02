@@ -265,7 +265,12 @@ public class DemoAdminController : ControllerBase
     }
 
     private static DemoSeedStatusDto StatusOf(JobLedgerEntry? row) =>
-        new(row?.NextDueAt is not null, row?.Attempts ?? 0, row?.LastError, row?.LastCompletedAt);
+        new(
+            row?.NextDueAt is not null,
+            row is { NextDueAt: null, Attempts: > 0 },
+            row?.Attempts ?? 0,
+            row?.LastError,
+            row?.LastCompletedAt);
 
     private Task<TenantRecord?> FindDemoTenantAsync(CancellationToken ct) => _tenants.FindDemoTenantAsync(ct);
 
@@ -309,10 +314,17 @@ public record DemoSeedExtrasDto(int Days = 7, string? Person = null);
 
 /// <summary>Where a demo tenant's seed (<see cref="DemoSampleSeedJob"/>) stands.</summary>
 /// <param name="Pending">
-/// Whether a seed is still to run or running; false once it finished, and when none was requested or a reset deleted
-/// its row, which <paramref name="LastCompletedAt"/> tells apart.
+/// Whether a seed is still to run or running; false once it finished or was given up, and when none was requested or
+/// a reset deleted its row, which <paramref name="GaveUp"/> and <paramref name="LastCompletedAt"/> tell apart.
 /// </param>
-/// <param name="Attempts">How many runs in a row have failed; the job tries again after each.</param>
+/// <param name="GaveUp">
+/// Whether the job gave the seed up after <see cref="DemoClinic.SeedAttempts"/> failed runs. The seed failed and the
+/// tenant holds part of a history at most; <paramref name="LastError"/> says why.
+/// </param>
+/// <param name="Attempts">How many runs in a row have failed; the job tries again after each until it gives up.</param>
 /// <param name="LastError">The last failed run's error.</param>
-/// <param name="LastCompletedAt">When a seed last finished; null while the tenant has no seed row.</param>
-public record DemoSeedStatusDto(bool Pending, int Attempts, string? LastError, DateTimeOffset? LastCompletedAt);
+/// <param name="LastCompletedAt">
+/// When a seed last finished; null while the tenant has no seed row. A given-up seed keeps the time of the last seed
+/// that finished before it, so this alone does not mean the latest seed finished.
+/// </param>
+public record DemoSeedStatusDto(bool Pending, bool GaveUp, int Attempts, string? LastError, DateTimeOffset? LastCompletedAt);

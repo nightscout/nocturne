@@ -343,7 +343,7 @@ public sealed class DemoApiClient
     /// <param name="person">The <see cref="DemoClinicPerson.Key"/> of the person.</param>
     /// <param name="days">The days of history to seed.</param>
     /// <param name="ct">Cancels the request and the wait, not the seed.</param>
-    /// <exception cref="DemoSeedFailedException">The job failed <see cref="DemoClinic.SeedAttempts"/> runs in a row.</exception>
+    /// <exception cref="DemoSeedFailedException">The job gave the seed up (<see cref="DemoSeedStatus.GaveUp"/>).</exception>
     public async Task SeedPersonAsync(string person, int days, CancellationToken ct)
     {
         await WaitForSeedAsync(person, await RequestAsync(new { days, person }, ct), ct);
@@ -378,17 +378,20 @@ public sealed class DemoApiClient
         WaitAsync(person: null, status, async s => !s.Pending || await HoldsReadingsAsync(ct), ct);
 
     /// <summary>
-    /// Reads the seed's status again every <see cref="SeedPollInterval"/> until <paramref name="done"/>. A read that
-    /// fails is tried again at the next poll, up to <see cref="SeedPollFailures"/> in a row.
+    /// Reads the seed's status again every <see cref="SeedPollInterval"/> until <paramref name="done"/>, or until the
+    /// job gives the seed up. A read that fails is tried again at the next poll, up to <see cref="SeedPollFailures"/>
+    /// in a row.
     /// </summary>
     private async Task WaitAsync(
         string? person, DemoSeedStatus status, Func<DemoSeedStatus, Task<bool>> done, CancellationToken ct)
     {
         var failedPolls = 0;
-        while (!await done(status))
+        while (true)
         {
-            if (status.Attempts >= DemoClinic.SeedAttempts)
+            if (status.GaveUp)
                 throw new DemoSeedFailedException(person, status);
+            if (await done(status))
+                return;
 
             await Task.Delay(SeedPollInterval, _time, ct);
             try
@@ -443,16 +446,22 @@ internal sealed class SensorGlucoseItem
 
 /// <summary>Where a demo tenant's seed stands, as the API's seed job's ledger row holds it.</summary>
 /// <param name="Pending">Whether the seed is still to run or running.</param>
+/// <param name="GaveUp">Whether the job gave the seed up after <see cref="DemoClinic.SeedAttempts"/> failed runs.</param>
 /// <param name="Attempts">How many runs in a row have failed.</param>
 /// <param name="LastError">The last failed run's error.</param>
-/// <param name="LastCompletedAt">When a seed last finished; null while the tenant has no seed row.</param>
-public sealed record DemoSeedStatus(bool Pending, int Attempts, string? LastError, DateTimeOffset? LastCompletedAt)
+/// <param name="LastCompletedAt">
+/// When a seed last finished; null while the tenant has no seed row. A given-up seed keeps the time of an earlier one.
+/// </param>
+public sealed record DemoSeedStatus(bool Pending, bool GaveUp, int Attempts, string? LastError, DateTimeOffset? LastCompletedAt)
 {
-    /// <summary>Whether a seed finished. A tenant with no seed row is neither running one nor finished.</summary>
-    public bool Finished => !Pending && LastCompletedAt is not null;
+    /// <summary>
+    /// Whether a seed finished. A given-up seed failed rather than finished, and a tenant with no seed row is neither
+    /// running one nor finished.
+    /// </summary>
+    public bool Finished => !Pending && !GaveUp && LastCompletedAt is not null;
 }
 
-/// <summary>The API's seed job failed <see cref="DemoClinic.SeedAttempts"/> runs in a row, after which it gives up.</summary>
+/// <summary>The API's seed job gave the seed up after <see cref="DemoClinic.SeedAttempts"/> failed runs in a row.</summary>
 public sealed class DemoSeedFailedException(string? person, DemoSeedStatus status)
     : Exception($"The demo seed of {person ?? "the host"} failed {status.Attempts} times: {status.LastError}");
 

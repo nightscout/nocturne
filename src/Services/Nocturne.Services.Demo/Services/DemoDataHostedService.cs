@@ -39,6 +39,7 @@ public class DemoDataHostedService : BackgroundService
     private readonly TimeProvider _time;
 
     private volatile DemoServiceState _state = DemoServiceState.Stopped;
+    private volatile bool _looping;
     private readonly SemaphoreSlim _stateLock = new(1, 1);
     private Task _following = Task.CompletedTask;
     private CancellationTokenSource? _followingStop;
@@ -89,6 +90,7 @@ public class DemoDataHostedService : BackgroundService
         }
 
         _state = DemoServiceState.Running;
+        _looping = true;
         ((DemoDataGenerator)_generator).IsRunning = true;
 
         try
@@ -209,6 +211,7 @@ public class DemoDataHostedService : BackgroundService
         }
         finally
         {
+            _looping = false;
             try
             {
                 await _following;
@@ -357,24 +360,40 @@ public class DemoDataHostedService : BackgroundService
     /// <summary>
     /// Asks the loop to reset the demo and seed it again, as the reset schedule does, and returns at once.
     /// </summary>
-    public void RequestRegeneration() => Request(RegenerationRequested);
+    /// <returns>False when no loop will run it (<see cref="WhyNoLoop"/>), which leaves everything as it was.</returns>
+    public bool RequestRegeneration() => Request(RegenerationRequested);
 
     /// <summary>
     /// Pauses real-time data generation and asks the loop to regenerate, resuming once the newest day of the host's
     /// seed is stored. Returns at once.
     /// </summary>
-    public void Reconfigure()
+    /// <inheritdoc cref="RequestRegeneration" path="/returns"/>
+    public bool Reconfigure()
     {
+        if (!_looping)
+            return false;
+
         _logger.LogInformation("Reconfiguring demo service (wipe + regenerate + resume)");
         Pause();
-        Request(RegenerationRequested | ResumeRequested);
+        return Request(RegenerationRequested | ResumeRequested);
     }
 
-    private void Request(int request)
+    /// <summary>Why no loop is running to take a request; null while one is.</summary>
+    public string? WhyNoLoop =>
+        _looping ? null
+        : !_config.Enabled ? "Demo mode is disabled, so the demo service runs no loop."
+        : _state == DemoServiceState.Provisioning ? "The demo tenant is still being provisioned. Try again once it is."
+        : "The demo service is not running: the demo tenant could not be provisioned, or the service has stopped.";
+
+    private bool Request(int request)
     {
+        if (!_looping)
+            return false;
+
         Interlocked.Or(ref _requested, request);
         Interlocked.Exchange(ref _wake, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously))
             .TrySetResult();
+        return true;
     }
 
     /// <summary>Waits <paramref name="delay"/>, or less when a request or a resume wakes the loop.</summary>
