@@ -2416,6 +2416,7 @@ public class SensorContextEnricherTests
     [InlineData(AidAlgorithm.AndroidAps)]
     [InlineData(AidAlgorithm.Trio)]
     [InlineData(AidAlgorithm.IAPS)]
+    [InlineData(AidAlgorithm.Rockit)]
     public async Task An_oref_determination_carries_its_eventual_glucose_and_carbs_required(AidAlgorithm algorithm)
     {
         var snapshot = Snapshot(algorithm);
@@ -2434,6 +2435,7 @@ public class SensorContextEnricherTests
     [InlineData(AidAlgorithm.AndroidAps)]
     [InlineData(AidAlgorithm.Trio)]
     [InlineData(AidAlgorithm.IAPS)]
+    [InlineData(AidAlgorithm.Rockit)]
     public async Task An_oref_command_without_carbs_required_reads_zero(AidAlgorithm algorithm)
     {
         var snapshot = Snapshot(algorithm);

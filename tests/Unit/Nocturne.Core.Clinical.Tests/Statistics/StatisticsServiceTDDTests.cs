@@ -971,6 +971,7 @@ public class StatisticsServiceTDDTests
     [InlineData("aaps-1", "AAPS", "Pixel", false)]
     [InlineData("aaps-1", null, "AAPS", true)]
     [InlineData(null, "Trio", null, true)]
+    [InlineData(null, "Rockit", null, true)]
     public void Clip_AClosedLoopUploadersStream_IsNamedByTheDecomposersDeviceOrAV4ClientsApp(
         string? legacyId, string? app, string? device, bool beatsTheBusierMirror)
     {

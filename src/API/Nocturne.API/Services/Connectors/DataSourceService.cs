@@ -503,6 +503,13 @@ public class DataSourceService : IDataSourceService
             },
             new()
             {
+                Id = "rockit",
+                Platform = UploaderPlatform.Mobile,
+                Category = UploaderCategory.AidSystem,
+                Icon = "device",
+            },
+            new()
+            {
                 Id = "nightscout-uploader",
                 Platform = UploaderPlatform.Android,
                 Category = UploaderCategory.Uploader,
@@ -661,6 +668,14 @@ public class DataSourceService : IDataSourceService
             info.Category = "aid-system";
             info.Icon = "iaps";
             info.Description = "iAPS iOS AID System";
+        }
+        else if (lowerDevice.Contains("rockit"))
+        {
+            info.Name = "Rockit";
+            info.SourceType = "rockit";
+            info.Category = "aid-system";
+            info.Icon = "device";
+            info.Description = "Rockit AID System";
         }
         else if (lowerDevice.Contains("dexcom"))
         {
