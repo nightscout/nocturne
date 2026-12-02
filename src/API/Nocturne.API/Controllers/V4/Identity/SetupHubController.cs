@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.SetupHub;
@@ -52,7 +53,7 @@ public class SetupHubController(ISetupHubService setupHub) : ControllerBase
         [FromRoute] SetupHubItemKey key, [FromBody] SetSetupHubItemStateRequest request, CancellationToken ct)
     {
         if (request.State == SetupHubItemState.Done)
-            return Problem(detail: "An item is done when it works; it cannot be marked done.", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("An item is done when it works; it cannot be marked done.");
 
         try
         {

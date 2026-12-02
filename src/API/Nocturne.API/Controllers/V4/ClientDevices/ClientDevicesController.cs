@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.ClientDevices;
@@ -83,7 +84,7 @@ public class ClientDevicesController : ControllerBase
         }
         catch (ArgumentException ex)
         {
-            return Problem(detail: ex.Message, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(ex.Message);
         }
         catch (InvalidOperationException ex)
         {

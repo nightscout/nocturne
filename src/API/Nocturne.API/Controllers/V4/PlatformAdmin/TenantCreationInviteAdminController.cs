@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Peers;
@@ -42,7 +43,7 @@ public class TenantCreationInviteAdminController(ITenantCreationInviteService in
             return Challenge();
 
         if (HttpContext.GetSubjectId() is not { } subjectId)
-            return Problem(detail: "Sign in as a person to make an invite link.", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Sign in as a person to make an invite link.");
 
         var outcome = await invites.CreateAsync(subjectId, request, ct);
         return outcome.Refusal is { } refusal ? this.ToResult(refusal) : Ok(outcome.Value);

@@ -178,7 +178,7 @@ public class DeviceEventController(
                 patientDevices, deviceStamper, group.Key, batchSource: null, ct);
 
             if (error is not null)
-                return Problem(detail: error, statusCode: 400, title: "Bad Request");
+                return this.BadRequestProblem(error);
         }
 
         return null;
@@ -194,7 +194,7 @@ public class DeviceEventController(
         var error = await PatientDeviceAttribution.ApplyAsync(
             model, request.PatientDeviceId, existing, patientDevices, deviceStamper, DeviceAttributionCategories.DeviceEvent(model.EventType), ct);
 
-        return error is null ? null : Problem(detail: error, statusCode: 400, title: "Bad Request");
+        return error is null ? null : this.BadRequestProblem(error);
     }
 
     /// <summary>

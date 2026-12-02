@@ -90,10 +90,7 @@ public class TrackerLegacyFallbacksController(ILegacyFallbackService fallbacks, 
                 title: "Forbidden");
 
         if (request.Kinds.Where(k => !Enum.IsDefined(k)).Select(k => (int?)k).FirstOrDefault() is { } unknown)
-            return Problem(
-                detail: $"'{unknown}' is not a consumable kind",
-                statusCode: StatusCodes.Status400BadRequest,
-                title: "Bad Request");
+            return this.BadRequestProblem($"'{unknown}' is not a consumable kind");
 
         var conversion = await fallbacks.CreateTrackersAsync(
             request.Kinds, HttpContext.GetSubjectIdString()!, HttpContext.RequestAborted);

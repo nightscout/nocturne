@@ -298,22 +298,13 @@ public class ConfigurationController : ControllerBase
             .Any(property => ConnectorEnabledKey.Matches(property.Name));
 
     private ObjectResult RefuseGrantDrivenEnabled() =>
-        Problem(
-            detail: "Google Health is enabled while it holds a Google sign-in. Disconnect it to stop syncing.",
-            statusCode: 400,
-            title: "Bad Request");
+        this.BadRequestProblem("Google Health is enabled while it holds a Google sign-in. Disconnect it to stop syncing.");
 
     private ObjectResult RefuseGrantDrivenConfiguration() =>
-        Problem(
-            detail: "Google Health options are saved at PUT /api/v4/google-health/options, which validates them.",
-            statusCode: 400,
-            title: "Bad Request");
+        this.BadRequestProblem("Google Health options are saved at PUT /api/v4/google-health/options, which validates them.");
 
     private ObjectResult RefuseGrantDrivenGrant() =>
-        Problem(
-            detail: "Google Health holds a Google sign-in. Connect and disconnect it at /api/v4/google-health.",
-            statusCode: 400,
-            title: "Bad Request");
+        this.BadRequestProblem("Google Health holds a Google sign-in. Connect and disconnect it at /api/v4/google-health.");
 
     /// <summary>
     /// Whether <paramref name="value"/> is what the connector already stores under

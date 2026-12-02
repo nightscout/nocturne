@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Auth;
@@ -171,9 +172,9 @@ public class TenantController : ControllerBase
             return Challenge();
 
         if (request.Credential is null && request.OidcIdentity is null)
-            return Problem(detail: "Either Credential or OidcIdentity must be provided", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Either Credential or OidcIdentity must be provided");
         if (request.Credential is not null && request.OidcIdentity is not null)
-            return Problem(detail: "Provide either Credential or OidcIdentity, not both", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Provide either Credential or OidcIdentity, not both");
 
         try
         {

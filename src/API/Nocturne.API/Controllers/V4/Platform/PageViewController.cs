@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Telemetry;
 using OpenApi.Remote.Attributes;
@@ -36,7 +37,7 @@ public class PageViewController(PageViewCounter counter) : ControllerBase
             return NoContent();
 
         if (!PageRouteIds.All.Contains(request.RouteId))
-            return Problem(detail: "Not a route id of the app", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Not a route id of the app");
 
         counter.Record(request.RouteId);
         return NoContent();

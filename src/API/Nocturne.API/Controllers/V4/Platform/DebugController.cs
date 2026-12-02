@@ -192,7 +192,7 @@ public class DebugController : ControllerBase
         if (entries == null)
         {
             return Task.FromResult<ActionResult<object>>(
-                Problem(detail: "Entry data is required", statusCode: 400, title: "Bad Request")
+                this.BadRequestProblem("Entry data is required")
             );
         }
 
@@ -240,7 +240,7 @@ public class DebugController : ControllerBase
         else
         {
             return Task.FromResult<ActionResult<object>>(
-                Problem(detail: "Invalid entry data format", statusCode: 400, title: "Bad Request")
+                this.BadRequestProblem("Invalid entry data format")
             );
         }
 

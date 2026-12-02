@@ -105,7 +105,7 @@ public class BodyWeightController(IBodyWeightService bodyWeightService)
     )
     {
         if (bodyWeight == null)
-            return Problem(detail: "Body weight data is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Body weight data is required");
 
         var result = await WriteManyAsync([bodyWeight], cancellationToken);
         return StatusCode(StatusCodes.Status201Created, result.First());

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
@@ -88,16 +89,13 @@ public class UserPreferencesController : ControllerBase
         // Validate language code if provided
         if (request.PreferredLanguage != null && !SupportedLanguages.Contains(request.PreferredLanguage))
         {
-            return Problem(
-                detail: $"Language '{request.PreferredLanguage}' is not supported. Supported languages: {string.Join(", ", SupportedLanguages)}",
-                statusCode: 400,
-                title: "Bad Request");
+            return this.BadRequestProblem($"Language '{request.PreferredLanguage}' is not supported. Supported languages: {string.Join(", ", SupportedLanguages)}");
         }
 
         // Validate the constrained display-preference values if provided.
         if (request.Preferences?.Validate() is { } validationError)
         {
-            return Problem(detail: validationError, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(validationError);
         }
 
         var subjectId = authContext.SubjectId.Value;
