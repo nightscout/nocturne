@@ -41,6 +41,13 @@ publishing.publications.configureEach {
     }
 }
 
+// sdk/LICENSE, in the classes, sources and javadoc jars alike.
+tasks.withType(Jar).configureEach {
+    from(rootProject.file('../../LICENSE')) {
+        into 'META-INF'
+    }
+}
+
 signing {
     def signingKey = System.getenv('SIGNING_KEY')
     def signingPassword = System.getenv('SIGNING_PASSWORD')

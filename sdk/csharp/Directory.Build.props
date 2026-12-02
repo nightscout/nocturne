@@ -1,0 +1,6 @@
+<Project>
+  <!-- The generated project names its license by expression; this packs the text of sdk/LICENSE beside it. -->
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)../LICENSE" Pack="true" PackagePath="" Visible="false" />
+  </ItemGroup>
+</Project>
