@@ -123,6 +123,22 @@ public sealed class InsulinDeliveryReader(
         StatisticsService.ReadPumpSuspensionsAsync(
             stateSpanRepository, tempBasalRepository, bolusRepository, windowStart, to, ct);
 
+    /// <summary>
+    /// <paramref name="spans"/> without the suspensions <see cref="PumpSuspensions.HasEnded"/> by
+    /// <paramref name="now"/>: one still open at its first later delivery, or at its cap, is not a pump still
+    /// suspended. Reads the suspensions only when a span is an open one.
+    /// </summary>
+    public async Task<List<StateSpan>> WithoutEndedSuspensionsAsync(
+        IEnumerable<StateSpan> spans, DateTime now, CancellationToken ct)
+    {
+        var kept = spans.ToList();
+        if (!PumpSuspensions.Of(kept).ResumeWindows.Any())
+            return kept;
+        var suspensions = await ReadPumpSuspensionsAsync(now, now, ct);
+        var nowMills = now.ToMills();
+        return [.. kept.Where(s => !suspensions.HasEnded(s, nowMills))];
+    }
+
     /// <inheritdoc cref="ReadTempBasalsAsync(DateTime, DateTime, CancellationToken)"/>
     public static Task<IEnumerable<TempBasal>> ReadTempBasalsAsync(
         ITempBasalRepository repository, DateTime from, DateTime to, CancellationToken ct) =>

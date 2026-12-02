@@ -4,6 +4,7 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.ChartData;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -29,19 +30,22 @@ public class CurrentTherapyStateController : ControllerBase
     private readonly IPumpSnapshotRepository _pumpSnapshotRepository;
     private readonly ITherapySettingsResolver _therapySettingsResolver;
     private readonly ITargetRangeResolver _targetRangeResolver;
+    private readonly InsulinDeliveryReader _insulinDelivery;
 
     public CurrentTherapyStateController(
         IStateSpanService stateSpanService,
         ISensitivityResolver sensitivityResolver,
         IPumpSnapshotRepository pumpSnapshotRepository,
         ITherapySettingsResolver therapySettingsResolver,
-        ITargetRangeResolver targetRangeResolver)
+        ITargetRangeResolver targetRangeResolver,
+        InsulinDeliveryReader insulinDelivery)
     {
         _stateSpanService = stateSpanService;
         _sensitivityResolver = sensitivityResolver;
         _pumpSnapshotRepository = pumpSnapshotRepository;
         _therapySettingsResolver = therapySettingsResolver;
         _targetRangeResolver = targetRangeResolver;
+        _insulinDelivery = insulinDelivery;
     }
 
     /// <summary>
@@ -55,7 +59,7 @@ public class CurrentTherapyStateController : ControllerBase
     public async Task<ActionResult<CurrentTherapyStateResponse>> GetCurrentTherapyState(
         CancellationToken cancellationToken = default)
     {
-        var pumpMode = await _stateSpanService.GetCurrentPumpModeAsync(cancellationToken);
+        var pumpMode = await CurrentPumpModeAsync(cancellationToken);
         var sensitivityPercent = await _sensitivityResolver.GetCurrentSensitivityPercentAsync(cancellationToken);
         var latestPump = await _pumpSnapshotRepository.GetLatestAsync(asOf: null, cancellationToken);
         var thresholds = await ChartThresholdsBuilder.BuildAsync(
@@ -77,6 +81,18 @@ public class CurrentTherapyStateController : ControllerBase
             HttpContext.GetGrantedScopes()));
     }
 
+    private async Task<PumpModeState?> CurrentPumpModeAsync(CancellationToken cancellationToken)
+    {
+        var open = await _stateSpanService.GetStateSpansAsync(
+            StateSpanCategory.PumpMode, active: true, count: int.MaxValue, cancellationToken: cancellationToken);
+        var latest = (await _insulinDelivery.WithoutEndedSuspensionsAsync(
+                open, DateTime.UtcNow, cancellationToken))
+            .OrderByDescending(s => s.StartTimestamp)
+            .ThenByDescending(s => s.Id, StringComparer.Ordinal)
+            .FirstOrDefault();
+        return Enum.TryParse<PumpModeState>(latest?.State, ignoreCase: true, out var mode) ? mode : null;
+    }
+
     /// <summary>
     /// The key AndroidAPS's Medtronic driver puts an OrangeLink's battery voltage under, in the
     /// pump status's <c>extended</c> block, which a pump snapshot keeps among its additional
@@ -95,8 +111,8 @@ public class CurrentTherapyStateResponse
 {
     /// <summary>
     /// The active pump operational mode, derived from the most recently started
-    /// open-ended <see cref="StateSpanCategory.PumpMode"/> span. Null when no
-    /// pump-mode span is currently open.
+    /// open-ended <see cref="StateSpanCategory.PumpMode"/> span, leaving out a suspension
+    /// the pump's first later delivery has ended. Null when no pump-mode span is currently open.
     /// </summary>
     public PumpModeState? CurrentPumpMode { get; set; }
 

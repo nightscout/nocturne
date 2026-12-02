@@ -15,6 +15,7 @@ using Nocturne.API.Tests.Services.Profiles.Resolvers;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Tests.Services.Alerts.Engines;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -1397,6 +1398,132 @@ public class SensorContextEnricherTests
             new PumpModeSnapshot("Suspended", now.AddMinutes(2)));
     }
 
+    private static readonly AlertRuleSnapshot[] PumpSuspensionRules =
+    [
+        MakeRule(AlertConditionType.PumpSuspended, SuspendedRule),
+        MakeRule(AlertConditionType.PumpState, SuspendedModeRule),
+    ];
+
+    /// <summary>Holds <paramref name="spans"/> in the span service the facts read and in the store suspensions are read from.</summary>
+    private void SpansHeld(params StateSpan[] spans)
+    {
+        SpansStored(spans);
+        MockStateSpans.Hold(_stateSpans, spans);
+    }
+
+    private static TempBasal Delivery(DateTime at, double rate = 0.8, TempBasalOrigin origin = TempBasalOrigin.Algorithm) =>
+        new() { StartTimestamp = at, Rate = rate, Origin = origin };
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_suspension_the_pumps_next_delivery_ended_is_neither_a_suspension_nor_a_mode(bool byTempBasal)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        SpansHeld(PumpSpan("Automatic", now.AddMinutes(-90)), PumpSpan("Suspended", now.AddMinutes(-30)));
+        if (byTempBasal)
+            PumpDeliveryStores.HoldTempBasals(_tempBasalRepository, Delivery(now.AddMinutes(-10)));
+        else
+            PumpDeliveryStores.HoldBoluses(_bolusRepository, new Bolus { Timestamp = now.AddMinutes(-10), Insulin = 1 });
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), PumpSuspensionRules, CancellationToken.None);
+
+        enriched.ActivePumpSuspension.Should().BeNull();
+        enriched.ActivePumpModes.Should().Equal(new PumpModeSnapshot("Automatic", now.AddMinutes(-90)));
+    }
+
+    [Fact]
+    public async Task A_suspension_no_delivery_has_followed_stays_one()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        SpansHeld(PumpSpan("Automatic", now.AddMinutes(-90)), PumpSpan("Suspended", now.AddMinutes(-30)));
+        PumpDeliveryStores.HoldTempBasals(
+            _tempBasalRepository,
+            Delivery(now.AddMinutes(-40)),
+            Delivery(now.AddMinutes(-20), rate: 0),
+            Delivery(now.AddMinutes(-10), origin: TempBasalOrigin.Suspended));
+        PumpDeliveryStores.HoldBoluses(_bolusRepository, new Bolus { Timestamp = now.AddMinutes(-40), Insulin = 1 });
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), PumpSuspensionRules, CancellationToken.None);
+
+        enriched.ActivePumpSuspension!.StartedAt.Should().Be(now.AddMinutes(-30));
+        enriched.ActivePumpModes.Select(m => m.Mode).Should().Equal("Automatic", "Suspended");
+    }
+
+    [Theory]
+    [InlineData(25, false)]
+    [InlineData(23, true)]
+    public async Task A_suspension_with_no_delivery_ends_at_the_cap_of_a_day(int hoursAgo, bool stillSuspended)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        SpansHeld(PumpSpan("Automatic", now.AddDays(-3)), PumpSpan("Suspended", now.AddHours(-hoursAgo)));
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), PumpSuspensionRules, CancellationToken.None);
+
+        (enriched.ActivePumpSuspension is not null).Should().Be(stillSuspended);
+        enriched.ActivePumpModes.Select(m => m.Mode).Contains("Suspended").Should().Be(stillSuspended);
+        enriched.ActivePumpModes.Select(m => m.Mode).Should().Contain("Automatic");
+    }
+
+    [Fact]
+    public async Task A_replay_tick_reads_a_delivery_only_once_it_has_come()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        SpansHeld(PumpSpan("Suspended", now.AddMinutes(-30)));
+        PumpDeliveryStores.HoldTempBasals(_tempBasalRepository, Delivery(now.AddMinutes(5)));
+
+        var before = await BuildEnricher().EnrichAsOfAsync(BaseContext(), PumpSuspensionRules, now, CancellationToken.None);
+        var after = await BuildEnricher().EnrichAsOfAsync(BaseContext(), PumpSuspensionRules, now.AddMinutes(6), CancellationToken.None);
+
+        before.ActivePumpSuspension.Should().NotBeNull();
+        before.ActivePumpModes.Should().ContainSingle();
+        after.ActivePumpSuspension.Should().BeNull();
+        after.ActivePumpModes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_suspension_ended_by_a_delivery_leaves_the_suspension_dated_ahead_to_be_sent()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        SpansHeld(PumpSpan("Suspended", now.AddMinutes(-30)), PumpSpan("Suspended", now.AddMinutes(2)));
+        PumpDeliveryStores.HoldTempBasals(_tempBasalRepository, Delivery(now.AddMinutes(-10)));
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), PumpSuspensionRules, CancellationToken.None);
+
+        enriched.ActivePumpModes.Should().Equal(new PumpModeSnapshot("Suspended", now.AddMinutes(2)));
+    }
+
+    [Fact]
+    public async Task A_pump_mode_span_that_ends_at_the_instant_read_is_not_open()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var ended = PumpSpan("Manual", now.AddMinutes(-20));
+        ended.EndTimestamp = now;
+        SpansStored(ended);
+
+        (await PumpModesFor("Manual")).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Suspensions_are_read_only_when_a_pump_mode_span_is_an_open_suspension()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        SpansHeld(PumpSpan("Automatic", now.AddMinutes(-90)));
+
+        await BuildEnricher().EnrichAsync(BaseContext(), PumpSuspensionRules, CancellationToken.None);
+
+        _stateSpans.Verify(
+            s => s.GetByCategories(
+                It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
     [Fact]
     public async Task Stale_pump_snapshot_nulls_active_suspension_projection()
     {
@@ -1543,6 +1670,7 @@ public class SensorContextEnricherTests
             _reservoirEstimator.Object,
             _sensorStates.Object,
             _canonicalGlucose.Object,
+            Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(),
             Options.Create(new AlertEvaluationOptions()));
         var enricher2 = new SensorContextEnricher(
             deps2,
@@ -2482,6 +2610,8 @@ public class SensorContextEnricherTests
             _reservoirEstimator.Object,
             _sensorStates.Object,
             _canonicalGlucose.Object,
+            Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(
+                _tempBasalRepository.Object, boluses: _bolusRepository.Object, stateSpans: _stateSpans.Object),
             Options.Create(options ?? new AlertEvaluationOptions()));
 
         return new SensorContextEnricher(

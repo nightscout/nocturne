@@ -1,0 +1,38 @@
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.V4;
+
+namespace Nocturne.API.Tests.TestDoubles;
+
+/// <summary>Stores that answer a ranged read with the records of the range, as the repositories do.</summary>
+internal static class PumpDeliveryStores
+{
+    public static void HoldTempBasals(Mock<ITempBasalRepository> store, params TempBasal[] tempBasals) =>
+        store
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool _, CancellationToken _) =>
+                (IEnumerable<TempBasal>)
+                [
+                    .. tempBasals
+                        .Where(t => (from is null || t.StartTimestamp >= from) && (to is null || t.StartTimestamp <= to))
+                        .OrderBy(t => t.StartTimestamp)
+                        .Take(limit),
+                ]);
+
+    public static void HoldBoluses(Mock<IBolusRepository> store, params Bolus[] boluses) =>
+        store
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<BolusKind?>(),
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool _, BolusKind? _,
+                    DateTime? _, Guid? _, CancellationToken _) =>
+                (IEnumerable<Bolus>)
+                [
+                    .. boluses
+                        .Where(b => (from is null || b.Timestamp >= from) && (to is null || b.Timestamp <= to))
+                        .OrderBy(b => b.Timestamp)
+                        .Take(limit),
+                ]);
+}

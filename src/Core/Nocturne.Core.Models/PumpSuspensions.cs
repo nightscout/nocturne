@@ -111,6 +111,9 @@ public sealed class PumpSuspensions
         return null;
     }
 
+    /// <summary>Whether <see cref="EndOf"/> puts the end of <paramref name="span"/> at or before <paramref name="nowMills"/>.</summary>
+    public bool HasEnded(StateSpan span, long nowMills) => EndOf(span, nowMills) <= nowMills;
+
     private static long StopOf(long start, long? end) => end ?? start + MaxOpenMills;
 
     private static long FirstAfter(long[] ascending, long after)

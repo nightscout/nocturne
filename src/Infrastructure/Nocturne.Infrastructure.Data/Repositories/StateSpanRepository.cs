@@ -1156,28 +1156,6 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <inheritdoc />
-    public async Task<PumpModeState?> GetCurrentPumpModeAsync(CancellationToken cancellationToken = default)
-    {
-        await using var db = await _contexts.CreateAsync(cancellationToken);
-        var pumpModeCategory = nameof(StateSpanCategory.PumpMode);
-
-        var latest = await db.StateSpans.AsNoTracking()
-            .Where(s => s.Category == pumpModeCategory && s.EndTimestamp == null)
-            .ExcludeDuplicates()
-            .OrderByDescending(s => s.StartTimestamp)
-            .ThenByDescending(s => s.Id)
-            .Select(s => s.State)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (latest is null)
-            return null;
-
-        return Enum.TryParse<PumpModeState>(latest, ignoreCase: true, out var mode)
-            ? mode
-            : null;
-    }
-
-    /// <inheritdoc />
     public async Task<IEnumerable<StateSpan>> GetByCategory(
         StateSpanCategory category,
         DateTime from,
