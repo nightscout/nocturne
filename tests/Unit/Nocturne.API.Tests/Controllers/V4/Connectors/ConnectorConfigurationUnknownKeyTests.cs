@@ -112,6 +112,20 @@ public class ConnectorConfigurationUnknownKeyTests : IDisposable
         await save.Should().ThrowAsync<SecretEncryptionNotConfiguredException>();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SaveSecrets_WithNothingToEncrypt_WithoutEncryptionConfigured_StillRefuses(bool blankValue)
+    {
+        var secrets = blankValue
+            ? new Dictionary<string, string> { ["password"] = "" }
+            : new Dictionary<string, string>();
+
+        var save = () => _service.SaveSecretsAsync(ConnectorName, secrets, "tester", null, CancellationToken.None);
+
+        await save.Should().ThrowAsync<SecretEncryptionNotConfiguredException>();
+    }
+
     [Fact]
     public async Task Save_AcceptsEveryKeyTheTypeBindsEvenWhenTheSchemaHidesIt()
     {

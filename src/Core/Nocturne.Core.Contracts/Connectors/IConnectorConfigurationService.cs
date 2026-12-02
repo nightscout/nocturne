@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.Services;
@@ -133,6 +134,7 @@ public interface IConnectorConfigurationService
     /// those through <see cref="GetSecretsAsync"/>.
     /// </summary>
     /// <param name="connectorName">The connector name (e.g., "Dexcom")</param>
+    /// <param name="ct">Cancels the operation</param>
     /// <returns>Configuration response or null if not found</returns>
     Task<ConnectorConfigurationResponse?> GetConfigurationAsync(string connectorName, CancellationToken ct = default);
 
@@ -142,8 +144,10 @@ public interface IConnectorConfigurationService
     /// flag whatever the document carries, and a row with none takes the document's
     /// (<see cref="ConnectorEnabledKey"/>); <see cref="SetActiveAsync"/> is the way to change it.
     /// </summary>
+    /// <param name="connectorName">The connector name</param>
     /// <param name="configuration">Runtime configuration values as JSON</param>
     /// <param name="modifiedBy">Who is making the change</param>
+    /// <param name="ct">Cancels the operation</param>
     /// <returns>The saved configuration</returns>
     Task<ConnectorConfigurationResponse> SaveConfigurationAsync(string connectorName, JsonDocument configuration, string? modifiedBy = null, CancellationToken ct = default);
 
@@ -173,6 +177,7 @@ public interface IConnectorConfigurationService
     /// Saves encrypted secrets for a connector.
     /// Secrets are encrypted using AES-256-GCM before storage.
     /// </summary>
+    /// <param name="connectorName">The connector name</param>
     /// <param name="secrets">Dictionary of secret property names to plaintext values</param>
     /// <param name="modifiedBy">Who is making the change</param>
     /// <param name="saver">
@@ -180,8 +185,9 @@ public interface IConnectorConfigurationService
     /// the secret is adopted as a device credential that stops when their access ends. With no saver
     /// no secret is adopted.
     /// </param>
+    /// <param name="ct">Cancels the operation</param>
     /// <returns>What the save did with a Nightscout API secret it carried.</returns>
-    /// <exception cref="InvalidOperationException">Thrown when secret encryption is not configured.</exception>
+    /// <exception cref="SecretEncryptionNotConfiguredException">Thrown when secret encryption is not configured.</exception>
     Task<ConnectorSecretsSaveResult> SaveSecretsAsync(
         string connectorName,
         Dictionary<string, string> secrets,
@@ -196,7 +202,7 @@ public interface IConnectorConfigurationService
     /// holds the values. An emptied token cache would make the next sync refresh again, and a nudge
     /// would run that sync a minute later.
     /// </summary>
-    /// <exception cref="InvalidOperationException">Thrown when secret encryption is not configured.</exception>
+    /// <exception cref="SecretEncryptionNotConfiguredException">Thrown when secret encryption is not configured.</exception>
     Task SaveRuntimeSecretsAsync(string connectorName, Dictionary<string, string> secrets, CancellationToken ct = default);
 
     /// <summary>The <c>modifiedBy</c> of a write a connector makes during its own run.</summary>
@@ -217,8 +223,10 @@ public interface IConnectorConfigurationService
     /// <summary>
     /// Enables or disables a connector configuration.
     /// </summary>
+    /// <param name="connectorName">The connector name</param>
     /// <param name="isActive">Whether the connector should be active</param>
     /// <param name="modifiedBy">Who is making the change</param>
+    /// <param name="ct">Cancels the operation</param>
     Task SetActiveAsync(string connectorName, bool isActive, string? modifiedBy = null, CancellationToken ct = default);
 
     /// <returns>True if configuration was deleted, false if it didn't exist</returns>
@@ -244,11 +252,13 @@ public interface IConnectorConfigurationService
         CancellationToken ct = default
     );
 
+    /// <param name="connectorName">The connector name</param>
     /// <param name="lastSyncAttempt">When the connector last attempted to sync</param>
     /// <param name="lastSuccessfulSync">When the connector last successfully completed a sync</param>
     /// <param name="lastErrorMessage">The error message from the most recent failure</param>
     /// <param name="lastErrorAt">When the error occurred</param>
     /// <param name="isHealthy">Current health status</param>
+    /// <param name="ct">Cancels the operation</param>
     Task UpdateHealthStateAsync(
         string connectorName,
         DateTime? lastSyncAttempt = null,
