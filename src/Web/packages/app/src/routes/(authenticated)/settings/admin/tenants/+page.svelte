@@ -32,7 +32,7 @@
     createTenant,
     validateSlug,
   } from "#lib/api/generated/myTenants.generated.remote.js";
-  import * as adminSubjectsRemote from "../admin-subjects.remote";
+  import { setPlatformAdmin } from "#lib/api/generated/subjectAdmins.generated.remote.js";
   import type { TenantDetailDto, TenantDto, TenantMemberDto } from "#lib/api/index.js";
   import { getCurrentTenantId } from "../../current-tenant.remote";
   import { getTransitionStatus } from "#lib/api/generated/platforms.generated.remote.js";
@@ -163,9 +163,9 @@
     platformAdminSavingId = member.subjectId;
     const next = !member.isPlatformAdmin;
     try {
-      await adminSubjectsRemote.setPlatformAdmin({
-        subjectId: member.subjectId,
-        isPlatformAdmin: next,
+      await setPlatformAdmin({
+        id: member.subjectId,
+        request: { isPlatformAdmin: next },
       });
       currentTenant = {
         ...currentTenant,
@@ -176,7 +176,11 @@
     } catch (err: unknown) {
       platformAdminError = describeSubmitError(
         err,
-        "Failed to update platform admin status."
+        "Failed to update platform admin status.",
+        {
+          last_platform_admin:
+            "You cannot remove the last platform administrator. Make another person a platform administrator first.",
+        }
       );
     } finally {
       platformAdminSavingId = null;
