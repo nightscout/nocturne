@@ -57,7 +57,7 @@ export function updatedBy(command: unknown): unknown[][] {
 /**
  * What a test reads live off a settled query, in place of the snapshot it
  * holds: `error` and `loading` are read on every access, and `refresh` runs in
- * place of reading the source again.
+ * place of reading the source again. `ready` and `then` still follow the read.
  */
 export interface LiveQueryState {
   error?: () => unknown;
@@ -242,7 +242,7 @@ export function remoteQuery<T>(
 
 /**
  * A query resource that never answers, for a test standing in for a read the
- * page starts and does not wait on.
+ * page starts and does not wait on. Its `refresh()` never settles either.
  */
 export function pendingQuery<T = never>(): RemoteQueryStub<T> {
   return createQueryResource<T>(() => new Promise<T>(() => {}));
