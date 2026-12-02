@@ -383,7 +383,7 @@ public class DemoDataHostedService : BackgroundService
         _looping ? null
         : !_config.Enabled ? "Demo mode is disabled, so the demo service runs no loop."
         : _state == DemoServiceState.Provisioning ? "The demo tenant is still being provisioned. Try again once it is."
-        : "The demo service is not running: the demo tenant could not be provisioned, or the service has stopped.";
+        : "The demo service is not running: the demo tenant could not be provisioned, or the service is shutting down.";
 
     private bool Request(int request)
     {

@@ -40,8 +40,9 @@ public interface IScheduledJob
 
     /// <summary>
     /// The failed runs in a row after which the job gives its row up: the last failure is recorded with no due time,
-    /// so the row keeps its attempts and error and runs again only when requested. Null, the default, retries without
-    /// end.
+    /// so the row keeps its attempts and error and runs again only when requested. A request leaves the attempts as they
+    /// are, so a row given up and then requested is given up again at its next failure. Null, the default, retries
+    /// without end.
     /// </summary>
     int? MaxAttempts => null;
 
