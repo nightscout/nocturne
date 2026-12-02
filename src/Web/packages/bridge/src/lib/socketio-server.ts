@@ -943,6 +943,8 @@ class SocketIOServer {
   private announceConnected(socket: BridgeSocket): void {
     const { tenantSlug, legacy, connectedAnnounced, categories = [] } = socket.data;
     if (!legacy || connectedAnnounced || !tenantSlug) return;
+    // NIGHTSCOUT-COMPAT: Nightscout sends `connected` on every successful authorize, since its
+    // deltas always flow. Here they may not, and a client told otherwise stops refreshing.
     if (!this.relays.has(tenantSlug) || legacyFamilies(categories).length === 0) return;
 
     socket.data.connectedAnnounced = true;
