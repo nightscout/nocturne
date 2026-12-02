@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Controllers.V4.Monitoring;
@@ -220,7 +221,7 @@ public class DndWindowsControllerTests
 
         var result = await controller.Create(Request(id, DndScope.Lows), CancellationToken.None);
 
-        result.Result.Should().BeOfType<ConflictObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status409Conflict);
 
         // The other tenant's window is untouched.
         await using var db = sqlite.CreateContext(otherTenant);
@@ -242,7 +243,7 @@ public class DndWindowsControllerTests
                 EndsAt = Now.AddMinutes(-5),
             },
             CancellationToken.None);
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Fact]
@@ -256,7 +257,7 @@ public class DndWindowsControllerTests
             new CreateDndWindowRequest { Id = Guid.NewGuid(), Scope = null, StartedAt = Now },
             CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -140,8 +141,8 @@ public class AlertRulesControllerWebhookSecretTests
         var result = await controller.CreateRule(
             Rule(Channel(new string('あ', 100))), CancellationToken.None);
 
-        var bad = result.Result.Should().BeOfType<BadRequestObjectResult>().Subject;
-        JsonSerializer.Serialize(bad.Value).Should().Contain("\"message\"").And.Contain("bytes");
+        var bad = result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        bad.Detail.Should().Contain("bytes");
     }
 
     [Fact]

@@ -546,8 +546,8 @@ public class BasalInjectionControllerTests
 
         var result = await controller.DeleteBySyncIdentifier(dataSource, syncIdentifier);
 
-        result.Should().BeOfType<BadRequestObjectResult>()
-            .Which.StatusCode.Should().Be(400);
+        result.ShouldBeProblem(StatusCodes.Status400BadRequest)
+            .Detail.Should().Be("dataSource and syncIdentifier are required");
         _repoMock.Verify(
             r => r.DeleteBySyncIdentifierAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);

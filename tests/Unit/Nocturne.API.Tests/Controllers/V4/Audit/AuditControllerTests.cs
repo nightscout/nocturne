@@ -237,7 +237,7 @@ public class AuditControllerTests : IDisposable
             MutationAuditRetentionDays = 90,
         }, CancellationToken.None);
 
-        result.Should().BeOfType<BadRequestObjectResult>();
+        result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Fact]
@@ -674,9 +674,8 @@ public class AuditControllerTests : IDisposable
             MutationAuditRetentionDays = 10,
         }, CancellationToken.None);
 
-        var bad = result.Should().BeOfType<BadRequestObjectResult>().Subject;
-        bad.Value.Should().NotBeNull();
-        var payload = bad.Value!.ToString();
+        var bad = result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        var payload = bad.Detail;
         payload.Should().Contain("10");
         payload.Should().Contain("30");
     }
@@ -740,9 +739,8 @@ public class AuditControllerTests : IDisposable
             MutationAuditRetentionDays = 10,
         }, CancellationToken.None);
 
-        var bad = result.Should().BeOfType<BadRequestObjectResult>().Subject;
-        bad.Value.Should().NotBeNull();
-        var payload = bad.Value!.ToString();
+        var bad = result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        var payload = bad.Detail;
         payload.Should().Contain("10");
         payload.Should().Contain("30");
     }
@@ -778,9 +776,8 @@ public class AuditControllerTests : IDisposable
             MutationAuditRetentionDays = 10,
         }, CancellationToken.None);
 
-        var bad = result.Should().BeOfType<BadRequestObjectResult>().Subject;
-        bad.Value.Should().NotBeNull();
-        var payload = bad.Value!.ToString();
+        var bad = result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        var payload = bad.Detail;
         payload.Should().Contain("10");
         payload.Should().Contain("30");
     }

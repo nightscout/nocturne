@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -72,7 +73,7 @@ public class ProfileActivationsController : ControllerBase
         var end = to?.AsUtc() ?? DateTime.UtcNow;
         var start = from?.AsUtc() ?? end - DefaultWindow;
         if (start > end)
-            return BadRequest("from must not be after to");
+            return this.BadRequestProblem("from must not be after to");
 
         if (applied)
         {
