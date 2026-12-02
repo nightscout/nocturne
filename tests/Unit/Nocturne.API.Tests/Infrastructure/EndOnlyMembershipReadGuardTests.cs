@@ -68,8 +68,10 @@ public class EndOnlyMembershipReadGuardTests
             "a team's access to a site, not a membership",
         [$"{Repositories}/TeamRepository.Access.cs: TeamRepository.WithStaffWaitingLockedAsync"] =
             "a team's access to a site and a staff member's place in the team, which decide who an owner is told waits, not a membership",
-        [$"{Repositories}/TeamRepository.Groups.cs: TeamRepository.LockGroupPersonAsync"] =
+        [$"{Repositories}/TeamRepository.Groups.cs: TeamRepository.LockGroupAdditionsAsync"] =
             "a team's access to a site, which a site must hold to be put in a group, not a membership",
+        [$"{Repositories}/TeamRepository.Staff.cs: TeamRepository.GetPersonStaffAsync"] =
+            "a team's access to a site and a staff member's place in the team, which decide whether the panel says their access ended, not a membership",
         [$"{Repositories}/TeamRepository.Groups.cs: TeamRepository.GroupsOfAsync"] =
             "a team's access to a site, which the group list shows as ended, not a membership",
         [$"{Repositories}/TeamRepository.Groups.cs: TeamRepository.AccessesOutsideGroupsAsync"] =

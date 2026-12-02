@@ -50,6 +50,7 @@ public class DemoSubjectGatedEndpointsTests
         // Teams. The shared subject would be a manager of every team any visitor made or joined,
         // and every later visitor could run them. What is open is in DemoSubjectTeamSurfaceTests.
         { typeof(TeamsController), nameof(TeamsController.CreateTeam) },
+        { typeof(TeamsController), nameof(TeamsController.GetTeamPersonStaff) },
         { typeof(TeamsController), nameof(TeamsController.RenameTeam) },
         { typeof(TeamsController), nameof(TeamsController.RemoveManager) },
         { typeof(TeamsController), nameof(TeamsController.CreateManagerInvite) },

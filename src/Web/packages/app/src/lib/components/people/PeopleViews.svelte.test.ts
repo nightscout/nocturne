@@ -128,6 +128,7 @@ const nav = vi.hoisted(() => ({
 }));
 
 vi.mock("$app/navigation", () => ({
+  goto: async () => {},
   replaceState: (url: string | URL) => {
     nav.address = new URL(url, nav.address.href);
   },

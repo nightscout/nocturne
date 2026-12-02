@@ -118,7 +118,7 @@
             {#if rule.team?.id && linkTeams}
               <a
                 class="block w-fit text-muted-foreground underline underline-offset-4"
-                href={resolve("/(authenticated)/settings/teams/[teamId]", { teamId: rule.team.id })}
+                href={resolve("/(authenticated)/people/rules")}
                 data-testid="attention-rule-team"
               >
                 Team: {rule.team.name}

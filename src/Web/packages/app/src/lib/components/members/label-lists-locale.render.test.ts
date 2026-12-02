@@ -4,7 +4,7 @@ import * as main from "../../../../../../locales/main.loader.server.svelte.js";
 import type { JoinInviteInfo, TeamSiteAccess } from "@nocturne/api-client";
 import type { SupportedLocale } from "#lib/stores/appearance-store.svelte.js";
 import { renderInLanguage } from "#lib/test-fixtures/render-in-language.js";
-import TeamSitesSection from "../teams/TeamSitesSection.svelte";
+import TeamSiteTerms from "../teams/TeamSiteTerms.svelte";
 import InviteSummary from "./InviteSummary.svelte";
 
 const site: TeamSiteAccess = {
@@ -24,7 +24,7 @@ const invite: JoinInviteInfo = {
 };
 
 const sites = (language: SupportedLocale) =>
-  renderInLanguage(language, { component: TeamSitesSection, viewProps: { sites: [site], narrowsToGroups: false } });
+  renderInLanguage(language, { component: TeamSiteTerms, viewProps: { site } });
 
 const inviteSummary = (language: SupportedLocale) =>
   renderInLanguage(language, { component: InviteSummary, viewProps: { invite, signedIn: false } });

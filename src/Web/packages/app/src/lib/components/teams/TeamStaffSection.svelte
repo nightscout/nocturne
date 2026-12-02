@@ -1,11 +1,14 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { tick } from "svelte";
   import * as Card from "#lib/components/ui/card/index.js";
+  import { Badge } from "#lib/components/ui/badge/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
+  import * as InputGroup from "#lib/components/ui/input-group/index.js";
+  import { EmptyState } from "#lib/components/shared/index.js";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
-  import Pencil from "@lucide/svelte/icons/pencil";
-  import UserMinus from "@lucide/svelte/icons/user-minus";
+  import Search from "@lucide/svelte/icons/search";
   import StaffNarrowing from "#lib/components/teams/StaffNarrowing.svelte";
   import StaffNarrowingFields, {
     NO_CEILING,
@@ -21,20 +24,43 @@
   import { Now } from "#lib/hooks/now.svelte.js";
   import { plural } from "#lib/utils/plural.js";
   import { teamProblemMessages } from "#lib/teams/problem-messages.svelte.js";
-  import type { TeamStaffMember, TeamSuggestableRole } from "@nocturne/api-client";
+  import type { TeamGroup, TeamStaffMember, TeamSuggestableRole } from "@nocturne/api-client";
 
   interface Props {
     teamId: string;
     teamName: string;
     staff: TeamStaffMember[];
+    groups: TeamGroup[];
     roles: TeamSuggestableRole[];
     /** The team's staff see only the people in their groups. */
     narrowsToGroups: boolean;
+    onInvite: () => void;
+    /** Which people the staff reach, under the heading. */
+    reach?: Snippet;
   }
 
-  let { teamId, teamName, staff, roles, narrowsToGroups }: Props = $props();
+  let { teamId, teamName, staff, groups, roles, narrowsToGroups, onInvite, reach }: Props = $props();
+
+  /** From this many staff the list offers a search. */
+  const SEARCH_FROM = 11;
 
   const now = new Now(60_000);
+  const headingId = $props.id();
+
+  let query = $state("");
+  const shown = $derived(
+    query.trim() === ""
+      ? staff
+      : staff.filter((m) => (m.displayName ?? "").toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())),
+  );
+  const groupsOf = $derived(
+    new Map(
+      staff.map((m) => [
+        m.subjectId ?? "",
+        groups.filter((g) => (g.staff ?? []).some((s) => s.subjectId === m.subjectId)).map((g) => g.name ?? ""),
+      ]),
+    ),
+  );
 
   let editingId = $state<string | null>(null);
   let ceiling = $state(NO_CEILING);
@@ -45,9 +71,7 @@
   let editError = $state<string | null>(null);
 
   const keepsStoredEnd = $derived(!!storedEnd && endDay === accessEndDay(storedEnd));
-  const endIsOffered = $derived(
-    keepsStoredEnd || isAccessEndChoiceValid(endDay, { now: now.current }),
-  );
+  const endIsOffered = $derived(keepsStoredEnd || isAccessEndChoiceValid(endDay, { now: now.current }));
 
   function startEdit(member: TeamStaffMember) {
     editingId = member.subjectId ?? null;
@@ -103,47 +127,63 @@
       await removeStaff({ teamId, subjectId });
       if (editingId === subjectId) editingId = null;
     } catch (err) {
-      removeError = describeSubmitError(
-        err,
-        "Could not remove the staff member. Try again.",
-        teamProblemMessages(),
-      );
+      removeError = describeSubmitError(err, "Could not remove the staff member. Try again.", teamProblemMessages());
     } finally {
       removingId = null;
     }
+    await tick();
+    document.getElementById(headingId)?.focus();
   }
 </script>
 
-<Card.Root>
-  <Card.Header>
-    <Card.Title>Staff</Card.Title>
-    <Card.Description>
-      {#if narrowsToGroups}
-        The people who work for the team. A staff member can see a site when the site lets them in and they are in a
-        group with the site.
-      {:else}
-        The people who work for the team. A staff member can see a site when the site lets them in.
-      {/if}
-    </Card.Description>
-  </Card.Header>
-  <Card.Content>
-    {#if removeError}
-      <p class="mb-3 text-sm text-destructive" role="alert">{removeError}</p>
+<section class="space-y-3" aria-labelledby={headingId}>
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <h2 id={headingId} tabindex="-1" class="text-lg font-semibold outline-none">Staff</h2>
+    {#if staff.length >= SEARCH_FROM}
+      <InputGroup.Root class="w-full @md:w-64">
+        <InputGroup.Addon>
+          <Search aria-hidden="true" />
+        </InputGroup.Addon>
+        <InputGroup.Input type="search" bind:value={query} placeholder="Search staff" aria-label="Search staff" />
+      </InputGroup.Root>
     {/if}
-    {#if staff.length === 0}
-      <p class="text-sm text-muted-foreground">
-        This team has no staff. Make a link in Invite staff to add a staff member.
-      </p>
-    {:else}
+  </div>
+  {@render reach?.()}
+  {#if removeError}
+    <p class="text-sm text-destructive" role="alert">{removeError}</p>
+  {/if}
+  {#if staff.length === 0}
+    <EmptyState
+      variant="dashed"
+      art="people-group"
+      size="compact"
+      title="This team has no staff"
+      headingLevel={3}
+      body="A staff member joins with a link that you send them."
+    >
+      {#snippet action()}
+        <Button variant="outline" onclick={onInvite}>Invite a staff member</Button>
+      {/snippet}
+    </EmptyState>
+  {:else if shown.length === 0}
+    <p class="text-sm text-muted-foreground">No staff member matches the search.</p>
+  {:else}
+    <Card.Root size="flush">
       <ul class="divide-y" bind:this={list}>
-        {#each staff as member (member.subjectId)}
+        {#each shown as member (member.subjectId)}
           {@const approved = member.sitesApproved ?? 0}
           {@const pending = member.sitesPending ?? 0}
           {@const blocked = member.sitesBlocked ?? 0}
-          <li class="space-y-3 py-3">
+          {@const memberGroups = groupsOf.get(member.subjectId ?? "") ?? []}
+          <li class="space-y-4 px-4 py-3 @md:px-6">
             <div class="flex flex-col gap-2 @md:flex-row @md:items-start @md:justify-between">
-              <div class="min-w-0 space-y-1">
-                <p class="truncate font-medium">{member.displayName}</p>
+              <div class="min-w-0 space-y-0.5">
+                <p class="flex flex-wrap items-center gap-2">
+                  <span class="truncate font-medium">{member.displayName}</span>
+                  {#if member.hasEnded}
+                    <Badge variant="outline" size="sm">Access ended</Badge>
+                  {/if}
+                </p>
                 <p class="text-sm text-muted-foreground">
                   <StaffNarrowing narrowing={member.narrowing} {roles} hasEnded={member.hasEnded} />
                 </p>
@@ -169,19 +209,24 @@
                     {/if}
                   </p>
                 {/if}
+                {#if memberGroups.length > 0}
+                  <ul class="flex flex-wrap gap-1 pt-1" aria-label={`Groups of ${member.displayName}`}>
+                    {#each memberGroups as name (name)}
+                      <li><Badge variant="secondary" size="sm">{name}</Badge></li>
+                    {/each}
+                  </ul>
+                {/if}
               </div>
-              <div class="flex shrink-0 gap-2">
+              <div class="flex shrink-0 gap-1">
                 <Button
-                  variant="outline"
-                  size="sm"
+                  variant="ghost"
+                  size="touch-sm"
                   aria-label={`Edit ${member.displayName}`}
                   aria-expanded={editingId === member.subjectId}
                   data-staff-edit={member.subjectId}
                   disabled={saving || removingId !== null}
-                  onclick={() =>
-                    editingId === member.subjectId ? closeEdit() : startEdit(member)}
+                  onclick={() => (editingId === member.subjectId ? closeEdit() : startEdit(member))}
                 >
-                  <Pencil class="mr-2 h-4 w-4" />
                   Edit
                 </Button>
                 <ConfirmDialog
@@ -193,15 +238,13 @@
                   {#snippet trigger(props)}
                     <Button
                       {...props}
-                      variant="outline-destructive"
-                      size="sm"
+                      variant="ghost-destructive"
+                      size="touch-sm"
                       aria-label={`Remove ${member.displayName}`}
                       disabled={saving || removingId !== null}
                     >
                       {#if removingId === member.subjectId}
-                        <Loader2 class="mr-2 h-4 w-4 animate-spin" />
-                      {:else}
-                        <UserMinus class="mr-2 h-4 w-4" />
+                        <Loader2 class="animate-spin" aria-hidden="true" />
                       {/if}
                       Remove
                     </Button>
@@ -215,7 +258,7 @@
 
             {#if editingId === member.subjectId}
               <form
-                class="space-y-4 rounded-lg border bg-muted/30 p-4"
+                class="max-w-xl space-y-4 pb-1"
                 novalidate
                 aria-label={`Change the access of ${member.displayName}`}
                 onsubmit={(e) => {
@@ -239,13 +282,13 @@
                   <p class="text-sm text-destructive" role="alert">{editError}</p>
                 {/if}
                 <div class="flex gap-2">
-                  <Button type="submit" disabled={saving || !endIsOffered}>
+                  <Button type="submit" size="sm" disabled={saving || !endIsOffered}>
                     {#if saving}
-                      <Loader2 class="mr-2 h-4 w-4 animate-spin" />
+                      <Loader2 class="animate-spin" aria-hidden="true" />
                     {/if}
                     Save
                   </Button>
-                  <Button type="button" variant="ghost" disabled={saving} onclick={closeEdit}>
+                  <Button type="button" variant="ghost" size="sm" disabled={saving} onclick={closeEdit}>
                     Cancel
                   </Button>
                 </div>
@@ -254,6 +297,6 @@
           </li>
         {/each}
       </ul>
-    {/if}
-  </Card.Content>
-</Card.Root>
+    </Card.Root>
+  {/if}
+</section>

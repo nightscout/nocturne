@@ -281,6 +281,75 @@ public partial class TeamRepository
             s.InNoGroup)).ToList();
     }
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Goes by the same tests as the counts of <see cref="StaffOfAsync"/>, so the two agree. A site's stop
+    /// (<see cref="TeamReasons.Blocked"/>) and an owner's decline (<see cref="TeamReasons.DeclineApplies"/>) are
+    /// never read here: a staff member they keep out falls to a cannot with no reason, like any other cause on
+    /// the site's side.
+    /// </remarks>
+    public virtual async Task<TeamPersonStaffList?> GetPersonStaffAsync(
+        Guid teamId, Guid callerSubjectId, Guid tenantId, DateTime now, CancellationToken ct)
+    {
+        await using var db = await contexts.CreatePlatformAsync(ct);
+        if (!await IsManagerAsync(db, teamId, callerSubjectId, ct))
+            return null;
+
+        var access = await db.TeamTenantAccess.AsNoTracking()
+            .Where(a => a.TeamId == teamId && a.TenantId == tenantId)
+            .Select(a => new { a.Id, a.Tenant!.DisplayName, a.Team!.StaffReach, a.AccessEndsAt })
+            .FirstOrDefaultAsync(ct);
+        if (access is null)
+            return null;
+
+        var accessId = access.Id;
+        var staff = await db.TeamMembers.AsNoTracking()
+            .Where(m => m.TeamId == teamId && m.Kind == TeamMemberKind.Staff)
+            .Select(m => new
+            {
+                m.SubjectId,
+                DisplayName = m.Subject!.Name,
+                m.EndsAt,
+                HasRow = db.TeamSiteStaff.Any(s => s.TeamMemberId == m.Id && s.TeamTenantAccessId == accessId),
+                Sees = db.TeamSiteStaff.Where(s => s.TeamMemberId == m.Id && s.TeamTenantAccessId == accessId)
+                    .Any(TeamReasons.GivesReason),
+                Waits = db.TeamSiteStaff.Where(s => s.TeamMemberId == m.Id && s.TeamTenantAccessId == accessId)
+                    .Any(TeamReasons.Waits),
+                RowSharesGroup = db.TeamSiteStaff.Where(s => s.TeamMemberId == m.Id && s.TeamTenantAccessId == accessId)
+                    .Any(TeamReasons.SharesGroup),
+                MemberSharesGroup = m.GroupPlaces.AsQueryable().Where(TeamReasons.PlaceAgrees)
+                    .Any(g => g.TeamGroup!.People.Any(p => p.TenantId == tenantId)),
+            })
+            .ToListAsync(ct);
+
+        var narrowsToGroups = access.StaffReach == TeamStaffReach.TheirGroups;
+        var accessEnded = MembershipLiveness.HasEnded(access.AccessEndsAt, now);
+        var list = staff
+            .Select(s =>
+            {
+                (string State, string? Reason) seen =
+                    accessEnded || MembershipLiveness.HasEnded(s.EndsAt, now) ? (TeamPersonStaffState.Cannot, TeamPersonStaffReason.Ended)
+                    : s.Sees ? (TeamPersonStaffState.Sees, null)
+                    : s.Waits ? (TeamPersonStaffState.Waits, null)
+                    : narrowsToGroups && !(s.HasRow ? s.RowSharesGroup : s.MemberSharesGroup)
+                        ? (TeamPersonStaffState.Cannot, TeamPersonStaffReason.NotInGroup)
+                    : (TeamPersonStaffState.Cannot, null);
+                return new TeamPersonStaff(s.SubjectId, s.DisplayName, seen.State, seen.Reason);
+            })
+            .OrderBy(s => StateOrder(s.State))
+            .ThenBy(s => s.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(s => s.SubjectId)
+            .ToList();
+        return new TeamPersonStaffList(tenantId, access.DisplayName, list);
+
+        static int StateOrder(string state) => state switch
+        {
+            TeamPersonStaffState.Sees => 0,
+            TeamPersonStaffState.Waits => 1,
+            _ => 2,
+        };
+    }
+
     private static async Task<IReadOnlyList<TeamStaffInviteSummary>> LiveStaffInvitesAsync(
         NocturneDbContext db, Guid teamId, DateTime now, CancellationToken ct)
     {

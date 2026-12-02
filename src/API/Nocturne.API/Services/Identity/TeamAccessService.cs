@@ -175,21 +175,19 @@ public sealed class TeamAccessService(
     public Task<OwnerDecision> UnblockStaffAsync(Guid tenantId, Guid callerSubjectId, Guid subjectId, CancellationToken ct) =>
         AnnouncedAsync(TeamReasonWrites.BlockStaffAsync(contexts, grantRevocation, tenantId, callerSubjectId, subjectId, false, Now, ct));
 
-    /// <summary>A manager puts a site in the team's group (<see cref="TeamRepository.LockGroupPersonAsync"/>).</summary>
-    public Task<TeamGroupChange> AddGroupPersonAsync(Guid teamId, Guid callerSubjectId, Guid groupId, Guid tenantId, CancellationToken ct) =>
-        AnnouncedAsync(TeamReasonWrites.ChangeGroupPersonAsync(contexts, grantRevocation, teamId, callerSubjectId, groupId, tenantId, true, Now, ct));
-
-    /// <summary>A manager takes a site out of the team's group (<see cref="TeamRepository.LockGroupPersonAsync"/>).</summary>
+    /// <summary>A manager takes a site out of the team's group (<see cref="TeamRepository.LockGroupPersonRemovalAsync"/>).</summary>
     public Task<TeamGroupChange> RemoveGroupPersonAsync(Guid teamId, Guid callerSubjectId, Guid groupId, Guid tenantId, CancellationToken ct) =>
-        AnnouncedAsync(TeamReasonWrites.ChangeGroupPersonAsync(contexts, grantRevocation, teamId, callerSubjectId, groupId, tenantId, false, Now, ct));
+        AnnouncedAsync(TeamReasonWrites.RemoveGroupPersonAsync(contexts, grantRevocation, teamId, callerSubjectId, groupId, tenantId, Now, ct));
 
-    /// <summary>A manager puts a staff member in the team's group (<see cref="TeamRepository.LockGroupStaffAsync"/>).</summary>
-    public Task<TeamGroupChange> AddGroupStaffAsync(Guid teamId, Guid callerSubjectId, Guid groupId, Guid staffSubjectId, CancellationToken ct) =>
-        AnnouncedAsync(TeamReasonWrites.ChangeGroupStaffAsync(contexts, grantRevocation, teamId, callerSubjectId, groupId, staffSubjectId, true, Now, ct));
-
-    /// <summary>A manager takes a staff member out of the team's group (<see cref="TeamRepository.LockGroupStaffAsync"/>).</summary>
+    /// <summary>A manager takes a staff member out of the team's group (<see cref="TeamRepository.LockGroupStaffRemovalAsync"/>).</summary>
     public Task<TeamGroupChange> RemoveGroupStaffAsync(Guid teamId, Guid callerSubjectId, Guid groupId, Guid staffSubjectId, CancellationToken ct) =>
-        AnnouncedAsync(TeamReasonWrites.ChangeGroupStaffAsync(contexts, grantRevocation, teamId, callerSubjectId, groupId, staffSubjectId, false, Now, ct));
+        AnnouncedAsync(TeamReasonWrites.RemoveGroupStaffAsync(contexts, grantRevocation, teamId, callerSubjectId, groupId, staffSubjectId, Now, ct));
+
+    /// <summary>A manager puts sites and staff members in the team's group (<see cref="TeamRepository.LockGroupAdditionsAsync"/>).</summary>
+    public Task<TeamGroupChange> AddToGroupAsync(
+        Guid teamId, Guid callerSubjectId, Guid groupId, IReadOnlyCollection<Guid> tenantIds,
+        IReadOnlyCollection<Guid> staffSubjectIds, CancellationToken ct) =>
+        AnnouncedAsync(TeamReasonWrites.AddToGroupAsync(contexts, grantRevocation, teamId, callerSubjectId, groupId, tenantIds, staffSubjectIds, Now, ct));
 
     /// <inheritdoc cref="TeamRepository.LockGroupDeletionAsync"/>
     public Task<TeamGroupChange> DeleteGroupAsync(Guid teamId, Guid callerSubjectId, Guid groupId, CancellationToken ct) =>

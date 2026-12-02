@@ -84,7 +84,7 @@ function settingsGroups(): SettingsGroup[] {
         },
         {
           title: "Teams",
-          description: "The teams that you are a member of, and their managers.",
+          description: "The teams that you are a member of.",
           href: "/settings/teams",
           icon: UsersRound,
           needsTeamReads: true,

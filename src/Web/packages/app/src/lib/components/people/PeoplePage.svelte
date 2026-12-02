@@ -39,6 +39,7 @@
   import PeopleRoster from "./PeopleRoster.svelte";
   import PeopleRuleStrip from "./PeopleRuleStrip.svelte";
   import PeopleSearch from "./PeopleSearch.svelte";
+  import PeopleTeamsLink from "./PeopleTeamsLink.svelte";
   import PeopleTabs from "./PeopleTabs.svelte";
   import PeopleViewsManager from "./PeopleViewsManager.svelte";
   import TabFallback from "./TabFallback.svelte";
@@ -621,6 +622,7 @@
       </p>
     </div>
     <div class="flex w-full flex-wrap items-center gap-1 @2xl:ml-auto @2xl:w-auto">
+      <PeopleTeamsLink />
       <Button variant="ghost-muted" size="sm" href={resolve("/(authenticated)/people/rules")}>
         <Flag aria-hidden="true" />
         Flag rules

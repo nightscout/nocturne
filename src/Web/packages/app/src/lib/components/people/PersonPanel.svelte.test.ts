@@ -38,6 +38,7 @@ const reads = vi.hoisted(() => ({
 const nav = vi.hoisted(() => ({ address: new URL("http://localhost/") }));
 
 vi.mock("$app/navigation", () => ({
+  goto: async () => {},
   replaceState: (url: string | URL) => {
     nav.address = new URL(url, nav.address.href);
   },

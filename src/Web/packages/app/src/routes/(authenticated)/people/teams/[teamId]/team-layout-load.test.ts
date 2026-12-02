@@ -4,7 +4,7 @@ const getTeam = vi.hoisted(() => vi.fn());
 
 vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({ getTeam }));
 
-import { load } from "./+page.js";
+import { load } from "./+layout.js";
 
 function eventFor(parentData: { refusedAsDemoSubject?: boolean } = {}) {
   return {
@@ -13,7 +13,7 @@ function eventFor(parentData: { refusedAsDemoSubject?: boolean } = {}) {
   } as unknown as Parameters<typeof load>[0];
 }
 
-describe("team page load", () => {
+describe("team layout load", () => {
   it("lets a 404 for the team reach the error page instead of rendering the page", async () => {
     const notFound = { status: 404, body: { message: "Not found" } };
     getTeam.mockReset();
@@ -21,13 +21,6 @@ describe("team page load", () => {
 
     await expect(load(eventFor())).rejects.toBe(notFound);
     expect(getTeam).toHaveBeenCalledWith("t1");
-  });
-
-  it("loads for a team the person is in", async () => {
-    getTeam.mockReset();
-    getTeam.mockResolvedValue({ id: "t1" });
-
-    await expect(load(eventFor())).resolves.toBeUndefined();
   });
 
   it("asks the API for nothing when it refuses the viewer as the demo subject", async () => {

@@ -289,7 +289,7 @@ Components come from shadcn-svelte, extended in `packages/ui` with Tailwind Vari
 - **Style:** a hairline `--input` stroke, 8px radius, 36px height, 12px padding, and `shadow-xs`. In dark mode the fill is a 30% input tint.
 - **Focus:** `--ring` border with a 3px ring at 50%, the same as buttons.
 - **Error / Valid / Disabled:** `aria-invalid` switches to a destructive border and ring. `data-valid` (a value the server accepted) shows a 60% success border. Disabled fields are at 50% opacity.
-- **Variants:** `code` (centred, uppercase, wide-tracked, for pairing codes) and `title` (borderless in-place rename that shows its border on focus). The `heading` size sets a `title` at 18px semibold, for a heading edited in place such as a custom report's title.
+- **Variants:** `code` (centred, uppercase, wide-tracked, for pairing codes) and `title` (borderless in-place rename that shows its border on focus). The `heading` size sets a `title` at 18px semibold, for a heading edited in place such as a custom report's title. The `page-title` size sets it at the page `h1`'s 24px bold, for a page whose name its owner renames in place, such as a team.
 
 ### Navigation
 The sidebar navigation is a list of rows, each a 16px Lucide icon with 14px text, 8px padding, and 8px rounding. The hovered or active row takes a `--sidebar-accent` fill, and the active row is set in medium weight. Groups expand with a chevron. The sidebar collapses to icons, and the current-reading tile collapses with it (`xs` size). On mobile the sidebar becomes a sheet behind a trigger.
@@ -308,6 +308,9 @@ The dashboard header leads with the current reading, followed by one wrapping li
 
 ### Lists of links
 Indexes of destinations, such as the reports hub, the settings hub and the portal's docs and install pages, are ruled lists: a row per link with title, description and a trailing chevron, and a hover fill of `--accent` at 50%. They are not grids of cards with icon tiles.
+
+### Detail page
+A page about one thing with several parts, such as a team, is one header and then sections, not a stack of cards. The header is the page header with the thing's facts on one muted line under the `h1` (counts joined by middots), the one primary action at the top right, and the rare or destructive actions (leave, delete) in a ghost `Ellipsis` menu beside it. When the parts outgrow one page they split into link tabs: each tab is its own address with a count beside its label, and the current one takes a `--muted` fill and `aria-current="page"`. Each section is an 18px semibold `h2` outside any card, an optional muted line under it, and its rows in one `Card size="flush"` divided by rules, at 16px × 12px padding that widens to 24px at the `md` container width. A clickable row is `Item variant="row" size="flush"`, so it lines up with the static rows. A row edits in place, with no tile around the form. Creating a link or an invite is one dialog with a kind step, opened from the header, not a form card for each kind.
 
 ### Glucose Value Indicator (signature)
 The current reading is a solid tile filled with the range colour, holding the value in heavy numerals, with a trend arrow, the delta, and the age of the reading beside it. It comes in `lg` (dashboard and top bar), `sm` (sidebar), and `xs` (collapsed sidebar). It pulses once when the value changes. When the reading is stale, the fill drops to `--muted`. When the connection is lost, the border turns dashed, and stale plus disconnected flashes the border. The value is never shown without its age.
