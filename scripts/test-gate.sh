@@ -309,26 +309,27 @@ run_logged() {
   return "$status"
 }
 
+# A port the OS reports free, bound as vite binds the browser API; see vitest.browser.config.ts.
+free_browser_port() {
+  node -e 'const s = require("net").createServer(); s.listen(0, "localhost", () => { console.log(s.address().port); s.close(); })'
+}
+export -f free_browser_port
+
 vitest_run() {
-  local kind=$1 config=$2
+  local kind=$1 config=$2 browser=
   shift 2
+  [ "$config" = vitest.browser.config.ts ] && browser=1
   JSON="$LOG_DIR/$(date +%Y%m%d-%H%M%S)-$(basename "$REPO_ROOT")-$kind-$$.json"
   mkdir -p "$LOG_DIR"
   rm -f "$JSON"
   # As CI: the workspace packages the app imports built, and .svelte-kit (its tsconfig) generated.
   run_logged "$kind" "vitest $config $*" \
-    bash -c 'cd "$1" && shift && node tools/ensure-check-deps.mjs && pnpm exec svelte-kit sync && exec pnpm exec vitest run "$@"' _ "$APP_DIR" \
+    bash -c 'cd "$1" && browser=$2 && shift 2 && node tools/ensure-check-deps.mjs && pnpm exec svelte-kit sync \
+      && if [ -n "$browser" ] && [ -z "${VITEST_BROWSER_API_PORT:-}" ]; then
+        VITEST_BROWSER_API_PORT=$(free_browser_port) && export VITEST_BROWSER_API_PORT \
+          || echo "test-gate: no free port for the browser API; vitest uses its default" >&2
+      fi && exec pnpm exec vitest run "$@"' _ "$APP_DIR" "$browser" \
       --config "$config" --reporter=default --reporter=json --outputFile.json="$(display_path "$JSON")" "$@"
-}
-
-# Windows refuses to bind a port in one of its excluded ranges (EACCES), and vite retries only a busy
-# one, so a browser run names a port the OS reports free unless the caller already chose one.
-use_free_browser_port() {
-  [ -n "${VITEST_BROWSER_API_PORT:-}" ] && return 0
-  local port
-  port=$(node -e 'const s = require("net").createServer(); s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); })') \
-    || { say "no free port for the browser API; vitest uses its default"; return 0; }
-  export VITEST_BROWSER_API_PORT=$port
 }
 
 # Test file arguments, made relative to the app package so vitest's filters match them.
@@ -382,13 +383,11 @@ case "$mode" in
   web)
     [ $# -ge 1 ] || { say "web needs at least one test file"; exit 2; }
     mapfile -t files < <(app_relative_files "$@")
-    use_free_browser_port
     vitest_run web vitest.browser.config.ts "${files[@]}"
     ;;
   web-changed)
     base=${1:-origin/main}
     since=$(git -C "$REPO_ROOT" merge-base HEAD "$base") || { say "no merge base with $base"; exit 2; }
-    use_free_browser_port
     vitest_run web-changed vitest.browser.config.ts --changed "$since" --passWithNoTests
     ;;
   web-unit)
@@ -398,7 +397,6 @@ case "$mode" in
     ;;
   full-web)
     say "full browser suite: usually leave this to CI"
-    use_free_browser_port
     vitest_run full-web vitest.browser.config.ts
     ;;
   run)

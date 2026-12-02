@@ -6,7 +6,7 @@ import { defineConfig } from "vitest/config";
 import { exclude } from "./coverage-sources.js";
 
 // Vite retries a busy port but rethrows EACCES, which Windows answers for a port in a range it
-// excludes, so a local run can name a port it knows is free. Unset, vitest keeps its default.
+// excludes, so a local run can name a port it knows is free (scripts/test-gate.sh does).
 const browserApiPort = Number.parseInt(
   process.env.VITEST_BROWSER_API_PORT ?? "",
   10
