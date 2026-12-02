@@ -31,7 +31,7 @@ public partial class CiRunnerTests
     [Fact]
     public void TheWorkflowRunsEveryRunner()
     {
-        var workflow = File.ReadAllText(Path.Combine(RepositoryRoot(), ".github", "workflows", "tests.yml"));
+        var workflow = File.ReadAllText(Path.Join(RepositoryRoot(), ".github", "workflows", "tests.yml"));
 
         var match = MatrixRunners().Match(workflow);
 
@@ -78,7 +78,7 @@ public partial class CiRunnerTests
     {
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
         {
-            if (Directory.Exists(Path.Combine(directory.FullName, ".github", "workflows")))
+            if (Directory.Exists(Path.Join(directory.FullName, ".github", "workflows")))
                 return directory.FullName;
         }
 
