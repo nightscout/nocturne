@@ -19,6 +19,13 @@ public readonly record struct InsulinRecords(
     PumpSuspensions Suspensions,
     List<BasalInjection> BasalInjections);
 
+/// <summary>What <see cref="InsulinDeliveryReader.ScheduledBasalFillAsync"/> adds to a pump's reported basal.</summary>
+/// <param name="Pieces">The schedule over the time no reported delivery covers.</param>
+/// <param name="Uncounted">
+/// Whether some of that time has no schedule either, so the basal the pump delivered then is not counted.
+/// </param>
+public sealed record ScheduledBasalFill(List<TempBasal> Pieces, bool Uncounted);
+
 /// <summary>The records <see cref="InsulinDeliveryReader.Calculate"/> computes the insulin delivery figures from.</summary>
 public sealed record InsulinDeliveryRecords(InsulinRecords Insulin, List<CarbIntake> Carbs)
 {
@@ -158,44 +165,74 @@ public sealed class InsulinDeliveryReader(
         new(profile, overrides ?? await ScheduledBasal.OverridesAsync(stateSpans, from, to, ct));
 
     /// <summary>
+    /// The <see cref="TempBasal.Device"/> of every <see cref="ScheduledBasalFillAsync"/> piece. PostgreSQL text
+    /// cannot hold a NUL, so no stored record carries it, and
+    /// <see cref="StatisticsService.ClipOverlappingTempBasals"/> never ranks the fill into a real stream.
+    /// </summary>
+    public const string ScheduledBasalFillDevice = "\0scheduled-basal-fill";
+
+    /// <summary>
     /// One <see cref="TempBasalOrigin.Scheduled"/> temp basal per step of <see cref="ScheduledBasal"/> over
-    /// <c>[startUtc, endUtc]</c>, leaving out the time of <paramref name="suspensions"/>: a suspended pump
-    /// delivers nothing, and <see cref="StatisticsService.ClipOverlappingTempBasals"/> reads a suspension as
-    /// no delivery; <paramref name="untilMills"/> bounds a suspension still open. The schedule is the
-    /// profile's, read by <see cref="ReadProfileBasalSegmentsAsync"/> unless the caller passes
+    /// <c>[startUtc, endUtc]</c>, for the time no piece <see cref="StatisticsService.DeliveredWithin"/> reads
+    /// from <paramref name="tempBasals"/> and <paramref name="suspensions"/> covers: a pump runs its schedule
+    /// wherever it reports no temp basal, and a closed loop that uploads only its temps leaves the time between
+    /// them to the schedule. <paramref name="untilMills"/> bounds a record or a suspension still open. The
+    /// schedule is the profile's, read by <see cref="ReadProfileBasalSegmentsAsync"/> unless the caller passes
     /// <paramref name="profileSegments"/>, under the override scale factors, which the caller may pass as
     /// <paramref name="overrides"/>.
     /// </summary>
-    public async Task<List<TempBasal>> ScheduledBasalPiecesAsync(
+    /// <remarks>
+    /// When <paramref name="tempBasals"/> or <paramref name="algorithmBoluses"/> hold a record, the pump is a
+    /// closed loop, and the window's time before the first of them is neither filled nor
+    /// <see cref="ScheduledBasalFill.Uncounted"/>: it may predate the loop's uploads, and a schedule over it
+    /// would be history no record shows. A temp read from before the window shows the loop was uploading, so the
+    /// bound is then the window's start.
+    /// </remarks>
+    public async Task<ScheduledBasalFill> ScheduledBasalFillAsync(
+        IEnumerable<TempBasal> tempBasals,
+        IEnumerable<Bolus> algorithmBoluses,
+        PumpSuspensions suspensions,
         DateTime startUtc,
         DateTime endUtc,
-        PumpSuspensions suspensions,
         long untilMills,
         CancellationToken ct,
         IReadOnlyList<BasalSegment>? profileSegments = null,
         IReadOnlyList<ScaleFactorInterval>? overrides = null)
     {
+        var (startMills, endMills) = (startUtc.ToMills(), endUtc.ToMills());
         var scheduled = await ScheduledBasalAsync(
             stateSpanRepository,
             profileSegments ?? await ReadProfileBasalSegmentsAsync(startUtc, endUtc, ct),
-            startUtc.ToMills(),
-            endUtc.ToMills(),
+            startMills,
+            endMills,
             ct,
             overrides);
-        var suspended = IntervalSet.Of(
-            suspensions.Until(untilMills).Select(s => new MillsInterval(s.StartMills, s.EndMills!.Value)));
+        var firstLoopRecord = tempBasals.Select(t => t.StartMills)
+            .Concat(algorithmBoluses.Select(b => b.Mills))
+            .DefaultIfEmpty(startMills)
+            .Min();
+        var covered = IntervalSet.Of(StatisticsService.DeliveredWithin(tempBasals, suspensions, startUtc, untilMills)
+            .Select(p => new MillsInterval(p.StartMills, p.EndMills!.Value)))
+            .Union(IntervalSet.Of(startMills, firstLoopRecord));
         var pieces = new List<TempBasal>();
+        var steps = new List<MillsInterval>();
         foreach (var step in scheduled.Segments([]))
         {
-            suspended.ForEachGap(step.Start, step.End, (start, end) => pieces.Add(new TempBasal
+            steps.Add(new MillsInterval(step.Start, step.End));
+            covered.ForEachGap(step.Start, step.End, (start, end) => pieces.Add(new TempBasal
             {
                 StartTimestamp = start.ToUtcDateTime(),
                 EndTimestamp = end.ToUtcDateTime(),
                 Rate = step.Rate,
                 Origin = TempBasalOrigin.Scheduled,
+                Device = ScheduledBasalFillDevice,
             }));
         }
-        return pieces;
+
+        var uncounted = false;
+        covered.Union(IntervalSet.Of(steps))
+            .ForEachGap(startMills, Math.Min(endMills, untilMills), (_, _) => uncounted = true);
+        return new ScheduledBasalFill(pieces, uncounted);
     }
 
     /// <summary>Reads the profile's basal schedule over the window, as <see cref="IBasalSegmentService"/> gives it.</summary>
@@ -285,6 +322,10 @@ public sealed class InsulinDeliveryReader(
         return new InsulinDeliveryRecords(insulin, (await treatments.Carbs).ToList());
     }
 
+    /// <summary>The algorithm boluses of the window, uncapped.</summary>
+    public Task<IEnumerable<Bolus>> ReadAlgorithmBolusesAsync(DateTime from, DateTime to, CancellationToken ct) =>
+        bolusRepository.GetAsync(from, to, null, null, int.MaxValue, descending: false, kind: BolusKind.Algorithm, ct: ct);
+
     private Task<IEnumerable<Bolus>> ReadManualBolusesAsync(DateTime from, DateTime to, CancellationToken ct) =>
         bolusRepository.GetAsync(from, to, null, null, int.MaxValue, descending: false, kind: BolusKind.Manual, ct: ct);
 
@@ -299,7 +340,7 @@ public sealed class InsulinDeliveryReader(
         CancellationToken ct,
         params Task[] alongside)
     {
-        var algorithmTask = bolusRepository.GetAsync(from, to, null, null, int.MaxValue, descending: false, kind: BolusKind.Algorithm, ct: ct);
+        var algorithmTask = ReadAlgorithmBolusesAsync(from, to, ct);
         var tempBasalTask = ReadTempBasalsAsync(from, to, ct);
         var suspensionTask = ReadPumpSuspensionsAsync(from, to, ct);
 

@@ -677,7 +677,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         evidence = null;
         if (treatment.AdditionalProperties is not { } props
             || !TryGetString(props, V4Models.TempBasalOriginProvenance.OriginField, out var name)
-            || !TryParseDefinedName(name, out origin))
+            || !EnumNames.TryParseDefined(name, out origin))
             return false;
 
         if (props.ContainsKey(V4Models.TempBasalOriginProvenance.EvidenceField))
@@ -945,7 +945,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             "normal" => V4Models.BolusType.Normal,
             "square" => V4Models.BolusType.Square,
             "dual" => V4Models.BolusType.Dual,
-            _ => TryParseDefinedName<V4Models.BolusType>(bolusType, out var parsed) ? parsed : null
+            _ => EnumNames.TryParseDefined<V4Models.BolusType>(bolusType, out var parsed) ? parsed : null
         };
     }
 
@@ -958,7 +958,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             "finger" => V4Models.GlucoseType.Finger,
             "sensor" => V4Models.GlucoseType.Sensor,
-            _ => TryParseDefinedName<V4Models.GlucoseType>(glucoseType, out var parsed) ? parsed : null
+            _ => EnumNames.TryParseDefined<V4Models.GlucoseType>(glucoseType, out var parsed) ? parsed : null
         };
     }
 
@@ -2314,7 +2314,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         void EndOvertaken(PumpModeSpanClock.Transition transition, BatchTreatment batched)
         {
             DateTime? Overtaken(StateSpan s) => PumpModeSpanClock.OvertakenEnd(s, transition);
-            foreach (var open in PumpModeSpanClock.OpenAfterRelease(pumpModes, s => s == suspended, Overtaken, EndOf))
+            foreach (var open in PumpModeSpanClock.OpenAfterRelease(pumpModes, PumpModeLines.IsSuspension, Overtaken, EndOf))
             {
                 if (Overtaken(open) is { } end)
                     End(open, end, batched);
@@ -2348,7 +2348,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
                 if (keyed is null)
                 {
-                    foreach (var open in pumpModes.Where(s => s.State == suspended && EndOf(s) == null && s.StartTimestamp < at).ToList())
+                    foreach (var open in pumpModes.Where(s => PumpModeLines.IsSuspension(s.State) && EndOf(s) == null && s.StartTimestamp < at).ToList())
                         storeEnds[open] = at;
                     storeEnds[span] = StoreEnd(span);
                 }
@@ -2358,12 +2358,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 continue;
             }
 
-            if (pumpModes.Any(s => s.State == suspended && transition.Ended(s)))
+            if (pumpModes.Any(s => PumpModeLines.IsSuspension(s.State) && transition.Ended(s)))
                 continue;
 
             EndOvertaken(transition, batched);
             StateSpan? Closable() => pumpModes
-                .Where(s => s.State == suspended && EndOf(s) == null && s.StartTimestamp <= at
+                .Where(s => PumpModeLines.IsSuspension(s.State) && EndOf(s) == null && s.StartTimestamp <= at
                     && PumpModeSpanClock.EndAt(s, transition) is not null)
                 .MaxBy(s => s.StartTimestamp);
             var closable = Closable();

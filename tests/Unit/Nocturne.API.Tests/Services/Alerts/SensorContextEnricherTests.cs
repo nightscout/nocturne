@@ -792,6 +792,37 @@ public class SensorContextEnricherTests
             new PumpModeSnapshot("Suspended", now.AddMinutes(-1)));
     }
 
+    [Theory]
+    [InlineData("suspended")]
+    [InlineData("SUSPENDED")]
+    public async Task A_suspension_stored_in_another_case_is_sent_as_Suspended(string state)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        SpansStored(PumpSpan(state, now.AddMinutes(-5)), PumpSpan("automatic", now.AddMinutes(-60)));
+
+        var modes = await PumpModesFor("Suspended");
+
+        modes.Should().Equal(
+            new PumpModeSnapshot("Automatic", now.AddMinutes(-60)),
+            new PumpModeSnapshot("Suspended", now.AddMinutes(-5)));
+    }
+
+    [Theory]
+    [InlineData("suspended")]
+    [InlineData("SuSpEnDeD")]
+    public async Task A_suspension_stored_in_another_case_is_the_open_suspension(string state)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        _pumpSnapshotRepository.Setup(r => r.GetLatestAsync(null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PumpSnapshot { Timestamp = now.AddMinutes(-2) });
+        SpansStored(PumpSpan(state, now.AddMinutes(-3)));
+        var rule = MakeRule(AlertConditionType.PumpSuspended, SuspendedRule);
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
+
+        enriched.ActivePumpSuspension!.StartedAt.Should().Be(now.AddMinutes(-3));
+    }
+
     [Fact]
     public async Task Two_spans_of_one_mode_are_both_sent()
     {

@@ -2632,10 +2632,13 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         // Delivered basal splits into scheduled and additional. A temp below the scheduled rate
         // reduces the scheduled part only; a temp above it contributes the excess to additional.
-        // Additional never nets a below-schedule temp against a rising one.
+        // Additional never nets a below-schedule temp against a rising one. A temp with no schedule
+        // in force has no split, and then neither has the period: a split of part of it would read
+        // as the whole.
         var tempBasalInsulin = 0.0;
         var scheduledBasalInsulin = 0.0;
         var additionalBasalInsulin = 0.0;
+        var splitKnown = true;
         var tempBasalCount = 0;
         foreach (var tb in DeliveredWithin(tempBasals, suspensions, startDate, untilMills))
         {
@@ -2653,13 +2656,11 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             }
             else if (tb.Origin == TempBasalOrigin.Scheduled)
             {
-                // Scheduled origin without explicit ScheduledRate — entire amount is scheduled
                 scheduledBasalInsulin += insulin;
             }
             else
             {
-                // No ScheduledRate and non-scheduled origin — attribute to additional
-                additionalBasalInsulin += insulin;
+                splitKnown = false;
             }
         }
 
@@ -2683,12 +2684,12 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var totalInsulin = stats.TotalBolus + totalBasal;
 
         stats.TotalBasal = ScaledRounding.Round(totalBasal, 2);
-        stats.ScheduledBasal = ScaledRounding.Round(scheduledBasalInsulin, 2);
-        stats.AdditionalBasal = ScaledRounding.Round(additionalBasalInsulin, 2);
+        stats.ScheduledBasal = splitKnown ? ScaledRounding.Round(scheduledBasalInsulin, 2) : null;
+        stats.AdditionalBasal = splitKnown ? ScaledRounding.Round(additionalBasalInsulin, 2) : null;
         stats.TotalInsulin = ScaledRounding.Round(totalInsulin, 2);
         stats.Tdd = ScaledRounding.Round(totalInsulin / stats.WindowDays, 1);
         stats.TotalBasalPerDay = ScaledRounding.Round(totalBasal / stats.WindowDays, 2);
-        stats.ScheduledBasalPerDay = ScaledRounding.Round(scheduledBasalInsulin / stats.WindowDays, 2);
+        stats.ScheduledBasalPerDay = splitKnown ? ScaledRounding.Round(scheduledBasalInsulin / stats.WindowDays, 2) : null;
         stats.BasalPercent =
             totalInsulin > 0 ? ScaledRounding.Round(totalBasal / totalInsulin * 100, 1) : 0;
         stats.BolusPercent =

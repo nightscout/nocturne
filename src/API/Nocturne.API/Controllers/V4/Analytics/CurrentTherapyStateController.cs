@@ -99,7 +99,7 @@ public class CurrentTherapyStateController : ControllerBase
             .OrderByDescending(s => s.StartTimestamp)
             .ThenByDescending(s => s.Id, StringComparer.Ordinal)
             .FirstOrDefault();
-        return Enum.TryParse<PumpModeState>(latest?.State, ignoreCase: true, out var mode) ? mode : null;
+        return PumpModeLines.ModeOf(latest?.State);
     }
 
     /// <summary>

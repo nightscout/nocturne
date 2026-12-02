@@ -1648,14 +1648,16 @@ public class InsulinDeliveryStatistics
     public double TotalBasal { get; set; }
 
     /// <summary>
-    /// Scheduled (profile) basal insulin in units for the period
+    /// Scheduled (profile) basal insulin in units for the period. Null when some basal delivered in the
+    /// period had no basal schedule in force, so its split into scheduled and additional is not known.
     /// </summary>
-    public double ScheduledBasal { get; set; }
+    public double? ScheduledBasal { get; set; }
 
     /// <summary>
-    /// Temp basal insulin above the scheduled rate (temp - scheduled) for the period
+    /// Temp basal insulin above the scheduled rate (temp - scheduled) for the period. Null when
+    /// <see cref="ScheduledBasal"/> is.
     /// </summary>
-    public double AdditionalBasal { get; set; }
+    public double? AdditionalBasal { get; set; }
 
     /// <summary>
     /// Total insulin for the period: <see cref="TotalBolus"/> plus <see cref="TotalBasal"/>
@@ -1725,9 +1727,10 @@ public class InsulinDeliveryStatistics
     public double TotalBolusPerDay { get; set; }
 
     /// <summary>
-    /// Units per day of <see cref="ScheduledBasal"/>, over <see cref="WindowDays"/>
+    /// Units per day of <see cref="ScheduledBasal"/>, over <see cref="WindowDays"/>; null when
+    /// <see cref="ScheduledBasal"/> is null.
     /// </summary>
-    public double ScheduledBasalPerDay { get; set; }
+    public double? ScheduledBasalPerDay { get; set; }
 
     /// <summary>
     /// Average manual bolus size (units): <see cref="ManualBolus"/> over <see cref="ManualBolusCount"/>

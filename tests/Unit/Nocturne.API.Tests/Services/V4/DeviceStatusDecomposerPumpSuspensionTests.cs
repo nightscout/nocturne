@@ -133,6 +133,20 @@ public class DeviceStatusDecomposerPumpSuspensionTests
         Suspensions.Should().ContainSingle(span => span.Id == open.Id && span.EndTimestamp == Noon);
     }
 
+    [Theory]
+    [InlineData("suspended")]
+    [InlineData("SUSPENDED")]
+    public async Task TrueToFalse_ClosesASuspensionStoredInAnotherCase(string state)
+    {
+        Stored(Noon.AddHours(-1), suspended: true);
+        var open = OpenSuspension("span-1", Noon.AddHours(-1));
+        open.State = state;
+
+        await _decomposer.DecomposeBatchAsync([MakeDeviceStatus("legacy-case", Noon, suspended: false)], null, WriteOrigin.Live);
+
+        _spans.Should().ContainSingle(span => span.Id == open.Id && span.State == state && span.EndTimestamp == Noon);
+    }
+
     [Fact]
     public async Task TrueToTrue_NoOp()
     {

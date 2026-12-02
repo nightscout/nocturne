@@ -156,7 +156,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// </summary>
     internal static PumpModeState? ParsePumpMode(string? value)
     {
-        if (TryParseDefinedName<PumpModeState>(value, out var mode)
+        if (EnumNames.TryParseDefined<PumpModeState>(value, out var mode)
             && mode is PumpModeState.Automatic or PumpModeState.Manual)
             return mode;
         return null;
@@ -1191,7 +1191,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
                 return [];
 
             DateTime? Overtaken(StateSpan s) => PumpModeSpanClock.OvertakenEnd(s, transition, openerOf(s));
-            var reading = PumpModeSpanClock.OpenAfterRelease(pumpModes, s => s == suspended, Overtaken);
+            var reading = PumpModeSpanClock.OpenAfterRelease(pumpModes, PumpModeLines.IsSuspension, Overtaken);
             var overtaken = End(reading, Overtaken, spans);
 
             // Guard against duplicate open spans. An uploader can emit two device statuses for the
@@ -1212,14 +1212,14 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         }
 
         // A Suspended span already ending where this transition ends one means this resume was folded before.
-        if (pumpModes.Any(s => s.State == suspended && transition.Ended(s, openerOf(s))))
+        if (pumpModes.Any(s => PumpModeLines.IsSuspension(s.State) && transition.Ended(s, openerOf(s))))
             return [];
 
         // Every open span the resume reaches is ended, not just one: leftover duplicates (created
         // before the open-guard above, or by concurrent decomposition) would keep the pump latched
         // "suspended".
         DateTime? EndAt(StateSpan s) => PumpModeSpanClock.EndAt(s, transition, openerOf(s));
-        var ended = End(PumpModeSpanClock.OpenAfterRelease(pumpModes, s => s == suspended, EndAt), EndAt, spans);
+        var ended = End(PumpModeSpanClock.OpenAfterRelease(pumpModes, PumpModeLines.IsSuspension, EndAt), EndAt, spans);
         // One ended at its own start was overtaken, not resumed.
         if (ended.Any(s => s.StartTimestamp <= transitionAt || s.EndTimestamp > s.StartTimestamp))
             return ended;

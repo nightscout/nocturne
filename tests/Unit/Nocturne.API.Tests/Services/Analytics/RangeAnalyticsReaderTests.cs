@@ -239,14 +239,15 @@ public class RangeAnalyticsReaderTests
     }
 
     [Fact]
-    public async Task ReadAsync_WithNoBasalSchedule_CountsNoScheduledBasal_AndTheWholeTempAsAdditional()
+    public async Task ReadAsync_WithNoBasalSchedule_LeavesTheSplitUnknown_AndCountsTheTotal()
     {
         SetupTempBasalWithoutAScheduledRate();
 
         var statistics = (await _insulinDelivery.ReadAsync(Start, End, CancellationToken.None)).Statistics;
 
-        statistics.ScheduledBasal.Should().Be(0);
-        statistics.AdditionalBasal.Should().Be(2);
+        statistics.TotalBasal.Should().Be(2);
+        statistics.ScheduledBasal.Should().BeNull();
+        statistics.AdditionalBasal.Should().BeNull();
     }
 
     [Fact]

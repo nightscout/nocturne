@@ -106,34 +106,35 @@ public class StatisticsController : ControllerBase
         StatisticsService.UntilMills(endUtc, _timeProvider.GetUtcNow());
 
     /// <summary>
-    /// Appends <see cref="InsulinDeliveryReader.ScheduledBasalPiecesAsync"/> when the pump reported no
-    /// temp basal and the caller holds no basal injections.
+    /// Appends <see cref="InsulinDeliveryReader.ScheduledBasalFillAsync"/>, the schedule over the time no temp
+    /// basal or suspension covers, unless the caller holds basal injections. Time with no schedule either is
+    /// counted as no delivery: no figure here says it is not exact.
     /// </summary>
     /// <remarks>
     /// <paramref name="recordedBasal"/> is basal delivered by a route other than TempBasals. One
     /// whose <see cref="StatisticsService.BasalInjectionsDeliveredWithin"/> reaches the window
-    /// suppresses the fallback: a profile baseline on top of MDI injections would double-count the
-    /// day's coverage. <c>null</c> where the caller does not read injections.
+    /// suppresses the fill: a profile baseline on top of MDI injections would double-count the
+    /// day's coverage.
     /// <paramref name="profileSegments"/> is the schedule when the caller already read it, and
     /// <paramref name="overrides"/> the override scale factors when it already read those.
     /// </remarks>
     private async Task AddScheduledBasalFallbackAsync(
         List<TempBasal> tempBasals,
+        IEnumerable<Bolus> algorithmBoluses,
         PumpSuspensions suspensions,
         DateTime startUtc,
         DateTime endUtc,
-        IReadOnlyCollection<BasalInjection>? recordedBasal,
+        IReadOnlyCollection<BasalInjection> recordedBasal,
         CancellationToken ct,
         IReadOnlyList<BasalSegment>? profileSegments = null,
         IReadOnlyList<ScaleFactorInterval>? overrides = null)
     {
         var untilMills = UntilMills(endUtc);
-        var reportedTempBasal = StatisticsService.DeliveredWithin(tempBasals, PumpSuspensions.None, startUtc, untilMills).Count > 0;
-        if (reportedTempBasal || StatisticsService.BasalInjectionsDeliveredWithin(recordedBasal ?? [], startUtc, untilMills).Count > 0)
+        if (StatisticsService.BasalInjectionsDeliveredWithin(recordedBasal, startUtc, untilMills).Count > 0)
             return;
 
-        tempBasals.AddRange(await _insulinDelivery.ScheduledBasalPiecesAsync(
-            startUtc, endUtc, suspensions, untilMills, ct, profileSegments, overrides));
+        tempBasals.AddRange((await _insulinDelivery.ScheduledBasalFillAsync(
+            tempBasals, algorithmBoluses, suspensions, startUtc, endUtc, untilMills, ct, profileSegments, overrides)).Pieces);
     }
 
     /// <summary>
@@ -641,8 +642,8 @@ public class StatisticsController : ControllerBase
     /// Gets comprehensive statistics for multiple time periods (1, 3, 7, 30, and 90 days).
     /// Reads sensor glucose, bolus, carb, and temp-basal data for the 90-day window once and slices each period from it,
     /// computes <see cref="GlucoseAnalytics"/>, <see cref="TreatmentSummary"/>, and
-    /// <see cref="InsulinDeliveryStatistics"/>, and caches the result for 5 minutes. When a period
-    /// has no temp basals, profile basal may stand in for scheduled basal. GMI reliability is
+    /// <see cref="InsulinDeliveryStatistics"/>, and caches the result for 5 minutes. Profile basal
+    /// stands in for the time a period's temp basals leave uncovered. GMI reliability is
     /// assessed per period against a recommended-days minimum suited to the period's length. Each
     /// response is narrowed to the caller's read scopes.
     /// </summary>
@@ -650,7 +651,7 @@ public class StatisticsController : ControllerBase
     /// <returns>A <see cref="MultiPeriodStatistics"/> containing a <see cref="PeriodStatistics"/>
     /// entry for each of the five standard periods.</returns>
     /// <remarks>
-    /// When a period has no temp basals, profile basal may stand in for scheduled basal; see
+    /// Profile basal stands in for the time a period's temp basals leave uncovered; see
     /// <see cref="AddScheduledBasalFallbackAsync"/> for the rest of the gate.
     /// GMI reliability is assessed per-period using context-appropriate recommended-day minimums
     /// (e.g., 1-day periods cannot require 14 days of data).
@@ -691,6 +692,7 @@ public class StatisticsController : ControllerBase
         var carbTask    = _carbIntakeRepository.GetAsync(from: (DateTime?)widestStart, to: (DateTime?)now, device: null, source: null, limit: int.MaxValue, descending: false, ct: cancellationToken);
         var sessionTask = _deviceEventRepository.GetAllCopiesAsync(widestStart, now, SensorSessionInference.SessionEventTypes, cancellationToken);
         var insulin = await _insulinDelivery.ReadRecordsAsync(widestStart, now, cancellationToken, glucoseTask, carbTask, sessionTask);
+        await _insulinDelivery.FillMissingScheduledRatesAsync(insulin.TempBasals, widestStart, now, cancellationToken);
         var allGlucose = (await glucoseTask).ToList();
         var allCarbs = (await carbTask).ToList();
         var allDeviceEvents = await sessionTask;
@@ -713,7 +715,7 @@ public class StatisticsController : ControllerBase
 
             if (StatisticsService.HasSufficientPeriodData(filteredEntries.Count))
                 await AddScheduledBasalFallbackAsync(
-                    tempBasals, insulin.Suspensions, startDate, endDate, basalInjections, cancellationToken, overrides: overrides);
+                    tempBasals, algorithmBoluses, insulin.Suspensions, startDate, endDate, basalInjections, cancellationToken, overrides: overrides);
 
             periodResults.Add(
                 (
@@ -918,14 +920,16 @@ public class StatisticsController : ControllerBase
         var tempBasalTask = _insulinDelivery.ReadTempBasalsAsync(startUtc, endUtc, cancellationToken);
         var suspensionTask = _insulinDelivery.ReadPumpSuspensionsAsync(startUtc, endUtc, cancellationToken);
         var injectionTask = _insulinDelivery.ReadBasalInjectionsAsync(startUtc, endUtc, cancellationToken);
-        await Task.WhenAll(tempBasalTask, suspensionTask, injectionTask);
+        var algorithmBolusTask = _insulinDelivery.ReadAlgorithmBolusesAsync(startUtc, endUtc, cancellationToken);
+        await Task.WhenAll(tempBasalTask, suspensionTask, injectionTask, algorithmBolusTask);
         var tempBasals = (await tempBasalTask).ToList();
         var suspensions = await suspensionTask;
         var basalInjections = (await injectionTask).ToList();
 
         await _insulinDelivery.FillMissingScheduledRatesAsync(tempBasals, startUtc, endUtc, cancellationToken);
 
-        await AddScheduledBasalFallbackAsync(tempBasals, suspensions, startUtc, endUtc, basalInjections, cancellationToken);
+        await AddScheduledBasalFallbackAsync(
+            tempBasals, await algorithmBolusTask, suspensions, startUtc, endUtc, basalInjections, cancellationToken);
 
         var result = _statisticsService.CalculateBasalAnalysis(
             tempBasals,
@@ -944,11 +948,13 @@ public class StatisticsController : ControllerBase
     /// Calculates the average insulin delivered per hour of day, split by scheduled
     /// basal, temp adjustments, and boluses, as <see cref="IStatisticsService.CalculateHourlyInsulinDelivery"/>
     /// describes. Basal injections are read from <see cref="StatisticsService.BasalInjectionReadSpan"/>,
-    /// and the profile's schedule stands in only where neither temp basals nor injections reach the
-    /// window. Basal insulin is duration-weighted across the user-local hours each TempBasal
-    /// overlaps, and averages are taken over the days that have delivery data — a
-    /// window that extends before the first record does not distort the pattern. Also serves the
-    /// profile's scheduled rate per hour and the period totals of total and basal delivery.
+    /// and the profile's schedule stands in for the time no temp basal or suspension covers, unless
+    /// injections reach the window. On a closed loop it stands in only from the loop's first record
+    /// (<see cref="InsulinDeliveryReader.ScheduledBasalFillAsync"/>). Basal insulin is
+    /// duration-weighted across the user-local hours each TempBasal overlaps, and averages are taken over
+    /// the days that have delivery data, so the days before a closed loop's first record do not dilute
+    /// them. Also serves the profile's scheduled rate per hour and the period totals of total and basal
+    /// delivery.
     /// </summary>
     /// <param name="startDate">Start date of the analysis period (UTC)</param>
     /// <param name="endDate">End date of the analysis period (UTC)</param>
@@ -982,7 +988,7 @@ public class StatisticsController : ControllerBase
 
         var profileSegments = await profileSegmentsTask;
         await AddScheduledBasalFallbackAsync(
-            tempBasals, suspensions, startUtc, endUtc, basalInjections, cancellationToken, profileSegments);
+            tempBasals, algorithmBoluses, suspensions, startUtc, endUtc, basalInjections, cancellationToken, profileSegments);
 
         var result = _statisticsService.CalculateHourlyInsulinDelivery(
             tempBasals,
