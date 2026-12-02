@@ -1,4 +1,5 @@
 import type * as Reads from "#lib/api/generated/myTenants.generated.remote.js";
+import { pendingQuery, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 /**
  * A stand-in for the People reads of `myTenants.generated.remote.js`, so a test
@@ -13,39 +14,9 @@ import type * as Reads from "#lib/api/generated/myTenants.generated.remote.js";
  * others throw.
  */
 
-type Handler<Read extends (...args: never[]) => unknown> = {
-  bivariant(...args: Parameters<Read>): unknown;
-}["bivariant"];
-
-type Read<Value> = {
-  current: () => Value | undefined;
-  error?: () => unknown;
-  loading?: () => boolean;
-  refresh?: () => unknown;
-};
-
-/**
- * A remote query as the page reads it. Each field is read live, so a test
- * changes what the page sees by changing its own state.
- */
-export function remoteQuery<Value>(read: Read<Value>) {
-  return {
-    get current() {
-      return read.current();
-    },
-    get error() {
-      return read.error?.();
-    },
-    get loading() {
-      return read.loading?.() ?? false;
-    },
-    refresh: () => Promise.resolve(read.refresh?.()),
-  };
-}
-
-/** A read that has not answered yet. */
-export const pendingQuery = () =>
-  remoteQuery({ current: () => undefined, loading: () => true });
+type Handler<Read extends (...args: never[]) => unknown> = (
+  ...args: Parameters<Read>
+) => unknown;
 
 export const handlers: {
   overview: Handler<typeof Reads.getOverview>;
@@ -60,7 +31,7 @@ export const handlers: {
   review: () => {
     throw new Error("The test set no review read");
   },
-  groups: () => remoteQuery({ current: () => [] }),
+  groups: () => remoteQuery(() => []),
   person: () => {
     throw new Error("The test set no person read");
   },

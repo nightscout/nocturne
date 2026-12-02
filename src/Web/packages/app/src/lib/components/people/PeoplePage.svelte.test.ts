@@ -4,7 +4,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { page as pageState } from "$app/state";
 import type { TenantOverviewResponse } from "@nocturne/api-client";
 import { makePerson } from "./people-fixtures.js";
-import { handlers, remoteQuery } from "./people-overview-mock.js";
+import { handlers } from "./people-overview-mock.js";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const overview = $state<{
   data: TenantOverviewResponse | undefined;
@@ -25,11 +26,10 @@ vi.mock(
 
 handlers.groups = () => {
   const list = groups.list;
-  return remoteQuery({ current: () => list });
+  return remoteQuery(() => list);
 };
 handlers.overview = () =>
-  remoteQuery({
-    current: () => overview.data,
+  remoteQuery(() => overview.data, {
     error: () => overview.error,
     loading: () => overview.loading,
     refresh: () => refresh.run(),

@@ -8,7 +8,8 @@ import { makePerson } from "./people-fixtures.js";
 import { makeRuleReason, ruleAttention } from "./flag-rule-fixtures.js";
 import { overviewFeed as feed, overviewSockets as clients } from "./people-socket-fixture.svelte.js";
 import { RULES_PENDING_REREAD_MS } from "./people-overview.svelte.js";
-import { handlers, remoteQuery } from "./people-overview-mock.js";
+import { handlers } from "./people-overview-mock.js";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const overview = vi.hoisted(() => ({
   tenants: [] as unknown[],
@@ -29,15 +30,15 @@ vi.mock(
   () => import("./people-overview-mock.js")
 );
 
-handlers.overview = (args: unknown) => {
+handlers.overview = (args) => {
   overview.args.push(args);
-  return remoteQuery({
-    current: () => ({
+  return remoteQuery(
+    () => ({
       tenants: overview.tenants,
       peopleWithRulesPending: overview.pending,
     }),
-    refresh: () => void overview.refreshes++,
-  });
+    { refresh: () => void overview.refreshes++ }
+  );
 };
 
 import PeoplePage from "./PeoplePage.svelte";

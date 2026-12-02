@@ -6,7 +6,8 @@ import { page as pageState } from "$app/state";
 import { makePerson } from "./people-fixtures.js";
 import { overviewFeed as feed, overviewSockets as clients } from "./people-socket-fixture.svelte.js";
 import { OVERVIEW_PING_DEBOUNCE_MS, OVERVIEW_PING_MAX_WAIT_MS } from "./live-overview.svelte.js";
-import { handlers, remoteQuery } from "./people-overview-mock.js";
+import { handlers } from "./people-overview-mock.js";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const refreshes = vi.hoisted(() => ({ count: 0 }));
 
@@ -19,10 +20,7 @@ vi.mock(
 
 handlers.overview = () => {
   const current = { tenants: [makePerson({ slug: "amy" })] };
-  return remoteQuery({
-    current: () => current,
-    refresh: () => void refreshes.count++,
-  });
+  return remoteQuery(() => current, { refresh: () => void refreshes.count++ });
 };
 
 import PeoplePage from "./PeoplePage.svelte";

@@ -10,7 +10,8 @@ import {
 } from "@nocturne/api-client";
 import { makeGoal } from "#lib/components/goals/goal-fixtures.js";
 import { makePerson, makeReview, makeReviewEntry } from "./people-fixtures.js";
-import { handlers, pendingQuery, remoteQuery } from "./people-overview-mock.js";
+import { handlers } from "./people-overview-mock.js";
+import { pendingQuery, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const reads = $state<{
   overviews: Record<string, TenantOverviewResponse | undefined>;
@@ -54,12 +55,11 @@ vi.mock(
 
 handlers.person = pendingQuery;
 handlers.overview = (args) =>
-  remoteQuery({
-    current: () =>
-      reads.overviews[overviewAt(!!args.goals, args.query?.search ?? "")],
-  });
+  remoteQuery(
+    () => reads.overviews[overviewAt(!!args.goals, args.query?.search ?? "")]
+  );
 handlers.review = (args) =>
-  remoteQuery({ current: () => reads.reviews[args.query?.search ?? ""] });
+  remoteQuery(() => reads.reviews[args.query?.search ?? ""]);
 
 import PeoplePage from "./PeoplePage.svelte";
 

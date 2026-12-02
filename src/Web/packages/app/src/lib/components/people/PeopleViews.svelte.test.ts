@@ -29,7 +29,8 @@ import {
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { makeRule } from "./flag-rule-fixtures.js";
 import { makePerson, makeReview, makeReviewEntry } from "./people-fixtures.js";
-import { handlers, pendingQuery, remoteQuery } from "./people-overview-mock.js";
+import { handlers } from "./people-overview-mock.js";
+import { pendingQuery, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { RULES_PENDING_REREAD_MS } from "./people-overview.svelte.js";
 
 const BIRCH = "0193b6a0-0000-7000-8000-000000000001";
@@ -144,31 +145,30 @@ vi.mock(
 );
 
 handlers.groups = () =>
-  remoteQuery({
-    current: () => state.groups,
-    refresh: () => void calls.groupReads++,
-  });
-handlers.overview = (args: Record<string, unknown>) => {
+  remoteQuery(() => state.groups, { refresh: () => void calls.groupReads++ });
+handlers.overview = (args) => {
   calls.overview.push(args);
-  return remoteQuery({
-    current: () =>
+  return remoteQuery(
+    () =>
       state.unanswered(args)
         ? undefined
         : {
             tenants: state.peopleOf(args),
             peopleWithRulesPending: state.pending,
           },
-    loading: () => state.unanswered(args),
-  });
+    { loading: () => state.unanswered(args) }
+  );
 };
 handlers.person = pendingQuery;
-handlers.review = (args: Record<string, unknown>) => {
+handlers.review = (args) => {
   calls.review.push(args);
-  return remoteQuery({
-    current: () => (state.unanswered(args) ? undefined : state.review),
-    loading: () => state.unanswered(args),
-    refresh: () => void calls.reviewRefreshes++,
-  });
+  return remoteQuery(
+    () => (state.unanswered(args) ? undefined : state.review),
+    {
+      loading: () => state.unanswered(args),
+      refresh: () => void calls.reviewRefreshes++,
+    }
+  );
 };
 
 vi.mock("#lib/api/generated/peopleViews.generated.remote.js", () => ({

@@ -13,7 +13,8 @@ import {
 } from "@nocturne/api-client";
 import { makeGoal, makeProgress } from "#lib/components/goals/goal-fixtures.js";
 import { makeDetail, makePerson, minutesAgo } from "./people-fixtures.js";
-import { handlers, pendingQuery, remoteQuery } from "./people-overview-mock.js";
+import { handlers } from "./people-overview-mock.js";
+import { pendingQuery, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const overview = $state<{ data: TenantOverviewResponse | undefined }>({
   data: undefined,
@@ -31,7 +32,7 @@ const reads = vi.hoisted(() => ({
   rules: [] as unknown[],
   reviews: [] as { tenantId: string; days: number }[],
   goals: [] as unknown[],
-  overviews: [] as { goals?: boolean }[],
+  overviews: [] as { goals?: boolean | null }[],
 }));
 
 const nav = vi.hoisted(() => ({ address: new URL("http://localhost/") }));
@@ -50,29 +51,20 @@ vi.mock(
   () => import("./people-overview-mock.js")
 );
 
-handlers.overview = (request: { goals?: boolean }) => {
+handlers.overview = (request) => {
   reads.overviews.push(request);
-  return remoteQuery({ current: () => overview.data });
+  return remoteQuery(() => overview.data);
 };
 handlers.review = pendingQuery;
-handlers.personReview = (args: { tenantId: string; days: number }) => {
+handlers.personReview = (args) => {
   reads.reviews.push(args);
   return pendingQuery();
 };
-handlers.person = ({
-  tenantId,
-  rules,
-  goals,
-}: {
-  tenantId: string;
-  rules?: unknown;
-  goals?: unknown;
-}) => {
+handlers.person = ({ tenantId, rules, goals }) => {
   reads.opened.push(tenantId);
   reads.rules.push(rules);
   reads.goals.push(goals);
-  return remoteQuery({
-    current: () => response.data,
+  return remoteQuery(() => response.data, {
     error: () => response.error,
     loading: () => !response.data,
     refresh: () => {

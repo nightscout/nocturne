@@ -24,7 +24,8 @@ import { OVERVIEW_PING_DEBOUNCE_MS } from "./live-overview.svelte.js";
 import { answerOf, crowd as clinic, nextPoll } from "./people-crowd-fixtures.js";
 import { makePerson } from "./people-fixtures.js";
 import { overviewFeed as feed, overviewSockets as clients } from "./people-socket-fixture.svelte.js";
-import { handlers, remoteQuery } from "./people-overview-mock.js";
+import { handlers } from "./people-overview-mock.js";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 /** What the API answers: `data` and `error` for everyone, `groupReads` and `groupErrors` for each group. */
 const overview = $state<{
@@ -71,21 +72,20 @@ vi.mock(
 );
 
 handlers.groups = () =>
-  remoteQuery({
-    current: () => overview.groups,
-    error: () => overview.groupsError,
-  });
+  remoteQuery(() => overview.groups, { error: () => overview.groupsError });
 handlers.overview = (args) => {
   refreshes.reads.push(args);
   const group = args?.group;
-  return remoteQuery({
-    current: () => (group ? overview.groupReads[group] : overview.data),
-    error: () => (group ? overview.groupErrors[group] : overview.error),
-    refresh: async () => {
-      refreshes.count++;
-      await refreshes.run();
-    },
-  });
+  return remoteQuery(
+    () => (group ? overview.groupReads[group] : overview.data),
+    {
+      error: () => (group ? overview.groupErrors[group] : overview.error),
+      refresh: async () => {
+        refreshes.count++;
+        await refreshes.run();
+      },
+    }
+  );
 };
 
 vi.mock("#lib/api/generated/peopleViews.generated.remote.js", () => ({

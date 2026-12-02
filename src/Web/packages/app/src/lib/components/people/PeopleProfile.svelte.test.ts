@@ -12,7 +12,8 @@ import {
   makeStatistics,
   makeVariedProfile,
 } from "./people-fixtures.js";
-import { handlers, remoteQuery } from "./people-overview-mock.js";
+import { handlers } from "./people-overview-mock.js";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const people = $state<{ list: TenantOverviewItem[] }>({ list: [] });
 const reads = vi.hoisted(() => ({ personReviews: [] as { tenantId: string; days: number }[] }));
@@ -39,22 +40,18 @@ vi.mock(
   () => import("./people-overview-mock.js")
 );
 
-handlers.overview = () =>
-  remoteQuery({ current: () => ({ tenants: people.list }) });
-handlers.review = () => remoteQuery({ current: () => reviewOf(people.list) });
-handlers.person = ({ tenantId }: { tenantId: string }) =>
-  remoteQuery({
-    current: () => {
-      const person = people.list.find((p) => p.tenantId === tenantId);
-      return person ? makeDetail(person) : undefined;
-    },
+handlers.overview = () => remoteQuery(() => ({ tenants: people.list }));
+handlers.review = () => remoteQuery(() => reviewOf(people.list));
+handlers.person = ({ tenantId }) =>
+  remoteQuery(() => {
+    const person = people.list.find((p) => p.tenantId === tenantId);
+    return person ? makeDetail(person) : undefined;
   });
-handlers.personReview = (args: { tenantId: string; days: number }) => {
+handlers.personReview = (args) => {
   reads.personReviews.push(args);
-  return remoteQuery({
-    current: () =>
-      reviewOf(people.list.filter((p) => p.tenantId === args.tenantId)),
-  });
+  return remoteQuery(() =>
+    reviewOf(people.list.filter((p) => p.tenantId === args.tenantId))
+  );
 };
 
 import PeoplePage from "./PeoplePage.svelte";

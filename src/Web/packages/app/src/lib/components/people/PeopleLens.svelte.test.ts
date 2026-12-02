@@ -18,7 +18,8 @@ import {
   makeStatistics,
 } from "./people-fixtures.js";
 import { untilAClickOn } from "./roster-clicks.js";
-import { handlers, remoteQuery } from "./people-overview-mock.js";
+import { handlers } from "./people-overview-mock.js";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const overview = $state<{ data: TenantOverviewResponse | undefined; error: unknown }>({
   data: undefined,
@@ -64,30 +65,26 @@ vi.mock(
   () => import("./people-overview-mock.js")
 );
 
-handlers.person = ({ tenantId }: { tenantId: string }) =>
-  remoteQuery({
-    current: () => {
-      const person = overview.data?.tenants?.find((p) => p.tenantId === tenantId);
-      return person ? makeDetail(person) : undefined;
-    },
+handlers.person = ({ tenantId }) =>
+  remoteQuery(() => {
+    const person = overview.data?.tenants?.find((p) => p.tenantId === tenantId);
+    return person ? makeDetail(person) : undefined;
   });
 handlers.overview = () =>
-  remoteQuery({
-    current: () => overview.data,
+  remoteQuery(() => overview.data, {
     error: () => overview.error,
     refresh: () => overviewRefresh.run(),
   });
-handlers.review = (args: unknown) => {
+handlers.review = (args) => {
   reviewCalls.args.push(args);
-  return remoteQuery({
-    current: () => {
-      const days = (args as { days: number }).days;
-      return Object.hasOwn(byDays, days) ? byDays[days] : review.data;
-    },
-    error: () => review.error,
-    loading: () => review.loading,
-    refresh: () => reviewRefresh.run(),
-  });
+  return remoteQuery(
+    () => (Object.hasOwn(byDays, args.days) ? byDays[args.days] : review.data),
+    {
+      error: () => review.error,
+      loading: () => review.loading,
+      refresh: () => reviewRefresh.run(),
+    }
+  );
 };
 
 import PeoplePage from "./PeoplePage.svelte";

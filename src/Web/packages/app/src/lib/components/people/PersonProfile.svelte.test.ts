@@ -10,7 +10,8 @@ import {
   makeVariedProfile,
 } from "./people-fixtures.js";
 import type { ReviewState } from "./review-lens.js";
-import { handlers, remoteQuery } from "./people-overview-mock.js";
+import { handlers } from "./people-overview-mock.js";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const own = $state<{ data: TenantReviewResponse | undefined; error: unknown }>({
   data: undefined,
@@ -27,10 +28,9 @@ vi.mock(
   () => import("./people-overview-mock.js")
 );
 
-handlers.personReview = (args: { tenantId: string; days: number }) => {
+handlers.personReview = (args) => {
   reads.asked.push(args);
-  return remoteQuery({
-    current: () => own.data,
+  return remoteQuery(() => own.data, {
     error: () => own.error,
     refresh: () => void reads.refreshed++,
   });

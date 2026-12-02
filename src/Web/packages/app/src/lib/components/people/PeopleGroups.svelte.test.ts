@@ -18,7 +18,8 @@ import { StaffGroupSchema, TenantOverviewResponseSchema } from "@nocturne/api-cl
 import { OVERVIEW_PING_DEBOUNCE_MS } from "./live-overview.svelte.js";
 import { overviewSockets } from "./people-socket-fixture.svelte.js";
 import { makePerson, makeReview, makeReviewEntry } from "./people-fixtures.js";
-import { handlers, pendingQuery, remoteQuery } from "./people-overview-mock.js";
+import { handlers } from "./people-overview-mock.js";
+import { pendingQuery, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const EVERYONE = "everyone";
 
@@ -75,8 +76,7 @@ vi.mock(
 );
 
 handlers.groups = () =>
-  remoteQuery({
-    current: () => state.groups,
+  remoteQuery(() => state.groups, {
     error: () => state.groupsError,
     refresh: async () => {
       calls.groupReads++;
@@ -92,19 +92,17 @@ handlers.groups = () =>
 handlers.overview = (args) => {
   calls.overview.push(args);
   const key = args?.group ?? EVERYONE;
-  return remoteQuery({
-    current: () => state.reads[key],
+  return remoteQuery(() => state.reads[key], {
     error: () => state.errors[key],
     refresh: () => {
       calls.refreshes[key] = (calls.refreshes[key] ?? 0) + 1;
     },
   });
 };
-handlers.review = (args: { group?: string; days: number }) => {
+handlers.review = (args) => {
   calls.review.push(args);
   const key = `${args.group ?? EVERYONE} ${args.days}`;
-  return remoteQuery({
-    current: () => state.reviews[key],
+  return remoteQuery(() => state.reviews[key], {
     loading: () => !state.reviews[key],
     refresh: () => {
       calls.reviewRefreshes[key] = (calls.reviewRefreshes[key] ?? 0) + 1;
