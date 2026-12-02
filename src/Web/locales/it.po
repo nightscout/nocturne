@@ -55145,3 +55145,7 @@ msgstr ""
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "{0}, for the last {1}. Proposed {2}."
 msgstr ""
+
+#: src/lib/components/reports/InsulinDonutChart.svelte
+msgid "Part of this time has no basal schedule. Scheduled and additional basal are not known."
+msgstr ""
