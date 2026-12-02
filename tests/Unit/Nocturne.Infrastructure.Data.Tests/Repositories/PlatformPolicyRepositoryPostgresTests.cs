@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Models.Identity;
+using Nocturne.Core.Models.Peers;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -71,5 +72,36 @@ public class PlatformPolicyRepositoryPostgresTests(PlatformPolicyRepositoryPostg
             Policies().UpdateAsync(new PlatformPolicyUpdate(RestrictTeamCreationToAdmins: true), default));
 
         (await Policies().GetAsync(default)).Should().Be(new PlatformPolicy(true, true));
+    }
+
+    [Theory]
+    [InlineData(PeerPolicy.ListedOnly)]
+    [InlineData(PeerPolicy.Off)]
+    [InlineData(PeerPolicy.Open)]
+    public async Task The_peer_policy_round_trips_and_an_update_that_does_not_name_it_keeps_it(PeerPolicy policy)
+    {
+        try
+        {
+            (await Policies().UpdateAsync(new PlatformPolicyUpdate(PeerPolicy: policy), default)).PeerPolicy.Should().Be(policy);
+
+            await Policies().UpdateAsync(new PlatformPolicyUpdate(AllowOwnerSlugChange: true), default);
+
+            (await Policies().GetAsync(default)).PeerPolicy.Should().Be(policy);
+        }
+        finally
+        {
+            await Policies().UpdateAsync(new PlatformPolicyUpdate(PeerPolicy: PeerPolicy.Open), default);
+        }
+    }
+
+    [Fact]
+    public async Task A_policy_saved_without_a_peer_policy_is_open()
+    {
+        await using (var db = Context())
+            await db.PlatformPolicy.ExecuteDeleteAsync();
+
+        (await Policies().GetAsync(default)).PeerPolicy.Should().Be(PeerPolicy.Open);
+        (await Policies().UpdateAsync(new PlatformPolicyUpdate(RestrictTeamCreationToAdmins: false), default))
+            .PeerPolicy.Should().Be(PeerPolicy.Open);
     }
 }

@@ -158,6 +158,7 @@ public class PlatformPolicyRepository(INocturneDbContextFactory contexts, TimePr
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(p => p.AllowOwnerSlugChange, p => update.AllowOwnerSlugChange ?? p.AllowOwnerSlugChange)
                     .SetProperty(p => p.RestrictTeamCreationToAdmins, p => update.RestrictTeamCreationToAdmins ?? p.RestrictTeamCreationToAdmins)
+                    .SetProperty(p => p.PeerPolicy, p => update.PeerPolicy ?? p.PeerPolicy)
                     .SetProperty(p => p.SysUpdatedAt, now), token);
             return await ReadAsync(db, token);
         }, ct: ct);
@@ -169,6 +170,6 @@ public class PlatformPolicyRepository(INocturneDbContextFactory contexts, TimePr
             .FirstOrDefaultAsync(p => p.Id == PlatformPolicyEntity.SingletonId, ct);
         return row is null
             ? new PlatformPolicy()
-            : new PlatformPolicy(row.AllowOwnerSlugChange, row.RestrictTeamCreationToAdmins);
+            : new PlatformPolicy(row.AllowOwnerSlugChange, row.RestrictTeamCreationToAdmins, row.PeerPolicy);
     }
 }
