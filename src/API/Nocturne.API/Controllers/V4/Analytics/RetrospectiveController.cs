@@ -6,7 +6,6 @@ using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Analytics;
-using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
@@ -18,7 +17,6 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
-using System.Linq;
 namespace Nocturne.API.Controllers.V4.Analytics;
 /// <summary>
 /// Day-in-review data: IOB, COB, interpolated glucose and basal rate at a point in time, or across

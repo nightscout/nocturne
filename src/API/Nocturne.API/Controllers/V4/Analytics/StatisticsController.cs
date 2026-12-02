@@ -10,15 +10,10 @@ using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
-using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Models.Authorization;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
-using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Contracts.Profiles;
-using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -111,10 +106,8 @@ public class StatisticsController : ControllerBase
         StatisticsService.UntilMills(endUtc, _timeProvider.GetUtcNow());
 
     /// <summary>
-    /// Appends one <see cref="TempBasalOrigin.Scheduled"/> TempBasal per step of
-    /// <see cref="ScheduledBasal"/> when the pump reported none, leaving out the time of
-    /// <paramref name="suspensions"/>, which <see cref="StatisticsService.ClipOverlappingTempBasals"/> reads as
-    /// no delivery.
+    /// Appends <see cref="InsulinDeliveryReader.ScheduledBasalPiecesAsync"/> when the pump reported no
+    /// temp basal and the caller holds no basal injections.
     /// </summary>
     /// <remarks>
     /// <paramref name="recordedBasal"/> is basal delivered by a route other than TempBasals. One
@@ -139,25 +132,8 @@ public class StatisticsController : ControllerBase
         if (reportedTempBasal || StatisticsService.BasalInjectionsDeliveredWithin(recordedBasal ?? [], startUtc, untilMills).Count > 0)
             return;
 
-        var scheduled = await InsulinDeliveryReader.ScheduledBasalAsync(
-            _stateSpanRepository,
-            profileSegments ?? await _insulinDelivery.ReadProfileBasalSegmentsAsync(startUtc, endUtc, ct),
-            startUtc.ToMills(),
-            endUtc.ToMills(),
-            ct,
-            overrides);
-        var suspended = IntervalSet.Of(
-            suspensions.Until(untilMills).Select(s => new MillsInterval(s.StartMills, s.EndMills!.Value)));
-        foreach (var step in scheduled.Segments([]))
-        {
-            suspended.ForEachGap(step.Start, step.End, (start, end) => tempBasals.Add(new TempBasal
-            {
-                StartTimestamp = start.ToUtcDateTime(),
-                EndTimestamp = end.ToUtcDateTime(),
-                Rate = step.Rate,
-                Origin = TempBasalOrigin.Scheduled,
-            }));
-        }
+        tempBasals.AddRange(await _insulinDelivery.ScheduledBasalPiecesAsync(
+            startUtc, endUtc, suspensions, untilMills, ct, profileSegments, overrides));
     }
 
     /// <summary>

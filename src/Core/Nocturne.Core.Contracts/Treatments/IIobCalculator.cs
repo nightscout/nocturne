@@ -17,6 +17,10 @@ public interface IIobCalculator
     /// passes the present so a running temp does not deliver into the future.</param>
     /// <param name="live">Whether <paramref name="time"/> is the newest instant, as a live endpoint reads
     /// it; see <c>DeviceReportedValues</c>.</param>
+    /// <param name="boluses">Boluses that may still be active at <paramref name="time"/>.</param>
+    /// <param name="tempBasals">Temp basals read beside the boluses; null for none.</param>
+    /// <param name="time">The instant IOB is read at, in Unix milliseconds.</param>
+    /// <param name="ct">Cancels the calculation.</param>
     Task<IobResult> CalculateTotalAsync(
         List<Bolus> boluses,
         List<TempBasal>? tempBasals,
@@ -57,6 +61,9 @@ public interface IIobCalculator
     /// <param name="scheduledUnder">The scheduled rate under a piece at an instant, as
     /// <c>ScheduledBasal.Under</c> gives it. It is read under every chunk delivered before
     /// <paramref name="deliveredUntil"/>.</param>
+    /// <param name="snapshot">The therapy settings in force at <paramref name="time"/>.</param>
+    /// <param name="time">The instant IOB is read at, in Unix milliseconds.</param>
+    /// <param name="deliveredUntil">When delivery stops, in Unix milliseconds.</param>
     IobResult FromTempBasals(
         List<TempBasal> pieces,
         TherapySnapshot snapshot,

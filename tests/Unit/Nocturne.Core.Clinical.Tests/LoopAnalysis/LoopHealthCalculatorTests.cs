@@ -1,5 +1,4 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.V4;
 

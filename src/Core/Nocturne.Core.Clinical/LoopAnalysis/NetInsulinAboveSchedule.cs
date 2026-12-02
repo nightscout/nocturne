@@ -1,7 +1,6 @@
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Models;
-using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.LoopAnalysis;
@@ -96,6 +95,7 @@ public sealed class NetInsulinAboveSchedule
 
     /// <param name="delivered">Non-overlapping; see <see cref="DeliveredFromSeries"/>.</param>
     /// <param name="scheduled">Non-overlapping; see <see cref="ScheduledBasal.Segments"/>.</param>
+    /// <param name="doses">Boluses and other doses taken; one of no units is ignored.</param>
     public NetInsulinAboveSchedule(
         IEnumerable<DeliveredBasalSegment> delivered,
         IEnumerable<RateSegment> scheduled,
@@ -202,6 +202,8 @@ public sealed class NetInsulinAboveSchedule
     /// temps to its end, so evidence fetched past it bounds the gap but never counts as delivery.
     /// </remarks>
     /// <param name="end">Where the last point stops.</param>
+    /// <param name="series">Points in any order; they are sorted by time.</param>
+    /// <param name="evidence">The recorded and inferable time that bounds which points count as delivery.</param>
     public static List<DeliveredBasalSegment> DeliveredFromSeries(
         IEnumerable<BasalPoint> series, long end, BasalEvidence evidence)
     {
