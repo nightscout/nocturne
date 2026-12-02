@@ -26,7 +26,7 @@ namespace Nocturne.API.Tests.Integration;
 /// (#1804). A raw uuid names the reading only on a pulled copy: from any other uploader it is a
 /// legacy id of its own (#1849).
 /// </summary>
-[Collection(ApiIntegrationShards.Six)]
+[Collection(ApiIntegrationShards.Two)]
 [Trait("Category", "Integration")]
 public class WriteBackEchoIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
