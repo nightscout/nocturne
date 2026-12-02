@@ -1,8 +1,5 @@
 using System.Reflection;
 using System.Text.Json;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using Nocturne.API.Hubs;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
@@ -10,7 +7,6 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Audit;
-using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
@@ -268,8 +264,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
 
         if (!_encryptionService.IsConfigured)
         {
-            throw new SecretEncryptionNotConfiguredException(
-                "Secret encryption is not configured. Ensure api-secret is set in configuration.");
+            throw new SecretEncryptionNotConfiguredException();
         }
 
         var encryptedSecrets = _encryptionService.EncryptSecrets(secrets);
