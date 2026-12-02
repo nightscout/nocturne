@@ -10,22 +10,33 @@ using Xunit;
 namespace Nocturne.API.Tests.Integration.Migration;
 
 /// <summary>
-/// Manages a MongoDB Testcontainer seeded with real Nightscout fixture data
-/// and a lightweight mock Nightscout API server for testing both migration paths.
+/// A MongoDB database of its own, seeded with real Nightscout fixture data, and a lightweight mock
+/// Nightscout API server, for testing both migration paths.
 /// </summary>
+/// <remarks>
+/// Every fixture's database is on one MongoDB container per test process, started by the first
+/// fixture to need it; a start that fails is tried again by the next fixture. Testcontainers' reaper
+/// removes it when the process exits (unless Ryuk is disabled, e.g. TESTCONTAINERS_RYUK_DISABLED).
+/// </remarks>
 public class MigrationTestFixture : IAsyncLifetime
 {
-    private readonly MongoDbContainer _mongoContainer;
+    private static readonly Lock SharedMongoLock = new();
+    private static Task<MongoDbContainer>? _sharedMongo;
+
+    private MongoDbContainer? _mongoContainer;
     private FakeNightscout? _mockNightscout;
     private TaskCompletionSource? _entriesGate;
 
-    public const string DatabaseName = "nightscout_test";
     public const string TestApiSecret = "test-migration-secret-12345";
+
+    /// <summary>The database seeded with the fixture data; no other fixture's tests write to it.</summary>
+    public string DatabaseName { get; } = $"nightscout_test_{Guid.NewGuid():N}";
 
     /// <summary>
     /// MongoDB connection string accessible from the host (where the API under test runs)
     /// </summary>
-    public string MongoConnectionString => _mongoContainer.GetConnectionString();
+    public string MongoConnectionString =>
+        _mongoContainer?.GetConnectionString() ?? throw new InvalidOperationException("MongoDB not started");
 
     /// <summary>
     /// URL of the mock Nightscout API server
@@ -63,15 +74,36 @@ public class MigrationTestFixture : IAsyncLifetime
         }
     }
 
-    public MigrationTestFixture()
+    private static Task<MongoDbContainer> SharedMongoAsync()
     {
-        _mongoContainer = new MongoDbBuilder("mongo:7")
-            .Build();
+        lock (SharedMongoLock)
+        {
+            if (_sharedMongo is null || _sharedMongo.IsFaulted || _sharedMongo.IsCanceled)
+                _sharedMongo = StartMongoAsync();
+            return _sharedMongo;
+        }
+    }
+
+    private static async Task<MongoDbContainer> StartMongoAsync()
+    {
+        var container = new MongoDbBuilder("mongo:7").Build();
+        var started = false;
+        try
+        {
+            await container.StartAsync();
+            started = true;
+            return container;
+        }
+        finally
+        {
+            if (!started)
+                await container.DisposeAsync();
+        }
     }
 
     public async Task InitializeAsync()
     {
-        await _mongoContainer.StartAsync();
+        _mongoContainer = await SharedMongoAsync();
 
         // Seed MongoDB with fixture data
         var client = new MongoClient(MongoConnectionString);
@@ -89,7 +121,11 @@ public class MigrationTestFixture : IAsyncLifetime
         if (_mockNightscout != null)
             await _mockNightscout.DisposeAsync();
 
-        await _mongoContainer.DisposeAsync();
+        if (_mongoContainer != null)
+        {
+            using var client = new MongoClient(MongoConnectionString);
+            await client.DropDatabaseAsync(DatabaseName);
+        }
     }
 
     private async Task<int> SeedCollectionAsync(
