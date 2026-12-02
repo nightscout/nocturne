@@ -303,7 +303,8 @@ public class NocturneRemoteRealtimeListenerTests
                 NocturneRemoteConnectorBackgroundService.SendThroughConnectorClient(
                     options,
                     serviceProvider.GetRequiredService<IHttpClientFactory>(),
-                    serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>());
+                    serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>(),
+                    StoredToken(options.Url!));
                 options.SkipNegotiation = true;
                 options.Transports = HttpTransportType.WebSockets;
             })
@@ -410,6 +411,203 @@ public class NocturneRemoteRealtimeListenerTests
             await InvokeStopRealtimeListenersAsync(sut);
         }
     }
+
+    /// <summary>
+    /// A request to the connector's configured address carries the connector's token. A request to an
+    /// address a negotiate response named on another origin, here the same host on another port,
+    /// carries the access token that response supplied, if any, on every transport.
+    /// </summary>
+    [Theory]
+    [InlineData(HttpTransportType.WebSockets, null)]
+    [InlineData(HttpTransportType.ServerSentEvents, null)]
+    [InlineData(HttpTransportType.LongPolling, null)]
+    [InlineData(HttpTransportType.WebSockets, "redirect-token")]
+    [InlineData(HttpTransportType.ServerSentEvents, "redirect-token")]
+    [InlineData(HttpTransportType.LongPolling, "redirect-token")]
+    public async Task StartRealtimeListenersAsync_AddressANegotiateResponseNamesOnAnotherOrigin_CarriesTheTokenThatResponseSupplied(
+        HttpTransportType transport, string? redirectToken)
+    {
+        var seenElsewhere = new ConcurrentQueue<SeenRequest>();
+        await using var elsewhere = await StartRemoteAsync(seenElsewhere, transport);
+        var seen = new ConcurrentQueue<SeenRequest>();
+        await using var remote = await StartRemoteAsync(seen, routes: app =>
+            app.MapPost("/moved/hubs/data/negotiate", context =>
+            {
+                var address = $"{elsewhere.Urls.Single()}/hubs/data";
+                context.Response.ContentType = "application/json";
+                return context.Response.WriteAsync(redirectToken is null
+                    ? $$"""{"url":"{{address}}"}"""
+                    : $$"""{"url":"{{address}}","accessToken":"{{redirectToken}}"}""");
+            }));
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+
+        var config = new NocturneRemoteConnectorConfiguration
+        {
+            Enabled = true,
+            Url = $"{remote.Urls.Single()}/moved",
+            AccessToken = "test-token",
+        };
+
+        var sut = NewService(
+            BuildServiceProvider(db, config),
+            new ListLogger<NocturneRemoteConnectorBackgroundService>());
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        try
+        {
+            HubConnections(sut).Values.Should().ContainSingle()
+                .Which.State.Should().Be(HubConnectionState.Connected);
+        }
+        finally
+        {
+            await InvokeStopRealtimeListenersAsync(sut);
+        }
+
+        seen.Should().ContainSingle().Which.Authorization.Should().Be("Bearer test-token");
+        seenElsewhere.Should().Contain(r => r.Method == "POST" && r.PathAndQuery.StartsWith("/hubs/data/negotiate"));
+        seenElsewhere.Should().Contain(r => r.Transport == transport);
+        var carried = redirectToken is null ? "" : $"Bearer {redirectToken}";
+        seenElsewhere.Should().OnlyContain(r => r.Authorization == carried);
+    }
+
+    /// <summary>
+    /// A negotiate response may name another path on the origin the connector is configured with. Every
+    /// request there, on every transport, carries the connector's token.
+    /// </summary>
+    [Theory]
+    [InlineData(HttpTransportType.WebSockets)]
+    [InlineData(HttpTransportType.ServerSentEvents)]
+    [InlineData(HttpTransportType.LongPolling)]
+    public async Task StartRealtimeListenersAsync_NegotiateRedirectToAnotherPathOnTheConfiguredOrigin_SendsTheConnectorsToken(
+        HttpTransportType transport)
+    {
+        var seen = new ConcurrentQueue<SeenRequest>();
+        await using var remote = await StartRemoteAsync(seen, transport, routes: app =>
+            app.MapPost("/moved/hubs/data/negotiate", context =>
+            {
+                context.Response.ContentType = "application/json";
+                return context.Response.WriteAsync($$"""{"url":"{{app.Urls.Single()}}/hubs/data"}""");
+            }));
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+
+        var config = new NocturneRemoteConnectorConfiguration
+        {
+            Enabled = true,
+            Url = $"{remote.Urls.Single()}/moved",
+            AccessToken = "test-token",
+        };
+
+        var sut = NewService(
+            BuildServiceProvider(db, config),
+            new ListLogger<NocturneRemoteConnectorBackgroundService>());
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        try
+        {
+            HubConnections(sut).Values.Should().ContainSingle()
+                .Which.State.Should().Be(HubConnectionState.Connected);
+        }
+        finally
+        {
+            await InvokeStopRealtimeListenersAsync(sut);
+        }
+
+        seen.Should().Contain(r => r.PathAndQuery.StartsWith("/moved/hubs/data/negotiate"));
+        seen.Should().Contain(r => r.Method == "POST" && r.PathAndQuery.StartsWith("/hubs/data/negotiate"));
+        seen.Should().Contain(r => r.Transport == transport);
+        seen.Should().OnlyContain(r => r.Authorization == "Bearer test-token");
+    }
+
+    /// <summary>
+    /// An origin is a scheme, a host and a port. A default port written out, a host in another case or
+    /// in its ASCII form, and a WebSocket scheme for its HTTP one all name the configured origin.
+    /// </summary>
+    [Theory]
+    [InlineData("http://remote.example/base", "http://remote.example/hubs/data")]
+    [InlineData("http://remote.example/base", "http://remote.example:80/hubs/data")]
+    [InlineData("http://remote.example:80", "http://REMOTE.Example/hubs/data")]
+    [InlineData("https://remote.example", "https://remote.example:443/hubs/data")]
+    [InlineData("http://remote.example", "ws://remote.example/hubs/data?id=1")]
+    [InlineData("https://remote.example:443", "wss://remote.example/hubs/data?id=1")]
+    [InlineData("http://remote.example", "ws://remote.example:80/hubs/data")]
+    [InlineData("http://[::1]:5000", "ws://[0:0:0:0:0:0:0:1]:5000/hubs/data")]
+    [InlineData("https://b\u00fccher.example", "https://xn--bcher-kva.example/hubs/data")]
+    public void ConfiguredOriginToken_AddressOnTheConfiguredOrigin_IsSentTheToken(string configured, string address) =>
+        StoredToken(new Uri(configured)).AuthorizationFor(new Uri(address)).Should().Be("Bearer test-token");
+
+    /// <summary>
+    /// The same host on the other scheme or on another port is another origin, as is a host that only
+    /// holds the configured one's name, or that ends it with a dot.
+    /// </summary>
+    [Theory]
+    [InlineData("http://remote.example", "https://remote.example/hubs/data")]
+    [InlineData("http://remote.example", "wss://remote.example/hubs/data")]
+    [InlineData("https://remote.example", "http://remote.example:443/hubs/data")]
+    [InlineData("https://remote.example", "ws://remote.example/hubs/data")]
+    [InlineData("http://remote.example", "http://remote.example:8080/hubs/data")]
+    [InlineData("http://remote.example", "http://other.example/hubs/data")]
+    [InlineData("http://remote.example", "http://remote.example.other.example/hubs/data")]
+    [InlineData("http://remote.example", "http://remote.example@other.example/hubs/data")]
+    [InlineData("http://remote.example", "http://remote.example./hubs/data")]
+    [InlineData("http://[::1]:5000", "http://[::2]:5000/hubs/data")]
+    public void ConfiguredOriginToken_AddressOnAnotherOrigin_IsSentNone(string configured, string address) =>
+        StoredToken(new Uri(configured)).AuthorizationFor(new Uri(address)).Should().BeNull();
+
+    /// <summary>
+    /// A header carries visible ASCII and spaces. The listener opens no connection with a stored token
+    /// that holds anything else: it says so, naming the tenant and not the token, and the tenant's
+    /// reads go on by polling.
+    /// </summary>
+    [Theory]
+    [InlineData("test\r\ntoken")]
+    [InlineData("test-t\u00f6ken")]
+    public async Task StartRealtimeListenersAsync_TokenAHeaderCannotCarry_OpensNoConnectionAndReportsIt(
+        string accessToken)
+    {
+        var seen = new ConcurrentQueue<SeenRequest>();
+        await using var remote = await StartRemoteAsync(seen);
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+
+        var config = new NocturneRemoteConnectorConfiguration
+        {
+            Enabled = true,
+            Url = remote.Urls.Single(),
+            AccessToken = accessToken,
+        };
+
+        var sent = new ConcurrentQueue<string>();
+        var logger = new ListLogger<NocturneRemoteConnectorBackgroundService>();
+        var sut = NewService(BuildServiceProvider(db, config, sent), logger);
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        logger.Entries.Should().ContainSingle().Which.Should().Match<(LogLevel Level, string Message, Exception? Exception)>(e =>
+            e.Level == LogLevel.Warning
+            && e.Message.Contains("cannot be sent in a header")
+            && e.Message.Contains("test-tenant"));
+        logger.Text.Should().NotContain(text => text.Contains(accessToken));
+        seen.Should().BeEmpty();
+        sent.Should().BeEmpty();
+        HubConnections(sut).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A control character, a line break and a character outside ASCII are each more than a header
+    /// carries, and a space is not.
+    /// </summary>
+    [Theory]
+    [InlineData("test\rtoken", false)]
+    [InlineData("test\ntoken", false)]
+    [InlineData("test\ttoken", false)]
+    [InlineData("test\0token", false)]
+    [InlineData("test\u007ftoken", false)]
+    [InlineData("test-t\u00f6ken", false)]
+    [InlineData("test token~", true)]
+    public void ConfiguredOriginToken_For_MakesATokenOnlyOfWhatAHeaderCarries(string accessToken, bool carried) =>
+        (NocturneRemoteConnectorBackgroundService.ConfiguredOriginToken
+            .For(new Uri("http://remote.example"), accessToken) is not null).Should().Be(carried);
 
     /// <summary>
     /// The factory hands a name nobody registered a default handler, and client defaults, such as the
@@ -550,7 +748,8 @@ public class NocturneRemoteRealtimeListenerTests
                 NocturneRemoteConnectorBackgroundService.SendThroughConnectorClient(
                     options,
                     serviceProvider.GetRequiredService<IHttpClientFactory>(),
-                    serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>());
+                    serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>(),
+                    StoredToken(options.Url!));
                 cookies[remote] = options.Cookies;
             })
             .Build();
@@ -588,7 +787,8 @@ public class NocturneRemoteRealtimeListenerTests
                 NocturneRemoteConnectorBackgroundService.SendThroughConnectorClient(
                     options,
                     serviceProvider.GetRequiredService<IHttpClientFactory>(),
-                    serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>());
+                    serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>(),
+                    StoredToken(options.Url!));
                 var address = new Uri(remote.Urls.Single());
                 options.Cookies.SetCookies(address, "control=node\u0001a; path=/");
                 options.Cookies.SetCookies(address, "affinity=node-a; path=/");
@@ -623,6 +823,9 @@ public class NocturneRemoteRealtimeListenerTests
             serviceProvider.GetRequiredService<ActiveTenantSnapshot>(),
             logger,
             TimeProvider.System);
+
+    private static NocturneRemoteConnectorBackgroundService.ConfiguredOriginToken StoredToken(Uri configured) =>
+        NocturneRemoteConnectorBackgroundService.ConfiguredOriginToken.For(configured, "test-token")!;
 
     private static ConcurrentDictionary<Guid, HubConnection> HubConnections(NocturneRemoteConnectorBackgroundService sut)
         => (ConcurrentDictionary<Guid, HubConnection>)typeof(NocturneRemoteConnectorBackgroundService)
