@@ -321,6 +321,16 @@ vitest_run() {
       --config "$config" --reporter=default --reporter=json --outputFile.json="$(display_path "$JSON")" "$@"
 }
 
+# Windows refuses to bind a port in one of its excluded ranges (EACCES), and vite retries only a busy
+# one, so a browser run names a port the OS reports free unless the caller already chose one.
+use_free_browser_port() {
+  [ -n "${VITEST_BROWSER_API_PORT:-}" ] && return 0
+  local port
+  port=$(node -e 'const s = require("net").createServer(); s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); })') \
+    || { say "no free port for the browser API; vitest uses its default"; return 0; }
+  export VITEST_BROWSER_API_PORT=$port
+}
+
 # Test file arguments, made relative to the app package so vitest's filters match them.
 app_relative_files() {
   local f resolved
@@ -372,11 +382,13 @@ case "$mode" in
   web)
     [ $# -ge 1 ] || { say "web needs at least one test file"; exit 2; }
     mapfile -t files < <(app_relative_files "$@")
+    use_free_browser_port
     vitest_run web vitest.browser.config.ts "${files[@]}"
     ;;
   web-changed)
     base=${1:-origin/main}
     since=$(git -C "$REPO_ROOT" merge-base HEAD "$base") || { say "no merge base with $base"; exit 2; }
+    use_free_browser_port
     vitest_run web-changed vitest.browser.config.ts --changed "$since" --passWithNoTests
     ;;
   web-unit)
@@ -386,6 +398,7 @@ case "$mode" in
     ;;
   full-web)
     say "full browser suite: usually leave this to CI"
+    use_free_browser_port
     vitest_run full-web vitest.browser.config.ts
     ;;
   run)
