@@ -762,7 +762,7 @@ jobs:
   # Infrastructure/CiRunners.cs, whose CiRunnerTests read the runner list below), so a shard that
   # fails fails this job and the runners together run every test.
   integration-api:
-    name: integration-api (${{ matrix.runner }})
+    name: integration-api (${{ matrix.runner }}, ${{ matrix.threads }})
     needs: [changes, build]
     if: needs.changes.outputs.dotnet == 'true'
     runs-on: ubuntu-latest
@@ -771,6 +771,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [1, 2]
+        threads: [6, 4]
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
@@ -778,16 +779,17 @@ jobs:
       - name: API integration, parity and migration tests
         env:
           RUNNER_INDEX: ${{ matrix.runner }}
+          THREADS: ${{ matrix.threads }}
         run: |
           set -euo pipefail
           filter="CiRunner=$RUNNER_INDEX"
           quarantined=$(tests/quarantine.sh exclude)
           [ -z "$quarantined" ] || filter+="&$quarantined"
-          dotnet test tests/Integration/Nocturne.API.Tests/Nocturne.API.Tests.csproj --no-build             --filter "$filter"             --logger "trx;LogFileName=integration-api.trx"             --settings tests/coverage.runsettings             --collect "XPlat Code Coverage"             --test-adapter-path .coverlet             --results-directory TestResults/integration-api
+          dotnet test tests/Integration/Nocturne.API.Tests/Nocturne.API.Tests.csproj --no-build             --filter "$filter"             --logger "trx;LogFileName=integration-api.trx"             --settings tests/coverage.runsettings             --collect "XPlat Code Coverage"             --test-adapter-path .coverlet             --results-directory TestResults/integration-api             -- xUnit.MaxParallelThreads=$THREADS
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: coverage-dotnet-integration-api-${{ matrix.runner }}
+          name: coverage-dotnet-integration-api-${{ matrix.runner }}-${{ matrix.threads }}
           path: TestResults/integration-api/**/coverage.cobertura.xml
           if-no-files-found: ignore
           retention-days: 7
@@ -796,7 +798,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: integration-api-trx-${{ matrix.runner }}
+          name: integration-api-trx-${{ matrix.runner }}-${{ matrix.threads }}
           path: TestResults/integration-api/*.trx
           if-no-files-found: ignore
           retention-days: 30
