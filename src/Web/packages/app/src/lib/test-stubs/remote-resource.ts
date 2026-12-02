@@ -22,7 +22,8 @@
  * a signal, so nothing re-renders when a pending resource settles; a test that needs a value on
  * screen builds the resource with `remoteQuery`, which is settled before the
  * first read and re-reads its source on every access, keeping whatever
- * reactivity that source has.
+ * reactivity that source has, or with `deferredQuery` when the answer arrives
+ * mid-test.
  */
 import { createSubscriber } from "svelte/reactivity";
 import type { StandardSchema } from "#lib/api/kit-form-key.js";
@@ -120,6 +121,10 @@ class QueryResource<T> implements RemoteQueryStub<T> {
 
     this.#promise = promise;
     return promise;
+  }
+
+  changed() {
+    this.#overridesChanged?.();
   }
 
   settle(read: () => T) {
@@ -260,6 +265,27 @@ export function remoteQueryError<T>(error: unknown): RemoteQueryStub<T> {
   });
   resource.settleError(error);
   return resource;
+}
+
+/**
+ * A query resource that stays pending until the test calls `settle`, then
+ * settles with the value: awaiting it resolves then, and whatever read
+ * `current` re-renders, as a remote query does when its answer arrives.
+ */
+export function deferredQuery<T>(): {
+  query: RemoteQueryStub<T>;
+  settle(value: T): void;
+} {
+  let answer!: (value: T) => void;
+  const pending = new Promise<T>((resolve) => (answer = resolve));
+  const resource = new QueryResource<T>(() => pending);
+  return {
+    query: resource,
+    settle(value) {
+      answer(value);
+      void resource.then(() => resource.changed());
+    },
+  };
 }
 
 export function remoteCommand<T>(

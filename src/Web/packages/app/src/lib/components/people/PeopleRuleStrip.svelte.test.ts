@@ -16,27 +16,31 @@ const state = vi.hoisted(() => ({
 
 vi.mock("#lib/api/generated/flagRules.generated.remote.js", async () => {
   const fixtures = await import("./flag-rule-fixtures.js");
-  const resource = (rules: () => unknown[], teamId?: string) => ({
-    get current() {
-      const failed = state.failed || (!!teamId && state.failedTeams.includes(teamId));
-      return failed || state.pending ? undefined : { rules: rules(), limit: 20 };
-    },
-    get error() {
-      return state.failed || (!!teamId && state.failedTeams.includes(teamId)) ? new Error("down") : undefined;
-    },
-    refresh: async () => {},
-  });
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  const settled = { refresh: async () => {} };
+  const resource = (rules: () => unknown[], teamId?: string) => {
+    const failed = () =>
+      state.failed || (!!teamId && state.failedTeams.includes(teamId));
+    return remoteQuery(
+      () =>
+        failed() || state.pending ? undefined : { rules: rules(), limit: 20 },
+      {
+        error: () => (failed() ? new Error("down") : undefined),
+        ...settled,
+      }
+    );
+  };
   return {
     getFlagRules: () => resource(() => state.personal),
     getTeamFlagRules: (teamId: string) => {
       state.teamReads.push(teamId);
       return resource(() => state.ofTeams[teamId] ?? [], teamId);
     },
-    getFlagRuleFacts: () => ({
-      current: { presets: fixtures.FLAG_PRESETS, facts: fixtures.FLAG_FACTS },
-      error: undefined,
-      refresh: async () => {},
-    }),
+    getFlagRuleFacts: () =>
+      remoteQuery(
+        () => ({ presets: fixtures.FLAG_PRESETS, facts: fixtures.FLAG_FACTS }),
+        settled
+      ),
   };
 });
 

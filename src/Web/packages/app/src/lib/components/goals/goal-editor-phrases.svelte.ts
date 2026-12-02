@@ -8,7 +8,7 @@ import {
 import { scopeLabels } from "#lib/constants/scope-labels.svelte.js";
 import type { ProblemCodeMessages } from "#lib/forms/submit-error.js";
 import { wholePercent } from "#lib/components/people/review-format.js";
-import { formatNumber } from "#lib/utils/formatting.js";
+import { plural } from "#lib/utils/plural.js";
 import { uncheckableLine } from "./goal-phrases.svelte.js";
 
 /** The heading of a preset set, by the set's stable id; a set this page does not know takes its source as heading. */
@@ -55,14 +55,19 @@ export function inForceLine(isOwner: boolean): string {
 export function figureNote(figure: GoalFigure): string | null {
   const unchecked = uncheckableLine(figure);
   if (unchecked) return unchecked;
-  const days = formatNumber(figure.days);
   switch (figure.data) {
     case GoalFigureData.NoData:
-      return `No data in the last ${days} days.`;
+      return plural(figure.days, [
+        "No data in the last # day.",
+        "No data in the last # days.",
+      ]);
     case GoalFigureData.TooLittleData:
       return figure.coverage == null
-        ? `Too little data in the last ${days} days.`
-        : `Too little data. The sensor data covers ${wholePercent(figure.coverage)} of the last ${days} days.`;
+        ? plural(figure.days, [
+            "Too little data in the last # day.",
+            "Too little data in the last # days.",
+          ])
+        : `Too little data. The sensor data covers ${wholePercent(figure.coverage)} of the last ${plural(figure.days, ["# day", "# days"])}.`;
     default:
       return null;
   }

@@ -219,6 +219,34 @@ describe("where a goal stands", () => {
     );
   });
 
+  it("says day, not days, for a goal over one day", () => {
+    const oneDay = (over: Parameters<typeof makeProgress>[0]) =>
+      makeGoal({ days: 1, progress: makeProgress(over) });
+
+    expect(
+      standing(oneDay({ outcome: GoalOutcome.NoData, value: undefined }))
+    ).toBe("No data in the last 1 day.");
+    expect(
+      standing(
+        oneDay({ outcome: GoalOutcome.TooLittleData, coverage: undefined })
+      )
+    ).toBe("Too little data in the last 1 day.");
+    expect(
+      standing(oneDay({ outcome: GoalOutcome.TooLittleData, coverage: 41 }))
+    ).toBe("Too little data. The sensor data covers 41% of the last 1 day.");
+    expect(
+      standing(
+        makeGoal({
+          days: 2,
+          progress: makeProgress({
+            outcome: GoalOutcome.NoData,
+            value: undefined,
+          }),
+        })
+      )
+    ).toBe("No data in the last 2 days.");
+  });
+
   it("is empty for a goal with no progress or no figure", () => {
     expect(standing(makeGoal({ progress: undefined }))).toBe("");
     expect(changeLine(makeGoal({ progress: undefined }))).toBe("");
@@ -274,6 +302,29 @@ describe("a goal's change from the previous period", () => {
       expect(changeLine(makeGoal({ progress: makeProgress({ change: undefined, previousOutcome }) }))).toBe(
         "The previous 14 days had too little data to compare."
       );
+  });
+
+  it("says day, not days, for a goal over one day", () => {
+    const oneDay = (over: Parameters<typeof makeProgress>[0]) =>
+      makeGoal({ days: 1, progress: makeProgress(over) });
+
+    expect(changeLine(oneDay({ change: 4 }))).toBe(
+      "Up 4 points from the previous 1 day."
+    );
+    expect(changeLine(oneDay({ change: -4 }))).toBe(
+      "Down 4 points from the previous 1 day."
+    );
+    expect(changeLine(oneDay({ change: 0 }))).toBe(
+      "No change from the previous 1 day."
+    );
+    expect(
+      changeLine(
+        oneDay({ change: undefined, previousOutcome: GoalOutcome.NoData })
+      )
+    ).toBe("The previous 1 day had too little data to compare.");
+    expect(
+      changeLine(makeGoal({ days: 2, progress: makeProgress({ change: 0 }) }))
+    ).toBe("No change from the previous 2 days.");
   });
 
   it("is empty when the API gives no change", () => {
@@ -355,6 +406,29 @@ describe("what the page states for a goal", () => {
       "Dr. Lena Ortiz proposed a goal for Time above consensus range, over 180 mg/dL. The goal is at most 25% by Apr 1, 2027, for the last 14 days. Proposed Nov 27, 2026."
     );
     expect(proposalLine(proposal, CLINICIAN)).toMatch(/^You proposed a goal for /);
+  });
+
+  it("states a proposal over one day as one day", () => {
+    const proposal = makeGoal({
+      days: 1,
+      state: GoalState.Proposed,
+      comparison: GoalComparison.AtMost,
+      value: 25,
+      dueOn: undefined,
+      proposedBy: { subjectId: CLINICIAN, name: "Dr. Lena Ortiz" },
+      record: [
+        {
+          kind: GoalEventKind.Proposed,
+          subjectId: CLINICIAN,
+          name: "Dr. Lena Ortiz",
+          at: "2026-11-27T15:00:00Z",
+        },
+      ],
+    });
+
+    expect(proposalLine(proposal, VIEWER)).toMatch(
+      /, for the last 1 day\. Proposed Nov 27, 2026\.$/
+    );
   });
 
   it("states a proposal that is a next step as one, with the terms of the goal it follows", () => {

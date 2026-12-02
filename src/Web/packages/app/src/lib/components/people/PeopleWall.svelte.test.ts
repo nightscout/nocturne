@@ -89,16 +89,14 @@ handlers.overview = (args) => {
 };
 
 vi.mock("#lib/api/generated/peopleViews.generated.remote.js", () => ({
-  getPeopleViews: () => ({
-    get current() {
-      return views.list ? { views: views.list, limit: 20 } : undefined;
-    },
-    get error() {
-      return views.error;
-    },
-    loading: false,
-    refresh: async () => {},
-  }),
+  getPeopleViews: () =>
+    remoteQuery(
+      () => (views.list ? { views: views.list, limit: 20 } : undefined),
+      {
+        error: () => views.error,
+        refresh: async () => {},
+      }
+    ),
 }));
 
 import PeopleWall from "./PeopleWall.svelte";
