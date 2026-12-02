@@ -17,7 +17,7 @@ export interface TeamPage {
   openInvite(kind: InviteKind, direct?: boolean): void;
 }
 
-const key = Symbol("team-page");
+const key = "nocturne:teams:team-page";
 
 export function setTeamPage(value: TeamPage): void {
   setContext(key, value);

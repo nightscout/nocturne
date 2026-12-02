@@ -7,8 +7,8 @@
 </script>
 
 <span>
-  Roles: {formatList(site.roleNames ?? [])}
-  · {site.limitTo24Hours ? "Only the last 24 hours" : "All history"}
+  <span>Roles: {formatList(site.roleNames ?? [])}</span>
+  · <span>{site.limitTo24Hours ? "Only the last 24 hours" : "All history"}</span>
   ·
   {#if site.accessEndsAt && site.hasEnded}
     Access ended {formatMediumDate(accessEndDate(site.accessEndsAt))}
