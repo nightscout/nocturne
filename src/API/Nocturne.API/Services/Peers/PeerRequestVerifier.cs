@@ -1,14 +1,14 @@
-using Microsoft.AspNetCore.Http.Extensions;
 using Nocturne.API.Models.Peers;
 using Nocturne.Core.Contracts.Multitenancy;
 
 namespace Nocturne.API.Services.Peers;
 
 /// <param name="Token">The value of <see cref="PeerProtocol.RequestHeader"/>, or null when it was not sent.</param>
-/// <param name="PathAndQuery">The path and query as received, percent-encoded.</param>
+/// <param name="Path">The path as received, percent-encoded or as the server decoded it.</param>
+/// <param name="Query">The query as received, with its question mark, or null for none.</param>
 /// <param name="ContentType">The <c>Content-Type</c> header as received, or null for none.</param>
 public sealed record PeerInboundRequest(
-    string? Token, string Method, string PathAndQuery, ReadOnlyMemory<byte> Body, string? ContentType = null);
+    string? Token, string Method, string Path, string? Query, ReadOnlyMemory<byte> Body, string? ContentType = null);
 
 /// <summary>Why a request that claims to come from a peer is refused.</summary>
 public enum PeerRequestRefusal
@@ -60,16 +60,17 @@ public enum PeerRequestRefusal
 /// <summary>The peer that sent a request, or why the request is refused.</summary>
 /// <param name="PeerRefusal">Set with <see cref="PeerRequestRefusal.PeerRefused"/>.</param>
 /// <param name="Site">
-/// The site on this server the peer signed the request for, or null when it named none. The caller
-/// acts on this site and on no other, whatever host the request arrived on.
+/// The id of the site on this server the peer signed the request for, or null when it named none.
+/// The caller acts on this site and on no other, whatever host the request arrived on, and still
+/// has to find that the site exists and is linked to this peer.
 /// </param>
-/// <param name="ActingAccount">The account on the peer the request acts as, or null when it named none.</param>
+/// <param name="ActingAccount">The peer's id of the account the request acts as, or null when it named none.</param>
 public sealed record PeerRequestVerification(
     Peer? Peer,
     PeerRequestRefusal? Refusal,
     PeerRefusal? PeerRefusal = null,
-    string? Site = null,
-    string? ActingAccount = null)
+    Guid? Site = null,
+    Guid? ActingAccount = null)
 {
     public static PeerRequestVerification Refused(PeerRequestRefusal refusal) => new(null, refusal);
 }
@@ -86,7 +87,10 @@ public sealed record PeerRequestVerification(
 /// (<see cref="PeerRequestVerification.Site"/>) and never the one its host points at.
 /// <para>
 /// The token is judged before the body is read, so a sender that is not a peer costs this server no
-/// buffering. A refusal changes nothing about the peer; why is on <see cref="PeerDirectory"/>.
+/// buffering. That holds only if nothing read the body first: run the check in middleware or a
+/// resource filter, ahead of model binding, since the server's own body limit is far above
+/// <see cref="MaxBodyBytes"/>. A refusal changes nothing about the peer; why is on
+/// <see cref="PeerDirectory"/>.
 /// </para>
 /// </remarks>
 public class PeerRequestVerifier(
@@ -131,7 +135,12 @@ public class PeerRequestVerifier(
         request.Body.Position = 0;
 
         return await AcceptAsync(
-            sender, request.Method, request.GetEncodedPathAndQuery(), request.ContentType, body.GetBuffer().AsMemory(0, (int)body.Length), ct);
+            sender,
+            request.Method,
+            PeerRequestTarget.Canonical(request.PathBase.Value + request.Path.Value, request.QueryString.Value),
+            request.ContentType,
+            body.GetBuffer().AsMemory(0, (int)body.Length),
+            ct);
     }
 
     public async Task<PeerRequestVerification> VerifyAsync(PeerInboundRequest request, CancellationToken ct)
@@ -139,7 +148,13 @@ public class PeerRequestVerifier(
         var (sender, refusal) = await AuthenticateAsync(request.Token, ct);
         return sender is null
             ? refusal!
-            : await AcceptAsync(sender, request.Method, request.PathAndQuery, request.ContentType, request.Body, ct);
+            : await AcceptAsync(
+                sender,
+                request.Method,
+                PeerRequestTarget.Canonical(request.Path, request.Query),
+                request.ContentType,
+                request.Body,
+                ct);
     }
 
     /// <summary>Everything that can be judged from the token alone: who signed it, for whom, and when.</summary>
@@ -188,11 +203,11 @@ public class PeerRequestVerifier(
 
     /// <summary>That the request is the one <paramref name="sender"/> signed, and its first use.</summary>
     private async Task<PeerRequestVerification> AcceptAsync(
-        Sender sender, string method, string pathAndQuery, string? contentType, ReadOnlyMemory<byte> body, CancellationToken ct)
+        Sender sender, string method, string target, string? contentType, ReadOnlyMemory<byte> body, CancellationToken ct)
     {
         var claims = sender.Claims;
         if (!string.Equals(claims.Method, method, StringComparison.OrdinalIgnoreCase)
-            || claims.Path != pathAndQuery
+            || claims.Path != target
             || claims.ContentType != (string.IsNullOrEmpty(contentType) ? null : contentType)
             || claims.BodySha256 != PeerRequestClaims.Hash(body.Span))
         {
@@ -200,7 +215,11 @@ public class PeerRequestVerifier(
         }
 
         return await nonces.TryConsumeAsync(sender.Peer.Id, claims.Jti, sender.KeptUntil, ct)
-            ? new PeerRequestVerification(sender.Peer, null, Site: claims.Site, ActingAccount: claims.Act)
+            ? new PeerRequestVerification(
+                sender.Peer,
+                null,
+                Site: claims.Site is null ? null : Guid.Parse(claims.Site),
+                ActingAccount: claims.Act is null ? null : Guid.Parse(claims.Act))
             : PeerRequestVerification.Refused(PeerRequestRefusal.Replayed);
     }
 
@@ -212,8 +231,8 @@ public class PeerRequestVerifier(
         && claims.Jti is { Length: > 0 and <= MaxRequestIdLength }
         && claims.Path is { Length: > 0 } path && path[0] == '/'
         && claims.ContentType is not ""
-        && claims.Site is not ""
-        && claims.Act is not ""
+        && (claims.Site is null || PeerRequestClaims.IsId(claims.Site))
+        && (claims.Act is null || PeerRequestClaims.IsId(claims.Act))
         && claims.Iat is > 0 and < MaxUnixSeconds
         && claims.Exp is > 0 and < MaxUnixSeconds
         && claims.Exp > claims.Iat;

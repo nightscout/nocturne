@@ -6,13 +6,13 @@ namespace Nocturne.API.Validators.V4;
 
 /// <summary>
 /// Validates <see cref="ReinstatePeerRequest"/>: as many key ids as an identity document may list,
-/// each no longer than a key id is.
+/// each in the exact shape of one.
 /// </summary>
 public class ReinstatePeerRequestValidator : AbstractValidator<ReinstatePeerRequest>
 {
     public ReinstatePeerRequestValidator()
     {
         RuleFor(x => x.KeyIds).NotEmpty().Must(ids => ids.Count <= PeerIdentityDocumentCheck.MaxKeys);
-        RuleForEach(x => x.KeyIds).NotEmpty().MaximumLength(PeerJws.KeyIdLength);
+        RuleForEach(x => x.KeyIds).MaximumLength(PeerJws.KeyIdLength).Must(PeerJws.IsKeyId);
     }
 }

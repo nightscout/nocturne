@@ -95,6 +95,13 @@ public static class PeerJws
         return key.Kid == Thumbprint(key.X, key.Y);
     }
 
+    /// <summary>
+    /// Whether <paramref name="text"/> has the shape of a key id: the 43 base64url characters 32
+    /// bytes encode to, and nothing around them.
+    /// </summary>
+    public static bool IsKeyId(string? text) =>
+        text is { Length: KeyIdLength } && TryDecodeCanonical(text, out var bytes) && bytes.Length == CoordinateLength;
+
     /// <summary>The RFC 7638 thumbprint: SHA-256 over the required members in lexical order.</summary>
     private static string Thumbprint(string x, string y) =>
         Base64Url.EncodeToString(SHA256.HashData(Encoding.UTF8.GetBytes(

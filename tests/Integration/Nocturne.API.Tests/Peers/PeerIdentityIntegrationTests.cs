@@ -163,14 +163,17 @@ public class PeerIdentityIntegrationTests : ApiIntegrationTestBase
             .Which.GetProperty("id").GetGuid().Should().Be(rule.GetProperty("id").GetGuid());
         (await admin.GetFromJsonAsync<JsonElement>(AdminRoute)).GetArrayLength().Should().Be(0);
 
-        using (var owner = await AuthenticatedClient.PutAsJsonAsync($"{AdminRoute}/key-blocks", new { keyId = "a-key" }))
+        var keyId = PeerJws.GenerateKey().PublicKey.Kid;
+        using (var owner = await AuthenticatedClient.PutAsJsonAsync($"{AdminRoute}/key-blocks", new { keyId }))
             owner.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        using (var blocked = await admin.PutAsJsonAsync($"{AdminRoute}/key-blocks", new { keyId = "a-key" }))
+        using (var cutOff = await admin.PutAsJsonAsync($"{AdminRoute}/key-blocks", new { keyId = keyId[..^1] }))
+            cutOff.StatusCode.Should().Be(HttpStatusCode.BadRequest, "a copy of a key id that lost a character blocks nothing");
+        using (var blocked = await admin.PutAsJsonAsync($"{AdminRoute}/key-blocks", new { keyId }))
         {
             blocked.StatusCode.Should().Be(HttpStatusCode.OK);
             var block = await blocked.Content.ReadFromJsonAsync<JsonElement>();
             (await admin.GetFromJsonAsync<JsonElement>($"{AdminRoute}/key-blocks")).EnumerateArray().Should().ContainSingle()
-                .Which.GetProperty("keyId").GetString().Should().Be("a-key");
+                .Which.GetProperty("keyId").GetString().Should().Be(keyId);
             using var unblocked = await admin.DeleteAsync($"{AdminRoute}/key-blocks/{block.GetProperty("id").GetGuid()}");
             unblocked.StatusCode.Should().Be(HttpStatusCode.NoContent);
         }
@@ -179,6 +182,23 @@ public class PeerIdentityIntegrationTests : ApiIntegrationTestBase
             removed.StatusCode.Should().Be(HttpStatusCode.NoContent);
         using (var gone = await admin.DeleteAsync($"{AdminRoute}/address-rules/{rule.GetProperty("id").GetGuid()}"))
             gone.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        using (var listedOnly = await admin.PutAsJsonAsync(PolicyRoute, new { peerPolicy = "listed_only" }))
+            listedOnly.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var open = await admin.PutAsJsonAsync(PolicyRoute, new { peerPolicy = "open" }))
+            open.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await AuditedAsync("peer_address_rule_set")).Should().ContainSingle()
+            .Which.Details.Should().Contain("https://person.example").And.Contain("blocked");
+        (await AuditedAsync("peer_address_rule_removed")).Should().ContainSingle()
+            .Which.Details.Should().Contain("https://person.example");
+        (await AuditedAsync("peer_key_blocked")).Should().ContainSingle().Which.Details.Should().Contain(keyId);
+        (await AuditedAsync("peer_key_unblocked")).Should().ContainSingle().Which.Details.Should().Contain(keyId);
+        (await AuditedAsync("peer_policy_changed")).Select(row => row.Details).Should().SatisfyRespectively(
+            first => first.Should().Contain("\"to\": \"listed_only\"").And.Contain("\"from\": \"open\""),
+            second => second.Should().Contain("\"to\": \"open\"").And.Contain("\"from\": \"listed_only\""));
+        (await AuditedAsync("peer_key_blocked")).Single().Should().Match<AuditedAttempt>(row =>
+            row.Success && row.Error == null && row.ActorCredential!.StartsWith("InstanceKey"));
     }
 
     [Fact]
@@ -197,17 +217,17 @@ public class PeerIdentityIntegrationTests : ApiIntegrationTestBase
         {
             var peer = (await s.GetRequiredService<PeerDirectory>().FindAsync("https://second.example", default)).Peer!;
             return await s.GetRequiredService<PeerRequestSigner>().CreateTokenAsync(
-                peer, new PeerOutboundRequest("POST", "/api/v4/peer/people", body, "application/json", Site: "integration"), default);
+                peer, new PeerOutboundRequest("POST", "/api/v4/peer/people", body, "application/json", Site: Fixture.TenantId), default);
         });
 
         Task<PeerRequestVerification> VerifyAsync(byte[] received) => InScopeAsync(second, s =>
             s.GetRequiredService<PeerRequestVerifier>().VerifyAsync(
-                new PeerInboundRequest(token, "POST", "/api/v4/peer/people", received, "application/json"), default));
+                new PeerInboundRequest(token, "POST", "/api/v4/peer/people", null, received, "application/json"), default));
 
         (await VerifyAsync("{\"people\":[7]}"u8.ToArray())).Refusal.Should().Be(PeerRequestRefusal.RequestMismatch);
         var verified = await VerifyAsync(body);
         verified.Peer.Should().BeEquivalentTo(api);
-        verified.Site.Should().Be("integration");
+        verified.Site.Should().Be(Fixture.TenantId);
         (await VerifyAsync(body)).Refusal.Should().Be(PeerRequestRefusal.Replayed);
 
         using var admin = InstanceKeyClient();
@@ -233,12 +253,14 @@ public class PeerIdentityIntegrationTests : ApiIntegrationTestBase
             owner.StatusCode.Should().Be(HttpStatusCode.Forbidden, "a site's owner does not speak for every site on the server");
         using (var owner = await AuthenticatedClient.GetAsync($"{AdminRoute}/{peerId}/identity"))
             owner.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        (await AuditedAttemptsAsync()).Should().BeEmpty("neither of them got as far as trying");
+        (await AuditedAsync("peer_reinstated")).Should().BeEmpty("neither of them got as far as trying");
 
         using (var unknown = await admin.PostAsJsonAsync($"{AdminRoute}/{Guid.CreateVersion7()}/reinstate", accepted))
             unknown.StatusCode.Should().Be(HttpStatusCode.NotFound);
         using (var none = await admin.PostAsJsonAsync($"{AdminRoute}/{peerId}/reinstate", new { keyIds = Array.Empty<string>() }))
             none.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using (var padded = await admin.PostAsJsonAsync($"{AdminRoute}/{peerId}/reinstate", new { keyIds = new[] { key.Kid + "=" } }))
+            padded.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
         // Nothing answers at a .invalid name, so the operator cannot be shown its document or accept it.
         using var review = await admin.GetAsync($"{AdminRoute}/{peerId}/identity");
@@ -248,7 +270,7 @@ public class PeerIdentityIntegrationTests : ApiIntegrationTestBase
         attempt.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await attempt.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString().Should().Be("unreachable");
 
-        var audited = (await AuditedAttemptsAsync()).Should().ContainSingle().Subject;
+        var audited = (await AuditedAsync("peer_reinstated")).Should().ContainSingle().Subject;
         audited.Success.Should().BeFalse();
         audited.Error.Should().Be("unreachable");
         audited.ActorCredential.Should().StartWith("InstanceKey", "the row names who tried");
@@ -274,14 +296,16 @@ public class PeerIdentityIntegrationTests : ApiIntegrationTestBase
 
     private sealed record AuditedAttempt(bool Success, string? Error, string? ActorCredential, string? Details);
 
-    private async Task<List<AuditedAttempt>> AuditedAttemptsAsync()
+    /// <summary>The rows of one event that belong to no tenant, oldest first.</summary>
+    private async Task<List<AuditedAttempt>> AuditedAsync(string eventType)
     {
         await using var connection = await OpenPostgresAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT success, error_message, actor_credential, details::text
-            FROM auth_audit_log WHERE event_type = 'peer_reinstated' AND tenant_id IS NULL
+            FROM auth_audit_log WHERE event_type = @event AND tenant_id IS NULL ORDER BY created_at
             """;
+        command.Parameters.AddWithValue("event", eventType);
         var rows = new List<AuditedAttempt>();
         await using var reader = await command.ExecuteReaderAsync();
         while (await reader.ReadAsync())

@@ -38,7 +38,22 @@ public class PeerKeyChangeRuleTests
     /// <summary>The keys of <paramref name="document"/> that nothing in <paramref name="pinned"/> accounts for.</summary>
     private static IReadOnlyList<string> Unannounced(
         PeerIdentityDocument document, out IReadOnlyDictionary<string, PeerKeyAnnouncements.Admitted> admitted, params Key[] pinned) =>
-        PeerDirectory.Unannounced(Address, pinned.Select(k => k.Public).ToList(), document, out admitted);
+        PeerDirectory.Unannounced(Address, pinned.Select(k => k.Public).ToList(), [], document, out admitted);
+
+    [Fact]
+    public void AKeyThatWasPinnedAndRetiredIsNoChangeAndAnnouncesNothing()
+    {
+        var retired = Key.New();
+        var inUse = Key.New();
+        var next = Key.New();
+
+        PeerDirectory.Unannounced(Address, [inUse.Public], [retired.Public.Kid], Document([retired, inUse]), out _)
+            .Should().BeEmpty();
+        PeerDirectory.Unannounced(
+                Address, [inUse.Public], [retired.Public.Kid], Document([inUse, next], retired.Announce(next)), out var admitted)
+            .Should().Equal(next.Public.Kid);
+        admitted.Should().BeEmpty();
+    }
 
     [Fact]
     public void TheSameKeysAreNoChange()

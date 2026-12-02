@@ -16,7 +16,7 @@ public sealed record PeerSigningKey(PeerJwk PublicKey, byte[] Pkcs8PrivateKey)
 }
 
 /// <param name="Keys">The keys in use, oldest first.</param>
-/// <param name="Announcements">Every key announcement the server has made, oldest first.</param>
+/// <param name="Announcements">The newest key announcements the server has made, newest first.</param>
 public sealed record PeerPublishedKeys(IReadOnlyList<PeerJwk> Keys, IReadOnlyList<string> Announcements);
 
 /// <summary>
@@ -34,7 +34,7 @@ public sealed record PeerPublishedKeys(IReadOnlyList<PeerJwk> Keys, IReadOnlyLis
 /// <para>
 /// The server signs with its oldest key in use. A new key is published first, announced by the
 /// signing key, and signs only once the older one is retired, so a peer has the time between the
-/// two steps to learn it.
+/// two steps to learn it. Retiring a key is final: a peer that saw a key go never takes it back.
 /// </para>
 /// </remarks>
 public class PeerSigningKeyStore(
@@ -78,19 +78,29 @@ public class PeerSigningKeyStore(
             .Select(k => new { k.PublicJwk, k.Announcement, k.RetiredAt })
             .ToListAsync(ct);
 
+        // A peer reads only so many, and the newest are the ones that lead to a key in use. A peer
+        // that last looked more key changes ago than this finds no path from its pin and is
+        // suspended, which its operator lifts after looking.
         return new PeerPublishedKeys(
             rows.Where(r => r.RetiredAt == null).Select(r => Parse(r.PublicJwk)).ToList(),
-            rows.Select(r => r.Announcement).OfType<string>().ToList());
+            rows.Select(r => r.Announcement).OfType<string>().Reverse().Take(PeerKeyAnnouncements.MaxPerDocument).ToList());
     }
 
     /// <summary>
     /// Makes a new key and publishes it with an announcement signed by the signing key. The server
     /// at <paramref name="address"/> keeps signing with the older key.
     /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// As many keys are in use as an identity document may list. One more and no server would read
+    /// the document, so an older key is retired first.
+    /// </exception>
     public async Task<PeerJwk> AnnounceNewKeyAsync(string address, CancellationToken ct)
     {
         var signer = await GetSigningKeyAsync(ct);
         await using var db = await contexts.CreatePlatformAsync(ct);
+        if (await db.PeerSigningKeys.CountAsync(k => k.RetiredAt == null, ct) >= PeerIdentityDocumentCheck.MaxKeys)
+            throw new InvalidOperationException("Retire a peer signing key before announcing another.");
+
         return Parse((await AddAsync(db, (signer, address), ct)).PublicJwk);
     }
 

@@ -1,14 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Models.Peers;
-using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Peers;
 
 /// <summary>
-/// The signing keys the operator blocked (<c>peer_key_blocks</c>). A server that shows or is pinned
-/// to a blocked key is refused wherever it is: <see cref="PeerDirectory"/> asks
-/// <see cref="AnyAsync"/> of every peer it reads and every document it would pin.
+/// The signing keys the operator blocked (<c>peer_key_blocks</c>). What a block does is
+/// <see cref="PeerAdmission"/>'s to say.
 /// </summary>
 public class PeerKeyBlocks(INocturneDbContextFactory contexts)
 {
@@ -38,13 +36,16 @@ public class PeerKeyBlocks(INocturneDbContextFactory contexts)
             .SingleAsync(ct);
     }
 
-    public async Task<bool> RemoveAsync(Guid id, CancellationToken ct)
+    /// <summary>The block removed, or null when there was none with that id.</summary>
+    public async Task<PeerKeyBlock?> RemoveAsync(Guid id, CancellationToken ct)
     {
         await using var db = await contexts.CreatePlatformAsync(ct);
-        return await db.PeerKeyBlocks.Where(b => b.Id == id).ExecuteDeleteAsync(ct) > 0;
+        var block = await db.PeerKeyBlocks.AsNoTracking()
+            .Where(b => b.Id == id)
+            .Select(b => new PeerKeyBlock(b.Id, b.KeyId, b.SysCreatedAt))
+            .SingleOrDefaultAsync(ct);
+        return block is not null && await db.PeerKeyBlocks.Where(b => b.Id == id).ExecuteDeleteAsync(ct) > 0
+            ? block
+            : null;
     }
-
-    /// <summary>Whether any of <paramref name="keyIds"/> is blocked.</summary>
-    internal static Task<bool> AnyAsync(NocturneDbContext db, IReadOnlyCollection<string> keyIds, CancellationToken ct) =>
-        db.PeerKeyBlocks.AnyAsync(b => keyIds.Contains(b.KeyId), ct);
 }

@@ -40,13 +40,32 @@ public class PeerRequestValidatorTests
                 "https://" + new string('a', PeerAddress.MaxLength), PeerAddressDisposition.Blocked))
             .IsValid.Should().BeFalse();
 
+    /// <summary>A key id, and the ways a copy of one goes wrong: cut off, padded, spaced, or not base64url.</summary>
+    public static TheoryData<string, bool> KeyIds()
+    {
+        var keyId = PeerJws.GenerateKey().PublicKey.Kid;
+        return new()
+        {
+            { keyId, true },
+            { "", false },
+            { keyId[..^1], false },
+            { keyId + "=", false },
+            { " " + keyId[1..], false },
+            { keyId[..^1] + " ", false },
+            { "+" + keyId[1..], false },
+            // The last character of 32 bytes carries two bits that are zero in the one true form.
+            { keyId[..^1] + "B", false },
+        };
+    }
+
     [Theory]
-    [InlineData(43, true)]
-    [InlineData(0, false)]
-    [InlineData(44, false)]
-    public void AKeyBlockNamesAKeyId(int length, bool valid) =>
-        new UpsertPeerKeyBlockRequestValidator()
-            .Validate(new UpsertPeerKeyBlockRequest(new string('k', length))).IsValid.Should().Be(valid);
+    [MemberData(nameof(KeyIds))]
+    public void AKeyBlockAndAReinstatementTakeOnlyTheExactShapeOfAKeyId(string keyId, bool valid)
+    {
+        PeerJws.IsKeyId(keyId).Should().Be(valid);
+        new UpsertPeerKeyBlockRequestValidator().Validate(new UpsertPeerKeyBlockRequest(keyId)).IsValid.Should().Be(valid);
+        new ReinstatePeerRequestValidator().Validate(new ReinstatePeerRequest([keyId])).IsValid.Should().Be(valid);
+    }
 
     [Fact]
     public void AReinstatementNamesTheKeysItAccepts()

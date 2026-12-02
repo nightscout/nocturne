@@ -17,16 +17,6 @@ public class PeerAddressRules(INocturneDbContextFactory contexts, TimeProvider t
             .ToListAsync(ct);
     }
 
-    /// <param name="address">An address as <see cref="PeerAddress"/> normalizes it.</param>
-    public async Task<PeerAddressDisposition?> FindAsync(string address, CancellationToken ct)
-    {
-        await using var db = await contexts.CreatePlatformAsync(ct);
-        return await db.PeerAddressRules.AsNoTracking()
-            .Where(r => r.Address == address)
-            .Select(r => (PeerAddressDisposition?)r.Disposition)
-            .SingleOrDefaultAsync(ct);
-    }
-
     /// <summary>
     /// Lists or blocks <paramref name="address"/>, replacing what was said about it before, or
     /// returns null when it is not a server address.
@@ -52,9 +42,16 @@ public class PeerAddressRules(INocturneDbContextFactory contexts, TimeProvider t
             .SingleAsync(ct);
     }
 
-    public async Task<bool> RemoveAsync(Guid id, CancellationToken ct)
+    /// <summary>The rule removed, or null when there was none with that id.</summary>
+    public async Task<PeerAddressRule?> RemoveAsync(Guid id, CancellationToken ct)
     {
         await using var db = await contexts.CreatePlatformAsync(ct);
-        return await db.PeerAddressRules.Where(r => r.Id == id).ExecuteDeleteAsync(ct) > 0;
+        var rule = await db.PeerAddressRules.AsNoTracking()
+            .Where(r => r.Id == id)
+            .Select(r => new PeerAddressRule(r.Id, r.Address, r.Disposition, r.SysCreatedAt))
+            .SingleOrDefaultAsync(ct);
+        return rule is not null && await db.PeerAddressRules.Where(r => r.Id == id).ExecuteDeleteAsync(ct) > 0
+            ? rule
+            : null;
     }
 }

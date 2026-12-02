@@ -44,7 +44,7 @@ public sealed record PeerRequestClaims
     [JsonPropertyName("method")]
     public string Method { get; init; } = string.Empty;
 
-    /// <summary>The request's path and query, percent-encoded as sent.</summary>
+    /// <summary>The request's path and query in the form <see cref="PeerRequestTarget"/> gives them.</summary>
     [JsonPropertyName("path")]
     public string Path { get; init; } = string.Empty;
 
@@ -62,11 +62,22 @@ public sealed record PeerRequestClaims
     /// between servers go to the receiving server's address, never to a site's host, so this claim
     /// and not the host is what says which site.
     /// </summary>
+    /// <remarks>
+    /// The receiving server's own id of the site, which it gave the sender when the link was made:
+    /// a UUID in lower-case hyphenated form, 36 characters (<see cref="IsId"/>). Not the site's
+    /// subdomain, which its owner can change, nor any name the sender chose. The receiver resolves
+    /// it against its own rows and trusts nothing about how the sender writes it.
+    /// </remarks>
     [JsonPropertyName("site")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Site { get; init; }
 
     /// <summary>The account on the sending server the request acts as, absent when it acts as none.</summary>
+    /// <remarks>
+    /// The sending server's id of the account, in the same form as <see cref="Site"/>. It is an
+    /// opaque key to the receiver, which looks up the account it keeps for that follower by the
+    /// peer and this id, and takes no name, address or role from the request.
+    /// </remarks>
     [JsonPropertyName("act")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Act { get; init; }
@@ -76,10 +87,17 @@ public sealed record PeerRequestClaims
     public Dictionary<string, JsonElement>? Unknown { get; init; }
 
     public static string Hash(ReadOnlySpan<byte> body) => Base64Url.EncodeToString(SHA256.HashData(body));
+
+    /// <summary>
+    /// Whether <paramref name="text"/> is an id as <see cref="Site"/> and <see cref="Act"/> carry
+    /// one: a UUID written the one way <see cref="Guid.ToString()"/> writes it.
+    /// </summary>
+    public static bool IsId(string text) =>
+        Guid.TryParseExact(text, "D", out var id) && id.ToString() == text;
 }
 
 /// <summary>A request this server is about to send to a peer, as it will be signed.</summary>
-/// <param name="PathAndQuery">Percent-encoded as it will be sent.</param>
+/// <param name="PathAndQuery">The path and query, percent-encoded as they will be sent.</param>
 /// <param name="ContentType">The <c>Content-Type</c> header as it will be sent, or null for none.</param>
 /// <param name="Site">The site on the peer the request acts on, or null for none.</param>
 /// <param name="ActingAccount">The account on this server the request acts as, or null for none.</param>
@@ -88,8 +106,8 @@ public sealed record PeerOutboundRequest(
     string PathAndQuery,
     ReadOnlyMemory<byte> Body = default,
     string? ContentType = null,
-    string? Site = null,
-    string? ActingAccount = null);
+    Guid? Site = null,
+    Guid? ActingAccount = null);
 
 /// <summary>Signs a request this server sends to a peer.</summary>
 public class PeerRequestSigner(PeerIdentity identity, PeerSigningKeyStore keys, TimeProvider time)
@@ -107,7 +125,7 @@ public class PeerRequestSigner(PeerIdentity identity, PeerSigningKeyStore keys, 
     /// <exception cref="InvalidOperationException">This server has no address.</exception>
     /// <exception cref="ArgumentException">The request is not addressed to the peer.</exception>
     public async Task SignAsync(
-        HttpRequestMessage request, Peer peer, string? site = null, string? actingAccount = null, CancellationToken ct = default)
+        HttpRequestMessage request, Peer peer, Guid? site = null, Guid? actingAccount = null, CancellationToken ct = default)
     {
         if (request.RequestUri is not { IsAbsoluteUri: true } uri
             || !PeerAddress.TryNormalize(uri.GetLeftPart(UriPartial.Authority), out var target)
@@ -149,11 +167,11 @@ public class PeerRequestSigner(PeerIdentity identity, PeerSigningKeyStore keys, 
             Jti = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)),
             Ver = peer.ProtocolVersion,
             Method = request.Method.ToUpperInvariant(),
-            Path = request.PathAndQuery,
+            Path = PeerRequestTarget.Canonical(request.PathAndQuery),
             BodySha256 = PeerRequestClaims.Hash(request.Body.Span),
             ContentType = string.IsNullOrEmpty(request.ContentType) ? null : request.ContentType,
-            Site = request.Site,
-            Act = request.ActingAccount,
+            Site = request.Site?.ToString(),
+            Act = request.ActingAccount?.ToString(),
         });
     }
 }
