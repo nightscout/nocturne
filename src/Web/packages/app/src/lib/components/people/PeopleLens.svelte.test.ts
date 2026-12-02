@@ -18,6 +18,7 @@ import {
   makeStatistics,
 } from "./people-fixtures.js";
 import { untilAClickOn } from "./roster-clicks.js";
+import { handlers, remoteQuery } from "./people-overview-mock.js";
 
 const overview = $state<{ data: TenantOverviewResponse | undefined; error: unknown }>({
   data: undefined,
@@ -58,45 +59,36 @@ vi.mock("#lib/utils/refresh-on-return.svelte.js", () => ({
 
 vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
 
-vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
-  getPersonReview: () => ({ current: undefined, error: undefined, loading: true, refresh: async () => {} }),
-  getGroups: () => ({ current: [], error: undefined, loading: false, refresh: async () => {} }),
-  getPerson: ({ tenantId }: { tenantId: string }) => ({
-    get current() {
+vi.mock(
+  "#lib/api/generated/myTenants.generated.remote.js",
+  () => import("./people-overview-mock.js")
+);
+
+handlers.person = ({ tenantId }: { tenantId: string }) =>
+  remoteQuery({
+    current: () => {
       const person = overview.data?.tenants?.find((p) => p.tenantId === tenantId);
       return person ? makeDetail(person) : undefined;
     },
-    error: undefined,
-    loading: false,
-    refresh: async () => {},
-  }),
-  getOverview: () => ({
-    get current() {
-      return overview.data;
-    },
-    get error() {
-      return overview.error;
-    },
-    loading: false,
+  });
+handlers.overview = () =>
+  remoteQuery({
+    current: () => overview.data,
+    error: () => overview.error,
     refresh: () => overviewRefresh.run(),
-  }),
-  getReview: (args: unknown) => {
-    reviewCalls.args.push(args);
-    return {
-      get current() {
-        const days = (args as { days: number }).days;
-        return Object.hasOwn(byDays, days) ? byDays[days] : review.data;
-      },
-      get error() {
-        return review.error;
-      },
-      get loading() {
-        return review.loading;
-      },
-      refresh: () => reviewRefresh.run(),
-    };
-  },
-}));
+  });
+handlers.review = (args: unknown) => {
+  reviewCalls.args.push(args);
+  return remoteQuery({
+    current: () => {
+      const days = (args as { days: number }).days;
+      return Object.hasOwn(byDays, days) ? byDays[days] : review.data;
+    },
+    error: () => review.error,
+    loading: () => review.loading,
+    refresh: () => reviewRefresh.run(),
+  });
+};
 
 import PeoplePage from "./PeoplePage.svelte";
 

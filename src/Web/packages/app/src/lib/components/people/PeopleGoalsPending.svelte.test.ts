@@ -10,6 +10,7 @@ import {
 } from "@nocturne/api-client";
 import { makeGoal } from "#lib/components/goals/goal-fixtures.js";
 import { makePerson, makeReview, makeReviewEntry } from "./people-fixtures.js";
+import { handlers, pendingQuery, remoteQuery } from "./people-overview-mock.js";
 
 const reads = $state<{
   overviews: Record<string, TenantOverviewResponse | undefined>;
@@ -46,42 +47,19 @@ vi.mock(
   () => import("./people-socket-fixture.svelte.js")
 );
 
-vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
-  getPersonReview: () => ({
-    current: undefined,
-    error: undefined,
-    loading: true,
-    refresh: async () => {},
-  }),
-  getGroups: () => ({
-    current: [],
-    error: undefined,
-    loading: false,
-    refresh: async () => {},
-  }),
-  getPerson: () => ({
-    current: undefined,
-    error: undefined,
-    loading: true,
-    refresh: async () => {},
-  }),
-  getOverview: (args: { goals?: boolean; query?: { search?: string } }) => ({
-    get current() {
-      return reads.overviews[overviewAt(!!args.goals, args.query?.search)];
-    },
-    error: undefined,
-    loading: false,
-    refresh: async () => {},
-  }),
-  getReview: (args: { query?: { search?: string } }) => ({
-    get current() {
-      return reads.reviews[args.query?.search ?? ""];
-    },
-    error: undefined,
-    loading: false,
-    refresh: async () => {},
-  }),
-}));
+vi.mock(
+  "#lib/api/generated/myTenants.generated.remote.js",
+  () => import("./people-overview-mock.js")
+);
+
+handlers.person = pendingQuery;
+handlers.overview = (args) =>
+  remoteQuery({
+    current: () =>
+      reads.overviews[overviewAt(!!args.goals, args.query?.search ?? "")],
+  });
+handlers.review = (args) =>
+  remoteQuery({ current: () => reads.reviews[args.query?.search ?? ""] });
 
 import PeoplePage from "./PeoplePage.svelte";
 

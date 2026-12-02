@@ -29,6 +29,7 @@ import {
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { makeRule } from "./flag-rule-fixtures.js";
 import { makePerson, makeReview, makeReviewEntry } from "./people-fixtures.js";
+import { handlers, pendingQuery, remoteQuery } from "./people-overview-mock.js";
 import { RULES_PENDING_REREAD_MS } from "./people-overview.svelte.js";
 
 const BIRCH = "0193b6a0-0000-7000-8000-000000000001";
@@ -137,53 +138,38 @@ vi.mock("$app/navigation", () => ({
 vi.mock("#lib/utils/refresh-on-return.svelte.js", () => ({ refreshOnVisible: () => {} }));
 vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
 
-vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
-  getPersonReview: () => ({ current: undefined, error: undefined, loading: true, refresh: async () => {} }),
-  getGroups: () => ({
-    get current() {
-      return state.groups;
-    },
-    error: undefined,
-    loading: false,
-    refresh: async () => {
-      calls.groupReads++;
-    },
-  }),
-  getOverview: (args: Record<string, unknown>) => {
-    calls.overview.push(args);
-    return {
-      get current() {
-        return state.unanswered(args)
-          ? undefined
-          : {
-              tenants: state.peopleOf(args),
-              peopleWithRulesPending: state.pending,
-            };
-      },
-      error: undefined,
-      get loading() {
-        return state.unanswered(args);
-      },
-      refresh: async () => {},
-    };
-  },
-  getReview: (args: Record<string, unknown>) => {
-    calls.review.push(args);
-    return {
-      get current() {
-        return state.unanswered(args) ? undefined : state.review;
-      },
-      error: undefined,
-      get loading() {
-        return state.unanswered(args);
-      },
-      refresh: async () => {
-        calls.reviewRefreshes++;
-      },
-    };
-  },
-  getPerson: () => ({ current: undefined, error: undefined, loading: true, refresh: async () => {} }),
-}));
+vi.mock(
+  "#lib/api/generated/myTenants.generated.remote.js",
+  () => import("./people-overview-mock.js")
+);
+
+handlers.groups = () =>
+  remoteQuery({
+    current: () => state.groups,
+    refresh: () => void calls.groupReads++,
+  });
+handlers.overview = (args: Record<string, unknown>) => {
+  calls.overview.push(args);
+  return remoteQuery({
+    current: () =>
+      state.unanswered(args)
+        ? undefined
+        : {
+            tenants: state.peopleOf(args),
+            peopleWithRulesPending: state.pending,
+          },
+    loading: () => state.unanswered(args),
+  });
+};
+handlers.person = pendingQuery;
+handlers.review = (args: Record<string, unknown>) => {
+  calls.review.push(args);
+  return remoteQuery({
+    current: () => (state.unanswered(args) ? undefined : state.review),
+    loading: () => state.unanswered(args),
+    refresh: () => void calls.reviewRefreshes++,
+  });
+};
 
 vi.mock("#lib/api/generated/peopleViews.generated.remote.js", () => ({
   getPeopleViews: () => ({

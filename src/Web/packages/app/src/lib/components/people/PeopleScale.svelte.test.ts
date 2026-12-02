@@ -10,6 +10,7 @@ import type {
   TenantReviewResponse,
 } from "@nocturne/api-client";
 import { answerOf, crowd, crowdIndex, crowdReview, nextPoll } from "./people-crowd-fixtures.js";
+import { handlers, remoteQuery } from "./people-overview-mock.js";
 
 /** Each answer by the sort and search it was read for, as the remote function keeps one read per argument. */
 let overviews = $state.raw<Record<string, TenantOverviewResponse>>({});
@@ -59,37 +60,21 @@ vi.mock("#lib/api/generated/peopleViews.generated.remote.js", () => ({
   reorderPeopleViews: async () => ({}),
 }));
 
-vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
-  getPersonReview: () => ({ current: undefined, error: undefined, loading: true, refresh: async () => {} }),
-  getGroups: () => ({ current: [], error: undefined, loading: false, refresh: async () => {} }),
-  getPerson: () => {
-    throw new Error("No person is open");
-  },
-  getOverview: (args: PeopleOverviewRequest) => {
-    const key = sortKey(args);
-    requested.overview = key;
-    return {
-      get current() {
-        return overviews[key];
-      },
-      error: undefined,
-      loading: false,
-      refresh: async () => {},
-    };
-  },
-  getReview: (args: PeopleReviewRequest) => {
-    const key = sortKey(args);
-    requested.review = key;
-    return {
-      get current() {
-        return reviews[key];
-      },
-      error: undefined,
-      loading: false,
-      refresh: async () => {},
-    };
-  },
-}));
+vi.mock(
+  "#lib/api/generated/myTenants.generated.remote.js",
+  () => import("./people-overview-mock.js")
+);
+
+handlers.overview = (args: PeopleOverviewRequest) => {
+  const key = sortKey(args);
+  requested.overview = key;
+  return remoteQuery({ current: () => overviews[key] });
+};
+handlers.review = (args: PeopleReviewRequest) => {
+  const key = sortKey(args);
+  requested.review = key;
+  return remoteQuery({ current: () => reviews[key] });
+};
 
 import PeoplePage from "./PeoplePage.svelte";
 import { FIRST_ROWS, ROWS_PER_STEP } from "./PeopleRoster.svelte";
