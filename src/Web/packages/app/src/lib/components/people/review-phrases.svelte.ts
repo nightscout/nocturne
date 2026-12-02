@@ -22,25 +22,6 @@ export function changeLabel(change: Change, periodDays: number): string {
   }
 }
 
-/** The change in time in range as a sentence. */
-export function changeSentence(change: Change, periodDays: number): string {
-  const days = formatNumber(periodDays);
-  if (change.underOne) {
-    return change.direction === "up"
-      ? `Up less than 1 point from the previous ${days} days.`
-      : `Down less than 1 point from the previous ${days} days.`;
-  }
-  const amount = plural(change.points, ["# point", "# points"]);
-  switch (change.direction) {
-    case "up":
-      return `Up ${amount} from the previous ${days} days.`;
-    case "down":
-      return `Down ${amount} from the previous ${days} days.`;
-    default:
-      return `No change from the previous ${days} days.`;
-  }
-}
-
 /** Every band of a stacked time in ranges bar, for a screen reader, so no range is read by colour alone. */
 export function rangesLabel(percentages: TimeInRangePercentages, reliable: boolean): string {
   const bands =

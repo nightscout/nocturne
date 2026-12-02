@@ -48,18 +48,19 @@ vi.mock("#lib/hooks/now.svelte.js", () => ({
 
 vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
 
-vi.mock("#lib/api/generated/peopleViews.generated.remote.js", () => ({
-  getPeopleViews: () => ({
-    current: { views: [], limit: 20 },
-    error: undefined,
-    loading: false,
-    refresh: async () => {},
-  }),
-  createPeopleView: async () => ({}),
-  updatePeopleView: async () => ({}),
-  deletePeopleView: async () => {},
-  reorderPeopleViews: async () => ({}),
-}));
+vi.mock("#lib/api/generated/peopleViews.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getPeopleViews: () =>
+      remoteQuery(() => ({ views: [], limit: 20 }), {
+        refresh: async () => {},
+      }),
+    createPeopleView: async () => ({}),
+    updatePeopleView: async () => ({}),
+    deletePeopleView: async () => {},
+    reorderPeopleViews: async () => ({}),
+  };
+});
 
 vi.mock(
   "#lib/api/generated/myTenants.generated.remote.js",

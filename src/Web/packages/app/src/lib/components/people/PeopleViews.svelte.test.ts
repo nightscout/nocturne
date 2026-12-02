@@ -172,20 +172,19 @@ handlers.review = (args) => {
 };
 
 vi.mock("#lib/api/generated/peopleViews.generated.remote.js", () => ({
-  getPeopleViews: () => ({
-    get current() {
-      return state.views ? { views: state.views, limit: state.limit } : undefined;
-    },
-    get error() {
-      return state.viewsError;
-    },
-    loading: false,
-    refresh: async () => {
-      calls.viewReads++;
-      await Promise.resolve();
-      state.views = server.views;
-    },
-  }),
+  getPeopleViews: () =>
+    remoteQuery(
+      () =>
+        state.views ? { views: state.views, limit: state.limit } : undefined,
+      {
+        error: () => state.viewsError,
+        refresh: async () => {
+          calls.viewReads++;
+          await Promise.resolve();
+          state.views = server.views;
+        },
+      }
+    ),
   createPeopleView: (request: unknown) => calls.create(request),
   updatePeopleView: (args: unknown) => calls.update(args),
   deletePeopleView: (viewId: unknown) => calls.remove(viewId),
@@ -194,37 +193,54 @@ vi.mock("#lib/api/generated/peopleViews.generated.remote.js", () => ({
 
 vi.mock("#lib/api/generated/flagRules.generated.remote.js", async () => {
   const fixtures = await import("./flag-rule-fixtures.js");
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  const settled = { refresh: async () => {} };
   return {
-    getFlagRuleFacts: () => ({
-      get current() {
-        return state.facts === "ready" ? { presets: fixtures.FLAG_PRESETS, facts: fixtures.FLAG_FACTS } : undefined;
-      },
-      get error() {
-        return state.facts === "failed" ? new Error("down") : undefined;
-      },
-      refresh: async () => {
-        state.facts = "ready";
-      },
-    }),
-    getFlagRules: () => ({
-      get current() {
-        return { rules: state.rules, limit: 20 };
-      },
-      error: undefined,
-      refresh: async () => {},
-    }),
-    getTeamFlagRules: () => ({ current: { rules: [], limit: 20 }, error: undefined, refresh: async () => {} }),
-    previewFlagRule: () => ({ current: { flagged: 0, checked: 0, pending: 0, cannotCheck: 0 }, error: undefined, refresh: async () => {} }),
+    getFlagRuleFacts: () =>
+      remoteQuery(
+        () =>
+          state.facts === "ready"
+            ? { presets: fixtures.FLAG_PRESETS, facts: fixtures.FLAG_FACTS }
+            : undefined,
+        {
+          error: () =>
+            state.facts === "failed" ? new Error("down") : undefined,
+          refresh: async () => {
+            state.facts = "ready";
+          },
+        }
+      ),
+    getFlagRules: () =>
+      remoteQuery(() => ({ rules: state.rules, limit: 20 }), settled),
+    getTeamFlagRules: () =>
+      remoteQuery(() => ({ rules: [], limit: 20 }), settled),
+    previewFlagRule: () =>
+      remoteQuery(
+        () => ({ flagged: 0, checked: 0, pending: 0, cannotCheck: 0 }),
+        settled
+      ),
   };
 });
 
-vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
-  getMyTeams: () => ({
-    current: { items: [{ id: "0193b6a0-0000-7000-8000-0000000000e1", name: "Ward 4", kind: "Staff" }], canCreate: false },
-    error: undefined,
-    refresh: async () => {},
-  }),
-}));
+vi.mock("#lib/api/generated/teams.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getMyTeams: () =>
+      remoteQuery(
+        () => ({
+          items: [
+            {
+              id: "0193b6a0-0000-7000-8000-0000000000e1",
+              name: "Ward 4",
+              kind: "Staff",
+            },
+          ],
+          canCreate: false,
+        }),
+        { refresh: async () => {} }
+      ),
+  };
+});
 
 import PeoplePage from "./PeoplePage.svelte";
 

@@ -16,13 +16,14 @@
  * lookup misses and the `?.map` short-circuits. Callers have to be written
  * against that. A form built with `form()`'s arguments submits; see `remoteForm`.
  *
- * Not mirrored: reactivity beyond overrides and form state, and per-argument
- * caching. Adding or releasing an override re-renders
- * whatever read `current`, but the getters otherwise read a snapshot rather than
- * a signal, so nothing re-renders when a pending resource settles; a test that needs a value on
- * screen builds the resource with `remoteQuery`, which is settled before the
- * first read and re-reads its source on every access, keeping whatever
- * reactivity that source has.
+ * Not mirrored: reactivity beyond overrides, form state and `deferredQuery`'s
+ * settle, and per-argument caching. Adding or releasing an override, or
+ * settling a `deferredQuery`, re-renders whatever read `current`; the getters
+ * otherwise read a snapshot rather than a signal, so nothing else re-renders when
+ * a pending resource settles. A test that needs a value on screen builds the
+ * resource with `remoteQuery`, which is settled before the first read and
+ * re-reads its source on every access, keeping whatever reactivity that source
+ * has, or with `deferredQuery` when the answer arrives mid-test.
  */
 import { createSubscriber } from "svelte/reactivity";
 import type { StandardSchema } from "#lib/api/kit-form-key.js";
@@ -120,6 +121,10 @@ class QueryResource<T> implements RemoteQueryStub<T> {
 
     this.#promise = promise;
     return promise;
+  }
+
+  changed() {
+    this.#overridesChanged?.();
   }
 
   settle(read: () => T) {
@@ -260,6 +265,27 @@ export function remoteQueryError<T>(error: unknown): RemoteQueryStub<T> {
   });
   resource.settleError(error);
   return resource;
+}
+
+/**
+ * A query resource that stays pending until the test calls `settle`, then
+ * settles with the value: awaiting it resolves then, and whatever read
+ * `current` re-renders, as a remote query does when its answer arrives.
+ */
+export function deferredQuery<T>(): {
+  query: RemoteQueryStub<T>;
+  settle(value: T): void;
+} {
+  let answer!: (value: T) => void;
+  const pending = new Promise<T>((resolve) => (answer = resolve));
+  const resource = new QueryResource<T>(() => pending);
+  return {
+    query: resource,
+    settle(value) {
+      answer(value);
+      void resource.then(() => resource.changed());
+    },
+  };
 }
 
 export function remoteCommand<T>(

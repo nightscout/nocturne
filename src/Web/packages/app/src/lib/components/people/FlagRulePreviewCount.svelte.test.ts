@@ -10,17 +10,17 @@ const state = vi.hoisted(() => ({
   refreshes: 0,
 }));
 
-vi.mock("#lib/api/generated/flagRules.generated.remote.js", () => ({
-  previewFlagRule: () => ({
-    get current() {
-      return state.preview;
-    },
-    error: undefined,
-    refresh: async () => {
-      state.refreshes++;
-    },
-  }),
-}));
+vi.mock("#lib/api/generated/flagRules.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    previewFlagRule: () =>
+      remoteQuery(() => state.preview, {
+        refresh: async () => {
+          state.refreshes++;
+        },
+      }),
+  };
+});
 
 import FlagRulePreviewCount from "./FlagRulePreviewCount.svelte";
 

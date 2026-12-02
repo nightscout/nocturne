@@ -33,37 +33,32 @@ const asked = vi.hoisted(() => ({
   requests: [] as { goalId: string; field: string; days: number; since: number }[],
 }));
 
-vi.mock("#lib/api/generated/goals.generated.remote.js", () => ({
-  getGoals: () => ({
-    get current() {
-      return goals.data;
-    },
-    get error() {
-      return goals.error;
-    },
-  }),
-  getGoalFacts: () => ({ current: undefined, error: undefined }),
-  getGoalFigure: () => ({ current: undefined, error: undefined }),
-  createGoal: vi.fn(),
-  proposeNextStep: vi.fn(),
-  acceptGoal: vi.fn(),
-  declineGoal: vi.fn(),
-  retireGoal: vi.fn(),
-}));
+vi.mock("#lib/api/generated/goals.generated.remote.js", async () => {
+  const { remoteQuery, pendingQuery } =
+    await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getGoals: () => remoteQuery(() => goals.data, { error: () => goals.error }),
+    getGoalFacts: pendingQuery,
+    getGoalFigure: pendingQuery,
+    createGoal: vi.fn(),
+    proposeNextStep: vi.fn(),
+    acceptGoal: vi.fn(),
+    declineGoal: vi.fn(),
+    retireGoal: vi.fn(),
+  };
+});
 
-vi.mock("#lib/api/goal-trajectory.remote.js", () => ({
-  getGoalTrajectory: (request: (typeof asked.requests)[number]) => {
-    asked.requests.push(request);
-    return {
-      get current() {
-        return trajectory.data;
-      },
-      get error() {
-        return trajectory.error;
-      },
-    };
-  },
-}));
+vi.mock("#lib/api/goal-trajectory.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getGoalTrajectory: (request: (typeof asked.requests)[number]) => {
+      asked.requests.push(request);
+      return remoteQuery(() => trajectory.data, {
+        error: () => trajectory.error,
+      });
+    },
+  };
+});
 
 import GoalsPage from "./GoalsPage.svelte";
 
@@ -231,6 +226,20 @@ describe("the Goals page", () => {
     await expect.element(record).toHaveTextContent("Reached at most 4%.");
     await expect.element(record).toHaveTextContent("You set at most 4%.");
     expect(asked.requests.at(-1)).toMatchObject({ goalId: TBR, field: "timeBelow", days: 14 });
+  });
+
+  it("names a goal over one day with day, not days, over the trajectory", async () => {
+    goals.data = makeGoals([makeGoal({ id: TIR, days: 1 })]);
+    render(GoalsPage);
+
+    await expect
+      .element(
+        page.getByRole("heading", {
+          name: "Time in consensus range, last 1 day, each week",
+          exact: true,
+        })
+      )
+      .toBeVisible();
   });
 
   it("asks for the trajectory from the start of the goal's first step", async () => {
