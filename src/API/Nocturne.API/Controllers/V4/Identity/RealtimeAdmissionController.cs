@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Extensions;
 using Nocturne.API.Hubs;
+using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models.Authorization;
@@ -46,7 +47,7 @@ public class RealtimeAdmissionController : ControllerBase
 
         var authorization = HubAuthorizationState.FromRequest(HttpContext);
         var mayAck = authorization is { CanJoinTenantRelay: true } && authorization.Satisfies(Scope.AlertsAcknowledge);
-        var granted = HttpContext.GetGrantedScopes();
+        var classic = LegacySocketPermissions.Of(HttpContext.GetGrantedScopes());
         return Ok(new RealtimeAdmission(
             tenant.TenantId,
             authorization?.CanJoinTenantRelay ?? false,
@@ -57,9 +58,9 @@ public class RealtimeAdmissionController : ControllerBase
             authorization?.HistoryClamped ?? false,
             mayAck,
             mayAck ? audit.GrantId() : null,
-            ScopeTranslator.GrantsReadEverything(granted),
-            ScopeTranslator.GrantsWriteEverything(granted),
-            ScopeTranslator.GrantsWriteTreatments(granted)));
+            classic.Read,
+            classic.Write,
+            classic.WriteTreatment));
     }
 }
 

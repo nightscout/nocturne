@@ -31,9 +31,19 @@ public static class NightscoutJsonBody
 
     public static T? ReadObject<T>(JsonElement body) => body.Deserialize<T>(Options);
 
-    /// <summary><paramref name="value"/> as a v1 response serves it.</summary>
-    public static JsonObject ToObject<T>(T value) =>
-        JsonSerializer.SerializeToNode(value, Options) as JsonObject
+    private static readonly JsonSerializerOptions ResponseOptions = NightscoutJsonOptions.Create();
+
+    /// <summary><paramref name="value"/> as a v1 response serves it (<see cref="NightscoutJsonFilter"/>).</summary>
+    public static JsonObject ToServed<T>(T value) => ToObject(value, ResponseOptions);
+
+    /// <summary>
+    /// <paramref name="value"/> as a body that <see cref="ReadObject{T}"/> reads back to the same record,
+    /// with the fields a v1 response leaves out.
+    /// </summary>
+    public static JsonObject ToBody<T>(T value) => ToObject(value, Options);
+
+    private static JsonObject ToObject<T>(T value, JsonSerializerOptions options) =>
+        JsonSerializer.SerializeToNode(value, options) as JsonObject
             ?? throw new JsonException($"A {typeof(T).Name} did not serialize to an object.");
 
     /// <summary>The documents in an object or an array body, or null for any other body. Null elements are skipped.</summary>

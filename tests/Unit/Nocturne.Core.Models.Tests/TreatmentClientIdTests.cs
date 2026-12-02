@@ -81,4 +81,41 @@ public class TreatmentClientIdTests
 
         served.AdditionalProperties.Should().Contain("device", "Pixel").And.Contain("id", ClientId);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_NSCLIENT_ID_is_kept_beside_the_client_id(bool readBack)
+    {
+        var uploaded = Uploaded(ClientId);
+        uploaded.AdditionalProperties![TreatmentClientId.NsClientIdField] = JsonSerializer.SerializeToElement(1764759600123);
+        var metadata = Kept(uploaded);
+
+        var served = Served(readBack ? AsStored(metadata) : metadata);
+
+        TreatmentClientId.Of(served).Should().Be(ClientId);
+        TreatmentClientId.NsClientIdOf(served).Should().Be("1764759600123");
+    }
+
+    [Fact]
+    public void A_replace_that_names_no_NSCLIENT_ID_keeps_the_stored_one()
+    {
+        var stored = new Treatment { AdditionalProperties = new() { [TreatmentClientId.NsClientIdField] = "n1" } };
+        var update = Uploaded(ClientId);
+
+        TreatmentClientId.KeepStored(update, stored);
+
+        TreatmentClientId.NsClientIdOf(update).Should().Be("n1");
+        TreatmentClientId.Of(update).Should().Be(ClientId);
+    }
+
+    [Fact]
+    public void An_NSCLIENT_ID_round_trips_through_the_treatment_json()
+    {
+        var treatment = JsonSerializer.Deserialize<Treatment>("""{"eventType":"Note","NSCLIENT_ID":"n1"}""")!;
+
+        TreatmentClientId.NsClientIdOf(treatment).Should().Be("n1");
+        JsonSerializer.SerializeToElement(treatment).GetProperty(TreatmentClientId.NsClientIdField).GetString()
+            .Should().Be("n1");
+    }
 }

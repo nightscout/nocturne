@@ -21,8 +21,8 @@ public sealed class EntrySocketCollection(IEntryService entries, IDocumentProces
     protected override async Task<IReadOnlyList<Entry>> CreateAsync(Entry record, CancellationToken cancellationToken) =>
         Stored(await entries.CreateEntriesAsync([record], cancellationToken: cancellationToken));
 
-    protected override Task UpdateAsync(string id, Entry record, CancellationToken cancellationToken) =>
-        entries.UpdateEntryAsync(id, record, cancellationToken);
+    protected override Task<bool> UpdateAsync(string id, Entry record, CancellationToken cancellationToken) =>
+        Accepted(entries.UpdateEntryAsync(id, record, cancellationToken));
 
     protected override Task DeleteAsync(string id, CancellationToken cancellationToken) =>
         entries.DeleteEntryAsync(id, cancellationToken);
@@ -48,8 +48,8 @@ public sealed class FoodSocketCollection(IFoodService foods) : LegacySocketColle
     protected override async Task<IReadOnlyList<Food>> CreateAsync(Food record, CancellationToken cancellationToken) =>
         Stored(await foods.CreateFoodAsync([record], FoodWriteMode.Legacy, cancellationToken));
 
-    protected override Task UpdateAsync(string id, Food record, CancellationToken cancellationToken) =>
-        foods.UpdateFoodAsync(id, record, FoodWriteMode.Legacy, cancellationToken);
+    protected override Task<bool> UpdateAsync(string id, Food record, CancellationToken cancellationToken) =>
+        Accepted(foods.UpdateFoodAsync(id, record, FoodWriteMode.Legacy, cancellationToken));
 
     protected override Task DeleteAsync(string id, CancellationToken cancellationToken) =>
         foods.DeleteFoodAsync(id, cancellationToken);
@@ -69,8 +69,8 @@ public sealed class ActivitySocketCollection(IActivityService activities) : Lega
         Activity record, CancellationToken cancellationToken) =>
         [.. await activities.CreateActivitiesAsync([record], cancellationToken)];
 
-    protected override Task UpdateAsync(string id, Activity record, CancellationToken cancellationToken) =>
-        activities.UpdateActivityAsync(id, record, cancellationToken);
+    protected override Task<bool> UpdateAsync(string id, Activity record, CancellationToken cancellationToken) =>
+        Accepted(activities.UpdateActivityAsync(id, record, cancellationToken));
 
     protected override Task DeleteAsync(string id, CancellationToken cancellationToken) =>
         activities.DeleteActivityAsync(id, cancellationToken);

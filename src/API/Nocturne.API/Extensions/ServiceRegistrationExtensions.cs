@@ -40,6 +40,7 @@ using Nocturne.API.Services.Sleep;
 using Nocturne.API.Services.Health;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Legacy;
+using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.NotificationActionHandlers;
@@ -434,6 +435,14 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IVersionService, VersionService>();
         services.AddSingleton<IXmlDocumentationService, XmlDocumentationService>();
         services.AddScoped<IDocumentProcessingService, DocumentProcessingService>();
+
+        services.AddScoped<ILegacySocketCollection, TreatmentSocketCollection>();
+        services.AddScoped<ILegacySocketCollection, EntrySocketCollection>();
+        services.AddScoped<ILegacySocketCollection, DeviceStatusSocketCollection>();
+        services.AddScoped<ILegacySocketCollection, ProfileSocketCollection>();
+        services.AddScoped<ILegacySocketCollection, FoodSocketCollection>();
+        services.AddScoped<ILegacySocketCollection, ActivitySocketCollection>();
+        services.AddScoped<LegacySocketWriteService>();
 
         services.AddScoped<IBraceExpansionService, BraceExpansionService>();
         services.AddScoped<ITimeQueryService, TimeQueryService>();

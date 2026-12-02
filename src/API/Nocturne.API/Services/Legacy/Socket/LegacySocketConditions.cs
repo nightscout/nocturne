@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Services.Legacy.Socket;
 
@@ -12,8 +13,17 @@ public enum LegacySocketEvent
     DbRemove,
 }
 
-/// <summary>What a classic socket's credential may do, as its <c>authorize</c> ack reports it.</summary>
-public sealed record LegacySocketPermissions(bool Read, bool Write, bool WriteTreatment);
+/// <summary>
+/// What a classic socket's credential may do, as its <c>authorize</c> ack reports it: Nightscout's
+/// <c>api:*:read</c>, <c>api:*:create,update,delete</c> and <c>api:treatments:create,update,delete</c>.
+/// </summary>
+public sealed record LegacySocketPermissions(bool Read, bool Write, bool WriteTreatment)
+{
+    public static LegacySocketPermissions Of(IReadOnlySet<string> grantedScopes) => new(
+        ScopeTranslator.GrantsReadEverything(grantedScopes),
+        ScopeTranslator.GrantsWriteEverything(grantedScopes),
+        ScopeTranslator.GrantsWriteTreatments(grantedScopes));
+}
 
 /// <summary>
 /// Nightscout v15.0.9's <c>checkConditions</c> (<c>lib/server/websocket.js</c>): the checks a classic
