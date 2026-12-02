@@ -1,15 +1,10 @@
 using System.Text.Json;
-using FluentAssertions;
 using Nocturne.API.Authorization;
 using Nocturne.API.Reports;
-using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
-using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.LoopAnalysis;
-using Xunit;
 using static Nocturne.API.Tests.Reports.RecordDatasetTests;
 
 namespace Nocturne.API.Tests.Reports;

@@ -25,6 +25,8 @@ public interface IStateSpanRepository
     /// <param name="active">When set, filters to only active or only ended spans.</param>
     /// <param name="count">Maximum number of records to return.</param>
     /// <param name="skip">Number of records to skip for pagination.</param>
+    /// <param name="descending">Whether to sort by start timestamp descending.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>A collection of matching <see cref="StateSpan"/> records.</returns>
     Task<IEnumerable<StateSpan>> GetStateSpansAsync(
         StateSpanCategory? category = null,

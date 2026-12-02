@@ -29,6 +29,8 @@ public interface IStateSpanService
     /// <param name="active">Optional active status filter</param>
     /// <param name="count">Maximum number of state spans to return</param>
     /// <param name="skip">Number of state spans to skip for pagination</param>
+    /// <param name="descending">Whether to sort by start timestamp descending.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
     Task<IEnumerable<StateSpan>> GetStateSpansAsync(
         StateSpanCategory? category = null,
         string? state = null,

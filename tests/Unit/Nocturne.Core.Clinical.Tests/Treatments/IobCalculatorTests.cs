@@ -5,6 +5,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.Core.Clinical.Tests.Treatments;
 
@@ -702,10 +703,7 @@ public class IobCalculatorTests
         sensitivity
             .Setup(s => s.GetSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DefaultSensitivity);
-        var noSchedule = new Mock<IBasalSegmentService>();
-        noSchedule
-            .Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .Returns(AsyncEnumerable.Empty<BasalSegment>());
+        var noSchedule = MockBasalSegments.None();
         var calculator = new IobCalculator(
             therapySettings.Object,
             sensitivity.Object,
