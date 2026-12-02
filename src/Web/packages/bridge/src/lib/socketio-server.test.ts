@@ -978,11 +978,11 @@ describe('SocketIOServer loadRetro', () => {
     await server.stop();
   });
 
-  it('refuses a client that sends no ack without an unhandled error', async () => {
+  it('refuses a client whose last argument is not a function without an unhandled error', async () => {
     api(403);
     const { server, client } = await connected({ client: 'AndroidAPS', token: TOKEN });
 
-    client.emit('loadRetro', {});
+    client.emit('loadRetro', {}, 1);
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(client.connected).toBe(true);
@@ -2460,6 +2460,36 @@ describe('SocketIOServer v3 /alarm broadcast fan-out', () => {
     );
     expectRooms();
     server.getIO()!.close();
+  });
+});
+
+describe('a v3 subscribe whose last argument is not a function', () => {
+  const clients: ClientSocket[] = [];
+
+  afterEach(() => {
+    for (const client of clients.splice(0)) client.disconnect();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(['/storage', '/alarm'])('is refused on %s without an unhandled error', async (namespace) => {
+    vi.stubGlobal('fetch', vi.fn());
+    const http = createServer();
+    const server = servingTenant(new SocketIOServer(http, {}, 'nocturne.run', null, SECRET, 'http://api.internal'));
+    await server.start();
+    await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+    const client = connectClient(`http://127.0.0.1:${(http.address() as AddressInfo).port}${namespace}`, {
+      transports: ['websocket'],
+      reconnection: false,
+      extraHeaders: { 'X-Forwarded-Host': 'rhys.nocturne.run' },
+    });
+    clients.push(client);
+    await new Promise<void>((resolve) => client.once('connect', () => resolve()));
+    const disconnected = new Promise<string>((resolve) => client.once('disconnect', resolve));
+
+    client.emit('subscribe', {}, 1);
+
+    expect(await disconnected).toBe('io server disconnect');
+    await server.stop();
   });
 });
 

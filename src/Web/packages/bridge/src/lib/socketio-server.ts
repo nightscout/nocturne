@@ -1344,8 +1344,8 @@ class SocketIOServer {
     this.storageNsp.on('connection', (socket: BridgeSocket) => {
       logger.info(`v3 /storage client connected: ${socket.id}`);
 
-      socket.on('subscribe', async (payload: unknown, ack?: (result: unknown) => void) => {
-        await this.handleStorageSubscribe(socket, payload, ack);
+      socket.on('subscribe', async (payload: unknown, ack?: unknown) => {
+        await this.handleStorageSubscribe(socket, payload, ackOf(ack));
       });
 
       socket.on('disconnect', (reason: string) => {
@@ -1478,8 +1478,8 @@ class SocketIOServer {
     this.alarmNsp.on('connection', (socket: BridgeSocket) => {
       logger.info(`v3 /alarm client connected: ${socket.id}`);
 
-      socket.on('subscribe', async (payload: unknown, ack?: (result: unknown) => void) => {
-        await this.handleAlarmSubscribe(socket, payload, ack);
+      socket.on('subscribe', async (payload: unknown, ack?: unknown) => {
+        await this.handleAlarmSubscribe(socket, payload, ackOf(ack));
       });
 
       // Positional ack: AAPS emits ("ack", level, group, silenceTime) — three
