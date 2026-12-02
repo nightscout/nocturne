@@ -65,6 +65,7 @@ public class TreatmentEditUnkeyTests
             new Mock<IBolusCalculationRepository>().Object,
             new Mock<IProfileActivationRepository>().Object,
             Mock.Of<IStateSpanService>(),
+            new NeverSentUpstream(),
             _logs);
     }
 
