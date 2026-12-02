@@ -282,7 +282,7 @@ public class ProfileProjectionService : IProfileProjectionService
             ? inForce
             : ProfileStoreTimeline.From(rows.Select(StoreRow).ToList()).DocumentDefaultOf(id)!;
 
-        return new Profile
+        var profile = new Profile
         {
             Id = id,
             DefaultProfile = defaultProfile,
@@ -299,6 +299,8 @@ public class ProfileProjectionService : IProfileProjectionService
             IsExternallyManaged = head.IsExternallyManaged,
             Store = store,
         };
+        ProfileUploaderFields.Restore(profile, head.AdditionalProperties);
+        return profile;
     }
 
     private static ProfileStoreRow StoreRow(TherapySettings settings) =>
