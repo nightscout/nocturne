@@ -16,19 +16,26 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// </remarks>
 public static class TenantOwnerFilter
 {
-    /// <summary>The tenant's memberships held by a person: active and not a system subject.</summary>
+    /// <summary>
+    /// The tenant's memberships held by a person: active and not a system subject. A person whose
+    /// account is on another server is one of them.
+    /// </summary>
     public static IQueryable<TenantMemberEntity> PeopleOf(
         this IQueryable<TenantMemberEntity> members, Guid tenantId) =>
         members.Where(m => m.TenantId == tenantId
             && !m.Subject!.IsSystemSubject
             && m.Subject.IsActive);
 
-    /// <summary>The tenant's owning memberships, longest-standing first.</summary>
+    /// <summary>
+    /// The tenant's owning memberships, longest-standing first. A remote account is never one: a row
+    /// that gives it the owner role is not read as an owner.
+    /// </summary>
     public static IQueryable<TenantMemberEntity> OwnersOf(
         this IQueryable<TenantMemberEntity> members, Guid tenantId) =>
         members
             .PeopleOf(tenantId)
-            .Where(m => m.MemberRoles.Any(mr => mr.TenantRole!.Slug == RoleSeeds.Owner))
+            .Where(m => m.Subject!.Kind == SubjectKind.Local
+                && m.MemberRoles.Any(mr => mr.TenantRole!.Slug == RoleSeeds.Owner))
             .InJoinOrder();
 
     /// <summary>Memberships ordered by when they joined, earliest first.</summary>

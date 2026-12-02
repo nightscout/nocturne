@@ -20,7 +20,7 @@ public class TenantMemberServiceTests
     [InlineData(false, false)]
     public async Task AnInactiveSubject_ReadsAsNoMember(bool isActive, bool readsMembership)
     {
-        var facts = await Service(new SubjectMembershipRead(false, isActive, Membership))
+        var facts = await Service(new SubjectMembershipRead(false, isActive, Nocturne.Core.Models.Authorization.SubjectKind.Local, Membership))
             .GetMembershipFactsAsync(_subject, _tenant, CancellationToken.None);
 
         (facts is not null).Should().Be(readsMembership);
@@ -29,7 +29,7 @@ public class TenantMemberServiceTests
     [Fact]
     public async Task ASubjectWithNoMembership_ReadsAsNoMember()
     {
-        (await Service(new SubjectMembershipRead(false, true, null))
+        (await Service(new SubjectMembershipRead(false, true, Nocturne.Core.Models.Authorization.SubjectKind.Local, null))
             .GetMembershipFactsAsync(_subject, _tenant, CancellationToken.None)).Should().BeNull();
         (await Service(null)
             .GetMembershipFactsAsync(_subject, _tenant, CancellationToken.None)).Should().BeNull();

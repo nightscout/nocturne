@@ -185,7 +185,7 @@ public sealed class ExternalNotificationService(
         }
 
         var recipients = audience == ExternalNotificationAudience.Owners
-            ? people.Where(p => p.Roles.Any(r => r.Slug == RoleSeeds.Owner))
+            ? people.Where(p => p.IsOwner)
             : people;
         return (recipients.Select(p => p.SubjectId).Distinct().ToList(), null);
     }

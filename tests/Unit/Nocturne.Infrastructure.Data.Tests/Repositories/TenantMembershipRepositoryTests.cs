@@ -303,7 +303,7 @@ public class TenantMembershipRepositoryTests : IDisposable
 
         (await Members().ReadSubjectMembershipAsync(subject, _otherTenant, Now, CancellationToken.None))!.Membership.Should().BeNull();
         (await Members().ReadSubjectMembershipAsync(outsider, _tenant, Now, CancellationToken.None)).Should().BeEquivalentTo(
-            new SubjectMembershipRead(false, true, null));
+            new SubjectMembershipRead(false, true, Nocturne.Core.Models.Authorization.SubjectKind.Local, null));
         (await Members().ReadSubjectMembershipAsync(Guid.CreateVersion7(), _tenant, Now, CancellationToken.None)).Should().BeNull();
     }
 

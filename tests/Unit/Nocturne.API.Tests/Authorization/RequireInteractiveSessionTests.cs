@@ -173,6 +173,7 @@ public class RequireInteractiveSessionTests
             [AuthType.Guest] = false,
             [AuthType.InstanceKey] = false,
             [AuthType.PlatformAccess] = false,
+            [AuthType.RemoteSession] = false,
         };
 
     public static TheoryData<AuthType> CredentialTypes => new(Enum.GetValues<AuthType>());

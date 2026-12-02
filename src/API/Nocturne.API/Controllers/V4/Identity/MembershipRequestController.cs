@@ -31,6 +31,7 @@ public class MembershipRequestController(
     [HttpPost]
     [Authorize]
     [DenyDemoSubject]
+    [DenyRemoteSession]
     [RemoteCommand(Invalidates = ["GetMyRequest"])]
     [ProducesResponseType(typeof(CreateMembershipRequestResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

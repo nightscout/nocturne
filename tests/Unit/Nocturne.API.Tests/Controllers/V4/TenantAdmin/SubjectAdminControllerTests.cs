@@ -21,7 +21,7 @@ public sealed class SubjectAdminControllerTests
     {
         var id = Guid.CreateVersion7();
         _subjects.Setup(s => s.GetAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(new SubjectRecord(
-            id, "admin", "admin", null, null, null, true, false, false, isPlatformAdmin, "approved", null, null,
+            id, "admin", "admin", null, null, null, true, false, false, Nocturne.Core.Models.Authorization.SubjectKind.Local, isPlatformAdmin, "approved", null, null,
             null, null, DateTime.UtcNow, DateTime.UtcNow, null, []));
         _subjects.Setup(s => s.CountPlatformAdminsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(platformAdmins);
         return id;

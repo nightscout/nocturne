@@ -83,7 +83,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
 
     private IQueryable<TenantMemberEntity> MembersWithDetails(NocturneDbContext db) =>
         WithReasons(Members(db)
-            .Include(m => m.Subject)
+            .Include(m => m.Subject).ThenInclude(s => s!.RemoteAccount).ThenInclude(a => a!.Peer)
             .Include(m => m.MemberRoles).ThenInclude(mr => mr.TenantRole));
 
     private static IQueryable<TenantMemberEntity> WithReasons(IQueryable<TenantMemberEntity> members) =>
@@ -305,7 +305,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         };
         var grant = GrantOf(member);
         var source = SourceOf(member);
-        MembershipReasons.AddMember(db, entity, grant, member.CreatedFromInviteId, member.How, member.By, source);
+        await MembershipReasons.AddNewMemberAsync(db, entity, grant, member.CreatedFromInviteId, member.How, member.By, source, ct);
         await StageGrantRowsAsync(db, member.TenantId, member.SubjectId, grant, source, ct);
         return entity;
     }
@@ -758,7 +758,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         MembershipReasons.ReadInForceAsync(_contexts, tenantId, now, async (inForce, token) =>
         {
             var row = await ReadSubjectMembershipRowAsync(subjectId, tenantId, now, inForce, token);
-            return (row is null ? null : new SubjectMembershipRead(row.IsPlatformAdmin, row.IsActive, row.Facts(now)), subjectId, row?.NextReasonLapseAt);
+            return (row is null ? null : new SubjectMembershipRead(row.IsPlatformAdmin, row.IsActive, row.Kind, row.Facts(now)), subjectId, row?.NextReasonLapseAt);
         }, ct);
 
     private async Task<MembershipRow?> ReadSubjectMembershipRowAsync(
@@ -777,8 +777,9 @@ public class TenantMembershipRepository : ITenantMembershipRepository
                 joined => joined.members.DefaultIfEmpty(),
                 (joined, m) => new MembershipRow
                 {
-                    IsPlatformAdmin = joined.s.IsPlatformAdmin && joined.s.IsActive,
+                    IsPlatformAdmin = joined.s.IsPlatformAdmin && joined.s.IsActive && joined.s.Kind == SubjectKind.Local,
                     IsActive = joined.s.IsActive,
+                    Kind = joined.s.Kind,
                     MemberId = (Guid?)m!.Id,
                     DirectPermissions = m.DirectPermissions,
                     RolePermissions = m.MemberRoles.Select(mr => mr.TenantRole.Permissions).ToList(),
@@ -799,6 +800,8 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         public bool IsPlatformAdmin { get; init; }
 
         public bool IsActive { get; init; }
+
+        public SubjectKind Kind { get; init; }
 
         public Guid? MemberId { get; init; }
 
@@ -945,7 +948,8 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         var reachable = db.TenantMembers.AsNoTracking()
             .LiveAt(now)
             .PeopleOf(tenantId)
-            .Where(m => !m.Subject!.IsDemoSubject && !stuck.Any(s => s.Id == m.SubjectId));
+            .Where(m => !m.Subject!.IsDemoSubject && m.Subject.Kind == SubjectKind.Local
+                && !stuck.Any(s => s.Id == m.SubjectId));
 
         var roles = await db.TenantRoles.AsNoTracking().Where(r => r.TenantId == tenantId).ToListAsync(ct);
         var administratorRoles = roles
@@ -998,13 +1002,13 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         var db = lease.Context;
         var memberships = await db.TenantMembers.AsNoTracking()
             .Where(m => m.Subject!.IsPlatformAdmin && m.Subject.IsActive && !m.Subject.IsSystemSubject
-                && m.Tenant!.IsActive)
+                && m.Subject.Kind == SubjectKind.Local && m.Tenant!.IsActive)
             .OrderBy(m => m.SysCreatedAt).ThenBy(m => m.Id)
             .Select(m => new PlatformAdminMembership(m.SubjectId, m.TenantId, m.Tenant!.Slug, m.Tenant.DisplayName))
             .ToListAsync(ct);
         var admins = memberships.GroupBy(m => m.SubjectId).Select(g => g.First()).ToList();
         var count = await db.Subjects.AsNoTracking()
-            .CountAsync(s => s.IsPlatformAdmin && s.IsActive && !s.IsSystemSubject, ct);
+            .CountAsync(s => s.IsPlatformAdmin && s.IsActive && !s.IsSystemSubject && s.Kind == SubjectKind.Local, ct);
         return new PlatformAdminDirectory(admins, count);
     }
 
@@ -1196,6 +1200,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
             .LiveAt(now)
             .AnyAsync(m => m.TenantId == tenantId
                 && m.SubjectId == subjectId
+                && m.Subject!.Kind == SubjectKind.Local
                 && m.MemberRoles.Any(r => r.TenantRole!.Slug == RoleSeeds.Owner), ct);
 
     /// <summary>
@@ -1343,6 +1348,8 @@ public class TenantMembershipRepository : ITenantMembershipRepository
             m.Subject?.IsActive ?? false,
             m.Subject?.IsSystemSubject ?? false,
             m.Subject?.IsDemoSubject ?? false,
+            m.Subject?.Kind ?? SubjectKind.Local,
+            m.Subject?.RemoteAccount?.Peer?.Address,
             m.Subject?.IsPlatformAdmin ?? false,
             m.Subject?.EmailConfirmedAt is not null,
             m.MemberRoles

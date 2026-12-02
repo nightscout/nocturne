@@ -218,19 +218,27 @@ public class TenantController : ControllerBase
             oidcIdentities.Select(i => new OidcIdentityDto(i.Id, i.ProviderName, i.Email)).ToList()));
     }
 
-    /// <summary>Attaches an OIDC identity to a member subject.</summary>
+    /// <summary>
+    /// Attaches an OIDC identity to a member subject. Returns 404 for a subject whose account is on
+    /// another server, which holds no way to sign in here.
+    /// </summary>
     [HttpPost("{id:guid}/members/{subjectId:guid}/credentials/oidc")]
     [RemoteCommand(Invalidates = ["GetMemberCredentials"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> AttachOidcIdentity(
         Guid id, Guid subjectId,
         [FromBody] AdminAttachOidcRequest request,
         [FromServices] ISubjectService subjectService,
+        [FromServices] ISubjectRepository subjects,
         CancellationToken ct)
     {
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
+
+        if (await subjects.GetSignInStateAsync(subjectId, ct) is { Kind: SubjectKind.Remote })
+            return NotFound();
 
         var (outcome, _) = await subjectService.AttachOidcIdentityAsync(
             subjectId, request.ProviderId, request.OidcSubjectId, request.Issuer, request.Email, emailVerified: false);
@@ -315,7 +323,7 @@ public class TenantController : ControllerBase
         CancellationToken ct) =>
         IssueCodeAsync(
             id, subjectId, LoginCodePurpose.Login, dbContextFactory, loginCodeService,
-            async token => await subjects.GetSignInStateAsync(subjectId, token) is { IsActive: true }
+            async token => await subjects.GetSignInStateAsync(subjectId, token) is { IsActive: true, Kind: SubjectKind.Local }
                 && await tenantMembers.IsMemberAsync(subjectId, id, token),
             ct);
 

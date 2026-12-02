@@ -204,7 +204,8 @@ public partial class TeamRepository
     {
         var membership = await db.TenantMembers.AsNoTracking()
             .LiveAt(now)
-            .Where(m => m.TenantId == tenantId && m.SubjectId == subjectId && m.Tenant!.IsActive)
+            .Where(m => m.TenantId == tenantId && m.SubjectId == subjectId && m.Tenant!.IsActive
+                && m.Subject!.Kind == SubjectKind.Local)
             .Select(m => new
             {
                 m.AccessEndsAt,

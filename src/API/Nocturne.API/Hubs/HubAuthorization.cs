@@ -160,6 +160,7 @@ public sealed record HubAuthorization(
         AuthType.LegacyJwt
             or AuthType.ApiKey
             or AuthType.SessionCookie
+            or AuthType.RemoteSession
             or AuthType.OAuthAccessToken
             or AuthType.DirectGrant
             or AuthType.PlatformAccess => HubCredentialKind.Subject,

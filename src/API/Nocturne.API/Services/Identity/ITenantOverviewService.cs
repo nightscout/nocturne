@@ -140,7 +140,8 @@ public interface ITenantOverviewService
 /// with the credential's limit and the member's exemption.
 /// </param>
 /// <param name="EffectivePermissions">
-/// The membership's <see cref="TenantMemberRecord.EffectivePermissions"/>.
+/// The membership's <see cref="TenantMemberRecord.EffectivePermissions"/>, as they count on the
+/// caller's credential (<see cref="MemberScopeResolver.CountedPermissions"/>).
 /// </param>
 public sealed record GlucoseReadTenant(
     TenantRecord Tenant,

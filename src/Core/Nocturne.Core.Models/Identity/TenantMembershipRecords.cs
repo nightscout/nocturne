@@ -6,6 +6,7 @@ namespace Nocturne.Core.Models.Identity;
 /// <summary>
 /// A row of <c>tenant_members</c> with the subject it belongs to and the tenant roles it holds.
 /// </summary>
+/// <param name="HomeServer">The address of a remote account's home server; null for a local account.</param>
 public sealed record TenantMemberRecord(
     Guid Id,
     Guid TenantId,
@@ -15,6 +16,8 @@ public sealed record TenantMemberRecord(
     bool SubjectIsActive,
     bool IsSystemSubject,
     bool IsDemoSubject,
+    SubjectKind SubjectKind,
+    string? HomeServer,
     bool IsPlatformAdmin,
     bool HasConfirmedEmail,
     IReadOnlyList<TenantMemberRoleRecord> Roles,
@@ -58,8 +61,11 @@ public sealed record TenantMemberRecord(
     public bool Holds(string required) =>
         Scope.Satisfies(Scope.NormalizeMemberPermissions(EffectivePermissions()), required);
 
-    /// <summary>Whether one of the roles is the tenant's owner role.</summary>
-    public bool IsOwner => Roles.Any(r => r.Slug == RoleSeeds.Owner);
+    /// <summary>
+    /// Whether one of the roles is the tenant's owner role. Never for a remote account, whatever its
+    /// row holds: an owner is an account holder of this server.
+    /// </summary>
+    public bool IsOwner => SubjectKind == SubjectKind.Local && Roles.Any(r => r.Slug == RoleSeeds.Owner);
 }
 
 /// <summary>One stored reason a membership holds its access, with the roles it gives.</summary>

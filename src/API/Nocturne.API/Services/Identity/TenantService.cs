@@ -212,10 +212,13 @@ public partial class TenantService : ITenantService
                     m.IsPlatformAdmin,
                     m.AccessEndsAt,
                     MembershipLiveness.HasEnded(m.AccessEndsAt, now),
-                    _linkRoute.IsConfigured && !m.IsSystemSubject && !m.IsDemoSubject ? m.HasConfirmedEmail : null,
+                    _linkRoute.IsConfigured && !m.IsSystemSubject && !m.IsDemoSubject && m.SubjectKind == SubjectKind.Local
+                        ? m.HasConfirmedEmail
+                        : null,
                     m.DirectReason is not null,
                     ReasonsOf(m, now),
-                    DirectLiftsTeamLimit(m, now)))
+                    DirectLiftsTeamLimit(m, now),
+                    HomeServer: m.HomeServer))
                 .ToList());
     }
 

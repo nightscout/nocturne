@@ -224,7 +224,8 @@ public class MemberHistoryReader(INocturneDbContextFactory contexts) : IMemberHi
             AuthAuditRows.Anonymous or nameof(AuthType.None) => MemberHistoryActorKind.Anonymous,
             nameof(AuthType.ApiKey) or nameof(AuthType.DirectGrant) => MemberHistoryActorKind.ApiKey,
             nameof(AuthType.OAuthAccessToken) or StoredProviderTokenCredential
-                or nameof(AuthType.LegacyJwt) or nameof(AuthType.SessionCookie) => MemberHistoryActorKind.AccessToken,
+                or nameof(AuthType.LegacyJwt) or nameof(AuthType.SessionCookie)
+                or nameof(AuthType.RemoteSession) => MemberHistoryActorKind.AccessToken,
             nameof(AuthType.InstanceKey) => MemberHistoryActorKind.InstanceKey,
             nameof(AuthType.Guest) => MemberHistoryActorKind.GuestLink,
             nameof(AuthType.PlatformAccess) => MemberHistoryActorKind.PlatformAccess,

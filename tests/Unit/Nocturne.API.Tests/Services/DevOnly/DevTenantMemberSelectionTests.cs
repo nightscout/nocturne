@@ -35,11 +35,21 @@ public sealed class DevTenantMemberSelectionTests
             .Should().Equal(usable);
     }
 
+    [Fact]
+    public void Candidates_dropsAnAccountOfAnotherServer_whichADevSignInMustNotActAs()
+    {
+        var usable = Member();
+
+        DevTenantMemberSelection.Candidates([Member(isOwner: true, kind: SubjectKind.Remote), usable])
+            .Should().Equal(usable);
+    }
+
     private static TenantMemberRecord Member(
         bool isOwner = false,
         bool isActive = true,
         bool isSystemSubject = false,
-        DateTime? createdAt = null) => new(
+        DateTime? createdAt = null,
+        SubjectKind kind = SubjectKind.Local) => new(
         Id: Guid.CreateVersion7(),
         TenantId: TenantId,
         SubjectId: Guid.CreateVersion7(),
@@ -48,6 +58,8 @@ public sealed class DevTenantMemberSelectionTests
         SubjectIsActive: isActive,
         IsSystemSubject: isSystemSubject,
         IsDemoSubject: false,
+        SubjectKind: kind,
+        HomeServer: null,
         IsPlatformAdmin: false,
         HasConfirmedEmail: false,
         Roles: isOwner

@@ -79,6 +79,7 @@ public class TenantCreationInviteController(
     [HttpPost("{token}/redeem")]
     [Authorize]
     [DenyDemoSubject]
+    [DenyRemoteSession]
     [EnableRateLimiting("passkey-register")]
     [RemoteCommand]
     [ProducesResponseType(typeof(TenantCreationInviteRedeemed), StatusCodes.Status200OK)]

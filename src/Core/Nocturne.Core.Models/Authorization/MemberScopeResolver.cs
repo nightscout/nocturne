@@ -43,13 +43,29 @@ public static class MemberScopeResolver
     /// (<c>Authorization: Bearer</c> / <c>?token=</c>) and a <c>LegacySecretHash</c> (the SHA-1
     /// api-secret header), so one credential arrives as either <see cref="AuthType.DirectGrant"/>
     /// or <see cref="AuthType.ApiKey"/>; both must resolve here, or the presentation format picks
-    /// the privilege level.
+    /// the privilege level. <see cref="AuthType.RemoteSession"/> is absent because its account is
+    /// another server's: its membership counts only as <see cref="CountedPermissions"/> says.
     /// </remarks>
     public static readonly IReadOnlySet<AuthType> UnscopedCredentialTypes = new HashSet<AuthType>
     {
         AuthType.SessionCookie,
         AuthType.LegacyJwt,
     };
+
+    /// <summary>
+    /// What a membership's effective permissions count as on <paramref name="authType"/>: all of
+    /// them, except on a remote person's session (<see cref="AuthType.RemoteSession"/>), where only
+    /// those that do not run the site count (<see cref="Scope.IsDataOnly"/>, the rule the membership
+    /// writer applies). Full access counts as every data atom. So a membership of a remote account
+    /// that holds more anyway, from a hand-written row or a role edited after it was given, resolves
+    /// to data scopes and is never exempt from its history clamp.
+    /// </summary>
+    public static IReadOnlySet<string> CountedPermissions(IReadOnlySet<string> effectivePermissions, AuthType authType) =>
+        authType == AuthType.RemoteSession
+            ? Scope.NormalizeMemberPermissions(effectivePermissions)
+                .Where(p => !Scope.AdministrativePermissions.Contains(p))
+                .ToHashSet(StringComparer.Ordinal)
+            : effectivePermissions;
 
     /// <summary>
     /// Whether a membership is exempt from its own <c>limit_to_24_hours</c> flag: an owner or a
@@ -80,6 +96,18 @@ public static class MemberScopeResolver
         || (membershipLimitTo24Hours && !IsExemptFromHistoryClamp(effectivePermissions));
 
     /// <summary>
+    /// <see cref="IsHistoryClamped(bool, bool, IEnumerable{string})"/> for a membership presented on
+    /// <paramref name="authType"/>, whose permissions count as <see cref="CountedPermissions"/> says.
+    /// </summary>
+    public static bool IsHistoryClamped(
+        bool credentialLimitTo24Hours,
+        bool membershipLimitTo24Hours,
+        IReadOnlySet<string> effectivePermissions,
+        AuthType authType) =>
+        IsHistoryClamped(
+            credentialLimitTo24Hours, membershipLimitTo24Hours, CountedPermissions(effectivePermissions, authType));
+
+    /// <summary>
     /// The refusal a member editor reads when asked to clamp a member
     /// <see cref="IsExemptFromHistoryClamp"/> exempts.
     /// </summary>
@@ -97,7 +125,9 @@ public static class MemberScopeResolver
     /// </param>
     /// <param name="authType">The credential type, matched against <see cref="UnscopedCredentialTypes"/>.</param>
     /// <param name="credentialScopes">
-    /// The scopes the credential presents. Ignored for an unscoped credential, which has none.
+    /// The scopes the credential presents. Ignored for an unscoped credential, which has none, and
+    /// for a remote person's session, which has none either and is bounded by
+    /// <see cref="CountedPermissions"/> instead.
     /// </param>
     /// <returns>The granted scope set. Empty when the membership grants nothing.</returns>
     public static IReadOnlySet<string> Resolve(
@@ -106,6 +136,12 @@ public static class MemberScopeResolver
         IReadOnlySet<string> credentialScopes)
     {
         var isUnscoped = UnscopedCredentialTypes.Contains(authType);
+        if (authType == AuthType.RemoteSession)
+        {
+            // Its token carries nothing of its own, so the counted membership is the whole ceiling.
+            effectivePermissions = CountedPermissions(effectivePermissions, authType);
+            isUnscoped = true;
+        }
 
         // Superuser on an unscoped credential: membership is the whole authority. The raw
         // permissions are published (rather than the normalized expansion) so "*" itself reaches

@@ -275,6 +275,7 @@ public class MemberInviteController : ControllerBase
     [Authorize]
     [InviteTokenAuthorized]
     [DenyDemoSubject]
+    [DenyRemoteSession]
     [RemoteCommand]
     [ProducesResponseType(typeof(AcceptMemberInviteResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

@@ -51,6 +51,6 @@ public sealed record GrantCeiling(IReadOnlySet<string> Scopes, DateTime? AccessE
                 Scope.Common(MemberScopeResolver.Resolve(direct.EffectivePermissions, authType, credentialScopes), sumScopes),
                 TimeBounds.Earlier(direct.AccessEndsAt, sum.AccessEndsAt),
                 sumClamped || MemberScopeResolver.IsHistoryClamped(
-                    credentialLimitTo24Hours, direct.LimitTo24Hours, direct.EffectivePermissions)),
+                    credentialLimitTo24Hours, direct.LimitTo24Hours, direct.EffectivePermissions, authType)),
         };
 }

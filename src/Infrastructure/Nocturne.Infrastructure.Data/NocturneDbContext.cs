@@ -318,6 +318,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<PeerRequestNonceEntity> PeerRequestNonces { get; set; } = null!;
 
+    /// <summary>The home server and id there of each remote account (not tenant-scoped).</summary>
+    public DbSet<RemoteAccountEntity> RemoteAccounts { get; set; } = null!;
+
     public DbSet<TeamEntity> Teams { get; set; } = null!;
 
     public DbSet<TeamMemberEntity> TeamMembers { get; set; } = null!;

@@ -73,7 +73,8 @@ public class OAuthGrantRepository : IOAuthGrantRepository
         CancellationToken ct)
     {
         await using var db = await OpenForTenantAsync(tenantId, ct);
-        var grants = Match(PinnedGrants(db, tenantId).Where(IsLiveDirectGrant(now)).Where(g => g.Subject!.IsActive), lookup);
+        var grants = Match(PinnedGrants(db, tenantId).Where(IsLiveDirectGrant(now))
+            .Where(g => g.Subject!.IsActive && g.Subject.Kind == SubjectKind.Local), lookup);
         return await WithMembership(grants, db, tenantId, now, inForce).FirstOrDefaultAsync(ct);
     }
 
