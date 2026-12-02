@@ -469,6 +469,58 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         return writing.Count == 0 ? result : await DecomposeAsync(writing, source, group: null, origin, result, ct);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<(DateTime At, Guid Id)>> ImportSeededAsync(
+        IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken ct = default)
+    {
+        if (statuses.Count == 0)
+            return [];
+
+        if (statuses.Any(s => s.Override is { Active: not null } || s.IsValid == false))
+            throw new ArgumentException(
+                "A status with an override, or sent invalid, settles against stored rows.", nameof(statuses));
+
+        foreach (var ds in statuses)
+            NormalizeMills(ds);
+        var batch = statuses
+            .Select(ds => new BatchStatus(ds, ds.Id, Guid.CreateVersion7(), ResolveTimestamp(ds)))
+            .ToList();
+        var devices = await ResolveDevicesAsync(batch, ct);
+        var links = await _deviceService.GetPatientDeviceLinksAsync(devices.Select(d => d.Pump), ct);
+
+        List<V4Models.ApsSnapshot> apsModels = [];
+        List<V4Models.PumpSnapshot> pumpModels = [];
+        List<V4Models.UploaderSnapshot> uploaderModels = [];
+        List<V4Models.DeviceStatusExtras> extrasModels = [];
+        List<V4Models.SensorStateReport> sensorStateModels = [];
+        foreach (var (status, i) in batch.Select((status, i) => (status, i)))
+        {
+            var models = BuildModels(status, source, devices[i].Pump, devices[i].Uploader, links, group: null);
+            if (models.Aps is { } aps) apsModels.Add(aps);
+            if (models.Pump is { } pump) pumpModels.Add(pump);
+            if (models.Uploader is { } uploader) uploaderModels.Add(uploader);
+            if (models.Extras is { } extras) extrasModels.Add(extras);
+            if (models.SensorState is { } sensorState) sensorStateModels.Add(sensorState);
+        }
+
+        var insertedAps = (await _apsRepo.BulkCreateAsync(apsModels, WriteOrigin.Backfill, ct)).ToList();
+        var insertedPumps = (await _pumpRepo.BulkCreateAsync(pumpModels, WriteOrigin.Backfill, ct)).ToList();
+        var insertedUploaders = (await _uploaderRepo.BulkCreateAsync(uploaderModels, WriteOrigin.Backfill, ct)).ToList();
+        await _closedLoop.AfterSnapshotsWrittenAsync(insertedAps, ct);
+
+        var groups = insertedAps.Select(a => a.CorrelationId)
+            .Concat(insertedPumps.Select(p => p.CorrelationId))
+            .Concat(insertedUploaders.Select(u => u.CorrelationId))
+            .OfType<Guid>()
+            .ToHashSet();
+        await _extrasRepo.BulkCreateAsync(
+            [.. extrasModels.Where(e => groups.Contains(e.CorrelationId))], WriteOrigin.Backfill, ct);
+        await _sensorStateRepo.BulkCreateAsync(
+            [.. sensorStateModels.Where(s => s.CorrelationId is { } id && groups.Contains(id))], WriteOrigin.Backfill, ct);
+
+        return [.. insertedPumps.Select(p => (p.Timestamp, p.Id))];
+    }
+
     /// <summary>
     /// Settles the statuses of <paramref name="batch"/> sent with <c>isValid: false</c> by
     /// <see cref="InvalidUploads{TUpload}"/>: a status whose id holds a live group deletes it, and one

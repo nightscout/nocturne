@@ -231,8 +231,10 @@ demo:
     tag: ""              # defaults to .Chart.AppVersion
     digest: ""           # see api.image.digest for semantics
   containerPort: 8080
-  # backfillDays, intervalMinutes and visitorResetIntervalMinutes are unset: the demo service's own
-  # default applies. Set one to override it; 0 for visitorResetIntervalMinutes turns visitor resets off.
+  # Days of history the demo host is seeded with; the clinic's people hold 30.
+  backfillDays: 365
+  # intervalMinutes and visitorResetIntervalMinutes are unset: the demo service's own default applies.
+  # Set one to override it; 0 for visitorResetIntervalMinutes turns visitor resets off.
   resetIntervalMinutes: 1440
   accessMode: open
   resources:

@@ -75,6 +75,10 @@ internal sealed class DeviceStatusService(
         IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default) =>
         await decomposer.DecomposeBatchAsync(statuses, source, WriteOrigin.Backfill, cancellationToken);
 
+    public Task<IReadOnlyList<(DateTime At, Guid Id)>> ImportSeededDeviceStatusesAsync(
+        IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default) =>
+        decomposer.ImportSeededAsync(statuses, source, cancellationToken);
+
     public Task<DateTime> PumpSuspensionWindowStartAsync(
         DateTime from, DateTime through, CancellationToken cancellationToken = default) =>
         decomposer.PumpSuspensionWindowStartAsync(from, through, cancellationToken);

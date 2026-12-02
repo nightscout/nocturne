@@ -72,6 +72,45 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         IReadOnlyList<Entry> entries, WriteOrigin origin, CancellationToken ct = default)
         => DecomposeBatchAsync(entries, origin, edit: false, ct);
 
+    /// <inheritdoc />
+    public async Task ImportSeededAsync(IReadOnlyList<Entry> entries, CancellationToken ct = default)
+    {
+        List<SensorGlucose> sensorGlucose = [];
+        List<MeterGlucose> meterGlucose = [];
+        List<Calibration> calibrations = [];
+        var unsupported = 0;
+        foreach (var entry in entries)
+        {
+            switch (entry.Type?.ToLowerInvariant())
+            {
+                case "sgv":
+                    sensorGlucose.Add(await BuildSensorGlucoseAsync(entry, Guid.CreateVersion7(), ct));
+                    break;
+                case "mbg":
+                    meterGlucose.Add(MapToMeterGlucose(entry, Guid.CreateVersion7()));
+                    break;
+                case "cal":
+                    calibrations.Add(MapToCalibration(entry, Guid.CreateVersion7()));
+                    break;
+                default:
+                    unsupported++;
+                    break;
+            }
+        }
+
+        await AttributeAsync(sensorGlucose, DeviceAttributionCategories.SensorGlucose, ct);
+        await AttributeAsync(meterGlucose, DeviceAttributionCategories.MeterGlucose, ct);
+        if (unsupported > 0)
+        {
+            throw new ArgumentException(
+                $"{unsupported} entries are of a type Nocturne does not store.", nameof(entries));
+        }
+
+        await _sensorGlucoseRepository.BulkCreateAsync(sensorGlucose, WriteOrigin.Backfill, ct);
+        await _meterGlucoseRepository.BulkCreateAsync(meterGlucose, WriteOrigin.Backfill, ct);
+        await _calibrationRepository.BulkCreateAsync(calibrations, WriteOrigin.Backfill, ct);
+    }
+
     /// <summary>
     /// Four phases with a fixed set of queries whatever the batch's size: the correlation ids its
     /// legacy ids are stored under and the rows its served-shaped ids name are read, one query per

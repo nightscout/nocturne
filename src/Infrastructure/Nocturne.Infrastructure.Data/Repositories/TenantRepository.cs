@@ -244,6 +244,8 @@ public class TenantRepository : ITenantRepository
                 config.ClinicTeamId = clinicTeam;
             if (demoEdit.NextVisitorResetAt is { } nextVisitorReset)
                 config.NextVisitorResetAt = nextVisitorReset;
+            if (demoEdit.BackfillDays is { } backfillDays)
+                config.BackfillDays = backfillDays;
         }
 
         await SaveAsync(lease.Context, ct);

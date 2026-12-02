@@ -27,7 +27,6 @@ using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Services.Demo.Configuration;
 using Nocturne.Services.Demo.Services;
 using Nocturne.Infrastructure.Data.Services;
-using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
 
 namespace Nocturne.API.Services.Seeding;
@@ -65,15 +64,16 @@ public sealed record SampleDataSeedResult(
 /// state spans (pump mode, overrides, exercise, illness, travel), the food
 /// library with per-meal attribution, patient record and devices, body weight,
 /// the timezone timeline, a clock face, and a DND-window example. Everything
-/// writes through the normal ingestion services and decomposers so device
-/// attribution, the v4 canonical streams, and RLS tenant context are handled
-/// exactly like production writes.
+/// writes through the decomposers and repositories production writes go through,
+/// so device attribution, the v4 canonical streams, and RLS tenant context are
+/// handled exactly like production writes; the glucose history goes through
+/// <see cref="ISampleDataHistoryWriter"/>.
 ///
 /// Two callers: the dev-only admin endpoints (Development, dataSource
-/// "dev-sample") and the demo admin endpoint the demo container invokes after
-/// each regenerate (dataSource "demo-service").
+/// "dev-sample") and <see cref="Demo.DemoSampleSeedJob"/>, which the demo admin
+/// endpoint requests after each regenerate (dataSource "demo-service").
 /// </summary>
-public class SampleDataSeeder
+internal sealed class SampleDataSeeder
 {
     private const string AuditEndpoint = "service:sample-data-seeder";
 
@@ -89,7 +89,7 @@ public class SampleDataSeeder
     private readonly IAlertRuleRepository _alertRules;
     private readonly IRuleScopeClassifier _scopeClassifier;
     private readonly IProfileWriteService _profileWriteService;
-    private readonly IDeviceStatusService _deviceStatuses;
+    private readonly ISampleDataHistoryWriter _history;
     private readonly ICompressionLowDetectionService _compressionLowDetectionService;
     private readonly ICompressionLowService _compressionLowService;
     private readonly ICompressionLowRepository _compressionLowRepository;
@@ -104,7 +104,10 @@ public class SampleDataSeeder
     private readonly ILogger<SampleDataSeeder> _logger;
 
     private const int BatchSize = 500;
-    private const int MaxDays = 365;
+    internal const int MaxDays = 365;
+
+    /// <summary>The newest history, written before the rest so a seeded tenant reads as current at once.</summary>
+    internal static readonly TimeSpan NewestFirst = TimeSpan.FromDays(1);
 
     /// <summary>A fixed seed, so seeding the same range again writes the same history.</summary>
     private const int RandomSeed = 1;
@@ -138,7 +141,7 @@ public class SampleDataSeeder
         IAlertRuleRepository alertRules,
         IRuleScopeClassifier scopeClassifier,
         IProfileWriteService profileWriteService,
-        IDeviceStatusService deviceStatuses,
+        ISampleDataHistoryWriter history,
         ICompressionLowDetectionService compressionLowDetectionService,
         ICompressionLowService compressionLowService,
         ICompressionLowRepository compressionLowRepository,
@@ -164,7 +167,7 @@ public class SampleDataSeeder
         _alertRules = alertRules;
         _scopeClassifier = scopeClassifier;
         _profileWriteService = profileWriteService;
-        _deviceStatuses = deviceStatuses;
+        _history = history;
         _compressionLowDetectionService = compressionLowDetectionService;
         _compressionLowService = compressionLowService;
         _compressionLowRepository = compressionLowRepository;
@@ -207,7 +210,8 @@ public class SampleDataSeeder
     /// false, entries/treatments/device status are assumed already present and
     /// alarm history derives from the stored glucose instead of the generated
     /// stream. Re-seeding is idempotent for every type except
-    /// treatments, which append. With an <paramref name="archetype"/>, the tenant is that demo person:
+    /// treatments, which append; a reading or device status whose legacy id is stored is skipped, not
+    /// updated, so a range seeded again keeps the values first written. With an <paramref name="archetype"/>, the tenant is that demo person:
     /// the data is shaped by its row, and a tenant that already holds a sample timeline is left as
     /// it is, since the live feed has carried that timeline on. One that holds none has the demo
     /// service's records removed first, since a seed that stopped part-way left them without one.
@@ -280,87 +284,33 @@ public class SampleDataSeeder
         var deviceStatusCount = 0;
         var mealCarbLinks = new List<(DateTime Time, string MealName)>();
 
+        // The simulation only runs forward, so the newest day is written from a first run over the whole window and
+        // the rest from a second, which repeats it step for step.
+        var newestFrom = seedEnd - NewestFirst;
         if (includeGlucose)
         {
-            var generator = new DemoDataGenerator(
-                Options.Create(config),
-                clock.Demo,
-                _loggerFactory.CreateLogger<DemoDataGenerator>(),
-                _loggerFactory);
-
-            var entryBatch = new List<Entry>(BatchSize);
-            var treatmentBatch = new List<Treatment>(BatchSize);
-            var statusBatch = new List<DeviceStatus>(BatchSize);
-
-            async Task FlushEntriesAsync()
-            {
-                if (entryBatch.Count == 0) return;
-                // Backfill origin: a 90-day seed must not broadcast tens of
-                // thousands of records over SignalR from one request.
-                var created = await _entryService.CreateEntriesAsync(
-                    entryBatch, WriteOrigin.Backfill, ct);
-                entryCount += created.Count();
-                entryBatch.Clear();
-            }
-
-            async Task FlushTreatmentsAsync()
-            {
-                if (treatmentBatch.Count == 0) return;
-                var decomposed = await _treatmentService.ImportTreatmentsAsync(treatmentBatch, ct);
-                // Every shape the demo generator emits is one Nocturne stores, so a skip is a
-                // generator/decomposer mismatch that would leave the tenant without that history.
-                if (decomposed.SkippedUnsupported > 0)
-                {
-                    throw new InvalidOperationException(
-                        $"Sample-data seeding skipped {decomposed.SkippedUnsupported} generated "
-                        + "treatments whose event type the decomposer does not store.");
-                }
-                treatmentCount += treatmentBatch.Count;
-                treatmentBatch.Clear();
-            }
-
-            // One batch per flush, as a migration backfills device statuses: decomposed one at a
-            // time, each status is several round trips with a duplicate check per snapshot, and
-            // a week of them outlasts a client's request timeout.
-            async Task FlushStatusesAsync()
-            {
-                if (statusBatch.Count == 0) return;
-                await _deviceStatuses.ImportDeviceStatusesAsync(
-                    statusBatch, dataSource, ct);
-                deviceStatusCount += statusBatch.Count;
-                statusBatch.Clear();
-            }
-
-            foreach (var step in generator.GenerateHistoricalTimeline(seedEnd))
+            var newest = new SampleDataChunk();
+            foreach (var step in Generator(config, clock).GenerateHistoricalTimeline(seedEnd))
             {
                 ct.ThrowIfCancellationRequested();
 
                 var records = RecordsOf(step, clock, config, dataSource);
-                entryBatch.AddRange(records.Entries);
                 if (records.HasCgmReading)
-                    episodeTracker.Observe(
-                        step.Entry.Mills.ToUtcDateTime(), step.Entry.Sgv);
-
+                    episodeTracker.Observe(step.Entry.Mills.ToUtcDateTime(), step.Entry.Sgv);
                 foreach (var treatment in records.Treatments)
                 {
-                    treatmentBatch.Add(treatment);
                     if (treatment.EventType == TreatmentTypes.Carbs && treatment.FoodType is { Length: > 0 })
                         mealCarbLinks.Add((treatment.Mills.ToUtcDateTime(), treatment.FoodType));
                 }
 
-                if (records.Status is { } status)
-                    statusBatch.Add(status);
-
-                if (entryBatch.Count >= BatchSize) await FlushEntriesAsync();
-                if (treatmentBatch.Count >= BatchSize) await FlushTreatmentsAsync();
-                if (statusBatch.Count >= BatchSize) await FlushStatusesAsync();
+                entryCount += records.Entries.Count;
+                treatmentCount += records.Treatments.Count;
+                deviceStatusCount += records.Status is null ? 0 : 1;
+                if (step.Utc >= newestFrom)
+                    newest.Add(records);
             }
 
-            await FlushEntriesAsync();
-            await FlushTreatmentsAsync();
-            await FlushStatusesAsync();
-
-            await StampTempBasalScheduledRatesAsync(clock, dataSource, config.BasalRate, ct);
+            await _history.WriteAsync(newest, dataSource, ct);
         }
         else
         {
@@ -378,7 +328,8 @@ public class SampleDataSeeder
         }
         episodeTracker.Flush();
 
-        var localToday = clock.LocalToday;
+        // What the dashboard reads as current (device ages, trackers, pump mode, alarms, the food library) depends
+        // on the schedule and the first run, not on the stored history, so it comes before the older days.
 
         // Device changes as treatments: the decomposer turns them into
         // DeviceEvents, which drive the dashboard age pills (SAGE/CAGE/…).
@@ -399,17 +350,44 @@ public class SampleDataSeeder
         if (deviceTreatments.Count > 0)
             await _treatmentService.CreateTreatmentsAsync(deviceTreatments, WriteOrigin.Backfill, ct);
 
-        var sleepCount = await SeedSleepAsync(clock, days, dataSource, archetype, ct);
-        var (heartRateCount, stepCount) = await SeedActivityAsync(clock, days, dataSource, archetype, ct);
         var (trackerDefinitions, trackerInstances) =
             await SeedTrackersAsync(db, deviceSchedule, ownerSubjectId, archetype, ct);
         var (alertRules, alertExcursions) =
             await SeedAlertsAsync(db, tenant.TenantId, ownerSubjectId, episodeTracker.Episodes, ct);
+        var stateSpanCount = await SeedStateSpansAsync(clock, days, dataSource, archetype, ct);
+        var (foods, foodCount) = await SeedFoodLibraryAsync(db, ownerSubjectId, ct);
+        await LinkMealFoodsAsync(db, clock, [.. mealCarbLinks.Where(m => m.Time >= newestFrom)], foods, ct);
+
+        if (includeGlucose)
+        {
+            var older = new SampleDataChunk();
+            foreach (var step in Generator(config, clock).GenerateHistoricalTimeline(seedEnd).TakeWhile(s => s.Utc < newestFrom))
+            {
+                ct.ThrowIfCancellationRequested();
+
+                older.Add(RecordsOf(step, clock, config, dataSource));
+                if (older.Entries.Count >= SampleDataHistoryWriter.ChunkSize)
+                {
+                    await _history.WriteAsync(older, dataSource, ct);
+                    older = new SampleDataChunk();
+                }
+            }
+
+            if (!older.IsEmpty)
+                await _history.WriteAsync(older, dataSource, ct);
+            await _history.CompleteAsync(ct);
+
+            await StampTempBasalScheduledRatesAsync(clock, dataSource, config.BasalRate, ct);
+
+            // Every meal, since linking replaces a meal's lines: one whose intake was not stored yet is linked now.
+            await LinkMealFoodsAsync(db, clock, mealCarbLinks, foods, ct);
+        }
+
+        var sleepCount = await SeedSleepAsync(clock, days, dataSource, archetype, ct);
+        var (heartRateCount, stepCount) = await SeedActivityAsync(clock, days, dataSource, archetype, ct);
         if (includeGlucose && dataSource == Nocturne.Core.Constants.DataSources.DemoService && archetype is null)
             await SeedCompressionLowReviewsAsync(clock, days, ct);
 
-        var foodCount = await SeedFoodsAsync(db, clock, mealCarbLinks, ownerSubjectId, ct);
-        var stateSpanCount = await SeedStateSpansAsync(clock, days, dataSource, archetype, ct);
         await SeedBodyWeightAsync(db, clock, days, dataSource, ct);
         await SeedTimezoneTimelineAsync(db, clock, days, ct);
         await SeedDndWindowAsync(db, clock, ct);
@@ -459,7 +437,7 @@ public class SampleDataSeeder
         foreach (var entry in entries)
         {
             entry.DataSource = dataSource;
-            // Deterministic legacy id, so writing a step again updates its readings in place.
+            // Deterministic legacy id, so writing a step again skips the readings it already wrote.
             entry.Id = $"{entry.Mills:x16}{EntryKindCode(entry.Type):x8}";
         }
         foreach (var treatment in step.Treatments)
@@ -480,6 +458,12 @@ public class SampleDataSeeder
         "cal" => 3,
         _ => 4,
     };
+
+    private DemoDataGenerator Generator(DemoModeConfiguration config, SeedingClock clock) => new(
+        Options.Create(config),
+        clock.Demo,
+        _loggerFactory.CreateLogger<DemoDataGenerator>(),
+        _loggerFactory);
 
     internal sealed record StepRecords(
         IReadOnlyList<Entry> Entries,
@@ -746,15 +730,11 @@ public class SampleDataSeeder
     };
 
     /// <summary>
-    /// The food library (found-or-created by name), favorites for the owner,
-    /// and per-meal food attribution lines linking library foods to the carb
-    /// intakes the generated meals decomposed into. Attribution is rebuilt from
-    /// the meal timestamps, so re-seeding stays consistent.
+    /// The food library (found-or-created by name) and favorites for the owner.
     /// </summary>
-    private async Task<int> SeedFoodsAsync(
-        NocturneDbContext db,
-        SeedingClock clock,
-        List<(DateTime Time, string MealName)> mealCarbLinks, Guid? ownerSubjectId, CancellationToken ct)
+    /// <returns>The library by name, and how many foods were created.</returns>
+    private async Task<(Dictionary<string, FoodEntity> Foods, int Created)> SeedFoodLibraryAsync(
+        NocturneDbContext db, Guid? ownerSubjectId, CancellationToken ct)
     {
         var foodsByName = new Dictionary<string, FoodEntity>(StringComparer.OrdinalIgnoreCase);
         var created = 0;
@@ -800,49 +780,60 @@ public class SampleDataSeeder
             await db.SaveChangesAsync(ct);
         }
 
-        // Food attribution on the meals' carb intakes (~60% of meals, as a
-        // realistic user would log). Meal timestamps identify the intakes.
-        if (mealCarbLinks.Count > 0)
+        return (foodsByName, created);
+    }
+
+    /// <summary>
+    /// Per-meal food attribution lines linking library foods to the stored carb intakes of
+    /// <paramref name="mealCarbLinks"/>' meals (~60% of meals, as a realistic user would log). Meal timestamps
+    /// identify the intakes, and each intake's lines are replaced, so linking a meal again stays consistent.
+    /// </summary>
+    private async Task LinkMealFoodsAsync(
+        NocturneDbContext db,
+        SeedingClock clock,
+        IReadOnlyList<(DateTime Time, string MealName)> mealCarbLinks,
+        Dictionary<string, FoodEntity> foodsByName,
+        CancellationToken ct)
+    {
+        if (mealCarbLinks.Count == 0)
+            return;
+
+        var mealTimes = mealCarbLinks.Select(m => m.Time).ToList();
+        var intakes = await db.CarbIntakes
+            .Where(c => mealTimes.Contains(c.Timestamp))
+            .Select(c => new { c.Id, c.Timestamp, c.Carbs })
+            .ToListAsync(ct);
+        var linkedIntakeIds = intakes.Select(i => i.Id).ToList();
+        var breakdowns = new List<TreatmentFood>();
+
+        foreach (var (time, mealName) in mealCarbLinks)
         {
-            var mealTimes = mealCarbLinks.Select(m => m.Time).ToList();
-            var intakes = await db.CarbIntakes
-                .Where(c => mealTimes.Contains(c.Timestamp))
-                .Select(c => new { c.Id, c.Timestamp, c.Carbs })
-                .ToListAsync(ct);
-            var linkedIntakeIds = intakes.Select(i => i.Id).ToList();
-            var breakdowns = new List<TreatmentFood>();
+            // Deterministic rolls key on the meal's local calendar day,
+            // like every other demo stream (the UTC day differs east of
+            // Greenwich).
+            var localMeal = clock.Demo.ToLocal(time);
+            if (DayScenarios.Roll(localMeal.Date, $"food-link:{localMeal.Hour}", 100) >= 60)
+                continue;
 
-            foreach (var (time, mealName) in mealCarbLinks)
+            var intake = intakes.FirstOrDefault(i => i.Timestamp == time);
+            if (intake is null)
+                continue;
+
+            foreach (var seed in DemoLifestyleSeeds.MealFoodsFor(localMeal.Date, mealName))
             {
-                // Deterministic rolls key on the meal's local calendar day,
-                // like every other demo stream (the UTC day differs east of
-                // Greenwich).
-                var localMeal = clock.Demo.ToLocal(time);
-                if (DayScenarios.Roll(localMeal.Date, $"food-link:{localMeal.Hour}", 100) >= 60)
+                if (!foodsByName.TryGetValue(seed.Name, out var food))
                     continue;
-
-                var intake = intakes.FirstOrDefault(i => i.Timestamp == time);
-                if (intake is null)
-                    continue;
-
-                foreach (var seed in DemoLifestyleSeeds.MealFoodsFor(localMeal.Date, mealName))
+                breakdowns.Add(new TreatmentFood
                 {
-                    if (!foodsByName.TryGetValue(seed.Name, out var food))
-                        continue;
-                    breakdowns.Add(new TreatmentFood
-                    {
-                        Id = Guid.CreateVersion7(),
-                        CarbIntakeId = intake.Id,
-                        FoodId = food.Id,
-                        Portions = seed.Carbs > 0 ? Math.Round((intake.Carbs / seed.Carbs).ToDecimal(), 2) : 1,
-                        Carbs = intake.Carbs.ToDecimal(),
-                    });
-                }
+                    Id = Guid.CreateVersion7(),
+                    CarbIntakeId = intake.Id,
+                    FoodId = food.Id,
+                    Portions = seed.Carbs > 0 ? Math.Round((intake.Carbs / seed.Carbs).ToDecimal(), 2) : 1,
+                    Carbs = intake.Carbs.ToDecimal(),
+                });
             }
-            await _treatmentFoods.ReplaceForCarbIntakesAsync(linkedIntakeIds, breakdowns, ct);
         }
-
-        return created;
+        await _treatmentFoods.ReplaceForCarbIntakesAsync(linkedIntakeIds, breakdowns, ct);
     }
 
     /// <summary>
