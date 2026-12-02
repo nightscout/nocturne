@@ -17,6 +17,7 @@ using Nocturne.API.Services.DevOnly;
 using Nocturne.API.Services.Docs;
 using Nocturne.API.Services.Health.GoogleHealth;
 using Nocturne.API.Services.Health.Oura;
+using Nocturne.API.Services.Peers;
 using Nocturne.API.Services.Seeding;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Models.Authorization;
@@ -248,6 +249,7 @@ builder.Services.AddAlertingAndMonitoring(builder.Configuration);
 builder.Services.AddConnectorInfrastructure(builder.Configuration);
 builder.Services.AddMigrationServices();
 builder.Services.AddCustomReports();
+builder.Services.AddPeers(builder.Configuration);
 
 
 // Configure JWT authentication - derive signing key from instance key

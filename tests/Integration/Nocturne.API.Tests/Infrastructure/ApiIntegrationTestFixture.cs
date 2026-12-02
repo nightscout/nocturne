@@ -40,8 +40,11 @@ namespace Nocturne.API.Tests.Integration.Infrastructure;
 /// This used to boot the whole Aspire AppHost, which never completes on GitHub runners and
 /// stands up far more than these tests talk to. The API runs as Development, as the AppHost ran
 /// it, and listens on a real socket so HttpClient and SignalR connect exactly as external clients
-/// do. <c>BASE_DOMAIN</c> is <c>localhost:{port}</c>, which is what
-/// <see cref="AuthTestHelpers.GetBaseDomain"/> derives tenant hosts from.
+/// do. Its <c>BASE_DOMAIN</c> is <c>localhost:1612</c>, not <c>localhost:{port}</c>: the setting
+/// <see cref="CreateFactory"/> passes loses to <c>appsettings.example.json</c>, which
+/// <c>Program.cs</c> adds after it. Tenant hosts resolve all the same, since the subdomain is read
+/// without the port, and <see cref="AuthTestHelpers.GetBaseDomain"/> gives the host and port the
+/// API listens on. A URL the API builds from its base domain names a port nothing listens on.
 /// <para>
 /// The API serves nothing tenant-scoped on the apex of an instance with no tenant, so the fixture
 /// seeds one through the dev-only seed endpoint, as the e2e suite does, and every client it hands

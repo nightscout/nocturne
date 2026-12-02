@@ -50,6 +50,14 @@ public class AuthAuditService : IAuthAuditService
             refreshTokenId, actor, tenantId, instanceWide: false);
 
     /// <inheritdoc />
+    public Task LogInstanceWideAsync(string eventType, bool success,
+        string? ipAddress = null, string? userAgent = null,
+        string? errorMessage = null, string? detailsJson = null,
+        AuthAuditActor? actor = null) =>
+        WriteAsync(eventType, targetSubjectId: null, success, ipAddress, userAgent, errorMessage, detailsJson,
+            refreshTokenId: null, actor, tenantId: null, instanceWide: true);
+
+    /// <inheritdoc />
     public Task LogGlobalRoleChangeAsync(string eventType, Guid subjectId, string role, AuthAuditActor? actor = null) =>
         WriteAsync(eventType, subjectId, success: true, ipAddress: null, userAgent: null, errorMessage: null,
             JsonSerializer.Serialize(new Dictionary<string, string> { ["role"] = role, [AuthAuditKind.Key] = AuthAuditKind.Global }),
