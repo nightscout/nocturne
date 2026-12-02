@@ -504,7 +504,7 @@ public class DataSourceService : IDataSourceService
             new()
             {
                 Id = "rockit",
-                Platform = UploaderPlatform.Android,
+                Platform = UploaderPlatform.Mobile,
                 Category = UploaderCategory.AidSystem,
                 Icon = "rockit",
             },

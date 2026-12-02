@@ -50,6 +50,24 @@ describe("DataSourceSelectionView", () => {
 		expect(page.getByText("Sign in again to connect an app.").elements()).toHaveLength(0);
 	});
 
+	it("lists an app for Android and iOS under either platform", async () => {
+		const rockit: UploaderApp = {
+			id: "rockit",
+			platform: UploaderPlatform.Mobile,
+			category: UploaderCategory.AidSystem,
+		};
+		render(DataSourceSelectionView, { ...props, connectors: [], uploaderApps: [xdrip, rockit] });
+		const rockitButton = page.getByRole("button", { name: getUploaderName(rockit) });
+
+		await page.getByRole("button", { name: "iOS", exact: true }).click();
+		await expect.element(rockitButton).toBeInTheDocument();
+		expect(page.getByRole("button", { name: getUploaderName(xdrip) }).elements()).toHaveLength(0);
+
+		await page.getByRole("button", { name: "Android", exact: true }).click();
+		await expect.element(rockitButton).toBeInTheDocument();
+		await expect.element(page.getByText("Android and iOS")).toBeInTheDocument();
+	});
+
 	it("offers a handed-off session a sign-in in place of the phone apps, and keeps the cloud services", async () => {
 		render(DataSourceSelectionView, {
 			...props,

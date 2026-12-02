@@ -13,7 +13,7 @@ import UploaderSetupDialog from "./UploaderSetupDialog.svelte";
 
 const AAPS: UploaderApp = { id: "aaps", platform: UploaderPlatform.Android };
 const JUGGLUCO: UploaderApp = { id: "juggluco", platform: UploaderPlatform.Android };
-const ROCKIT: UploaderApp = { id: "rockit", platform: UploaderPlatform.Android };
+const ROCKIT: UploaderApp = { id: "rockit", platform: UploaderPlatform.Mobile };
 
 describe("UploaderSetupDialog API key", () => {
   beforeEach(() => {
