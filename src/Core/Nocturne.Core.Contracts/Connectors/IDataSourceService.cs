@@ -32,9 +32,17 @@ public interface IDataSourceService
         CancellationToken cancellationToken = default
     );
 
+    /// <summary>
+    /// The connector's capabilities. Their history reach is the one the tenant's stored configuration
+    /// answers when <paramref name="readsConfiguration"/> and the tenant has one, else the reach the
+    /// connector declares.
+    /// </summary>
     /// <param name="connectorId">The connector ID (e.g., "dexcom", "glooko")</param>
+    /// <param name="readsConfiguration">Whether the caller may read the tenant's connector configuration.</param>
+    /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Connector capabilities if found</returns>
-    ConnectorCapabilities? GetConnectorCapabilities(string connectorId);
+    Task<ConnectorCapabilities?> GetConnectorCapabilitiesAsync(
+        string connectorId, bool readsConfiguration, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Get uploader apps that can push data to Nocturne
@@ -85,6 +93,11 @@ public interface IDataSourceService
     /// </summary>
     /// <returns>Result containing number of entries and treatments deleted</returns>
     Task<DataSourceDeleteResult> DeleteDemoDataAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether <see cref="DeleteDemoDataAsync"/> has something to delete (<see cref="IDemoDataPurge.HoldsDataAsync"/>).
+    /// </summary>
+    Task<bool> HoldsDemoDataAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Delete all data from a specific connector.

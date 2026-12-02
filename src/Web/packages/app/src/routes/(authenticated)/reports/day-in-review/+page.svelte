@@ -388,8 +388,8 @@
               totalBolus={delivery?.totalBolus ?? 0}
               manualBolus={delivery?.manualBolus ?? 0}
               automaticBolus={delivery?.automaticBolus ?? 0}
-              scheduledBasal={delivery?.scheduledBasal ?? 0}
-              additionalBasal={delivery?.additionalBasal ?? 0}
+              scheduledBasal={delivery?.scheduledBasal}
+              additionalBasal={delivery?.additionalBasal}
               totalInsulin={delivery?.totalInsulin ?? 0}
               carbIntakes={dayData?.carbIntakes ?? []}
               onBolusClick={openBolusDialog}

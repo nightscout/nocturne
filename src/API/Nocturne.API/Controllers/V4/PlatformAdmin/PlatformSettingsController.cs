@@ -57,12 +57,16 @@ public class PlatformSettingsController : ControllerBase
     [HttpPut("{category}")]
     [RemoteCommand(Invalidates = ["GetAll", "Get"])]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Upsert(string category, [FromBody] UpsertPlatformSettingsRequest request)
     {
         var (success, errors) = await _service.UpsertAsync(category, request.Enabled, request.Fields);
         if (!success)
-            return UnprocessableEntity(new { errors });
+            return ValidationProblem(new ValidationProblemDetails(
+                (errors ?? []).ToDictionary(error => error.Key, error => new[] { error.Value }))
+            {
+                Status = StatusCodes.Status400BadRequest,
+            });
         return Ok(new { restartRequired = category != GoogleHealthPlatformSettings.Category });
     }
 

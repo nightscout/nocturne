@@ -45,6 +45,7 @@ public class ShareReadSurfaceReachabilityTests
             ["Nocturne.API.Controllers.V4.Glucose.BGCheckController"] = Scope.GlucoseRead,
             ["Nocturne.API.Controllers.V4.Glucose.CalibrationController"] = Scope.GlucoseRead,
             ["Nocturne.API.Controllers.V4.Treatments.BolusController"] = Scope.TreatmentsRead,
+            ["Nocturne.API.Controllers.V4.Treatments.CarbIntakeController"] = Scope.TreatmentsRead,
             ["Nocturne.API.Controllers.V4.Treatments.NutritionController"] = Scope.TreatmentsRead,
             ["Nocturne.API.Controllers.V4.Treatments.BasalInjectionController"] = Scope.TreatmentsRead,
             ["Nocturne.API.Controllers.V4.Treatments.BolusCalculationController"] = Scope.TreatmentsRead,
@@ -220,6 +221,7 @@ public class ShareReadSurfaceReachabilityTests
             // the share surface (see the remark on V4CrudControllerBase.ListDeleted).
             ["ListDeleted"] = "deleted-record enumeration is an editing surface",
             ["GetPendingDeliveries"] = "the delivery adapters' queue, with other recipients' destinations",
+            ["GetDeliveryPayload"] = "a delivery adapter's read of an alert it sends again in another form",
         };
 
     [Fact]

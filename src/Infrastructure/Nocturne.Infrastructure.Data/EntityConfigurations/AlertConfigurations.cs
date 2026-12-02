@@ -25,14 +25,15 @@ internal sealed class AlertRuleEntityConfiguration : IEntityTypeConfiguration<Al
 
         entity.ToTable("alert_rules");
         entity.Property(e => e.ConditionType).HasConversion(
-            new Converters.EnumMemberValueConverter<Core.Models.Alerts.AlertConditionType>());
+            new Converters.EnumMemberValueConverter<Core.Models.Alerts.AlertConditionType>(tolerant: true));
         entity.Property(e => e.ConditionParams).HasColumnType("jsonb").HasDefaultValue("{}");
         entity.Property(e => e.Severity).HasConversion(
-            new Converters.EnumMemberValueConverter<Core.Models.Alerts.AlertRuleSeverity>());
+            new Converters.EnumMemberValueConverter<Core.Models.Alerts.AlertRuleSeverity>(tolerant: true));
         entity.Property(e => e.ScopeClass).HasConversion(
-            new Converters.EnumMemberValueConverter<Core.Models.Alerts.RuleScopeClass>());
+            new Converters.EnumMemberValueConverter<Core.Models.Alerts.RuleScopeClass>(tolerant: true));
         entity.Property(e => e.ClientConfiguration).HasColumnType("jsonb").HasDefaultValue("{}");
         entity.Property(e => e.IsEnabled).HasDefaultValue(true);
+        entity.Property(e => e.OnUnknown).HasDefaultValue(Core.Models.Alerts.AlertRuleOnUnknown.Hold);
     }
 }
 
@@ -41,6 +42,20 @@ internal sealed class AlertConditionTimerEntityConfiguration : IEntityTypeConfig
     public void Configure(EntityTypeBuilder<AlertConditionTimerEntity> entity)
     {
         entity.ToTable("alert_condition_timers");
+        entity.HasKey(e => new { e.AlertRuleId, e.ConditionPath });
+
+        entity.HasOne(e => e.AlertRule)
+            .WithMany()
+            .HasForeignKey(e => e.AlertRuleId)
+            .OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class AlertConditionNotTrueEntityConfiguration : IEntityTypeConfiguration<AlertConditionNotTrueEntity>
+{
+    public void Configure(EntityTypeBuilder<AlertConditionNotTrueEntity> entity)
+    {
+        entity.ToTable("alert_condition_not_true");
         entity.HasKey(e => new { e.AlertRuleId, e.ConditionPath });
 
         entity.HasOne(e => e.AlertRule)
@@ -71,6 +86,16 @@ internal sealed class AlertTrackerStateEntityConfiguration : IEntityTypeConfigur
     }
 }
 
+internal sealed class AlertEvaluatedReadingEntityConfiguration : IEntityTypeConfiguration<AlertEvaluatedReadingEntity>
+{
+    public void Configure(EntityTypeBuilder<AlertEvaluatedReadingEntity> entity)
+    {
+        entity.ToTable("alert_evaluated_readings");
+        entity.HasKey(e => e.TenantId);
+        entity.Property(e => e.TenantId).ValueGeneratedNever();
+    }
+}
+
 internal sealed class AlertExcursionEntityConfiguration : IEntityTypeConfiguration<AlertExcursionEntity>
 {
     public void Configure(EntityTypeBuilder<AlertExcursionEntity> entity)
@@ -84,6 +109,12 @@ internal sealed class AlertExcursionEntityConfiguration : IEntityTypeConfigurati
         entity
             .HasIndex(e => new { e.AlertRuleId, e.EndedAt })
             .HasDatabaseName("ix_alert_excursions_rule_ended_at");
+
+        // The sweep's owed-work read: a row holds a stamp only while work is owed
+        entity
+            .HasIndex(e => e.TenantId)
+            .HasFilter("opened_owed_at IS NOT NULL OR closed_owed_at IS NOT NULL")
+            .HasDatabaseName("ix_alert_excursions_tenant_owed");
 
         entity.ToTable("alert_excursions");
 
@@ -112,6 +143,38 @@ internal sealed class AlertExcursionMuteEntityConfiguration : IEntityTypeConfigu
             .IsUnique()
             .HasDatabaseName("ix_alert_excursion_mutes_tenant_subject_excursion");
         entity.HasIndex(e => e.AlertExcursionId);
+    }
+}
+
+internal sealed class AlertExcursionEventEntityConfiguration : IEntityTypeConfiguration<AlertExcursionEventEntity>
+{
+    public void Configure(EntityTypeBuilder<AlertExcursionEventEntity> entity)
+    {
+        entity.Property(e => e.Kind).HasConversion<string>();
+        entity.Property(e => e.ActorKind).HasConversion<string>();
+
+        entity.HasOne(e => e.AlertExcursion)
+            .WithMany()
+            .HasForeignKey(e => e.AlertExcursionId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        entity.HasOne(e => e.AlertInstance)
+            .WithMany()
+            .HasForeignKey(e => e.AlertInstanceId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // Leads with the excursion so it also serves the cascade from alert_excursions, which the
+        // partial unique index below cannot.
+        entity.HasIndex(e => new { e.AlertExcursionId, e.OccurredAt })
+            .HasDatabaseName("ix_alert_excursion_events_excursion_occurred");
+        entity.HasIndex(e => e.AlertInstanceId);
+
+        // An excursion is acknowledged once and never un-acknowledged, so of two concurrent
+        // acknowledgements the second save fails here and rolls back its own columns with it.
+        entity.HasIndex(e => e.AlertExcursionId)
+            .IsUnique()
+            .HasFilter("kind = 'Acknowledged'")
+            .HasDatabaseName("ux_alert_excursion_events_acknowledged");
     }
 }
 

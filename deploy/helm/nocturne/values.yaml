@@ -216,6 +216,14 @@ observability:
       # upstream Nocturne exposes a /metrics endpoint.
       enabled: false
 
+# Aggregate page counts: how often each page of the app is opened per UTC day, summed across
+# every tenant, with no tenant, user, IP or user agent stored. Off by default; update your privacy
+# policy before turning it on. Sets the API's Telemetry:PageCounts:Enabled and the web app's
+# PUBLIC_PAGE_COUNTS_ENABLED together. See docs/operations/page-counts.md.
+telemetry:
+  pageCounts:
+    enabled: false
+
 demo:
   enabled: false
   image:
@@ -223,9 +231,9 @@ demo:
     tag: ""              # defaults to .Chart.AppVersion
     digest: ""           # see api.image.digest for semantics
   containerPort: 8080
-  backfillDays: 90
-  intervalMinutes: 5
-  resetIntervalMinutes: 0
+  # backfillDays, intervalMinutes and visitorResetIntervalMinutes are unset: the demo service's own
+  # default applies. Set one to override it; 0 for visitorResetIntervalMinutes turns visitor resets off.
+  resetIntervalMinutes: 1440
   accessMode: open
   resources:
     requests:

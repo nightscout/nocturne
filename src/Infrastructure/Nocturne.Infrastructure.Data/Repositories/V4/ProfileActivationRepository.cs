@@ -23,9 +23,8 @@ public class ProfileActivationRepository
         INocturneDbContextFactory contextFactory,
         IAuditContext auditContext,
         ILogger<ProfileActivationRepository> logger,
-        IV4RecordBroadcaster<ProfileActivation>? broadcaster = null,
-        ILegacyReadCacheInvalidation? legacyReads = null)
-        : base(contextFactory, auditContext, logger, broadcaster, legacyReads: legacyReads)
+        IRecordChangePublisher? changes = null)
+        : base(contextFactory, auditContext, logger, changes)
     {
     }
 
@@ -41,7 +40,7 @@ public class ProfileActivationRepository
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var entities = await ctx.ProfileActivations.AsNoTracking()
-            .Where(e => e.Timestamp <= to && (e.EndTimestamp == null || e.EndTimestamp > from))
+            .OverlapsWindow(e => e.Timestamp, e => e.EndTimestamp, from, to, OverlapEdges.EndAtFromExcluded)
             .OrderByDescending(e => e.Timestamp)
             .ThenByDescending(e => e.Id)
             .Take(limit)

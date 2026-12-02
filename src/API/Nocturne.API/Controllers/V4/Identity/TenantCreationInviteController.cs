@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Multitenancy;
 using OpenApi.Remote.Attributes;
@@ -92,7 +93,7 @@ public class TenantCreationInviteController(
 
         var slugCheck = await tenantService.ValidateSlugAsync(request.Slug, ct);
         if (!slugCheck.IsValid)
-            return Problem(detail: slugCheck.Message, statusCode: StatusCodes.Status400BadRequest, title: "Bad Request");
+            return this.BadRequestProblem(slugCheck.Message);
 
         var claim = await invites.ClaimAsync(token, ct);
         if (claim.Refusal is { } refusal)

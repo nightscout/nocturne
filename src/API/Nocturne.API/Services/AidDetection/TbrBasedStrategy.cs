@@ -34,8 +34,9 @@ public class TbrBasedStrategy : IAidDetectionStrategy
     /// </remarks>
     public AidSegmentMetrics CalculateMetrics(AidDetectionContext context)
     {
+        // The share of time under the loop's own temps.
         var delivered = StatisticsService.DeliveredWithin(
-            context.TempBasals, context.StartDate, context.EndDate.ToMills());
+            context.TempBasals, PumpSuspensions.None, context.StartDate, context.EndDate.ToMills());
 
         if (delivered.Count == 0)
         {

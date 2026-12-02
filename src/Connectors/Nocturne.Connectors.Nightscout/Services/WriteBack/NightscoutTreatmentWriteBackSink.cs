@@ -4,7 +4,6 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
-using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Treatments;
@@ -128,7 +127,7 @@ public class NightscoutTreatmentWriteBackSink(
         {
             LogNotSent(ex, HttpMethod.Delete);
         }
-        catch (OperationCanceledException ex) when (ConnectorFaults.IsTimeout(ex, ct))
+        catch (OperationCanceledException ex) when (CallerCancellation.IsTimeout(ex, ct))
         {
             LogNotSent(ex, HttpMethod.Delete);
         }

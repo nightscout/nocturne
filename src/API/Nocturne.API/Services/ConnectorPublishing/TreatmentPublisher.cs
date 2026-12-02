@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.API.Services.V4;
@@ -33,7 +34,6 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     private readonly IDeviceEventRepository _deviceEventRepository;
     private readonly IPatientInsulinRepository _patientInsulinRepository;
     private readonly IBasalRateResolver _basalRateResolver;
-    private readonly ITherapySettingsResolver _therapySettingsResolver;
     private readonly IPatientDeviceStamper _patientDeviceStamper;
 
     public TreatmentPublisher(
@@ -48,7 +48,6 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         IDeviceEventRepository deviceEventRepository,
         IPatientInsulinRepository patientInsulinRepository,
         IBasalRateResolver basalRateResolver,
-        ITherapySettingsResolver therapySettingsResolver,
         IPatientDeviceStamper patientDeviceStamper,
         IAuditContext auditContext,
         PublishSkipTally skips,
@@ -67,7 +66,6 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         _deviceEventRepository = deviceEventRepository ?? throw new ArgumentNullException(nameof(deviceEventRepository));
         _patientInsulinRepository = patientInsulinRepository ?? throw new ArgumentNullException(nameof(patientInsulinRepository));
         _basalRateResolver = basalRateResolver ?? throw new ArgumentNullException(nameof(basalRateResolver));
-        _therapySettingsResolver = therapySettingsResolver ?? throw new ArgumentNullException(nameof(therapySettingsResolver));
         _patientDeviceStamper = patientDeviceStamper ?? throw new ArgumentNullException(nameof(patientDeviceStamper));
     }
 
@@ -93,12 +91,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
                 list.RemoveAll(echoes.Contains);
             }
 
-            var fingerprints = new Dictionary<(string? Source, string LegacyId), string?>();
-            foreach (var treatment in list)
-            {
-                if (treatment.Id is { Length: > 0 } id)
-                    fingerprints[(treatment.DataSource ?? source, id)] = TreatmentDecomposer.UpstreamFingerprint(treatment);
-            }
+            var fingerprints = FingerprintsOf(list, source);
 
             using (PushSystemAudit())
                 await _treatmentService.RekeyClientIdRecordsAsync(source, list, cancellationToken);
@@ -109,15 +102,14 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             RecordRefused(written.Rejected.Count);
             return true;
         }
-        catch (TreatmentBatchFailedException failed) when (!cancellationToken.IsCancellationRequested)
+        catch (TreatmentBatchFailedException failed)
         {
             RecordSkippedDeleted(failed.Written.SkippedDeleted);
             RecordRefused(failed.Written.Rejected.Count);
             Logger.LogError(failed, "Failed to publish treatments for {Source}", source);
             return false;
         }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             Logger.LogError(ex, "Failed to publish treatments for {Source}", source);
             return false;
@@ -212,6 +204,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     /// so downstream chart code emits the correct overlay. In either case, overwrite
     /// <see cref="TempBasal.ScheduledRate"/> with the resolved programmed rate (some connectors
     /// copy Rate into ScheduledRate, which makes the chart's reference line track the algorithm).
+    /// A record with no schedule in force at its start is left as it is.
     /// </summary>
     private async Task<int> ReclassifyScheduledAlgorithmicBasalsAsync(
         List<TempBasal> records,
@@ -226,11 +219,6 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             .ToList();
         if (scheduledRecords.Count == 0) return 0;
 
-        // Without therapy settings on file, the resolver falls back to a hardcoded default and
-        // would mass-reclassify every record. Skip — we don't yet know what the schedule is.
-        if (!await _therapySettingsResolver.HasDataAsync(cancellationToken))
-            return 0;
-
         var minMills = scheduledRecords.Min(r => r.StartMills);
         var maxMills = scheduledRecords.Max(r => r.StartMills);
 
@@ -240,7 +228,9 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         var reclassified = 0;
         foreach (var record in scheduledRecords)
         {
-            var programmedRate = resolve(record.StartMills);
+            if (resolve(record.StartMills) is not { } programmedRate)
+                continue;
+
             record.ScheduledRate = programmedRate;
 
             if (record.Rate is { } rate && Math.Abs(rate - programmedRate) > rateTolerance)
@@ -302,6 +292,10 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Not a treatment type."),
         };
 
+    private static Dictionary<(string? Source, string LegacyId), string?> FingerprintsOf(
+        IEnumerable<Treatment> treatments, string source)
+        => FingerprintsOf(treatments, source, t => t.DataSource, TreatmentDecomposer.UpstreamFingerprint);
+
     /// <inheritdoc />
     /// <remarks>The conflict rule is <see cref="TreatmentDecomposer.SelectForRepublishAsync"/>'s.</remarks>
     public async Task<int?> PublishRecentTreatmentsAsync(
@@ -309,14 +303,13 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<Treatment> selected;
+        TreatmentRepublish selected;
         try
         {
             using (PushSystemAudit())
                 selected = await _treatmentService.SelectForRepublishAsync(source, treatments.ToList(), cancellationToken);
         }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             Logger.LogError(ex, "Failed to compare recent treatments with what is stored for {Source}", source);
             return null;
@@ -325,13 +318,54 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         if (selected.Count == 0)
             return 0;
 
-        return await PublishTreatmentsAsync(selected, source, origin, cancellationToken) ? selected.Count : null;
+        var spansWritten = await RepublishSpansAsync(selected.Spans, source, origin, cancellationToken);
+        var decomposed = selected.Decompose.Count == 0
+                         || await PublishTreatmentsAsync(selected.Decompose, source, origin, cancellationToken);
+        return spansWritten && decomposed ? selected.Count : null;
+    }
+
+    /// <summary>
+    /// <see cref="ITreatmentService.RepublishSpansAsync"/>, each span stamped with the fingerprint of the
+    /// treatment it is written from.
+    /// </summary>
+    /// <returns>Whether the write succeeded.</returns>
+    private async Task<bool> RepublishSpansAsync(
+        IReadOnlyList<Treatment> treatments, string source, WriteOrigin origin, CancellationToken cancellationToken)
+    {
+        if (treatments.Count == 0)
+            return true;
+
+        try
+        {
+            using (PushSystemAudit())
+            using (UpstreamFingerprintScope.Open(FingerprintsOf(treatments, source)))
+                await _treatmentService.RepublishSpansAsync(source, treatments, origin, cancellationToken);
+            return true;
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            Logger.LogError(ex, "Failed to write the changed overrides and temporary targets of {Source}", source);
+            return false;
+        }
     }
 
     /// <inheritdoc />
     public Task<IReadOnlyDictionary<string, DateTime>> GetStoredTreatmentIdsAsync(
         string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
         => _treatmentService.GetStoredIdsFromSourceAsync(source, from, to, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpanTreatmentsAsync(
+        string source, StoredTreatmentKey? after, int limit, CancellationToken cancellationToken = default)
+        => _treatmentService.GetOpenSpansFromSourceAsync(source, after, limit, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, Guid>> GetStoredCarbIntakeIdsAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
+    {
+        var stored = await _carbIntakeRepository.GetByLegacyIdsAsync(legacyIds, cancellationToken);
+        return stored.ToDictionary(c => c.LegacyId!, c => c.Id, StringComparer.Ordinal);
+    }
 
     /// <inheritdoc />
     public async Task<int> DeleteTreatmentsAsync(

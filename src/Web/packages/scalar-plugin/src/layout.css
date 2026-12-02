@@ -1,0 +1,24 @@
+/*
+ * Scalar lays every section out as two columns, and keeps the right one for a section's
+ * operations or examples. A markdown-only tag (the guides and architecture pages) leaves it empty,
+ * so the page would fill half the width. Scalar renders the empty column with only a comment
+ * node in it, which :empty matches.
+ */
+.section-columns > .section-column:empty {
+  display: none;
+}
+
+.section:has(> .section-content > .section-columns > .section-column:empty) > .section-header-wrapper {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/*
+ * Scalar lets inline code break between any two characters, so a table squeezes a column of
+ * paths to break them mid-word. Keep each path whole where the table has the full width: the
+ * query reads the container, so a two-column section's narrower column could still overflow.
+ */
+@container references-container (width > 900px) {
+  .section-columns:has(> .section-column:empty) .markdown table code {
+    word-break: normal;
+  }
+}

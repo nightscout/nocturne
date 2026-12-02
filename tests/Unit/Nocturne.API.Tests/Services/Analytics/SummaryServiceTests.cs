@@ -1,23 +1,18 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Configuration;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.API.Tests.Services.Profiles.Resolvers;
-using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Analytics;
 
@@ -546,7 +541,7 @@ public class SummaryServiceTests
             .ReturnsAsync(properties);
 
         Reading(
-            new IobCobInputs([new Bolus { Timestamp = DateTime.UtcNow, Insulin = 1 }], [], [new CarbIntake { Timestamp = DateTime.UtcNow, Carbs = 10 }]),
+            new IobCobInputs([new Bolus { Timestamp = DateTime.UtcNow, Insulin = 1 }], [], [new CarbIntake { Timestamp = DateTime.UtcNow, Carbs = 10 }], PumpSuspensions.None),
             new IobResult { Iob = 2.5 },
             new CobResult { Cob = 25 }
         );
@@ -620,7 +615,8 @@ public class SummaryServiceTests
             new IobCobInputs(
                 [new Bolus { Timestamp = DateTime.UtcNow, Insulin = 1 }],
                 [],
-                [new CarbIntake { Timestamp = DateTime.UtcNow, Carbs = 10 }]
+                [new CarbIntake { Timestamp = DateTime.UtcNow, Carbs = 10 }],
+                PumpSuspensions.None
             ),
             new IobResult { Iob = 0 },
             new CobResult { Cob = 0 }
@@ -636,7 +632,7 @@ public class SummaryServiceTests
     public async Task SummaryState_WithTempBasalsButNoCarbs_WritesIobAndNullCob()
     {
         Reading(
-            new IobCobInputs([], [new TempBasal { StartTimestamp = DateTime.UtcNow, Rate = 1 }], []),
+            new IobCobInputs([], [new TempBasal { StartTimestamp = DateTime.UtcNow, Rate = 1 }], [], PumpSuspensions.None),
             new IobResult { Iob = -0.4 },
             new CobResult()
         );
@@ -654,7 +650,7 @@ public class SummaryServiceTests
             .Setup(x => x.GetAllPropertiesAsync(It.IsAny<DData>(), It.IsAny<IobCobReading?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, object> { ["profile"] = new Dictionary<string, object?>() });
         Reading(
-            new IobCobInputs([new Bolus { Timestamp = DateTime.UtcNow, Insulin = 1 }], [], []),
+            new IobCobInputs([new Bolus { Timestamp = DateTime.UtcNow, Insulin = 1 }], [], [], PumpSuspensions.None),
             new IobResult { Iob = 1 },
             new CobResult()
         );
@@ -681,7 +677,7 @@ public class SummaryServiceTests
     public async Task SummaryState_WithAFailedCobCalculation_WritesNullCob()
     {
         Reading(
-            new IobCobInputs([new Bolus { Timestamp = DateTime.UtcNow, Insulin = 1 }], [], [new CarbIntake { Timestamp = DateTime.UtcNow, Carbs = 10 }]),
+            new IobCobInputs([new Bolus { Timestamp = DateTime.UtcNow, Insulin = 1 }], [], [new CarbIntake { Timestamp = DateTime.UtcNow, Carbs = 10 }], PumpSuspensions.None),
             new IobResult { Iob = 1 },
             null
         );
@@ -709,7 +705,8 @@ public class SummaryServiceTests
             new IobCobInputs(
                 [new Bolus { Timestamp = DateTime.UtcNow, Insulin = 1 }],
                 [],
-                [new CarbIntake { Timestamp = DateTime.UtcNow, Carbs = 10 }]
+                [new CarbIntake { Timestamp = DateTime.UtcNow, Carbs = 10 }],
+                PumpSuspensions.None
             ),
             new IobResult { Iob = iob },
             new CobResult { Cob = cob }
@@ -721,7 +718,7 @@ public class SummaryServiceTests
         json["cob"]!.GetValue<int>().Should().Be(expectedCob);
     }
 
-    private static IobCobInputs NoInputs() => new([], [], []);
+    private static IobCobInputs NoInputs() => new([], [], [], PumpSuspensions.None);
 
     private void Reading(IobCobInputs inputs, IobResult iob, CobResult? cob) =>
         _mockIobCobReader

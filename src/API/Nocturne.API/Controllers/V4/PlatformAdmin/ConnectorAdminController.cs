@@ -1,5 +1,7 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Controllers.V4.Base;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Connectors.Core.Models;
@@ -88,11 +90,11 @@ public class ConnectorAdminController : ControllerBase
         CancellationToken ct)
     {
         if (new SyncRequest { From = request.From, To = DateTime.UtcNow }.WindowError() is { } windowError)
-            return Problem(detail: windowError, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(windowError);
 
         _logger.LogInformation(
             "Platform admin cursor reset requested for tenant {TenantId} (from {From})",
-            tenantId, request.From?.ToString("o") ?? "beginning");
+            tenantId, request.From?.ToString("o", CultureInfo.InvariantCulture) ?? "beginning");
 
         var job = await _resetJobService.StartResetAsync(
             tenantId, request.From, request.DataTypes, ct);
@@ -154,7 +156,8 @@ public class ConnectorAdminController : ControllerBase
 public class AdminResetCursorsRequest
 {
     /// <summary>
-    /// Optional lower bound for the re-pull. When null, all available history is re-ingested.
+    /// Optional lower bound for the re-pull. When null, it re-pulls from the beginning
+    /// (<see cref="SyncRequest.From"/>).
     /// </summary>
     public DateTime? From { get; init; }
 

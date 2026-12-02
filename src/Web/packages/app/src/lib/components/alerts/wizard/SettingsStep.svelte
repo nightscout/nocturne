@@ -1,19 +1,31 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
-  import type { TrackerDefinitionDto } from "#lib/api/generated/nocturne-api-client.js";
+  import type { TrackerDefinitionDto } from "@nocturne/api-client";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { Switch } from "#lib/components/ui/switch/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
-  import { bg, bgLabel, convertFromDisplayUnits } from "#lib/utils/formatting.js";
+  import {
+    bg,
+    bgLabel,
+    convertFromDisplayUnits,
+    convertRateFromDisplayUnits,
+    convertRateToDisplayUnits,
+  } from "#lib/utils/formatting.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
+  import AdvancedSection from "../AdvancedSection.svelte";
   import RuleBuilder from "../RuleBuilder.svelte";
+  import type { RuleEditorState } from "../types";
+  import { valueStep } from "../valueStep";
   import NumberField from "./NumberField.svelte";
   import {
     ageDays,
     daysToMinutes,
+    isFallRate,
     lifespanText,
+    rateMagnitude,
+    signedRate,
     minutesText,
     trackerLeaf,
     type AlertDraft,
@@ -22,12 +34,14 @@
   interface Props {
     /** Edited in place. */
     draft: AlertDraft;
+    /** Edited in place. */
+    editor: RuleEditorState;
     availableRules: { id: string; name: string }[];
     /** The trackers that measure the age this type alerts on; empty when it reads none. */
     trackers?: TrackerDefinitionDto[];
   }
 
-  let { draft = $bindable(), availableRules, trackers = [] }: Props = $props();
+  let { draft = $bindable(), editor = $bindable(), availableRules, trackers = [] }: Props = $props();
 
   const template = $derived(draft.def);
   const leaf = $derived(draft.leaf);
@@ -38,9 +52,8 @@
     return minutes === 0 ? "At once" : `After ${minutesText(minutes)}`;
   }
 
-  const glucoseStep = $derived(glucoseUnits.current === "mmol" ? 0.1 : 1);
-  const rateStep = $derived(glucoseUnits.current === "mmol" ? 0.01 : 0.1);
   const fromGlucose = (shown: number) => convertFromDisplayUnits(shown, glucoseUnits.current);
+  const fromRate = (shown: number) => convertRateFromDisplayUnits(shown, glucoseUnits.current);
 
   const ageLabel = $derived(
     draft.template === "site_change_due"
@@ -66,11 +79,11 @@
       {@const payload = leaf.threshold}
       <NumberField
         id="alert-level"
-        label={payload.direction === "above"
+        label={payload.operator === ">" || payload.operator === ">="
           ? "Alert when glucose is above"
           : "Alert when glucose is below"}
         suffix={bgLabel()}
-        step={glucoseStep}
+        step={valueStep("threshold")}
         value={payload.value ?? 0}
         toDisplay={(v) => String(bg(v))}
         fromDisplay={fromGlucose}
@@ -80,15 +93,15 @@
       {@const payload = leaf.rate_of_change}
       <NumberField
         id="alert-level"
-        label={payload.direction === "rising"
-          ? "Alert when glucose increases this fast, or faster"
-          : "Alert when glucose decreases this fast, or faster"}
+        label={isFallRate(payload)
+          ? "Alert when glucose decreases this fast, or faster"
+          : "Alert when glucose increases this fast, or faster"}
         suffix={`${bgLabel()} per minute`}
-        step={rateStep}
-        value={payload.rate ?? 0}
-        toDisplay={(v) => String(bg(v))}
-        fromDisplay={fromGlucose}
-        onChange={(v) => (payload.rate = v)}
+        step={valueStep("rate_of_change")}
+        value={payload.value ?? 0}
+        toDisplay={() => String(convertRateToDisplayUnits(rateMagnitude(payload), glucoseUnits.current))}
+        fromDisplay={(shown) => signedRate(payload, fromRate(shown))}
+        onChange={(v) => (payload.value = v)}
       />
     {:else if leaf.signal_loss}
       {@const payload = leaf.signal_loss}
@@ -105,7 +118,7 @@
         id="alert-level"
         label="Alert when the forecast goes below"
         suffix={bgLabel()}
-        step={glucoseStep}
+        step={valueStep("predicted")}
         value={payload.value ?? 0}
         toDisplay={(v) => String(bg(v))}
         fromDisplay={fromGlucose}
@@ -190,27 +203,17 @@
           {/if}
         </p>
       {/if}
-    {:else if leaf.site_age}
-      {@const payload = leaf.site_age}
+    {:else if leaf.site_age || leaf.sensor_age}
+      {@const payload = (leaf.site_age ?? leaf.sensor_age)!}
       <NumberField
         id="alert-level"
         label={ageLabel}
         suffix="days"
         step={0.5}
-        value={payload.value ?? 0}
-        toDisplay={(hours) => String(hours / 24)}
-        fromDisplay={(days) => days * 24}
-        onChange={(v) => (payload.value = v)}
-      />
-    {:else if leaf.sensor_age}
-      {@const payload = leaf.sensor_age}
-      <NumberField
-        id="alert-level"
-        label={ageLabel}
-        suffix="days"
-        step={0.5}
-        value={payload.value ?? 0}
-        onChange={(v) => (payload.value = v)}
+        value={payload.minutes ?? 0}
+        toDisplay={() => String(ageDays(leaf))}
+        fromDisplay={daysToMinutes}
+        onChange={(v) => (payload.minutes = v)}
       />
     {:else if leaf.loop_stale}
       {@const payload = leaf.loop_stale}
@@ -317,4 +320,6 @@
       {/if}
     </div>
   {/if}
+
+  <AdvancedSection bind:editor />
 </div>

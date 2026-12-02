@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -192,7 +193,7 @@ public class DataOverviewService : IDataOverviewService
             {
                 result.DailySummary = await GetDailySummaryAsync(year, dataSources, reads, cancellationToken);
             }
-            catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
                 _logger.LogWarning(ex, "Failed to build daily summary for year {Year}", year);
             }
@@ -204,7 +205,7 @@ public class DataOverviewService : IDataOverviewService
             {
                 result.GriTimeline = await GetGriTimelineAsync(year, dataSources, reads, cancellationToken);
             }
-            catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
                 _logger.LogWarning(ex, "Failed to build GRI timeline for year {Year}", year);
             }
@@ -587,7 +588,7 @@ public class DataOverviewService : IDataOverviewService
                 .ToListAsync(cancellationToken);
             allReadings.AddRange(meterReadings.Select(r => (r.Timestamp, r.Mgdl)));
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             allSourcesRead = false;
             _logger.LogWarning(ex, "Failed to collect MeterGlucose for eHbA1c timeline {Year}", year);
@@ -704,7 +705,7 @@ public class DataOverviewService : IDataOverviewService
             points.Add(
                 new EHbA1cPoint
                 {
-                    Date = rangeStart.AddDays(i).ToString("yyyy-MM-dd"),
+                    Date = rangeStart.AddDays(i).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                     EstimatedA1cPercent = ScaledRounding.Round(estimatedA1c, 2),
                     WeightedAverageGlucoseMgdl = ScaledRounding.Round(weightedMeanMgdl, 1),
                     ReadingCount = rawCount,
@@ -715,13 +716,6 @@ public class DataOverviewService : IDataOverviewService
 
         return points.ToArray();
     }
-
-    /// <summary>
-    /// True for anything but the caller's own cancellation, which must propagate; a cancellation
-    /// raised while the request is still live (e.g. a command timeout) is a failed source.
-    /// </summary>
-    private static bool IsSourceFailure(Exception ex, CancellationToken cancellationToken) =>
-        ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested;
 
     /// <summary>
     /// The half-open UTC interval covering <paramref name="year"/> in <paramref name="tz"/>, so a
@@ -779,7 +773,7 @@ public class DataOverviewService : IDataOverviewService
             }
             return true;
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, failureMessage, year);
             return false;
@@ -815,7 +809,7 @@ public class DataOverviewService : IDataOverviewService
                 totalsByMonth[month] = existing + value;
             }
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, failureMessage, year);
         }
@@ -887,8 +881,8 @@ public class DataOverviewService : IDataOverviewService
         if (carbsByMonth.TryGetValue(month, out var carbSum) && carbSum > 0)
             averageDailyCarbs = ScaledRounding.Round(carbSum / daysInMonth, 1);
 
-        var periodStartStr = localMonthStart.ToString("yyyy-MM-dd");
-        var periodEndStr = localMonthEnd.AddDays(-1).ToString("yyyy-MM-dd");
+        var periodStartStr = localMonthStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var periodEndStr = localMonthEnd.AddDays(-1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
         return new GriTimelinePeriod
         {
@@ -927,7 +921,7 @@ public class DataOverviewService : IDataOverviewService
         {
             return (null, null);
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to get min/max timestamp from table");
             return (null, null);
@@ -946,7 +940,7 @@ public class DataOverviewService : IDataOverviewService
         {
             return await dataSourceQuery.Distinct().ToListAsync(cancellationToken);
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to get distinct data sources from table");
             return [];
@@ -986,7 +980,7 @@ public class DataOverviewService : IDataOverviewService
 
             allReadings.AddRange(sensorReadings.Select(r => (r.Timestamp, r.Mgdl)));
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to collect glucose averages from SensorGlucose");
             return;
@@ -1004,7 +998,7 @@ public class DataOverviewService : IDataOverviewService
 
             allReadings.AddRange(meterReadings.Select(r => (r.Timestamp, r.Mgdl)));
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to collect glucose averages from MeterGlucose");
         }
@@ -1028,7 +1022,7 @@ public class DataOverviewService : IDataOverviewService
                 var readings = g.ToList();
                 return new
                 {
-                    Date = g.Key.ToString("yyyy-MM-dd"),
+                    Date = g.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                     AvgMgdl = readings.Average(r => r.Mgdl),
                     TimeInRangePercent = ScaledRounding.Round(TimeInRangeOf(readings).Percentages.Target, 1),
                 };
@@ -1080,7 +1074,7 @@ public class DataOverviewService : IDataOverviewService
             {
                 var grouped = bolusRecords
                     .GroupBy(r => TimestampToDate(r.Timestamp, tz))
-                    .Select(g => new { Date = g.Key.ToString("yyyy-MM-dd"), BolusUnits = g.Sum(r => r.Insulin) });
+                    .Select(g => new { Date = g.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), BolusUnits = g.Sum(r => r.Insulin) });
 
                 foreach (var group in grouped)
                 {
@@ -1095,7 +1089,7 @@ public class DataOverviewService : IDataOverviewService
                 }
             }
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to collect bolus insulin totals");
         }
@@ -1117,7 +1111,7 @@ public class DataOverviewService : IDataOverviewService
             {
                 var grouped = algorithmBolusRecords
                     .GroupBy(r => TimestampToDate(r.Timestamp, tz))
-                    .Select(g => new { Date = g.Key.ToString("yyyy-MM-dd"), BolusUnits = g.Sum(r => r.Insulin) });
+                    .Select(g => new { Date = g.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), BolusUnits = g.Sum(r => r.Insulin) });
 
                 foreach (var group in grouped)
                 {
@@ -1134,7 +1128,7 @@ public class DataOverviewService : IDataOverviewService
                 }
             }
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to collect bolus insulin from algorithm boluses");
         }
@@ -1177,7 +1171,7 @@ public class DataOverviewService : IDataOverviewService
                     })
                     .Where(r => r.Insulin > 0)
                     .GroupBy(r => r.Date)
-                    .Select(g => new { Date = g.Key.ToString("yyyy-MM-dd"), TotalBasal = g.Sum(r => r.Insulin) });
+                    .Select(g => new { Date = g.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), TotalBasal = g.Sum(r => r.Insulin) });
 
                 foreach (var group in grouped)
                 {
@@ -1194,7 +1188,7 @@ public class DataOverviewService : IDataOverviewService
                 }
             }
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to collect basal insulin from TempBasals");
         }
@@ -1231,7 +1225,7 @@ public class DataOverviewService : IDataOverviewService
 
             var grouped = carbRecords
                 .GroupBy(r => TimestampToDate(r.Timestamp, tz))
-                .Select(g => new { Date = g.Key.ToString("yyyy-MM-dd"), TotalCarbs = g.Sum(r => r.Carbs) });
+                .Select(g => new { Date = g.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), TotalCarbs = g.Sum(r => r.Carbs) });
 
             foreach (var group in grouped)
             {
@@ -1244,7 +1238,7 @@ public class DataOverviewService : IDataOverviewService
                 day.TotalCarbs = ScaledRounding.Round(group.TotalCarbs, 1);
             }
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to collect carb totals");
         }
@@ -1282,7 +1276,7 @@ public class DataOverviewService : IDataOverviewService
 
             var grouped = counts.Select(group => new
             {
-                Date = group.Day.ToString("yyyy-MM-dd"), group.Count,
+                Date = group.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), group.Count,
             });
 
             foreach (var group in grouped)
@@ -1297,7 +1291,7 @@ public class DataOverviewService : IDataOverviewService
                 day.Counts[dataType] = existing + group.Count;
             }
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to collect counts for {DataType}", dataType);
         }

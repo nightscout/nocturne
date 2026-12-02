@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Services.Chat;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -124,6 +125,7 @@ public class ChatIdentityController : ControllerBase
     /// 500.
     /// </remarks>
     [HttpPost("links/claim")]
+    [RequireInteractiveSession]
     [RemoteCommand(Invalidates = ["GetLinks"])]
     [ProducesResponseType(typeof(ChatIdentityLinkResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -131,6 +133,9 @@ public class ChatIdentityController : ControllerBase
     public async Task<ActionResult<ChatIdentityLinkResponse>> ClaimLink(
         [FromBody] ClaimChatIdentityLinkRequest body, CancellationToken ct)
     {
+        if (await HttpContext.IsCallerInactiveAsync(ct))
+            return Challenge();
+
         var tenantId = _tenantAccessor.TenantId;
         var userId = GetUserIdOrThrow();
         try
@@ -140,7 +145,7 @@ public class ChatIdentityController : ControllerBase
         }
         catch (ChatLinkTokenRejectedException ex)
         {
-            return Problem(detail: ex.Message, statusCode: StatusCodes.Status400BadRequest, title: "Bad Request");
+            return this.BadRequestProblem(ex.Message);
         }
         catch (ChatAccountLinkedToAnotherMemberException ex)
         {

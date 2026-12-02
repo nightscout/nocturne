@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Options;
 using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Jobs;
@@ -101,9 +102,9 @@ public sealed class JobScheduler : BackgroundService
     /// </summary>
     internal static TimeSpan Backoff(int attempts, TimeSpan cap)
     {
-        var limit = cap < IScheduledJob.DefaultMaxBackoff ? cap : IScheduledJob.DefaultMaxBackoff;
+        var limit = TimeBounds.Shorter(cap, IScheduledJob.DefaultMaxBackoff);
         var wait = FirstBackoff * Math.Pow(2, Math.Clamp(attempts - 1, 0, 30));
-        return wait < limit ? wait : limit;
+        return TimeBounds.Shorter(wait, limit);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -127,7 +128,7 @@ public sealed class JobScheduler : BackgroundService
 
                     await PollAsync(stoppingToken);
                 }
-                catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+                catch (Exception ex) when (CallerCancellation.IsNot(ex, stoppingToken))
                 {
                     _logger.LogError(ex, "The job scheduler could not read the job ledger");
                 }
@@ -180,6 +181,7 @@ public sealed class JobScheduler : BackgroundService
 
         var room = new Dictionary<string, int>(StringComparer.Ordinal);
         var groups = new Dictionary<string, string>(StringComparer.Ordinal);
+        var activeTenantsOnly = new HashSet<string>(StringComparer.Ordinal);
         foreach (var job in _jobs.Values)
         {
             var left = job.MaxConcurrency - _runningByGroup.GetValueOrDefault(job.ConcurrencyGroup);
@@ -187,13 +189,15 @@ public sealed class JobScheduler : BackgroundService
                 continue;
             room[job.Name] = left;
             groups[job.Name] = job.ConcurrencyGroup;
+            if (job.SkipsInactiveTenants)
+                activeTenantsOnly.Add(job.Name);
         }
 
         if (room.Count == 0)
             return 0;
 
         var now = _time.GetUtcNow();
-        var leases = await _ledger.ClaimDueAsync(Holder, room, groups, free, now, now + LeaseLength, ct);
+        var leases = await _ledger.ClaimDueAsync(Holder, room, groups, activeTenantsOnly, free, now, now + LeaseLength, ct);
         Volatile.Write(
             ref _backlog,
             leases.Count == free
@@ -314,6 +318,7 @@ public sealed class JobScheduler : BackgroundService
                 if (await _ledger.ExtendLeaseAsync(lease, _time.GetUtcNow() + LeaseLength, ct))
                     continue;
             }
+            // After the run ends a fault is expected and not worth a warning; the clause below returns quietly.
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 _logger.LogWarning(ex, "Could not renew the lease of scheduled job {Job}; retrying at the next beat", lease.Job);

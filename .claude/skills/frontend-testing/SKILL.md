@@ -42,22 +42,26 @@ src/Web/packages/app/
 |---|---|---|---|
 | Browser component | `.svelte.test.ts` | vitest-browser-svelte + Chromium | Testing rendered Svelte components |
 | Node unit | `.test.ts` | vitest (Node/happy-dom) | Pure logic, server code, utilities |
-| E2E | `e2e/*.test.ts` | Playwright | Full user workflows across pages |
+| E2E | `e2e/*.test.ts` | Playwright | Full user workflows across pages (CI only) |
 
 ## Commands
 
-```bash
-cd src/Web/packages/app
+Run tests through `scripts/test-gate.sh` from the repository root, and only the tests near your
+change. It holds a machine-wide slot while vitest runs, since many agents share the machine, and
+prints the summary and failing tests with the path of the full log. Paths may be relative to the
+repository or to `src/Web/packages/app`.
 
-# Run tests
-pnpm test:unit          # Node unit tests
-pnpm test:browser       # Browser component tests (Chromium)
-pnpm test:e2e           # Playwright e2e tests
-pnpm test               # All tests
+```bash
+scripts/test-gate.sh web src/lib/components/Foo.svelte.test.ts   # browser component tests (Chromium)
+scripts/test-gate.sh web-changed                                  # browser tests related to this branch
+scripts/test-gate.sh web-unit src/lib/utils/foo.test.ts           # node unit tests
 
 # Lint after changes
-pnpm lint
+cd src/Web/packages/app && pnpm lint
 ```
+
+The full browser suite (`scripts/test-gate.sh full-web`) and e2e run in CI, beside the hostile
+review: leave them to CI. Do not call `pnpm test:browser` or `vitest` directly.
 
 ## Browser Component Tests (`.svelte.test.ts`)
 

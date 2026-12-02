@@ -73,9 +73,10 @@ internal static class ChartDataReadScopeGuard
             data.CarbMarkers = [];
             data.BasalInjectionMarkers = [];
             data.OverrideSpans = [];
+            data.TemporaryTargetSpans = [];
             data.TempBasalSpans = [];
             data.BasalDeliverySpans = [];
-            data.DefaultBasalRate = 0;
+            data.DefaultBasalRate = null;
             data.MaxBasalRate = 0;
             data.MinIob = 0;
             data.MaxIob = 0;
@@ -94,8 +95,12 @@ internal static class ChartDataReadScopeGuard
             || !AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead))
             data.LastPumpSyncMills = null;
 
+        // The target lines are the active profile's target, therapy data like the profile spans.
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TherapyRead))
+        {
             data.ProfileSpans = [];
+            data.Thresholds = data.Thresholds with { TargetLow = null, TargetHigh = null };
+        }
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.HeartRateRead))
             data.HeartRateSeries = [];
@@ -294,11 +299,15 @@ internal static class CurrentTherapyStateReadScopeGuard
         Scope.TherapyRead,
     ];
 
+    /// <summary>Whether the caller may read the pump: its mode, reservoir and battery.</summary>
+    public static bool ReadsPumpState(IReadOnlySet<string> grantedScopes) =>
+        AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead);
+
     public static CurrentTherapyStateResponse Redact(
         CurrentTherapyStateResponse data,
         IReadOnlySet<string> grantedScopes)
     {
-        if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead))
+        if (!ReadsPumpState(grantedScopes))
         {
             data.CurrentPumpMode = null;
             data.Reservoir = null;

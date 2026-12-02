@@ -1,4 +1,3 @@
-using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -8,8 +7,8 @@ using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.Services.Jobs;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
-using Nocturne.Infrastructure.Data.Abstractions;
 using Nocturne.Infrastructure.Data.Entities;
 using Xunit;
 
@@ -28,7 +27,7 @@ public sealed class NotificationResolutionJobTests
         _repository
             .Setup(r => r.ArchiveAsync(It.IsAny<Guid>(), It.IsAny<NotificationArchiveReason>(), It.IsAny<CancellationToken>()))
             .Callback((Guid id, NotificationArchiveReason reason, CancellationToken _) => _archived.Add((id, reason)))
-            .ReturnsAsync((InAppNotificationEntity?)null);
+            .ReturnsAsync((InAppNotification?)null);
     }
 
     [Fact]
@@ -48,14 +47,10 @@ public sealed class NotificationResolutionJobTests
         outcome.Should().Be(JobOutcome.Resume(null, Now + NotificationResolutionJob.Interval));
     }
 
+    /// <summary>An inactive tenant's row is left to the scheduler, which does not claim it.</summary>
     [Fact]
-    public async Task An_inactive_tenant_is_parked_without_a_read()
-    {
-        var outcome = await RunAsync(active: false);
-
-        _repository.VerifyNoOtherCalls();
-        outcome.Should().Be(JobOutcome.Resume(null, Now + IScheduledJob.InactiveTenantRecheck));
-    }
+    public void An_inactive_tenants_row_is_not_claimed() =>
+        new NotificationResolutionJob(NullLogger<NotificationResolutionJob>.Instance).SkipsInactiveTenants.Should().BeTrue();
 
     private async Task<JobOutcome> RunAsync(bool active)
     {
@@ -68,11 +63,9 @@ public sealed class NotificationResolutionJobTests
             .RunAsync(new JobRun(tenant, null, 0, services, Now), CancellationToken.None);
     }
 
-    private static InAppNotificationEntity Notification(DateTime expiresAt) => new()
+    private static InAppNotification Notification(DateTime expiresAt) => new()
     {
         Id = Guid.CreateVersion7(),
-        ResolutionConditionsJson = JsonSerializer.Serialize(
-            new ResolutionConditions { ExpiresAt = expiresAt },
-            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }),
+        ResolutionConditions = new ResolutionConditions { ExpiresAt = expiresAt },
     };
 }

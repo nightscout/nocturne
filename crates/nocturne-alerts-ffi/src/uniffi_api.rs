@@ -5,7 +5,10 @@
 //! handler through the same panic guard: panics and unusable requests come
 //! back as the error envelope, never as a foreign exception.
 
-use crate::{envelope, envelope_string, replay_envelope, tracker_envelope, validate_envelope};
+use crate::{
+    envelope, envelope_string, migrate_envelope, replay_envelope, tracker_envelope,
+    validate_envelope,
+};
 
 /// `nocturne_alerts_evaluate`.
 #[uniffi::export]
@@ -70,6 +73,13 @@ pub(crate) fn validate(request_json: &str) -> String {
     envelope_string(|| validate_envelope::validate(request_json))
 }
 
+/// `nocturne_alerts_migrate`.
+#[uniffi::export]
+#[must_use]
+pub(crate) fn migrate(request_json: &str) -> String {
+    envelope_string(|| migrate_envelope::migrate(request_json))
+}
+
 /// `nocturne_alerts_tracker_process`.
 #[uniffi::export]
 #[must_use]
@@ -91,6 +101,20 @@ pub(crate) fn tracker_close_elapsed_hysteresis(request_json: &str) -> String {
     envelope_string(|| tracker_envelope::close_elapsed_hysteresis(request_json))
 }
 
+/// `nocturne_alerts_tracker_act`.
+#[uniffi::export]
+#[must_use]
+pub(crate) fn tracker_act(request_json: &str) -> String {
+    envelope_string(|| tracker_envelope::act(request_json))
+}
+
+/// `nocturne_alerts_snooze_policy`.
+#[uniffi::export]
+#[must_use]
+pub(crate) fn snooze_policy(request_json: &str) -> String {
+    envelope_string(|| tracker_envelope::snooze_policy(request_json))
+}
+
 /// `nocturne_alerts_replay`.
 #[uniffi::export]
 #[must_use]
@@ -110,4 +134,25 @@ pub(crate) fn version() -> String {
 #[must_use]
 pub(crate) fn tzdb_version() -> String {
     nocturne_alerts_core::TZDB_VERSION.to_owned()
+}
+
+/// `nocturne_alerts_clock_tolerance_ms`.
+#[uniffi::export]
+#[must_use]
+pub(crate) fn clock_tolerance_ms() -> i64 {
+    nocturne_alerts_core::clock_anomaly::CLOCK_TOLERANCE.num_milliseconds()
+}
+
+/// `nocturne_alerts_hold_bound_ms`.
+#[uniffi::export]
+#[must_use]
+pub(crate) fn hold_bound_ms() -> i64 {
+    nocturne_alerts_core::excursion::HOLD_BOUND.num_milliseconds()
+}
+
+/// `nocturne_alerts_snooze_trend_history_ms`.
+#[uniffi::export]
+#[must_use]
+pub(crate) fn snooze_trend_history_ms() -> i64 {
+    nocturne_alerts_core::lifecycle::TREND_HISTORY.num_milliseconds()
 }

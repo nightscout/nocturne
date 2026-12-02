@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Infrastructure.Data.Repositories;
@@ -48,10 +49,24 @@ public class AlertTrackerRepository : IAlertTrackerRepository
         CancellationToken ct = default)
     {
         await using var lease = await OpenAsync(ct);
-        var entity = await lease.Context.AlertTrackerState
-            .FirstOrDefaultAsync(s => s.AlertRuleId == alertRuleId, ct);
+        var db = lease.Context;
+        var row = await db.AlertTrackerState
+            .Where(s => s.AlertRuleId == alertRuleId)
+            .Select(s => new
+            {
+                State = s,
+                RenotifyFrom = db.AlertExcursions
+                    .Where(e => e.Id == s.ActiveExcursionId)
+                    .Select(e => e.RenotifyFrom)
+                    .FirstOrDefault(),
+            })
+            .FirstOrDefaultAsync(ct);
 
-        return entity == null ? null : MapTrackerState(entity);
+        if (row == null)
+            return null;
+        var state = MapTrackerState(row.State);
+        state.RenotifyFrom = row.RenotifyFrom;
+        return state;
     }
 
     /// <summary>
@@ -74,21 +89,29 @@ public class AlertTrackerRepository : IAlertTrackerRepository
             {
                 AlertRuleId = state.AlertRuleId,
                 State = state.State,
-                ConfirmationCount = state.ConfirmationCount,
                 ActiveExcursionId = state.ActiveExcursionId,
                 UpdatedAt = state.UpdatedAt,
                 HysteresisStartedAt = state.HysteresisStartedAt,
                 AwaitingRearm = state.AwaitingRearm,
+                NextChangeAt = state.NextChangeAt,
+                NextChangeKnown = state.NextChangeKnown,
+                NextChangeGlucose = state.NextChangeGlucose,
+                HeldSince = state.HeldSince,
+                HeldFacts = state.HeldFacts,
             });
         }
         else
         {
             existing.State = state.State;
-            existing.ConfirmationCount = state.ConfirmationCount;
             existing.ActiveExcursionId = state.ActiveExcursionId;
             existing.UpdatedAt = state.UpdatedAt;
             existing.HysteresisStartedAt = state.HysteresisStartedAt;
             existing.AwaitingRearm = state.AwaitingRearm;
+            existing.NextChangeAt = state.NextChangeAt;
+            existing.NextChangeKnown = state.NextChangeKnown;
+            existing.NextChangeGlucose = state.NextChangeGlucose;
+            existing.HeldSince = state.HeldSince;
+            existing.HeldFacts = state.HeldFacts;
         }
 
         await db.SaveChangesAsync(ct);
@@ -99,7 +122,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
     /// </summary>
     /// <param name="alertRuleId">The unique identifier of the alert rule.</param>
     /// <param name="ct">The cancellation token.</param>
-    /// <returns>The alert rule, or null if not found.</returns>
+    /// <returns>The alert rule, or null if not found or not readable (<see cref="AlertRuleMapper.IsReadable(AlertRuleEntity)"/>).</returns>
     public virtual async Task<AlertRule?> GetRuleAsync(
         Guid alertRuleId,
         CancellationToken ct = default)
@@ -109,7 +132,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
             .AsNoTracking()
             .FirstOrDefaultAsync(r => r.Id == alertRuleId, ct);
 
-        return entity == null ? null : MapAlertRule(entity);
+        return entity is null || !AlertRuleMapper.IsReadable(entity) ? null : MapAlertRule(entity);
     }
 
     /// <inheritdoc/>
@@ -122,16 +145,12 @@ public class AlertTrackerRepository : IAlertTrackerRepository
         return entity is null ? null : MapAlertExcursion(entity);
     }
 
-    /// <summary>
-    /// Create a new excursion record and return it.
-    /// </summary>
-    /// <param name="alertRuleId">The unique identifier of the alert rule.</param>
-    /// <param name="startedAt">The timestamp when the excursion started.</param>
-    /// <param name="ct">The cancellation token.</param>
-    /// <returns>The created alert excursion.</returns>
+    /// <inheritdoc/>
     public virtual async Task<AlertExcursion> CreateExcursionAsync(
         Guid alertRuleId,
         DateTime startedAt,
+        DateTime? silencedAt,
+        DateTime? renotifyFrom,
         CancellationToken ct = default)
     {
         var excursion = new AlertExcursionEntity
@@ -139,6 +158,9 @@ public class AlertTrackerRepository : IAlertTrackerRepository
             Id = Guid.CreateVersion7(),
             AlertRuleId = alertRuleId,
             StartedAt = startedAt,
+            OpenedOwedAt = startedAt,
+            SilencedAt = silencedAt,
+            RenotifyFrom = renotifyFrom,
         };
 
         await using var lease = await OpenAsync(ct);
@@ -147,12 +169,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
         return MapAlertExcursion(excursion);
     }
 
-    /// <summary>
-    /// Close an excursion by setting its EndedAt timestamp.
-    /// </summary>
-    /// <param name="excursionId">The unique identifier of the excursion.</param>
-    /// <param name="endedAt">The timestamp when the excursion ended.</param>
-    /// <param name="ct">The cancellation token.</param>
+    /// <inheritdoc/>
     public virtual async Task CloseExcursionAsync(
         Guid excursionId,
         DateTime endedAt,
@@ -165,6 +182,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
         if (excursion != null)
         {
             excursion.EndedAt = endedAt;
+            excursion.ClosedOwedAt = endedAt;
             await lease.Context.SaveChangesAsync(ct);
         }
     }
@@ -198,6 +216,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
     /// <param name="ct">The cancellation token.</param>
     public virtual async Task ClearHysteresisAsync(
         Guid excursionId,
+        DateTime? renotifyFrom,
         CancellationToken ct = default)
     {
         await using var lease = await OpenAsync(ct);
@@ -207,6 +226,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
         if (excursion != null)
         {
             excursion.HysteresisStartedAt = null;
+            excursion.RenotifyFrom = renotifyFrom is { } from ? NocturneDbContext.AtStoredPrecision(from) : null;
             await lease.Context.SaveChangesAsync(ct);
         }
     }
@@ -253,18 +273,23 @@ public class AlertTrackerRepository : IAlertTrackerRepository
         unit.CommitAsync(
             token => work(bound, token),
             verifySucceeded is null ? null : (result, token) => verifySucceeded(bound, result, token),
-            entity => entity is AlertTrackerStateEntity or AlertExcursionEntity or AlertConditionTimerEntity,
+            entity => entity is AlertTrackerStateEntity or AlertExcursionEntity or AlertConditionTimerEntity
+                or AlertConditionNotTrueEntity,
             ct);
 
     private static AlertTrackerState MapTrackerState(AlertTrackerStateEntity entity) => new()
     {
         AlertRuleId = entity.AlertRuleId,
         State = entity.State,
-        ConfirmationCount = entity.ConfirmationCount,
         ActiveExcursionId = entity.ActiveExcursionId,
         UpdatedAt = entity.UpdatedAt,
         HysteresisStartedAt = entity.HysteresisStartedAt,
         AwaitingRearm = entity.AwaitingRearm,
+        NextChangeAt = entity.NextChangeAt,
+        NextChangeKnown = entity.NextChangeKnown,
+        NextChangeGlucose = entity.NextChangeGlucose,
+        HeldSince = entity.HeldSince,
+        HeldFacts = entity.HeldFacts,
     };
 
     private static AlertRule MapAlertRule(AlertRuleEntity entity) => new()
@@ -277,9 +302,13 @@ public class AlertTrackerRepository : IAlertTrackerRepository
         Severity = entity.Severity,
         ClientConfiguration = entity.ClientConfiguration,
         IsEnabled = entity.IsEnabled,
+        EnabledAt = entity.EnabledAt,
         SortOrder = entity.SortOrder,
         AutoResolveEnabled = entity.AutoResolveEnabled,
         AutoResolveParams = entity.AutoResolveParams,
+        OnUnknown = entity.OnUnknown,
+        GlucoseFreshnessMinutes = entity.GlucoseFreshnessMinutes,
+        Renotify = Core.Models.Alerts.AlertRenotify.FromStored(entity.Renotify),
         CreatedAt = entity.CreatedAt,
         UpdatedAt = entity.UpdatedAt,
     };

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Nocturne.Core.Clinical.Devices;
@@ -7,16 +8,12 @@ using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.LoopAnalysis;
+using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
-using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Models.Authorization;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
-using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Contracts.Profiles;
-using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -62,94 +59,82 @@ public class StatisticsController : ControllerBase
 
     private readonly IStatisticsService _statisticsService;
     private readonly ITenantCache _cache;
-    private readonly IProfileProjectionService _profileProjectionService;
     private readonly IStateSpanRepository _stateSpanRepository;
     private readonly ISensorGlucoseRepository _sensorGlucoseRepository;
     private readonly ICarbIntakeRepository _carbIntakeRepository;
     private readonly AidSystemMetricsReader _aidSystemMetrics;
     private readonly RangeAnalyticsReader _rangeAnalytics;
     private readonly InsulinDeliveryReader _insulinDelivery;
+    private readonly PunchCardReader _punchCard;
     private readonly IDeviceEventRepository _deviceEventRepository;
     private readonly TenantClockResolver _tenantClock;
     private readonly ITenantGlucoseUnits _glucoseUnits;
     private readonly TimeProvider _timeProvider;
-    private readonly ILogger<StatisticsController> _logger;
 
     public StatisticsController(
         IStatisticsService statisticsService,
         ITenantCache cache,
-        IProfileProjectionService profileProjectionService,
         IStateSpanRepository stateSpanRepository,
         ISensorGlucoseRepository sensorGlucoseRepository,
         ICarbIntakeRepository carbIntakeRepository,
         AidSystemMetricsReader aidSystemMetrics,
         RangeAnalyticsReader rangeAnalytics,
         InsulinDeliveryReader insulinDelivery,
+        PunchCardReader punchCard,
         IDeviceEventRepository deviceEventRepository,
         TenantClockResolver tenantClock,
         ITenantGlucoseUnits glucoseUnits,
-        TimeProvider timeProvider,
-        ILogger<StatisticsController> logger
+        TimeProvider timeProvider
     )
     {
         _statisticsService = statisticsService;
         _cache = cache;
-        _profileProjectionService = profileProjectionService;
         _stateSpanRepository = stateSpanRepository;
         _sensorGlucoseRepository = sensorGlucoseRepository;
         _carbIntakeRepository = carbIntakeRepository;
         _aidSystemMetrics = aidSystemMetrics;
         _rangeAnalytics = rangeAnalytics;
         _insulinDelivery = insulinDelivery;
+        _punchCard = punchCard;
         _deviceEventRepository = deviceEventRepository;
         _timeProvider = timeProvider;
         _tenantClock = tenantClock;
         _glucoseUnits = glucoseUnits;
-        _logger = logger;
     }
 
     private long UntilMills(DateTime endUtc) =>
         StatisticsService.UntilMills(endUtc, _timeProvider.GetUtcNow());
 
     /// <summary>
-    /// Appends one <see cref="TempBasalOrigin.Scheduled"/> TempBasal per step of
-    /// <see cref="ScheduledBasal"/> when the pump reported none.
+    /// Appends <see cref="InsulinDeliveryReader.ScheduledBasalFillAsync"/>, the schedule over the time no temp
+    /// basal or suspension covers, unless the caller holds basal injections. Time with no schedule either is
+    /// counted as no delivery: no figure here says it is not exact.
     /// </summary>
     /// <remarks>
     /// <paramref name="recordedBasal"/> is basal delivered by a route other than TempBasals. One
     /// whose <see cref="StatisticsService.BasalInjectionsDeliveredWithin"/> reaches the window
-    /// suppresses the fallback: a profile baseline on top of MDI injections would double-count the
-    /// day's coverage. <c>null</c> where the caller does not read injections.
+    /// suppresses the fill: a profile baseline on top of MDI injections would double-count the
+    /// day's coverage.
     /// <paramref name="profileSegments"/> is the schedule when the caller already read it, and
     /// <paramref name="overrides"/> the override scale factors when it already read those.
     /// </remarks>
     private async Task AddScheduledBasalFallbackAsync(
         List<TempBasal> tempBasals,
+        IEnumerable<Bolus> algorithmBoluses,
+        PumpSuspensions suspensions,
         DateTime startUtc,
         DateTime endUtc,
-        IReadOnlyCollection<BasalInjection>? recordedBasal,
+        IReadOnlyCollection<BasalInjection> recordedBasal,
         CancellationToken ct,
         IReadOnlyList<BasalSegment>? profileSegments = null,
         IReadOnlyList<ScaleFactorInterval>? overrides = null)
     {
         var untilMills = UntilMills(endUtc);
-        if (StatisticsService.BasalInjectionsDeliveredWithin(recordedBasal ?? [], startUtc, untilMills).Count > 0
-            || StatisticsService.DeliveredWithin(tempBasals, startUtc, untilMills).Count > 0)
+        if (StatisticsService.BasalInjectionsDeliveredWithin(recordedBasal, startUtc, untilMills).Count > 0)
             return;
 
-        var scheduled = new ScheduledBasal(
-            profileSegments ?? await _insulinDelivery.ReadProfileBasalSegmentsAsync(startUtc, endUtc, ct),
-            overrides ?? await ScheduledBasal.OverridesAsync(_stateSpanRepository, startUtc.ToMills(), endUtc.ToMills(), ct));
-        foreach (var step in scheduled.Segments([]))
-        {
-            tempBasals.Add(new TempBasal
-            {
-                StartTimestamp = step.Start.ToUtcDateTime(),
-                EndTimestamp = step.End.ToUtcDateTime(),
-                Rate = step.Rate,
-                Origin = TempBasalOrigin.Scheduled,
-            });
-        }
+        tempBasals.AddRange((await _insulinDelivery.ScheduledBasalFillAsync(
+            tempBasals, algorithmBoluses, suspensions, startUtc, endUtc, untilMills, ct, profileSegments, overrides)).Pieces);
     }
 
     /// <summary>
@@ -340,6 +325,8 @@ public class StatisticsController : ControllerBase
             request.StartDate is { } start && request.EndDate is { } end
                 ? StatisticsService.WindowDays(start, end)
                 : StatisticsService.ClinicalMinimumDays,
+            request.StartDate?.AsUtc(),
+            request.EndDate?.AsUtc(),
             request.Population,
             request.Config,
             clock.Zone
@@ -453,18 +440,14 @@ public class StatisticsController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        if (this.RejectDateSpan(startDate, endDate) is { } overlong)
-            return overlong;
+        var (rejected, window) = await this.ResolveAnalyticsWindowAsync(startDate, endDate, _tenantClock, cancellationToken);
+        if (rejected is not null)
+            return rejected;
+        if (window.Clock.Zone is not { } tz)
+            return Ok(new WeekdayAveragesResponse { TimeZoneUnavailableReason = window.Clock.Reason });
 
-        var clock = await _tenantClock.ResolveAsync(cancellationToken);
-        if (clock.Zone is not { } tz)
-            return Ok(new WeekdayAveragesResponse { TimeZoneUnavailableReason = clock.Reason });
-
-        var startDt = DateTime.SpecifyKind(startDate, DateTimeKind.Utc);
-        var endDt = DateTime.SpecifyKind(endDate, DateTimeKind.Utc);
-
-        // Uncapped and canonicalised for the same reasons as RangeAnalyticsReader.
-        var entries = (await _sensorGlucoseRepository.GetForAnalyticsAsync(startDt, endDt, null, null, int.MaxValue, descending: false, ct: cancellationToken, streams: GlucoseStreams.Canonical)).ToList();
+        var entries = (await RangeAnalyticsReader.ReadGlucoseAsync(
+            _sensorGlucoseRepository, window.StartUtc, window.EndUtc, cancellationToken)).ToList();
 
         return Ok(new WeekdayAveragesResponse
         {
@@ -490,19 +473,15 @@ public class StatisticsController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        if (this.RejectDateSpan(startDate, endDate) is { } overlong)
-            return overlong;
+        var (rejected, window) = await this.ResolveAnalyticsWindowAsync(startDate, endDate, _tenantClock, cancellationToken);
+        if (rejected is not null)
+            return rejected;
 
-        var startDt = DateTime.SpecifyKind(startDate, DateTimeKind.Utc);
-        var endDt = DateTime.SpecifyKind(endDate, DateTimeKind.Utc);
+        var entries = (await RangeAnalyticsReader.ReadGlucoseAsync(
+            _sensorGlucoseRepository, window.StartUtc, window.EndUtc, cancellationToken)).ToList();
 
-        // Uncapped and canonicalised for the same reasons as RangeAnalyticsReader.
-        var entries = (await _sensorGlucoseRepository.GetForAnalyticsAsync(startDt, endDt, null, null, int.MaxValue, descending: false, ct: cancellationToken, streams: GlucoseStreams.Canonical)).ToList();
-
-        var clock = await _tenantClock.ResolveAsync(cancellationToken);
-
-        var patterns = _statisticsService.CalculateHourlyPatterns(entries, clock.Zone);
-        patterns.TimeZoneUnavailableReason = clock.Reason;
+        var patterns = _statisticsService.CalculateHourlyPatterns(entries, window.Clock.Zone);
+        patterns.TimeZoneUnavailableReason = window.Clock.Reason;
         return Ok(patterns);
     }
 
@@ -663,8 +642,8 @@ public class StatisticsController : ControllerBase
     /// Gets comprehensive statistics for multiple time periods (1, 3, 7, 30, and 90 days).
     /// Reads sensor glucose, bolus, carb, and temp-basal data for the 90-day window once and slices each period from it,
     /// computes <see cref="GlucoseAnalytics"/>, <see cref="TreatmentSummary"/>, and
-    /// <see cref="InsulinDeliveryStatistics"/>, and caches the result for 5 minutes. When a period
-    /// has no temp basals, profile basal may stand in for scheduled basal. GMI reliability is
+    /// <see cref="InsulinDeliveryStatistics"/>, and caches the result for 5 minutes. Profile basal
+    /// stands in for the time a period's temp basals leave uncovered. GMI reliability is
     /// assessed per period against a recommended-days minimum suited to the period's length. Each
     /// response is narrowed to the caller's read scopes.
     /// </summary>
@@ -672,7 +651,7 @@ public class StatisticsController : ControllerBase
     /// <returns>A <see cref="MultiPeriodStatistics"/> containing a <see cref="PeriodStatistics"/>
     /// entry for each of the five standard periods.</returns>
     /// <remarks>
-    /// When a period has no temp basals, profile basal may stand in for scheduled basal; see
+    /// Profile basal stands in for the time a period's temp basals leave uncovered; see
     /// <see cref="AddScheduledBasalFallbackAsync"/> for the rest of the gate.
     /// GMI reliability is assessed per-period using context-appropriate recommended-day minimums
     /// (e.g., 1-day periods cannot require 14 days of data).
@@ -709,10 +688,11 @@ public class StatisticsController : ControllerBase
         // Every window ends at `now`, so the 90-day read contains every shorter window and the repositories'
         // inclusive lower bound on Timestamp is reproduced by the slices below.
         var widestStart = now.AddDays(-periods.Max());
-        var glucoseTask = _sensorGlucoseRepository.GetForAnalyticsAsync(from: (DateTime?)widestStart, to: (DateTime?)now, device: null, source: null, limit: int.MaxValue, descending: false, ct: cancellationToken, streams: GlucoseStreams.Canonical);
+        var glucoseTask = RangeAnalyticsReader.ReadGlucoseAsync(_sensorGlucoseRepository, widestStart, now, cancellationToken);
         var carbTask    = _carbIntakeRepository.GetAsync(from: (DateTime?)widestStart, to: (DateTime?)now, device: null, source: null, limit: int.MaxValue, descending: false, ct: cancellationToken);
         var sessionTask = _deviceEventRepository.GetAllCopiesAsync(widestStart, now, SensorSessionInference.SessionEventTypes, cancellationToken);
         var insulin = await _insulinDelivery.ReadRecordsAsync(widestStart, now, cancellationToken, glucoseTask, carbTask, sessionTask);
+        await _insulinDelivery.FillMissingScheduledRatesAsync(insulin.TempBasals, widestStart, now, cancellationToken);
         var allGlucose = (await glucoseTask).ToList();
         var allCarbs = (await carbTask).ToList();
         var allDeviceEvents = await sessionTask;
@@ -735,7 +715,7 @@ public class StatisticsController : ControllerBase
 
             if (StatisticsService.HasSufficientPeriodData(filteredEntries.Count))
                 await AddScheduledBasalFallbackAsync(
-                    tempBasals, startDate, endDate, basalInjections, cancellationToken, overrides: overrides);
+                    tempBasals, algorithmBoluses, insulin.Suspensions, startDate, endDate, basalInjections, cancellationToken, overrides: overrides);
 
             periodResults.Add(
                 (
@@ -748,6 +728,7 @@ public class StatisticsController : ControllerBase
                         filteredBoluses,
                         algorithmBoluses,
                         tempBasals,
+                        insulin.Suspensions,
                         basalInjections,
                         filteredCarbs,
                         allDeviceEvents.Where(e => e.Timestamp >= startDate).ToList(),
@@ -822,19 +803,17 @@ public class StatisticsController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        if (this.RejectDateSpan(startDate, endDate) is { } overlong)
-            return overlong;
+        var (rejected, window) = await this.ResolveAnalyticsWindowAsync(startDate, endDate, _tenantClock, cancellationToken);
+        if (rejected is not null)
+            return rejected;
+        if (window.Clock.Zone is not { } tz)
+            return Ok(new DailyBasalBolusRatioResponse { TimeZoneUnavailableReason = window.Clock.Reason });
 
-        var clock = await _tenantClock.ResolveAsync(cancellationToken);
-        if (clock.Zone is not { } tz)
-            return Ok(new DailyBasalBolusRatioResponse { TimeZoneUnavailableReason = clock.Reason });
-
-        var startDt = DateTime.SpecifyKind(startDate, DateTimeKind.Utc);
-        var endDt = DateTime.SpecifyKind(endDate, DateTimeKind.Utc);
+        var (startDt, endDt) = (window.StartUtc, window.EndUtc);
 
         var carbTask = _carbIntakeRepository.GetAsync(startDt, endDt, null, null, int.MaxValue, descending: false, ct: cancellationToken);
 
-        var (boluses, algorithmBoluses, tempBasals, basalInjections) =
+        var (boluses, algorithmBoluses, tempBasals, suspensions, basalInjections) =
             await _insulinDelivery.ReadRecordsAsync(startDt, endDt, cancellationToken, carbTask);
         var carbs = await carbTask;
 
@@ -842,6 +821,7 @@ public class StatisticsController : ControllerBase
             boluses,
             algorithmBoluses,
             tempBasals,
+            suspensions,
             startDt,
             UntilMills(endDt),
             tz,
@@ -881,33 +861,8 @@ public class StatisticsController : ControllerBase
         if (clock.Zone is not { } tz)
             return Ok(new PunchCardResponse { TimeZoneUnavailableReason = clock.Reason });
 
-        var (startDt, endDt) = StatisticsService.PunchCardRange(startDate, endDate, tz);
-
-        var rawGlucoseTask = _sensorGlucoseRepository.GetForAnalyticsAsync(startDt, endDt, null, null, int.MaxValue, descending: false, ct: cancellationToken, streams: GlucoseStreams.Canonical);
         var treatmentsAllowed = StatisticsReadScopeGuard.AllowsTreatmentAggregates(HttpContext.GetGrantedScopes());
-        var carbTask = treatmentsAllowed
-            ? _carbIntakeRepository.GetAsync(startDt, endDt, null, null, int.MaxValue, descending: false, ct: cancellationToken)
-            : Task.FromResult(Enumerable.Empty<CarbIntake>());
-
-        var (manualBoluses, algorithmBoluses, tempBasals, basalInjections) = treatmentsAllowed
-            ? await _insulinDelivery.ReadRecordsAsync(startDt, endDt, cancellationToken, rawGlucoseTask, carbTask)
-            : new InsulinRecords([], [], [], []);
-
-        var glucoseData = (await rawGlucoseTask).ToList();
-        var carbs       = await carbTask;
-
-        return Ok(_statisticsService.CalculatePunchCard(
-            glucoseData,
-            manualBoluses,
-            algorithmBoluses,
-            carbs,
-            tempBasals,
-            basalInjections,
-            startDate,
-            endDate,
-            tz,
-            _timeProvider.GetUtcNow(),
-            cancellationToken));
+        return Ok((await _punchCard.ReadAsync(startDate, endDate, tz, treatmentsAllowed, cancellationToken)).Card);
     }
 
     /// <summary>
@@ -955,29 +910,30 @@ public class StatisticsController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        if (this.RejectDateSpan(startDate, endDate) is { } overlong)
-            return overlong;
+        var (rejected, window) = await this.ResolveAnalyticsWindowAsync(startDate, endDate, _tenantClock, cancellationToken);
+        if (rejected is not null)
+            return rejected;
 
-        // Force UTC kind to avoid DateTimeOffset throwing when the server's local
-        // timezone offset would push DateTime.MinValue/MaxValue out of the valid range.
-        var startUtc = DateTime.SpecifyKind(startDate, DateTimeKind.Utc);
-        var endUtc = DateTime.SpecifyKind(endDate, DateTimeKind.Utc);
+        var (startUtc, endUtc, clock) = window;
 
         // Uncapped for the reason given on InsulinDeliveryReader.ReadRecordsAsync.
         var tempBasalTask = _insulinDelivery.ReadTempBasalsAsync(startUtc, endUtc, cancellationToken);
+        var suspensionTask = _insulinDelivery.ReadPumpSuspensionsAsync(startUtc, endUtc, cancellationToken);
         var injectionTask = _insulinDelivery.ReadBasalInjectionsAsync(startUtc, endUtc, cancellationToken);
-        await Task.WhenAll(tempBasalTask, injectionTask);
+        var algorithmBolusTask = _insulinDelivery.ReadAlgorithmBolusesAsync(startUtc, endUtc, cancellationToken);
+        await Task.WhenAll(tempBasalTask, suspensionTask, injectionTask, algorithmBolusTask);
         var tempBasals = (await tempBasalTask).ToList();
+        var suspensions = await suspensionTask;
         var basalInjections = (await injectionTask).ToList();
 
         await _insulinDelivery.FillMissingScheduledRatesAsync(tempBasals, startUtc, endUtc, cancellationToken);
 
-        await AddScheduledBasalFallbackAsync(tempBasals, startUtc, endUtc, basalInjections, cancellationToken);
-
-        var clock = await _tenantClock.ResolveAsync(cancellationToken);
+        await AddScheduledBasalFallbackAsync(
+            tempBasals, await algorithmBolusTask, suspensions, startUtc, endUtc, basalInjections, cancellationToken);
 
         var result = _statisticsService.CalculateBasalAnalysis(
             tempBasals,
+            suspensions,
             startUtc,
             endUtc,
             UntilMills(endUtc),
@@ -992,11 +948,13 @@ public class StatisticsController : ControllerBase
     /// Calculates the average insulin delivered per hour of day, split by scheduled
     /// basal, temp adjustments, and boluses, as <see cref="IStatisticsService.CalculateHourlyInsulinDelivery"/>
     /// describes. Basal injections are read from <see cref="StatisticsService.BasalInjectionReadSpan"/>,
-    /// and the profile's schedule stands in only where neither temp basals nor injections reach the
-    /// window. Basal insulin is duration-weighted across the user-local hours each TempBasal
-    /// overlaps, and averages are taken over the days that have delivery data — a
-    /// window that extends before the first record does not distort the pattern. Also serves the
-    /// profile's scheduled rate per hour and the period totals of total and basal delivery.
+    /// and the profile's schedule stands in for the time no temp basal or suspension covers, unless
+    /// injections reach the window. On a closed loop it stands in only from the loop's first record
+    /// (<see cref="InsulinDeliveryReader.ScheduledBasalFillAsync"/>). Basal insulin is
+    /// duration-weighted across the user-local hours each TempBasal overlaps, and averages are taken over
+    /// the days that have delivery data, so the days before a closed loop's first record do not dilute
+    /// them. Also serves the profile's scheduled rate per hour and the period totals of total and basal
+    /// delivery.
     /// </summary>
     /// <param name="startDate">Start date of the analysis period (UTC)</param>
     /// <param name="endDate">End date of the analysis period (UTC)</param>
@@ -1011,31 +969,30 @@ public class StatisticsController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        if (this.RejectDateSpan(startDate, endDate) is { } overlong)
-            return overlong;
+        var (rejected, window) = await this.ResolveAnalyticsWindowAsync(startDate, endDate, _tenantClock, cancellationToken);
+        if (rejected is not null)
+            return rejected;
 
-        var startUtc = DateTime.SpecifyKind(startDate, DateTimeKind.Utc);
-        var endUtc = DateTime.SpecifyKind(endDate, DateTimeKind.Utc);
-
-        var clock = await _tenantClock.ResolveAsync(cancellationToken);
+        var (startUtc, endUtc, clock) = window;
         if (clock.Zone is not { } userTz)
             return Ok(new HourlyInsulinDeliveryResponse
             {
-                StartDate = startUtc.ToString("yyyy-MM-dd"),
-                EndDate = endUtc.ToString("yyyy-MM-dd"),
+                StartDate = startUtc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                EndDate = endUtc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 TimeZoneUnavailableReason = clock.Reason,
             });
 
         var profileSegmentsTask = _insulinDelivery.ReadProfileBasalSegmentsAsync(startUtc, endUtc, cancellationToken);
-        var (boluses, algorithmBoluses, tempBasals, basalInjections) =
+        var (boluses, algorithmBoluses, tempBasals, suspensions, basalInjections) =
             await _insulinDelivery.ReadRecordsForRatesAsync(startUtc, endUtc, cancellationToken, profileSegmentsTask);
 
         var profileSegments = await profileSegmentsTask;
         await AddScheduledBasalFallbackAsync(
-            tempBasals, startUtc, endUtc, basalInjections, cancellationToken, profileSegments);
+            tempBasals, algorithmBoluses, suspensions, startUtc, endUtc, basalInjections, cancellationToken, profileSegments);
 
         var result = _statisticsService.CalculateHourlyInsulinDelivery(
             tempBasals,
+            suspensions,
             boluses,
             algorithmBoluses,
             startUtc,
@@ -1065,9 +1022,11 @@ public class StatisticsController : ControllerBase
     /// CGM active time comes from <see cref="IStatisticsService.CalculateCgmActivePercent"/>,
     /// measured against the registered CGMs' windows where the tenant has registered any. The target
     /// range is optional; the report goes without it if it cannot be read. Each figure is narrowed to
-    /// the caller's categories by <see cref="AidSystemMetricsReadScopeGuard"/>. A history-clamped
-    /// caller reads the last <see cref="HistoryClamp.WindowHours"/> hours whatever the dates, as in
-    /// <see cref="LoopAnalysisRanges.Clamped"/>, and a window ending in the future stops at now.
+    /// the caller's categories by <see cref="AidSystemMetricsReadScopeGuard"/>. A window ending in
+    /// the future stops at now. A history-clamped caller reads the part of the window inside its last
+    /// <see cref="HistoryClamp.WindowHours"/> hours (<see cref="LoopAnalysisRanges.Intersect"/>); a
+    /// window that ends before them reads nothing and is flagged
+    /// <see cref="AidSystemMetrics.RangeOutsideHistory"/>.
     /// </remarks>
     [HttpGet("aid-system-metrics")]
     [RequireScope(Scope.ReportsRead)]
@@ -1081,17 +1040,18 @@ public class StatisticsController : ControllerBase
         var startDt = DateTime.SpecifyKind(startDate, DateTimeKind.Utc);
         var endDt = DateTime.SpecifyKind(endDate, DateTimeKind.Utc);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        if (HttpContext.IsCallerHistoryClamped())
+        var clamped = HttpContext.IsCallerHistoryClamped();
+        if (!clamped && this.RejectDateSpan(startDt, endDt) is { } overlong)
+            return overlong;
+        endDt = TimeBounds.Earlier(now, endDt);
+        if (clamped)
         {
-            var window = LoopAnalysisRanges.Clamped(now, HistoryClamp.Window, TimeZoneInfo.Utc);
-            (startDt, endDt) = (window.From, window.To);
-        }
-        else
-        {
-            if (this.RejectDateSpan(startDt, endDt) is { } overlong)
-                return overlong;
-            if (endDt > now)
-                endDt = now;
+            var windowStart = now - HistoryClamp.Window;
+            var cut = LoopAnalysisRanges.Intersect(
+                new LoopAnalysisResolvedRange { From = startDt, To = endDt }, windowStart, now, TimeZoneInfo.Utc);
+            if (cut.To <= cut.From)
+                return Ok(new AidSystemMetrics { RangeOutsideHistory = endDt <= windowStart });
+            (startDt, endDt) = (cut.From, cut.To);
         }
 
         return Ok(AidSystemMetricsReadScopeGuard.Redact(
@@ -1205,12 +1165,13 @@ public class ExtendedGlucoseAnalyticsRequest
     public ExtendedAnalysisConfig? Config { get; set; }
 
     /// <summary>
-    /// Start of the window the readings were requested for. With <see cref="EndDate"/> it sets the reliability minimum.
+    /// Start of the window the readings were requested for. With <see cref="EndDate"/> it sets the reliability minimum,
+    /// and the time the sensor was worn is measured over it. Without it, from the first reading.
     /// </summary>
     public DateTime? StartDate { get; set; }
 
     /// <summary>
-    /// End of the window the readings were requested for.
+    /// End of the window the readings were requested for. Without it, to the last reading.
     /// </summary>
     public DateTime? EndDate { get; set; }
 }

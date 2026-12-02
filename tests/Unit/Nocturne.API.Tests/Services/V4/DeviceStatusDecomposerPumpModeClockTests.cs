@@ -1,0 +1,1279 @@
+using System.Globalization;
+using System.Reflection;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using Moq;
+using Nocturne.API.Services.Glucose;
+using Nocturne.API.Services.V4;
+using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Tests.Shared.Infrastructure;
+using Xunit;
+
+using V4Models = Nocturne.Core.Models.V4;
+
+namespace Nocturne.API.Tests.Services.V4;
+
+/// <summary>
+/// The device-status pump-mode folds through the real store, whose clock stamps when each snapshot and
+/// span arrived (<see cref="PumpModeSpanClock"/>). A span or transition dated beyond the clock bound when
+/// it arrived is ahead; a pump whose clock is consistently fast still ends its own spans.
+/// </summary>
+[Trait("Category", "Unit")]
+public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
+{
+    private static readonly Guid TenantId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+    private static readonly DateTime T = new(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime DayAhead = T.AddDays(1);
+
+    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(T.AddDays(-1)));
+    private readonly SqliteTestDatabase _db;
+    private readonly NocturneDbContext _context;
+    private readonly IAuditContext _audit = new SystemAuditContext();
+    private readonly StateSpanRepository _spans;
+    private readonly PumpSnapshotRepository _pumps;
+    private readonly DeviceStatusDecomposer _decomposer;
+    private readonly List<(int Following, IReadOnlyList<StateSpan> Read)> _pumpModeReads = [];
+    private readonly List<string> _spanCalls = [];
+
+    public DeviceStatusDecomposerPumpModeClockTests()
+    {
+        _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId).WithClock(_clock);
+        _context = _db.CreateContext();
+        var contexts = new TestNocturneDbContextFactory(_context);
+        _spans = new StateSpanRepository(contexts, Mock.Of<IDuplicateLinker>(), _audit, NullLogger<StateSpanRepository>.Instance);
+        _pumps = new PumpSnapshotRepository(contexts, _audit, NullLogger<PumpSnapshotRepository>.Instance);
+        _decomposer = DeviceStatusDecomposerDoubles.Stored(
+            contexts, _audit,
+            stateSpans: RecordingSpans.Over(new StateSpanService(_spans, NullLogger<StateSpanService>.Instance), _pumpModeReads, _spanCalls),
+            time: _clock);
+    }
+
+    public void Dispose()
+    {
+        _context.Dispose();
+        _db.Dispose();
+        GC.SuppressFinalize(this);
+    }
+
+    /// <summary>
+    /// A suspension dated a day ahead of the clock does not stop a real one from opening its span: the
+    /// real suspension ends it at its own start, and a later resume ends the real one.
+    /// </summary>
+    [Fact]
+    public async Task ASuspensionDatedADayAhead_EndsAtItsOwnStart_AndARealSuspensionOpensAndResumes()
+    {
+        await FoldAsync(T.AddHours(-1), Suspension("before", T.AddHours(-1), suspended: false));
+        await FoldAsync(T.AddMinutes(-30), Suspension("ahead", DayAhead, suspended: true));
+
+        await FoldAsync(T, Suspension("real-suspend", T, suspended: true));
+        await FoldAsync(T.AddHours(1), Suspension("real-resume", T.AddHours(1), suspended: false));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().BeEquivalentTo(
+            [(DayAhead, (DateTime?)DayAhead), (T, (DateTime?)T.AddHours(1))]);
+    }
+
+    /// <summary>
+    /// The store ended the real suspension at the start of one dated a day ahead. The resume ends that
+    /// one at its own start, after which it ends nothing, so the real one ends at the resume.
+    /// </summary>
+    [Fact]
+    public async Task AResume_EndsTheRealSuspensionAndOneDatedADayAheadAtItsOwnStart()
+    {
+        await FoldAsync(T.AddHours(-2), Suspension("before", T.AddHours(-2), suspended: false));
+        await FoldAsync(T.AddHours(-1), Suspension("suspend", T.AddHours(-1), suspended: true));
+        await StoreSpanAsync(T.AddMinutes(-30), "ahead", PumpModeState.Suspended, DayAhead);
+
+        await FoldAsync(T, Suspension("resume", T, suspended: false));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().BeEquivalentTo(
+            [(T.AddHours(-1), (DateTime?)T), (DayAhead, (DateTime?)DayAhead)]);
+    }
+
+    /// <summary>
+    /// A resume dated a day ahead ends the real suspension when it arrived, not at a future time.
+    /// </summary>
+    [Fact]
+    public async Task AResumeDatedADayAhead_EndsTheRealSuspensionWhenItArrived()
+    {
+        await FoldAsync(T.AddHours(-2), Suspension("before", T.AddHours(-2), suspended: false));
+        await FoldAsync(T.AddHours(-1), Suspension("suspend", T.AddHours(-1), suspended: true));
+
+        await FoldAsync(T, Suspension("resume-ahead", DayAhead, suspended: false));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([(T.AddHours(-1), (DateTime?)T)]);
+    }
+
+    /// <summary>
+    /// A suspension seen by two snapshots, then a resume whose pump clock is a day ahead, arriving below the
+    /// millisecond.
+    /// The resume ends the suspension at its arrival as the store keeps it, and decomposed again it finds that
+    /// end, so it backfills no suspension from the second snapshot.
+    /// </summary>
+    [Fact]
+    public async Task AResumeDatedADayAheadArrivingBelowTheMillisecond_DecomposedAgain_BackfillsNoSuspension()
+    {
+        var arrived = T.AddTicks(1_234_567);
+        await FoldAsync(T.AddHours(-2), Suspension("before", T.AddHours(-2), suspended: false));
+        await FoldAsync(T.AddHours(-1), Suspension("suspend", T.AddHours(-1), suspended: true));
+        await FoldAsync(T.AddMinutes(-30), Suspension("still", T.AddMinutes(-30), suspended: true));
+        await FoldAsync(arrived, Suspension("resume-ahead", T, suspended: false, clock: DayAhead));
+        var ended = (T.AddHours(-1), (DateTime?)RecordTime.AtMillisecond(arrived));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([ended]);
+
+        await FoldAsync(T.AddHours(2), Suspension("resume-ahead", T, suspended: false, clock: DayAhead));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([ended]);
+    }
+
+    /// <summary>
+    /// A suspension seen by two snapshots, then a resume sent a day ahead, arriving below the millisecond,
+    /// which ends the suspension at its arrival as the store keeps it. Decomposed again on its own, it finds
+    /// that end, a day before its own time, so it backfills no suspension from the second snapshot and
+    /// writes no span.
+    /// </summary>
+    [Fact]
+    public async Task AResumeSentADayAhead_DecomposedAgainOnItsOwn_BackfillsNothingAndChangesNothing()
+    {
+        var arrived = T.AddTicks(1_234_567);
+        await FoldAsync(T.AddHours(-2), Suspension("before", T.AddHours(-2), suspended: false));
+        await FoldAsync(T.AddHours(-1), Suspension("suspend", T.AddHours(-1), suspended: true));
+        await FoldAsync(T.AddMinutes(-30), Suspension("still", T.AddMinutes(-30), suspended: true));
+        await FoldAsync(arrived, Suspension("resume-ahead", DayAhead, suspended: false));
+        var ended = (T.AddHours(-1), (DateTime?)RecordTime.AtMillisecond(arrived));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([ended]);
+
+        var again = await FoldAsync(T.AddHours(2), Suspension("resume-ahead", DayAhead, suspended: false));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([ended]);
+        again.CreatedRecords.Concat(again.UpdatedRecords).Concat(again.UnchangedRecords).OfType<StateSpan>()
+            .Should().BeEmpty();
+    }
+
+    /// <summary>A resume dated a day ahead backfills a suspension that ends when it arrived, not at a future time.</summary>
+    [Fact]
+    public async Task AResumeDatedADayAhead_BackfillsASuspensionEndingWhenItArrived()
+    {
+        await StoreSnapshotAsync(T.AddHours(-1), "suspended", T.AddHours(-1), clock: null);
+
+        await FoldAsync(T, Suspension("resume-ahead", DayAhead, suspended: false));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([(T.AddHours(-1), (DateTime?)T)]);
+    }
+
+    /// <summary>
+    /// A pump clock set an hour forward during a suspension (a daylight saving change on the pump) dates
+    /// the resume ahead. The suspension ends when the resume arrived.
+    /// </summary>
+    [Fact]
+    public async Task APumpClockSetForwardDuringASuspension_EndsItWhenTheResumeArrived()
+    {
+        await FoldAsync(T.AddHours(-1), Suspension("before", T.AddHours(-1), suspended: false, clock: T.AddHours(-1)));
+        await FoldAsync(T, Suspension("suspend", T, suspended: true, clock: T));
+        await FoldAsync(T.AddMinutes(90), Suspension("resume", T.AddMinutes(90), suspended: false, clock: T.AddMinutes(150)));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([(T, (DateTime?)T.AddMinutes(90))]);
+    }
+
+    /// <summary>
+    /// A pump clock set an hour back during a suspension dates the resume before the suspension started. The
+    /// uploader dated the resume after the status that opened the suspension, so the suspension ends when the
+    /// uploader dated the resume, not when it arrived. Decomposed again, the resume writes nothing.
+    /// </summary>
+    [Fact]
+    public async Task APumpClockSetBackDuringASuspension_EndsItWhenTheUploaderDatedTheResume()
+    {
+        var arrived = T.AddMinutes(30).AddTicks(1_234_567);
+        await FoldAsync(T.AddHours(-1), Suspension("before", T.AddHours(-1), suspended: false, clock: T.AddHours(-1)));
+        await FoldAsync(T, Suspension("suspend", T, suspended: true, clock: T));
+        await FoldAsync(arrived, Suspension("resume", T.AddMinutes(30), suspended: false, clock: T.AddMinutes(-30)));
+        var ended = (T, (DateTime?)T.AddMinutes(30));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([ended]);
+
+        var again = await FoldAsync(T.AddHours(2), Suspension("resume", T.AddMinutes(30), suspended: false, clock: T.AddMinutes(-30)));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([ended]);
+        again.CreatedRecords.Concat(again.UpdatedRecords).Concat(again.UnchangedRecords).OfType<StateSpan>()
+            .Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// An uploader whose clock runs an hour behind, and a pump clock set an hour back during a suspension. The
+    /// uploader dates the resume before the suspension started, so that time would end it at its own start;
+    /// it ends when the resume arrived instead. Decomposed again, the resume writes nothing.
+    /// </summary>
+    [Fact]
+    public async Task AnUploaderBehind_APumpClockSetBackDuringASuspension_EndsItWhenTheResumeArrived()
+    {
+        await FoldAsync(T.AddHours(-1), Suspension("before", T.AddHours(-2), suspended: false, clock: T.AddHours(-1)));
+        await FoldAsync(T, Suspension("suspend", T.AddHours(-1), suspended: true, clock: T));
+        await FoldAsync(T.AddMinutes(30), Suspension("resume", T.AddMinutes(-30), suspended: false, clock: T.AddMinutes(-30)));
+        List<(DateTime, DateTime?)> expected = [(T, T.AddMinutes(30))];
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+
+        WritesNoSpan(await FoldAsync(T.AddHours(2), Suspension("resume", T.AddMinutes(-30), suspended: false, clock: T.AddMinutes(-30))));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+    }
+
+    /// <summary>
+    /// A suspension seen by two statuses, with the pump clock set an hour back before the second. The resume
+    /// is dated before the suspension started and follows the second status, not the one that opened the
+    /// suspension, but it was still dated after that one, so the suspension ends when the uploader dated it.
+    /// Decomposed again, the resume finds that end and backfills no suspension from the second status.
+    /// </summary>
+    [Fact]
+    public async Task APumpClockSetBackDuringASuspensionSeenTwice_EndsItWhenTheUploaderDatedTheResume()
+    {
+        await FoldAsync(T.AddHours(-1), Suspension("before", T.AddHours(-1), suspended: false, clock: T.AddHours(-1)));
+        await FoldAsync(T, Suspension("suspend", T, suspended: true, clock: T));
+        await FoldAsync(T.AddMinutes(10), Suspension("still", T.AddMinutes(10), suspended: true, clock: T.AddMinutes(-50)));
+        await FoldAsync(T.AddMinutes(30), Suspension("resume", T.AddMinutes(30), suspended: false, clock: T.AddMinutes(-30)));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([(T, (DateTime?)T.AddMinutes(30))]);
+
+        var again = await FoldAsync(T.AddHours(2), Suspension("resume", T.AddMinutes(30), suspended: false, clock: T.AddMinutes(-30)));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([(T, (DateTime?)T.AddMinutes(30))]);
+        again.CreatedRecords.Concat(again.UpdatedRecords).Concat(again.UnchangedRecords).OfType<StateSpan>()
+            .Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A pump 10 minutes fast suspends, its clock is then corrected, and a connector delivers the resume half
+    /// an hour late. The resume was sent after the suspend but the suspension is ahead of it, so it ends at its
+    /// own start, as a span ahead of its transition does, not at the resume's late arrival.
+    /// </summary>
+    [Fact]
+    public async Task AFastPumpCorrectedDuringASuspension_AResumeDeliveredLate_EndsItAtItsOwnStart()
+    {
+        var fast = TimeSpan.FromMinutes(10);
+        await FoldAsync(T.AddHours(-1), Suspension("before", T.AddHours(-1), suspended: false, clock: T.AddHours(-1) + fast));
+        await FoldAsync(T, Suspension("suspend", T, suspended: true, clock: T + fast));
+
+        await FoldAsync(T.AddMinutes(35), Suspension("resume", T.AddMinutes(5), suspended: false, clock: T.AddMinutes(5)));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([(T + fast, (DateTime?)(T + fast))]);
+    }
+
+    /// <summary>
+    /// A pump an hour fast suspends and resumes, the resume arriving three hours late. Its clock is corrected
+    /// in between, and a later suspension opens. The late resume is dated after that suspension started, but
+    /// it was sent before the status that opened it, so it leaves that suspension open.
+    /// </summary>
+    [Fact]
+    public async Task AResumeSentBeforeALaterSuspension_DatedAfterItStarted_LeavesItOpen()
+    {
+        var fast = TimeSpan.FromHours(1);
+        var old = T.AddMinutes(-30);
+        await FoldAsync(T.AddHours(-3), Suspension("before", T.AddHours(-3), suspended: false, clock: T.AddHours(-3) + fast));
+        await FoldAsync(T.AddHours(-2), Suspension("earlier", T.AddHours(-2), suspended: true, clock: T.AddHours(-2) + fast));
+        await FoldAsync(T.AddMinutes(-20), Suspension("corrected", T.AddMinutes(-20), suspended: false, clock: T.AddMinutes(-20)));
+        await FoldAsync(T, Suspension("suspend", T, suspended: true, clock: T));
+
+        await FoldAsync(T.AddHours(3), Suspension("resume-late", old, suspended: false, clock: old + fast));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+            [(T.AddHours(-1), (DateTime?)T.AddMinutes(-20)), (T, (DateTime?)null)]);
+    }
+
+    /// <summary>
+    /// An older resume of a suspension that has already ended arrives three hours late, dated before a later
+    /// suspension. It was sent before the status that opened the later suspension, so that one stays open.
+    /// </summary>
+    [Fact]
+    public async Task AnOldResumeArrivingLate_LeavesALaterSuspensionOpen()
+    {
+        await FoldAsync(T.AddHours(-3), Suspension("before", T.AddHours(-3), suspended: false));
+        await FoldAsync(T.AddHours(-2), Suspension("earlier", T.AddHours(-2), suspended: true));
+        await FoldAsync(T.AddMinutes(-90), Suspension("earlier-resume", T.AddMinutes(-90), suspended: false));
+        await FoldAsync(T, Suspension("suspend", T, suspended: true));
+
+        await FoldAsync(T.AddHours(3), Suspension("resume-late", T.AddMinutes(-100), suspended: false));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+            [(T.AddHours(-2), (DateTime?)T.AddMinutes(-90)), (T, (DateTime?)null)]);
+    }
+
+    /// <summary>
+    /// A pump about the clock tolerance fast: its suspend arrived 4 minutes ahead, within the bound, and its
+    /// resume 6 minutes ahead, beyond it. Their leads agree within the tolerance, so they read one clock and
+    /// the resume ends the suspension at its own time.
+    /// </summary>
+    [Fact]
+    public async Task APumpNearTheClockTolerance_ItsResumeEndsTheSuspensionAtItsOwnTime()
+    {
+        await FoldAsync(T.AddHours(-1), Suspension("before", T.AddHours(-1), suspended: false, clock: T.AddHours(-1).AddMinutes(4)));
+        await FoldAsync(T, Suspension("suspend", T, suspended: true, clock: T.AddMinutes(4)));
+        await FoldAsync(T.AddMinutes(90), Suspension("resume", T.AddMinutes(90), suspended: false, clock: T.AddMinutes(96)));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([(T.AddMinutes(4), (DateTime?)T.AddMinutes(96))]);
+    }
+
+    /// <summary>
+    /// A pump 10 minutes fast suspends, then sends a resume dated a day ahead. The two leads disagree, so
+    /// the resume is ahead of the suspension and ends it when the resume arrived, not a day past the present.
+    /// </summary>
+    [Fact]
+    public async Task AFastPump_AResumeDatedADayAhead_EndsTheSuspensionWhenItArrived()
+    {
+        var fast = TimeSpan.FromMinutes(10);
+        await FoldAsync(T.AddHours(-1), Suspension("before", T.AddHours(-1), suspended: false, clock: T.AddHours(-1) + fast));
+        await FoldAsync(T, Suspension("suspend", T, suspended: true, clock: T + fast));
+
+        await FoldAsync(T.AddMinutes(20), Suspension("resume-ahead", T.AddMinutes(20), suspended: false, clock: DayAhead.AddMinutes(30)));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([(T + fast, (DateTime?)T.AddMinutes(20))]);
+    }
+
+    /// <summary>
+    /// A suspension dated a day ahead is stored, then a pump 10 minutes fast suspends and resumes. The real
+    /// suspend is ahead of the bound too, but not of the day-ahead span, so it ends that span at its own
+    /// start and opens its own, which its resume ends.
+    /// </summary>
+    [Fact]
+    public async Task AFastPump_ASuspensionDatedADayAhead_EndsAtItsOwnStart_AndTheRealSuspensionOpensAndResumes()
+    {
+        var fast = TimeSpan.FromMinutes(10);
+        await FoldAsync(T.AddHours(-1), Suspension("before", T.AddHours(-1), suspended: false, clock: T.AddHours(-1) + fast));
+        await FoldAsync(T.AddMinutes(-30), Suspension("ahead", DayAhead, suspended: true));
+
+        await FoldAsync(T, Suspension("suspend", T, suspended: true, clock: T + fast));
+        await FoldAsync(T.AddMinutes(90), Suspension("resume", T.AddMinutes(90), suspended: false, clock: T.AddMinutes(90) + fast));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().BeEquivalentTo(
+            [(DayAhead, (DateTime?)DayAhead), (T + fast, (DateTime?)(T.AddMinutes(90) + fast))]);
+    }
+
+    /// <summary>
+    /// A resume backfills no suspension from a prior snapshot whose pump clock was a day ahead: the
+    /// span would only end at its own start.
+    /// </summary>
+    [Fact]
+    public async Task AResume_BackfillsNoSuspensionFromAPriorDatedADayAhead()
+    {
+        await StoreSnapshotAsync(T.AddHours(-1), "suspended-ahead", T.AddHours(-1), clock: DayAhead);
+
+        await FoldAsync(T, Suspension("resume", T, suspended: false));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A mode dated a day ahead ends the real mode when it arrived, not at a future time. The next real
+    /// transition ends the ahead span at its own start, so it does not block the mode it opens.
+    /// </summary>
+    [Fact]
+    public async Task APumpModeTransitionDatedADayAhead_EndsTheRealModeWhenItArrived()
+    {
+        await FoldAsync(T.AddHours(-1), Mode("auto", T.AddHours(-1), PumpModeState.Automatic));
+
+        await FoldAsync(T, Mode("manual-ahead", DayAhead, PumpModeState.Manual));
+        (await ModeSpansAsync()).Should().BeEquivalentTo(
+        [
+            ("Automatic", T.AddHours(-1), (DateTime?)T),
+            ("Manual", DayAhead, (DateTime?)null),
+        ]);
+
+        await FoldAsync(T.AddMinutes(10), Mode("manual", T.AddMinutes(10), PumpModeState.Manual));
+        (await ModeSpansAsync()).Should().BeEquivalentTo(
+        [
+            ("Automatic", T.AddHours(-1), (DateTime?)T),
+            ("Manual", DayAhead, (DateTime?)DayAhead),
+            ("Manual", T.AddMinutes(10), (DateTime?)null),
+        ]);
+    }
+
+    /// <summary>
+    /// A pump clock set an hour forward while in Automatic dates the switch to Manual ahead. Automatic ends
+    /// when the switch arrived, and Manual opens at the pump's time.
+    /// </summary>
+    [Fact]
+    public async Task APumpClockSetForwardDuringAMode_EndsItWhenTheNextModeArrived()
+    {
+        await FoldAsync(T.AddHours(-1), Mode("auto", T.AddHours(-1), PumpModeState.Automatic, clock: T.AddHours(-1)));
+        await FoldAsync(T, Mode("manual", T, PumpModeState.Manual, clock: T.AddHours(1)));
+
+        (await ModeSpansAsync()).Should().BeEquivalentTo(
+        [
+            ("Automatic", T.AddHours(-1), (DateTime?)T),
+            ("Manual", T.AddHours(1), (DateTime?)null),
+        ]);
+    }
+
+    /// <summary>
+    /// A pump clock set an hour back while in Automatic dates the switch to Manual before Automatic started.
+    /// The switch was dated after the status that opened Automatic, so Automatic ends when the uploader dated
+    /// the switch, not when it arrived, and Manual opens there, not at the pump's time, so the two modes do not
+    /// overlap. Decomposed again, the switch writes nothing.
+    /// </summary>
+    [Fact]
+    public async Task APumpClockSetBackDuringAMode_EndsItWhenTheUploaderDatedTheNextMode_AndOpensTheNextThere()
+    {
+        var arrived = T.AddMinutes(30).AddTicks(1_234_567);
+        var switched = T.AddMinutes(30);
+        await FoldAsync(T.AddHours(-1), Mode("manual", T.AddHours(-1), PumpModeState.Manual, clock: T.AddHours(-1)));
+        await FoldAsync(T, Mode("auto", T, PumpModeState.Automatic, clock: T));
+        await FoldAsync(arrived, Mode("manual-back", T.AddMinutes(30), PumpModeState.Manual, clock: T.AddMinutes(-30)));
+        List<(string?, DateTime, DateTime?)> expected =
+        [
+            ("Manual", T.AddHours(-1), T),
+            ("Automatic", T, switched),
+            ("Manual", switched, null),
+        ];
+
+        (await ModeSpansAsync()).Should().BeEquivalentTo(expected);
+
+        var again = await FoldAsync(T.AddHours(2), Mode("manual-back", T.AddMinutes(30), PumpModeState.Manual, clock: T.AddMinutes(-30)));
+
+        (await ModeSpansAsync()).Should().BeEquivalentTo(expected);
+        again.CreatedRecords.Concat(again.UpdatedRecords).OfType<StateSpan>().Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A pump clock set an hour back during a suspension, and the pump suspends again after its resume, still
+    /// dated by the set-back clock, so before the suspension the resume ended. The second suspension opens
+    /// when the uploader dated it, not at the pump's time, so it is open at the end, sent one status at a time
+    /// or in one batch. Decomposed again, nothing is written.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APumpClockSetBack_TheNextSuspensionOpensWhenTheUploaderDatedIt(bool oneBatch)
+    {
+        await FoldAsync(T.AddHours(-1), Suspension("before", T.AddHours(-1), suspended: false, clock: T.AddHours(-1)));
+        await FoldAsync(T, Suspension("suspend", T, suspended: true, clock: T));
+        DeviceStatus[] after =
+        [
+            Suspension("resume", T.AddMinutes(30), suspended: false, clock: T.AddMinutes(-30)),
+            Suspension("suspend-again", T.AddMinutes(45), suspended: true, clock: T.AddMinutes(-15)),
+        ];
+        if (oneBatch)
+            await FoldAsync(T.AddMinutes(50), after);
+        else
+        {
+            await FoldAsync(T.AddMinutes(30), after[0]);
+            await FoldAsync(T.AddMinutes(45), after[1]);
+        }
+        List<(DateTime, DateTime?)> expected = [(T, T.AddMinutes(30)), (T.AddMinutes(45), null)];
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+
+        WritesNoSpan(await FoldAsync(T.AddHours(2), after));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+    }
+
+    /// <summary>
+    /// A pump clock set an hour back while in Automatic, then two switches, to Manual and back, each dated by
+    /// the set-back clock. Each mode starts when the uploader dated its switch, so Manual keeps its own
+    /// period and Automatic is open at the end, sent one status at a time or in one batch. Decomposed again,
+    /// nothing is written.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APumpClockSetBack_TwoModeSwitches_EachOpensWhenTheUploaderDatedIt(bool oneBatch)
+    {
+        await FoldAsync(T.AddHours(-1), Mode("manual", T.AddHours(-1), PumpModeState.Manual, clock: T.AddHours(-1)));
+        await FoldAsync(T, Mode("auto", T, PumpModeState.Automatic, clock: T));
+        DeviceStatus[] after =
+        [
+            Mode("manual-back", T.AddMinutes(30), PumpModeState.Manual, clock: T.AddMinutes(-30)),
+            Mode("auto-back", T.AddMinutes(45), PumpModeState.Automatic, clock: T.AddMinutes(-15)),
+        ];
+        if (oneBatch)
+            await FoldAsync(T.AddMinutes(50), after);
+        else
+        {
+            await FoldAsync(T.AddMinutes(30), after[0]);
+            await FoldAsync(T.AddMinutes(45), after[1]);
+        }
+        List<(string?, DateTime, DateTime?)> expected =
+        [
+            ("Manual", T.AddHours(-1), T),
+            ("Automatic", T, T.AddMinutes(30)),
+            ("Manual", T.AddMinutes(30), T.AddMinutes(45)),
+            ("Automatic", T.AddMinutes(45), null),
+        ];
+
+        (await ModeSpansAsync()).Should().BeEquivalentTo(expected);
+
+        WritesNoSpan(await FoldAsync(T.AddHours(2), after));
+        (await ModeSpansAsync()).Should().BeEquivalentTo(expected);
+    }
+
+    /// <summary>
+    /// An uploader an hour behind, and a pump clock set an hour back during a suspension. The next suspension
+    /// is dated before the first one by both clocks, but its uploader sent it after the status that opened the
+    /// first, so it opens when the first ended, not before it, and stays open, sent one status at a time or in
+    /// one batch. Decomposed again, nothing is written.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnUploaderBehind_AndAPumpClockSetBack_TheNextSuspensionOpensWhenTheFirstEnded(bool oneBatch)
+    {
+        await FoldAsync(T.AddMinutes(-90), Suspension("before", T.AddMinutes(-150), suspended: false, clock: T.AddMinutes(-90)));
+        DeviceStatus[] after =
+        [
+            Suspension("suspend", T.AddHours(-1), suspended: true, clock: T),
+            Suspension("resume", T.AddMinutes(-30), suspended: false, clock: T.AddMinutes(-30)),
+            Suspension("suspend-again", T.AddMinutes(-15), suspended: true, clock: T.AddMinutes(-15)),
+        ];
+        if (oneBatch)
+            await FoldAsync(T.AddMinutes(30), after);
+        else
+        {
+            await FoldAsync(T, after[0]);
+            await FoldAsync(T.AddMinutes(30), after[1]);
+            await FoldAsync(T.AddMinutes(45), after[2]);
+        }
+        List<(DateTime, DateTime?)> expected = [(T, T.AddMinutes(30)), (T.AddMinutes(30), null)];
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+
+        WritesNoSpan(await FoldAsync(T.AddHours(2), after));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+    }
+
+    /// <summary>
+    /// The same clocks for the mode fold: an uploader an hour behind and a pump clock set an hour back in
+    /// Automatic, then switches to Manual and back. Each mode opens when the one it follows ended, so the modes
+    /// never overlap and Automatic is open at the end. One batch arrives at one time, so Manual there ends at
+    /// its own start. Decomposed again, nothing is written.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnUploaderBehind_AndAPumpClockSetBack_EachModeOpensWhenTheOneItFollowsEnded(bool oneBatch)
+    {
+        await FoldAsync(T.AddMinutes(-90), Mode("manual", T.AddMinutes(-150), PumpModeState.Manual, clock: T.AddMinutes(-90)));
+        DeviceStatus[] after =
+        [
+            Mode("auto", T.AddHours(-1), PumpModeState.Automatic, clock: T),
+            Mode("manual-back", T.AddMinutes(-30), PumpModeState.Manual, clock: T.AddMinutes(-30)),
+            Mode("auto-back", T.AddMinutes(-15), PumpModeState.Automatic, clock: T.AddMinutes(-15)),
+        ];
+        if (oneBatch)
+            await FoldAsync(T.AddMinutes(30), after);
+        else
+        {
+            await FoldAsync(T, after[0]);
+            await FoldAsync(T.AddMinutes(30), after[1]);
+            await FoldAsync(T.AddMinutes(45), after[2]);
+        }
+        var manualEnd = oneBatch ? T.AddMinutes(30) : T.AddMinutes(45);
+        List<(string?, DateTime, DateTime?)> expected =
+        [
+            ("Manual", T.AddMinutes(-90), T),
+            ("Automatic", T, T.AddMinutes(30)),
+            ("Manual", T.AddMinutes(30), manualEnd),
+            ("Automatic", manualEnd, null),
+        ];
+
+        (await ModeSpansAsync()).Should().BeEquivalentTo(expected);
+
+        WritesNoSpan(await FoldAsync(T.AddHours(2), after));
+        (await ModeSpansAsync()).Should().BeEquivalentTo(expected);
+    }
+
+    /// <summary>
+    /// The suspension that opened when the first one ended has been resumed, and ten mode spans now start
+    /// between its pump time and its start. Sent again, it finds the span it opened by its key, not by its
+    /// time, so it writes nothing and the suspensions keep their ends.
+    /// </summary>
+    [Theory]
+    [InlineData("other")]
+    [InlineData("openaps://test")]
+    public async Task ASuspensionThatOpenedWhenTheFirstEnded_SentAgainAfterSpansStartBeforeIt_WritesNothing(string source)
+    {
+        await FoldAsync(T.AddMinutes(-90), Suspension("before", T.AddMinutes(-150), suspended: false, clock: T.AddMinutes(-90)));
+        await FoldAsync(T, Suspension("suspend", T.AddHours(-1), suspended: true, clock: T));
+        await FoldAsync(T.AddMinutes(30), Suspension("resume", T.AddMinutes(-30), suspended: false, clock: T.AddMinutes(-30)));
+        var again = Suspension("suspend-again", T.AddMinutes(-15), suspended: true, clock: T.AddMinutes(-15));
+        await FoldAsync(T.AddMinutes(45), again);
+        await FoldAsync(T.AddMinutes(70), Suspension("resume-again", T.AddMinutes(10), suspended: false, clock: T.AddMinutes(10)));
+        for (var minute = 46; minute <= 55; minute++)
+            await StoreSpanAsync(T.AddMinutes(75), $"auto-{minute}", PumpModeState.Automatic, T.AddMinutes(minute - 60), source);
+        List<(DateTime, DateTime?)> expected = [(T, T.AddMinutes(30)), (T.AddMinutes(30), T.AddMinutes(70))];
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+
+        WritesNoSpan(await FoldAsync(T.AddMinutes(80), again));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+    }
+
+    /// <summary>
+    /// The suspension that opened when the first one ended is seen again by a status still suspended, then
+    /// resumed, and ten mode spans of the pump's own source now start between the resume's pump time and the
+    /// suspension's start. Sent again, the resume finds the span it ended by that end, not by its time, so it
+    /// writes nothing and backfills no suspension.
+    /// </summary>
+    [Fact]
+    public async Task AResumeOfASuspensionThatOpenedWhenTheFirstEnded_SentAgainAfterSpansStartBeforeIt_WritesNothing()
+    {
+        await FoldAsync(T.AddMinutes(-90), Suspension("before", T.AddMinutes(-150), suspended: false, clock: T.AddMinutes(-90)));
+        await FoldAsync(T, Suspension("suspend", T.AddHours(-1), suspended: true, clock: T));
+        await FoldAsync(T.AddMinutes(30), Suspension("resume", T.AddMinutes(-30), suspended: false, clock: T.AddMinutes(-30)));
+        await FoldAsync(T.AddMinutes(45), Suspension("suspend-again", T.AddMinutes(-15), suspended: true, clock: T.AddMinutes(-15)));
+        await FoldAsync(T.AddHours(1), Suspension("still", T, suspended: true, clock: T));
+        var resume = Suspension("resume-again", T.AddMinutes(10), suspended: false, clock: T.AddMinutes(10));
+        await FoldAsync(T.AddMinutes(70), resume);
+        for (var minute = 11; minute <= 20; minute++)
+            await StoreSpanAsync(T.AddMinutes(75), $"auto-{minute}", PumpModeState.Automatic, T.AddMinutes(minute), "openaps://test");
+        List<(DateTime, DateTime?)> expected = [(T, T.AddMinutes(30)), (T.AddMinutes(30), T.AddMinutes(70))];
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+
+        WritesNoSpan(await FoldAsync(T.AddMinutes(80), resume));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+    }
+
+    /// <summary>
+    /// One clock, on time: the next suspension opens at its own time, after the resume, sent one status at a
+    /// time or in one batch. Decomposed again, nothing is written.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OneClockOnTime_TheNextSuspensionOpensAtItsOwnTime(bool oneBatch)
+    {
+        await FoldAsync(T.AddHours(-1), Suspension("before", T.AddHours(-1), suspended: false, clock: T.AddHours(-1)));
+        DeviceStatus[] after =
+        [
+            Suspension("suspend", T, suspended: true, clock: T),
+            Suspension("resume", T.AddMinutes(30), suspended: false, clock: T.AddMinutes(30)),
+            Suspension("suspend-again", T.AddMinutes(45), suspended: true, clock: T.AddMinutes(45)),
+        ];
+        if (oneBatch)
+            await FoldAsync(T.AddMinutes(45), after);
+        else
+        {
+            await FoldAsync(T, after[0]);
+            await FoldAsync(T.AddMinutes(30), after[1]);
+            await FoldAsync(T.AddMinutes(45), after[2]);
+        }
+        List<(DateTime, DateTime?)> expected = [(T, T.AddMinutes(30)), (T.AddMinutes(45), null)];
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+
+        WritesNoSpan(await FoldAsync(T.AddHours(2), after));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+    }
+
+    /// <summary>
+    /// After the suspension of an uploader an hour behind and a pump clock set back, an older suspension
+    /// arrives late, sent before the status that opened that suspension. It opens at its own time and the
+    /// store ends it where the later suspension starts. Decomposed again, nothing is written.
+    /// </summary>
+    [Fact]
+    public async Task AnOlderSuspensionUploadedLate_SentBeforeTheSpansOpener_OpensAtItsOwnTime()
+    {
+        await FoldAsync(T.AddMinutes(-90), Suspension("before", T.AddMinutes(-150), suspended: false, clock: T.AddMinutes(-90)));
+        await FoldAsync(T, Suspension("suspend", T.AddHours(-1), suspended: true, clock: T));
+        await FoldAsync(T.AddMinutes(30), Suspension("resume", T.AddMinutes(-30), suspended: false, clock: T.AddMinutes(-30)));
+        var old = Suspension("old-suspend", T.AddHours(-2), suspended: true, clock: T.AddHours(-2));
+
+        await FoldAsync(T.AddMinutes(45), old);
+        List<(DateTime, DateTime?)> expected = [(T.AddHours(-2), T), (T, T.AddMinutes(30))];
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+
+        WritesNoSpan(await FoldAsync(T.AddHours(2), old));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+    }
+
+    /// <summary>
+    /// An import, in order, of statuses a year old, arriving after twelve later suspensions were stored. The
+    /// imported suspensions open at their own times, the last ends where the first later one starts, and no
+    /// later one moves. The fold reads the first ten spans after the import, not all twelve. Decomposed again,
+    /// nothing is written.
+    /// </summary>
+    [Fact]
+    public async Task AnImportOfYearOldStatuses_OpensAtTheirOwnTimes_AndReadsOnlyTheFirstSpansAfterIt()
+    {
+        var live = T.AddDays(-1);
+        await FoldAsync(live.AddMinutes(-30), Suspension("live-before", live.AddMinutes(-30), suspended: false, clock: live.AddMinutes(-30)));
+        for (var i = 0; i < 12; i++)
+        {
+            var at = live.AddHours(i);
+            await FoldAsync(at, Suspension($"live-suspend-{i}", at, suspended: true, clock: at));
+            await FoldAsync(at.AddMinutes(20), Suspension($"live-resume-{i}", at.AddMinutes(20), suspended: false, clock: at.AddMinutes(20)));
+        }
+        var later = await SpansAsync(PumpModeState.Suspended);
+        var year = T.AddYears(-1);
+        DeviceStatus[] import =
+        [
+            Suspension("old-before", year, suspended: false, clock: year),
+            Suspension("old-suspend", year.AddMinutes(10), suspended: true, clock: year.AddMinutes(10)),
+            Suspension("old-resume", year.AddMinutes(40), suspended: false, clock: year.AddMinutes(40)),
+            Suspension("old-suspend-again", year.AddMinutes(55), suspended: true, clock: year.AddMinutes(55)),
+        ];
+        _pumpModeReads.Clear();
+
+        await FoldAsync(T, import);
+        List<(DateTime, DateTime?)> expected =
+            [(year.AddMinutes(10), year.AddMinutes(40)), (year.AddMinutes(55), live), .. later];
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+        var read = _pumpModeReads.Should().ContainSingle().Subject;
+        read.Following.Should().Be(PumpModeSpanClock.FollowingRead);
+        read.Read.Select(s => s.StartTimestamp).Should().BeEquivalentTo(later.Take(10).Select(s => s.Start));
+
+        WritesNoSpan(await FoldAsync(T.AddHours(2), import));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
+    }
+
+    /// <summary>
+    /// A real transition ends a span of the mode it leaves at the transition, and one of that mode
+    /// dated a day ahead at that one's own start.
+    /// </summary>
+    [Fact]
+    public async Task APumpModeTransition_EndsTheModeItLeavesDatedADayAheadAtItsOwnStart()
+    {
+        await FoldAsync(T.AddHours(-1), Mode("auto", T.AddHours(-1), PumpModeState.Automatic));
+        await StoreSpanAsync(T.AddMinutes(-30), "auto-ahead", PumpModeState.Automatic, DayAhead);
+
+        await FoldAsync(T, Mode("manual", T, PumpModeState.Manual));
+
+        (await ModeSpansAsync()).Should().BeEquivalentTo(
+        [
+            ("Automatic", T.AddHours(-1), (DateTime?)T),
+            ("Automatic", DayAhead, (DateTime?)DayAhead),
+            ("Manual", T, (DateTime?)null),
+        ]);
+    }
+
+    /// <summary>
+    /// A suspension that starts after a resume but within the clock bound belongs to a later
+    /// transition, which the older resume does not end.
+    /// </summary>
+    [Fact]
+    public async Task AnOutOfOrderResume_DoesNotEndALaterSuspensionWithinTheBound()
+    {
+        await FoldAsync(T.AddHours(-2), Suspension("before", T.AddHours(-2), suspended: false));
+        await FoldAsync(T.AddHours(-1), Suspension("suspend", T.AddHours(-1), suspended: true));
+        await StoreSpanAsync(T, "later", PumpModeState.Suspended, T.AddMinutes(2));
+
+        await FoldAsync(T, Suspension("resume", T, suspended: false));
+
+        (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode))
+            .Should().ContainSingle(s => s.OriginalId == "later").Which.EndTimestamp.Should().BeNull();
+    }
+
+    /// <summary>
+    /// A suspension that starts after a new one but within the clock bound is still open, so the new
+    /// one opens no second span.
+    /// </summary>
+    [Fact]
+    public async Task ASuspensionWithinTheBound_StillBlocksASecondOpenSpan()
+    {
+        await FoldAsync(T.AddHours(-1), Suspension("before", T.AddHours(-1), suspended: false));
+        await StoreSpanAsync(T, "later", PumpModeState.Suspended, T.AddMinutes(2));
+
+        await FoldAsync(T, Suspension("suspend", T, suspended: true));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([(T.AddMinutes(2), (DateTime?)null)]);
+    }
+
+    /// <summary>
+    /// A mode span that starts after a transition but within the clock bound belongs to a later one,
+    /// which the older transition does not end. The mode the older transition opens before it is on its
+    /// line, so the store ends it where the later one starts.
+    /// </summary>
+    [Fact]
+    public async Task AnOutOfOrderPumpModeTransition_DoesNotEndALaterModeWithinTheBound()
+    {
+        await StoreSnapshotAsync(T.AddHours(-1), "auto", T.AddHours(-1), clock: null, mode: PumpModeState.Automatic);
+        await StoreSpanAsync(T, "auto-later", PumpModeState.Automatic, T.AddMinutes(2));
+
+        await FoldAsync(T, Mode("manual", T, PumpModeState.Manual));
+
+        (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode))
+            .Should().ContainSingle(s => s.OriginalId == "auto-later").Which.EndTimestamp.Should().BeNull();
+        (await ModeSpansAsync()).Should().ContainSingle(s => s.State == "Manual")
+            .Which.Should().Be(("Manual", T, (DateTime?)T.AddMinutes(2)));
+    }
+
+    /// <summary>
+    /// A pump clock set an hour back as it switches to Automatic, and a Manual status sent before that
+    /// switch arrives three hours late, its pump time after Automatic started. Automatic is the newer mode,
+    /// so the late status opens no Manual span, which the store would end Automatic at.
+    /// </summary>
+    [Fact]
+    public async Task AnOlderModeArrivingLate_AfterTheStartOfANewerModeOfItsLine_OpensNothing()
+    {
+        await FoldAsync(T, Mode("auto", T, PumpModeState.Automatic, clock: T.AddHours(-1)));
+
+        var late = await FoldAsync(T.AddHours(3), Mode("manual-late", T.AddMinutes(-30), PumpModeState.Manual, clock: T.AddMinutes(-30)));
+
+        WritesNoSpan(late);
+        (await ModeSpansAsync()).Should().BeEquivalentTo([("Automatic", T.AddHours(-1), (DateTime?)null)]);
+    }
+
+    /// <summary>
+    /// The late Manual status of <see cref="AnOlderModeArrivingLate_AfterTheStartOfANewerModeOfItsLine_OpensNothing"/>
+    /// sent again, or replayed as the refold job replays it, after later switches have ended the newer
+    /// Automatic span. It still falls inside that span, so it opens nothing, as it did the first time.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnOlderModeArrivingLate_FoldedAgainAfterTheNewerModeEnded_OpensNothing(bool replayed)
+    {
+        await FoldAsync(T, Mode("auto", T, PumpModeState.Automatic, clock: T.AddHours(-1)));
+        await FoldAsync(T.AddHours(3), Mode("manual-late", T.AddMinutes(-30), PumpModeState.Manual, clock: T.AddMinutes(-30)));
+        await FoldAsync(T.AddHours(4), Mode("manual", T.AddHours(4), PumpModeState.Manual, clock: T.AddHours(4)));
+        await FoldAsync(T.AddHours(5), Mode("auto-again", T.AddHours(5), PumpModeState.Automatic, clock: T.AddHours(5)));
+        List<(string?, DateTime, DateTime?)> expected =
+        [
+            ("Automatic", T.AddHours(-1), T.AddHours(4)),
+            ("Manual", T.AddHours(4), T.AddHours(5)),
+            ("Automatic", T.AddHours(5), null),
+        ];
+        (await ModeSpansAsync()).Should().BeEquivalentTo(expected);
+
+        if (replayed)
+        {
+            _clock.AdjustTime(new DateTimeOffset(T.AddHours(6)));
+            var late = await _context.PumpSnapshots.AsNoTracking()
+                .Where(p => p.Timestamp == T.AddMinutes(-30)).Select(p => p.Id).ToListAsync();
+            await _decomposer.ReplayPumpModesAsync(late);
+        }
+        else
+        {
+            WritesNoSpan(await FoldAsync(
+                T.AddHours(6), Mode("manual-late", T.AddMinutes(-30), PumpModeState.Manual, clock: T.AddMinutes(-30))));
+        }
+
+        (await ModeSpansAsync()).Should().BeEquivalentTo(expected);
+    }
+
+    /// <summary>
+    /// A switch to Manual dated two hours ahead ends Automatic when it arrived, whether or not another source
+    /// stored a Manual span dated a day ahead that the store ended Automatic at. The switch ends that span at
+    /// its own start, which releases Automatic to the switch.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASwitchToManualDatedAhead_EndsAutomaticWhenItArrived_WithOrWithoutAnAheadManualSpan(bool aheadSpan)
+    {
+        await FoldAsync(T, Mode("auto", T, PumpModeState.Automatic));
+        if (aheadSpan)
+            await StoreSpanAsync(T.AddMinutes(30), "manual-ahead", PumpModeState.Manual, DayAhead);
+
+        await FoldAsync(T.AddHours(1), Mode("manual", T.AddHours(1), PumpModeState.Manual, clock: T.AddHours(3)));
+
+        List<(string?, DateTime, DateTime?)> expected =
+        [
+            ("Automatic", T, T.AddHours(1)),
+            ("Manual", T.AddHours(3), null),
+        ];
+        if (aheadSpan)
+            expected.Add(("Manual", DayAhead, DayAhead));
+        (await ModeSpansAsync()).Should().BeEquivalentTo(expected);
+    }
+
+    /// <summary>
+    /// A status folded again long after the history that followed it reads the stored spans once, however
+    /// many spans the store holds between it and the open one.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStatusFoldedAgainBeforeALongHistory_ReadsTheGuardedSpansOnce(bool replayed)
+    {
+        for (var i = 0; i < 30; i++)
+        {
+            var at = T.AddHours(i);
+            await FoldAsync(at, Mode($"switch-{i}", at, i % 2 == 0 ? PumpModeState.Automatic : PumpModeState.Manual));
+        }
+        var before = await ModeSpansAsync();
+        _clock.AdjustTime(new DateTimeOffset(T.AddHours(31)));
+        _spanCalls.Clear();
+
+        if (replayed)
+        {
+            var second = await _context.PumpSnapshots.AsNoTracking()
+                .Where(p => p.Timestamp == T.AddHours(1)).Select(p => p.Id).ToListAsync();
+            await _decomposer.ReplayPumpModesAsync(second);
+        }
+        else
+        {
+            await FoldAsync(T.AddHours(31), Mode("switch-1", T.AddHours(1), PumpModeState.Manual));
+        }
+
+        _spanCalls.Count(c => c == nameof(IStateSpanService.GetStateSpansKeyedOrEndingAsync)).Should().Be(1);
+        (await ModeSpansAsync()).Should().BeEquivalentTo(before);
+    }
+
+    /// <summary>
+    /// Another source stores a Manual span dated a day ahead, which the store ends Automatic at, then spans
+    /// of alternating modes two hours apart, each of which the store ends the one before at. A switch to
+    /// Manual dated two hours ahead ends every ahead span at its own start, which releases the chain back to
+    /// the real Automatic, and that ends when the switch arrived.
+    /// </summary>
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public async Task ASwitchToManualDatedAhead_ReleasesStackedAheadSpans_AndEndsAutomaticWhenItArrived(int stacked)
+    {
+        await FoldAsync(T, Mode("auto", T, PumpModeState.Automatic));
+        var ahead = Enumerable.Range(0, stacked)
+            .Select(i => (State: i % 2 == 0 ? PumpModeState.Manual : PumpModeState.Automatic, Start: DayAhead.AddHours(2 * i)))
+            .ToList();
+        for (var i = 0; i < stacked; i++)
+            await StoreSpanAsync(T.AddMinutes(30 + 10 * i), $"ahead-{i}", ahead[i].State, ahead[i].Start);
+
+        await FoldAsync(T.AddHours(1), Mode("manual", T.AddHours(1), PumpModeState.Manual, clock: T.AddHours(3)));
+
+        (await ModeSpansAsync()).Should().BeEquivalentTo(
+        [
+            ("Automatic", T, (DateTime?)T.AddHours(1)),
+            ("Manual", T.AddHours(3), (DateTime?)null),
+            .. ahead.Select(a => ((string?)a.State.ToString(), a.Start, (DateTime?)a.Start)),
+        ]);
+    }
+
+    /// <summary>
+    /// A switch to Manual ends an open span of any loop mode, as another source wrote one, where the fold
+    /// ends the mode it leaves: here when the switch dated ahead arrived, not where Manual starts.
+    /// </summary>
+    [Fact]
+    public async Task ASwitchToManual_EndsAnOpenModeOfItsLineThatAnotherSourceWrote()
+    {
+        await StoreSpanAsync(T.AddHours(-1), "limited", PumpModeState.Limited, T.AddHours(-1));
+
+        await FoldAsync(T, Mode("manual", T, PumpModeState.Manual, clock: T.AddHours(1)));
+
+        (await ModeSpansAsync()).Should().BeEquivalentTo(
+        [
+            ("Limited", T.AddHours(-1), (DateTime?)T),
+            ("Manual", T.AddHours(1), (DateTime?)null),
+        ]);
+    }
+
+    /// <summary>
+    /// A loop mode then Manual leave one history whether the fold writes the two modes or another source
+    /// writes their spans and the store ends the first. The fold writes only Automatic and Manual; a Limited
+    /// span another source wrote follows the same line through the store.
+    /// </summary>
+    [Theory]
+    [InlineData(true, PumpModeState.Automatic)]
+    [InlineData(false, PumpModeState.Automatic)]
+    [InlineData(false, PumpModeState.Limited)]
+    public async Task ALoopModeThenManual_TheFoldAndTheStoreLeaveOneHistory(bool folded, PumpModeState first)
+    {
+        if (folded)
+        {
+            await FoldAsync(T.AddHours(-1), Mode("first", T.AddHours(-1), first));
+            await FoldAsync(T, Mode("manual", T, PumpModeState.Manual));
+        }
+        else
+        {
+            await StoreSpanAsync(T.AddHours(-1), "first", first, T.AddHours(-1));
+            await StoreSpanAsync(T, "manual", PumpModeState.Manual, T);
+        }
+
+        (await ModeSpansAsync()).Should().BeEquivalentTo(
+        [
+            (first.ToString(), T.AddHours(-1), (DateTime?)T),
+            ("Manual", T, (DateTime?)null),
+        ]);
+    }
+
+    /// <summary>
+    /// A pump whose clock runs fast (ten minutes, or an hour when it missed a daylight saving change)
+    /// reports its suspend and its resume equally ahead, so its resume ends the suspension it opened.
+    /// </summary>
+    [Theory]
+    [InlineData(10)]
+    [InlineData(60)]
+    public async Task AFastPump_ItsResumeEndsTheSuspensionItOpened(int minutesFast)
+    {
+        var fast = TimeSpan.FromMinutes(minutesFast);
+        await FoldAsync(T.AddHours(-1), Suspension("before", T.AddHours(-1), suspended: false, clock: T.AddHours(-1) + fast));
+        await FoldAsync(T, Suspension("suspend", T, suspended: true, clock: T + fast));
+        await FoldAsync(T.AddMinutes(90), Suspension("resume", T.AddMinutes(90), suspended: false, clock: T.AddMinutes(90) + fast));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([(T + fast, (DateTime?)(T.AddMinutes(90) + fast))]);
+    }
+
+    /// <summary>
+    /// A pump 6 or 60 minutes fast suspends, and an older suspended status of that pump arrives three hours
+    /// late. It was sent before the status that opened the suspension, so it is an older transition, whether
+    /// its pump time is before the suspension arrived or after: it opens no span and leaves the suspension
+    /// open, and the real resume ends it.
+    /// </summary>
+    [Theory]
+    [InlineData(6, 30)]
+    [InlineData(60, 90)]
+    [InlineData(60, 30)]
+    public async Task AFastPump_AnOlderSuspendArrivingLate_LeavesTheSuspensionForItsOwnResume(int minutesFast, int minutesOld)
+    {
+        var fast = TimeSpan.FromMinutes(minutesFast);
+        var old = T.AddMinutes(-minutesOld);
+        await FoldAsync(T.AddHours(-2), Suspension("before", T.AddHours(-2), suspended: false, clock: T.AddHours(-2) + fast));
+        await FoldAsync(T, Suspension("suspend", T, suspended: true, clock: T + fast));
+
+        await FoldAsync(T.AddHours(3), Suspension("suspend-late", old, suspended: true, clock: old + fast));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([(T + fast, (DateTime?)null)]);
+
+        await FoldAsync(T.AddHours(4), Suspension("resume", T.AddHours(4), suspended: false, clock: T.AddHours(4) + fast));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([(T + fast, (DateTime?)(T.AddHours(4) + fast))]);
+    }
+
+    /// <summary>
+    /// A pump an hour fast switches to Manual, and a Manual status of that pump half an hour older, its pump
+    /// time after Manual arrived, arrives three hours late. It was sent before the status that opened Manual,
+    /// so it leaves Manual open, and the next switch ends it.
+    /// </summary>
+    [Fact]
+    public async Task AFastPump_AnOlderModeArrivingLate_LeavesTheModeForItsNextTransition()
+    {
+        var fast = TimeSpan.FromHours(1);
+        var old = T.AddMinutes(-30);
+        await FoldAsync(T.AddHours(-2), Mode("auto", T.AddHours(-2), PumpModeState.Automatic, clock: T.AddHours(-2) + fast));
+        await FoldAsync(T, Mode("manual", T, PumpModeState.Manual, clock: T + fast));
+
+        await FoldAsync(T.AddHours(3), Mode("manual-late", old, PumpModeState.Manual, clock: old + fast));
+        await FoldAsync(T.AddHours(4), Mode("auto-again", T.AddHours(4), PumpModeState.Automatic, clock: T.AddHours(4) + fast));
+
+        (await ModeSpansAsync()).Should().BeEquivalentTo(
+        [
+            ("Automatic", T.AddHours(-2) + fast, (DateTime?)(T + fast)),
+            ("Manual", T + fast, (DateTime?)(T.AddHours(4) + fast)),
+            ("Automatic", T.AddHours(4) + fast, (DateTime?)null),
+        ]);
+    }
+
+    /// <summary>
+    /// A source that sends each status some minutes after its time suspends and resumes after a suspension
+    /// dated a day ahead was stored. Each status arrived late but is newer than the ahead span, so the suspend
+    /// ends that span at its own start and opens the real suspension, which the resume ends.
+    /// </summary>
+    [Theory]
+    [InlineData(10)]
+    [InlineData(30)]
+    public async Task ALaggedSource_ASuspensionDatedADayAhead_EndsAtItsOwnStart_AndTheRealSuspensionResumes(int minutesLate)
+    {
+        var lag = TimeSpan.FromMinutes(minutesLate);
+        await FoldAsync(T.AddHours(-1) + lag, Suspension("before", T.AddHours(-1), suspended: false));
+        await FoldAsync(T.AddMinutes(-30), Suspension("ahead", DayAhead, suspended: true));
+
+        await FoldAsync(T + lag, Suspension("suspend", T, suspended: true));
+        await FoldAsync(T.AddHours(1) + lag, Suspension("resume", T.AddHours(1), suspended: false));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().BeEquivalentTo(
+            [(DayAhead, (DateTime?)DayAhead), (T, (DateTime?)T.AddHours(1))]);
+    }
+
+    /// <summary>
+    /// A connector that sends each mode some minutes after its time switches to Manual after a Manual span
+    /// dated a day ahead was stored. The switch arrived late but is newer than the ahead span, so it ends that
+    /// span at its own start and opens Manual, which the next switch ends.
+    /// </summary>
+    [Theory]
+    [InlineData(10)]
+    [InlineData(30)]
+    public async Task ALaggedSource_AModeDatedADayAhead_EndsAtItsOwnStart_AndTheRealModeOpens(int minutesLate)
+    {
+        var lag = TimeSpan.FromMinutes(minutesLate);
+        await FoldAsync(T.AddHours(-1) + lag, Mode("auto", T.AddHours(-1), PumpModeState.Automatic));
+        await StoreSpanAsync(T.AddMinutes(-30), "manual-ahead", PumpModeState.Manual, DayAhead);
+
+        await FoldAsync(T + lag, Mode("manual", T, PumpModeState.Manual));
+        await FoldAsync(T.AddHours(1) + lag, Mode("auto-again", T.AddHours(1), PumpModeState.Automatic));
+
+        (await ModeSpansAsync()).Should().BeEquivalentTo(
+        [
+            ("Automatic", T.AddHours(-1), (DateTime?)T),
+            ("Manual", DayAhead, (DateTime?)DayAhead),
+            ("Manual", T, (DateTime?)T.AddHours(1)),
+            ("Automatic", T.AddHours(1), (DateTime?)null),
+        ]);
+    }
+
+    /// <summary>
+    /// A pump whose clock runs fast ends each mode at the next transition, and Automatic and Manual are
+    /// never open together.
+    /// </summary>
+    [Theory]
+    [InlineData(10)]
+    [InlineData(60)]
+    public async Task AFastPump_ItsModeTransitionsEndEachOther_AndNeverLeaveBothModesOpen(int minutesFast)
+    {
+        var fast = TimeSpan.FromMinutes(minutesFast);
+        (DateTime Real, PumpModeState Mode)[] transitions =
+            [(T, PumpModeState.Automatic), (T.AddMinutes(90), PumpModeState.Manual), (T.AddMinutes(180), PumpModeState.Automatic)];
+
+        foreach (var (real, mode) in transitions)
+        {
+            await FoldAsync(real, Mode($"mode-{real:HHmm}", real, mode, clock: real + fast));
+            (await ModeSpansAsync()).Count(s => s.End is null).Should().Be(1, "one mode is active at {0}", real);
+        }
+
+        (await ModeSpansAsync()).Should().BeEquivalentTo(
+        [
+            ("Automatic", T + fast, (DateTime?)(T.AddMinutes(90) + fast)),
+            ("Manual", T.AddMinutes(90) + fast, (DateTime?)(T.AddMinutes(180) + fast)),
+            ("Automatic", T.AddMinutes(180) + fast, (DateTime?)null),
+        ]);
+    }
+
+    /// <summary>
+    /// A snapshot that said Manual at a time a day ahead is judged as it arrived: decomposed again after
+    /// the clock has passed that time, it gives the same spans.
+    /// </summary>
+    [Fact]
+    public async Task ATransitionDatedADayAhead_DecomposedAgainAfterTheClockPassesIt_GivesTheSameSpans()
+    {
+        await FoldAsync(T.AddHours(-1), Mode("auto", T.AddHours(-1), PumpModeState.Automatic));
+        await FoldAsync(T, Mode("manual-ahead", T, PumpModeState.Manual, clock: DayAhead));
+        var first = await ModeSpansAsync();
+
+        await FoldAsync(DayAhead.AddHours(1), Mode("manual-ahead", T, PumpModeState.Manual, clock: DayAhead));
+
+        (await ModeSpansAsync()).Should().BeEquivalentTo(first);
+        first.Should().BeEquivalentTo(
+        [
+            ("Automatic", T.AddHours(-1), (DateTime?)T),
+            ("Manual", DayAhead, (DateTime?)null),
+        ]);
+    }
+
+    private static string Iso(DateTime at) => at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+
+    /// <summary>A status sent at <paramref name="sentAt"/>, whose pump reads <paramref name="clock"/> when one is given.</summary>
+    private static DeviceStatus Suspension(string id, DateTime sentAt, bool suspended, DateTime? clock = null) => new()
+    {
+        Id = id,
+        Mills = new DateTimeOffset(sentAt).ToUnixTimeMilliseconds(),
+        Device = "openaps://test",
+        Pump = new PumpStatus
+        {
+            Manufacturer = "Insulet",
+            Model = "Omnipod",
+            Status = new PumpStatusDetails { Suspended = suspended },
+            Clock = clock is { } at ? Iso(at) : null,
+        },
+    };
+
+    private static DeviceStatus Mode(string id, DateTime sentAt, PumpModeState mode, DateTime? clock = null) => new()
+    {
+        Id = id,
+        Mills = new DateTimeOffset(sentAt).ToUnixTimeMilliseconds(),
+        Device = "carelink-connector",
+        Pump = new PumpStatus
+        {
+            Manufacturer = "Medtronic",
+            Model = "780G",
+            PumpMode = mode.ToString(),
+            Clock = clock is { } at ? Iso(at) : null,
+        },
+    };
+
+    /// <summary>Decomposes <paramref name="statuses"/>, one batch, as it arrives at <paramref name="arrivedAt"/>.</summary>
+    private async Task<V4Models.DecompositionResult> FoldAsync(DateTime arrivedAt, params DeviceStatus[] statuses)
+    {
+        _clock.AdjustTime(new DateTimeOffset(arrivedAt));
+        return await _decomposer.DecomposeBatchAsync([.. statuses], null, WriteOrigin.Live);
+    }
+
+    private static void WritesNoSpan(V4Models.DecompositionResult result) =>
+        result.CreatedRecords.Concat(result.UpdatedRecords).OfType<StateSpan>().Should().BeEmpty();
+
+    /// <summary>Stores a pump snapshot arriving at <paramref name="arrivedAt"/> without folding it.</summary>
+    private async Task StoreSnapshotAsync(
+        DateTime arrivedAt, string id, DateTime timestamp, DateTime? clock, PumpModeState? mode = null)
+    {
+        _clock.AdjustTime(new DateTimeOffset(arrivedAt));
+        await _pumps.BulkUpsertAsync(
+        [
+            new V4Models.PumpSnapshot
+            {
+                LegacyId = id,
+                Timestamp = timestamp,
+                Device = "openaps://test",
+                Suspended = mode is null ? true : null,
+                PumpMode = mode?.ToString(),
+                Clock = clock is { } at ? Iso(at) : null,
+            },
+        ], WriteOrigin.Live);
+    }
+
+    /// <summary>Stores an open pump-mode span arriving at <paramref name="arrivedAt"/>, written apart from the fold, as another source writes one.</summary>
+    private async Task StoreSpanAsync(
+        DateTime arrivedAt, string id, PumpModeState state, DateTime start, string source = "other")
+    {
+        _clock.AdjustTime(new DateTimeOffset(arrivedAt));
+        await _spans.UpsertStateSpanAsync(new StateSpan
+        {
+            Category = StateSpanCategory.PumpMode,
+            State = state.ToString(),
+            StartTimestamp = start,
+            Source = source,
+            OriginalId = id,
+        });
+    }
+
+    private async Task<List<(DateTime Start, DateTime? End)>> SpansAsync(PumpModeState state) =>
+        [.. (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode, descending: false))
+            .Where(s => s.State == state.ToString())
+            .Select(s => (s.StartTimestamp, s.EndTimestamp))];
+
+    /// <summary>A span service that records what each pump-mode read around observations returned.</summary>
+    public class RecordingSpans : DispatchProxy
+    {
+        private IStateSpanService _inner = null!;
+        private List<(int Following, IReadOnlyList<StateSpan> Read)> _reads = null!;
+        private List<string> _calls = null!;
+
+        public static IStateSpanService Over(
+            IStateSpanService inner, List<(int Following, IReadOnlyList<StateSpan> Read)> reads, List<string> calls)
+        {
+            var proxy = Create<IStateSpanService, RecordingSpans>();
+            var recording = (RecordingSpans)(object)proxy;
+            recording._inner = inner;
+            recording._reads = reads;
+            recording._calls = calls;
+            return proxy;
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            _calls.Add(targetMethod!.Name);
+            var result = targetMethod!.Invoke(_inner, args);
+            return targetMethod.Name == nameof(IStateSpanService.GetStateSpansAroundAsync)
+                && args![0] is StateSpanCategory.PumpMode
+                    ? RecordAsync((Task<IReadOnlyList<StateSpan>>)result!, (int)args[4]!)
+                    : result;
+        }
+
+        private async Task<IReadOnlyList<StateSpan>> RecordAsync(Task<IReadOnlyList<StateSpan>> read, int following)
+        {
+            var spans = await read;
+            _reads.Add((following, spans));
+            return spans;
+        }
+    }
+
+    private async Task<List<(string? State, DateTime Start, DateTime? End)>> ModeSpansAsync() =>
+        [.. (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode, descending: false))
+            .Where(s => s.State != PumpModeState.Suspended.ToString())
+            .Select(s => (s.State, s.StartTimestamp, s.EndTimestamp))];
+}

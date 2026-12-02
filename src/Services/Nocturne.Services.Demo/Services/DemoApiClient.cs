@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Demo;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Services.Demo.Services;
@@ -113,7 +114,6 @@ public sealed class DemoApiClient
 
             if (treatment.EventType == TreatmentTypes.TempBasal && treatment.Rate is { } rate)
             {
-                // The temp-basal endpoint is array-only (uploaders batch).
                 var payload = new[]
                 {
                     new
@@ -126,7 +126,7 @@ public sealed class DemoApiClient
                         dataSource = treatment.DataSource,
                     },
                 };
-                var response = await client.PostAsJsonAsync("api/v4/insulin/temp-basals", payload, SerializerOptions, ct);
+                var response = await client.PostAsJsonAsync("api/v4/insulin/temp-basals/bulk", payload, SerializerOptions, ct);
                 response.EnsureSuccessStatusCode();
             }
             else if (treatment.Insulin is > 0)
@@ -247,26 +247,27 @@ public sealed class DemoApiClient
     }
 
     /// <summary>
-    /// The most recent sensor-glucose value, used to continue the realtime
-    /// stream from where the seeded history ended.
+    /// The demo tenant's oldest and newest sensor-glucose readings. Throws when the API cannot
+    /// answer, so a failed read is never taken for an empty tenant.
     /// </summary>
-    public async Task<double?> GetLatestGlucoseAsync(CancellationToken ct)
+    public async Task<GlucoseHistory> GetGlucoseHistoryAsync(CancellationToken ct)
+    {
+        var newest = await GetEdgeReadingAsync("timestamp_desc", ct);
+        return newest is null
+            ? GlucoseHistory.Empty
+            : new GlucoseHistory(await GetEdgeReadingAsync("timestamp_asc", ct), newest);
+    }
+
+    private async Task<GlucoseReading?> GetEdgeReadingAsync(string sort, CancellationToken ct)
     {
         var client = _httpClientFactory.CreateClient("DemoTenant");
-        try
-        {
-            var response = await client.GetAsync("api/v4/glucose/sensor?limit=1", ct);
-            if (!response.IsSuccessStatusCode)
-                return null;
+        var response = await client.GetAsync($"api/v4/glucose/sensor?limit=1&sort={sort}", ct);
+        response.EnsureSuccessStatusCode();
 
-            var page = await response.Content.ReadFromJsonAsync<SensorGlucosePage>(SerializerOptions, ct);
-            return page?.Data is [{ Mgdl: > 0 } latest, ..] ? latest.Mgdl : null;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to read latest glucose for realtime continuity");
-            return null;
-        }
+        var page = await response.Content.ReadFromJsonAsync<SensorGlucosePage>(SerializerOptions, ct);
+        return page?.Data is [{ Mgdl: > 0 } reading, ..]
+            ? new GlucoseReading(reading.Mgdl, reading.Timestamp.UtcDateTime)
+            : null;
     }
 
     /// <summary>
@@ -283,12 +284,29 @@ public sealed class DemoApiClient
     }
 
     /// <summary>
-    /// Updates the demo tenant status (next reset time, last reset time, active state).
+    /// Returns the clinic persona's saved views and flag rules to their seeds via the admin endpoint. The persona's
+    /// sessions keep working.
     /// </summary>
-    public async Task UpdateStatusAsync(DateTime? nextResetAt = null, DateTime? lastResetAt = null, bool? isActive = null, CancellationToken ct = default)
+    public async Task ResetVisitorStateAsync(CancellationToken ct)
     {
         var client = _httpClientFactory.CreateClient("DemoAdmin");
-        var payload = new { nextResetAt, lastResetAt, isActive };
+        var response = await client.PostAsync("api/v4/admin/demo/visitor-reset", null, ct);
+        response.EnsureSuccessStatusCode();
+        _logger.LogInformation("Reset the clinic persona's views and rules via API");
+    }
+
+    /// <summary>
+    /// Updates the demo tenant status (next reset time, last reset time, active state, next visitor reset time).
+    /// </summary>
+    public async Task UpdateStatusAsync(
+        DateTime? nextResetAt = null,
+        DateTime? lastResetAt = null,
+        bool? isActive = null,
+        DateTime? nextVisitorResetAt = null,
+        CancellationToken ct = default)
+    {
+        var client = _httpClientFactory.CreateClient("DemoAdmin");
+        var payload = new DemoStatusPatchDto(nextResetAt, lastResetAt, isActive, nextVisitorResetAt);
         var response = await client.PatchAsJsonAsync("api/v4/admin/demo/status", payload, ct);
         response.EnsureSuccessStatusCode();
     }
@@ -307,6 +325,20 @@ public sealed class DemoApiClient
         _logger.LogInformation("Seeded full demo sample set via API");
     }
 
+    /// <summary>
+    /// Seeds one person of the demo clinic from their archetype, through the same admin endpoint. The API
+    /// leaves a person who is already seeded as they are.
+    /// </summary>
+    /// <param name="person">The <see cref="Nocturne.Core.Models.Demo.DemoClinicPerson.Key"/> of the person.</param>
+    public async Task SeedPersonAsync(string person, int days, CancellationToken ct)
+    {
+        var client = _httpClientFactory.CreateClient("DemoAdmin");
+        var response = await client.PostAsJsonAsync(
+            "api/v4/admin/demo/seed-extras", new { days, includeGlucose = true, person }, SerializerOptions, ct);
+        response.EnsureSuccessStatusCode();
+        _logger.LogInformation("Seeded demo clinic person {Person} via API", person);
+    }
+
     private static string? Serialize<T>(T? value) =>
         value is null ? null : JsonSerializer.Serialize(value, SerializerOptions);
 }
@@ -320,6 +352,18 @@ internal sealed class SensorGlucosePage
 internal sealed class SensorGlucoseItem
 {
     public double Mgdl { get; set; }
+    public DateTimeOffset Timestamp { get; set; }
+}
+
+/// <summary>A stored sensor-glucose reading of the demo tenant.</summary>
+public sealed record GlucoseReading(double Mgdl, DateTime TimestampUtc);
+
+/// <summary>
+/// The two ends of the demo tenant's stored sensor-glucose history. Both are null when it has none.
+/// </summary>
+public sealed record GlucoseHistory(GlucoseReading? Oldest, GlucoseReading? Newest)
+{
+    public static GlucoseHistory Empty { get; } = new(null, null);
 }
 
 /// <summary>
@@ -332,4 +376,5 @@ public sealed class DemoTenantState
     public bool IsActive { get; set; }
     public DateTime? NextResetAt { get; set; }
     public DateTime? LastResetAt { get; set; }
+    public DateTime? NextVisitorResetAt { get; set; }
 }

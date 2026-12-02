@@ -6,6 +6,8 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
 using Xunit.Abstractions;
@@ -22,7 +24,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// cannot read or write against another tenant, and that a tenant member without
 /// the platform_admin role cannot reach the platform-admin API.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class MultitenantIsolationIntegrationTests : ApiIntegrationTestBase
 {
@@ -45,9 +47,7 @@ public class MultitenantIsolationIntegrationTests : ApiIntegrationTestBase
     {
         await base.InitializeAsync();
 
-        var connStr = await GetPostgresConnectionStringAsync();
-        await using var conn = new NpgsqlConnection(connStr);
-        await conn.OpenAsync();
+        await using var conn = await OpenPostgresAsync();
 
         // Provision tenant A (the default test tenant)
         using var provisionClient = CreateAuthenticatedClient();
@@ -78,20 +78,15 @@ public class MultitenantIsolationIntegrationTests : ApiIntegrationTestBase
     public async Task TenantA_CannotReview_TenantB_CompressionLowSuggestions()
     {
         var suggestionId = Guid.NewGuid();
-        await using var conn = new NpgsqlConnection(await GetPostgresConnectionStringAsync());
-        await conn.OpenAsync();
-        await using (var cmd = conn.CreateCommand())
-        {
-            cmd.CommandText = """
-                SELECT set_config('app.current_tenant_id', @tenant, false);
-                INSERT INTO compression_low_suggestions
-                    (id, tenant_id, start_mills, end_mills, confidence, status, night_of, created_at)
-                VALUES (@id, @tenant::uuid, 1760000000000, 1760000900000, 0.8, 'Pending', '2026-03-03', 1760000900000);
-                """;
-            cmd.Parameters.AddWithValue("tenant", _tenantBId.ToString());
-            cmd.Parameters.AddWithValue("id", suggestionId);
-            await cmd.ExecuteNonQueryAsync();
-        }
+        await using var conn = await OpenPostgresAsync();
+        await conn.PinTenantAsync(_tenantBId);
+        await conn.ExecuteAsync(
+            """
+            INSERT INTO compression_low_suggestions
+                (id, tenant_id, start_mills, end_mills, confidence, status, night_of, created_at)
+            VALUES (@id, @tenant, 1760000000000, 1760000900000, 0.8, 'Pending', '2026-03-03', 1760000900000);
+            """,
+            ("tenant", _tenantBId), ("id", suggestionId));
 
         async Task<string?> StatusAsync()
         {
@@ -441,6 +436,53 @@ public class MultitenantIsolationIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task ApexDomain_MultipleTenants_AdmitsTheBotHeartbeatWithTheInstanceKey()
+    {
+        using var client = ApexBotClient(withInstanceKey: true);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/v4/system/heartbeat", new { platforms = new[] { "discord" }, service = "bot" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK,
+            "the bot posts its heartbeat to the apex, which resolves no tenant on a multi-tenant install");
+    }
+
+    [Fact]
+    public async Task ApexDomain_MultipleTenants_RefusesTheHeartbeatWithoutTheInstanceKey()
+    {
+        using var client = ApexBotClient(withInstanceKey: false);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/v4/system/heartbeat", new { platforms = new[] { "discord" }, service = "bot" });
+
+        response.StatusCode.Should().BeOneOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task ApexDomain_MultipleTenants_StillNeedsATenantForTheChannelStatuses()
+    {
+        using var client = ApexBotClient(withInstanceKey: true);
+
+        var response = await client.GetAsync("/api/v4/system/channels");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound,
+            "the channel statuses are read per tenant, so the apex of a multi-tenant install cannot answer");
+    }
+
+    private HttpClient ApexBotClient(bool withInstanceKey)
+    {
+        var client = Fixture.CreateHttpClient("nocturne-api", "http");
+        client.DefaultRequestHeaders.Host = _baseDomain;
+        if (withInstanceKey)
+        {
+            client.DefaultRequestHeaders.Add("X-Instance-Key", HashUtils.Sha256Hex(ApiIntegrationTestFixture.InstanceKey));
+            client.DefaultRequestHeaders.Add("X-Instance-Service", "nocturne-web");
+        }
+
+        return client;
+    }
+
+    [Fact]
     public async Task ApexDomain_SingleTenant_AutoResolves()
     {
         await DeactivateTenantBAsync();
@@ -461,14 +503,9 @@ public class MultitenantIsolationIntegrationTests : ApiIntegrationTestBase
     /// </summary>
     private async Task DeactivateTenantBAsync()
     {
-        var connStr = await GetPostgresConnectionStringAsync();
-        await using var conn = new NpgsqlConnection(connStr);
-        await conn.OpenAsync();
+        await using var conn = await OpenPostgresAsync();
 
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "UPDATE tenants SET is_active = false WHERE id = @id;";
-        cmd.Parameters.AddWithValue("id", _tenantBId);
-        await cmd.ExecuteNonQueryAsync();
+        await conn.ExecuteAsync("UPDATE tenants SET is_active = false WHERE id = @id;", ("id", _tenantBId));
 
         TenantResolutionMiddleware.EvictTenant(Fixture.Services.GetRequiredService<IMemoryCache>(), _slugB);
     }
@@ -631,10 +668,8 @@ public class MultitenantIsolationIntegrationTests : ApiIntegrationTestBase
 
         // Remove subject A's membership in tenant A the way RemoveMemberAsync does, directly on the
         // database so the removal does not depend on the member-management endpoints.
-        var connStr = await GetPostgresConnectionStringAsync();
-        await using (var conn = new NpgsqlConnection(connStr))
+        await using (var conn = await OpenPostgresAsync())
         {
-            await conn.OpenAsync();
             await using var cmd = conn.CreateCommand();
             cmd.CommandText = "DELETE FROM tenant_members WHERE subject_id = @s AND tenant_id = @t;";
             cmd.Parameters.AddWithValue("s", _subjectAId);

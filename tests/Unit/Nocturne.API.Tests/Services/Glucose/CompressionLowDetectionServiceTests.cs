@@ -1,14 +1,11 @@
-using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Tests.Infrastructure;
-using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -16,15 +13,11 @@ using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
-using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
 using Nocturne.Core.Contracts.Entries;
-using Nocturne.Infrastructure.Data.Repositories;
 
 namespace Nocturne.API.Tests.Services.Glucose;
 
@@ -201,8 +194,7 @@ public class CompressionLowDetectionServiceTests
                     },
                 },
             });
-        var tenantAccessor = new Mock<ITenantAccessor>();
-        tenantAccessor.SetupGet(a => a.TenantId).Returns(TenantId);
+        var tenantAccessor = SettableTenantAccessor.Resolved(TenantId);
         var services = new ServiceCollection();
         services.AddScoped(_ => settings.Object);
         services.AddScoped(_ => _repository.Object);
@@ -213,7 +205,7 @@ public class CompressionLowDetectionServiceTests
         services.AddScoped(_ => TestIobCobReader.Empty());
         services.AddScoped(_ => Mock.Of<ISensitivityResolver>());
         services.AddScoped(_ => Mock.Of<IInAppNotificationService>());
-        services.AddScoped(_ => tenantAccessor.Object);
+        services.AddScoped<ITenantAccessor>(_ => tenantAccessor);
         services.AddScoped(_ => Mock.Of<Nocturne.Core.Contracts.Identity.ITenantOwnerResolver>());
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
@@ -260,7 +252,8 @@ public class CompressionLowDetectionServiceTests
         var inputs = new IobCobInputs(
             [],
             onBoard.TempBasalOnly ? [new TempBasal()] : [],
-            []);
+            [],
+            PumpSuspensions.None);
         var reader = new Mock<IIobCobReader>();
         reader
             .Setup(r => r.ReadTotalAsync(candidate.StartMills, false, It.IsAny<CancellationToken>()))
@@ -620,17 +613,10 @@ public class CompressionLowDetectionServiceTests
             .Should().Be(CompressionLowDetectionJob.MaxSleep);
     }
 
+    /// <summary>An inactive tenant's row is left to the scheduler, which does not claim it.</summary>
     [Fact]
-    public async Task TheJob_scansNothingForAnInactiveTenant()
-    {
-        using var fixture = ScheduleFixture.Create(BeforeEastWake, SixHoursEast);
-        fixture.Active = false;
-
-        var outcome = await fixture.RunAsync();
-
-        fixture.SuggestionChecks.Should().BeEmpty();
-        outcome.NextDueAt.Should().Be(BeforeEastWake + CompressionLowDetectionJob.MaxSleep);
-    }
+    public void TheJob_isNotClaimedForAnInactiveTenant() =>
+        ((IScheduledJob)new CompressionLowDetectionJob(Detector())).SkipsInactiveTenants.Should().BeTrue();
 
     /// <summary>
     /// Runs <see cref="CompressionLowDetectionJob"/> for each tenant as the scheduler would, carrying
@@ -649,7 +635,6 @@ public class CompressionLowDetectionServiceTests
         public List<DateOnly> SuggestionChecks { get; } = [];
         public List<DateOnly> Scans => TenantScans.Select(s => s.Night).ToList();
         public bool SettingsUnreadable { get; set; }
-        public bool Active { get; set; } = true;
 
         public static ScheduleFixture Create(DateTimeOffset now, params string[] tenantTimezones) =>
             new(now, tenantTimezones, 23, 7);
@@ -683,7 +668,7 @@ public class CompressionLowDetectionServiceTests
                     });
 
             var services = new ServiceCollection();
-            services.AddScoped<ITenantAccessor, RecordingTenantAccessor>();
+            services.AddScoped<ITenantAccessor, SettableTenantAccessor>();
             services.AddScoped(sp =>
             {
                 var tenantId = sp.GetRequiredService<ITenantAccessor>().TenantId;
@@ -729,7 +714,7 @@ public class CompressionLowDetectionServiceTests
         {
             var tenantId = TenantIds[tenant];
             await using var scope = _provider.CreateAsyncScope();
-            var context = new TenantContext(tenantId, $"tenant-{tenant}", "T", Active, IsDemo: false);
+            var context = new TenantContext(tenantId, $"tenant-{tenant}", "T", true, IsDemo: false);
             scope.ServiceProvider.GetRequiredService<ITenantAccessor>().SetTenant(context);
 
             var outcome = (JobOutcome.Resumed)await _job.RunAsync(
@@ -740,15 +725,6 @@ public class CompressionLowDetectionServiceTests
         }
 
         public void Dispose() => _provider.Dispose();
-    }
-
-    private sealed class RecordingTenantAccessor : ITenantAccessor
-    {
-        public TenantContext? Context { get; private set; }
-        public Guid TenantId => Context?.TenantId ?? Guid.Empty;
-        public bool IsResolved => Context is not null;
-
-        public void SetTenant(TenantContext context) => Context = context;
     }
 
     /// <summary>
@@ -779,8 +755,7 @@ public class CompressionLowDetectionServiceTests
         );
         await context.DisposeAsync();
 
-        var tenantAccessor = new Mock<ITenantAccessor>();
-        tenantAccessor.SetupGet(a => a.TenantId).Returns(TenantId);
+        var tenantAccessor = SettableTenantAccessor.Resolved(TenantId);
 
         var services = new ServiceCollection();
         services.AddScoped<IUISettingsService>(_ => settingsService);
@@ -792,7 +767,7 @@ public class CompressionLowDetectionServiceTests
         services.AddScoped(_ => Mock.Of<ITherapySettingsResolver>());
         services.AddScoped<ICompressionLowNightWindowResolver, CompressionLowNightWindowResolver>();
         services.AddLogging();
-        services.AddScoped(_ => tenantAccessor.Object);
+        services.AddScoped<ITenantAccessor>(_ => tenantAccessor);
 
         return services.BuildServiceProvider();
     }

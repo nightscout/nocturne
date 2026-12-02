@@ -20,6 +20,7 @@ using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services.Analytics;
 
@@ -1745,7 +1746,7 @@ public class DataOverviewServiceTests : IDisposable
         var context = TestDbContextFactory.CreateInMemoryContext(_dbName);
         context.TenantId = TenantId;
         held.SetResult(context);
-        var results = await Task.WhenAll(reads).WaitAsync(TimeSpan.FromSeconds(5));
+        var results = await Task.WhenAll(reads).WaitAsync(Eventually.DefaultPatience);
 
         _contextsOpened.Should().Be(1);
         results.Should().AllSatisfy(r => r.Should().BeSameAs(results[0]));

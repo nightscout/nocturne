@@ -24,7 +24,7 @@
   import { getBatteryReportData } from "#lib/api/battery.remote.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
-  import { formatMinutesDuration } from "#lib/utils/duration.js";
+  import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { batteryArtwork } from "#lib/watercolour-icons.js";
 

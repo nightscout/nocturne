@@ -9,6 +9,7 @@
   import * as Tabs from "#lib/components/ui/tabs/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Toggle } from "#lib/components/ui/toggle/index.js";
+  import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
   import DateRangePicker from "#lib/components/ui/date-range-picker.svelte";
   import VersionRibbon from "#lib/components/therapy-timeline/VersionRibbon.svelte";
@@ -19,7 +20,8 @@
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
   import { toggled } from "#lib/utils/collections.js";
   import { endOfDay, resolveDayRange, startOfDay } from "#lib/utils/date-range.js";
-  import { formatMediumDateRange, formatMediumDateTime } from "#lib/utils/formatting.js";
+  import { formatList, formatMediumDateRange, formatMediumDateTime } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import { getChangeGlucose, getTimelineOverview, getTimelineStage } from "./data.remote";
 
   /** The longest stretch the stage draws in real time; longer ranges read as versions. */
@@ -120,7 +122,10 @@
     if (!overview?.history) return "";
     const versionCount = versions.length;
     const changeCount = changes.length;
-    return `${versionCount} ${versionCount === 1 ? "version" : "versions"}, ${changeCount} ${changeCount === 1 ? "change" : "changes"}`;
+    return formatList(
+      [plural(versionCount, ["# version", "# versions"]), plural(changeCount, ["# change", "# changes"])],
+      "unit"
+    );
   });
 </script>
 
@@ -135,9 +140,7 @@
     </div>
     <div>
       <h1 class="text-2xl font-bold tracking-tight">Therapy timeline</h1>
-      <p class="text-muted-foreground">
-        The profile in time, with the glucose and the pump, activity, and device data beside it.
-      </p>
+      <p class="text-muted-foreground">See when your profile changed.</p>
     </div>
   </div>
 
@@ -195,19 +198,25 @@
 
           {#if mode === "timeline"}
             <div class="flex flex-wrap items-center gap-2">
-              <div class="flex items-center gap-1" role="group" aria-label="Window length">
+              <ToggleGroup.Root
+                type="single"
+                variant="segmented"
+                size="sm"
+                aria-label="Window length"
+                bind:value={
+                  () => Math.round(windowLength / DAY_MS).toString(),
+                  // A second click on the selected segment clears it; the window stays as it is.
+                  (days: string) => {
+                    if (days) view.wd = Number(days);
+                  }
+                }
+              >
                 {#each WINDOW_DAYS.filter((d) => d === 1 || d <= Math.ceil(rangeDays)) as days (days)}
-                  <Toggle
-                    variant="outline"
-                    size="sm"
-                    pressed={Math.round(windowLength / DAY_MS) === days}
-                    onPressedChange={() => (view.wd = days)}
-                    aria-label="{days} {days === 1 ? 'day' : 'days'}"
-                  >
-                    {days} d
-                  </Toggle>
+                  <ToggleGroup.Item value={days.toString()}>
+                    {days}d<span class="sr-only">, {days} {days === 1 ? "day" : "days"}</span>
+                  </ToggleGroup.Item>
                 {/each}
-              </div>
+              </ToggleGroup.Root>
               <div class="flex items-center gap-1">
                 <Button
                   variant="outline"

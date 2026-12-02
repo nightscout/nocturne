@@ -54,14 +54,20 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public const int SystemTimestampGroupSize = 1000;
 
     /// <summary>
-    /// The current UTC time truncated to the microsecond a PostgreSQL <c>timestamptz</c> stores, so
-    /// that a stamp held in memory equals the one read back from its row.
+    /// The context's clock, <see cref="TimeProvider.System"/> unless <see cref="INocturneDbContextFactory"/>
+    /// set the scope's, so a stamp and a service that compares it read one clock.
     /// </summary>
-    public static DateTime UtcNowAtStoredPrecision()
-    {
-        var now = DateTime.UtcNow;
-        return now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
-    }
+    internal TimeProvider Clock { get; set; } = TimeProvider.System;
+
+    /// <summary>
+    /// The context clock's UTC time truncated to the microsecond a PostgreSQL <c>timestamptz</c>
+    /// stores, so that a stamp held in memory equals the one read back from its row.
+    /// </summary>
+    public DateTime NowAtStoredPrecision() => AtStoredPrecision(Clock.GetUtcNow().UtcDateTime);
+
+    /// <summary><paramref name="value"/> truncated to the microsecond a PostgreSQL <c>timestamptz</c> stores.</summary>
+    public static DateTime AtStoredPrecision(DateTime value) =>
+        value.AddTicks(-(value.Ticks % TimeSpan.TicksPerMicrosecond));
 
     /// <summary>
     /// Initializes a new instance of the NocturneDbContext class
@@ -93,8 +99,10 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// <summary>
     /// The tenant whose rows this context reaches: a pin when one is set, otherwise the scope's
     /// resolved tenant, read live. The tenant query filter and the <c>app.current_tenant_id</c> GUC
-    /// both read it. Only <see cref="INocturneDbContextFactory"/> and
-    /// <see cref="Extensions.RlsPinningExtensions.PinTenantAsync"/> pin it.
+    /// both read it. Only <see cref="INocturneDbContextFactory"/>,
+    /// <see cref="Extensions.RlsPinningExtensions.PinTenantAsync"/> and
+    /// <see cref="Extensions.RlsPinningExtensions.InTenantForTransactionAsync{T}"/> pin it; the last
+    /// leaves the context pinned to the tenant it read before the call.
     /// </summary>
     public Guid TenantId
     {
@@ -115,6 +123,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// admitting every row.
     /// </summary>
     public Guid SubjectId { get; internal set; }
+
+    /// <summary>False for a context running on a <see cref="Services.ScopeConnection"/> another context opened.</summary>
+    internal bool OwnsConnection { get; set; } = true;
 
     /// <summary>
     /// The audit actor <see cref="Interceptors.MutationAuditInterceptor"/> attributes this context's
@@ -188,6 +199,10 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<TotpStepUpTokenEntity> TotpStepUpTokens { get; set; }
 
+    public DbSet<SpentPasskeyChallengeEntity> SpentPasskeyChallenges { get; set; }
+
+    public DbSet<TrustedDeviceEntity> TrustedDevices { get; set; }
+
     /// <summary>
     /// ASP.NET Core Data Protection key ring — persisted so keys survive container restarts.
     /// Not tenant-scoped; no RLS.
@@ -251,6 +266,14 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<InstanceKeyCheckEntity> InstanceKeyChecks { get; set; }
 
+    public DbSet<PageViewCountEntity> PageViewCounts { get; set; }
+
+    /// <summary>
+    /// Notices senders outside Nocturne sent to members (not tenant-scoped), one per sender, tenant,
+    /// member and key.
+    /// </summary>
+    public DbSet<ExternalNotificationEntity> ExternalNotifications { get; set; }
+
     // In-App Notification entities
 
     public DbSet<InAppNotificationEntity> InAppNotifications { get; set; }
@@ -278,6 +301,52 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<TenantCreationInviteUseEntity> TenantCreationInviteUses { get; set; } = null!;
 
     public DbSet<PlatformPolicyEntity> PlatformPolicy { get; set; } = null!;
+
+    /// <summary>The keys this server signs with when it speaks to another server (not tenant-scoped).</summary>
+    public DbSet<PeerSigningKeyEntity> PeerSigningKeys { get; set; } = null!;
+
+    /// <summary>The other Nocturne servers this one has linked with (not tenant-scoped).</summary>
+    public DbSet<PeerEntity> Peers { get; set; } = null!;
+
+    public DbSet<PeerKeyEntity> PeerKeys { get; set; } = null!;
+
+    /// <summary>The operator's listed and blocked server addresses (not tenant-scoped).</summary>
+    public DbSet<PeerAddressRuleEntity> PeerAddressRules { get; set; } = null!;
+
+    /// <summary>The signing keys the operator blocked (not tenant-scoped).</summary>
+    public DbSet<PeerKeyBlockEntity> PeerKeyBlocks { get; set; } = null!;
+
+    public DbSet<PeerRequestNonceEntity> PeerRequestNonces { get; set; } = null!;
+
+    public DbSet<TeamEntity> Teams { get; set; } = null!;
+
+    public DbSet<TeamMemberEntity> TeamMembers { get; set; } = null!;
+
+    public DbSet<TeamInviteEntity> TeamInvites { get; set; } = null!;
+
+    public DbSet<TeamStaffInviteEntity> TeamStaffInvites { get; set; } = null!;
+
+    public DbSet<TeamAccessLinkEntity> TeamAccessLinks { get; set; } = null!;
+
+    public DbSet<TeamTenantAccessEntity> TeamTenantAccess { get; set; } = null!;
+
+    public DbSet<TeamTenantAccessRoleEntity> TeamTenantAccessRoles { get; set; } = null!;
+
+    public DbSet<TeamSiteStaffEntity> TeamSiteStaff { get; set; } = null!;
+
+    public DbSet<TeamSiteDeclineEntity> TeamSiteDeclines { get; set; } = null!;
+
+    public DbSet<TeamSiteBlockEntity> TeamSiteBlocks { get; set; } = null!;
+
+    public DbSet<TeamGroupEntity> TeamGroups { get; set; } = null!;
+
+    public DbSet<TeamGroupPersonEntity> TeamGroupPeople { get; set; } = null!;
+
+    public DbSet<TeamGroupStaffEntity> TeamGroupStaff { get; set; } = null!;
+
+    public DbSet<FlagRuleEntity> FlagRules { get; set; } = null!;
+
+    public DbSet<PeopleViewEntity> PeopleViews { get; set; } = null!;
 
     public DbSet<MembershipRequestEntity> MembershipRequests { get; set; } = null!;
 
@@ -322,6 +391,15 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// <summary>Manually-entered lab HbA1c results, compared against the computed eHbA1c estimate.</summary>
     public DbSet<LabHbA1cResultEntity> LabHbA1cResults { get; set; }
 
+    /// <summary>Saved custom reports: a name and a report spec each.</summary>
+    public DbSet<ReportSpecEntity> ReportSpecs { get; set; }
+
+    /// <summary>A person's goals, each a period fact compared with a value.</summary>
+    public DbSet<GoalEntity> Goals { get; set; }
+
+    /// <summary>The record of each goal: who set, proposed, agreed to, declined or retired it, and when it was reached.</summary>
+    public DbSet<GoalEventEntity> GoalEvents { get; set; }
+
     public DbSet<DeviceEventEntity> DeviceEvents { get; set; }
 
     public DbSet<BolusCalculationEntity> BolusCalculations { get; set; }
@@ -331,6 +409,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<PumpSnapshotEntity> PumpSnapshots { get; set; }
 
     public DbSet<UploaderSnapshotEntity> UploaderSnapshots { get; set; }
+
+    public DbSet<SensorStateReportEntity> SensorStateReports { get; set; }
 
     public DbSet<DeviceStatusExtrasEntity> DeviceStatusExtras { get; set; }
 
@@ -370,15 +450,25 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<TenantMemberRoleEntity> TenantMemberRoles { get; set; } = null!;
 
+    public DbSet<TenantMemberReasonEntity> TenantMemberReasons { get; set; } = null!;
+
+    public DbSet<TenantMemberReasonRoleEntity> TenantMemberReasonRoles { get; set; } = null!;
+
     // Alert Engine entities
 
     public DbSet<AlertRuleEntity> AlertRules { get; set; }
 
     public DbSet<AlertConditionTimerEntity> AlertConditionTimers { get; set; }
 
+    public DbSet<AlertConditionNotTrueEntity> AlertConditionNotTrue { get; set; }
+
     public DbSet<AlertTrackerStateEntity> AlertTrackerState { get; set; }
 
+    public DbSet<AlertEvaluatedReadingEntity> AlertEvaluatedReadings { get; set; }
+
     public DbSet<AlertExcursionEntity> AlertExcursions { get; set; }
+
+    public DbSet<AlertExcursionEventEntity> AlertExcursionEvents { get; set; }
 
     public DbSet<AlertExcursionMuteEntity> AlertExcursionMutes { get; set; }
 
@@ -436,6 +526,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<TenantDemoConfigEntity> TenantDemoConfigs => Set<TenantDemoConfigEntity>();
 
     public DbSet<GoogleHealthGrantHolderEntity> GoogleHealthGrantHolders => Set<GoogleHealthGrantHolderEntity>();
+
+    public DbSet<GoogleHealthWorkEntity> GoogleHealthWork => Set<GoogleHealthWorkEntity>();
 
     /// <summary>
     /// Configure the database model and relationships
@@ -524,7 +616,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     private static Type[] Implementing<TMarker>() => [.. MappedEntityTypes.Where(typeof(TMarker).IsAssignableFrom)];
 
     /// <summary>
-    /// The device-status snapshot tables, upserted on the <see cref="ISyncDedupable"/> key.
+    /// The tables a device status decomposes into (<see cref="V4RecordKind.DeviceStatus"/>): the APS,
+    /// pump and uploader snapshots, upserted on the <see cref="ISyncDedupable"/> key, and the sensor
+    /// state report, keyed by its status's correlation id.
     /// </summary>
     internal static readonly Type[] V4SnapshotEntities =
         [.. V4RecordTables.OfKind(V4RecordKind.DeviceStatus).Select(t => t.Entity)];
@@ -537,37 +631,34 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     internal static readonly Type[] V4LegacyIdRecordEntities = Implementing<IV4Entity>();
 
     /// <summary>
-    /// V4 record tables keyed on <see cref="IObservationTimestamped.Timestamp"/>: the
-    /// <see cref="V4LegacyIdRecordEntities"/> but the span-shaped <see cref="TempBasalEntity"/> and
-    /// <see cref="ProfileActivationEntity"/>, whose span-start indexes are named for the start.
+    /// The record tables that get the newest-first <c>ix_&lt;table&gt;_timestamp</c> index: every
+    /// <see cref="V4RecordTables.All"/> table with an <see cref="IObservationTimestamped.Timestamp"/>
+    /// but <see cref="TempBasalEntity"/> and <see cref="ProfileActivationEntity"/>, whose span-start
+    /// indexes are named for the start. <see cref="StateSpanEntity"/> and <see cref="BodyWeightEntity"/>
+    /// carry no such timestamp and stay out by it.
     /// </summary>
-    internal static readonly Type[] V4TimeSeriesRecordEntities =
-    [
-        typeof(SensorGlucoseEntity),
-        typeof(MeterGlucoseEntity),
-        typeof(CalibrationEntity),
-        typeof(BolusEntity),
-        typeof(BasalInjectionEntity),
-        typeof(CarbIntakeEntity),
-        typeof(BGCheckEntity),
-        typeof(NoteEntity),
-        typeof(DeviceEventEntity),
-        typeof(BolusCalculationEntity),
-        typeof(TherapySettingsEntity),
-        typeof(BasalScheduleEntity),
-        typeof(CarbRatioScheduleEntity),
-        typeof(SensitivityScheduleEntity),
-        typeof(TargetRangeScheduleEntity),
-        .. V4SnapshotEntities,
-    ];
+    internal static readonly Type[] TimestampIndexedEntities =
+    [.. V4RecordTables.All.Select(t => t.Entity)
+        .Where(t => typeof(IObservationTimestamped).IsAssignableFrom(t))
+        .Except([typeof(TempBasalEntity), typeof(ProfileActivationEntity)])];
 
     /// <summary>
-    /// The tables a connector watermarks on their newest timestamp, adding the span-shaped
-    /// <see cref="TempBasalEntity"/>, whose <see cref="IObservationTimestamped.Timestamp"/> is the
-    /// span start.
+    /// The record tables that get the <c>(tenant_id, data_source, timestamp)</c> index: every source-owned
+    /// table with an <see cref="IObservationTimestamped.Timestamp"/>. A connector watermarks some of them
+    /// on their newest timestamp and none of the others, which share the index for a source's count.
     /// </summary>
-    internal static readonly Type[] V4WatermarkedEntities =
-        [.. V4TimeSeriesRecordEntities, typeof(TempBasalEntity)];
+    internal static readonly Type[] SourceTimestampIndexedEntities =
+    [.. V4RecordTables.All.Select(t => t.Entity)
+        .Where(t => typeof(ISourcedEntity).IsAssignableFrom(t) && typeof(IObservationTimestamped).IsAssignableFrom(t))];
+
+    /// <summary>
+    /// The source-owned tables with no <see cref="IObservationTimestamped.Timestamp"/>, which the
+    /// <see cref="SourceTimestampIndexedEntities"/> index cannot cover, so a source's count has its own
+    /// <c>(tenant_id, data_source)</c> index.
+    /// </summary>
+    internal static readonly Type[] SourceCountedWithoutTimestampEntities =
+    [.. V4RecordTables.All.Select(t => t.Entity)
+        .Where(t => typeof(ISourcedEntity).IsAssignableFrom(t) && !typeof(IObservationTimestamped).IsAssignableFrom(t))];
 
     /// <summary>
     /// V4 record tables whose lists read one tenant newest-first by timestamp, then id on the tables
@@ -582,6 +673,45 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     ];
 
     /// <summary>
+    /// The timestamped record tables that carry no unfiltered <c>(tenant_id, timestamp)</c> index, each
+    /// with the reason.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<Type, string> TenantTimestampUnindexed = new Dictionary<Type, string>
+    {
+        [typeof(BasalInjectionEntity)] = "shipped without the index, and adding it is a migration",
+        [typeof(BasalScheduleEntity)] = "read by profile name, off ix_basal_schedules_tenant_profile_timestamp",
+        [typeof(CarbRatioScheduleEntity)] = "read by profile name, off ix_carb_ratio_schedules_tenant_profile_timestamp",
+        [typeof(SensitivityScheduleEntity)] = "read by profile name, off ix_sensitivity_schedules_tenant_profile_timestamp",
+        [typeof(TargetRangeScheduleEntity)] = "read by profile name, off ix_target_range_schedules_tenant_profile_timestamp",
+    };
+
+    /// <summary>
+    /// The tables whose <see cref="TenantTimestampIndexedEntities"/> index sorts timestamp ascending,
+    /// each with the reason.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<Type, string> TenantTimestampAscending = new Dictionary<Type, string>
+    {
+        [typeof(HeartRateEntity)] = "the index shipped ascending, and sorting it descending is a migration",
+        [typeof(StepCountEntity)] = "the index shipped ascending, and sorting it descending is a migration",
+    };
+
+    /// <summary>
+    /// The tables that get the unfiltered <c>(tenant_id, timestamp)</c> index, which serves a tenant's
+    /// range reads by timestamp, live or with the deleted rows: every <see cref="V4RecordTables.All"/> table with an
+    /// <see cref="IObservationTimestamped.Timestamp"/> but those in <see cref="TenantTimestampUnindexed"/>
+    /// and the <see cref="V4SortedListEntities"/>, which take the list index's columns instead
+    /// (<c>_id_any</c>); and <see cref="DeviceStatusExtrasEntity"/>, which is no record table.
+    /// </summary>
+    internal static readonly Type[] TenantTimestampIndexedEntities =
+    [
+        .. V4RecordTables.All.Select(t => t.Entity)
+            .Where(t => typeof(IObservationTimestamped).IsAssignableFrom(t))
+            .Except(V4SortedListEntities)
+            .Except(TenantTimestampUnindexed.Keys),
+        typeof(DeviceStatusExtrasEntity),
+    ];
+
+    /// <summary>
     /// The <see cref="IDuplicateFlagged"/> <see cref="IV4TimeSeriesEntity"/> tables, whose lists read
     /// the same order as <see cref="V4SortedListEntities"/> over the rows
     /// <see cref="Extensions.ReadVisibilityFilter"/> shows. <see cref="TempBasalEntity"/>'s timestamp is
@@ -591,6 +721,34 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
         [.. Implementing<IDuplicateFlagged>().Where(typeof(IV4TimeSeriesEntity).IsAssignableFrom)];
 
     /// <summary>
+    /// V4 record tables a read ranges over one tenant by timestamp with its soft-deleted rows, which
+    /// the partial list indexes leave out: the legacy window read that includes deleted rows
+    /// (<c>ILegacyKeyedRepository.GetIncludingDeletedAsync</c>, on profile activations
+    /// <c>LegacyProfileActivationTable.InWindow</c>, on sensor glucose
+    /// <c>ISensorGlucoseRepository.GetForEntriesIncludingDeletedAsync</c>, and over the device status
+    /// tables <c>IDeviceStatusGroupRepository.GetIncludingDeletedAsync</c>), and on sensor glucose the
+    /// dedup unlinked read.
+    /// </summary>
+    internal static readonly Type[] V4DeletedInclusiveWindowEntities =
+    [
+        typeof(SensorGlucoseEntity),
+        typeof(MeterGlucoseEntity),
+        typeof(CalibrationEntity),
+        typeof(BolusEntity),
+        typeof(CarbIntakeEntity),
+        typeof(TempBasalEntity),
+        typeof(BGCheckEntity),
+        typeof(NoteEntity),
+        typeof(DeviceEventEntity),
+        typeof(BolusCalculationEntity),
+        typeof(ProfileActivationEntity),
+        typeof(ApsSnapshotEntity),
+        typeof(PumpSnapshotEntity),
+        typeof(UploaderSnapshotEntity),
+        typeof(DeviceStatusExtrasEntity),
+    ];
+
+    /// <summary>
     /// The <see cref="ILegacyIdentified"/> tables, each with the unique legacy-id index and its
     /// user-tombstone companion: <see cref="V4LegacyIdRecordEntities"/> and
     /// <see cref="StateSpanEntity"/>, which carries no decomposition correlation.
@@ -598,13 +756,52 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     internal static readonly Type[] LegacyIdKeyedEntities = Implementing<ILegacyIdentified>();
 
     /// <summary>
+    /// The <see cref="LegacyIdKeyedEntities"/> an isValid:false upload asks for deleted rows of
+    /// (<c>ILegacyKeyedRepository.GetDeletedLegacyIdsAsync</c>, <c>DecomposedTreatmentTable.DeletedAsync</c>):
+    /// the entry and device status snapshot tables, the decomposed treatment tables, and the therapy
+    /// settings a profile document is found by. Notes are left out, because their unfiltered
+    /// <c>ix_notes_tenant_legacy_id_any</c> serves the lookup.
+    /// </summary>
+    internal static readonly Type[] DeletedLegacyIdLookupEntities =
+    [
+        typeof(TherapySettingsEntity),
+        typeof(SensorGlucoseEntity),
+        typeof(MeterGlucoseEntity),
+        typeof(CalibrationEntity),
+        typeof(ApsSnapshotEntity),
+        typeof(PumpSnapshotEntity),
+        typeof(UploaderSnapshotEntity),
+        typeof(BolusEntity),
+        typeof(TempBasalEntity),
+        typeof(CarbIntakeEntity),
+        typeof(BGCheckEntity),
+        typeof(DeviceEventEntity),
+        typeof(BolusCalculationEntity),
+        typeof(ProfileActivationEntity),
+    ];
+
+    /// <summary>
+    /// Correlated tables left without a <c>correlation_id</c> index because no hot read enters on
+    /// it: on production the index went unscanned on each while it held hundreds of megabytes on
+    /// the two largest record tables. The reads that do filter by correlation here are rare (the
+    /// v4 correlation endpoint, adoption of a legacy id by correlation, write-back's sent-row
+    /// lookup) and every one is tenant-scoped, so it falls back to a tenant-leading index.
+    /// </summary>
+    internal static readonly Type[] V4CorrelationUnindexedEntities =
+    [
+        typeof(SensorGlucoseEntity),
+        typeof(TempBasalEntity),
+        typeof(NoteEntity),
+    ];
+
+    /// <summary>
     /// Tables looked up by the decomposition correlation, adding
     /// <see cref="DeviceStatusExtrasEntity"/> — which carries the correlation but no legacy id
     /// (see its <see cref="DeviceStatusExtrasEntity.CorrelationId"/>), so it cannot ride the
-    /// <see cref="V4LegacyIdRecordEntities"/> list.
+    /// <see cref="V4LegacyIdRecordEntities"/> list — less <see cref="V4CorrelationUnindexedEntities"/>.
     /// </summary>
     internal static readonly Type[] V4CorrelationIndexedEntities =
-        [.. V4LegacyIdRecordEntities, typeof(DeviceStatusExtrasEntity)];
+        [.. V4LegacyIdRecordEntities.Except(V4CorrelationUnindexedEntities), typeof(DeviceStatusExtrasEntity)];
 
     /// <summary>
     /// Tables a v3 history endpoint pages through <see cref="HistoryPage"/> on <c>sys_updated_at</c>:
@@ -899,7 +1096,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// </summary>
     private void UpdateTimestamps()
     {
-        var utcNow = UtcNowAtStoredPrecision();
+        var utcNow = NowAtStoredPrecision();
         // Column types are a relational concept: asking the InMemory provider for one throws.
         var isRelational = Database.IsRelational();
         var stampedUpdated = new Dictionary<Type, int>();
@@ -910,6 +1107,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
             EnforceTenantOwnership(entry, isAdded);
             StripNulCharacters(entry, isAdded, isRelational, ReportTruncation);
+            TruncateRecordTimes(entry);
             ApplyUpstreamFingerprint(entry);
             ApplyWrittenLive(entry);
             if (isAdded && entry.Entity is IWriterStamped { WriterGrantId: null } written)
@@ -960,11 +1158,18 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     {
         if (entry.State is EntityState.Deleted or EntityState.Detached
             || entry.Entity is not IUpstreamFingerprinted { LegacyId: { } legacyId } row
-            || !UpstreamFingerprintScope.TryGet(row.DataSource, legacyId, out var fingerprint)
+            || !UpstreamFingerprintScope.TryGet(row.UpstreamSource, legacyId, out var fingerprint)
             || row.UpstreamFingerprint == fingerprint)
             return;
 
         entry.Property(nameof(IUpstreamFingerprinted.UpstreamFingerprint)).CurrentValue = fingerprint;
+    }
+
+    /// <summary>Cuts the record times of a row a save inserts or modifies (<see cref="V4RecordTables.CutRecordTimes"/>).</summary>
+    private static void TruncateRecordTimes(EntityEntry entry)
+    {
+        if (entry.State is EntityState.Added or EntityState.Modified)
+            V4RecordTables.CutRecordTimes(entry);
     }
 
     /// <summary>Marks a row a live write inserts or modifies, per <see cref="LiveWriteScope"/>.</summary>

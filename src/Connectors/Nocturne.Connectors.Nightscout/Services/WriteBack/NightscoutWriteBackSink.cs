@@ -1,10 +1,9 @@
-using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
-using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 
@@ -138,10 +137,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
     {
         try
         {
-            using var request = new HttpRequestMessage(method, ResolveAbsoluteUrl(config.Url, pathAndQuery));
-            request.Headers.Add(
-                "api-secret",
-                NightscoutConnectorService.ComputeApiSecretHash(config.ApiSecret));
+            using var request = NewRequest(config, method, pathAndQuery);
 
             using var response = await _httpClient.SendAsync(request, ct);
             response.EnsureSuccessStatusCode();
@@ -156,7 +152,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         {
             RecordFailure(ex, method);
         }
-        catch (TaskCanceledException ex) when (ConnectorFaults.IsTimeout(ex, ct))
+        catch (TaskCanceledException ex) when (CallerCancellation.IsTimeout(ex, ct))
         {
             RecordFailure(ex, method);
         }
@@ -201,8 +197,14 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         return config;
     }
 
-    private static string ResolveAbsoluteUrl(string configUrl, string endpoint)
-        => $"{ConnectorUrl.ResolveBase(configUrl, "Nightscout")}{endpoint}";
+    private static HttpRequestMessage NewRequest(
+        NightscoutConnectorConfiguration config, HttpMethod method, string pathAndQuery)
+    {
+        var request = new HttpRequestMessage(method, NightscoutAddress.Resolve(config.Url).For(pathAndQuery));
+        if (NightscoutConnectorService.ApiSecretHeaderValue(config.ApiSecret) is { } secret)
+            request.Headers.Add("api-secret", secret);
+        return request;
+    }
 
     private List<T> FilterItems(IReadOnlyList<T> items)
     {
@@ -311,10 +313,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
     {
         try
         {
-            using var request = new HttpRequestMessage(method, ResolveAbsoluteUrl(config.Url, Endpoint));
-            request.Headers.Add(
-                "api-secret",
-                NightscoutConnectorService.ComputeApiSecretHash(config.ApiSecret));
+            using var request = NewRequest(config, method, Endpoint);
             request.Content = JsonContent.Create(payload, options: options);
 
             using var response = await _httpClient.SendAsync(request, ct);

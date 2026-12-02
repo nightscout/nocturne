@@ -99,6 +99,17 @@ public interface ISensorGlucoseRepository
         CancellationToken ct = default, GlucoseStreams streams = GlucoseStreams.All);
 
     /// <summary>
+    /// <see cref="GetForEntriesAsync"/>, or with <paramref name="orderByValue"/>
+    /// <see cref="GetForEntriesByValueAsync"/>, over the rows stored deleted as well as the live ones, a
+    /// deleted one flagged. A deleted reading is listed whichever stream it was, as
+    /// <see cref="GetCanonicalModifiedSinceAsync"/> lists it; a deleted copy another copy stands in for
+    /// is not.
+    /// </summary>
+    Task<IReadOnlyList<HistoryRecord<SensorGlucose>>> GetForEntriesIncludingDeletedAsync(
+        DateTime? from, DateTime? to, string? source, int limit, int offset, bool descending, bool orderByValue,
+        GlucoseStreams streams, CancellationToken ct = default);
+
+    /// <summary>
     /// The visible readings in [<paramref name="from"/>, <paramref name="to"/>] of every stream, counted
     /// per registered device, a null device counting the unattributed ones.
     /// </summary>
@@ -211,4 +222,53 @@ public interface ISensorGlucoseRepository
     /// </summary>
     Task<IReadOnlyList<SensorGlucose>> GetAttributedReadingTimesAsync(
         Guid patientDeviceId, DateTime from, DateTime to, CancellationToken ct = default);
+
+    /// <summary>
+    /// The newest live reading of <paramref name="reading"/>'s stream
+    /// (<see cref="CanonicalGlucoseStream.StreamKey"/>) and data source (a null and an empty one
+    /// being the same) with a glucose value, timestamped in
+    /// [<paramref name="since"/>, the reading's timestamp]. Unlike the canonical reads it includes
+    /// non-primary duplicate copies and readings of a stream that lost its bucket, but never a copy
+    /// in the reading's own duplicate group, which is the same reading and not an earlier one.
+    /// </summary>
+    Task<SensorGlucose?> GetStreamPredecessorAsync(
+        SensorGlucose reading, DateTime since, CancellationToken ct = default);
+
+    /// <summary>
+    /// Every live reading of <paramref name="newest"/>'s stream and data source with a glucose value,
+    /// timestamped in [<paramref name="since"/>, the newest reading's timestamp], oldest first, chosen
+    /// as <see cref="GetStreamPredecessorAsync"/> chooses: non-primary duplicate copies and readings of
+    /// a stream that lost its bucket are in it, a copy in the newest reading's own duplicate group is
+    /// not, and the newest reading itself is. Each comes with the primary of its duplicate group when
+    /// it is a non-primary copy, so copies of one reading can be told apart from readings.
+    /// </summary>
+    Task<IReadOnlyList<(SensorGlucose Reading, Guid? DuplicateOf)>> GetStreamSeriesAsync(
+        SensorGlucose newest, DateTime since, CancellationToken ct = default);
+
+    /// <summary>
+    /// The first arrival of every stream the tenant ever stored a reading from: the earliest
+    /// <c>sys_created_at</c> per writer, data source and device, in one grouped read. It is read with
+    /// the member history clamp lifted, since it feeds only replay's internal classification of
+    /// readings as live arrivals or imported history (docs/alerts/engine-semantics.md §8) and no row
+    /// of it reaches the caller.
+    /// </summary>
+    Task<IEnumerable<GlucoseStreamArrival>> GetStreamFirstArrivalsAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// The readings dated in [<paramref name="from"/>, <paramref name="to"/>], each with the writer,
+    /// data source and device it came with.
+    /// </summary>
+    Task<IEnumerable<GlucoseStreamReading>> GetStreamReadingsAsync(
+        DateTime from, DateTime to, CancellationToken ct = default);
+
+    /// <summary>
+    /// The live readings in [<paramref name="from"/>, <paramref name="to"/>] a
+    /// <see cref="GlucoseStreams.Canonical"/> read leaves out (non-primary duplicate copies and
+    /// readings of a stream that lost its bucket), oldest first, keyset-paged on (timestamp, id).
+    /// <c>DuplicateOf</c> is the primary of the row's duplicate group when the row is a
+    /// non-primary copy, else null.
+    /// </summary>
+    Task<IReadOnlyList<(SensorGlucose Reading, Guid? DuplicateOf)>> GetHiddenAsync(
+        DateTime from, DateTime to, int limit, DateTime? afterTimestamp, Guid? afterId,
+        CancellationToken ct = default);
 }

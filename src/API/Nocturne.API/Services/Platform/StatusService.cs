@@ -1,10 +1,8 @@
-using System.Data.Common;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
@@ -181,13 +179,19 @@ public class StatusService : IStatusService
         // reset-time lookup; every other tenant answers from the context alone.
         bool? isDemo = null;
         DateTime? nextResetAt = null;
+        DateTime? nextVisitorResetAt = null;
+        string? demoKind = null;
 
         var tenantContext = _tenantAccessor.Context;
         if (tenantContext is { IsDemo: true })
         {
             isDemo = true;
 
-            nextResetAt = (await _tenantRepository.GetAsync(tenantContext.TenantId, CancellationToken.None))?.DemoConfig?.NextResetAt;
+            var demoConfig = (await _tenantRepository.GetAsync(tenantContext.TenantId, CancellationToken.None))?.DemoConfig;
+            nextResetAt = demoConfig?.NextResetAt;
+            demoKind = demoConfig?.Kind;
+            // Nothing clears the recorded time when visitor resets stop, so a past one would be a countdown to nothing.
+            nextVisitorResetAt = demoConfig?.NextVisitorResetAt is { } visitorReset && visitorReset > serverTime ? visitorReset : null;
         }
 
         // Resolve whether this tenant grants anonymous read access (its public subject carries a
@@ -227,6 +231,8 @@ public class StatusService : IStatusService
             RuntimeState = _demoModeService.IsEnabled ? "demo" : "loaded",
             IsDemo = isDemo,
             NextResetAt = nextResetAt,
+            NextVisitorResetAt = nextVisitorResetAt,
+            DemoKind = demoKind,
             AnonymousReadAccess = anonymousReadAccess,
         };
 
@@ -510,11 +516,7 @@ public class StatusService : IStatusService
             var rules = await _alertRepository.GetEnabledRulesAsync(ct);
             return (_thresholdClassifier.ResolveThresholds(rules), false);
         }
-        catch (DbException ex)
-        {
-            _logger.LogWarning(ex, "Failed to read alert rules for status thresholds; using the defaults");
-        }
-        catch (RetryLimitExceededException ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             _logger.LogWarning(ex, "Failed to read alert rules for status thresholds; using the defaults");
         }
@@ -717,7 +719,7 @@ public class StatusService : IStatusService
             Subject =
                 authContext.SubjectId?.ToString() ?? authContext.SubjectName ?? authContext.Email,
             Roles =
-                authContext.Roles?.Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+                authContext.Roles?.Distinct(StringComparer.Ordinal).ToList()
                 ?? new List<string>(),
         };
     }

@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "name": "renotify-escalation-steps",
+  "description": "each interval repeat reads its level from its count through the steps: the last step whose after the count has reached",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "condition_met": true,
+      "renotify": {
+        "interval_minutes": 5,
+        "steps": [
+          {
+            "after": 1,
+            "level": 1
+          },
+          {
+            "after": 3,
+            "level": 2
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:05:00Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 5,
+        "steps": [
+          {
+            "after": 1,
+            "level": 1
+          },
+          {
+            "after": 3,
+            "level": 2
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:10:00Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 5,
+        "steps": [
+          {
+            "after": 1,
+            "level": 1
+          },
+          {
+            "after": 3,
+            "level": 2
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:15:00Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 5,
+        "steps": [
+          {
+            "after": 1,
+            "level": 1
+          },
+          {
+            "after": 3,
+            "level": 2
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:20:00Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 5,
+        "steps": [
+          {
+            "after": 1,
+            "level": 1
+          },
+          {
+            "after": 3,
+            "level": 2
+          }
+        ]
+      }
+    }
+  ]
+}

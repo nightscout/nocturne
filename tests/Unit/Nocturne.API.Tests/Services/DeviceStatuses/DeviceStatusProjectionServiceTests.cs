@@ -2,6 +2,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Configuration;
 using Nocturne.API.Services.DeviceStatuses;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts;
@@ -328,6 +329,52 @@ public class DeviceStatusProjectionServiceTests
         result.Override.CurrentCorrectionRange.Should().NotBeNull();
         result.Override.CurrentCorrectionRange!.MinValue.Should().Be(140.0);
         result.Override.CurrentCorrectionRange.MaxValue.Should().Be(160.0);
+    }
+
+    [Fact]
+    public void ProjectFromSnapshots_WithAStoredInactiveOverride_ReturnsItAsUploaded()
+    {
+        var aps = CreateApsSnapshot(AidAlgorithm.Loop);
+        aps.LoopJson = JsonSerializer.Serialize(new LoopStatus { Version = "3.0" }, JsonOptions);
+        aps.OverrideJson = """{"active":false,"timestamp":"2026-11-16T19:49:17Z"}""";
+
+        var result = DeviceStatusProjectionService.ProjectFromSnapshots(aps, null, null, null, null);
+
+        var served = JsonSerializer.SerializeToNode(result.Override, NightscoutJsonOptions.Create())!.AsObject();
+        served.Select(p => p.Key).Should().BeEquivalentTo("active", "timestamp");
+        result.Override!.Active.Should().BeFalse();
+        result.Override.Timestamp.Should().Be("2026-11-16T19:49:17Z");
+    }
+
+    [Fact]
+    public void ProjectFromSnapshots_WithAStoredActiveOverride_AddsNoDurationLoopDidNotSend()
+    {
+        var aps = CreateApsSnapshot(AidAlgorithm.Loop);
+        aps.LoopJson = JsonSerializer.Serialize(new LoopStatus { Version = "3.0" }, JsonOptions);
+        aps.OverrideJson =
+            """{"active":true,"name":"Exercise","multiplier":0.8,"timestamp":"2026-11-16T12:37:00Z","currentCorrectionRange":{"minValue":140,"maxValue":160}}""";
+
+        var result = DeviceStatusProjectionService.ProjectFromSnapshots(aps, null, null, OverrideSpan(-30, 30), null);
+
+        result.Override!.Duration.Should().BeNull();
+        result.Override.Active.Should().BeTrue();
+        result.Override.Name.Should().Be("Exercise");
+        result.Override.Multiplier.Should().Be(0.8);
+        result.Override.Timestamp.Should().Be("2026-11-16T12:37:00Z");
+        result.Override.CurrentCorrectionRange!.MinValue.Should().Be(140);
+        result.Override.CurrentCorrectionRange.MaxValue.Should().Be(160);
+    }
+
+    [Fact]
+    public void ProjectFromSnapshots_WithAStoredOverrideBeyondTheTypedFields_KeepsThem()
+    {
+        var aps = CreateApsSnapshot(AidAlgorithm.Loop);
+        aps.LoopJson = JsonSerializer.Serialize(new LoopStatus { Version = "3.0" }, JsonOptions);
+        aps.OverrideJson = """{"active":false,"timestamp":"2026-11-16T19:49:17Z","symbol":"x"}""";
+
+        var result = DeviceStatusProjectionService.ProjectFromSnapshots(aps, null, null, null, null);
+
+        result.Override!.ExtensionData.Should().ContainKey("symbol");
     }
 
     [Theory]
@@ -918,6 +965,71 @@ public class DeviceStatusProjectionServiceTests
                     "find[device]=openaps://rpi&find[created_at][$gte]=2024-01-15T00:00:00Z"),
                 CancellationToken.None))
             .Should().Be(4);
+    }
+
+    private void ReturnGroupsIncludingDeleted(params HistoryRecord<DeviceStatusGroup>[] rows) =>
+        _groupRepo
+            .Setup(r => r.GetIncludingDeletedAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? _, DateTime? _, string? _, int limit, int offset, bool _, CancellationToken _) =>
+                rows.Skip(offset).Take(limit).ToArray());
+
+    private static HistoryRecord<DeviceStatusGroup> StoredStatus(string legacyId, int minutesAgo, bool deleted)
+    {
+        var uploader = CreateUploaderSnapshot();
+        uploader.LegacyId = legacyId;
+        uploader.CorrelationId = null;
+        uploader.Timestamp = ReferenceTime.AddMinutes(-minutesAgo);
+        return new HistoryRecord<DeviceStatusGroup>(
+            new DeviceStatusGroup(null, null, uploader, null, uploader.Timestamp), deleted);
+    }
+
+    [Fact]
+    public async Task GetMatchingAsync_IsValidFalse_ReturnsTheDeletedStatusesAndNoLiveOne()
+    {
+        ReturnGroupsIncludingDeleted(
+            StoredStatus(First, 0, deleted: false),
+            StoredStatus(Second, 5, deleted: true),
+            StoredStatus("5f8d0c1e8a7b4c3d9e5f0003", 10, deleted: true));
+
+        var result = await _service.GetMatchingAsync(
+            FindQuery.ParseDeviceStatus("find[isValid]=false"), 10, 0, CancellationToken.None);
+
+        result.Select(s => s.Id).Should().Equal(Second, "5f8d0c1e8a7b4c3d9e5f0003");
+        result.Should().OnlyContain(s => s.IsValid == false);
+    }
+
+    [Fact]
+    public async Task CountMatchingAsync_IsValidFalse_CountsTheDeletedStatusesTheListReturns()
+    {
+        ReturnGroupsIncludingDeleted(
+            StoredStatus(First, 0, deleted: false),
+            StoredStatus(Second, 5, deleted: true));
+        var find = FindQuery.ParseDeviceStatus("find[isValid]=false");
+
+        var count = await _service.CountMatchingAsync(find, CancellationToken.None);
+        var listed = await _service.GetMatchingAsync(find, 10, 0, CancellationToken.None);
+
+        count.Should().Be(1);
+        listed.Should().HaveCount((int)count);
+    }
+
+    [Fact]
+    public async Task GetMatchingAsync_FindThatDoesNotNameIsValid_ReadsLiveStatusesOnly()
+    {
+        ReturnGroups(StoredStatus(First, 0, deleted: false).Record);
+        ReturnGroupsIncludingDeleted(StoredStatus(Second, 5, deleted: true));
+
+        var result = await _service.GetMatchingAsync(
+            FindQuery.ParseDeviceStatus("find[device][$ne]=other"), 10, 0, CancellationToken.None);
+
+        result.Select(s => s.Id).Should().Equal(First);
+        _groupRepo.Verify(
+            r => r.GetIncludingDeletedAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     #endregion

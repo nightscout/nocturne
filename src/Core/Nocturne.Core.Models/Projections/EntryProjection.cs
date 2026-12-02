@@ -1,3 +1,4 @@
+using System.Globalization;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models.Projections;
@@ -16,7 +17,7 @@ public static class EntryProjection
     /// </summary>
     public static Entry FromSensorGlucose(SensorGlucose sg)
     {
-        var entry = CreateBase(sg.Id, sg.LegacyId, sg.Timestamp, sg.CreatedAt, sg.ModifiedAt, sg.Device, sg.App, sg.DataSource, sg.UtcOffset);
+        var entry = CreateBase(sg.Id, sg.LegacyId, sg.Timestamp, sg.CreatedAt, sg.ModifiedAt, sg.Device, sg.App, sg.DataSource, sg.UtcOffset, sg.AdditionalProperties);
         entry.Type = "sgv";
         entry.Mgdl = sg.Mgdl;
         entry.Sgv = sg.Mgdl;
@@ -37,7 +38,7 @@ public static class EntryProjection
     /// </summary>
     public static Entry FromMeterGlucose(MeterGlucose mg)
     {
-        var entry = CreateBase(mg.Id, mg.LegacyId, mg.Timestamp, mg.CreatedAt, mg.ModifiedAt, mg.Device, mg.App, mg.DataSource, mg.UtcOffset);
+        var entry = CreateBase(mg.Id, mg.LegacyId, mg.Timestamp, mg.CreatedAt, mg.ModifiedAt, mg.Device, mg.App, mg.DataSource, mg.UtcOffset, mg.AdditionalProperties);
         entry.Type = "mbg";
         entry.Mgdl = mg.Mgdl;
         entry.Mbg = mg.Mgdl;
@@ -49,7 +50,7 @@ public static class EntryProjection
     /// </summary>
     public static Entry FromCalibration(Calibration cal)
     {
-        var entry = CreateBase(cal.Id, cal.LegacyId, cal.Timestamp, cal.CreatedAt, cal.ModifiedAt, cal.Device, cal.App, cal.DataSource, cal.UtcOffset);
+        var entry = CreateBase(cal.Id, cal.LegacyId, cal.Timestamp, cal.CreatedAt, cal.ModifiedAt, cal.Device, cal.App, cal.DataSource, cal.UtcOffset, cal.AdditionalProperties);
         entry.Type = "cal";
         entry.IsCalibration = true;
         entry.Slope = cal.Slope;
@@ -57,6 +58,12 @@ public static class EntryProjection
         entry.Scale = cal.Scale;
         return entry;
     }
+
+    /// <summary>
+    /// The id a V4 record is served under on the legacy surfaces, before <see cref="MongoObjectId.Coerce"/>
+    /// puts it on the wire.
+    /// </summary>
+    public static string ServedId(Guid id, string? legacyId) => legacyId ?? id.ToString();
 
     private static Entry CreateBase(
         Guid id,
@@ -67,14 +74,15 @@ public static class EntryProjection
         string? device,
         string? app,
         string? dataSource,
-        int? utcOffset)
+        int? utcOffset,
+        IReadOnlyDictionary<string, object?>? uploaded)
     {
         var mills = timestamp.ToMills();
-        return new Entry
+        var entry = new Entry
         {
-            Id = legacyId ?? id.ToString(),
+            Id = ServedId(id, legacyId),
             Mills = mills,
-            DateString = timestamp.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            DateString = timestamp.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
             Device = device,
             App = app,
             DataSource = dataSource,
@@ -83,5 +91,7 @@ public static class EntryProjection
             SrvModified = modifiedAt.ToMills(),
             SrvCreated = createdAt.ToMills(),
         };
+        EntryUploadedFields.Restore(entry, uploaded);
+        return entry;
     }
 }

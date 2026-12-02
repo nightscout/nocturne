@@ -1,3 +1,5 @@
+using Nocturne.Core.Models;
+
 namespace Nocturne.API.Services.BackgroundServices;
 
 /// <summary>
@@ -40,13 +42,13 @@ internal static class SensorSyncAlignment
     public static readonly TimeSpan MaxAlignableAge = TimeSpan.FromHours(1);
 
     /// <summary>The jitter bound for a sensor reading every <paramref name="cadence"/>.</summary>
-    public static TimeSpan JitterFor(TimeSpan cadence) => Shorter(MaxJitter, cadence / 10);
+    public static TimeSpan JitterFor(TimeSpan cadence) => TimeBounds.Shorter(MaxJitter, cadence / 10);
 
     /// <summary>The late-reading retry spacing for a sensor reading every <paramref name="cadence"/>.</summary>
-    public static TimeSpan LateRetryIntervalFor(TimeSpan cadence) => Shorter(LateRetryInterval, cadence / 2);
+    public static TimeSpan LateRetryIntervalFor(TimeSpan cadence) => TimeBounds.Shorter(LateRetryInterval, cadence / 2);
 
     /// <summary>The late-reading retry window for a sensor reading every <paramref name="cadence"/>.</summary>
-    public static TimeSpan LateRetryWindowFor(TimeSpan cadence) => Shorter(LateRetryWindow, cadence * 0.6);
+    public static TimeSpan LateRetryWindowFor(TimeSpan cadence) => TimeBounds.Shorter(LateRetryWindow, cadence * 0.6);
 
     /// <summary>
     /// The time to next poll, or <c>null</c> when <paramref name="latestReading"/> is too old to
@@ -84,6 +86,4 @@ internal static class SensorSyncAlignment
 
         return nextSlot + PublishBuffer + jitter;
     }
-
-    private static TimeSpan Shorter(TimeSpan a, TimeSpan b) => a < b ? a : b;
 }

@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.Controllers.V3;
 using Nocturne.API.Services.Health;
 using System.Text.Json;
 using FluentAssertions;
@@ -8,7 +9,6 @@ using Moq;
 using Nocturne.API.Services.Legacy;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.DeviceStatuses;
-using Nocturne.Core.Contracts.Effects;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Legacy;
@@ -126,7 +126,7 @@ public class LegacyPostBodyTests
         var controller = WithContext(new LegacyV3.FoodController(
             FoodRepository([]), Mock.Of<IFoodService>(), Mock.Of<IDocumentProcessingService>(), NullLogger<LegacyV3.FoodController>.Instance));
 
-        var result = await controller.UpdateFood("x", Json("""{"Name":"Apple","Carbs":"abc","date":1700000000000}"""));
+        var result = await V3Pipeline.AnswerAsync(() => controller.UpdateFood("x", Json("""{"Name":"Apple","Carbs":"abc","date":1700000000000}""")));
 
         StatusOf(result).Should().Be(400);
     }
@@ -201,7 +201,7 @@ public class LegacyPostBodyTests
         return new Handler(
             """{"Name":"Apple","Carbs":"12","date":1700000000000}""",
             """{"Name":"Apple","Carbs":"abc","date":1700000000000}""",
-            async body => await controller.CreateFood(Json(body)),
+            async body => await V3Pipeline.AnswerAsync(() => controller.CreateFood(Json(body))),
             () => foods.Count,
             () => foods.All(f => f.Carbs == 12));
     }
@@ -230,7 +230,7 @@ public class LegacyPostBodyTests
         return new Handler(
             $$"""{"DefaultProfile":"Default","Mills":{{Millis}}}""",
             """{"DefaultProfile":"Default","Store":"x"}""",
-            async body => await controller.CreateProfile(Json(body)),
+            async body => await V3Pipeline.AnswerAsync(() => controller.CreateProfile(Json(body))),
             () => profiles.Count,
             () => profiles.All(p => p.Mills == 1700000000000));
     }
@@ -244,11 +244,11 @@ public class LegacyPostBodyTests
             .Callback<IEnumerable<Settings>, CancellationToken>((s, _) => settings.AddRange(s))
             .ReturnsAsync([]);
         var controller = WithContext(new LegacyV3.SettingsController(
-            repository.Object, Mock.Of<IWriteSideEffects>(), Mock.Of<IDocumentProcessingService>(), NullLogger<LegacyV3.SettingsController>.Instance));
+            repository.Object, Mock.Of<IDocumentProcessingService>(), NullLogger<LegacyV3.SettingsController>.Instance));
         return new Handler(
             $$"""{"Key":"units","Mills":{{Millis}}}""",
             """{"Key":"units","Mills":"abc"}""",
-            async body => await controller.CreateSettings(Json(body)),
+            async body => await V3Pipeline.AnswerAsync(() => controller.CreateSettings(Json(body))),
             () => settings.Count,
             () => settings.All(s => s.Mills == 1700000000000));
     }
@@ -284,11 +284,10 @@ public class LegacyPostBodyTests
                 It.IsAny<IReadOnlyList<Entry>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .Callback<IReadOnlyList<Entry>, string?, CancellationToken>((processed, _, _) => entries.AddRange(processed))
             .ReturnsAsync((IReadOnlyList<Entry> processed, string? _, CancellationToken _) =>
-                new EntryUploadResult(processed, processed));
+                new EntryUploadResult(processed));
         var controller = WithContext(new LegacyV1.EntriesController(
             service.Object,
             Passthrough(),
-            Mock.Of<ICanonicalAlertEvaluator>(),
             TimeProvider.System,
             NullLogger<LegacyV1.EntriesController>.Instance));
         return new Handler(
@@ -325,7 +324,7 @@ public class LegacyPostBodyTests
             deviceStatuses.Object,
             Mock.Of<IDocumentProcessingService>(),
             NullLogger<LegacyV3.DeviceStatusController>.Instance));
-        return new Handler(single, malformed, async body => await v3.CreateDeviceStatus(Json(body)), () => statuses.Count, () => statuses.All(s => s.Device == "openaps://phone"));
+        return new Handler(single, malformed, async body => await V3Pipeline.AnswerAsync(() => v3.CreateDeviceStatus(Json(body))), () => statuses.Count, () => statuses.All(s => s.Device == "openaps://phone"));
     }
 
     private static LegacyV1.TreatmentsController Treatments(List<Treatment> created)
@@ -346,9 +345,9 @@ public class LegacyPostBodyTests
     {
         var repository = new Mock<IFoodRepository>();
         repository
-            .Setup(r => r.CreateFoodAsync(It.IsAny<IEnumerable<Food>>(), It.IsAny<CancellationToken>()))
-            .Callback<IEnumerable<Food>, CancellationToken>((f, _) => foods.AddRange(f))
-            .ReturnsAsync((IEnumerable<Food> f, CancellationToken _) => f);
+            .Setup(r => r.CreateFoodAsync(It.IsAny<IEnumerable<Food>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<Food>, WriteOrigin, CancellationToken>((f, _, _) => foods.AddRange(f))
+            .ReturnsAsync((IEnumerable<Food> f, WriteOrigin _, CancellationToken _) => f);
         return repository.Object;
     }
 
@@ -358,7 +357,7 @@ public class LegacyPostBodyTests
         writer
             .Setup(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()))
             .Callback<IEnumerable<Profile>, CancellationToken>((p, _) => profiles.AddRange(p))
-            .ReturnsAsync((IEnumerable<Profile> p, CancellationToken _) => p);
+            .ReturnsAsync((IEnumerable<Profile> p, CancellationToken _) => [.. p]);
         return writer.Object;
     }
 

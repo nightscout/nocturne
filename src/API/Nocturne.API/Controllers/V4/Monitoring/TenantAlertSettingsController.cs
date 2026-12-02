@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models;
@@ -99,7 +100,7 @@ public class TenantAlertSettingsController : ControllerBase
         // Only when the request is actually turning the mute on: with the toggle absent the
         // expiry is never read, so rejecting a stale echo of it would 400 a schedule-only save.
         if (request.DndManualActive == true && request.DndManualUntil?.AsUtc() is { } until && until <= now)
-            return BadRequest("dnd_manual_until must be in the future.");
+            return this.BadRequestProblem("dnd_manual_until must be in the future.");
 
         var settings = new TenantAlertSettingsSnapshot(
             request.DndScheduleEnabled, request.DndScheduleStart, request.DndScheduleEnd);

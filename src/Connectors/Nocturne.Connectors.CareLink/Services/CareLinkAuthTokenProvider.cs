@@ -5,9 +5,9 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
-using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.CareLink.Configurations;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.CareLink.Services;
 
@@ -231,7 +231,7 @@ public class CareLinkAuthTokenProvider(
         }
         // A HttpClient timeout arrives as a cancellation that the caller did not ask for, so it is a
         // transient failure; a real cancellation is left to propagate.
-        catch (OperationCanceledException ex) when (ConnectorFaults.IsTimeout(ex, ct))
+        catch (OperationCanceledException ex) when (CallerCancellation.IsTimeout(ex, ct))
         {
             _logger.LogWarning("CareLink token refresh timed out");
             return new RefreshResult(RefreshOutcome.Transient, null, DateTime.MinValue, null);

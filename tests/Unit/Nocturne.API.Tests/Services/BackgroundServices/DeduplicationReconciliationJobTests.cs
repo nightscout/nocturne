@@ -69,14 +69,10 @@ public class DeduplicationReconciliationJobTests
             It.IsAny<int>(), It.IsAny<int>(), 3, It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>An inactive tenant's row is left to the scheduler, which does not claim it.</summary>
     [Fact]
-    public async Task An_inactive_tenant_is_parked_without_a_reconcile()
-    {
-        var outcome = await RunAsync(active: false);
-
-        _dedup.VerifyNoOtherCalls();
-        outcome.Should().Be(JobOutcome.Resume(null, Now + IScheduledJob.InactiveTenantRecheck));
-    }
+    public void An_inactive_tenants_row_is_not_claimed() =>
+        new DeduplicationReconciliationJob(NullLogger<DeduplicationReconciliationJob>.Instance).SkipsInactiveTenants.Should().BeTrue();
 
     private async Task<JobOutcome> RunAsync(bool active, int attempts = 0)
     {

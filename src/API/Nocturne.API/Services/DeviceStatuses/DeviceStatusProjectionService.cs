@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Collections.Frozen;
 using System.Text.Json;
 using Nocturne.API.Configuration;
@@ -111,7 +112,7 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
         if (ModifiedSearch.CursorFor(find, sort, descending) is { } after)
             return await GetModifiedAfterAsync(find, count, skip, after, sort, descending, ct);
 
-        if (!TryGetStoreWindow(find, out var from, out var to))
+        if (!find.TryGetTimeWindow(out var from, out var to, UpperBoundPadding))
             return [];
 
         if (find.GetEqualityValues("_id") is { Count: <= MaxIdLookups } ids)
@@ -125,7 +126,7 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
         }
 
         var (matching, truncated) = await FindFilteredFetch.MatchAsync<DeviceStatus>(
-            async (limit, offset) => await ProjectAsync(await _groupRepo.GetAsync(from, to, device, limit, offset, descending, ct), ct),
+            async (limit, offset) => await ReadWindowAsync(from, to, device, limit, offset, descending, find.ReadsDeleted, ct),
             find.Matches, status => status.Id, (long)count + skip, MaxFilterFetch);
 
         if (truncated)
@@ -139,10 +140,21 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
         return matching.Skip(skip).Take(count).ToList();
     }
 
+    /// <summary>
+    /// The statuses of one window. With <paramref name="includeDeleted"/> it reads the statuses stored
+    /// deleted as well, each served with <c>isValid: false</c> (<see cref="FindQuery.ReadsDeleted"/>).
+    /// </summary>
+    private async Task<IReadOnlyList<DeviceStatus>> ReadWindowAsync(
+        DateTime? from, DateTime? to, string? device, int limit, int offset, bool descending, bool includeDeleted,
+        CancellationToken ct) =>
+        includeDeleted
+            ? await ProjectAsync(await _groupRepo.GetIncludingDeletedAsync(from, to, device, limit, offset, descending, ct), ct)
+            : await ProjectAsync(await _groupRepo.GetAsync(from, to, device, limit, offset, descending, ct), ct);
+
     /// <inheritdoc />
     public async Task<long> CountMatchingAsync(FindQuery find, CancellationToken ct)
     {
-        if (!TryGetStoreWindow(find, out var from, out var to))
+        if (!find.TryGetTimeWindow(out var from, out var to, UpperBoundPadding))
             return 0;
 
         var device = StoreDevice(find);
@@ -185,26 +197,11 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
         find.HasFieldFiltersExcept(storeDevice is null ? null : "device", StringComparison.Ordinal);
 
     /// <summary>
-    /// The store's inclusive window for the find's bounds, or false when no instant falls in it. A
-    /// bound is a whole millisecond and a stored time can carry more, so the upper end runs to the
+    /// A bound is a whole millisecond and a stored time can carry more, so the upper end runs to the
     /// last microsecond, the store's precision, of its millisecond.
     /// </summary>
-    private static bool TryGetStoreWindow(FindQuery find, out DateTime? from, out DateTime? to)
-    {
-        from = null;
-        to = null;
-        var earliest = DateTimeOffset.MinValue.ToUnixTimeMilliseconds();
-        var latest = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
-        if (find.FromMills > latest || find.ToMills < earliest || find.FromMills > find.ToMills)
-            return false;
-
-        if (find.FromMills > earliest)
-            from = find.FromMills.Value.ToUtcDateTime();
-        if (find.ToMills < latest)
-            to = find.ToMills.Value.ToUtcDateTime()
-                .AddTicks(TimeSpan.TicksPerMillisecond - TimeSpan.TicksPerMicrosecond);
-        return true;
-    }
+    private static readonly TimeSpan UpperBoundPadding =
+        TimeSpan.FromTicks(TimeSpan.TicksPerMillisecond - TimeSpan.TicksPerMicrosecond);
 
     /// <inheritdoc />
     public async Task<DeviceStatus?> GetByIdAsync(string id, CancellationToken ct)
@@ -294,11 +291,17 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
         long lastModified, int limit, CancellationToken ct)
     {
         var page = await _groupRepo.GetModifiedSinceAsync(lastModified, limit, ct);
-        var statuses = await ProjectAsync(page.Select(r => r.Record).ToList(), ct);
+        return await ProjectAsync(page, ct);
+    }
 
-        for (var i = 0; i < page.Count; i++)
+    /// <summary>Projects each status as the overload over groups does, a deleted one served with <c>isValid: false</c>.</summary>
+    private async Task<List<DeviceStatus>> ProjectAsync(
+        IReadOnlyList<HistoryRecord<DeviceStatusGroup>> rows, CancellationToken ct)
+    {
+        var statuses = await ProjectAsync(rows.Select(r => r.Record).ToList(), ct);
+        for (var i = 0; i < rows.Count; i++)
         {
-            if (page[i].Deleted)
+            if (rows[i].Deleted)
                 statuses[i].IsValid = false;
         }
 
@@ -379,8 +382,8 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
             ProjectUploaderData(ds, uploader);
         }
 
-        // Project override data
-        if (overrideSpan != null)
+        // A status stored before its override object was kept has only the span to rebuild it from.
+        if (ds.Override is null && overrideSpan != null)
         {
             ProjectOverrideData(ds, overrideSpan);
         }
@@ -407,7 +410,7 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
             SrvCreated = createdAt.ToMills(),
             // Nightscout clients place a status on the timeline by created_at, so it is the event
             // time; the server clock is srvCreated.
-            CreatedAt = timestamp.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            CreatedAt = timestamp.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
             UtcOffset = utcOffset,
             Device = device ?? string.Empty,
         };
@@ -435,6 +438,9 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
                 RecommendedBolus = aps.RecommendedBolus,
             };
         }
+
+        if (!string.IsNullOrEmpty(aps.OverrideJson))
+            ds.Override = DeserializeOrNull<OverrideStatus>(aps.OverrideJson, logger);
     }
 
     private static void ProjectOpenApsData(DeviceStatus ds, ApsSnapshot aps, ILogger? logger = null)
@@ -503,13 +509,13 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
         ds.IsCharging = uploaderSnapshot.IsCharging;
     }
 
-    private static void ProjectOverrideData(DeviceStatus ds, StateSpan overrideSpan)
+    internal static void ProjectOverrideData(DeviceStatus ds, StateSpan overrideSpan)
     {
         ds.Override = new OverrideStatus
         {
             // The span contains the status time. IsActive would say whether it has ended since.
             Active = true,
-            Timestamp = overrideSpan.StartTimestamp.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            Timestamp = overrideSpan.StartTimestamp.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
         };
 
         if (overrideSpan.Metadata != null)

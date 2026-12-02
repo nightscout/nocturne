@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Controllers.V4.Identity;
@@ -28,7 +29,7 @@ public class ChatAcknowledgeEndpointTests : IDisposable
 
     private readonly SqliteTestDatabase _db;
     private readonly Mock<IAlertAcknowledgementService> _ackService = new();
-    private readonly Mock<ITenantAccessor> _tenantAccessor = new();
+    private readonly ITenantAccessor _tenantAccessor;
     private readonly Guid _tenantId;
     private readonly Guid _subjectId;
 
@@ -38,8 +39,7 @@ public class ChatAcknowledgeEndpointTests : IDisposable
         _tenantId = NewTenant();
         _subjectId = NewSubject();
 
-        _tenantAccessor.Setup(t => t.IsResolved).Returns(true);
-        _tenantAccessor.Setup(t => t.TenantId).Returns(_tenantId);
+        _tenantAccessor = SettableTenantAccessor.Resolved(_tenantId);
 
         _ackService
             .Setup(s => s.AcknowledgeExcursionAsync(
@@ -62,12 +62,12 @@ public class ChatAcknowledgeEndpointTests : IDisposable
 
         return new ChatIdentityDirectoryController(
             new ChatIdentityDirectoryService(
-                _db.ContextFactory.AsNocturneFactory(), TimeProvider.System, Mock.Of<ILogger<ChatIdentityDirectoryService>>()),
+                _db.ContextFactory.AsNocturneFactory(), new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System, Mock.Of<ILogger<ChatIdentityDirectoryService>>()),
             new ChatIdentityPendingLinkService(
                 _db.ContextFactory.AsNocturneFactory(), TimeProvider.System, Mock.Of<ILogger<ChatIdentityPendingLinkService>>()),
             tenantFactory.Object,
             new TenantRepository(tenantFactory.Object),
-            _tenantAccessor.Object,
+            _tenantAccessor,
             _ackService.Object);
     }
 
@@ -175,6 +175,23 @@ public class ChatAcknowledgeEndpointTests : IDisposable
         response.AcknowledgedBy.Should().BeNull();
         response.AlreadyAcknowledged.Should().BeFalse();
         VerifyJudgedOnLinkedMember(excursionId);
+    }
+
+    [Fact]
+    public async Task Excursion_OnALinkWhoseSubjectIsDeactivated_IsNotFoundAndNothingIsAcknowledged()
+    {
+        var linkId = InsertLink(_tenantId);
+        var excursionId = InsertExcursion();
+        await using (var db = _db.CreateContext())
+        {
+            await db.Subjects.Where(s => s.Id == _subjectId).ExecuteUpdateAsync(s => s.SetProperty(x => x.IsActive, false));
+        }
+
+        var result = await CreateController().AcknowledgeAsLinkedMember(
+            linkId, Request(excursionId), CancellationToken.None);
+
+        result.Result.Should().BeOfType<NotFoundResult>();
+        VerifyNothingAcknowledged();
     }
 
     [Fact]

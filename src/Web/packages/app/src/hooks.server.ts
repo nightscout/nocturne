@@ -1,20 +1,21 @@
 import { isInternalOnlyApiPath } from "#lib/server/internal-only-api-paths.js";
-import { isCrossSiteFormRequest, isProxiedApiPath } from "#lib/server/csrf.js";
+import { isCrossSiteFormRequest, isProxiedApiPath, isWebAppApiPath } from "#lib/server/csrf.js";
 import { randomUUID } from "#lib/utils/index.js";
 import { isRecord, nonEmptyString } from "#lib/utils/type-guards.js";
 import { applySecurityHeaders, parseFrameAncestors } from "#lib/server/security-headers.js";
 import { MARKETING_URL, ALLOWED_FRAME_ANCESTORS } from "$app/env/private";
 import { PUBLIC_DEFAULT_LANGUAGE } from "$app/env/public";
-import { dev } from "$app/env";
+import { building, dev } from "$app/env";
 import {
   getApiBaseUrl,
   createServerApiClient,
 } from "#lib/server/api-client-factory.js";
+import { signInAddressForRequest } from "#lib/server/request-sign-in.js";
 import { isApiOutage } from "#lib/server/api-outage.js";
 import { forgetSession, getCachedSession, sessionCacheKey } from "#lib/server/session-cache.js";
 import { authenticateGuestSession } from "#lib/server/guest-session-auth.js";
 import { mintDemoSession } from "#lib/server/demo-session.js";
-import { sequence, type Handle, type HandleServerError } from "@sveltejs/kit/hooks";
+import { sequence, type Handle, type HandleServerError, type ServerInit } from "@sveltejs/kit/hooks";
 import type { AuthUser } from "./app.d";
 import { AUTH_COOKIE_NAMES } from "#lib/config/auth-cookies.js";
 import { buildProxyHeaders, buildProxyResponseHeaders } from "#lib/server/api-proxy-headers.js";
@@ -66,6 +67,7 @@ const authHandle: Handle = async ({ event, resolve }) => {
   event.locals.isAuthenticated = false;
   event.locals.isPlatformAdmin = false;
   event.locals.isPlatformAccessGrant = false;
+  event.locals.isHandedOffSession = false;
 
   const apiBaseUrl = getApiBaseUrl();
 
@@ -152,6 +154,7 @@ const authHandle: Handle = async ({ event, resolve }) => {
       event.locals.isAuthenticated = true;
       event.locals.isPlatformAdmin = session.isPlatformAdmin ?? false;
       event.locals.isPlatformAccessGrant = session.isPlatformAccessGrant ?? false;
+      event.locals.isHandedOffSession = session.isHandedOff ?? false;
 
       // Effective permissions (granted scopes and history window) for the current tenant. Absent
       // where the permissions endpoint would refuse the caller, which leaves them defaulting empty.
@@ -160,6 +163,8 @@ const authHandle: Handle = async ({ event, resolve }) => {
         event.locals.effectivePermissions = grant.scopes ?? [];
         event.locals.limitTo24Hours = grant.limitTo24Hours ?? false;
         event.locals.refusedAsDemoSubject = grant.refusedAsDemoSubject ?? false;
+        event.locals.refusedStaffWritesAsDemoSubject = grant.refusedStaffWritesAsDemoSubject ?? false;
+        event.locals.demoPersona = grant.demoPersona ?? null;
       }
     }
   } catch (error) {
@@ -210,7 +215,7 @@ function cacheReadyStatus(host: string | null, body: App.TenantStatus): void {
  * cannot follow HTML redirects and will treat any non-2xx as a hard failure.
  */
 function skipsStatusProbe(pathname: string): boolean {
-  return STATIC_ASSET_PREFIXES.some((p) => pathname.startsWith(p)) || pathname.startsWith(SHARE_UNAVAILABLE_PATH) || pathname.startsWith(TENANT_INACTIVE_PATH) || pathname.startsWith("/setup") || pathname.startsWith("/auth") || pathname.startsWith("/api/v4/webhooks") || pathname.startsWith("/api/v4/bot") || pathname.startsWith("/api/otel");
+  return STATIC_ASSET_PREFIXES.some((p) => pathname.startsWith(p)) || pathname.startsWith(SHARE_UNAVAILABLE_PATH) || pathname.startsWith(TENANT_INACTIVE_PATH) || pathname.startsWith("/setup") || pathname.startsWith("/auth") || isWebAppApiPath(pathname);
 }
 
 /**
@@ -381,6 +386,7 @@ const apiClientHandle: Handle = async ({ event, resolve }) => {
   const guestSessionToken = onShareHost ? undefined : event.cookies.get(AUTH_COOKIE_NAMES.guestSession);
   const platformAccessToken = onShareHost ? undefined : event.cookies.get(AUTH_COOKIE_NAMES.platformAccess);
   const recoverySessionToken = onShareHost ? undefined : event.cookies.get(AUTH_COOKIE_NAMES.recoverySession);
+  const trustedDeviceToken = onShareHost ? undefined : event.cookies.get(AUTH_COOKIE_NAMES.trustedDevice);
 
   const extraHeaders: Record<string, string> = {
     "X-Forwarded-Proto": getOriginalProto(event.request),
@@ -409,6 +415,7 @@ const apiClientHandle: Handle = async ({ event, resolve }) => {
     guestSessionToken,
     platformAccessToken,
     recoverySessionToken,
+    trustedDeviceToken,
     extraHeaders,
     responseCookies: event.cookies,
     rawSetCookies: event.locals.rawSetCookies,
@@ -416,6 +423,17 @@ const apiClientHandle: Handle = async ({ event, resolve }) => {
   });
 
   return resolve(event);
+};
+
+/** Runs once at server start, before the first request. Nothing here may delay that request. */
+export const init: ServerInit = () => {
+  if (building) return;
+  import("#lib/server/bot/index.js")
+    .then((bot) => bot.startBot())
+    .catch((err: unknown) => console.warn("[bot] could not load the bot to start it:", err));
+  import("#lib/server/bot/state-upkeep.js")
+    .then((upkeep) => upkeep.startBotStateUpkeep())
+    .catch((err: unknown) => console.warn("[bot] could not load the bot to keep its state tidy:", err));
 };
 
 export const handleError: HandleServerError = async ({ kind, error, event }) => {
@@ -561,6 +579,7 @@ const resetBitsId: Handle = ({ event, resolve }) =>
 const requestContextHandle: Handle = async ({ event, resolve }) => {
   event.locals.isShareHost = isShareHost(getOriginalHost(event.request));
   event.locals.rawSetCookies = [];
+  event.locals.signInAddress = () => signInAddressForRequest(event);
 
   const response = await resolve(event);
 

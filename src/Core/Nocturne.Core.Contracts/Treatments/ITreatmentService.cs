@@ -160,6 +160,15 @@ public interface ITreatmentService
         string source, DateTime from, DateTime to, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Up to <paramref name="limit"/> of the overrides and temporary targets <paramref name="source"/>
+    /// stored as state spans that are still open, or that are served as indefinite, ordered by start
+    /// and then legacy id, from just after <paramref name="after"/>; from the first when it is null.
+    /// Each says whether its span has no end yet.
+    /// </summary>
+    Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpansFromSourceAsync(
+        string source, StoredTreatmentKey? after, int limit, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Soft-deletes <paramref name="source"/>'s records decomposed from <paramref name="legacyIds"/>,
     /// including the state spans those treatments served as and the profile rows of a Profile Switch,
     /// leaving every other source's rows under those ids alone. A deleted row that was a dedup
@@ -194,9 +203,22 @@ public interface ITreatmentService
     Task<IReadOnlySet<Treatment>> ResolveStoredIdentitiesAsync(
         IReadOnlyList<Treatment> treatments, CancellationToken cancellationToken = default);
 
-    /// <summary>Of treatments <paramref name="source"/> delivered again, the ones to decompose again.</summary>
-    Task<IReadOnlyList<Treatment>> SelectForRepublishAsync(
+    /// <summary>Of treatments <paramref name="source"/> delivered again, the ones to write again.</summary>
+    Task<TreatmentRepublish> SelectForRepublishAsync(
         string source, IReadOnlyList<Treatment> treatments, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Writes each of <paramref name="treatments"/>, overrides and temporary targets
+    /// <see cref="SelectForRepublishAsync"/> chose as <see cref="TreatmentRepublish.Spans"/>, onto the
+    /// state span <paramref name="source"/> stores under its id
+    /// (<see cref="Repositories.IStateSpanRepository.RewriteFromUpstreamAsync"/>). A live
+    /// <paramref name="origin"/> marks the spans written live and announces their treatments as updated,
+    /// as <see cref="CreateTreatmentsAsync"/> does for the treatments it writes.
+    /// </summary>
+    /// <returns>The spans written.</returns>
+    Task<int> RepublishSpansAsync(
+        string source, IReadOnlyList<Treatment> treatments, WriteOrigin origin,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Update an existing treatment with WebSocket broadcasting
@@ -239,6 +261,27 @@ public interface ITreatmentService
     Task<bool> DeleteTreatmentAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The stored Pump Suspend and Pump Resume events dated from <paramref name="from"/> on, those dated
+    /// ahead of now included, that the suspension fold of their treatments' decomposition read,
+    /// deduplication's copies included, as
+    /// <see cref="IPumpSnapshotRepository.GetArrivalsAsync"/> pages them.
+    /// </summary>
+    Task<IReadOnlyList<StoredArrival>> GetPumpSuspensionInputsAsync(
+        DateTime from, DateTime? storedAfter, int count, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Folds the stored events <paramref name="deviceEventIds"/> names, of those
+    /// <see cref="GetPumpSuspensionInputsAsync"/> lists, into the <see cref="StateSpanCategory.PumpMode"/>
+    /// suspension spans again as one upload, as their decomposition folded them, and writes what changed.
+    /// </summary>
+    /// <returns>
+    /// The keys of the spans the fold opened, each with when the record that opened it arrived
+    /// (<see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.CarryPumpModeSpansAsync"/>).
+    /// </returns>
+    Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
+        IReadOnlyCollection<Guid> deviceEventIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Delete multiple treatments with optional filtering
     /// </summary>
     /// <param name="find">Optional MongoDB query filter</param>
@@ -247,4 +290,15 @@ public interface ITreatmentService
         string? find = null,
         CancellationToken cancellationToken = default
     );
+}
+
+/// <summary>The treatments a source delivered again that are written again.</summary>
+/// <param name="Decompose">Decomposed again as a new upload is.</param>
+/// <param name="Spans">
+/// Stored overrides and temporary targets, written onto their state spans in place
+/// (<see cref="ITreatmentService.RepublishSpansAsync"/>).
+/// </param>
+public sealed record TreatmentRepublish(IReadOnlyList<Treatment> Decompose, IReadOnlyList<Treatment> Spans)
+{
+    public int Count => Decompose.Count + Spans.Count;
 }

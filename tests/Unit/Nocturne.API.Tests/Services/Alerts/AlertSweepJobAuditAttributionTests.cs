@@ -39,8 +39,8 @@ public class AlertSweepJobAuditAttributionTests
 
         var repository = AlertSweepRuns.Repository(Tenant, () => null);
         repository
-            .Setup(x => x.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync([rule]);
+            .Setup(x => x.ReadEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EnabledAlertRules([rule], []));
 
         IAuditContext? scopeContextAudit = null;
         bool? ambientIsSystemMutation = null;
@@ -48,8 +48,7 @@ public class AlertSweepJobAuditAttributionTests
         var services = new ServiceCollection();
         services.AddSingleton(repository.Object);
         services.AddSingleton(Mock.Of<ICanonicalGlucoseService>());
-        services.AddScoped<ITenantAccessor>(_ => Mock.Of<ITenantAccessor>());
-        services.AddScoped<IAuditContext, AuditContext>();
+        services.AddSweepServices();
         services.AddScoped(sp => new TenantReadContext(null, null, sp.GetRequiredService<IAuditContext>()));
         services.AddScoped<IAlertOrchestrator>(sp =>
         {

@@ -5,7 +5,7 @@
   import Check from "@lucide/svelte/icons/check";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import UserPlus from "@lucide/svelte/icons/user-plus";
-  import { Artwork } from "water-ui";
+  import RevealArtwork from "#lib/components/shared/RevealArtwork.svelte";
   import { fingerprintArtwork } from "#lib/watercolour-icons.js";
   import {
     startRegistration,
@@ -22,10 +22,8 @@
     inviteOptions,
     inviteComplete,
   } from "#lib/api/generated/passkeys.generated.remote.js";
-  import {
-    getOidcProviders,
-    setAuthCookies,
-  } from "#routes/(unauthenticated)/auth/auth.remote.js";
+  import { getOidcProviders } from "#routes/(unauthenticated)/auth/auth.remote.js";
+  import { validateSession } from "#lib/components/auth/sign-in-result.js";
   import RecoveryCodes from "#lib/components/auth/RecoveryCodes.svelte";
   import OidcProviderButtons from "#lib/components/auth/OidcProviderButtons.svelte";
   import PasskeyRegistrationForm from "#lib/components/auth/PasskeyRegistrationForm.svelte";
@@ -35,6 +33,7 @@
     parseCeremonyOptions,
   } from "#lib/components/auth/passkey-errors.js";
   import { FormError, describeSubmitError } from "#lib/forms/index.js";
+  import { signInFailedError } from "#lib/forms/submit-messages.svelte.js";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { withWelcome } from "#lib/components/members/welcome.js";
 
@@ -85,7 +84,8 @@
       console.error("Accepting the invite failed:", err);
       acceptError = describeSubmitError(
         err,
-        "We could not add you to this instance. Try again in a moment."
+        "We could not add you to this instance. Try again in a moment.",
+        { member_invite_own: "You made this invite, so you cannot accept it. Ask another member to invite you." }
       );
     } finally {
       isAccepting = false;
@@ -136,16 +136,14 @@
         challengeToken,
       });
 
-      if (result.accessToken) {
-        await setAuthCookies({
-          accessToken: result.accessToken,
-          refreshToken: result.refreshToken ?? undefined,
-          expiresIn: result.expiresIn ?? undefined,
-        });
+      const issuedCodes = result.recoveryCodes ?? [];
+      if (!(await validateSession(result.accessToken, issuedCodes))) {
+        passkeyError = signInFailedError();
+        return;
       }
 
       registrationComplete = true;
-      recoveryCodes = result.recoveryCodes ?? [];
+      recoveryCodes = issuedCodes;
     } catch (err) {
       console.error("Passkey registration from invite failed:", err);
       passkeyError = describePasskeyError(
@@ -156,6 +154,14 @@
     } finally {
       isRegistering = false;
     }
+  }
+
+  // The member is already signed in here, so the step cannot hold the join up: it skips itself
+  // wherever it does not apply.
+  function askForRecoveryEmail() {
+    const params = new URLSearchParams({ next: withWelcome(resolve("")) });
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- a fixed same-origin route
+    return goto(`/join/recovery-email?${params.toString()}`, { replace: true });
   }
 
   function goHome(joined = false) {
@@ -210,7 +216,7 @@
       <Card.Content>
         <RecoveryCodes
           codes={recoveryCodes}
-          onContinue={() => goHome(true)}
+          onContinue={askForRecoveryEmail}
           continueLabel="Continue to Nocturne"
         />
       </Card.Content>
@@ -277,7 +283,7 @@
     {:else}
       <!-- Not authenticated — show OIDC + passkey options -->
       <Card.Header class="space-y-1 text-center">
-        <Artwork
+        <RevealArtwork
           icon={fingerprintArtwork}
           palette="water"
           motion="auto"

@@ -1,11 +1,17 @@
 using Nocturne.API.Multitenancy;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Nightscout;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using System.Collections.Concurrent;
+using System.Collections.Specialized;
+using System.Net.WebSockets;
+using System.Web;
 using SocketIOClient;
+using SocketIOClient.Common;
+using SocketIOClient.Protocol.WebSocket;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.BackgroundServices;
@@ -23,6 +29,21 @@ public class NightscoutConnectorBackgroundService
     private readonly ActiveTenantSnapshot _activeTenants;
 
     private readonly ConcurrentDictionary<Guid, SocketIO> _socketClients = new();
+
+    /// <summary>
+    /// The address, and when, of each tenant's last failed WebSocket upgrade. Held in memory only: the
+    /// address can carry a secret path or token, so it is never stored or logged.
+    /// </summary>
+    private readonly ConcurrentDictionary<Guid, FailedUpgrade> _failedUpgrades = new();
+
+    private sealed record FailedUpgrade(Uri Address, DateTimeOffset At);
+
+    /// <summary>
+    /// How long a site whose WebSocket upgrade failed is connected on polling without trying the
+    /// upgrade again. A fixed proxy is found within a day, and a site that still refuses costs one
+    /// failed attempt a day.
+    /// </summary>
+    internal static readonly TimeSpan UpgradeRetryPeriod = TimeSpan.FromDays(1);
 
     /// <summary>
     /// Reconnection budget for a tenant's Socket.IO client. SocketIOClient bounds the whole
@@ -147,41 +168,43 @@ public class NightscoutConnectorBackgroundService
             ? config.Url
             : config.RealtimeUrl;
 
-        if (ResolveListenerBaseUrl(realtimeUrl, tenantSlug) is not { } socketUrl)
+        if (ResolveListenerBaseUrl(realtimeUrl, tenantSlug) is not { } resolvedUrl)
             return;
 
-        var client = new SocketIO(new Uri(socketUrl), new SocketIOOptions
+        var address = NightscoutAddress.Resolve(resolvedUrl);
+
+        // SocketIOClient does not fall back to polling when the WebSocket upgrade fails, as behind a
+        // proxy that does not pass Upgrade on: it waits out the connect, and dials a WebSocket on every
+        // reconnect after it. A site whose upgrade failed is connected again on polling alone, and
+        // stays on polling until UpgradeRetryPeriod passes or its address changes.
+        SocketIO? client;
+        if (UpgradeIsKnownToFail(tenantId, address))
         {
-            Reconnection = true,
-            ReconnectionAttempts = ReconnectionAttempts,
-            ReconnectionDelayMax = ReconnectionDelayMaxMs,
-        });
-
-        foreach (var evt in new[] { "dataUpdate", "create", "update" })
-            client.On(evt, _ => { RequestImmediateSync(tenantId); return Task.CompletedTask; });
-
-        try
-        {
-            using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            connectCts.CancelAfter(ConnectTimeout);
-
-            await client.ConnectAsync(connectCts.Token);
+            Logger.LogDebug(
+                "Connecting Socket.IO for tenant {TenantSlug} on polling, as its WebSocket upgrade failed before",
+                tenantSlug);
+            (client, _) = await ConnectListenerAsync(
+                tenantId, tenantSlug, address, config.ApiSecret, upgrade: false, cancellationToken);
         }
-        catch (Exception ex)
+        else
         {
-            client.Dispose();
+            bool upgradeFailed;
+            (client, upgradeFailed) = await ConnectListenerAsync(
+                tenantId, tenantSlug, address, config.ApiSecret, upgrade: true, cancellationToken);
+            if (upgradeFailed)
+            {
+                _failedUpgrades[tenantId] = new FailedUpgrade(address.BaseUri, Clock.GetUtcNow());
+                (client, _) = await ConnectListenerAsync(
+                    tenantId, tenantSlug, address, config.ApiSecret, upgrade: false, cancellationToken);
+            }
+            else if (client is not null)
+            {
+                _failedUpgrades.TryRemove(tenantId, out _);
+            }
+        }
 
-            // The service is shutting down — let the caller unwind rather than reporting a failure.
-            if (cancellationToken.IsCancellationRequested)
-                throw;
-
-            Logger.LogWarning(
-                ex,
-                "Failed to connect Socket.IO for tenant {TenantSlug} at {Url}, will rely on polling",
-                tenantSlug, socketUrl);
-
+        if (client is null)
             return;
-        }
 
         if (!_socketClients.TryAdd(tenantId, client))
         {
@@ -193,6 +216,176 @@ public class NightscoutConnectorBackgroundService
             "Started real-time listener for Nightscout tenant {TenantSlug}",
             tenantSlug);
     }
+
+    private bool UpgradeIsKnownToFail(Guid tenantId, NightscoutAddress address) =>
+        _failedUpgrades.TryGetValue(tenantId, out var failed)
+        && failed.Address == address.BaseUri
+        && Clock.GetUtcNow() - failed.At < UpgradeRetryPeriod;
+
+    /// <summary>
+    /// The tenant's listener, connected, or null with the failure logged. <c>UpgradeFailed</c> is
+    /// true when the connect failed after the site answered over polling, which is where the WebSocket
+    /// upgrade starts.
+    /// </summary>
+    private async Task<(SocketIO? Client, bool UpgradeFailed)> ConnectListenerAsync(
+        Guid tenantId,
+        string tenantSlug,
+        NightscoutAddress address,
+        string? apiSecret,
+        bool upgrade,
+        CancellationToken cancellationToken)
+    {
+        var client = NewClient(
+            address,
+            _serviceProvider.GetRequiredService<IHttpClientFactory>(),
+            _serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>(),
+            upgrade);
+
+        foreach (var evt in new[] { "dataUpdate", "create", "update" })
+            client.On(evt, _ => { RequestImmediateSync(tenantId); return Task.CompletedTask; });
+
+        // Nightscout sends data events only to a socket that has authorized with read access, and
+        // forgets it on every reconnect. It answers authorize with a full dataUpdate, so each
+        // (re)connect syncs once: the catch-up for whatever changed while the socket was down.
+        var authorize = AuthorizeMessage(apiSecret, address.Token);
+        client.OnConnected += (_, _) => Observe(AuthorizeAsync(client, authorize, tenantSlug), tenantSlug);
+
+        try
+        {
+            using var deadline = new CancellationTokenSource(ConnectTimeout, Clock);
+            using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+
+            await client.ConnectAsync(connectCts.Token);
+            return (client, false);
+        }
+        catch (Exception ex)
+        {
+            var upgradeFailed = client.Options.Transport == TransportProtocol.WebSocket;
+            client.Dispose();
+
+            // The service is shutting down — let the caller unwind rather than reporting a failure.
+            if (cancellationToken.IsCancellationRequested)
+                throw;
+
+            if (upgradeFailed)
+            {
+                Logger.LogInformation(
+                    ex,
+                    "The Socket.IO WebSocket upgrade failed for tenant {TenantSlug} at {Url}, connecting on polling",
+                    tenantSlug, address.Origin);
+            }
+            else
+            {
+                Logger.LogWarning(
+                    ex,
+                    "Failed to connect Socket.IO for tenant {TenantSlug} at {Url}, will rely on polling",
+                    tenantSlug, address.Origin);
+            }
+
+            return (null, upgradeFailed);
+        }
+    }
+
+    /// <summary>
+    /// A client for the Socket.IO endpoint of <paramref name="address"/>. The client reads a URL's
+    /// path as a Socket.IO namespace, so a site under a sub-path is reached by its origin and the
+    /// endpoint path instead. The URL's query goes with the handshake, as it goes with every read.
+    /// Its polling transport sends through the
+    /// <see cref="NightscoutConnectorInstaller.RealtimeHttpClientName"/> connector client, which keeps
+    /// the site's path out of telemetry, in place of the <see cref="HttpClient"/> the library would
+    /// build itself. Each WebSocket it opens, on the upgrade and on every reconnect after it, goes
+    /// through that client's handlers with its default headers (<see cref="ConnectorClientWebSocket"/>).
+    /// It connects only through a connector client (<see cref="ConnectorClientHandler.Guarded"/>):
+    /// with any other under that name, the connect fails before a request leaves.
+    /// Without <paramref name="upgrade"/> it stays on polling.
+    /// </summary>
+    internal static SocketIO NewClient(
+        NightscoutAddress address,
+        IHttpClientFactory clients,
+        IHttpMessageHandlerFactory handlers,
+        bool upgrade = true)
+    {
+        var options = new SocketIOOptions
+        {
+            Path = address.SocketIoPath,
+            AutoUpgrade = upgrade,
+            Reconnection = true,
+            ReconnectionAttempts = ReconnectionAttempts,
+            ReconnectionDelayMax = ReconnectionDelayMaxMs,
+        };
+        if (address.Query is { } query)
+            options.Query = HandshakeQuery(query);
+
+        return new SocketIO(
+            new Uri(address.Origin),
+            options,
+            services =>
+            {
+                services.AddSingleton(_ => ConnectorClientHandler.GuardedClient(
+                    clients, handlers, NightscoutConnectorInstaller.RealtimeHttpClientName));
+                services.AddScoped<IWebSocketClient>(provider => new ConnectorClientWebSocket(
+                    handlers,
+                    NightscoutConnectorInstaller.RealtimeHttpClientName,
+                    provider.GetRequiredService<HttpClient>().DefaultRequestHeaders));
+            });
+    }
+
+    /// <summary>
+    /// <paramref name="query"/> as SocketIOClient takes it. The client ignores a query on the URL it
+    /// is given and form-encodes each value of <see cref="SocketIOOptions.Query"/> (a space as
+    /// <c>+</c>, a <c>+</c> as <c>%2B</c>), so each value is form-decoded here and the handshake
+    /// carries the bytes the reads send, up to the case of a percent escape. A key given twice is
+    /// the one shape it cannot carry: the client joins its values with a comma.
+    /// </summary>
+    internal static NameValueCollection HandshakeQuery(string query) => HttpUtility.ParseQueryString(query);
+
+    /// <summary>
+    /// The <c>authorize</c> message Nightscout's own web client sends: the SHA-1 of the API secret
+    /// and the access token, each only when there is one. With neither, Nightscout gives the
+    /// socket its default role, which reads on a site that is readable without a secret.
+    /// </summary>
+    internal static Dictionary<string, object> AuthorizeMessage(string? apiSecret, string? token)
+    {
+        var message = new Dictionary<string, object> { ["client"] = "web", ["history"] = 1 };
+        if (NightscoutConnectorService.ApiSecretHeaderValue(apiSecret) is { } secret)
+            message["secret"] = secret;
+        if (!string.IsNullOrEmpty(token))
+            message["token"] = token;
+        return message;
+    }
+
+    private async Task AuthorizeAsync(SocketIO client, Dictionary<string, object> message, string tenantSlug)
+    {
+        try
+        {
+            await client.EmitAsync("authorize", [message]);
+        }
+        catch (Exception ex) when (ex is SocketIOClient.Exceptions.ConnectionException
+                                       or SocketIOClient.Session.ConnectionFailedException
+                                       or InvalidOperationException or ObjectDisposedException or IOException
+                                       or HttpRequestException or WebSocketException or TimeoutException
+                                       or OperationCanceledException)
+        {
+            Logger.LogWarning(
+                ex,
+                "Could not authorize the Socket.IO listener for tenant {TenantSlug}, will rely on polling",
+                tenantSlug);
+        }
+    }
+
+    /// <summary>
+    /// Logs a fault of <paramref name="authorizing"/> that <see cref="AuthorizeAsync"/> did not
+    /// expect. It runs from an event handler that nothing awaits, so the fault is observed here.
+    /// </summary>
+    private void Observe(Task authorizing, string tenantSlug) =>
+        authorizing.ContinueWith(
+            faulted => Logger.LogWarning(
+                faulted.Exception,
+                "Authorizing the Socket.IO listener for tenant {TenantSlug} failed, will rely on polling",
+                tenantSlug),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
 
     private static async Task DisconnectAndDisposeAsync(SocketIO client)
     {

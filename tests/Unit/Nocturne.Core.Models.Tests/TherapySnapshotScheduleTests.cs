@@ -27,7 +27,7 @@ public class TherapySnapshotScheduleTests
     ];
 
     private static TherapySnapshot Snapshot(List<ScheduleEntry> entries) =>
-        new(3, 30, null, null, 0, entries, entries, entries);
+        new(3, 30, null, null, 0, entries, entries);
 
     private static string Fingerprint(TherapySnapshot snapshot)
     {
@@ -49,7 +49,6 @@ public class TherapySnapshotScheduleTests
         var withSeconds = Snapshot(WithSeconds(1.0, 0.8, 1.2));
         var at = At(hour);
 
-        Assert.Equal(withSeconds.BasalRateAt(at), timeOnly.BasalRateAt(at));
         Assert.Equal(withSeconds.SensitivityAt(at), timeOnly.SensitivityAt(at));
         Assert.Equal(withSeconds.CarbRatioAt(at), timeOnly.CarbRatioAt(at));
     }
@@ -57,10 +56,10 @@ public class TherapySnapshotScheduleTests
     [Fact]
     public void EntryWithOnlyTime_IsInForceFromItsTime()
     {
-        var snapshot = Snapshot(TimeOnly(1.0, 0.8, 1.2));
+        var snapshot = Snapshot(TimeOnly(10, 8, 12));
 
-        Assert.Equal(0.8, snapshot.BasalRateAt(At(12)));
-        Assert.Equal(1.0, snapshot.BasalRateAt(At(3)));
+        Assert.Equal(8, snapshot.SensitivityAt(At(12)));
+        Assert.Equal(10, snapshot.SensitivityAt(At(3)));
     }
 
     [Fact]

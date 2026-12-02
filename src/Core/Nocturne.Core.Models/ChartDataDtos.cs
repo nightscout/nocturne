@@ -27,8 +27,8 @@ public class DashboardChartData
     /// <summary>Basal rate time series with scheduled rate and delivery origin.</summary>
     public List<BasalPoint> BasalSeries { get; set; } = new();
 
-    /// <summary>Default basal rate from the active profile (U/hr).</summary>
-    public double DefaultBasalRate { get; set; }
+    /// <summary>The scheduled basal rate from the active profile (U/hr), or null where no schedule is in force.</summary>
+    public double? DefaultBasalRate { get; set; }
 
     /// <summary>Maximum basal rate in the time window, used for Y-axis scaling.</summary>
     public double MaxBasalRate { get; set; }
@@ -77,6 +77,12 @@ public class DashboardChartData
 
     /// <summary>Override spans from <see cref="StateSpan"/> records with <see cref="StateSpanCategory.Override"/>.</summary>
     public List<ChartStateSpanDto> OverrideSpans { get; set; } = new();
+
+    /// <summary>
+    /// Temporary targets from <see cref="StateSpan"/> records with
+    /// <see cref="StateSpanCategory.TemporaryTarget"/>, cancelled ones left out.
+    /// </summary>
+    public List<ChartTemporaryTargetDto> TemporaryTargetSpans { get; set; } = new();
 
     /// <summary>Activity spans (exercise, illness, travel, sleep sessions) merged from state spans and sleep data.</summary>
     public List<ChartStateSpanDto> ActivitySpans { get; set; } = new();
@@ -163,9 +169,8 @@ public class BasalPoint
     public double Rate { get; set; }
 
     /// <summary>
-    /// The rate the basal schedule called for at this instant, or <c>null</c> when
-    /// there is no therapy profile to read one from. Consumers fall back to
-    /// <see cref="Rate"/> rather than substituting a placeholder.
+    /// The rate the basal schedule called for at this instant, or <c>null</c> when no schedule
+    /// covers it. A null is no scheduled rate: it is not <see cref="Rate"/>, and nothing stands in for it.
     /// </summary>
     public double? ScheduledRate { get; set; }
     public BasalDeliveryOrigin Origin { get; set; }
@@ -288,6 +293,22 @@ public enum ChartSpanKind
     /// A span projected from a <see cref="SleepSession"/>. <see cref="ChartStateSpanDto.Category"/> is null.
     /// </summary>
     Sleep
+}
+
+/// <summary>
+/// A temporary target for chart rendering, its bounds in mg/dL whatever unit it was uploaded in.
+/// A single-value target has <see cref="Low"/> equal to <see cref="High"/>.
+/// </summary>
+public class ChartTemporaryTargetDto
+{
+    public string Id { get; set; } = "";
+    public long StartMills { get; set; }
+    public long? EndMills { get; set; }
+    public double Low { get; set; }
+    public double High { get; set; }
+
+    /// <summary>The uploader's reason, such as "Eating Soon".</summary>
+    public string? Reason { get; set; }
 }
 
 /// <summary>

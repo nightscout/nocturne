@@ -1,4 +1,4 @@
-using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Connectors.Core.Models;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
@@ -16,6 +16,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.ConnectorPublishing;
 
@@ -33,7 +34,6 @@ public class TreatmentPublisherTests
     private readonly Mock<IDeviceEventRepository> _mockDeviceEventRepository;
     private readonly Mock<IPatientInsulinRepository> _mockPatientInsulinRepository;
     private readonly Mock<IBasalRateResolver> _mockBasalRateResolver;
-    private readonly Mock<ITherapySettingsResolver> _mockTherapySettingsResolver;
     private readonly TreatmentPublisher _publisher;
 
     public TreatmentPublisherTests()
@@ -55,15 +55,11 @@ public class TreatmentPublisherTests
         _mockDeviceEventRepository = new Mock<IDeviceEventRepository>();
         _mockPatientInsulinRepository = new Mock<IPatientInsulinRepository>();
         _mockBasalRateResolver = new Mock<IBasalRateResolver>();
-        _mockTherapySettingsResolver = new Mock<ITherapySettingsResolver>();
 
         // Default: resolver returns a constant 1.0 U/hr. Individual tests override as needed.
         _mockBasalRateResolver
             .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Func<long, double>)(_ => 1.0));
-        _mockTherapySettingsResolver
-            .Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+            .ReturnsAsync((Func<long, double?>)(_ => 1.0));
 
         _publisher = CreatePublisher(Mock.Of<IAuditContext>());
     }
@@ -82,11 +78,10 @@ public class TreatmentPublisherTests
             _mockDeviceEventRepository.Object,
             _mockPatientInsulinRepository.Object,
             _mockBasalRateResolver.Object,
-            _mockTherapySettingsResolver.Object,
             Mock.Of<IPatientDeviceStamper>(),
             auditContext,
             new PublishSkipTally(),
-            Mock.Of<ITenantAccessor>(), NullLogger<TreatmentPublisher>.Instance
+            new SettableTenantAccessor(), NullLogger<TreatmentPublisher>.Instance
         );
     }
 
@@ -163,16 +158,98 @@ public class TreatmentPublisherTests
         written.Should().ContainSingle().Which.Id.Should().Be("aaps-2");
     }
 
-    [Fact]
-    public async Task PublishTreatmentsAsync_ReturnsFalse_OnException()
+    [Theory]
+    [MemberData(nameof(StoreFailureTests.StoreFailures), MemberType = typeof(StoreFailureTests))]
+    public async Task PublishTreatmentsAsync_ReturnsFalse_OnAStoreFailure(Exception failure)
     {
         _mockTreatmentService
             .Setup(s => s.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("test error"));
+            .ThrowsAsync(failure);
 
         var result = await _publisher.PublishTreatmentsAsync(new List<Treatment>(), "test-source", WriteOrigin.Live);
 
         result.Should().BeFalse();
+    }
+
+    [Theory]
+    [MemberData(nameof(StoreFailureTests.Defects), MemberType = typeof(StoreFailureTests))]
+    public async Task PublishTreatmentsAsync_Propagates_ADefect(Exception defect)
+    {
+        _mockTreatmentService
+            .Setup(s => s.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(defect);
+
+        var act = () => _publisher.PublishTreatmentsAsync(new List<Treatment>(), "test-source", WriteOrigin.Live);
+
+        (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(defect);
+    }
+
+    [Theory]
+    [MemberData(nameof(StoreFailureTests.StoreFailures), MemberType = typeof(StoreFailureTests))]
+    public async Task PublishRecentTreatmentsAsync_ReportsAFailure_WhenTheSelectionHitsAStoreFailure(Exception failure)
+    {
+        _mockTreatmentService
+            .Setup(d => d.SelectForRepublishAsync(
+                It.IsAny<string>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(failure);
+
+        var written = await _publisher.PublishRecentTreatmentsAsync(
+            [new Treatment { Id = "t-1" }], "nightscout-connector", WriteOrigin.Live);
+
+        written.Should().BeNull();
+    }
+
+    [Theory]
+    [MemberData(nameof(StoreFailureTests.Defects), MemberType = typeof(StoreFailureTests))]
+    public async Task PublishRecentTreatmentsAsync_Propagates_ADefectInTheSelection(Exception defect)
+    {
+        _mockTreatmentService
+            .Setup(d => d.SelectForRepublishAsync(
+                It.IsAny<string>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(defect);
+
+        var act = () => _publisher.PublishRecentTreatmentsAsync(
+            [new Treatment { Id = "t-1" }], "nightscout-connector", WriteOrigin.Live);
+
+        (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(defect);
+    }
+
+    [Theory]
+    [MemberData(nameof(StoreFailureTests.StoreFailures), MemberType = typeof(StoreFailureTests))]
+    public async Task PublishRecentTreatmentsAsync_ReportsAFailure_WhenTheSpanWriteHitsAStoreFailure(Exception failure)
+    {
+        var shortened = new Treatment { Id = "ov-1", EventType = "Temporary Override", Duration = 30 };
+        _mockTreatmentService
+            .Setup(d => d.SelectForRepublishAsync(
+                It.IsAny<string>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TreatmentRepublish([], [shortened]));
+        _mockTreatmentService
+            .Setup(s => s.RepublishSpansAsync(
+                It.IsAny<string>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(failure);
+
+        var written = await _publisher.PublishRecentTreatmentsAsync([shortened], "nightscout-connector", WriteOrigin.Live);
+
+        written.Should().BeNull();
+    }
+
+    [Theory]
+    [MemberData(nameof(StoreFailureTests.Defects), MemberType = typeof(StoreFailureTests))]
+    public async Task PublishRecentTreatmentsAsync_Propagates_ADefectInTheSpanWrite(Exception defect)
+    {
+        var shortened = new Treatment { Id = "ov-1", EventType = "Temporary Override", Duration = 30 };
+        _mockTreatmentService
+            .Setup(d => d.SelectForRepublishAsync(
+                It.IsAny<string>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TreatmentRepublish([], [shortened]));
+        _mockTreatmentService
+            .Setup(s => s.RepublishSpansAsync(
+                It.IsAny<string>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(defect);
+
+        var act = () => _publisher.PublishRecentTreatmentsAsync([shortened], "nightscout-connector", WriteOrigin.Live);
+
+        (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(defect);
     }
 
     [Fact]
@@ -309,7 +386,7 @@ public class TreatmentPublisherTests
         // A connector that flattens algorithmic adjustments emits these as Scheduled.
         _mockBasalRateResolver
             .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Func<long, double>)(_ => 1.0));
+            .ReturnsAsync((Func<long, double?>)(_ => 1.0));
 
         var startTs = new DateTime(2026, 5, 14, 12, 0, 0, DateTimeKind.Utc);
         var records = new List<TempBasal>
@@ -342,7 +419,7 @@ public class TreatmentPublisherTests
     {
         _mockBasalRateResolver
             .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Func<long, double>)(_ => 1.0));
+            .ReturnsAsync((Func<long, double?>)(_ => 1.0));
 
         var records = new List<TempBasal>
         {
@@ -370,7 +447,7 @@ public class TreatmentPublisherTests
         // 0.025 U/hr is the typical pump rate increment. Below that should not trigger reclassification.
         _mockBasalRateResolver
             .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Func<long, double>)(_ => 1.0));
+            .ReturnsAsync((Func<long, double?>)(_ => 1.0));
 
         var records = new List<TempBasal>
         {
@@ -437,7 +514,7 @@ public class TreatmentPublisherTests
     {
         _mockBasalRateResolver
             .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Func<long, double>)(_ => 1.0));
+            .ReturnsAsync((Func<long, double?>)(_ => 1.0));
 
         var ts = new DateTime(2026, 5, 14, 12, 0, 0, DateTimeKind.Utc);
         var records = new List<TempBasal>
@@ -459,13 +536,13 @@ public class TreatmentPublisherTests
     }
 
     [Fact]
-    public async Task PublishTempBasalsAsync_SkipsReclassification_WhenNoTherapyData()
+    public async Task PublishTempBasalsAsync_SkipsReclassification_WhenNoScheduleIsInForce()
     {
         // First-sync scenario: no basal_schedules on file yet, so we can't determine what was
-        // programmed. Leave records as-is rather than mass-reclassifying against the fallback default.
-        _mockTherapySettingsResolver
-            .Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+        // programmed. Leave records as-is rather than reclassifying against a rate nobody set.
+        _mockBasalRateResolver
+            .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Func<long, double?>)(_ => null));
 
         var records = new List<TempBasal>
         {
@@ -484,9 +561,6 @@ public class TreatmentPublisherTests
         result.Should().BeTrue();
         records[0].Origin.Should().Be(TempBasalOrigin.Scheduled);
         records[0].ScheduledRate.Should().Be(0.4); // untouched
-        _mockBasalRateResolver.Verify(
-            r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()),
-            Times.Never);
     }
 
     [Fact]
@@ -520,7 +594,7 @@ public class TreatmentPublisherTests
         _mockTreatmentService
             .Setup(d => d.SelectForRepublishAsync(
                 "nightscout-connector", It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([changed]);
+            .ReturnsAsync(new TreatmentRepublish([changed], []));
         _mockTreatmentService
             .Setup(s => s.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new BulkWrite<Treatment>([], 0));
@@ -531,6 +605,49 @@ public class TreatmentPublisherTests
         written.Should().Be(1);
         _mockTreatmentService.Verify(s => s.CreateTreatmentsAsync(
             It.Is<IEnumerable<Treatment>>(ts => ts.Single().Id == "changed"), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mockTreatmentService.Verify(s => s.RepublishSpansAsync(
+            It.IsAny<string>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Live)]
+    [InlineData(WriteOrigin.Backfill)]
+    public async Task PublishRecentTreatmentsAsync_WritesSelectedSpansInPlaceUnderTheirFingerprints(WriteOrigin origin)
+    {
+        var auditContext = new AuditContext { AuthType = "bearer", SubjectId = Guid.NewGuid() };
+        var publisher = CreatePublisher(auditContext);
+        var shortened = new Treatment
+        {
+            Id = "ov-1", EventType = "Temporary Override", Duration = 30,
+            Created_at = "2026-03-01T12:00:00.000Z", DataSource = "nightscout-connector",
+        };
+        _mockTreatmentService
+            .Setup(d => d.SelectForRepublishAsync(
+                "nightscout-connector", It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TreatmentRepublish([], [shortened]));
+        bool? systemDuringWrite = null;
+        bool? fingerprintScoped = null;
+        _mockTreatmentService
+            .Setup(s => s.RepublishSpansAsync(
+                It.IsAny<string>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback(() =>
+            {
+                systemDuringWrite = auditContext.IsSystem;
+                fingerprintScoped = UpstreamFingerprintScope.IsOpen;
+            })
+            .ReturnsAsync(1);
+
+        var written = await publisher.PublishRecentTreatmentsAsync([shortened], "nightscout-connector", origin);
+
+        written.Should().Be(1);
+        systemDuringWrite.Should().BeTrue();
+        fingerprintScoped.Should().BeTrue("the span takes the fingerprint of the treatment it is written from");
+        _mockTreatmentService.Verify(s => s.RepublishSpansAsync(
+            "nightscout-connector", It.Is<IReadOnlyList<Treatment>>(ts => ts.Single().Id == "ov-1"), origin,
+            It.IsAny<CancellationToken>()), Times.Once);
+        _mockTreatmentService.Verify(s => s.CreateTreatmentsAsync(
+            It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -646,7 +763,7 @@ public class TreatmentPublisherTests
                 resolveFrom = from;
                 resolveTo = to;
             })
-            .ReturnsAsync((Func<long, double>)(_ => 1.0));
+            .ReturnsAsync((Func<long, double?>)(_ => 1.0));
 
         var first = new DateTime(2026, 5, 14, 12, 0, 0, DateTimeKind.Utc);
         var last = first.AddHours(6);
@@ -872,4 +989,20 @@ public class TreatmentPublisherTests
     }
 
     #endregion
+
+    [Fact]
+    public async Task GetStoredCarbIntakeIdsAsync_AnswersEachHeldLegacyIdWithItsStoredId()
+    {
+        var held = new CarbIntake { Id = Guid.CreateVersion7(), LegacyId = "glooko_food_a" };
+        _mockCarbIntakeRepository
+            .Setup(r => r.GetByLegacyIdsAsync(
+                It.Is<IEnumerable<string>>(ids => ids.SequenceEqual(new[] { "glooko_food_a", "glooko_food_b" })),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync([held]);
+
+        var stored = await _publisher.GetStoredCarbIntakeIdsAsync(
+            ["glooko_food_a", "glooko_food_b"], CancellationToken.None);
+
+        stored.Should().BeEquivalentTo(new Dictionary<string, Guid> { ["glooko_food_a"] = held.Id });
+    }
 }

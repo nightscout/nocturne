@@ -147,8 +147,8 @@ public class Program
             if (hostedService == null)
                 return Results.Problem("Demo data hosted service not found");
 
-            await hostedService.ReconfigureAsync(ct);
-            return Results.Ok(new { message = "Demo data reconfigured", state = hostedService.State.ToString(), timestamp = time.GetUtcNow().UtcDateTime });
+            var outcome = await hostedService.ReconfigureAsync(ct);
+            return DemoRegenerationResults.For(outcome, () => new { message = "Demo data reconfigured", state = hostedService.State.ToString(), timestamp = time.GetUtcNow().UtcDateTime });
         });
 
         app.MapPost("/regenerate", async (IServiceProvider sp, TimeProvider time, CancellationToken ct) =>
@@ -157,8 +157,8 @@ public class Program
             if (hostedService == null)
                 return Results.Problem("Demo data hosted service not found");
 
-            await hostedService.RegenerateDataAsync(ct);
-            return Results.Ok(new { message = "Demo data regeneration triggered", timestamp = time.GetUtcNow().UtcDateTime });
+            var outcome = await hostedService.RegenerateDataAsync(ct);
+            return DemoRegenerationResults.For(outcome, () => new { message = "Demo data regeneration triggered", timestamp = time.GetUtcNow().UtcDateTime });
         });
 
         app.MapGet("/status", (IServiceProvider sp, IDemoDataGenerator generator) =>

@@ -19,7 +19,7 @@ using Xunit.Abstractions;
 namespace Nocturne.API.Tests.Integration;
 
 /// <summary>An entry PUT or PATCH edits the stored reading it names, as the user who made it.</summary>
-[Collection(ApiIntegrationShards.One)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class EntryEditIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)

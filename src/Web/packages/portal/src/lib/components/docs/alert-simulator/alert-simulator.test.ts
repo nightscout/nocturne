@@ -27,6 +27,20 @@ describe('ticksFor', () => {
 		expect(ticks[4].context.last_reading_at).toBe('1970-01-01T00:10:00Z');
 	});
 
+	it('ticks at the start and each reading, and samples a gap every 5 minutes', () => {
+		const ticks = ticksFor(scenario([[2, 100], [4, 95], [17, 90]]));
+		expect(ticks.map((t) => [Date.parse(t.at) / MINUTE, t.reading])).toEqual([
+			[0, true],
+			[2, true],
+			[4, true],
+			[9, false],
+			[14, false],
+			[17, true],
+			[22, false],
+			[27, false],
+		]);
+	});
+
 	it('reads a tick before the first reading as fresh, not as no reading ever', () => {
 		const [first] = ticksFor(scenario([[5, 100]]));
 		expect(first.context.last_reading_at).toBe(first.at);
@@ -88,17 +102,20 @@ describe('replay in the shape the app reads', () => {
 
 	it('stores each rule as the API does, the root payload as its params', () => {
 		const [low, high] = ruleResponses(rules);
-		expect(low).toMatchObject({ conditionType: 'threshold', conditionParams: { direction: 'below', value: 70 }, severity: 'warning' });
-		expect(high).toMatchObject({ autoResolveEnabled: true });
+		expect(low).toMatchObject({ conditionType: 'threshold', conditionParams: { schema_version: 2, operator: '<', value: 70 }, severity: 'warning' });
+		expect(high).toMatchObject({ autoResolveEnabled: true, autoResolveParams: { schema_version: 2, type: 'sustained' } });
+		expect(high.autoResolveParams).toMatchObject({ sustained: { child: { rate_of_change: { operator: '<=', value: -1 } } } });
+		expect(high.autoResolveParams.sustained.child).not.toHaveProperty('schema_version');
 	});
 
-	it('names and colours each event by its rule, and leaves out cleared', () => {
+	it('names and colours each event by its rule, and leaves out the hysteresis transitions', () => {
 		const trace = SCENARIOS['overnight-low'];
 		const result = replayResult(trace, rules, [], {
 			order: [],
 			events: [
 				{ at: '2026-01-06T01:00:00Z', rule_id: rules[0].id, kind: 'fired' },
-				{ at: '2026-01-06T01:30:00Z', rule_id: rules[0].id, kind: 'cleared' },
+				{ at: '2026-01-06T01:30:00Z', rule_id: rules[0].id, kind: 'hysteresis_started' },
+				{ at: '2026-01-06T01:30:00.0000001Z', rule_id: rules[0].id, kind: 'closed' },
 			],
 			leaf_transitions: [{ rule_id: rules[0].id, leaves: [{ leaf_id: 0, points: [{ at_ms: 1, value: true }] }] }],
 			ticks: [],
@@ -116,7 +133,7 @@ describe('replay in the shape the app reads', () => {
 		responses.forEach((response, i) => {
 			const leaf = leaves[i].condition as Record<string, unknown>;
 			expect(response.conditionType).toBe(leaf.type);
-			expect(response.conditionParams).toEqual(leaf[leaf.type as string]);
+			expect(response.conditionParams).toEqual({ schema_version: 2, ...(leaf[leaf.type as string] as object) });
 		});
 		const wrapped = ruleResponses([
 			{ id: 'n', name: 'not', severity: 'critical', condition: { type: 'not', not: { child: defaultLeaf('iob') } } },
@@ -157,7 +174,7 @@ describe('replay in the shape the app reads', () => {
 });
 
 describe('tree', () => {
-	const below = (value: number): ConditionNode => ({ type: 'threshold', threshold: { direction: 'below', value } });
+	const below = (value: number): ConditionNode => ({ type: 'threshold', threshold: { operator: '<', value } });
 	const tree: ConditionNode = {
 		type: 'composite',
 		composite: {

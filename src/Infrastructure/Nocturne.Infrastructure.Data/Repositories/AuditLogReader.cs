@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Infrastructure.Data.Repositories;
@@ -12,9 +13,10 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// The scope's reader opens each context. Neither table has a governing share scope and neither
 /// is clamped (<c>ShareDataCategoriesGuardTests</c>): a public share sees none of their rows, and
 /// a history-clamped member sees full history. The two logs name the shared columns alike, so one
-/// query shape serves both and a log's own filter is the only part that differs.
+/// query shape serves both and a log's own filter is the only part that differs. A mutation filter by
+/// entity id also matches the keyed hash an <see cref="AuditHashedEntityIdAttribute"/> entity's rows record.
 /// </remarks>
-public class AuditLogReader(INocturneDbContextFactory contexts) : IAuditLogReader
+public class AuditLogReader(INocturneDbContextFactory contexts, IAuditEntityIdKey? entityIds = null) : IAuditLogReader
 {
     public async Task<PaginatedResponse<MutationAuditEntry>> GetMutationsAsync(
         AuditLogWindow window, MutationAuditFilter filter, CancellationToken ct = default)
@@ -24,8 +26,11 @@ public class AuditLogReader(INocturneDbContextFactory contexts) : IAuditLogReade
 
         if (!string.IsNullOrEmpty(filter.Action))
             rows = rows.Where(e => e.Action == filter.Action);
-        if (filter.EntityId.HasValue)
-            rows = rows.Where(e => e.EntityId == filter.EntityId.Value);
+        if (filter.EntityId is { } entityId)
+        {
+            var recorded = AuditedEntityIds.RecordedFor(entityId, entityIds).Select(id => (Guid?)id).ToList();
+            rows = rows.Where(e => recorded.Contains(e.EntityId));
+        }
 
         return await PageAsync(rows, window, e => new MutationAuditEntry(
             e.Id, e.CreatedAt, e.EntityType, e.EntityId, e.Action, e.ChangesJson, e.ActorSubjectId,

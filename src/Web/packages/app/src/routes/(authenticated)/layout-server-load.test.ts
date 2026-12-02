@@ -39,7 +39,7 @@ interface Situation {
   dashboardSlugs?: string[];
   /** The /api/v4/status document; a number rejects with that HTTP status. */
   status:
-    | { status?: string; tenantSlug?: string | null; anonymousReadAccess?: boolean; isDemo?: boolean }
+    | { status?: string; tenantSlug?: string | null; anonymousReadAccess?: boolean; isDemo?: boolean; demoKind?: string }
     | number;
   /** The passkey auth-status answer; a number rejects with that HTTP status. */
   authStatus: { onboardingCompleted?: boolean } | number;
@@ -51,6 +51,8 @@ interface Situation {
   cookies?: Record<string, string>;
   /** What the backup sign-in prompt endpoint answers; a number rejects with that HTTP status. */
   backupSignInPrompt?: { show: boolean } | number;
+  /** What the recovery email prompt endpoint answers; a number rejects with that HTTP status. */
+  recoveryEmailPrompt?: { show: boolean; hasAddress?: boolean } | number;
   /** The caller's tenant memberships; a number rejects with that HTTP status. */
   myTenants?: { slug: string; displayName?: string }[] | number;
 }
@@ -125,6 +127,13 @@ async function runLoad(situation: Situation) {
           backupSignInPromptReads++;
           apiCalls.push("prompt");
           const answer = situation.backupSignInPrompt ?? { show: false };
+          if (typeof answer === "number") throw { status: answer };
+          return answer;
+        },
+      },
+      recoveryEmailPrompt: {
+        getRecoveryEmailPrompt: async () => {
+          const answer = situation.recoveryEmailPrompt ?? { show: false };
           if (typeof answer === "number") throw { status: answer };
           return answer;
         },
@@ -425,6 +434,18 @@ describe("(authenticated) layout load — demo tenant sign-in", () => {
     ).resolves.toBe("/auth/login?returnUrl=%2Freports%3F__autologin%3D1");
   });
 
+  it("signs a visitor in on the demo host", async () => {
+    await expect(
+      redirectLocation({ ...demo, status: { status: "ok", isDemo: true, demoKind: "host" } })
+    ).resolves.toBe("/api/v4/demo/session?redirect=%2F%3F__autologin%3D1");
+  });
+
+  it("keeps a person of the demo clinic on the login page, where a session request is a 404", async () => {
+    await expect(
+      redirectLocation({ ...demo, status: { status: "ok", isDemo: true, demoKind: "person" } })
+    ).resolves.toBe("/auth/login?returnUrl=%2F");
+  });
+
   it("keeps a tenant that is not a demo on the login page", async () => {
     await expect(
       redirectLocation({ ...demo, status: { status: "ok", isDemo: false } })
@@ -717,6 +738,39 @@ describe("(authenticated) layout load: backup sign-in prompt", () => {
   });
 });
 
+describe("(authenticated) layout load: recovery email reminder", () => {
+  const tenant = { status: { status: "ok", tenantSlug: "sam" }, authStatus: { onboardingCompleted: true } };
+
+  it("hands the backend's answer to the layout", async () => {
+    const data = await runLoad({
+      host: `sam.${BASE}`,
+      ...tenant,
+      recoveryEmailPrompt: { show: true, hasAddress: true },
+    });
+
+    expect(data).toMatchObject({ showRecoveryEmailPrompt: true, recoveryEmailHasAddress: true });
+  });
+
+  it("waits for the backup sign-in prompt so one banner shows", async () => {
+    const data = await runLoad({
+      host: `sam.${BASE}`,
+      ...tenant,
+      backupSignInPrompt: { show: true },
+      recoveryEmailPrompt: { show: true },
+    });
+
+    expect(data).toMatchObject({ showBackupSignInPrompt: true, showRecoveryEmailPrompt: false });
+  });
+
+  it("hides the reminder rather than failing the shell when the read fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const data = await runLoad({ host: `sam.${BASE}`, ...tenant, recoveryEmailPrompt: 500 });
+
+    expect(data).toMatchObject({ showRecoveryEmailPrompt: false });
+  });
+});
+
 describe("(authenticated) layout load: the tenant switcher targets", () => {
   const tenantHost = {
     host: `acme.${BASE}`,
@@ -756,5 +810,31 @@ describe("(authenticated) layout load: the tenant switcher targets", () => {
     const data = await loadedData({ ...tenantHost, myTenants: 500 });
 
     expect(data.tenantTargets).toEqual([]);
+  });
+});
+
+describe("(authenticated) layout load: the sidebar's open state", () => {
+  const tenant = {
+    host: `sam.${BASE}`,
+    status: { status: "ok", tenantSlug: "sam" },
+    authStatus: { onboardingCompleted: true },
+  } as const;
+
+  it("opens the sidebar for a browser that never collapsed it", async () => {
+    const data = await runLoad(tenant);
+
+    expect(data).toMatchObject({ sidebarOpen: true });
+  });
+
+  it("keeps the sidebar collapsed for a browser that collapsed it", async () => {
+    const data = await runLoad({ ...tenant, cookies: { "sidebar:state": "false" } });
+
+    expect(data).toMatchObject({ sidebarOpen: false });
+  });
+
+  it("opens the sidebar for a browser that reopened it", async () => {
+    const data = await runLoad({ ...tenant, cookies: { "sidebar:state": "true" } });
+
+    expect(data).toMatchObject({ sidebarOpen: true });
   });
 });

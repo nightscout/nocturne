@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services;
 using Nocturne.Core.Contracts.Translations;
@@ -75,7 +76,6 @@ public partial class TranslationsController(
     [EnableRateLimiting(ServiceRegistrationExtensions.ContributionsRateLimitPolicy)]
     [ProducesResponseType(typeof(TranslationContributionResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType(StatusCodes.Status502BadGateway)]
     public async Task<ActionResult<TranslationContributionResponse>> SubmitContribution(
         [FromBody] TranslationContributionRequest request, CancellationToken ct)
@@ -128,7 +128,7 @@ public partial class TranslationsController(
         }
         catch (ContributionRejectedException ex)
         {
-            return Problem(detail: ex.Message, statusCode: 422, title: "Unprocessable Entity");
+            return this.BadRequestProblem(ex.Message);
         }
         // A caller that went away is not an upstream failure, and answering it is pointless. The
         // guard is on the token rather than the exception type because an HttpClient timeout also
@@ -161,7 +161,7 @@ public partial class TranslationsController(
         if (HttpContext.GetSubjectId() is null)
             return Unauthorized();
         if (!LocalePattern().IsMatch(locale))
-            return Problem(detail: $"Invalid locale: {locale}", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem($"Invalid locale: {locale}");
 
         return Ok(await draftService.GetDraftsAsync(locale, ct));
     }
@@ -181,7 +181,7 @@ public partial class TranslationsController(
         if (HttpContext.GetSubjectId() is null)
             return Unauthorized();
         if (!LocalePattern().IsMatch(request.Locale))
-            return Problem(detail: $"Invalid locale: {request.Locale}", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem($"Invalid locale: {request.Locale}");
         var entriesError = ValidateEntries(request.Entries, allowEmptyTranslations: true);
         if (entriesError is not null)
             return entriesError;
@@ -192,7 +192,7 @@ public partial class TranslationsController(
         }
         catch (TranslationDraftLimitExceededException ex)
         {
-            return Problem(detail: ex.Message, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(ex.Message);
         }
     }
 
@@ -206,7 +206,7 @@ public partial class TranslationsController(
         if (HttpContext.GetSubjectId() is null)
             return Unauthorized();
         if (!LocalePattern().IsMatch(locale))
-            return Problem(detail: $"Invalid locale: {locale}", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem($"Invalid locale: {locale}");
 
         await draftService.ClearDraftsAsync(locale, ct);
         return NoContent();
@@ -218,7 +218,6 @@ public partial class TranslationsController(
     [EnableRateLimiting(ServiceRegistrationExtensions.ContributionsRateLimitPolicy)]
     [ProducesResponseType(typeof(TranslationDraftSubmitResult), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType(StatusCodes.Status502BadGateway)]
     public async Task<ActionResult<TranslationDraftSubmitResult>> SubmitDrafts(
         [FromBody] SubmitTranslationDraftsRequest request, CancellationToken ct)
@@ -226,7 +225,7 @@ public partial class TranslationsController(
         if (HttpContext.GetSubjectId() is null)
             return Unauthorized();
         if (!LocalePattern().IsMatch(request.Locale))
-            return Problem(detail: $"Invalid locale: {request.Locale}", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem($"Invalid locale: {request.Locale}");
         var contributorError = ValidateContributor(request.Contributor, request.Note);
         if (contributorError is not null)
             return contributorError;
@@ -238,7 +237,7 @@ public partial class TranslationsController(
         }
         catch (ContributionRejectedException ex)
         {
-            return Problem(detail: ex.Message, statusCode: 422, title: "Unprocessable Entity");
+            return this.BadRequestProblem(ex.Message);
         }
         // Same policy as the contribution ingresses above, for the same reasons.
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -259,7 +258,7 @@ public partial class TranslationsController(
     internal ObjectResult? Validate(TranslationContributionRequest request, int maxEntries = MaxEntries)
     {
         if (!LocalePattern().IsMatch(request.Locale))
-            return Problem(detail: $"Invalid locale: {request.Locale}", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem($"Invalid locale: {request.Locale}");
 
         return ValidateEntries(request.Entries, allowEmptyTranslations: false, maxEntries)
             ?? ValidateContributor(request.Contributor, request.Note);
@@ -269,26 +268,26 @@ public partial class TranslationsController(
         List<TranslationEntryDto> entries, bool allowEmptyTranslations, int maxEntries = MaxEntries)
     {
         if (entries.Count is 0 || entries.Count > maxEntries)
-            return Problem(detail: $"Between 1 and {maxEntries} entries required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem($"Between 1 and {maxEntries} entries required");
 
         var seenKeys = new HashSet<(string, string)>();
         foreach (var entry in entries)
         {
             if (string.IsNullOrEmpty(entry.MsgId) || entry.MsgId.Length > MaxMsgIdLength)
-                return Problem(detail: "Each entry needs a msgid under 4096 characters", statusCode: 400, title: "Bad Request");
+                return this.BadRequestProblem("Each entry needs a msgid under 4096 characters");
             if (entry.Context?.Length > MaxContextLength)
-                return Problem(detail: "Entry context must be under 256 characters", statusCode: 400, title: "Bad Request");
+                return this.BadRequestProblem("Entry context must be under 256 characters");
             if ((entry.Translations.Count == 0 && !allowEmptyTranslations)
                 || entry.Translations.Count > MaxPluralForms
                 || entry.Translations.Any(t => string.IsNullOrEmpty(t) || t.Length > MaxTranslationLength))
-                return Problem(detail: "Each entry needs 1-8 non-empty translations under 8192 characters", statusCode: 400, title: "Bad Request");
+                return this.BadRequestProblem("Each entry needs 1-8 non-empty translations under 8192 characters");
             // Translation values are written verbatim into the committed .po
             // file, and the catalog escaper only handles \\ \" \n \t \r — any
             // other control character would land raw in the catalog.
             if (entry.Translations.Any(t => t.Any(ContributionValidation.IsDisallowedControlChar)))
-                return Problem(detail: "Translations cannot contain control characters", statusCode: 400, title: "Bad Request");
+                return this.BadRequestProblem("Translations cannot contain control characters");
             if (!seenKeys.Add((entry.Context ?? "", entry.MsgId)))
-                return Problem(detail: "Duplicate entry for the same msgid and context", statusCode: 400, title: "Bad Request");
+                return this.BadRequestProblem("Duplicate entry for the same msgid and context");
         }
 
         return null;
@@ -296,7 +295,7 @@ public partial class TranslationsController(
 
     private ObjectResult? ValidateContributor(ContributionContributorDto contributor, string? note) =>
         ContributionValidation.ValidateContributor(contributor, note) is { } reason
-            ? Problem(detail: reason, statusCode: 400, title: "Bad Request")
+            ? this.BadRequestProblem(reason)
             : null;
 
     /// <summary>

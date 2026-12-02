@@ -103,8 +103,24 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
     Task<IReadOnlyList<DeviceEvent>> GetAllCopiesAsync(
         DateTime from, DateTime to, IReadOnlyCollection<DeviceEventType> eventTypes, CancellationToken ct = default);
 
+    /// <summary>
+    /// <see cref="IPumpSnapshotRepository.GetArrivalsAsync"/> for the events of <paramref name="eventTypes"/> a
+    /// treatment was decomposed into, which carry its correlation id and legacy id, the copies deduplication
+    /// hides included.
+    /// </summary>
+    Task<IReadOnlyList<StoredArrival>> GetDecomposedArrivalsAsync(
+        DateTime from, DateTime? storedAfter, IReadOnlyCollection<DeviceEventType> eventTypes, int count,
+        CancellationToken ct = default);
+
     /// <summary>The events with <paramref name="ids"/>, deleted ones included, in no particular order.</summary>
     Task<IReadOnlyList<DeviceEvent>> GetIncludingDeletedAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+
+    /// <summary>
+    /// The first <paramref name="limit"/> events of <paramref name="eventTypes"/> in [<paramref name="from"/>,
+    /// <paramref name="to"/>), oldest first, the copies deduplication hides left out as <see cref="GetAsync"/> leaves them.
+    /// </summary>
+    Task<IReadOnlyList<DeviceEvent>> GetOfTypesAsync(
+        DateTime from, DateTime to, IReadOnlyCollection<DeviceEventType> eventTypes, int limit, CancellationToken ct = default);
 
     /// <summary>
     /// The events of <paramref name="eventTypes"/> in [<paramref name="from"/>, <paramref name="to"/>)

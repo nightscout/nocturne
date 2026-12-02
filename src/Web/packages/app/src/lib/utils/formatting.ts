@@ -22,7 +22,13 @@ import {
   relativeTime as sharedRelativeTime,
   type RelativeTimeOptions,
 } from "@nocturne/ui/relative-time";
-import type { OverallAverages, Treatment, TreatmentSummary } from "#lib/api/generated/nocturne-api-client.js";
+import type { OverallAverages, Treatment, TreatmentSummary } from "@nocturne/api-client";
+import {
+  formatClockTime,
+  formatHourLabel,
+  formatWeekdayDate as formatChartWeekdayDate,
+  type ChartFormat,
+} from "@nocturne/charts/core";
 
 // Re-export for backward compatibility
 export type { GlucoseUnits, OverallAverages, Treatment, TreatmentSummary };
@@ -37,6 +43,8 @@ export type { GlucoseUnits, OverallAverages, Treatment, TreatmentSummary };
 export {
   convertToDisplayUnits,
   convertFromDisplayUnits,
+  convertRateToDisplayUnits,
+  convertRateFromDisplayUnits,
   formatGlucoseValue,
   formatGlucoseDelta,
   getUnitLabel,
@@ -81,6 +89,18 @@ export function formatGlucoseRange(
  */
 export function bg(mgdl: number, units: GlucoseUnits = glucoseUnits.current) {
   return formatGlucoseValue(mgdl, units);
+}
+
+/**
+ * A glucose value as text in the viewer's unit, with mmol/L always to one place ("3.0", "10.0"), as a threshold
+ * is written. {@link bg} gives a number, which drops a trailing zero.
+ */
+export function bgText(mgdl: number, units: GlucoseUnits = glucoseUnits.current): string {
+  const digits = units === "mmol" ? 1 : 0;
+  return formatGlucoseValue(mgdl, units).toLocaleString(formatLocale(), {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
 }
 
 /**
@@ -152,9 +172,45 @@ export function formatLocale(): string {
   return regionFormat.current || preferredLanguage.current;
 }
 
+type ListType = "conjunction" | "disjunction" | "unit";
+
+function listFormat(type: ListType): Intl.ListFormat {
+  return new Intl.ListFormat(preferredLanguage.current, { style: "long", type });
+}
+
+/**
+ * A list as a phrase in the interface language: "a, b, and c" or "a, b, or c". The "unit" type is
+ * a list of things that are not alternatives: "a, b, c" in English, where other languages may
+ * add a word before the last item ("a, b und c"). The words belong to the language of the
+ * surrounding text, so the regional format does not apply.
+ */
+export function formatList(items: readonly string[], type: ListType = "conjunction"): string {
+  return listFormat(type).format(items);
+}
+
+/** The text `formatList` puts before each item after the first, for the interface to place between items it shows apart. */
+export function listSeparators(items: readonly string[], type: ListType = "unit"): string[] {
+  const separators: string[] = [];
+  let between = "";
+  let itemsSeen = 0;
+  for (const part of listFormat(type).formatToParts(items)) {
+    if (part.type === "element") {
+      if (itemsSeen > 0) separators.push(between);
+      between = "";
+      itemsSeen += 1;
+    } else if (itemsSeen > 0) between += part.value;
+  }
+  return separators;
+}
+
 /** Whether times render in 12-hour form under the viewer's time-format preference. */
 export function prefersHour12(): boolean {
   return timeFormat.current !== "24";
+}
+
+/** The viewer's time-format and regional-format preferences, as the chart package takes them. */
+export function chartFormat(): ChartFormat {
+  return { locale: formatLocale(), language: preferredLanguage.current, hour12: prefersHour12() };
 }
 
 /**
@@ -168,34 +224,12 @@ export function time(
   date: Date | string | number | null | undefined,
   opts: { compact?: boolean; seconds?: boolean } = {}
 ): string {
-  // Coerced for the reason {@link toDate} gives.
-  if (date == null) return "—";
-  const d = date instanceof Date ? date : new Date(date);
-  if (Number.isNaN(d.getTime())) return "—";
-  const options: Intl.DateTimeFormatOptions = {
-    hour: "numeric",
-    minute: opts.compact && prefersHour12() ? "numeric" : "2-digit",
-    hour12: prefersHour12(),
-  };
-  if (opts.seconds) options.second = "2-digit";
-  return d.toLocaleTimeString(formatLocale(), options);
+  return formatClockTime(date, chartFormat(), opts);
 }
 
-/**
- * Format an hour-granularity label using the global time format and language
- * preferences. Chart time axes tick on the hour, where `time`'s minutes are
- * noise; layerchart's own `format="hour"` emits no hour12 token and so falls
- * back to the browser locale, ignoring the preference entirely.
- * @param date - Date object or Unix milliseconds
- * @returns Formatted hour string (e.g. "2 pm", or "14" — 24-hour output is
- * zero-padded and may carry a locale suffix, e.g. "09" or "09 Uhr")
- */
+/** A time axis's hour label under the viewer's preferences; see {@link formatHourLabel}. */
 export function hourLabel(date: Date | number): string {
-  const d = typeof date === "number" ? new Date(date) : date;
-  return d.toLocaleTimeString(formatLocale(), {
-    hour: "numeric",
-    hour12: prefersHour12(),
-  });
+  return formatHourLabel(date, chartFormat());
 }
 
 /**
@@ -301,12 +335,7 @@ export function formatDateDetailed(dateString: string | undefined): string {
  * follow the regional format.
  */
 export function formatWeekdayDate(date: Date | string | number): string {
-  const d = date instanceof Date ? date : new Date(date);
-  return d.toLocaleDateString(formatLocale(), {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  });
+  return formatChartWeekdayDate(date, chartFormat());
 }
 
 /**
@@ -517,29 +546,7 @@ export function formatDateTimeCompact(date: Date | string | number | undefined):
 // Treatment & Insulin Formatting
 // =============================================================================
 
-/**
- * Formats an insulin value for display.
- * @param insulin The insulin value.
- * @returns The formatted insulin string.
- */
-export function formatInsulinDisplay(insulin: number | null | undefined): string {
-  if (insulin === undefined || insulin === null) {
-    return "N/A";
-  }
-  return insulin.toFixed(2);
-}
-
-/**
- * Formats a carb value for display.
- * @param carbs The carb value.
- * @returns The formatted carb string.
- */
-export function formatCarbDisplay(carbs: number | undefined): string {
-  if (carbs === undefined || carbs === null) {
-    return "N/A";
-  }
-  return carbs.toFixed(0);
-}
+export { formatInsulinDisplay, formatCarbDisplay } from "@nocturne/charts/core";
 
 export function formatInsulinToCarbRatio(
   gramsPerUnit: number | null | undefined,

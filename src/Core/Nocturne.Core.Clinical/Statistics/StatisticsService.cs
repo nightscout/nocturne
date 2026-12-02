@@ -4,6 +4,8 @@ using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Schedules;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
@@ -557,7 +559,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             }
         }
 
-        var isSufficient = completeness >= 70;
+        var isSufficient = completeness >= DataSufficiencyAssessment.MinimumCompleteness;
 
         string warningMessage = "";
         string recommendation = "";
@@ -659,6 +661,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         IEnumerable<Bolus> boluses,
         IEnumerable<CarbIntake> carbIntakes,
         int windowDays,
+        DateTime? startDate,
+        DateTime? endDate,
         DiabetesPopulation population = DiabetesPopulation.Type1Adult,
         ExtendedAnalysisConfig? config = null,
         TimeZoneInfo? timeZone = null
@@ -675,6 +679,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             carbIntakesList,
             windowDays,
             config ?? ConfigForPopulation(population),
+            startDate,
+            endDate,
             timeZone: timeZone
         );
 
@@ -2243,6 +2249,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     }
 
     /// <param name="Paired">Per bolus, in the order given, whether it pairs with a meal.</param>
+    /// <param name="Ratio">Grams of paired carbs per unit of meal insulin, rounded to one place; null when no meal has insulin.</param>
+    /// <param name="UnpairedCarbs">Grams of the meals no bolus pairs with.</param>
     private readonly record struct MealBolusPairing(double? Ratio, double UnpairedCarbs, bool[] Paired);
 
     /// <summary>
@@ -2291,22 +2299,55 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     private static readonly TimeSpan MirrorSkewTolerance = TimeSpan.FromMinutes(10);
 
     /// <summary>
-    /// The longest temp basal a pump accepts, so the longest an open record can still be running.
-    /// See <see cref="ClipOverlappingTempBasals"/>.
-    /// </summary>
-    private static readonly TimeSpan MaxOpenTempDuration = TimeSpan.FromHours(24);
-
-    /// <summary>
     /// Where to start reading temp basals for a window starting at <paramref name="windowStart"/>:
-    /// <see cref="MaxOpenTempDuration"/> before it, so an open temp, or a pump-set one (no pump
+    /// <see cref="TempBasal.MaxDuration"/> before it, so an open temp, or a pump-set one (no pump
     /// accepts longer), still running at the window's start is in the input. A closed segment longer
     /// than that which starts before this point is not read. A start-ordered read from here is a
     /// range scan on the start index.
     /// </summary>
     public static DateTime TempBasalReadStart(DateTime windowStart) =>
-        windowStart <= DateTime.MinValue + MaxOpenTempDuration
+        windowStart <= DateTime.MinValue + TempBasal.MaxDuration
             ? DateTime.MinValue
-            : windowStart - MaxOpenTempDuration;
+            : windowStart - TempBasal.MaxDuration;
+
+    /// <summary>
+    /// The <see cref="PumpSuspensions"/> of a window starting at <paramref name="windowStart"/>, read over
+    /// the time its temp basals are read over (<see cref="TempBasalReadStart"/> to <paramref name="to"/>) as
+    /// <see cref="IStateSpanRepository.GetByCategories"/> reads them, so a suspension still open when the
+    /// read starts is among them. Each one still open is <see cref="PumpSuspensions.ResumedBy"/> the
+    /// deliveries in its <see cref="PumpSuspensions.ResumeWindows"/> window, read over that window
+    /// whatever window the caller asked for. A suspension whose window ends at or before the temp basal
+    /// read start stays at its cap, which is before anything the caller reads, and reads no deliveries.
+    /// </summary>
+    /// <remarks>
+    /// The temp basal read takes the whole window: the repository cannot filter by rate, and any number
+    /// of zero-rate or suspended records may precede the first delivery, so no smaller limit finds it
+    /// correctly. A caller under the 24 hour history clamp does not see deliveries older than the
+    /// clamp, so a suspension that old ends at its cap for that caller.
+    /// </remarks>
+    public static async Task<PumpSuspensions> ReadPumpSuspensionsAsync(
+        IStateSpanRepository stateSpans,
+        ITempBasalRepository tempBasals,
+        IBolusRepository boluses,
+        DateTime windowStart,
+        DateTime to,
+        CancellationToken ct)
+    {
+        var suspensions = PumpSuspensions.Of(
+            (await stateSpans.GetByCategories([StateSpanCategory.PumpMode], TempBasalReadStart(windowStart), to, ct))
+            .GetValueOrDefault(StateSpanCategory.PumpMode) ?? []);
+        var readStartMills = TempBasalReadStart(windowStart).ToMills();
+        var reads = await Task.WhenAll(suspensions.ResumeWindows.Where(w => w.Before > readStartMills).Select(async w =>
+        {
+            var (from, until) = ((w.After + 1).ToUtcDateTime(), w.Before.ToUtcDateTime());
+            var temps = tempBasals.GetAsync(
+                from: from, to: until, device: null, source: null, limit: int.MaxValue, offset: 0, descending: false, ct: ct);
+            var first = boluses.GetAsync(
+                from: from, to: until, device: null, source: null, limit: 1, offset: 0, descending: false, ct: ct);
+            return (Temps: await temps, Boluses: await first);
+        }));
+        return suspensions.ResumedBy(reads.SelectMany(r => r.Temps), reads.SelectMany(r => r.Boluses));
+    }
 
     /// <summary>
     /// The longest a basal injection's piece runs (<see cref="BasalInjectionPieces"/>): a DIA
@@ -2417,7 +2458,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// no end is still running, so it runs to the earliest of: the next record of its stream; the
     /// first later start of a successor stream or of a stream that outranks it; the first record of
     /// any other stream that starts more than <see cref="MirrorSkewTolerance"/> after it; its start
-    /// plus <see cref="MaxOpenTempDuration"/>; and <paramref name="untilMills"/>. A successor is a
+    /// plus <see cref="TempBasal.MaxDuration"/>; and <paramref name="untilMills"/>. A successor is a
     /// stream whose first record starts after it:
     /// a stream that stops, as at a pump switch, cannot claim the time the stream that took over
     /// recorded after it. A stream that outranks it describes the pump wherever it has records, so a
@@ -2425,7 +2466,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// or before it ran beside it, as a mirror does, and a mirror's copy of the same running temp
     /// lands within the tolerance, so that copy cannot cut the temp short. A record of that stream
     /// past the tolerance shows the stream records on after this one went quiet, so it ends it. No
-    /// pump accepts a temp longer than <see cref="MaxOpenTempDuration"/>, so no record with no end
+    /// pump accepts a temp longer than <see cref="TempBasal.MaxDuration"/>, so no record with no end
     /// delivers past it, even where its own stream's next record comes days later after an upload
     /// gap. A mirror whose earlier records are not in the input reads
     /// as a successor, so a reader fetches with lookback before the window.
@@ -2449,13 +2490,23 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// are missing.
     /// </para>
     /// <para>
+    /// A suspended pump delivers nothing, so the time of <paramref name="suspensions"/> that no piece
+    /// covers is a zero-rate <see cref="TempBasalOrigin.Suspended"/> piece of the suspension's own.
+    /// A temp basal recorded over part of a suspension keeps that part, and a source that writes a
+    /// suspended temp as well as the suspension counts it once.
+    /// </para>
+    /// <para>
     /// The pieces are records again, so clipping them again changes nothing.
     /// </para>
     /// </remarks>
+    /// <param name="tempBasals">The temp basal records, in any order.</param>
+    /// <param name="suspensions">Read as no delivery wherever no temp basal covers them.</param>
     /// <param name="untilMills">
-    /// Where a record with no end stops: now, or the end of the window read when that ends first.
+    /// Where a record with no end stops: now, or the end of the window read when that ends first. A
+    /// suspension with no end stops as <see cref="PumpSuspensions.Until"/> says.
     /// </param>
-    public static List<TempBasal> ClipOverlappingTempBasals(IEnumerable<TempBasal> tempBasals, long untilMills)
+    public static List<TempBasal> ClipOverlappingTempBasals(
+        IEnumerable<TempBasal> tempBasals, PumpSuspensions suspensions, long untilMills)
     {
         var streams = tempBasals
             .GroupBy(tb => tb.DeviceId?.ToString() ?? tb.Device ?? string.Empty)
@@ -2488,6 +2539,13 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             covered = covered.Union(IntervalSet.Of(own));
         }
 
+        foreach (var suspension in suspensions.Until(untilMills))
+        {
+            var (start, end) = (suspension.StartMills, suspension.EndMills!.Value);
+            covered.ForEachGap(start, end, (from, to) => result.Add(suspension.WithSpan(from, to)));
+            covered = covered.Union(IntervalSet.Of(start, end));
+        }
+
         return [.. result.OrderBy(tb => tb.StartMills)];
     }
 
@@ -2502,11 +2560,11 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// is in the input.
     /// </remarks>
     public static List<TempBasal> DeliveredWithin(
-        IEnumerable<TempBasal> tempBasals, DateTime startDate, long untilMills)
+        IEnumerable<TempBasal> tempBasals, PumpSuspensions suspensions, DateTime startDate, long untilMills)
     {
         var startMills = startDate.ToMills();
         var result = new List<TempBasal>();
-        foreach (var tb in ClipOverlappingTempBasals(tempBasals, untilMills))
+        foreach (var tb in ClipOverlappingTempBasals(tempBasals, suspensions, untilMills))
         {
             var start = Math.Max(tb.StartMills, startMills);
             var end = Math.Min(tb.EndMills!.Value, untilMills);
@@ -2520,7 +2578,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
     private static long OpenEndBound(List<(string Key, List<TempBasal> Temps)> rankedStreams, int rank, long startMills)
     {
-        var bound = startMills + (long)MaxOpenTempDuration.TotalMilliseconds;
+        var bound = startMills + (long)TempBasal.MaxDuration.TotalMilliseconds;
         for (var r = 0; r < rankedStreams.Count; r++)
         {
             if (r == rank)
@@ -2539,9 +2597,12 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         tb.OriginEvidence == TempBasalOriginEvidence.Snapshot
         || tb.ApsSnapshotId is not null && tb.OriginEvidence != TempBasalOriginEvidence.OtherDevice;
 
-    private static bool IsAidUploaderTemp(TempBasal tb) =>
-        TempBasalOriginProvenance.IsAidUploader(tb.App, tb.App)
-        || TempBasalOriginProvenance.IsAidUploader(tb.Device, app: null);
+    private static bool IsAidUploaderTemp(TempBasal tb)
+    {
+        var uploader = TempBasalOriginProvenance.UploaderOf(tb.Device, tb.App, tb.LegacyId);
+        return TempBasalOriginProvenance.IsAidUploader(uploader, uploader)
+            || TempBasalOriginProvenance.IsAidUploader(tb.Device, app: null);
+    }
 
     /// <summary>
     /// The insulin (U) a delivered temp basal from <see cref="ClipOverlappingTempBasals"/> gave.
@@ -2558,6 +2619,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         IEnumerable<Bolus> boluses,
         IEnumerable<Bolus> algorithmBoluses,
         IEnumerable<TempBasal> tempBasals,
+        PumpSuspensions suspensions,
         IEnumerable<CarbIntake> carbIntakes,
         DateTime startDate,
         DateTime endDate,
@@ -2570,12 +2632,15 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         // Delivered basal splits into scheduled and additional. A temp below the scheduled rate
         // reduces the scheduled part only; a temp above it contributes the excess to additional.
-        // Additional never nets a below-schedule temp against a rising one.
+        // Additional never nets a below-schedule temp against a rising one. A temp with no schedule
+        // in force has no split, and then neither has the period: a split of part of it would read
+        // as the whole.
         var tempBasalInsulin = 0.0;
         var scheduledBasalInsulin = 0.0;
         var additionalBasalInsulin = 0.0;
+        var splitKnown = true;
         var tempBasalCount = 0;
-        foreach (var tb in DeliveredWithin(tempBasals, startDate, untilMills))
+        foreach (var tb in DeliveredWithin(tempBasals, suspensions, startDate, untilMills))
         {
             if (GetTempBasalInsulin(tb) is not { } insulin || insulin <= 0)
                 continue;
@@ -2591,13 +2656,11 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             }
             else if (tb.Origin == TempBasalOrigin.Scheduled)
             {
-                // Scheduled origin without explicit ScheduledRate — entire amount is scheduled
                 scheduledBasalInsulin += insulin;
             }
             else
             {
-                // No ScheduledRate and non-scheduled origin — attribute to additional
-                additionalBasalInsulin += insulin;
+                splitKnown = false;
             }
         }
 
@@ -2621,12 +2684,12 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var totalInsulin = stats.TotalBolus + totalBasal;
 
         stats.TotalBasal = ScaledRounding.Round(totalBasal, 2);
-        stats.ScheduledBasal = ScaledRounding.Round(scheduledBasalInsulin, 2);
-        stats.AdditionalBasal = ScaledRounding.Round(additionalBasalInsulin, 2);
+        stats.ScheduledBasal = splitKnown ? ScaledRounding.Round(scheduledBasalInsulin, 2) : null;
+        stats.AdditionalBasal = splitKnown ? ScaledRounding.Round(additionalBasalInsulin, 2) : null;
         stats.TotalInsulin = ScaledRounding.Round(totalInsulin, 2);
         stats.Tdd = ScaledRounding.Round(totalInsulin / stats.WindowDays, 1);
         stats.TotalBasalPerDay = ScaledRounding.Round(totalBasal / stats.WindowDays, 2);
-        stats.ScheduledBasalPerDay = ScaledRounding.Round(scheduledBasalInsulin / stats.WindowDays, 2);
+        stats.ScheduledBasalPerDay = splitKnown ? ScaledRounding.Round(scheduledBasalInsulin / stats.WindowDays, 2) : null;
         stats.BasalPercent =
             totalInsulin > 0 ? ScaledRounding.Round(totalBasal / totalInsulin * 100, 1) : 0;
         stats.BolusPercent =
@@ -2648,6 +2711,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         IEnumerable<Bolus> boluses,
         IEnumerable<Bolus> algorithmBoluses,
         IEnumerable<TempBasal> tempBasals,
+        PumpSuspensions suspensions,
         DateTime startDate,
         long untilMills,
         TimeZoneInfo userTimeZone,
@@ -2678,7 +2742,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             Accumulate(bolus.Mills, 0, bolus.Insulin, 0);
         }
 
-        foreach (var tb in DeliveredWithin(tempBasals, startDate, untilMills))
+        foreach (var tb in DeliveredWithin(tempBasals, suspensions, startDate, untilMills))
         {
             if (GetTempBasalInsulin(tb) is not { } basalInsulin || basalInsulin <= 0)
                 continue;
@@ -2740,7 +2804,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
             var displayDate = DateOnly
                 .ParseExact(dateKey, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
-                .ToString("MMM d");
+                .ToString("MMM d", CultureInfo.InvariantCulture);
 
             result.DailyData.Add(
                 new DailyBasalBolusRatioData
@@ -2784,6 +2848,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// </summary>
     public BasalAnalysisResponse CalculateBasalAnalysis(
         IEnumerable<TempBasal> tempBasals,
+        PumpSuspensions suspensions,
         DateTime startDate,
         DateTime endDate,
         long untilMills,
@@ -2791,7 +2856,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         IEnumerable<BasalInjection>? basalInjections = null
     )
     {
-        var tempBasalList = DeliveredWithin(tempBasals, startDate, untilMills);
+        var tempBasalList = DeliveredWithin(tempBasals, suspensions, startDate, untilMills);
+        var recordedTempBasals = DeliveredWithin(tempBasals, PumpSuspensions.None, startDate, untilMills);
         var injectionPieces = BasalInjectionsDeliveredWithin(basalInjections ?? [], startDate, untilMills);
         var dayCount = WindowDays(startDate, endDate);
 
@@ -2820,7 +2886,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 DistributeAcrossHourOfDay(segment.Start, segment.End, segment.Rate, userTimeZone, hourlyRates);
         }
 
-        foreach (var tb in tempBasalList)
+        foreach (var tb in recordedTempBasals)
         {
             if (tb.Rate is not { } rate)
                 continue;
@@ -2843,7 +2909,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         var basalStats = new BasalStats
         {
-            Count = tempBasalList.Count + injectionPieces.Count,
+            Count = recordedTempBasals.Count + injectionPieces.Count,
             AvgRate = totalDurationMs > 0 ? ScaledRounding.Round(rateTimeMs / totalDurationMs, 2) : 0,
             MinRate = allRates.Count > 0 ? ScaledRounding.Round(allRates.Min(), 2) : 0,
             MaxRate = allRates.Count > 0 ? ScaledRounding.Round(allRates.Max(), 2) : 0,
@@ -2935,6 +3001,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// <inheritdoc />
     public HourlyInsulinDeliveryResponse CalculateHourlyInsulinDelivery(
         IEnumerable<TempBasal> tempBasals,
+        PumpSuspensions suspensions,
         IEnumerable<Bolus> boluses,
         IEnumerable<Bolus> algorithmBoluses,
         DateTime startDate,
@@ -2959,7 +3026,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var basalDays = new HashSet<DateOnly>();
         var bolusDays = new HashSet<DateOnly>();
 
-        var basal = DeliveredWithin(tempBasals, startDate, untilMills)
+        var basal = DeliveredWithin(tempBasals, suspensions, startDate, untilMills)
             .Concat(BasalInjectionsDeliveredWithin(basalInjections ?? [], startDate, untilMills));
         foreach (var tb in basal)
         {
@@ -3082,7 +3149,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
     /// <summary>
     /// Adds a constant-rate delivery interval's insulin into per-local-hour-of-day
-    /// buckets, sliced by <see cref="LocalSlotBinning.Distribute"/>. Also records the local
+    /// buckets, sliced by <see cref="LocalSlotBinning.Distribute(long, long, TimeZoneInfo, int, Action{DateTime, long})"/>. Also records the local
     /// days the interval touches.
     /// </summary>
     private static void DistributeInsulinAcrossHourOfDay(
@@ -3104,7 +3171,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
     /// <summary>
     /// Adds (rate, overlapMs) entries to each local hour-of-day bucket the interval crosses,
-    /// sliced by <see cref="LocalSlotBinning.Distribute"/>.
+    /// sliced by <see cref="LocalSlotBinning.Distribute(long, long, TimeZoneInfo, int, Action{DateTime, long})"/>.
     /// </summary>
     private static void DistributeAcrossHourOfDay(
         long startMills,
@@ -3396,7 +3463,12 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             return null;
 
         var periodStart = reportStart ?? entries.Min(reading => reading.Timestamp);
-        var periodEnd = reportEnd ?? entries.Max(reading => reading.Timestamp);
+        // A window ending in the future has no readings owed past now, as in UntilMills.
+        var periodEnd = TimeBounds.Earlier(
+            reportEnd ?? entries.Max(reading => reading.Timestamp),
+            timeProvider.GetUtcNow().UtcDateTime);
+        if (periodEnd <= periodStart)
+            return null;
 
         var cadences = new Dictionary<Guid, double>();
         var windows = new List<(DateTime Start, DateTime End)>();
@@ -3405,9 +3477,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         {
             foreach (var device in cgmDevices)
             {
-                var windowStart =
-                    device.Start is { } start && start > periodStart ? start : periodStart;
-                var windowEnd = device.End is { } end && end < periodEnd ? end : periodEnd;
+                var windowStart = TimeBounds.Later(periodStart, device.Start);
+                var windowEnd = TimeBounds.Earlier(periodEnd, device.End);
                 if (windowEnd <= windowStart)
                     continue;
 
@@ -3444,8 +3515,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 foreach (var window in period)
                 {
                     credited.Add((
-                        start > window.Start ? start : window.Start,
-                        end < window.End ? end : window.End));
+                        TimeBounds.Later(start, window.Start),
+                        TimeBounds.Earlier(end, window.End)));
                 }
             }
         }

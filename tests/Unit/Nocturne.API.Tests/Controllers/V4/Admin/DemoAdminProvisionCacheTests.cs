@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.API.Controllers.V4.Admin;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
@@ -10,6 +11,8 @@ using Nocturne.API.Services.Demo;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Demo;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -153,35 +156,50 @@ public class DemoAdminProvisionCacheTests : IDisposable
 
         var tenantService = new Mock<ITenantService>();
         tenantService
-            .Setup(t => t.CreateWithoutOwnerAsync(DemoSlug, It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() =>
+            .Setup(t => t.CreateWithoutOwnerAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string slug, string displayName, CancellationToken _) =>
             {
                 using var db = _db.CreateContext();
                 var tenant = new TenantEntity
                 {
                     Id = Guid.CreateVersion7(),
-                    Slug = DemoSlug,
-                    DisplayName = "Nocturne Demo",
+                    Slug = slug,
+                    DisplayName = displayName,
                     IsActive = true,
                 };
                 db.Add(tenant);
+                db.TenantRoles.Add(new TenantRoleEntity
+                {
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant.Id,
+                    Name = "Clinician",
+                    Slug = RoleSeeds.Clinician,
+                    Permissions = [.. RoleSeeds.Permissions[RoleSeeds.Clinician]],
+                    IsSystem = true,
+                });
                 db.SaveChanges();
                 return new TenantCreatedDto(
                     tenant.Id, tenant.Slug, tenant.DisplayName, tenant.IsActive, DateTime.UtcNow);
             });
 
         var demoTenantService = new DemoTenantService(
-            dbFactory.Object.AsNocturneFactory(), new TenantRepository(dbFactory.Object.AsNocturneFactory()), new TenantMembershipRepository(dbFactory.Object.AsNocturneFactory()), new SubjectRepository(dbFactory.Object.AsNocturneFactory()),
+            dbFactory.Object.AsNocturneFactory(), new TenantRepository(dbFactory.Object.AsNocturneFactory()), new TenantMembershipRepository(dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off), new SubjectRepository(dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off),
+            Mock.Of<ISubjectDeletion>(),
             new EfFirstPartyTokenRepository(dbFactory.Object.AsNocturneFactory()),
             tenantService.Object,
             TestPublicAccessCache.Create(),
             Mock.Of<ITenantCache>(),
             TimeProvider.System,
-            new Mock<ILogger<DemoTenantService>>().Object);
+            new Mock<ILogger<DemoTenantService>>().Object, AccountLinkRoutes.Off,
+            new Nocturne.API.Services.Auth.GrantRevocationService(new Nocturne.API.Services.Auth.GuestSessionCacheService(new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()))),
+            new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()),
+            new PeopleViewRepository(dbFactory.Object.AsNocturneFactory()),
+            new FlagRuleRepository(dbFactory.Object.AsNocturneFactory()),
+            new Nocturne.API.Tests.Services.Demo.InMemoryGoals(TimeProvider.System).Scopes());
 
         return new DemoAdminController(
             tenantService.Object, demoTenantService,
-            new TenantRepository(dbFactory.Object.AsNocturneFactory()), new TenantMembershipRepository(dbFactory.Object.AsNocturneFactory()),
+            new TenantRepository(dbFactory.Object.AsNocturneFactory()), new TenantMembershipRepository(dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off),
             Mock.Of<IDemoDataPurge>());
     }
 

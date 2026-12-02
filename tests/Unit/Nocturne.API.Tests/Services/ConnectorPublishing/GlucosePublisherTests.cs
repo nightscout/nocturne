@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Connectors.Core.Models;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -8,7 +9,6 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Alerts;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -16,6 +16,7 @@ using Nocturne.Infrastructure.Data;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.Entries;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.ConnectorPublishing;
 
@@ -27,7 +28,6 @@ public class GlucosePublisherTests
     private readonly Mock<IMeterGlucoseRepository> _mockMeterGlucoseRepository;
     private readonly Mock<ICalibrationRepository> _mockCalibrationRepository;
     private readonly Mock<IPatientDeviceStamper> _mockPatientDeviceStamper;
-    private readonly Mock<ICanonicalAlertEvaluator> _mockAlertEvaluator;
     private readonly GlucosePublisher _publisher;
 
     public GlucosePublisherTests()
@@ -37,18 +37,17 @@ public class GlucosePublisherTests
         _mockMeterGlucoseRepository = new Mock<IMeterGlucoseRepository>();
         _mockCalibrationRepository = new Mock<ICalibrationRepository>();
         _mockPatientDeviceStamper = new Mock<IPatientDeviceStamper>();
-        _mockAlertEvaluator = new Mock<ICanonicalAlertEvaluator>();
 
         _publisher = new GlucosePublisher(
             _mockEntryService.Object,
+            Mock.Of<IDecomposedEntryKeys>(),
             _mockSensorGlucoseRepository.Object,
             _mockMeterGlucoseRepository.Object,
             _mockCalibrationRepository.Object,
             _mockPatientDeviceStamper.Object,
-            _mockAlertEvaluator.Object,
             Mock.Of<IAuditContext>(),
             new PublishSkipTally(),
-            Mock.Of<ITenantAccessor>(), NullLogger<GlucosePublisher>.Instance
+            new SettableTenantAccessor(), NullLogger<GlucosePublisher>.Instance
         );
     }
 
@@ -87,17 +86,32 @@ public class GlucosePublisherTests
         );
     }
 
-    [Fact]
-    public async Task PublishEntriesAsync_ReturnsFalse_OnException()
+    [Theory]
+    [MemberData(nameof(StoreFailureTests.StoreFailures), MemberType = typeof(StoreFailureTests))]
+    public async Task PublishEntriesAsync_ReturnsFalse_OnAStoreFailure(Exception failure)
     {
         _mockEntryService
             .Setup(s => s.CreateEntriesAsync(It.IsAny<IEnumerable<Entry>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("test error"));
+            .ThrowsAsync(failure);
 
         var result = await _publisher.PublishEntriesAsync(
             new List<Entry> { new() { Id = "1", Sgv = 120 } }, "test-source", WriteOrigin.Live);
 
         result.Should().BeFalse();
+    }
+
+    [Theory]
+    [MemberData(nameof(StoreFailureTests.Defects), MemberType = typeof(StoreFailureTests))]
+    public async Task PublishEntriesAsync_Propagates_ADefect(Exception defect)
+    {
+        _mockEntryService
+            .Setup(s => s.CreateEntriesAsync(It.IsAny<IEnumerable<Entry>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(defect);
+
+        var act = () => _publisher.PublishEntriesAsync(
+            new List<Entry> { new() { Id = "1", Sgv = 120 } }, "test-source", WriteOrigin.Live);
+
+        (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(defect);
     }
 
     [Fact]
@@ -111,39 +125,6 @@ public class GlucosePublisherTests
         _mockEntryService.Verify(
             s => s.CreateEntriesAsync(It.IsAny<IEnumerable<Entry>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
-        _mockAlertEvaluator.Verify(e => e.EvaluateAsync(It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task PublishEntriesAsync_EvaluatesAlerts_ForACgmReading()
-    {
-        var entries = new List<Entry> { new() { Id = "1", Sgv = 120 } };
-        _mockEntryService
-            .Setup(s => s.CreateEntriesAsync(It.IsAny<IEnumerable<Entry>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([.. entries]);
-
-        await _publisher.PublishEntriesAsync(entries, "test-source", WriteOrigin.Live);
-
-        _mockAlertEvaluator.Verify(e => e.EvaluateAsync(It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task PublishEntriesAsync_DoesNotEvaluateAlerts_ForABatchWithNoCgmReading()
-    {
-        // Fingersticks, calibrations and sensor-error sentinels are written but are not the
-        // trigger any glucose alert condition is written against.
-        var entries = new List<Entry> { new() { Id = "1", Mbg = 96 }, new() { Id = "2", Sgv = 0 } };
-        _mockEntryService
-            .Setup(s => s.CreateEntriesAsync(It.IsAny<IEnumerable<Entry>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([.. entries]);
-
-        var result = await _publisher.PublishEntriesAsync(entries, "test-source", WriteOrigin.Live);
-
-        result.Should().BeTrue();
-        _mockEntryService.Verify(
-            s => s.CreateEntriesAsync(It.IsAny<IEnumerable<Entry>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
-            Times.Once);
-        _mockAlertEvaluator.Verify(e => e.EvaluateAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -173,65 +154,32 @@ public class GlucosePublisherTests
             Times.Once);
     }
 
-    [Fact]
-    public async Task PublishSensorGlucoseAsync_EvaluatesAlerts_ForACgmReading()
+    [Theory]
+    [MemberData(nameof(StoreFailureTests.StoreFailures), MemberType = typeof(StoreFailureTests))]
+    public async Task PublishSensorGlucoseAsync_ReturnsFalse_OnAStoreFailure(Exception failure)
     {
-        // This is the alarm trigger for every v4 connector -- Dexcom, Libre, CareLink, Glooko,
-        // Tandem, twiist, Eversense, Tidepool, MyLife -- and nothing asserted on it.
-        var records = new List<SensorGlucose>
-        {
-            new() { Mgdl = 0, Timestamp = DateTime.UtcNow.AddMinutes(-5), DataSource = DataSources.DexcomConnector },
-            new() { Mgdl = 130, Timestamp = DateTime.UtcNow, DataSource = DataSources.DexcomConnector },
-        };
         _mockSensorGlucoseRepository
             .Setup(r => r.BulkCreateAsync(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([.. records]);
+            .ThrowsAsync(failure);
 
-        var result = await _publisher.PublishSensorGlucoseAsync(records, DataSources.DexcomConnector, WriteOrigin.Live);
+        var result = await _publisher.PublishSensorGlucoseAsync(
+            [new SensorGlucose { Mgdl = 120, Timestamp = DateTime.UtcNow }], DataSources.DexcomConnector, WriteOrigin.Live);
 
-        result.Should().BeTrue();
-        _mockAlertEvaluator.Verify(e => e.EvaluateAsync(It.IsAny<CancellationToken>()), Times.Once);
+        result.Should().BeFalse();
     }
 
-    [Fact]
-    public async Task PublishSensorGlucoseAsync_DoesNotEvaluateAlerts_ForSensorErrorSentinelsAlone()
+    [Theory]
+    [MemberData(nameof(StoreFailureTests.Defects), MemberType = typeof(StoreFailureTests))]
+    public async Task PublishSensorGlucoseAsync_Propagates_ADefect(Exception defect)
     {
-        // A batch of non-positive readings cannot move the canonical latest, so the pass could
-        // only re-decide a reading that was already evaluated when it landed.
-        var records = new List<SensorGlucose>
-        {
-            new() { Mgdl = 0, Timestamp = DateTime.UtcNow, DataSource = DataSources.DexcomConnector },
-        };
         _mockSensorGlucoseRepository
             .Setup(r => r.BulkCreateAsync(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([.. records]);
+            .ThrowsAsync(defect);
 
-        var result = await _publisher.PublishSensorGlucoseAsync(records, DataSources.DexcomConnector, WriteOrigin.Live);
+        var act = () => _publisher.PublishSensorGlucoseAsync(
+            [new SensorGlucose { Mgdl = 120, Timestamp = DateTime.UtcNow }], DataSources.DexcomConnector, WriteOrigin.Live);
 
-        result.Should().BeTrue();
-        _mockSensorGlucoseRepository.Verify(
-            r => r.BulkCreateAsync(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
-            Times.Once);
-        _mockAlertEvaluator.Verify(e => e.EvaluateAsync(It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task PublishSensorGlucoseAsync_EvaluatesAlerts_EvenWhenDedupDropsEveryWrittenRow()
-    {
-        // The gate reads the records the publisher was handed, not the rows BulkCreateAsync
-        // returned. Fail-safe by design: over-evaluating costs a watermark-suppressed pass,
-        // whereas gating on an empty dedup result would drop the alarm for a real reading.
-        var records = new List<SensorGlucose>
-        {
-            new() { Mgdl = 130, Timestamp = DateTime.UtcNow, DataSource = DataSources.DexcomConnector },
-        };
-        _mockSensorGlucoseRepository
-            .Setup(r => r.BulkCreateAsync(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
-
-        await _publisher.PublishSensorGlucoseAsync(records, DataSources.DexcomConnector, WriteOrigin.Live);
-
-        _mockAlertEvaluator.Verify(e => e.EvaluateAsync(It.IsAny<CancellationToken>()), Times.Once);
+        (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(defect);
     }
 
     [Fact]

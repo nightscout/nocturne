@@ -84,16 +84,20 @@ public class GlucoseStatusClassifier : IGlucoseStatusClassifier
                 continue;
             }
 
-            // STJ materializes the record with a null Direction when the property is
-            // absent from the JSON; such a rule cannot be bucketed.
-            if (condition is null || string.IsNullOrEmpty(condition.Direction))
+            // An `==` threshold, or one whose operator is absent (STJ materializes the record
+            // with a null Operator), alerts on neither side and cannot be bucketed.
+            if (condition is null || ThresholdSide.Of(condition.Operator) is not { } direction)
             {
                 if (condition is not null)
-                    _logger.LogWarning("Threshold rule {RuleId} has no direction; skipped", rule.Id);
+                    _logger.LogWarning("Threshold rule {RuleId} alerts on neither side; skipped", rule.Id);
                 continue;
             }
 
-            yield return (condition.Direction, (double)condition.Value, rule.Severity);
+            // A limit from a fact (a target, the newest reading) has no fixed value to bucket by.
+            if (condition.Value is not { } value)
+                continue;
+
+            yield return (direction, (double)value, rule.Severity);
         }
     }
 

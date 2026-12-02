@@ -8,6 +8,11 @@ namespace Nocturne.Core.Clinical.Treatments;
 /// <summary>IOB and COB at one tick, and where each came from.</summary>
 /// <param name="BolusIob">The bolus part of a calculated <paramref name="Iob"/>; null on a device's.</param>
 /// <param name="BasalIob">The net basal part of a calculated <paramref name="Iob"/>; null on a device's.</param>
+/// <param name="Mills">The tick, in Unix milliseconds.</param>
+/// <param name="Iob">Units.</param>
+/// <param name="IobSource">Device or calculated.</param>
+/// <param name="Cob">Grams.</param>
+/// <param name="CobSource">Device or calculated.</param>
 public readonly record struct IobCobTick(
     long Mills,
     double Iob,
@@ -32,7 +37,7 @@ public readonly record struct IobCobTick(
 /// contribute to IOB, and only carb intakes within 6 hours to COB, so the inner-loop work is
 /// O(ticks + active window) rather than O(ticks × treatments). The window is the longest DIA in
 /// play: the timeline's at <c>endTime</c> or the DIA of any bolus's or temp basal's own curve
-/// (<see cref="IobCalculator.CurveDia"/>), which the calculator reads in preference. Temp basals count as delivered
+/// (<see cref="IobCalculator.CurveDia"/>), which the calculator reads in preference. Temp basals and pump suspensions count as delivered
 /// (<see cref="StatisticsService.ClipOverlappingTempBasals"/>), one still running up to now or the
 /// window's end, whichever comes first,
 /// and each tick takes their net basal IOB up to the tick on the model
@@ -44,17 +49,28 @@ public static class IobCobSeries
 {
     private const long CobAbsorptionMs = 6L * 60 * 60 * 1000;
 
+    /// <param name="suspensions">Read beside the temp basals; see <see cref="StatisticsService.ClipOverlappingTempBasals"/>.</param>
     /// <param name="timeline">Covers at least <c>[startTime - DIA, endTime + 1)</c>.</param>
     /// <param name="scheduled">Over the same time as <paramref name="timeline"/>: it is read under every chunk of temp basal still on board at a tick.</param>
     /// <param name="deviceReadings">The APS and pump snapshots from <see cref="DeviceReportedValues.RecencyThresholdMs"/> before <paramref name="startTime"/>; null for none.</param>
-    /// <param name="nowMills">The present. A temp basal still running stops at it or at <paramref name="endTime"/>; see <see cref="StatisticsService.ClipOverlappingTempBasals"/>.</param>
+    /// <param name="nowMills">The present. A temp basal or suspension still running stops at it or at <paramref name="endTime"/>; see <see cref="StatisticsService.ClipOverlappingTempBasals"/>.</param>
     /// <returns>One tick at <paramref name="startTime"/> and every <paramref name="intervalMs"/> after it, up to and including <paramref name="endTime"/>.</returns>
+    /// <param name="iobCalculator">Used for a tick no device reported.</param>
+    /// <param name="cobCalculator">Used for a tick no device reported.</param>
+    /// <param name="boluses">Boluses in any order; one of no units is ignored.</param>
+    /// <param name="carbIntakes">Carb intakes in any order.</param>
+    /// <param name="tempBasals">Temp basals as read, before clipping; null for none.</param>
+    /// <param name="startTime">The first tick, in Unix milliseconds.</param>
+    /// <param name="endTime">The last tick that can be reached, in Unix milliseconds.</param>
+    /// <param name="intervalMs">The time between ticks in milliseconds.</param>
+    /// <param name="ct">Cancels the build.</param>
     public static List<IobCobTick> Build(
         IIobCalculator iobCalculator,
         ICobCalculator cobCalculator,
         IEnumerable<Bolus> boluses,
         IEnumerable<CarbIntake> carbIntakes,
         IEnumerable<TempBasal>? tempBasals,
+        PumpSuspensions suspensions,
         TherapyTimeline timeline,
         ScheduledBasal scheduled,
         DeviceReadings? deviceReadings,
@@ -74,11 +90,11 @@ public static class IobCobSeries
             .Where(c => c.Carbs > 0)
             .OrderBy(c => c.Mills)
             .ToList();
-        var sortedTempBasals = tempBasals is null ? null : StatisticsService.ClipOverlappingTempBasals(tempBasals, Math.Min(endTime, nowMills));
+        var sortedTempBasals = StatisticsService.ClipOverlappingTempBasals(tempBasals ?? [], suspensions, Math.Min(endTime, nowMills));
 
         var diaHours = timeline.SnapshotAt(endTime).Dia;
         foreach (var context in sortedBoluses.Select(b => b.InsulinContext)
-                     .Concat(sortedTempBasals?.Select(p => p.InsulinContext) ?? []))
+                     .Concat(sortedTempBasals.Select(p => p.InsulinContext)))
         {
             diaHours = Math.Max(diaHours, IobCalculator.CurveDia(context, diaHours));
         }
@@ -101,22 +117,16 @@ public static class IobCobSeries
                 insulinHi++;
             while (carbHi < sortedCarbs.Count && sortedCarbs[carbHi].Mills <= t)
                 carbHi++;
-            if (sortedTempBasals is not null)
-            {
-                while (basalHi < sortedTempBasals.Count && sortedTempBasals[basalHi].StartMills <= t)
-                    basalHi++;
-            }
+            while (basalHi < sortedTempBasals.Count && sortedTempBasals[basalHi].StartMills <= t)
+                basalHi++;
 
             while (insulinLo < insulinHi && sortedBoluses[insulinLo].Mills < t - diaMs)
                 insulinLo++;
             while (carbLo < carbHi && sortedCarbs[carbLo].Mills < t - CobAbsorptionMs)
                 carbLo++;
-            if (sortedTempBasals is not null)
-            {
-                // Pieces do not overlap, so they end in the order they start.
-                while (basalLo < basalHi && sortedTempBasals[basalLo].EndMills!.Value <= t - diaMs)
-                    basalLo++;
-            }
+            // Pieces do not overlap, so they end in the order they start.
+            while (basalLo < basalHi && sortedTempBasals[basalLo].EndMills!.Value <= t - diaMs)
+                basalLo++;
 
             var device = deviceReadings?.At(t, live: t <= nowMills && nowMills < t + intervalMs);
 
@@ -137,7 +147,7 @@ public static class IobCobSeries
                 var bolus = insulinCount > 0
                     ? iobCalculator.FromBoluses(sortedBoluses.GetRange(insulinLo, insulinCount), snapshot, t).Iob
                     : 0;
-                var basal = sortedTempBasals is not null && basalCount > 0
+                var basal = basalCount > 0
                     ? iobCalculator.FromTempBasals(sortedTempBasals.GetRange(basalLo, basalCount), snapshot, scheduled.Under, t, t).BasalIob ?? 0
                     : 0;
 
@@ -160,7 +170,7 @@ public static class IobCobSeries
                     ? cobCalculator.FromCarbIntakes(
                         sortedCarbs.GetRange(carbLo, carbCount),
                         sortedBoluses.GetRange(insulinLo, insulinCount),
-                        sortedTempBasals is not null && basalCount > 0
+                        basalCount > 0
                             ? sortedTempBasals.GetRange(basalLo, basalCount)
                             : null,
                         snapshot,

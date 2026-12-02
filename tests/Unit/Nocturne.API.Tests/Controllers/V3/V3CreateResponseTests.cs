@@ -38,7 +38,7 @@ public class V3CreateResponseTests
         writer
             .Setup(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Profile> p, CancellationToken _) =>
-                p.Select(x => { x.Id = StoredId; return x; }).ToList());
+                [.. p.Select(x => { x.Id = StoredId; return x; })]);
         var controller = WithContext(new ProfileController(
             Mock.Of<IProfileProjectionService>(),
             writer.Object,
@@ -55,8 +55,8 @@ public class V3CreateResponseTests
     {
         var repository = new Mock<IFoodRepository>();
         repository
-            .Setup(r => r.CreateFoodAsync(It.IsAny<IEnumerable<Food>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Food> f, CancellationToken _) =>
+            .Setup(r => r.CreateFoodAsync(It.IsAny<IEnumerable<Food>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Food> f, WriteOrigin _, CancellationToken _) =>
                 f.Select(x => { x.Id = StoredId; return x; }).ToList());
         var controller = WithContext(new FoodController(
             repository.Object,
@@ -143,7 +143,7 @@ public class V3CreateResponseTests
         var writer = new Mock<IProfileWriteService>();
         writer
             .Setup(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Profile> p, CancellationToken _) => p.ToList());
+            .ReturnsAsync((IEnumerable<Profile> p, CancellationToken _) => [.. p]);
         var controller = WithContext(new ProfileController(
             Mock.Of<IProfileProjectionService>(),
             writer.Object,
@@ -171,7 +171,6 @@ public class V3CreateResponseTests
         var controller = WithContext(new EntriesController(
             processing.Object,
             service.Object,
-            Mock.Of<ICanonicalAlertEvaluator>(),
             NullLogger<EntriesController>.Instance));
         return (controller, service);
     }

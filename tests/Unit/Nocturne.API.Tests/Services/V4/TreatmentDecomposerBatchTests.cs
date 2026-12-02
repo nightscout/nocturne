@@ -7,7 +7,6 @@ using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Treatments;
-using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Devices;
@@ -19,7 +18,6 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Mocks;
 using Npgsql;
 using Xunit;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -120,26 +118,21 @@ public class TreatmentDecomposerBatchTests : IDisposable
 
     private TreatmentDecomposer CreateDecomposer(IDeviceService deviceService)
     {
-        return new TreatmentDecomposer(
+        return TreatmentDecomposerDoubles.Build(
             _context.AsFactory(), _keys,
-            _bolusRepoMock.Object,
-            _tempBasalRepoMock.Object,
-            _carbRepoMock.Object,
-            _bgCheckRepoMock.Object,
-            _noteRepoMock.Object,
-            _deviceEventRepoMock.Object,
-            _bolusCalcRepoMock.Object,
-            _stateSpanServiceMock.Object,
-            ProfileActivationTestDeps.Repository(_context),
-            ProfileActivationTestDeps.Writer(_context),
-            _treatmentFoodServiceMock.Object,
-            deviceService,
-            Mock.Of<IPatientDeviceStamper>(),
-            _activeProfileResolverMock.Object,
-            _insulinRepoMock.Object,
-            TempBasalTestDeps.Rates(_basalRateResolverMock.Object),
-            Mock.Of<IAuditContext>(),
-            NullLogger<TreatmentDecomposer>.Instance, TimeProvider.System);
+            bolus: _bolusRepoMock.Object,
+            tempBasal: _tempBasalRepoMock.Object,
+            carbIntake: _carbRepoMock.Object,
+            bgCheck: _bgCheckRepoMock.Object,
+            note: _noteRepoMock.Object,
+            deviceEvent: _deviceEventRepoMock.Object,
+            bolusCalculation: _bolusCalcRepoMock.Object,
+            stateSpans: _stateSpanServiceMock.Object,
+            foods: _treatmentFoodServiceMock.Object,
+            devices: deviceService,
+            activeProfiles: _activeProfileResolverMock.Object,
+            insulin: _insulinRepoMock.Object,
+            relativeTempBasalRates: TempBasalTestDeps.Rates(_basalRateResolverMock.Object));
     }
 
     public void Dispose()
@@ -852,7 +845,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
         patientDevices
             .Setup(r => r.GetByDeviceIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
-        return new DeviceService(deviceRepo.Object, patientDevices.Object, MockTenantAccessor.Create().Object, DeviceDateClockDoubles.Utc());
+        return new DeviceService(deviceRepo.Object, patientDevices.Object, SettableTenantAccessor.Resolved(), DeviceDateClockDoubles.Utc());
     }
 
     /// <summary>
@@ -1101,11 +1094,21 @@ public class TreatmentDecomposerBatchTests : IDisposable
         public Task<HeldLegacyIds> GetHeldLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
             => keys.GetHeldLegacyIdsAsync(legacyIds, ct);
 
+        public Task<IReadOnlySet<string>> GetDeletedLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+            => keys.GetDeletedLegacyIdsAsync(legacyIds, ct);
+
+        public Task<IReadOnlyList<string>> GetLiveInvalidLegacyIdsAsync(CancellationToken ct = default)
+            => keys.GetLiveInvalidLegacyIdsAsync(ct);
+
+        public Task StoreDeletedAsync(
+            IReadOnlyCollection<V4Models.IV4Record> records, IReadOnlyCollection<StateSpan> spans, CancellationToken ct = default)
+            => keys.StoreDeletedAsync(records, spans, ct);
+
         public Task<ClientIdRekey> RekeyClientIdsAsync(
             string source, IReadOnlyList<ClientIdEquivalent> equivalents, CancellationToken ct = default)
             => keys.RekeyClientIdsAsync(source, equivalents, ct);
 
-        public Task<IReadOnlyDictionary<string, IReadOnlyList<string?>>> GetFingerprintsFromSourceAsync(
+        public Task<IReadOnlyDictionary<string, IReadOnlyList<StoredFingerprint>>> GetFingerprintsFromSourceAsync(
             string source, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
             => keys.GetFingerprintsFromSourceAsync(source, legacyIds, ct);
 
@@ -1218,11 +1221,11 @@ public class TreatmentDecomposerBatchTests : IDisposable
 
         var selected = await _decomposer.SelectForRepublishAsync("nightscout-connector", [copy]);
         adopted.Should().Be(0);
-        await _decomposer.ResolveStoredIdentitiesAsync(selected);
+        await _decomposer.ResolveStoredIdentitiesAsync(selected.Decompose);
         adopted.Should().Be(1);
         await _decomposer.DecomposeBatchAsync([copy], WriteOrigin.Live);
 
-        selected.Should().Equal(copy);
+        selected.Decompose.Should().Equal(copy);
         copy.Id.Should().Be(wireId);
         adopted.Should().Be(1);
         _bolusRepoMock.Verify(

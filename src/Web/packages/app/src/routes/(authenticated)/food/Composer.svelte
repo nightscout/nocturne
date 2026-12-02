@@ -6,12 +6,12 @@
 	import X from '@lucide/svelte/icons/x';
 	import { DEFAULT_PORTION, DEFAULT_GI, FoodFields } from '#lib/components/food/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { PaintedMoment, SubmitButton, toastSaved } from '#lib/forms/index.js';
+	import { PaintedMoment, SubmitButton, toastSaved, useToastSubmission } from '#lib/forms/index.js';
 	import { getFoodState } from './food-context.js';
 
 	interface Props {
-		/** Resolves to the created food, or null when the create failed. */
-		onadd: (food: Food) => Promise<Food | null>;
+		/** Rejects when the create fails. */
+		onadd: (food: Food) => Promise<unknown>;
 		onclose: () => void;
 	}
 
@@ -38,11 +38,11 @@
 	let draft = $state<Food>(emptyDraft());
 	let nameInput: HTMLInputElement | null = $state(null);
 
-	let saving = $state(false);
+	const adding = useToastSubmission('Failed to create food');
 	/** Foods added through "Save & add another"; the composer stays open to show them land. */
 	let addedAnother = $state(0);
 	const canSave = $derived(
-		!saving && !!draft.name && draft.carbs !== undefined && !!draft.portion
+		!adding.busy && !!draft.name && draft.carbs !== undefined && !!draft.portion
 	);
 
 	$effect(() => {
@@ -53,14 +53,7 @@
 		// The add is awaited and the buttons disabled meanwhile: a second click
 		// through an in-flight create would otherwise add the food twice.
 		if (!canSave) return;
-		saving = true;
-		let created: Food | null;
-		try {
-			created = await onadd(draft);
-		} finally {
-			saving = false;
-		}
-		if (!created) return;
+		if (!(await adding.run(() => onadd(draft)))) return;
 		if (addAnother) {
 			addedAnother++;
 			const keepPortion = draft.portion;

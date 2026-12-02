@@ -1,0 +1,57 @@
+{
+  "presets": [],
+  "historyLimited": false,
+  "facts": [
+    {
+      "fact": {
+        "dataset": "glucose_statistics",
+        "field": { "name": "timeInRangePercent", "label": "Time in consensus range", "kind": "percent", "unit": "%", "description": "Percent of the covered time with glucose in the consensus target range.", "permitted": true, "setting": false },
+        "kind": "period",
+        "range": "consensus",
+        "scopes": ["glucose.read", "reports.read"],
+        "maxDays": 90,
+        "band": { "kind": "inRange", "fromMgdl": 70, "toMgdl": 180 }
+      }
+    },
+    {
+      "fact": {
+        "dataset": "glucose_statistics",
+        "field": { "name": "timeBelow", "label": "Time below consensus range", "kind": "percent", "unit": "%", "description": "Percent of the covered time with glucose below the consensus target range (low and very low).", "permitted": true, "setting": false },
+        "kind": "period",
+        "range": "consensus",
+        "scopes": ["glucose.read", "reports.read"],
+        "maxDays": 90,
+        "band": { "kind": "below", "toMgdl": 70 }
+      }
+    },
+    {
+      "fact": {
+        "dataset": "glucose_statistics",
+        "field": { "name": "timeAbove", "label": "Time above consensus range", "kind": "percent", "unit": "%", "description": "Percent of the covered time with glucose above the consensus target range (high and very high).", "permitted": true, "setting": false },
+        "kind": "period",
+        "range": "consensus",
+        "scopes": ["glucose.read", "reports.read"],
+        "maxDays": 90,
+        "band": { "kind": "above", "fromMgdl": 180 }
+      }
+    },
+    {
+      "fact": {
+        "dataset": "glucose_statistics",
+        "field": { "name": "cv", "label": "CV", "kind": "percent", "unit": "%", "description": "Coefficient of variation: SD as a percent of the mean. 36% or less is the consensus target.", "permitted": true, "setting": false },
+        "kind": "period",
+        "scopes": ["glucose.read", "reports.read"],
+        "maxDays": 90
+      }
+    },
+    {
+      "fact": {
+        "dataset": "glucose_statistics",
+        "field": { "name": "mean", "label": "Mean glucose", "kind": "number", "unit": "mg/dL", "description": "The mean glucose, in the display unit.", "permitted": true, "setting": false },
+        "kind": "period",
+        "scopes": ["glucose.read", "reports.read"],
+        "maxDays": 90
+      }
+    }
+  ]
+}

@@ -1,18 +1,14 @@
-using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using Nocturne.API.Services.ChartData;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.V4;
 using Nocturne.Services.Demo.Configuration;
 using Nocturne.Services.Demo.Services;
-using Xunit;
 using Xunit.Abstractions;
 
 namespace Nocturne.API.Tests.Services.Seeding;
@@ -65,21 +61,20 @@ public class DemoLoopAnalysisTests(ITestOutputHelper output)
         var segments = new Mock<IBasalSegmentService>();
         segments.Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .Returns((long start, long end, CancellationToken _) => Clip(schedule, start, end));
-        var therapy = new Mock<ITherapySettingsResolver>();
-        therapy.Setup(t => t.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        var builder = new BasalSeriesBuilder(therapy.Object, segments.Object, NullLogger<BasalSeriesBuilder>.Instance);
+        var builder = new BasalSeriesBuilder(segments.Object, NullLogger<BasalSeriesBuilder>.Instance);
 
         var profile = DemoTherapyProfile.BuildProfile(config, DateTime.UtcNow, "Pacific/Auckland").Store[DemoTherapyProfile.ProfileName];
         static List<ScheduleEntry> Entries(IEnumerable<TimeValue> values) =>
             [.. values.Select(v => new ScheduleEntry { Time = v.Time, Value = v.Value, TimeAsSeconds = v.TimeAsSeconds })];
         var snapshot = new TherapySnapshot(
             profile.Dia, profile.CarbsHr, Zone, null, 0,
-            Entries(profile.Sens), Entries(profile.CarbRatio), Entries(profile.Basal));
+            Entries(profile.Sens), Entries(profile.CarbRatio));
         var timeline = new TherapyTimeline([new TherapySegment(from - DailyProfileCalculator.ActingMs, to + 1, snapshot)]);
 
-        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(temps, to);
-        var scheduled = new ScheduledBasal(timeline.BasalSegments(), []);
-        var series = builder.BuildAsync(clipped, from, to, snapshot.BasalRateAt(from), []).GetAwaiter().GetResult();
+        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(temps, PumpSuspensions.None, to);
+        var scheduled = new ScheduledBasal(
+            [.. Clip(schedule, from - DailyProfileCalculator.ActingMs, to + 1).ToBlockingEnumerable()], []);
+        var series = builder.BuildAsync(clipped, from, to, []).GetAwaiter().GetResult();
         var iob = new IobCalculator(null!, null!, null!, null!, null!, null!);
         var cob = new CobCalculator(NullLogger<CobCalculator>.Instance, iob, null!, null!, null!, null!);
 
@@ -102,7 +97,7 @@ public class DemoLoopAnalysisTests(ITestOutputHelper output)
                     boluses.Select(b => new InsulinDose(b.Mills, b.Insulin, b.Kind == BolusKind.Algorithm))),
                 Carbs = [.. carbs.Select(c => new CarbEvent(c.Mills, c.Carbs))],
                 IobCob = IobCobSeries.Build(
-                    iob, cob, boluses, carbs, temps, timeline, scheduled,
+                    iob, cob, boluses, carbs, temps, PumpSuspensions.None, timeline, scheduled,
                     DeviceReadings.Of(run.Snapshots.Select(s => new ApsIobCobPoint(s.Timestamp, s.Iob, s.Cob, null)), null),
                     from, to - 1, to - 1, 5 * Minute),
                 CalculatedIobCobTime = DailyProfileCalculator.CalculableIobCobTime(

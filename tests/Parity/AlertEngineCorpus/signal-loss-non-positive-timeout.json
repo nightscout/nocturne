@@ -8,10 +8,9 @@
       "name": "rule-1",
       "condition_type": "signal_loss",
       "condition_params": {
+        "schema_version": 2,
         "timeout_minutes": 0
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -19,19 +18,18 @@
       "name": "rule-2",
       "condition_type": "signal_loss",
       "condition_params": {
+        "schema_version": 2,
         "timeout_minutes": -5
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
       "id": "00000000-0000-0000-0000-000000000003",
       "name": "rule-3",
       "condition_type": "signal_loss",
-      "condition_params": {},
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
+      "condition_params": {
+        "schema_version": 2
+      },
       "auto_resolve_enabled": false
     }
   ],

@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 using Npgsql;
 using NpgsqlTypes;
@@ -37,11 +38,12 @@ public class JobLedgerRepository : IJobLedger
                 FROM (
                     SELECT due.id, due.next_due_at, j.cap,
                            row_number() OVER (PARTITION BY j.grp ORDER BY due.next_due_at) AS in_group
-                    FROM unnest(@jobs, @caps, @groups) AS j(job, cap, grp)
+                    FROM unnest(@jobs, @caps, @groups, @active_only) AS j(job, cap, grp, active_only)
                     CROSS JOIN LATERAL (
-                        SELECT id, next_due_at FROM job_ledger
-                        WHERE job = j.job AND next_due_at <= @now AND (lease_until IS NULL OR lease_until < @now)
-                        ORDER BY next_due_at
+                        SELECT l.id, l.next_due_at FROM job_ledger l
+                        WHERE l.job = j.job AND l.next_due_at <= @now AND (l.lease_until IS NULL OR l.lease_until < @now)
+                          AND NOT (j.active_only AND EXISTS (SELECT 1 FROM tenants t WHERE t.id = l.tenant_id AND NOT t.is_active))
+                        ORDER BY l.next_due_at
                         LIMIT j.cap
                         FOR UPDATE SKIP LOCKED) due) ranked
                 WHERE ranked.in_group <= ranked.cap
@@ -148,6 +150,7 @@ public class JobLedgerRepository : IJobLedger
         string holder,
         IReadOnlyDictionary<string, int> jobs,
         IReadOnlyDictionary<string, string> groups,
+        IReadOnlySet<string> activeTenantsOnly,
         int limit,
         DateTimeOffset now,
         DateTimeOffset leaseUntil,
@@ -171,6 +174,10 @@ public class JobLedgerRepository : IJobLedger
         command.Parameters.Add(new NpgsqlParameter("groups", NpgsqlDbType.Array | NpgsqlDbType.Text)
         {
             Value = claimable.Select(j => groups.GetValueOrDefault(j.Key, j.Key)).ToArray(),
+        });
+        command.Parameters.Add(new NpgsqlParameter("active_only", NpgsqlDbType.Array | NpgsqlDbType.Boolean)
+        {
+            Value = claimable.Select(j => activeTenantsOnly.Contains(j.Key)).ToArray(),
         });
 
         var leases = new List<JobLease>();
@@ -247,11 +254,14 @@ public class JobLedgerRepository : IJobLedger
     /// <summary>
     /// An immediate <see cref="RequestAsync(string, Guid?, TimeSpan, CancellationToken)"/> of
     /// <paramref name="job"/> for <paramref name="db"/>'s tenant, written in its open transaction, so the
-    /// request commits or rolls back with the write that needs the job. PostgreSQL only.
+    /// request commits or rolls back with the write that needs the job. Another provider has no
+    /// ledger and requests nothing.
     /// </summary>
-    internal static Task RequestInTransactionAsync(NocturneDbContext db, string job, CancellationToken ct) =>
-        db.Database.ExecuteSqlRawAsync(
-            RequestSql, RequestParameters(job, db.TenantId, DateTimeOffset.UtcNow, TimeSpan.Zero), ct);
+    public static Task RequestInTransactionAsync(NocturneDbContext db, string job, CancellationToken ct) =>
+        db.Database.IsNpgsql()
+            ? db.Database.ExecuteSqlRawAsync(
+                RequestSql, RequestParameters(job, db.TenantId, DateTimeOffset.UtcNow, TimeSpan.Zero), ct)
+            : Task.CompletedTask;
 
     private static NpgsqlParameter[] RequestParameters(string job, Guid? tenantId, DateTimeOffset now, TimeSpan after) =>
     [
@@ -259,7 +269,7 @@ public class JobLedgerRepository : IJobLedger
         Text("job", job),
         new NpgsqlParameter("tenant", NpgsqlDbType.Uuid) { Value = (object?)tenantId ?? DBNull.Value },
         Timestamp("now", now),
-        Timestamp("due", now + (after > TimeSpan.Zero ? after : TimeSpan.Zero)),
+        Timestamp("due", now + TimeBounds.Longer(after, TimeSpan.Zero)),
     ];
 
     /// <inheritdoc/>
@@ -289,7 +299,16 @@ public class JobLedgerRepository : IJobLedger
     public async Task<int> CountFailingAsync(CancellationToken ct)
     {
         await using var db = await _contexts.CreatePlatformAsync(ct);
-        return await db.JobLedger.CountAsync(j => j.Attempts > 0, ct);
+        return await db.JobLedger.CountAsync(
+            j => j.Attempts > 0 && !db.Tenants.Any(t => t.Id == j.TenantId && !t.IsActive),
+            ct);
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> IsPendingAsync(string job, Guid? tenantId, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreatePlatformAsync(ct);
+        return await db.JobLedger.AnyAsync(j => j.Job == job && j.TenantId == tenantId && j.NextDueAt != null, ct);
     }
 
     private static DateTimeOffset? Utc(DateTime? at) =>

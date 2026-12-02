@@ -72,10 +72,7 @@ public class SleepReportController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var displayDate))
-            return Problem(
-                detail: "Date must be in YYYY-MM-DD format.",
-                statusCode: StatusCodes.Status400BadRequest,
-                title: "Bad Request");
+            return this.BadRequestProblem("Date must be in YYYY-MM-DD format.");
 
         var report = await _service.GetSingleNightReportByDateAsync(displayDate, cancellationToken);
         if (report is null) return NotFound();

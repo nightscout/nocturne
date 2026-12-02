@@ -20,11 +20,12 @@
     bg,
     bgLabel,
     formatDateTimeCompact,
+    formatList,
     formatMediumDateTime,
     formatShortDate,
     hourLabel,
   } from "#lib/utils/formatting.js";
-  import type { GlucoseThresholds } from "#lib/utils/chart-colors.js";
+  import type { GlucoseThresholds } from "@nocturne/charts/core";
   import TimelineLane, { type LaneBandPoint, type LanePoint } from "./TimelineLane.svelte";
   import SpanLane from "./SpanLane.svelte";
   import { DAY_MS, attributeUnit, attributeValue, fractionOf, isSwitch } from "./timeline-format.js";
@@ -227,7 +228,7 @@
     if (basal || rate) {
       const scheduled = basal ? `${attributeValue(ProfileAttribute.Basal, basal.value)} U/h` : null;
       const given = rate ? `${(rate.rate ?? 0).toFixed(2)} U/h delivered` : null;
-      items.push({ label: "Basal", value: [scheduled, given].filter(Boolean).join(", ") });
+      items.push({ label: "Basal", value: formatList([scheduled, given].filter((part) => part !== null), "unit") });
     }
 
     const sensitivity = stepAt(lanes?.sensitivity, at);

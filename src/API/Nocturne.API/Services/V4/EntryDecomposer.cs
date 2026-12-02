@@ -1,17 +1,16 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Helpers;
+using Nocturne.API.Services.Entries;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
-using System.Linq;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
-using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities.V4;
-using Nocturne.API.Services.Entries;
 
 namespace Nocturne.API.Services.V4;
 
@@ -65,11 +64,11 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     /// (<see cref="DecomposerBase.SystemAttributedBatchWrites"/>); its id names the stored reading as
     /// reads resolve it (<see cref="EntryTable{TRecord}.Named"/>).
     /// </remarks>
-    public Task<DecompositionResult> DecomposeAsync(Entry entry, WriteOrigin origin, CancellationToken ct = default)
-        => DecomposeBatchAsync([entry], origin, edit: true, ct);
+    public async Task<DecompositionResult> DecomposeAsync(Entry entry, WriteOrigin origin, CancellationToken ct = default)
+        => await DecomposeBatchAsync([entry], origin, edit: true, ct);
 
     /// <inheritdoc />
-    public Task<DecompositionResult> DecomposeBatchAsync(
+    public Task<InvalidatingDecomposition<Entry>> DecomposeBatchAsync(
         IReadOnlyList<Entry> entries, WriteOrigin origin, CancellationToken ct = default)
         => DecomposeBatchAsync(entries, origin, edit: false, ct);
 
@@ -86,16 +85,18 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     /// other entry is pointed at the reading it names (<see cref="PointEntriesAtStoredRecordsAsync"/>),
     /// where a write-back echo is skipped too.
     /// </remarks>
-    private async Task<DecompositionResult> DecomposeBatchAsync(
+    private async Task<InvalidatingDecomposition<Entry>> DecomposeBatchAsync(
         IReadOnlyList<Entry> entries, WriteOrigin origin, bool edit, CancellationToken ct)
     {
-        var result = new DecompositionResult();
+        var result = new InvalidatingDecomposition<Entry>();
         if (entries.Count == 0)
             return result;
 
-        var sensor = new EntryTable<SensorGlucose>(_sensorGlucoseRepository);
-        var meter = new EntryTable<MeterGlucose>(_meterGlucoseRepository);
-        var calibration = new EntryTable<Calibration>(_calibrationRepository);
+        using var restated = OpenRestatedScope(entries.Select(e => (e.DataSource, e.Id)));
+
+        var sensor = new EntryTable<SensorGlucose>(_sensorGlucoseRepository, (entry, id) => BuildSensorGlucoseAsync(entry, id, ct));
+        var meter = new EntryTable<MeterGlucose>(_meterGlucoseRepository, (entry, id) => Task.FromResult(MapToMeterGlucose(entry, id)));
+        var calibration = new EntryTable<Calibration>(_calibrationRepository, (entry, id) => Task.FromResult(MapToCalibration(entry, id)));
 
         await sensor.ReadServedAsync(ServedIds("sgv"), ct);
         await meter.ReadServedAsync(ServedIds("mbg"), ct);
@@ -115,19 +116,28 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
 
         var correlationIds = await GetStoredCorrelationIdsAsync(entries.Select(e => e.Id), EntryTables, ct);
 
+        var batch = entries.Select((entry, index) => new BatchEntry(index, entry)).ToList();
+        var uploads = batch
+            .Where(b => !echoes.Contains(b.Entry) || (b.Entry.IsValid == false && !PulledFromNightscout(b.Entry)))
+            .ToList();
+        var invalid = new HashSet<Entry>(ReferenceEqualityComparer.Instance);
+        invalid.UnionWith(await sensor.SortInvalidAsync(OfType(uploads, "sgv"), OfType(batch, "sgv"), edit, correlationIds, ct));
+        invalid.UnionWith(await meter.SortInvalidAsync(OfType(uploads, "mbg"), OfType(batch, "mbg"), edit, correlationIds, ct));
+        invalid.UnionWith(await calibration.SortInvalidAsync(OfType(uploads, "cal"), OfType(batch, "cal"), edit, correlationIds, ct));
+
         var unsupportedTypes = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var entry in entries.Where(e => !echoes.Contains(e)))
+        foreach (var entry in entries.Where(e => !echoes.Contains(e) && !invalid.Contains(e)))
         {
             switch (entry.Type?.ToLowerInvariant())
             {
                 case "sgv":
-                    await sensor.AddAsync(entry, edit, correlationIds, id => BuildSensorGlucoseAsync(entry, id, ct), result);
+                    await sensor.AddAsync(entry, edit, correlationIds, result);
                     break;
                 case "mbg":
-                    await meter.AddAsync(entry, edit, correlationIds, id => Task.FromResult(MapToMeterGlucose(entry, id)), result);
+                    await meter.AddAsync(entry, edit, correlationIds, result);
                     break;
                 case "cal":
-                    await calibration.AddAsync(entry, edit, correlationIds, id => Task.FromResult(MapToCalibration(entry, id)), result);
+                    await calibration.AddAsync(entry, edit, correlationIds, result);
                     break;
                 default:
                     result.SkippedUnsupported++;
@@ -146,6 +156,13 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         await AttributeAsync(sensor.Models, DeviceAttributionCategories.SensorGlucose, ct);
         await AttributeAsync(meter.Models, DeviceAttributionCategories.MeterGlucose, ct);
 
+        using (SystemAttributedBatchWrites(_auditContext))
+        {
+            await sensor.SettleInvalidAsync(result, origin, ct);
+            await meter.SettleInvalidAsync(result, origin, ct);
+            await calibration.SettleInvalidAsync(result, origin, ct);
+        }
+
         using (edit ? null : SystemAttributedBatchWrites(_auditContext))
         {
             await sensor.WriteAsync(result, origin, ct);
@@ -154,6 +171,9 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         }
 
         return result;
+
+        static List<BatchEntry> OfType(IEnumerable<BatchEntry> entries, string type) =>
+            [.. entries.Where(b => string.Equals(b.Entry.Type, type, StringComparison.OrdinalIgnoreCase))];
 
         IEnumerable<string> ServedIds(string type) => entries
             .Where(e => string.Equals(e.Type, type, StringComparison.OrdinalIgnoreCase) && (edit || !PulledFromNightscout(e)))
@@ -235,12 +255,18 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     /// One reading table's part of a batch: the rows its served-shaped ids name, and the models it
     /// writes by legacy id or onto a stored row.
     /// </summary>
-    private sealed class EntryTable<TRecord>(ILegacyKeyedRepository<TRecord> repository)
+    private sealed class EntryTable<TRecord>(
+        ILegacyKeyedRepository<TRecord> repository, Func<Entry, Guid?, Task<TRecord>> map)
         where TRecord : class, IV4Record
     {
         private IReadOnlyList<TRecord> _served = [];
         private readonly List<TRecord> _upserts = [];
         private readonly List<(TRecord Stored, TRecord Model)> _ontoStored = [];
+        private readonly Dictionary<string, TRecord> _live = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _invalidatedLegacyIds = new(StringComparer.Ordinal);
+        private readonly HashSet<Guid> _invalidatedIds = [];
+        private readonly List<TRecord> _storedDeleted = [];
+        private readonly List<Entry> _invalidating = [];
 
         /// <summary>Every model the batch writes to the table, in batch order.</summary>
         public List<TRecord> Models { get; } = [];
@@ -290,11 +316,10 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         /// row by another id writes under that row's legacy id, or onto the row itself when it has none.
         /// </summary>
         public async Task AddAsync(
-            Entry entry, bool edit, Dictionary<string, Guid> correlationIds,
-            Func<Guid?, Task<TRecord>> map, DecompositionResult result)
+            Entry entry, bool edit, Dictionary<string, Guid> correlationIds, DecompositionResult result)
         {
             var stored = edit && entry.Id is { } id ? Named(id) : null;
-            var model = await map(stored?.CorrelationId ?? CorrelationIdFor(entry.Id, correlationIds));
+            var model = await map(entry, stored?.CorrelationId ?? CorrelationIdFor(entry.Id, correlationIds));
             Models.Add(model);
             result.CorrelationId ??= model.CorrelationId;
             if (stored is null)
@@ -313,6 +338,70 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             }
         }
 
+        /// <summary>
+        /// Sorts this table's uploads sent with <c>isValid: false</c> by <see cref="InvalidUploads{TUpload}"/>.
+        /// A client names a reading by its legacy id, by the 24-hex form the v1 reads serve it under,
+        /// or, in an edit, as <see cref="Named"/> resolves it. No id is synthetic: a reading the
+        /// creates match by its time alone is not one the upload names.
+        /// </summary>
+        /// <returns>The uploads the rule took, which write nothing live.</returns>
+        public async Task<IReadOnlyList<Entry>> SortInvalidAsync(
+            IReadOnlyList<BatchEntry> uploads, IReadOnlyList<BatchEntry> batch, bool edit,
+            Dictionary<string, Guid> correlationIds, CancellationToken ct)
+        {
+            if (!uploads.Any(u => u.Entry.IsValid == false))
+                return [];
+
+            var ids = uploads.Where(u => u.Entry.IsValid == false).Select(u => u.Entry.Id).OfType<string>()
+                .Distinct(StringComparer.Ordinal).ToList();
+            foreach (var record in await repository.GetByLegacyIdsAsync(ids, ct))
+                _live.TryAdd(record.LegacyId!, record);
+
+            var sorted = await InvalidUploads<BatchEntry>.SortAsync(uploads, batch, new InvalidUploadRule<BatchEntry>(
+                u => u.Entry.Id,
+                u => u.Index,
+                u => u.Entry.IsValid,
+                (u, valid) => u.Entry.IsValid = valid,
+                u => LiveNamedBy(u.Entry.Id!, edit) is not null,
+                _ => true,
+                repository.GetDeletedLegacyIdsAsync), ct);
+
+            foreach (var upload in sorted.Invalidating)
+            {
+                var record = LiveNamedBy(upload.Entry.Id!, edit)!;
+                _invalidating.Add(upload.Entry);
+                if (record.LegacyId is { } legacyId)
+                    _invalidatedLegacyIds.Add(legacyId);
+                else
+                    _invalidatedIds.Add(record.Id);
+            }
+
+            foreach (var upload in sorted.StoredDeleted)
+                _storedDeleted.Add(await map(upload.Entry, CorrelationIdFor(upload.Entry.Id, correlationIds)));
+
+            return [.. uploads.Where(u => u.Entry.IsValid == false).Select(u => u.Entry)];
+        }
+
+        private TRecord? LiveNamedBy(string id, bool edit) =>
+            _live.GetValueOrDefault(id) ?? (edit ? Named(id) : ByPrefix(id));
+
+        /// <summary>
+        /// Deletes the readings <see cref="SortInvalidAsync"/> found invalidated, and stores the other
+        /// invalid uploads as rows already deleted with no device attributed, so a deleted document
+        /// registers none.
+        /// </summary>
+        public async Task SettleInvalidAsync(InvalidatingDecomposition<Entry> result, WriteOrigin origin, CancellationToken ct)
+        {
+            if (_invalidatedLegacyIds.Count > 0 || _invalidatedIds.Count > 0)
+            {
+                await repository.InvalidateAsync(_invalidatedLegacyIds, _invalidatedIds, origin, ct);
+                foreach (var entry in _invalidating)
+                    result.AddInvalidated(entry);
+            }
+            if (_storedDeleted.Count > 0)
+                await repository.StoreDeletedAsync(_storedDeleted, ct);
+        }
+
         public async Task WriteAsync(DecompositionResult result, WriteOrigin origin, CancellationToken ct)
         {
             await BulkUpsertAsync(repository, _upserts, result, origin, ct);
@@ -320,6 +409,9 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
                 await WriteOntoStoredAsync(repository, stored, model, result, origin, ct);
         }
     }
+
+    /// <summary>An entry of a batch, with its position in it.</summary>
+    private sealed record BatchEntry(int Index, Entry Entry);
 
     /// <summary>
     /// A legacy id sent more than once in a batch is written as its last version; a version that
@@ -386,7 +478,6 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     public async Task<long> BulkDeleteAsync(string? find, WriteOrigin origin, CancellationToken ct = default)
     {
         var findQuery = Core.Models.Queries.FindQuery.Parse(find);
-        var (fromMills, toMills) = (findQuery.FromMills, findQuery.ToMills);
 
         if (findQuery.IsEmpty)
         {
@@ -410,21 +501,17 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             return 0;
         }
 
+        if (!findQuery.TryGetTimeWindow(out var from, out var to))
+            return 0;
+
         // NIGHTSCOUT-COMPAT: Legacy Nightscout allowed arbitrary MongoDB find queries for
         // bulk delete. If the caller passed a find but we couldn't extract any time bounds or
         // a type filter, refuse to delete, otherwise we'd wipe all records.
-        if (!fromMills.HasValue && !toMills.HasValue && typeFilter is null)
+        if (from is null && to is null && typeFilter is null)
         {
             Logger.LogWarning("BulkDelete refused: the find has no parseable time range or type");
             return 0;
         }
-
-        DateTime? from = fromMills.HasValue
-            ? fromMills.Value.ToUtcDateTime()
-            : null;
-        DateTime? to = toMills.HasValue
-            ? toMills.Value.ToUtcDateTime()
-            : null;
 
         var sgDeleted = typeFilter is null or "sgv"
             ? await _sensorGlucoseRepository.DeleteByTimeRangeAsync(from, to, origin, ct) : 0;
@@ -472,6 +559,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             Rssi = entry.Rssi,
             Device = entry.Device,
             App = entry.App,
+            AdditionalProperties = EntryUploadedFields.Keep(entry),
             DataSource = entry.DataSource,
             UtcOffset = entry.UtcOffset,
             CorrelationId = correlationId
@@ -491,6 +579,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             Mgdl = WrittenMgdl(entry),
             Device = entry.Device,
             App = entry.App,
+            AdditionalProperties = EntryUploadedFields.Keep(entry),
             DataSource = entry.DataSource,
             UtcOffset = entry.UtcOffset,
             CorrelationId = correlationId
@@ -512,6 +601,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             Scale = entry.Scale,
             Device = entry.Device,
             App = entry.App,
+            AdditionalProperties = EntryUploadedFields.Keep(entry),
             DataSource = entry.DataSource,
             UtcOffset = entry.UtcOffset,
             CorrelationId = correlationId

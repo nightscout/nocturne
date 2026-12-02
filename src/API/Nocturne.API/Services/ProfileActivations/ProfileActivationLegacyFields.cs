@@ -17,8 +17,6 @@ namespace Nocturne.API.Services.ProfileActivations;
 /// </remarks>
 internal static class ProfileActivationLegacyFields
 {
-    internal const string EnteredByKey = "enteredBy";
-
     /// <summary>
     /// Residue marker for a Profile Switch uploaded without a <c>percentage</c>, which reads back
     /// without one rather than with the 100 its column holds.
@@ -40,8 +38,8 @@ internal static class ProfileActivationLegacyFields
         ProfileSpanMetadata.TimeshiftKey,
         ProfileSpanMetadata.OriginalPercentageKey,
         ProfileSpanMetadata.OriginalTimeshiftKey,
-        ProfileSpanMetadata.AppKey,
-        EnteredByKey,
+        UploadedAppFields.AppKey,
+        UploadedAppFields.EnteredByKey,
         StateSpanMetadataExtensions.UtcOffsetKey,
         InsulinNameKey,
         InsulinDiaKey,
@@ -72,7 +70,7 @@ internal static class ProfileActivationLegacyFields
         }
 
         if (residue.TryGetValue(ProfileSpanMetadata.ProfileNameKey, out var uploadedName)
-            && uploadedName is not null && ReadString(uploadedName) == baseName)
+            && uploadedName is not null && KeptField.LenientString(uploadedName) == baseName)
             residue.Remove(ProfileSpanMetadata.ProfileNameKey);
 
         if (span.IsEffective)
@@ -103,7 +101,7 @@ internal static class ProfileActivationLegacyFields
                 : RequestedDurationOf(metadata, span, start, end, superseded),
             EndTimestamp = span.IsEffective ? EffectiveEnd(span, startMills) : null,
             App = span.App,
-            EnteredBy = metadata.TryReadString(EnteredByKey),
+            EnteredBy = metadata.TryReadString(UploadedAppFields.EnteredByKey),
             UtcOffset = (int?)metadata.TryReadDecimal(StateSpanMetadataExtensions.UtcOffsetKey),
             Snapshot = ProfileActivationSnapshots.From(span.ProfileJson, InsulinOf(metadata)),
             SnapshotIsCustomized = span.IsEffective,
@@ -139,9 +137,9 @@ internal static class ProfileActivationLegacyFields
         }
 
         if (activation.App is { } app)
-            metadata[ProfileSpanMetadata.AppKey] = app;
+            metadata[UploadedAppFields.AppKey] = app;
         if (activation.EnteredBy is { } enteredBy)
-            metadata[EnteredByKey] = enteredBy;
+            metadata[UploadedAppFields.EnteredByKey] = enteredBy;
         if (activation.UtcOffset is { } utcOffset)
             metadata[StateSpanMetadataExtensions.UtcOffsetKey] = utcOffset;
 
@@ -236,11 +234,4 @@ internal static class ProfileActivationLegacyFields
             Curve = metadata.TryReadString(InsulinCurveKey) ?? "rapid-acting",
         };
     }
-
-    private static string? ReadString(object value) => value switch
-    {
-        string s => s,
-        JsonElement { ValueKind: JsonValueKind.String } element => element.GetString(),
-        _ => Convert.ToString(value, CultureInfo.InvariantCulture),
-    };
 }

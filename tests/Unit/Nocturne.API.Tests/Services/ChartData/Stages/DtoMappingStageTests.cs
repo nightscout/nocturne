@@ -85,19 +85,12 @@ public class DtoMappingStageTests
         };
 
         var definitionId = Guid.NewGuid();
-        var trackerDef = new TrackerDefinitionEntity
-        {
-            Id = definitionId,
-            Name = "G7 Sensor",
-            Category = TrackerCategory.Consumable,
-            Mode = TrackerMode.Duration,
-            LifespanHours = 10,
-        };
+        var trackerDef = TrackerDefinition.Restore(
+            definitionId, "G7 Sensor", TrackerCategory.Consumable, TrackerMode.Duration, lifespanHours: 10);
 
-        var trackerInstance = new TrackerInstanceEntity
+        var trackerInstance = new TrackerInstance
         {
             Id = Guid.NewGuid(),
-            DefinitionId = definitionId,
             StartedAt = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime,
             Definition = trackerDef,
         };
@@ -136,8 +129,8 @@ public class DtoMappingStageTests
             DeviceEventList = [deviceEvent],
             DisplayTempBasals = [tempBasal],
             SystemEvents = [systemEvent],
-            TrackerDefinitions = [trackerDef],
-            TrackerInstances = [trackerInstance],
+            Trackers = [trackerDef],
+            RunningTrackers = [trackerInstance],
             StateSpans = stateSpans,
         };
 
@@ -186,6 +179,54 @@ public class DtoMappingStageTests
 
         result.ActivitySpans.Select(s => s.Category)
             .Should().BeEquivalentTo(StateSpanCategories.DrawnActivities);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_TemporaryTargets_InMgdlWithoutCancelledOnes()
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
+        StateSpan Target(string id, string state, int hour, Dictionary<string, object> metadata) => new()
+        {
+            Id = id,
+            Category = StateSpanCategory.TemporaryTarget,
+            State = state,
+            StartTimestamp = start.AddHours(hour),
+            EndTimestamp = start.AddHours(hour).AddMinutes(45),
+            Metadata = metadata,
+        };
+        var stateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>
+        {
+            [StateSpanCategory.TemporaryTarget] =
+            [
+                Target("eating-soon", "Active", 2, new()
+                {
+                    ["units"] = "mg/dl", ["targetTop"] = 72.0, ["targetBottom"] = 72.0, ["reason"] = "Eating Soon",
+                }),
+                Target("hypo", "Active", 1, new() { ["targetTop"] = 8.9, ["targetBottom"] = 8.9 }),
+                Target("cancelled", nameof(TemporaryTargetState.Cancelled), 3, new()
+                {
+                    ["targetTop"] = 90.0, ["targetBottom"] = 90.0,
+                }),
+                Target("no-bounds", "Active", 4, new()),
+            ],
+        };
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext { StartTime = StartTime, EndTime = EndTime, StateSpans = stateSpans },
+            CancellationToken.None);
+
+        result.TemporaryTargetSpans.Select(t => t.Id).Should().Equal("hypo", "eating-soon");
+        result.TemporaryTargetSpans[0].Low.Should().BeApproximately(160.2, 0.5);
+        result.TemporaryTargetSpans[0].High.Should().BeApproximately(160.2, 0.5);
+        result.TemporaryTargetSpans[1].Should().BeEquivalentTo(new ChartTemporaryTargetDto
+        {
+            Id = "eating-soon",
+            StartMills = StartTime + 2 * 3600_000,
+            EndMills = StartTime + 2 * 3600_000 + 45 * 60_000,
+            Low = 72,
+            High = 72,
+            Reason = "Eating Soon",
+        });
     }
 
     [Fact]

@@ -55,17 +55,8 @@ public static class V4ReadLimits
     /// <inheritdoc cref="V4ApiLimits.MaxDateSpanDays"/>
     public const int MaxDateSpanDays = V4ApiLimits.MaxDateSpanDays;
 
-    /// <summary>
-    /// Maximum local calendar days a CGM comparison or sleep trends window may cover.
-    /// </summary>
-    /// <remarks>
-    /// Counted in the tenant's zone, from the day of <c>from</c> through the day of <c>to</c>
-    /// inclusive, by <see cref="RejectAnalyticsSpanAsync"/>. A range of exactly this many days ends
-    /// on the last millisecond of its final day, which is what the report pages send; ending on the
-    /// midnight after it counts one day more. Loop Analysis trims to this many days instead of
-    /// refusing, in <c>LoopAnalysisRanges</c>.
-    /// </remarks>
-    public const int MaxAnalyticsSpanDays = 90;
+    /// <inheritdoc cref="V4ApiLimits.MaxAnalyticsSpanDays"/>
+    public const int MaxAnalyticsSpanDays = V4ApiLimits.MaxAnalyticsSpanDays;
 
     private const int ZoneLookupMarginDays = 2;
 
@@ -148,7 +139,7 @@ public static class V4ReadLimits
         descending = sort == "timestamp_desc";
         return sort is "timestamp_desc" or "timestamp_asc"
             ? null
-            : controller.Problem(detail: $"Invalid sort value '{sort}'. Must be 'timestamp_asc' or 'timestamp_desc'.", statusCode: 400, title: "Bad Request");
+            : controller.BadRequestProblem($"Invalid sort value '{sort}'. Must be 'timestamp_asc' or 'timestamp_desc'.");
     }
 
     /// <summary>
@@ -215,6 +206,41 @@ public static class V4ReadLimits
             : null;
     }
 
+    /// <summary>
+    /// Rejects a window in Unix milliseconds that ends at or before its start.
+    /// </summary>
+    /// <returns>The error response to return, or <c>null</c> when the window is usable.</returns>
+    public static ObjectResult? RejectEmptyWindow(this ControllerBase controller, long startTime, long endTime) =>
+        endTime <= startTime
+            ? controller.BadRequestProblem("endTime must be greater than startTime")
+            : null;
+
+    /// <summary>
+    /// Rejects a <c>startDate</c>/<c>endDate</c> range with a bound left unset, or one that ends at
+    /// or before its start.
+    /// </summary>
+    /// <returns>The error response to return, or <c>null</c> when the range is usable.</returns>
+    public static ObjectResult? RejectEmptyDateRange(this ControllerBase controller, DateTime startDate, DateTime endDate)
+    {
+        if (startDate == default || endDate == default)
+            return controller.BadRequestProblem("startDate and endDate must be later than 0001-01-01.");
+
+        return endDate <= startDate
+            ? controller.BadRequestProblem("endDate must be after startDate.")
+            : null;
+    }
+
     private static ObjectResult DateSpanProblem(ControllerBase controller, int maxDays) =>
-        controller.Problem(detail: $"Date range must not exceed {maxDays} days.", statusCode: 400, title: "Bad Request");
+        controller.BadRequestProblem($"Date range must not exceed {maxDays} days.");
+}
+
+/// <remarks>
+/// Apart from <see cref="V4ReadLimits"/>: <c>V4ReadLimitCoverageTests</c> takes any call into that
+/// class as a clamp.
+/// </remarks>
+public static class V4Problems
+{
+    /// <summary>The 400 problem a V4 action answers a refused request with.</summary>
+    public static ObjectResult BadRequestProblem(this ControllerBase controller, string? detail) =>
+        controller.Problem(detail: detail, statusCode: 400, title: "Bad Request");
 }

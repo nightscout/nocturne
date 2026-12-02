@@ -35,6 +35,29 @@ public static class CorpusLocator
         return (scenario, JsonNode.Parse(expectedJson)!);
     }
 
+    /// <summary>The lifecycle scenarios' directory under <see cref="CorpusDirectory"/>.</summary>
+    public const string LifecycleSubdirectory = "lifecycle";
+
+    /// <summary>Lifecycle scenario names, ordinal-sorted.</summary>
+    public static IReadOnlyList<string> EnumerateLifecycleScenarioNames() =>
+        Directory.EnumerateFiles(Path.Combine(CorpusDirectory(), LifecycleSubdirectory), "*.json")
+            .Where(p => !p.EndsWith(".expected.json", StringComparison.Ordinal))
+            .Select(p => Path.GetFileNameWithoutExtension(p)!)
+            .OrderBy(n => n, StringComparer.Ordinal)
+            .ToList();
+
+    /// <summary>
+    /// Loads one lifecycle scenario as raw JSON plus its committed expected snapshot: its steps are
+    /// the tracker entry points' requests, which a consumer sends as they are.
+    /// </summary>
+    public static async Task<(JsonNode Scenario, JsonNode Expected)> LoadLifecycleScenarioAsync(string name)
+    {
+        var dir = Path.Combine(CorpusDirectory(), LifecycleSubdirectory);
+        var scenarioJson = await File.ReadAllTextAsync(Path.Combine(dir, $"{name}.json"));
+        var expectedJson = await File.ReadAllTextAsync(Path.Combine(dir, $"{name}.expected.json"));
+        return (JsonNode.Parse(scenarioJson)!, JsonNode.Parse(expectedJson)!);
+    }
+
     /// <summary>Scenario names (files without the <c>.expected.json</c> suffix), ordinal-sorted.</summary>
     public static IReadOnlyList<string> EnumerateScenarioNames() =>
         Directory.EnumerateFiles(CorpusDirectory(), "*.json")

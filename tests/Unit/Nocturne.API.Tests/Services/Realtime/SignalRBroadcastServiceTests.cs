@@ -8,10 +8,11 @@ using Nocturne.API.Hubs;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.Realtime;
+using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
-using Nocturne.Tests.Shared.Mocks;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Unit.Services.Realtime;
@@ -97,7 +98,7 @@ public class SignalRBroadcastServiceTests
             _mockAlertHubContext.Object,
             _mockHomeAssistantHubContext.Object,
             _mockOverviewHubContext.Object,
-            MockTenantAccessor.Create().Object,
+            SettableTenantAccessor.Resolved(),
             Options.Create(new JsonHubProtocolOptions()),
             _mockLogger.Object
         );
@@ -180,6 +181,34 @@ public class SignalRBroadcastServiceTests
         await act.Should().NotThrowAsync();
         _mockOverviewGroupProxy.Verify(
             x => x.SendCoreAsync("overviewUpdate", It.IsAny<object[]>(), default),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task BroadcastAlertResolvedToHomeAssistantAsync_SendsOnlyToTheNamedInstancesGroups()
+    {
+        IReadOnlyList<string>? groups = null;
+        _mockHaClients
+            .Setup(x => x.Groups(It.IsAny<IReadOnlyList<string>>()))
+            .Callback<IReadOnlyList<string>>(g => groups = g)
+            .Returns(_mockHaProxy.Object);
+        var resolved = new AlertResolvedEvent
+        {
+            TenantId = Guid.NewGuid(),
+            ExcursionId = Guid.NewGuid(),
+            AlertRuleId = Guid.NewGuid(),
+            RuleName = "Urgent Low",
+            ResolvedAt = DateTime.UtcNow,
+            Reason = Nocturne.Core.Models.Alerts.ExcursionCloseReason.Manual,
+        };
+
+        await _service.BroadcastAlertResolvedToHomeAssistantAsync(resolved, ["kitchen-ha"]);
+
+        groups.Should().Equal(TenantAwareHub.FormatTenantGroup("00000000-0000-0000-0000-000000000001", "ha:kitchen-ha"));
+        _mockHaClients.Verify(x => x.Group(It.IsAny<string>()), Times.Never, "no instance it did not reach hears of it");
+        _mockAlertClients.Verify(x => x.Group(It.IsAny<string>()), Times.Never);
+        _mockHaProxy.Verify(
+            x => x.SendCoreAsync("alert_resolved", It.Is<object[]>(a => ReferenceEquals(a[0], resolved)), default),
             Times.Once);
     }
 
@@ -611,7 +640,7 @@ public class SignalRBroadcastServiceTests
         );
     }
 
-    private static readonly string TenantPrefix = MockTenantAccessor.DefaultTenantId.ToString();
+    private static readonly string TenantPrefix = SettableTenantAccessor.DefaultTenantId.ToString();
 
     private sealed class SentEvents
     {
@@ -650,7 +679,7 @@ public class SignalRBroadcastServiceTests
             RecordingHub<AlertHub>(sent.Alert).Object,
             haHub.Object,
             _mockOverviewHubContext.Object,
-            MockTenantAccessor.Create().Object,
+            SettableTenantAccessor.Resolved(),
             Options.Create(new JsonHubProtocolOptions()),
             _mockLogger.Object
         );
@@ -664,7 +693,7 @@ public class SignalRBroadcastServiceTests
 
         await service.BroadcastAlertResolvedAsync(new AlertResolvedEvent
         {
-            TenantId = MockTenantAccessor.DefaultTenantId,
+            TenantId = SettableTenantAccessor.DefaultTenantId,
             ExcursionId = Guid.NewGuid(),
             AlertRuleId = Guid.NewGuid(),
             RuleName = "Low",
@@ -683,7 +712,7 @@ public class SignalRBroadcastServiceTests
 
         await service.BroadcastAlertAcknowledgedAsync(new AlertAcknowledgedEvent
         {
-            TenantId = MockTenantAccessor.DefaultTenantId,
+            TenantId = SettableTenantAccessor.DefaultTenantId,
             ExcursionIds = [Guid.NewGuid()],
             AcknowledgedBy = "someone",
             AcknowledgedAt = DateTime.UtcNow,
@@ -714,7 +743,7 @@ public class SignalRBroadcastServiceTests
     {
         var (service, haHub, sent) = RecordingService();
         var connections = new HomeAssistantConnections();
-        connections.Add(MockTenantAccessor.DefaultTenantId, "ha-instance", "connection-1");
+        connections.Add(SettableTenantAccessor.DefaultTenantId, "ha-instance", "connection-1");
         var provider = new HomeAssistantProvider(
             haHub.Object, connections, NullLogger<HomeAssistantProvider>.Instance);
         var payload = new AlertPayload
@@ -722,7 +751,7 @@ public class SignalRBroadcastServiceTests
             AlertType = AlertConditionType.Threshold,
             RuleName = "Low",
             Severity = AlertRuleSeverity.Warning,
-            TenantId = MockTenantAccessor.DefaultTenantId,
+            TenantId = SettableTenantAccessor.DefaultTenantId,
             GlucoseValue = 62,
             Trend = null,
             TrendRate = null,
@@ -734,9 +763,101 @@ public class SignalRBroadcastServiceTests
         };
 
         await service.BroadcastAlertEventAsync("alert_dispatch", payload);
-        await provider.SendAsync(MockTenantAccessor.DefaultTenantId, "ha-instance", payload, CancellationToken.None);
+        await provider.SendAsync(SettableTenantAccessor.DefaultTenantId, "ha-instance", payload, CancellationToken.None);
 
         sent.HomeAssistant.Should().Equal((TenantPrefix + ":ha:ha-instance", "alert_dispatch"));
         sent.Alert.Should().Equal((TenantPrefix + ":alert-subscribers", "alert_dispatch"));
+    }
+
+    public enum BroadcastFailure
+    {
+        SendFails,
+        HubUnreachable,
+        NoTenant,
+    }
+
+    public static TheoryData<string, BroadcastFailure> EveryBroadcastMethod()
+    {
+        var data = new TheoryData<string, BroadcastFailure>();
+        foreach (var method in typeof(ISignalRBroadcastService).GetMethods())
+        {
+            foreach (var failure in Enum.GetValues<BroadcastFailure>())
+                data.Add(method.Name, failure);
+        }
+
+        return data;
+    }
+
+    /// <summary>
+    /// Callers do not wrap a broadcast, so every method of the interface must swallow a failure,
+    /// whether the send fails, the hub cannot hand out its clients, or the scope has no tenant, and
+    /// log a failed send at error. It reflects over the interface so a method added without the
+    /// isolation fails here.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(EveryBroadcastMethod))]
+    public async Task EveryBroadcastMethod_SwallowsAHubFailure(string methodName, BroadcastFailure failure)
+    {
+        var logger = new ListLogger<SignalRBroadcastService>();
+        var (service, sends) = ServiceOverFailingHubs(failure, logger);
+        var method = typeof(ISignalRBroadcastService).GetMethod(methodName)!;
+        var arguments = method.GetParameters().Select(p => ArgumentFor(p.ParameterType)).ToArray();
+
+        var act = () => (Task)method.Invoke(service, arguments)!;
+
+        await act.Should().NotThrowAsync();
+        if (failure == BroadcastFailure.SendFails)
+            sends[0].Should().BeGreaterThan(0, "the method must reach a hub, or this proves nothing");
+        if (failure != BroadcastFailure.NoTenant)
+            logger.Entries.Any(e => e.Level == LogLevel.Error && e.Exception?.Message == "hub down")
+                .Should().BeTrue("a failed broadcast is logged at error");
+    }
+
+    private static (SignalRBroadcastService Service, int[] Sends) ServiceOverFailingHubs(
+        BroadcastFailure failure, ILogger<SignalRBroadcastService> logger)
+    {
+        var sends = new int[1];
+        var proxy = new Mock<ISingleClientProxy>();
+        proxy
+            .Setup(p => p.SendCoreAsync(It.IsAny<string>(), It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Callback(() => sends[0]++)
+            .ThrowsAsync(new InvalidOperationException("hub down"));
+
+        IHubContext<THub> Hub<THub>() where THub : Hub
+        {
+            var clients = new Mock<IHubClients>();
+            clients.Setup(c => c.Group(It.IsAny<string>())).Returns(proxy.Object);
+            clients.Setup(c => c.Groups(It.IsAny<IReadOnlyList<string>>())).Returns(proxy.Object);
+            clients.Setup(c => c.Client(It.IsAny<string>())).Returns(proxy.Object);
+
+            var hub = new Mock<IHubContext<THub>>();
+            if (failure == BroadcastFailure.HubUnreachable)
+                hub.SetupGet(h => h.Clients).Throws(new InvalidOperationException("hub down"));
+            else
+                hub.SetupGet(h => h.Clients).Returns(clients.Object);
+            return hub.Object;
+        }
+
+        var service = new SignalRBroadcastService(
+            Hub<DataHub>(),
+            Hub<AlarmHub>(),
+            Hub<ConfigHub>(),
+            Hub<AlertHub>(),
+            Hub<HomeAssistantHub>(),
+            Hub<OverviewHub>(),
+            failure == BroadcastFailure.NoTenant ? new SettableTenantAccessor() : SettableTenantAccessor.Resolved(),
+            Options.Create(new JsonHubProtocolOptions()),
+            logger);
+        return (service, sends);
+    }
+
+    private static object? ArgumentFor(Type type)
+    {
+        if (type == typeof(string)) return "value";
+        if (type == typeof(object)) return new object();
+        if (type == typeof(IReadOnlyCollection<string>)) return new[] { "instance" };
+        if (type.IsValueType) return Activator.CreateInstance(type);
+        if (type.IsAbstract) throw new NotSupportedException($"Teach ArgumentFor to build a {type}.");
+        return Activator.CreateInstance(type);
     }
 }

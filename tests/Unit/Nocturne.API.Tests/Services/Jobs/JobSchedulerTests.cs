@@ -10,6 +10,7 @@ using Nocturne.API.Services.Jobs;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Jobs;
 
@@ -40,8 +41,8 @@ public class JobSchedulerTests
         var job = new ProbeJob("probe") { Gate = new TaskCompletionSource() };
         var scheduler = Scheduler(job);
         var claimed = new List<int>();
-        _ledger.Setup(l => l.ClaimDueAsync(It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, int>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, IReadOnlyDictionary<string, int> _, IReadOnlyDictionary<string, string> _, int limit, DateTimeOffset _, DateTimeOffset _, CancellationToken _) =>
+        _ledger.Setup(l => l.ClaimDueAsync(It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, int>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, IReadOnlyDictionary<string, int> _, IReadOnlyDictionary<string, string> _, IReadOnlySet<string> _, int limit, DateTimeOffset _, DateTimeOffset _, CancellationToken _) =>
             {
                 claimed.Add(limit);
                 return Enumerable.Range(0, limit).Select(_ => Lease("probe")).ToList();
@@ -65,8 +66,8 @@ public class JobSchedulerTests
         var scheduler = Scheduler(job);
         var due = 12;
         var completed = 0;
-        _ledger.Setup(l => l.ClaimDueAsync(It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, int>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, IReadOnlyDictionary<string, int> _, IReadOnlyDictionary<string, string> _, int limit, DateTimeOffset now, DateTimeOffset _, CancellationToken _) =>
+        _ledger.Setup(l => l.ClaimDueAsync(It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, int>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, IReadOnlyDictionary<string, int> _, IReadOnlyDictionary<string, string> _, IReadOnlySet<string> _, int limit, DateTimeOffset now, DateTimeOffset _, CancellationToken _) =>
             {
                 var take = Math.Min(limit, due);
                 due -= take;
@@ -80,16 +81,17 @@ public class JobSchedulerTests
         await scheduler.StartAsync(default);
         try
         {
-            await WaitUntilAsync(() => Volatile.Read(ref completed) == 12);
+            await Eventually.UntilAsync("the backlog of 12 jobs to complete", () => Volatile.Read(ref completed) == 12);
             await scheduler.DrainAsync();
-            await WaitUntilAsync(() => Parked(scheduler));
+            await Eventually.UntilAsync("the scheduler to park", () => Parked(scheduler));
             var settled = _clock.Events.Count;
             _clock.Events.Where(e => e.Step == LoopStep.Claim).Should()
                 .OnlyContain(e => e.At == Now, "the backlog ran without waiting for a tick");
 
             _clock.Advance(JobScheduler.PollInterval - TimeSpan.FromSeconds(1));
             _clock.Advance(TimeSpan.FromSeconds(1));
-            await WaitUntilAsync(() => _clock.Events.Count > settled && Parked(scheduler));
+            await Eventually.UntilAsync(
+                "the scheduler to poll again and park", () => _clock.Events.Count > settled && Parked(scheduler));
 
             _clock.Events.Skip(settled).Should().Equal(
                 [
@@ -115,8 +117,8 @@ public class JobSchedulerTests
     {
         var scheduler = Scheduler(new ProbeJob("probe"));
         var claims = 0;
-        _ledger.Setup(l => l.ClaimDueAsync(It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, int>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-            .Returns((string _, IReadOnlyDictionary<string, int> _, IReadOnlyDictionary<string, string> _, int limit, DateTimeOffset now, DateTimeOffset _, CancellationToken _) =>
+        _ledger.Setup(l => l.ClaimDueAsync(It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, int>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .Returns((string _, IReadOnlyDictionary<string, int> _, IReadOnlyDictionary<string, string> _, IReadOnlySet<string> _, int limit, DateTimeOffset now, DateTimeOffset _, CancellationToken _) =>
             {
                 _clock.Record(new LoopEvent(LoopStep.Claim, now, Short: true));
                 return Interlocked.Increment(ref claims) == 1
@@ -127,9 +129,9 @@ public class JobSchedulerTests
         await scheduler.StartAsync(default);
         try
         {
-            await WaitUntilAsync(() => Parked(scheduler));
+            await Eventually.UntilAsync("the scheduler to park", () => Parked(scheduler));
             _clock.Advance(JobScheduler.PollInterval);
-            await WaitUntilAsync(() => Volatile.Read(ref claims) == 2 && Parked(scheduler));
+            await Eventually.UntilAsync("the second claim and the scheduler to park", () => Volatile.Read(ref claims) == 2 && Parked(scheduler));
         }
         finally
         {
@@ -165,8 +167,8 @@ public class JobSchedulerTests
         var scheduler = Scheduler(capped, other);
         var offered = new List<IReadOnlyDictionary<string, int>>();
         var leases = new Queue<IReadOnlyList<JobLease>>([[Lease("capped"), Lease("capped")], [], []]);
-        _ledger.Setup(l => l.ClaimDueAsync(It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, int>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, IReadOnlyDictionary<string, int> jobs, IReadOnlyDictionary<string, string> _, int _, DateTimeOffset _, DateTimeOffset _, CancellationToken _) =>
+        _ledger.Setup(l => l.ClaimDueAsync(It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, int>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, IReadOnlyDictionary<string, int> jobs, IReadOnlyDictionary<string, string> _, IReadOnlySet<string> _, int _, DateTimeOffset _, DateTimeOffset _, CancellationToken _) =>
             {
                 offered.Add(new Dictionary<string, int>(jobs));
                 return leases.Count > 0 ? leases.Dequeue() : [];
@@ -197,8 +199,8 @@ public class JobSchedulerTests
         var scheduler = Scheduler(a, b, other);
         var offered = new List<(Dictionary<string, int> Room, Dictionary<string, string> Groups)>();
         var leases = new Queue<IReadOnlyList<JobLease>>([[Lease("a"), Lease("b")], []]);
-        _ledger.Setup(l => l.ClaimDueAsync(It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, int>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, IReadOnlyDictionary<string, int> jobs, IReadOnlyDictionary<string, string> groups, int _, DateTimeOffset _, DateTimeOffset _, CancellationToken _) =>
+        _ledger.Setup(l => l.ClaimDueAsync(It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, int>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, IReadOnlyDictionary<string, int> jobs, IReadOnlyDictionary<string, string> groups, IReadOnlySet<string> _, int _, DateTimeOffset _, DateTimeOffset _, CancellationToken _) =>
             {
                 offered.Add((new Dictionary<string, int>(jobs), new Dictionary<string, string>(groups)));
                 return leases.Count > 0 ? leases.Dequeue() : [];
@@ -234,7 +236,7 @@ public class JobSchedulerTests
     {
         var capped = new ProbeJob("capped") { MaxConcurrency = 2 };
         var scheduler = Scheduler(capped);
-        _ledger.Setup(l => l.ClaimDueAsync(It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, int>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+        _ledger.Setup(l => l.ClaimDueAsync(It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, int>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([Lease("capped"), Lease("capped")]);
 
         await scheduler.PollAsync(default);
@@ -247,25 +249,14 @@ public class JobSchedulerTests
     public async Task Parallelism_comes_from_the_options()
     {
         var scheduler = Scheduler(new JobSchedulerOptions { Parallelism = 7 }, new ProbeJob("probe"));
-        _ledger.Setup(l => l.ClaimDueAsync(It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, int>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+        _ledger.Setup(l => l.ClaimDueAsync(It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, int>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         await scheduler.PollAsync(default);
 
         _ledger.Verify(l => l.ClaimDueAsync(
-            It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, int>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), 7,
+            It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, int>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<IReadOnlySet<string>>(), 7,
             It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()));
-    }
-
-    private static async Task WaitUntilAsync(Func<bool> condition)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(30);
-        while (!condition())
-        {
-            if (DateTime.UtcNow > deadline)
-                throw new TimeoutException("The condition did not hold within 30 seconds.");
-            await Task.Delay(10);
-        }
     }
 
     [Fact]
@@ -346,7 +337,7 @@ public class JobSchedulerTests
         using var shutdown = new CancellationTokenSource();
 
         await scheduler.PollAsync(shutdown.Token);
-        await job.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await job.Started.Task.WaitAsync(Eventually.DefaultPatience);
         await shutdown.CancelAsync();
         await scheduler.DrainAsync();
 
@@ -387,13 +378,12 @@ public class JobSchedulerTests
                 : Task.FromResult(true));
 
         await scheduler.PollAsync(default);
-        await job.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (Volatile.Read(ref extensions) < 3 && DateTime.UtcNow < deadline)
-        {
-            _clock.Advance(JobScheduler.HeartbeatInterval);
-            await Task.Delay(20);
-        }
+        await job.Started.Task.WaitAsync(Eventually.DefaultPatience);
+        await Eventually.UntilAsync(
+            "three lease extensions",
+            () => Volatile.Read(ref extensions) >= 3,
+            step: TimeSpan.FromMilliseconds(20),
+            eachStep: () => _clock.Advance(JobScheduler.HeartbeatInterval));
 
         job.Gate.SetResult();
         await scheduler.DrainAsync();
@@ -403,7 +393,7 @@ public class JobSchedulerTests
         _ledger.Invocations.Clear();
         await scheduler.PollAsync(default);
         _ledger.Verify(l => l.ClaimDueAsync(
-            It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, int>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), JobSchedulerOptions.DefaultParallelism,
+            It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, int>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<IReadOnlySet<string>>(), JobSchedulerOptions.DefaultParallelism,
             It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), "the run gave its slot back");
     }
 
@@ -418,14 +408,36 @@ public class JobSchedulerTests
             .ReturnsAsync(false);
 
         await scheduler.PollAsync(default);
-        await job.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await job.Started.Task.WaitAsync(Eventually.DefaultPatience);
         _clock.Advance(JobScheduler.HeartbeatInterval);
-        await scheduler.DrainAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await scheduler.DrainAsync().WaitAsync(Eventually.DefaultPatience);
 
         job.Gate.Task.IsCompleted.Should().BeFalse("the run ended because its lease was lost, not because it finished");
         _ledger.Verify(l => l.CompleteAsync(It.IsAny<JobLease>(), It.IsAny<DateTimeOffset>(), It.IsAny<JobCursor?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
         _ledger.Verify(l => l.FailAsync(It.IsAny<JobLease>(), It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Never);
         _ledger.Verify(l => l.ReleaseAsync(It.IsAny<JobLease>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_ledger_fault_that_surfaces_once_the_host_is_stopping_does_not_escape_the_loop()
+    {
+        var scheduler = Scheduler(new ProbeJob("probe"));
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fault = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ledger.Setup(l => l.EnrolPerTenantAsync("probe", It.IsAny<DateTimeOffset>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                entered.SetResult();
+                return fault.Task;
+            });
+
+        await scheduler.StartAsync(default);
+        await entered.Task.WaitAsync(Eventually.DefaultPatience);
+        var stopping = scheduler.StopAsync(default);
+        fault.SetException(new InvalidOperationException("the ledger connection closed"));
+        await stopping.WaitAsync(Eventually.DefaultPatience);
+
+        scheduler.ExecuteTask!.IsCompletedSuccessfully.Should().BeTrue();
     }
 
     [Fact]
@@ -460,7 +472,7 @@ public class JobSchedulerTests
 
     private void Claims(JobLease lease)
     {
-        _ledger.SetupSequence(l => l.ClaimDueAsync(It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, int>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+        _ledger.SetupSequence(l => l.ClaimDueAsync(It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, int>>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([lease])
             .ReturnsAsync([]);
     }

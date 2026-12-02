@@ -9,9 +9,8 @@ namespace Nocturne.API.Validators.V4;
 /// <remarks>
 /// <list type="bullet">
 /// <item><description>Timestamp must be a valid non-default <see cref="DateTimeOffset"/>.</description></item>
-/// <item><description>Device, App, DataSource capped at 500 characters.</description></item>
+/// <item><description>The header rules of <see cref="RecordColumnRules"/>: caps on DataSource, SyncIdentifier, Device and App, and DataSource required when SyncIdentifier is supplied.</description></item>
 /// <item><description>Glucose must be between 0 and 10,000 (mg/dL range guard).</description></item>
-/// <item><description>SyncIdentifier capped at 500 characters.</description></item>
 /// </list>
 /// </remarks>
 /// <seealso cref="UpsertBGCheckRequest"/>
@@ -24,11 +23,12 @@ public class UpsertBGCheckRequestValidator : AbstractValidator<UpsertBGCheckRequ
     /// </summary>
     public UpsertBGCheckRequestValidator()
     {
-        RuleFor(x => x.Timestamp).NotEqual(default(DateTimeOffset)).WithMessage("Timestamp is required");
-        RuleFor(x => x.Device).MaximumLength(500).When(x => x.Device is not null);
-        RuleFor(x => x.App).MaximumLength(500).When(x => x.App is not null);
-        RuleFor(x => x.DataSource).MaximumLength(500).When(x => x.DataSource is not null);
+        RuleFor(x => x.Timestamp).TimestampRequired();
+        RuleFor(x => x.Device).WithinProvenance();
+        RuleFor(x => x.App).WithinProvenance();
+        RuleFor(x => x.DataSource).WithinProvenance();
         RuleFor(x => x.Glucose).InclusiveBetween(0, 10000).WithMessage("Glucose must be between 0 and 10000");
-        RuleFor(x => x.SyncIdentifier).MaximumLength(500).When(x => x.SyncIdentifier is not null);
+        RuleFor(x => x.SyncIdentifier).WithinSyncIdentifier();
+        RuleFor(x => x.DataSource).DataSourceRequiredWithSyncIdentifier(x => x.SyncIdentifier);
     }
 }

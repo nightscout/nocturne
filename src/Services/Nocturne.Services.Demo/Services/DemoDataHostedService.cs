@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Demo;
 using Nocturne.Services.Demo.Configuration;
 
 namespace Nocturne.Services.Demo.Services;
@@ -16,8 +17,21 @@ public enum DemoServiceState
 }
 
 /// <summary>
-/// Background service that provisions the demo tenant, generates historical data on startup,
-/// and continuously generates real-time entries at configured intervals.
+/// Which step of a regeneration failed, if one did.
+/// </summary>
+public enum DemoRegeneration
+{
+    Regenerated,
+    ResetFailed,
+    SeedFailed,
+}
+
+/// <summary>
+/// Background service that provisions the demo tenant, regenerates its historical data when
+/// <see cref="ShouldRegenerateOnStartup"/> says so and on the reset schedule, returns the clinic persona's views and
+/// rules to their seeds on the visitor reset schedule, and continuously generates real-time entries at configured
+/// intervals. The people of the demo clinic are seeded through the API too, beside the realtime stream, and the API's
+/// live feed carries them on.
 /// All data persistence is performed via HTTP calls to the Nocturne API.
 /// </summary>
 public class DemoDataHostedService : BackgroundService
@@ -31,7 +45,10 @@ public class DemoDataHostedService : BackgroundService
 
     private volatile DemoServiceState _state = DemoServiceState.Stopped;
     private readonly SemaphoreSlim _stateLock = new(1, 1);
+    private Task _peopleSeeding = Task.CompletedTask;
     private TaskCompletionSource _resumeSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private const int StaleAfterMissedReadings = 3;
 
     public DemoServiceState State => _state;
 
@@ -62,7 +79,7 @@ public class DemoDataHostedService : BackgroundService
 
         // Provision the demo tenant
         _state = DemoServiceState.Provisioning;
-        var tenantState = await ProvisionWithRetryAsync(stoppingToken);
+        var tenantState = await RetryAsync(_apiClient.ProvisionAsync, 10, "Provision", stoppingToken);
         if (tenantState == null)
         {
             _logger.LogError("Failed to provision demo tenant after retries, service will not run");
@@ -75,25 +92,54 @@ public class DemoDataHostedService : BackgroundService
 
         try
         {
-            // Clear and regenerate on startup if configured
-            if (_config.ClearOnStartup || _config.RegenerateOnStartup)
+            var reset = new ResetResult(tenantState.LastResetAt, Outcome: null);
+            var history = await RetryAsync(TryReadGlucoseHistoryAsync, 5, "Glucose history read", stoppingToken);
+            if (ShouldRegenerateOnStartup(_config, UtcNow, reset.LastResetUtc, history))
             {
-                await RegenerateDataAsync(stoppingToken);
+                reset = await RegenerateAndRecordResetAsync(stoppingToken);
+            }
+            else if (history?.Newest is { } newest)
+            {
+                _logger.LogInformation(
+                    "Keeping the existing demo data, last reading at {LatestReading}", newest.TimestampUtc);
+                _generator.SeedCurrentGlucose(newest.Mgdl);
+            }
+            else
+            {
+                _logger.LogWarning("Could not read the demo glucose history, keeping the existing data");
             }
 
-            // Generate initial entry immediately
-            await GenerateAndPostEntryAsync(stoppingToken);
+            var nextVisitorResetUtc = NextVisitorResetDue(_config, tenantState.NextVisitorResetAt, UtcNow);
+            if (tenantState.NextVisitorResetAt is null && nextVisitorResetUtc is { } firstVisitorReset)
+                await RecordNextVisitorResetAsync(firstVisitorReset, stoppingToken);
 
-            // Schedule generation and optional reset intervals
             var generationInterval = TimeSpan.FromMinutes(_config.IntervalMinutes);
-            var resetInterval = _config.ResetIntervalMinutes > 0
-                ? TimeSpan.FromMinutes(_config.ResetIntervalMinutes)
-                : (TimeSpan?)null;
-
             var nextGenerationUtc = UtcNow.Add(generationInterval);
-            DateTime? nextResetUtc = resetInterval.HasValue
-                ? UtcNow.Add(resetInterval.Value)
-                : null;
+            var nextResetUtc = NextResetAfter(reset);
+
+            async Task RunTickAsync(Func<Task> tick)
+            {
+                try
+                {
+                    await tick();
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    _logger.LogInformation("Demo data generation service is stopping");
+                }
+                catch (Exception ex) when (CallerCancellation.IsNot(ex, stoppingToken))
+                {
+                    _logger.LogError(ex, "Error generating demo data");
+                    var failedAt = UtcNow;
+                    var retryAt = failedAt.Add(generationInterval);
+                    nextGenerationUtc = DeferIfDue(nextGenerationUtc, failedAt, retryAt);
+                    nextResetUtc = DeferIfDue(nextResetUtc, failedAt, retryAt);
+                    nextVisitorResetUtc = DeferIfDue(nextVisitorResetUtc, failedAt, retryAt);
+                }
+            }
+
+            await RunTickAsync(() => GenerateAndPostEntryAsync(stoppingToken));
+            StartSeedingPeople(stoppingToken);
 
             while (!stoppingToken.IsCancellationRequested)
             {
@@ -114,11 +160,11 @@ public class DemoDataHostedService : BackgroundService
                 }
 
                 var now = UtcNow;
-                var delay = DelayUntilNextWake(now, nextGenerationUtc, nextResetUtc);
+                var delay = DelayUntilNextWake(now, nextGenerationUtc, nextResetUtc, nextVisitorResetUtc);
 
                 try
                 {
-                    await Task.Delay(delay, stoppingToken);
+                    await Task.Delay(delay, _time, stoppingToken);
                 }
                 catch (OperationCanceledException)
                 {
@@ -129,27 +175,21 @@ public class DemoDataHostedService : BackgroundService
                 if (_state != DemoServiceState.Running)
                     continue;
 
-                try
+                await RunTickAsync(async () =>
                 {
                     now = UtcNow;
 
-                    if (nextResetUtc.HasValue && now >= nextResetUtc.Value)
+                    if (nextResetUtc is { } resetDue && now >= resetDue)
                     {
-                        await RegenerateDataAsync(stoppingToken);
+                        nextResetUtc = NextResetAfter(await RegenerateAndRecordResetAsync(stoppingToken));
                         now = UtcNow;
-                        nextResetUtc = now.Add(resetInterval!.Value);
+                        StartSeedingPeople(stoppingToken);
+                    }
 
-                        try
-                        {
-                            await _apiClient.UpdateStatusAsync(
-                                nextResetAt: nextResetUtc.Value,
-                                lastResetAt: now,
-                                ct: stoppingToken);
-                        }
-                        catch (HttpRequestException ex)
-                        {
-                            _logger.LogWarning(ex, "Failed to update demo status after reset");
-                        }
+                    if (nextVisitorResetUtc is { } visitorResetDue && now >= visitorResetDue)
+                    {
+                        nextVisitorResetUtc = await ResetVisitorStateAndRecordAsync(stoppingToken);
+                        now = UtcNow;
                     }
 
                     if (now >= nextGenerationUtc)
@@ -157,20 +197,19 @@ public class DemoDataHostedService : BackgroundService
                         await GenerateAndPostEntryAsync(stoppingToken);
                         nextGenerationUtc = now.Add(generationInterval);
                     }
-                }
-                catch (OperationCanceledException)
-                {
-                    _logger.LogInformation("Demo data generation service is stopping");
-                    break;
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Error generating demo data");
-                }
+                });
             }
         }
         finally
         {
+            try
+            {
+                await _peopleSeeding;
+            }
+            catch (OperationCanceledException)
+            {
+            }
+
             _healthCheck.IsHealthy = false;
             ((DemoDataGenerator)_generator).IsRunning = false;
             _state = DemoServiceState.Stopped;
@@ -179,19 +218,81 @@ public class DemoDataHostedService : BackgroundService
 
     private DateTime UtcNow => _time.GetUtcNow().UtcDateTime;
 
+    /// <summary>
+    /// A start regenerates when forced, when the periodic reset fell due while the service was
+    /// down, when the tenant has no readings, when the newest reading is old enough that carrying
+    /// on from now would leave a visible gap, or when the history does not reach back past the
+    /// last reset, which means the seed after that reset failed or was cut short. Otherwise it
+    /// keeps the data, so a redeploy neither rewrites the whole backfill nor restarts the reset
+    /// schedule. A null <paramref name="history"/> could not be read and keeps the data, because
+    /// a failed read must never wipe fresh data.
+    /// </summary>
+    internal static bool ShouldRegenerateOnStartup(
+        DemoModeConfiguration config,
+        DateTime now,
+        DateTime? lastResetUtc,
+        GlucoseHistory? history)
+    {
+        if (config.ClearOnStartup || config.RegenerateOnStartup)
+            return true;
+
+        if (NextResetDue(config, lastResetUtc) is { } due && now >= due)
+            return true;
+
+        if (history is null)
+            return false;
+
+        if (history is not { Oldest: { } oldest, Newest: { } newest })
+            return true;
+
+        var interval = TimeSpan.FromMinutes(config.IntervalMinutes);
+        if (now - newest.TimestampUtc > interval * StaleAfterMissedReadings)
+            return true;
+
+        return lastResetUtc is { } reset && oldest.TimestampUtc > reset - interval;
+    }
+
+    /// <summary>
+    /// The periodic reset is due one reset interval after the last one, which the API records on
+    /// the demo tenant, so the schedule survives a restart. A tenant with no recorded reset is due
+    /// at once. Null when periodic resets are off.
+    /// </summary>
+    internal static DateTime? NextResetDue(DemoModeConfiguration config, DateTime? lastResetUtc) =>
+        config.ResetIntervalMinutes > 0
+            ? (lastResetUtc ?? DateTime.MinValue).AddMinutes(config.ResetIntervalMinutes)
+            : null;
+
+    /// <summary>
+    /// The visitor reset is due when the API's record says, so the schedule survives a restart, and one visitor reset
+    /// interval from now when it records none. Null when visitor resets are off.
+    /// </summary>
+    internal static DateTime? NextVisitorResetDue(DemoModeConfiguration config, DateTime? recorded, DateTime now) =>
+        config.VisitorResetIntervalMinutes > 0
+            ? recorded ?? now.AddMinutes(config.VisitorResetIntervalMinutes)
+            : null;
+
+    /// <summary>
+    /// The time of a step that was due when a tick failed moves to <paramref name="retryAt"/>, so a step that fails at
+    /// once is not tried again at once. A step not yet due keeps its time.
+    /// </summary>
+    internal static DateTime DeferIfDue(DateTime due, DateTime now, DateTime retryAt) => due <= now ? retryAt : due;
+
+    /// <inheritdoc cref="DeferIfDue(DateTime, DateTime, DateTime)"/>
+    internal static DateTime? DeferIfDue(DateTime? due, DateTime now, DateTime retryAt) =>
+        due is { } at ? DeferIfDue(at, now, retryAt) : null;
+
     internal static TimeSpan DelayUntilNextWake(
         DateTime now,
         DateTime nextGenerationUtc,
-        DateTime? nextResetUtc)
+        DateTime? nextResetUtc,
+        DateTime? nextVisitorResetUtc)
     {
         var nextWakeUtc = nextGenerationUtc;
-        if (nextResetUtc.HasValue && nextResetUtc.Value < nextWakeUtc)
-        {
-            nextWakeUtc = nextResetUtc.Value;
-        }
+        foreach (var due in new[] { nextResetUtc, nextVisitorResetUtc })
+            nextWakeUtc = TimeBounds.Earlier(nextWakeUtc, due);
 
         var delay = nextWakeUtc - now;
-        return delay < TimeSpan.Zero ? TimeSpan.Zero : delay;
+        return TimeBounds.Longer(delay, TimeSpan.Zero);
     }
 
     /// <summary>
@@ -246,36 +347,48 @@ public class DemoDataHostedService : BackgroundService
     /// <summary>
     /// Wipes data, regenerates historical data, and resumes generation.
     /// </summary>
-    public async Task ReconfigureAsync(CancellationToken ct)
+    /// <returns>How far the regeneration got. Generation resumes whatever it was.</returns>
+    public async Task<DemoRegeneration> ReconfigureAsync(CancellationToken ct)
     {
         _logger.LogInformation("Reconfiguring demo service (wipe + regenerate + resume)");
         Pause();
-        await RegenerateDataAsync(ct);
-        Resume();
+        try
+        {
+            return await RegenerateDataAsync(ct);
+        }
+        finally
+        {
+            Resume();
+        }
     }
 
     /// <summary>
-    /// Resets the tenant and seeds the full sample set server-side — glucose,
-    /// treatments, device status, therapy profile, and every lifestyle type —
+    /// Resets the tenant and seeds the full sample set server-side (glucose,
+    /// treatments, device status, therapy profile, and every lifestyle type)
     /// through the demo admin endpoint (the same seeder the dev tools use).
     /// </summary>
-    public async Task RegenerateDataAsync(CancellationToken cancellationToken)
+    /// <returns>
+    /// How far it got. A failed reset seeds nothing, so a new backfill never lands over data the reset did not delete.
+    /// </returns>
+    public async Task<DemoRegeneration> RegenerateDataAsync(CancellationToken cancellationToken)
     {
         _logger.LogInformation("Regenerating demo data - resetting the tenant first");
+        var outcome = DemoRegeneration.Regenerated;
 
         // Reset the tenant via API: clears data and any configuration a visitor changed
         try
         {
             await _apiClient.ResetAsync(cancellationToken);
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (DemoApiFailure.Is(ex, cancellationToken))
         {
-            _logger.LogWarning(ex, "Failed to reset the demo tenant (may not exist yet), continuing with regeneration");
+            _logger.LogWarning(ex, "Failed to reset the demo tenant, not seeding over its data");
+            return DemoRegeneration.ResetFailed;
         }
 
         var startTime = UtcNow;
 
-        // Seeding failure is non-fatal — realtime ticks keep building a live
+        // Seeding failure is non-fatal: realtime ticks keep building a live
         // chart even without history. The filter keeps real shutdown
         // cancellation propagating, but an HttpClient timeout
         // (TaskCanceledException with an uncancelled stoppingToken) must not
@@ -285,72 +398,195 @@ public class DemoDataHostedService : BackgroundService
         {
             await _apiClient.SeedAsync(_config.BackfillDays, cancellationToken);
         }
-        catch (Exception ex) when (
-            ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogError(ex, "Failed to seed the demo sample set");
+            outcome = DemoRegeneration.SeedFailed;
         }
 
         // Continue the realtime stream from the seeded history's latest value.
-        var latestGlucose = await _apiClient.GetLatestGlucoseAsync(cancellationToken);
-        if (latestGlucose is { } glucose)
-            _generator.SeedCurrentGlucose(glucose);
+        if ((await TryReadGlucoseHistoryAsync(cancellationToken))?.Newest is { } newest)
+            _generator.SeedCurrentGlucose(newest.Mgdl);
 
         _logger.LogInformation(
             "Completed demo data regeneration in {Duration}",
             UtcNow - startTime);
+        return outcome;
+    }
+
+    /// <summary>
+    /// Seeds the people beside the realtime stream rather than in it, so the host's chart takes no gap for as long as
+    /// the seeds run. A run still going finishes first and a new run follows it, because a reset may have wiped what
+    /// that run already seeded.
+    /// </summary>
+    private void StartSeedingPeople(CancellationToken cancellationToken)
+    {
+        var previous = _peopleSeeding;
+        _peopleSeeding = previous.IsCompleted
+            ? Task.Run(() => SeedPeopleAsync(cancellationToken), CancellationToken.None)
+            : RunAfterAsync(previous, cancellationToken);
+    }
+
+    private async Task RunAfterAsync(Task previous, CancellationToken cancellationToken)
+    {
+        await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await SeedPeopleAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Seeds each person of the demo clinic who is not yet seeded; the API keeps the live feed running for those it
+    /// seeds. One failing leaves that person empty until the next start or reset, and the rest are still seeded.
+    /// </summary>
+    private async Task SeedPeopleAsync(CancellationToken cancellationToken)
+    {
+        foreach (var person in DemoClinic.People)
+        {
+            try
+            {
+                await _apiClient.SeedPersonAsync(person.Key, DemoClinic.PersonBackfillDays, cancellationToken);
+            }
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+            {
+                _logger.LogError(ex, "Failed to seed demo clinic person {Person}", person.Key);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Regenerates, then schedules the next periodic reset from the reset time the API stamped
+    /// on the tenant. A failed regeneration records nothing; <see cref="NextResetAfter"/> decides
+    /// when it is tried again.
+    /// </summary>
+    /// <returns>The time the next periodic reset is measured from, and how far the regeneration got.</returns>
+    private async Task<ResetResult> RegenerateAndRecordResetAsync(CancellationToken cancellationToken)
+    {
+        var startedAt = UtcNow;
+        var outcome = await RegenerateDataAsync(cancellationToken);
+        if (outcome != DemoRegeneration.Regenerated)
+            return new ResetResult(startedAt, outcome);
+
+        var lastResetUtc = (await _apiClient.GetStatusAsync(cancellationToken))?.LastResetAt ?? startedAt;
+        if (NextResetDue(_config, lastResetUtc) is not { } nextResetUtc)
+            return new ResetResult(lastResetUtc, outcome);
+
+        try
+        {
+            await _apiClient.UpdateStatusAsync(nextResetAt: nextResetUtc, ct: cancellationToken);
+        }
+        catch (Exception ex) when (DemoApiFailure.Is(ex, cancellationToken))
+        {
+            _logger.LogWarning(ex, "Failed to update demo status after reset");
+        }
+
+        return new ResetResult(lastResetUtc, outcome);
+    }
+
+    /// <summary>
+    /// The next periodic reset, or when periodic resets are off, one generation interval after a reset that failed:
+    /// without it a tenant that never got its backfill stays empty until a restart. A seed that failed after a good
+    /// reset is not retried this way, because the retry would wipe the realtime readings taken since.
+    /// </summary>
+    private DateTime? NextResetAfter(ResetResult reset) =>
+        NextResetDue(_config, reset.LastResetUtc)
+        ?? (reset.Outcome == DemoRegeneration.ResetFailed ? UtcNow.AddMinutes(_config.IntervalMinutes) : null);
+
+    /// <param name="Outcome">How far the regeneration got, or null when the start kept the tenant's data.</param>
+    private readonly record struct ResetResult(DateTime? LastResetUtc, DemoRegeneration? Outcome);
+
+    /// <summary>
+    /// Runs the visitor reset, then records the next one an interval from now, whether or not this one succeeded, so a
+    /// failing reset is retried on the schedule rather than in a loop.
+    /// </summary>
+    /// <returns>When the next visitor reset is due.</returns>
+    private async Task<DateTime> ResetVisitorStateAndRecordAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _apiClient.ResetVisitorStateAsync(cancellationToken);
+        }
+        catch (Exception ex) when (DemoApiFailure.Is(ex, cancellationToken))
+        {
+            _logger.LogWarning(ex, "Failed to reset the clinic persona's views and rules");
+        }
+
+        var next = UtcNow.AddMinutes(_config.VisitorResetIntervalMinutes);
+        await RecordNextVisitorResetAsync(next, cancellationToken);
+        return next;
+    }
+
+    private async Task RecordNextVisitorResetAsync(DateTime nextVisitorResetUtc, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _apiClient.UpdateStatusAsync(nextVisitorResetAt: nextVisitorResetUtc, ct: cancellationToken);
+        }
+        catch (Exception ex) when (DemoApiFailure.Is(ex, cancellationToken))
+        {
+            _logger.LogWarning(ex, "Failed to record the next visitor reset");
+        }
+    }
+
+    private async Task<GlucoseHistory?> TryReadGlucoseHistoryAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _apiClient.GetGlucoseHistoryAsync(cancellationToken);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+        {
+            _logger.LogWarning(ex, "Failed to read the demo glucose history");
+            return null;
+        }
     }
 
     private async Task GenerateAndPostEntryAsync(CancellationToken cancellationToken)
     {
-        try
+        var entry = _generator.GenerateCurrentEntry();
+
+        _logger.LogInformation(
+            "Demo data: Generated entry SGV={Sgv}, Direction={Direction}",
+            entry.Sgv,
+            entry.Direction
+        );
+
+        await _apiClient.PostCurrentEntryAsync(entry, cancellationToken);
+
+        var treatments = _generator.GenerateCurrentTreatments(entry).ToList();
+        if (treatments.Count > 0)
         {
-            var entry = _generator.GenerateCurrentEntry();
-
-            _logger.LogInformation(
-                "Demo data: Generated entry SGV={Sgv}, Direction={Direction}",
-                entry.Sgv,
-                entry.Direction
-            );
-
-            await _apiClient.PostCurrentEntryAsync(entry, cancellationToken);
-
-            var treatments = _generator.GenerateCurrentTreatments(entry).ToList();
-            if (treatments.Count > 0)
-            {
-                await _apiClient.PostCurrentTreatmentsAsync(treatments, cancellationToken);
-            }
-
-            var deviceStatus = _generator.GenerateCurrentDeviceStatus(entry, treatments);
-            await _apiClient.PostDeviceStatusAsync(deviceStatus, cancellationToken);
+            await _apiClient.PostCurrentTreatmentsAsync(treatments, cancellationToken);
         }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to generate and post demo entry");
-            throw;
-        }
+
+        var deviceStatus = _generator.GenerateCurrentDeviceStatus(entry, treatments);
+        await _apiClient.PostDeviceStatusAsync(deviceStatus, cancellationToken);
     }
 
-    private async Task<DemoTenantState?> ProvisionWithRetryAsync(CancellationToken ct)
+    private async Task<T?> RetryAsync<T>(
+        Func<CancellationToken, Task<T?>> attempt,
+        int maxAttempts,
+        string operation,
+        CancellationToken ct)
+        where T : class
     {
-        const int maxRetries = 10;
         var delay = TimeSpan.FromSeconds(2);
 
-        for (var i = 0; i < maxRetries; i++)
+        for (var i = 1; i <= maxAttempts; i++)
         {
             ct.ThrowIfCancellationRequested();
 
-            var state = await _apiClient.ProvisionAsync(ct);
-            if (state != null)
-                return state;
+            if (await attempt(ct) is { } result)
+                return result;
+
+            if (i == maxAttempts)
+                break;
 
             _logger.LogWarning(
-                "Provision attempt {Attempt}/{MaxRetries} failed, retrying in {Delay}",
-                i + 1, maxRetries, delay);
+                "{Operation} attempt {Attempt}/{MaxAttempts} failed, retrying in {Delay}",
+                operation, i, maxAttempts, delay);
 
             try
             {
-                await Task.Delay(delay, ct);
+                await Task.Delay(delay, _time, ct);
             }
             catch (OperationCanceledException)
             {

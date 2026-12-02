@@ -1,12 +1,11 @@
-using Moq;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
+using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
-using Xunit;
+using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.Core.Clinical.Tests.Treatments;
 
@@ -27,18 +26,20 @@ public class IobCobSeriesTests
         new Mock<IPumpSnapshotRepository>(MockBehavior.Strict).Object,
         new Mock<IStateSpanRepository>(MockBehavior.Strict).Object);
 
-    private static TherapySnapshot Snapshot(double basalRate) => new(
-        dia: 3.0,
-        carbsPerHour: 30.0,
-        timezone: null,
-        ccpPercentage: null,
-        ccpTimeshiftMs: 0,
-        sensitivityEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 95.0 }],
-        carbRatioEntries: null,
-        basalEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = basalRate }]);
+    private const long TimelineStart = Now - 24 * 60 * Minute;
 
-    private static TherapyTimeline Flat(double basalRate) =>
-        new([new TherapySegment(Now - 24 * 60 * Minute, Now + 1, Snapshot(basalRate))]);
+    private static TherapyTimeline Timeline() =>
+        new([new TherapySegment(TimelineStart, Now + 1, new TherapySnapshot(
+            dia: 3.0,
+            carbsPerHour: 30.0,
+            timezone: null,
+            ccpPercentage: null,
+            ccpTimeshiftMs: 0,
+            sensitivityEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 95.0 }],
+            carbRatioEntries: null))]);
+
+    private static ScheduledBasal Flat(double basalRate) =>
+        new(MockBasalSegments.Over(TimelineStart, Now + 1, [new ScheduleEntry { TimeAsSeconds = 0, Value = basalRate }]), []);
 
     private static TempBasal Temp(long start, long? end, double rate, TempBasalOrigin origin = TempBasalOrigin.Algorithm) => new()
     {
@@ -48,9 +49,9 @@ public class IobCobSeriesTests
         Origin = origin,
     };
 
-    private static IobCobTick TickAtNow(IEnumerable<Bolus> boluses, IEnumerable<TempBasal> temps, TherapyTimeline timeline) =>
+    private static IobCobTick TickAtNow(IEnumerable<Bolus> boluses, IEnumerable<TempBasal> temps, ScheduledBasal scheduled) =>
         IobCobSeries.Build(
-                Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, boluses, [], temps, timeline, new ScheduledBasal(timeline.BasalSegments(), []), null,
+                Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, boluses, [], temps, PumpSuspensions.None, Timeline(), scheduled, null,
                 Now, Now, Now, 5 * Minute)
             .Single();
 
@@ -70,18 +71,17 @@ public class IobCobSeriesTests
     [Fact]
     public void ScheduleChangeBetweenChunks_ReadsEachChunksSegment()
     {
-        // 1 U/h for 30 minutes. The schedule is 2 U/h in the segment until 20 minutes ago and 1 U/h in the
-        // one after, so only the chunks 30 and 25 minutes old withhold 1/12 U:
-        // -(0.922216 + 0.94444) / 12 = -0.155555. Read from the tick's segment, every chunk is at the
-        // schedule and the tick is 0.
+        // 1 U/h for 30 minutes. The schedule is 2 U/h until 20 minutes ago and 1 U/h after, so only the
+        // chunks 30 and 25 minutes old withhold 1/12 U: -(0.922216 + 0.94444) / 12 = -0.155555. Read at
+        // the tick, every chunk is at the schedule and the tick is 0.
         var switchAt = Now - 20 * Minute;
-        var timeline = new TherapyTimeline(
+        var scheduled = new ScheduledBasal(
         [
-            new TherapySegment(Now - 24 * 60 * Minute, switchAt, Snapshot(2.0)),
-            new TherapySegment(switchAt, Now + 1, Snapshot(1.0)),
-        ]);
+            new BasalSegment(TimelineStart, switchAt, 2.0, 2.0, "Default"),
+            new BasalSegment(switchAt, Now + 1, 1.0, 1.0, "Default"),
+        ], []);
 
-        var tick = TickAtNow([], [Temp(Now - 30 * Minute, Now, rate: 1.0)], timeline);
+        var tick = TickAtNow([], [Temp(Now - 30 * Minute, Now, rate: 1.0)], scheduled);
 
         Assert.Equal(-0.156, tick.Iob, 9);
     }
@@ -104,7 +104,7 @@ public class IobCobSeriesTests
 
     private static List<IobCobTick> TwoTicks(DeviceReadings device, long nowMills) =>
         IobCobSeries.Build(
-            Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, [], [], null, Flat(1.0), new ScheduledBasal(Flat(1.0).BasalSegments(), []), device,
+            Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, [], [], null, PumpSuspensions.None, Timeline(), Flat(1.0), device,
             Now - 5 * Minute, Now, nowMills, 5 * Minute);
 
     private static DateTime At(long minutesFromNow) =>
@@ -155,11 +155,9 @@ public class IobCobSeriesTests
             Insulin = 4,
             InsulinContext = new TreatmentInsulinContext { Dia = 7, Peak = 75 },
         };
-        var timeline = Flat(1.0);
+        var tick = TickAtNow([bolus], [], Flat(1.0));
 
-        var tick = TickAtNow([bolus], [], timeline);
-
-        var single = Calculator.CalcBolus(bolus, timeline.SnapshotAt(Now), Now).IobContrib;
+        var single = Calculator.CalcBolus(bolus, Timeline().SnapshotAt(Now), Now).IobContrib;
         Assert.True(single > 0);
         Assert.Equal(single, tick.BolusIob!.Value, 3);
     }
@@ -174,11 +172,11 @@ public class IobCobSeriesTests
             Insulin = 4,
             InsulinContext = new TreatmentInsulinContext { Dia = 3, Peak = 55 },
         };
-        var timeline = Flat(1.0);
+        var timeline = Timeline();
 
         var ticks = IobCobSeries.Build(
-            Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, [bolus], [], [], timeline,
-            new ScheduledBasal(timeline.BasalSegments(), []), null, Now - 330 * Minute, Now, Now, 5 * Minute);
+            Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, [bolus], [], [], PumpSuspensions.None, timeline,
+            Flat(1.0), null, Now - 330 * Minute, Now, Now, 5 * Minute);
 
         Assert.Contains(ticks, tick => tick.Mills == Now - 60 * Minute && tick.BolusIob > 0);
         Assert.All(ticks, tick => Assert.Equal(
@@ -192,9 +190,8 @@ public class IobCobSeriesTests
     {
         var temp = Temp(Now - 380 * Minute, Now - 350 * Minute, rate: 3);
         temp.InsulinContext = new TreatmentInsulinContext { Dia = 7, Peak = 75 };
-        var timeline = Flat(1.0);
 
-        var tick = TickAtNow([], [temp], timeline);
+        var tick = TickAtNow([], [temp], Flat(1.0));
 
         Assert.True(tick.BasalIob > 0);
     }

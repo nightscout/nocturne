@@ -12,8 +12,14 @@ namespace Nocturne.Core.Models;
 /// </param>
 /// <param name="ReviewReason">
 /// One of <see cref="AlertRuleReviewReasons"/>, or null. The rule editor's save passes null, which
-/// clears it; a sync that is not the owner looking passes the stored value.
+/// clears it; a sync that is not the owner looking passes the stored value. What is stored is
+/// <see cref="ReviewReasonToStore"/>.
 /// </param>
+/// <param name="Supersedes">
+/// The rules this rule silences while its alert is open (docs/alerts/engine-semantics.md §6.5.6);
+/// null keeps the stored relation, and stores none on a new rule.
+/// </param>
+/// <param name="Renotify">The rule's repeat interval and escalation steps, as stored; null stores none.</param>
 public sealed record AlertRuleWrite(
     string Name,
     string? Description,
@@ -27,7 +33,11 @@ public sealed record AlertRuleWrite(
     bool AutoResolveEnabled,
     string? AutoResolveParams,
     string ClientConfiguration,
-    string? ReviewReason = null)
+    string? ReviewReason = null,
+    string OnUnknown = AlertRuleOnUnknown.Hold,
+    int? GlucoseFreshnessMinutes = null,
+    IReadOnlyList<Guid>? Supersedes = null,
+    AlertRenotify? Renotify = null)
 {
     /// <summary>The stored rule's values.</summary>
     public static AlertRuleWrite Of(AlertRuleRecord record) => new(
@@ -43,19 +53,59 @@ public sealed record AlertRuleWrite(
         record.Rule.AutoResolveEnabled,
         record.Rule.AutoResolveParams,
         record.Rule.ClientConfiguration,
-        record.ReviewReason);
+        record.ReviewReason,
+        record.Rule.OnUnknown,
+        record.Rule.GlucoseFreshnessMinutes,
+        record.Rule.Supersedes,
+        record.Rule.Renotify)
+    {
+        CopiedStandIns = record.Unreadable == AlertRuleUnreadableValues.None
+            ? null
+            : new StandIns(record.Unreadable, record.Rule.ConditionType, record.Rule.Severity),
+    };
+
+    /// <summary>
+    /// <see cref="ReviewReason"/>, else the reason the owner is shown
+    /// (<see cref="AlertRuleRecord.StandInReviewReason"/>) for a stand-in <see cref="Of"/> copied
+    /// that this write still carries, so a sync that keeps a stand-in does not store it silently and
+    /// one that replaces it stores no reason. A sync cannot be told apart from one that sets the
+    /// stand-in's value on purpose (a tracker severity that maps to critical): that also stores the
+    /// reason, which the owner's next save clears.
+    /// </summary>
+    public string? ReviewReasonToStore => ReviewReason ?? (CopiedStandIns is { } copied
+        ? AlertRuleRecord.StandInReviewReason(copied.KeptBy(this))
+        : null);
+
+    /// <summary>The stand-ins <see cref="Of"/> copied; null for a write built from a request.</summary>
+    private StandIns? CopiedStandIns { get; init; }
+
+    /// <summary>The columns a record showed a stand-in for, and the stand-in values it showed.</summary>
+    private readonly record struct StandIns(
+        AlertRuleUnreadableValues Columns, AlertConditionType ConditionType, AlertRuleSeverity Severity)
+    {
+        public AlertRuleUnreadableValues KeptBy(AlertRuleWrite write) =>
+            (Columns.HasFlag(AlertRuleUnreadableValues.ConditionType) && write.ConditionType == ConditionType
+                ? AlertRuleUnreadableValues.ConditionType
+                : AlertRuleUnreadableValues.None)
+            | (Columns.HasFlag(AlertRuleUnreadableValues.Severity) && write.Severity == Severity
+                ? AlertRuleUnreadableValues.Severity
+                : AlertRuleUnreadableValues.None);
+    }
 }
 
 /// <summary>
 /// A rule to store, with the channels it starts with and the tags that say whose it is. The tags
-/// are set once: <see cref="ManagedBy"/> hands the rule's condition to another feature's sync, and
-/// <see cref="StarterKind"/> lets the setup hub find it again.
+/// are set once: <see cref="ManagedBy"/> hands the rule's condition to another feature's sync,
+/// <see cref="StarterKind"/> lets the setup hub find it again, and <see cref="Preset"/> links it
+/// with the rules of the presets it supersedes or is superseded by
+/// (<see cref="Alerts.AlertPreset.Supersedes"/>).
 /// </summary>
 public sealed record NewAlertRule(
     AlertRuleWrite Rule,
     IReadOnlyList<AlertRuleChannelWrite> Channels,
     string? ManagedBy = null,
-    StarterAlertKind? StarterKind = null);
+    StarterAlertKind? StarterKind = null,
+    string? Preset = null);
 
 /// <summary>
 /// A delivery channel as a writer stores it. Channels are stored in the order given.
@@ -68,13 +118,28 @@ public sealed record NewAlertRule(
 /// destination, if there is exactly one, because the editor cannot re-send what it was never shown.
 /// False stores <paramref name="Secret"/>, so a null clears it.
 /// </param>
+/// <param name="AddedBySubjectId">
+/// <see cref="AlertRuleChannelSnapshot.AddedBySubjectId"/> for a new channel. A channel the rule
+/// already holds under the same type and destination keeps its stored value, and its
+/// <see cref="AlertRuleChannelSnapshot.StopsAt"/>, whatever is given here.
+/// </param>
+/// <param name="StopsAt"><see cref="AlertRuleChannelSnapshot.StopsAt"/> for a new channel, as for <paramref name="AddedBySubjectId"/>.</param>
+/// <param name="RecipientSubjectId">
+/// <see cref="AlertRuleChannelSnapshot.RecipientSubjectId"/>; null keeps the one stored under the
+/// same type and destination.
+/// </param>
+/// <param name="FromLevel"><see cref="AlertRuleChannelSnapshot.FromLevel"/>.</param>
 public sealed record AlertRuleChannelWrite(
     ChannelType ChannelType,
     string Destination,
+    Guid? AddedBySubjectId,
+    DateTime? StopsAt,
+    Guid? RecipientSubjectId,
     string? DestinationLabel = null,
     string? Metadata = null,
     string? Secret = null,
-    bool KeepsStoredSecret = false);
+    bool KeepsStoredSecret = false,
+    int FromLevel = 0);
 
 /// <summary>
 /// The outcome of seeding rules by name: every seeded rule's id by its name, whether it was already

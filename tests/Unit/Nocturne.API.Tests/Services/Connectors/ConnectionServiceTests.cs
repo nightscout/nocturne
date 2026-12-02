@@ -4,16 +4,22 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Models;
+using System.Text.Json.Nodes;
 using Nocturne.API.Services.Connectors;
+using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Oura.Configurations;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.ClientDevices;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Connectors;
+using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Connectors;
@@ -23,12 +29,17 @@ public class ConnectionServiceTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 16, 12, 0, 0, TimeSpan.Zero);
     private static readonly Guid Viewer = Guid.NewGuid();
+    private static readonly Guid TenantId = Guid.NewGuid();
     private static readonly string SleepType = nameof(SyncDataType.Sleep);
 
     private readonly Mock<ISourceOwnedDataReader> _sourceData = new();
     private readonly Mock<IOAuthGrantRepository> _grants = new();
     private readonly Mock<IConnectorHealthService> _health = new();
     private readonly Mock<IDataSourceService> _dataSources = new();
+    private readonly Mock<ITenantMembershipRepository> _members = new();
+    private readonly Mock<ISubjectRepository> _subjects = new();
+    private readonly Mock<IConnectorStateStore> _connectorState = new();
+    private bool _viewerMayKeep;
     private readonly List<WriterBucket> _buckets = [];
     private readonly Dictionary<string, Dictionary<string, long>> _importCounts = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<OAuthGrantRecord> _grantRecords = [];
@@ -67,8 +78,8 @@ public class ConnectionServiceTests
 
         return new ConnectionService(
                 _sourceData.Object, _grants.Object, health ?? _health.Object, devices.Object, _dataSources.Object,
-                new FakeTimeProvider(Now))
-            .GetConnectionsAsync(Viewer);
+                _members.Object, _subjects.Object, Tenant(), _connectorState.Object, new FakeTimeProvider(Now))
+            .GetConnectionsAsync(Viewer, _viewerMayKeep);
     }
 
     private static OAuthGrantRecord Grant(
@@ -84,6 +95,18 @@ public class ConnectionServiceTests
             Guid.NewGuid(), Guid.NewGuid(), clientEntityId, client, identity,
             subject ?? Viewer, null, type, ["*"], label, Now.UtcDateTime.AddDays(-10), lastUsedAt, null, null,
             revokedAt, null, null, null, null, null, false, false);
+
+    private static OAuthGrantRecord DeviceCredential(Guid maker, DateTime? stopsAt) =>
+        Grant(OAuthGrantTypes.Direct, "Camp uploader", subject: Guid.NewGuid())
+            with { CreatedBySubjectId = maker, ExpiresAt = stopsAt };
+
+    private void Named(Guid subjectId, string name) =>
+        _members.Setup(m => m.ListPeopleAsync(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new TenantMemberRecord(
+                Guid.NewGuid(), TenantId, subjectId, name, null, true, false, false, false, true, [], null,
+                null, null, false, Now.UtcDateTime.AddDays(5), null, null, Now.UtcDateTime.AddDays(-30), []),
+        ]);
 
     private static WriterBucket Bucket(
         string type, Guid? writer, string? dataSource, string? device, long count, int minutesAgo = 1) =>
@@ -458,6 +481,62 @@ public class ConnectionServiceTests
         overview.Connections.Single().LastUsedAt.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADeviceCredentialAMemberSetUpSaysWhenItStopsAndWhoSetItUp(bool viewerMayKeep)
+    {
+        var maker = Guid.NewGuid();
+        var stopsAt = Now.UtcDateTime.AddDays(5);
+        var camp = DeviceCredential(maker, stopsAt);
+        _grantRecords.Add(camp);
+        _buckets.Add(Bucket(SourceDataTypes.Glucose, camp.Id, null, "xDrip", 12));
+        Named(maker, "Camp nurse");
+        _viewerMayKeep = viewerMayKeep;
+
+        var credential = (await ListAsync()).Connections.Single().Credentials.Single();
+
+        credential.StopsAt.Should().Be(stopsAt);
+        credential.HasStopped.Should().BeFalse();
+        credential.SetUpByName.Should().Be("Camp nurse");
+        credential.CanKeep.Should().Be(viewerMayKeep);
+    }
+
+    [Fact]
+    public async Task ADeviceCredentialPastItsStopSaysItStopped()
+    {
+        var maker = Guid.NewGuid();
+        var camp = DeviceCredential(maker, Now.UtcDateTime.AddDays(-1));
+        _grantRecords.Add(camp);
+        _buckets.Add(Bucket(SourceDataTypes.Glucose, camp.Id, null, "xDrip", 12, minutesAgo: 60 * 30));
+        Named(maker, "Camp nurse");
+
+        var credential = (await ListAsync()).Connections.Single().Credentials.Single();
+
+        credential.StopsAt.Should().Be(Now.UtcDateTime.AddDays(-1));
+        credential.HasStopped.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task OnlyADeviceCredentialAMemberSetUpWithAnExpiryCarriesAStop()
+    {
+        var open = DeviceCredential(Guid.NewGuid(), stopsAt: null);
+        var ownExpiring = Grant(OAuthGrantTypes.Direct, "Mine") with { ExpiresAt = Now.UtcDateTime.AddDays(2) };
+        var revoked = DeviceCredential(Guid.NewGuid(), Now.UtcDateTime.AddDays(2)) with { RevokedAt = Now.UtcDateTime };
+        _grantRecords.AddRange([open, ownExpiring, revoked]);
+        _buckets.AddRange(
+        [
+            Bucket(SourceDataTypes.Glucose, open.Id, null, "a", 1),
+            Bucket(SourceDataTypes.Glucose, ownExpiring.Id, null, "b", 1),
+            Bucket(SourceDataTypes.Glucose, revoked.Id, null, "c", 1),
+        ]);
+        _viewerMayKeep = true;
+
+        var credentials = (await ListAsync()).Connections.SelectMany(c => c.Credentials).ToList();
+
+        credentials.Should().HaveCount(3).And.OnlyContain(c => c.StopsAt == null && !c.CanKeep && c.SetUpByName == null);
+    }
+
     [Fact]
     public async Task RecordsWithNoWriterGoToTheirConnectorOrToOtherSources()
     {
@@ -491,6 +570,61 @@ public class ConnectionServiceTests
     }
 
     [Fact]
+    public async Task AConnectorShowsTheZoneItLastReadItsSourceIn()
+    {
+        _statuses.Add(new ConnectorStatusDto
+        {
+            Id = "tandem", Name = "tandem", Status = "Running", State = "Running", IsEnabled = true,
+            HasDatabaseConfig = true, LastSuccessfulSync = Now.UtcDateTime.AddMinutes(-1),
+        });
+        _connectorState
+            .Setup(c => c.VendorAsync(
+                DataSources.TConnectSyncConnector, ConnectorTimeZone.VendorStateKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(JsonNode.Parse("""{"id":"America/Denver","source":"tenantZone"}"""));
+
+        var overview = await ListAsync();
+
+        var zone = overview.Connections.Should().ContainSingle().Which.TimeZone;
+        zone.Should().NotBeNull();
+        zone!.Id.Should().Be("America/Denver");
+        zone.Source.Should().Be(ConnectorTimeZoneSource.TenantZone);
+    }
+
+    [Fact]
+    public async Task AConnectorThatRecordedNoZoneShowsNone()
+    {
+        _statuses.Add(new ConnectorStatusDto
+        {
+            Id = "tandem", Name = "tandem", Status = "Running", State = "Running", IsEnabled = true,
+            HasDatabaseConfig = true, LastSuccessfulSync = Now.UtcDateTime.AddMinutes(-1),
+        });
+        _connectorState
+            .Setup(c => c.VendorAsync(
+                DataSources.TConnectSyncConnector, ConnectorTimeZone.VendorStateKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(JsonNode.Parse("""{"source":"nowhere"}"""));
+
+        var overview = await ListAsync();
+
+        overview.Connections.Should().ContainSingle().Which.TimeZone.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AConnectorNoRegistrationNamesReadsNoZone()
+    {
+        _statuses.Add(new ConnectorStatusDto
+        {
+            Id = "retiredconnector", Name = "retiredconnector", Status = "Running", State = "Running",
+            IsEnabled = true, HasDatabaseConfig = true, LastSuccessfulSync = Now.UtcDateTime.AddMinutes(-1),
+        });
+
+        var overview = await ListAsync();
+
+        overview.Connections.Should().ContainSingle().Which.TimeZone.Should().BeNull();
+        _connectorState.Verify(
+            c => c.VendorAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task AConnectorErrorCarriesItsReason()
     {
         _statuses.Add(new ConnectorStatusDto
@@ -508,7 +642,9 @@ public class ConnectionServiceTests
 
     private ConnectionService Service() =>
         new(_sourceData.Object, _grants.Object, _health.Object, Mock.Of<IClientDeviceService>(), _dataSources.Object,
-            new FakeTimeProvider(Now));
+            _members.Object, _subjects.Object, Tenant(), _connectorState.Object, new FakeTimeProvider(Now));
+
+    private static ITenantAccessor Tenant() => SettableTenantAccessor.Resolved(TenantId);
 
     private void Owns(OAuthGrantRecord grant) =>
         _grants.Setup(g => g.FindOfSubjectAsync(grant.Id, Viewer, It.IsAny<CancellationToken>())).ReturnsAsync(grant);

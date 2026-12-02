@@ -3,7 +3,7 @@ import { page, userEvent } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { flushSync } from "svelte";
 import { page as pageState } from "$app/state";
-import { AlertRuleSeverity, type ActiveExcursionResponse } from "#lib/api/generated/nocturne-api-client.js";
+import { AlertRuleSeverity, type ActiveExcursionResponse } from "@nocturne/api-client";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 let activeAlerts = $state<ActiveExcursionResponse[]>([]);
@@ -93,11 +93,12 @@ describe("CriticalAlertTakeover", () => {
 		expect(calls.sounds).toEqual([]);
 	});
 
-	it("stays down for an alert that is acknowledged, muted or snoozed", async () => {
+	it("stays down for an alert that is acknowledged, muted, snoozed or silent", async () => {
 		activeAlerts = [
 			excursion("ack", { acknowledgedAt: new Date().toISOString() }),
 			excursion("mute", { mutedByCaller: true }),
 			excursion("snz", { snoozedUntil: new Date(Date.now() + 600_000).toISOString() }),
+			excursion("silent", { silencedAt: new Date().toISOString() }),
 		];
 
 		render(CriticalAlertTakeover);

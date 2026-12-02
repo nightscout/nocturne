@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "name": "open-and-close-clear-the-lifecycle",
+  "description": "every close clears the excursion's acknowledgement, snooze and count, and a new excursion starts clean: a force-close, a hysteresis close by evaluation and by the sweep",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "condition_met": true
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:01:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:01:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 30
+      }
+    },
+    {
+      "call": "tracker_force_close",
+      "now": "2026-01-05T12:02:00Z",
+      "reason": "manual"
+    },
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:03:00Z",
+      "condition_met": true
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:04:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:04:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 30
+      }
+    },
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:05:00Z",
+      "condition_met": false
+    },
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:06:00Z",
+      "condition_met": false
+    },
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:07:00Z",
+      "condition_met": true
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:08:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 30
+      }
+    },
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:09:00Z",
+      "condition_met": false
+    },
+    {
+      "call": "tracker_close_elapsed_hysteresis",
+      "now": "2026-01-05T12:10:00Z"
+    },
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:11:00Z",
+      "condition_met": true
+    }
+  ]
+}

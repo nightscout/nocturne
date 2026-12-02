@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "scenario": "renotify-escalation-steps",
+  "steps": [
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_from": "2026-01-05T12:00:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "renotify",
+        "interval": true,
+        "count": 1,
+        "level": 1
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_count": 1,
+        "renotify_from": "2026-01-05T12:05:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "renotify",
+        "interval": true,
+        "count": 2,
+        "level": 1
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_count": 2,
+        "renotify_from": "2026-01-05T12:10:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "renotify",
+        "interval": true,
+        "count": 3,
+        "level": 2
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_count": 3,
+        "renotify_from": "2026-01-05T12:15:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "renotify",
+        "interval": true,
+        "count": 4,
+        "level": 2
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_count": 4,
+        "renotify_from": "2026-01-05T12:20:00Z"
+      }
+    }
+  ]
+}

@@ -1,13 +1,17 @@
 using System.Collections.Concurrent;
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Tests.Shared.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Connectors.Nightscout;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Contracts.Connectors;
@@ -16,6 +20,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Mocks;
 using SocketIOClient;
+using SocketIOClient.Common;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.BackgroundServices;
@@ -350,6 +355,398 @@ public class NightscoutRealtimeListenerTests
         logger.Entries.Should().NotContain(e => e.Message.Contains("Failed to connect Socket.IO"));
     }
 
+    /// <summary>
+    /// The connect cap runs on the injected clock: an instance that accepts the connection and never
+    /// answers is given up on when fake time passes the cap, however little real time has gone by.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_UnresponsiveInstance_GivesUpWhenTheClockPassesTheCap()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        using var silent = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        silent.Start();
+        var port = ((System.Net.IPEndPoint)silent.LocalEndpoint).Port;
+
+        var config = new NightscoutConnectorConfiguration
+        {
+            Enabled = true,
+            Url = $"http://127.0.0.1:{port}",
+        };
+
+        var clock = new FakeTimeProvider();
+        var logger = new ListLogger<NightscoutConnectorBackgroundService>();
+        var serviceProvider = BuildServiceProvider(db, config);
+        var sut = new NightscoutConnectorBackgroundService(serviceProvider, new ConnectorSyncBudget(), Mock.Of<IJobLedger>(), serviceProvider.GetRequiredService<ActiveTenantSnapshot>(), logger, clock)
+        {
+            ConnectTimeout = TimeSpan.FromHours(1),
+        };
+
+        var start = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+        using var accepted = await silent.AcceptTcpClientAsync().WaitAsync(Eventually.DefaultPatience);
+        Assert.False(start.IsCompleted);
+
+        clock.Advance(TimeSpan.FromHours(1));
+        await start.WaitAsync(Eventually.DefaultPatience);
+
+        logger.Entries.Should().Contain(e => e.Message.Contains("Failed to connect Socket.IO"));
+        Assert.Empty(SocketClients(sut));
+    }
+
+    /// <summary>
+    /// A site behind a proxy that admits only a secret path serves Socket.IO under that path. The
+    /// handshake has to ask there, carrying the URL's query, or it reaches nothing that answers.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_SiteUnderASubPath_HandshakesUnderThatPath()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        using var site = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        site.Start();
+        var port = ((System.Net.IPEndPoint)site.LocalEndpoint).Port;
+
+        var config = new NightscoutConnectorConfiguration
+        {
+            Enabled = true,
+            Url = $"http://127.0.0.1:{port}/AGYLdvgzOeq24CB8XwYVaZDkXyxFxPGI/?token=reader-abc123&key=a+b%2Bc",
+        };
+
+        var clock = new FakeTimeProvider();
+        var serviceProvider = BuildServiceProvider(db, config);
+        var sut = new NightscoutConnectorBackgroundService(serviceProvider, new ConnectorSyncBudget(), Mock.Of<IJobLedger>(), serviceProvider.GetRequiredService<ActiveTenantSnapshot>(), new ListLogger<NightscoutConnectorBackgroundService>(), clock)
+        {
+            ConnectTimeout = TimeSpan.FromHours(1),
+        };
+
+        var start = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+        using var accepted = await site.AcceptTcpClientAsync().WaitAsync(Eventually.DefaultPatience);
+        using var reader = new StreamReader(accepted.GetStream());
+        var requestLine = await reader.ReadLineAsync().WaitAsync(Eventually.DefaultPatience);
+
+        clock.Advance(TimeSpan.FromHours(1));
+        await start.WaitAsync(Eventually.DefaultPatience);
+
+        requestLine.Should().StartWith("GET /AGYLdvgzOeq24CB8XwYVaZDkXyxFxPGI/socket.io/");
+        requestLine.Should().Contain("&token=reader-abc123&key=a+b%2Bc ",
+            "the handshake carries the query exactly as the reads send it, a + included");
+        NightscoutAddress.Resolve(config.Url).For("api/v1/status")
+            .Should().EndWith("?token=reader-abc123&key=a+b%2Bc");
+    }
+
+    /// <summary>
+    /// SocketIOClient does not fall back to polling when the WebSocket upgrade fails, so a site behind
+    /// a proxy that refuses the handshake would never connect without the listener's own fallback.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_SiteRefusingTheWebSocketUpgrade_ListensOnPolling()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var site = new EngineIoSite(refuseWebSockets: true);
+        await using var app = await site.StartAsync();
+
+        var config = new NightscoutConnectorConfiguration
+        {
+            Enabled = true,
+            Url = app.Urls.Single(),
+        };
+
+        var clock = new FakeTimeProvider();
+        var logger = new ListLogger<NightscoutConnectorBackgroundService>();
+        var sent = new ConcurrentQueue<string>();
+        var serviceProvider = BuildServiceProvider(db, config, sent);
+        var sut = new NightscoutConnectorBackgroundService(serviceProvider, new ConnectorSyncBudget(), Mock.Of<IJobLedger>(), serviceProvider.GetRequiredService<ActiveTenantSnapshot>(), logger, clock)
+        {
+            ConnectTimeout = TimeSpan.FromHours(1),
+        };
+
+        var start = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+        await Eventually.UntilAsync("the WebSocket handshake to be refused", () => site.WebSocketRequests > 0);
+        clock.Advance(TimeSpan.FromHours(1));
+        await start.WaitAsync(Eventually.DefaultPatience);
+
+        try
+        {
+            var client = SocketClients(sut).Values.Should().ContainSingle().Subject;
+            client.Connected.Should().BeTrue();
+            client.Options.Transport.Should().Be(TransportProtocol.Polling);
+            logger.Entries.Should().Contain(e => e.Message.Contains("WebSocket upgrade failed"));
+            logger.Entries.Should().NotContain(e => e.Message.Contains("Failed to connect Socket.IO"));
+            AssertEachRequestWentThroughTheRealtimeClient(site, sent);
+        }
+        finally
+        {
+            await InvokeStopRealtimeListenersAsync(sut);
+        }
+    }
+
+    /// <summary>
+    /// A site that refused the upgrade is not asked again on the next start: the connect goes straight
+    /// to polling, so it neither dials a WebSocket nor waits for the connect cap to pass.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_UpgradeFailedBefore_ConnectsOnPollingWithoutAnUpgrade()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var site = new EngineIoSite(refuseWebSockets: true);
+        await using var app = await site.StartAsync();
+        var config = new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single() };
+        var clock = new FakeTimeProvider();
+        var sut = NewRefusedUpgradeService(db, config, clock);
+
+        try
+        {
+            await StartAfterTheUpgradeIsRefusedAsync(sut, site, clock);
+            await InvokeStopRealtimeListenersAsync(sut);
+            var upgradeAttempts = site.WebSocketRequests;
+
+            await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None)
+                .WaitAsync(Eventually.DefaultPatience);
+
+            site.WebSocketRequests.Should().Be(upgradeAttempts);
+            var client = SocketClients(sut).Values.Should().ContainSingle().Subject;
+            client.Connected.Should().BeTrue();
+            client.Options.Transport.Should().Be(TransportProtocol.Polling);
+        }
+        finally
+        {
+            await InvokeStopRealtimeListenersAsync(sut);
+        }
+    }
+
+    /// <summary>
+    /// What failed was the upgrade at one address. A tenant whose realtime address changes, by its
+    /// <c>RealtimeUrl</c> or its <c>Url</c>, may now sit behind a proxy that passes it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StartRealtimeListenersAsync_AddressChangedSinceTheUpgradeFailed_TriesTheUpgradeAgain(
+        bool throughRealtimeUrl)
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var site = new EngineIoSite(refuseWebSockets: true);
+        await using var app = await site.StartAsync();
+        var url = app.Urls.Single();
+        var config = new NightscoutConnectorConfiguration { Enabled = true, Url = url };
+        var clock = new FakeTimeProvider();
+        var sut = NewRefusedUpgradeService(db, config, clock);
+
+        try
+        {
+            await StartAfterTheUpgradeIsRefusedAsync(sut, site, clock);
+            await InvokeStopRealtimeListenersAsync(sut);
+            var upgradeAttempts = site.WebSocketRequests;
+
+            if (throughRealtimeUrl)
+                config.RealtimeUrl = $"{url}/proxied";
+            else
+                config.Url = $"{url}/proxied";
+
+            await StartAfterTheUpgradeIsRefusedAsync(sut, site, clock, upgradeAttempts);
+
+            site.WebSocketRequests.Should().BeGreaterThan(upgradeAttempts);
+            SocketClients(sut).Values.Should().ContainSingle().Which.Connected.Should().BeTrue();
+        }
+        finally
+        {
+            await InvokeStopRealtimeListenersAsync(sut);
+        }
+    }
+
+    /// <summary>
+    /// A proxy that is fixed has to be found without a restart of the service, so the upgrade is tried
+    /// again once the retry period has passed.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_UpgradeFailedLongAgo_TriesTheUpgradeAgain()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var site = new EngineIoSite(refuseWebSockets: true);
+        await using var app = await site.StartAsync();
+        var config = new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single() };
+        var clock = new FakeTimeProvider();
+        var sut = NewRefusedUpgradeService(db, config, clock);
+
+        try
+        {
+            await StartAfterTheUpgradeIsRefusedAsync(sut, site, clock);
+            await InvokeStopRealtimeListenersAsync(sut);
+            var upgradeAttempts = site.WebSocketRequests;
+
+            clock.Advance(NightscoutConnectorBackgroundService.UpgradeRetryPeriod);
+            await StartAfterTheUpgradeIsRefusedAsync(sut, site, clock, upgradeAttempts);
+
+            site.WebSocketRequests.Should().BeGreaterThan(upgradeAttempts);
+            SocketClients(sut).Values.Should().ContainSingle().Which.Connected.Should().BeTrue();
+        }
+        finally
+        {
+            await InvokeStopRealtimeListenersAsync(sut);
+        }
+    }
+
+    /// <summary>
+    /// Every request the site receives, over polling and for the WebSocket, went out through the
+    /// connector's realtime client.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_SiteAcceptingTheUpgrade_ListensOnAWebSocketThroughTheConnectorClient()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var site = new EngineIoSite();
+        await using var app = await site.StartAsync();
+        var config = new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single() };
+
+        var sent = new ConcurrentQueue<string>();
+        var serviceProvider = BuildServiceProvider(db, config, sent);
+        var sut = new NightscoutConnectorBackgroundService(serviceProvider, new ConnectorSyncBudget(), Mock.Of<IJobLedger>(), serviceProvider.GetRequiredService<ActiveTenantSnapshot>(), new ListLogger<NightscoutConnectorBackgroundService>(), TimeProvider.System);
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+
+        try
+        {
+            var client = SocketClients(sut).Values.Should().ContainSingle().Subject;
+            client.Connected.Should().BeTrue();
+            client.Options.Transport.Should().Be(TransportProtocol.WebSocket);
+            site.WebSocketRequests.Should().Be(1);
+            site.WebSocketUserAgent.Should().StartWith("Nocturne").And.Be(site.PollingUserAgent);
+            AssertEachRequestWentThroughTheRealtimeClient(site, sent);
+        }
+        finally
+        {
+            await InvokeStopRealtimeListenersAsync(sut);
+        }
+    }
+
+    /// <summary>
+    /// The listener sends only through a connector client
+    /// (<see cref="ConnectorClientHandler.Guarded"/>). With none registered under the realtime
+    /// client's name, it sends neither a polling request nor a WebSocket handshake, and the tenant
+    /// is polled.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_RealtimeClientNotRegistered_SendsNothingAndReliesOnPolling()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var site = new EngineIoSite();
+        await using var app = await site.StartAsync();
+        var config = new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single() };
+
+        var sent = new ConcurrentQueue<string>();
+        var logger = new ListLogger<NightscoutConnectorBackgroundService>();
+        var serviceProvider = BuildServiceProvider(db, config, sent, connectorClient: false);
+        var sut = new NightscoutConnectorBackgroundService(serviceProvider, new ConnectorSyncBudget(), Mock.Of<IJobLedger>(), serviceProvider.GetRequiredService<ActiveTenantSnapshot>(), logger, TimeProvider.System)
+        {
+            ConnectTimeout = ConnectBudget,
+        };
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+
+        logger.Entries.Should().Contain(e =>
+            e.Message.Contains("Failed to connect Socket.IO")
+            && e.Message.Contains("will rely on polling")
+            && e.Exception is InvalidOperationException
+            && e.Exception.Message.Contains(NightscoutConnectorInstaller.RealtimeHttpClientName));
+        logger.Entries.Should().NotContain(e => e.Message.Contains("WebSocket upgrade failed"));
+        site.Requests.Should().BeEmpty();
+        sent.Should().BeEmpty();
+        SocketClients(sut).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A client dials polling first, a WebSocket first once it has upgraded, and polling alone after
+    /// an upgrade that failed. None of the three sends through a client that is not a connector
+    /// client.
+    /// </summary>
+    [Theory]
+    [InlineData(TransportProtocol.Polling, true)]
+    [InlineData(TransportProtocol.Polling, false)]
+    [InlineData(TransportProtocol.WebSocket, true)]
+    public async Task NewClient_RealtimeClientNotRegistered_ConnectsOnNoTransport(
+        TransportProtocol firstTransport, bool upgrade)
+    {
+        var site = new EngineIoSite();
+        await using var app = await site.StartAsync();
+        var sent = new ConcurrentQueue<string>();
+        using var http = BuildHttpClients(sent, connectorClient: false);
+        using var client = NightscoutConnectorBackgroundService.NewClient(
+            NightscoutAddress.Resolve(app.Urls.Single()),
+            http.GetRequiredService<IHttpClientFactory>(),
+            http.GetRequiredService<IHttpMessageHandlerFactory>(),
+            upgrade);
+        client.Options.Transport = firstTransport;
+        using var deadline = new CancellationTokenSource(Eventually.DefaultPatience);
+
+        var connect = () => client.ConnectAsync(deadline.Token);
+
+        await connect.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"*{NightscoutConnectorInstaller.RealtimeHttpClientName}*");
+        site.Requests.Should().BeEmpty();
+        sent.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A reconnect opens a new WebSocket, so each connect reads the handler it is to send through,
+    /// and sends no handshake through one that is not a connector client's.
+    /// </summary>
+    [Fact]
+    public async Task ConnectorClientWebSocket_ClientNotRegistered_SendsNoHandshake()
+    {
+        var site = new EngineIoSite();
+        await using var app = await site.StartAsync();
+        var sent = new ConcurrentQueue<string>();
+        using var http = BuildHttpClients(sent, connectorClient: false);
+        using var request = new HttpRequestMessage();
+        using var socket = new ConnectorClientWebSocket(
+            http.GetRequiredService<IHttpMessageHandlerFactory>(),
+            NightscoutConnectorInstaller.RealtimeHttpClientName,
+            request.Headers);
+        var address = new UriBuilder(app.Urls.Single())
+        {
+            Scheme = "ws",
+            Path = "/socket.io/",
+            Query = "EIO=4&transport=websocket",
+        }.Uri;
+
+        var connect = () => socket.ConnectAsync(address, CancellationToken.None);
+
+        await connect.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"*{NightscoutConnectorInstaller.RealtimeHttpClientName}*");
+        site.Requests.Should().BeEmpty();
+        sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AuthorizeMessage_WithNoSecretOrToken_SendsNeither()
+    {
+        var message = NightscoutConnectorBackgroundService.AuthorizeMessage("", null);
+
+        message.Should().NotContainKey("secret", "a hash of an empty secret is a wrong secret");
+        message.Should().NotContainKey("token");
+        message.Should().Contain("client", "web");
+    }
+
+    [Fact]
+    public void AuthorizeMessage_WithASecretAndAToken_SendsTheSecretsHashAndTheToken()
+    {
+        var message = NightscoutConnectorBackgroundService.AuthorizeMessage("secret", "reader-abc123");
+
+        message.Should().Contain("secret", NightscoutConnectorService.ApiSecretHeaderValue("secret")!);
+        message.Should().Contain("token", "reader-abc123");
+    }
+
+    [Fact]
+    public void NewClient_ForASiteUnderASubPath_DialsTheOriginWithTheSitesSocketPath()
+    {
+        using var http = BuildHttpClients();
+        using var client = NightscoutConnectorBackgroundService.NewClient(
+            NightscoutAddress.Resolve("https://nscout.example.com/AGYLdvgzOeq24CB8XwYVaZDkXyxFxPGI/?token=reader-abc123"),
+            http.GetRequiredService<IHttpClientFactory>(),
+            http.GetRequiredService<IHttpMessageHandlerFactory>());
+
+        client.Options.Path.TrimEnd('/').Should().Be("/AGYLdvgzOeq24CB8XwYVaZDkXyxFxPGI/socket.io");
+        client.Options.Query!["token"].Should().Be("reader-abc123");
+    }
+
     #region Helpers
 
     /// <summary>
@@ -360,6 +757,51 @@ public class NightscoutRealtimeListenerTests
             .GetField("_socketClients", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
             .GetValue(sut)!;
 
+    private static NightscoutConnectorBackgroundService NewRefusedUpgradeService(
+        SqliteTestDatabase db,
+        NightscoutConnectorConfiguration config,
+        FakeTimeProvider clock)
+    {
+        var serviceProvider = BuildServiceProvider(db, config);
+        return new NightscoutConnectorBackgroundService(serviceProvider, new ConnectorSyncBudget(), Mock.Of<IJobLedger>(), serviceProvider.GetRequiredService<ActiveTenantSnapshot>(), new ListLogger<NightscoutConnectorBackgroundService>(), clock)
+        {
+            ConnectTimeout = TimeSpan.FromHours(1),
+        };
+    }
+
+    /// <summary>
+    /// Starts the listeners against a site that refuses the upgrade: waits for a WebSocket request
+    /// past <paramref name="upgradeAttempts"/>, then passes the connect cap that the refused upgrade
+    /// waits out.
+    /// </summary>
+    private static async Task StartAfterTheUpgradeIsRefusedAsync(
+        NightscoutConnectorBackgroundService sut,
+        EngineIoSite site,
+        FakeTimeProvider clock,
+        int upgradeAttempts = 0)
+    {
+        var start = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+        await Eventually.UntilAsync("the WebSocket handshake to be refused", () => site.WebSocketRequests > upgradeAttempts);
+        clock.Advance(sut.ConnectTimeout);
+        await start.WaitAsync(Eventually.DefaultPatience);
+    }
+
+    /// <summary>
+    /// Each request the site received is one the realtime client sent, counted line by line: a
+    /// request sent a second time outside the client reads the same as the one recorded.
+    /// </summary>
+    private static void AssertEachRequestWentThroughTheRealtimeClient(EngineIoSite site, ConcurrentQueue<string> sent)
+    {
+        var received = site.Requests.ToList();
+        var sentCounts = sent.GroupBy(line => line).ToDictionary(lines => lines.Key, lines => lines.Count());
+
+        received.Should().NotBeEmpty();
+        received.GroupBy(line => line)
+            .Where(lines => lines.Count() > sentCounts.GetValueOrDefault(lines.Key))
+            .Select(lines => $"{lines.Key} (received {lines.Count()}, sent {sentCounts.GetValueOrDefault(lines.Key)})")
+            .Should().BeEmpty("the site receives only what the realtime client sent, as many times as it sent it");
+    }
+
     private static Task InvokeStartRealtimeListenersAsync(
         NightscoutConnectorBackgroundService sut,
         CancellationToken cancellationToken) => sut.StartRealtimeListenersAsync(cancellationToken);
@@ -368,21 +810,25 @@ public class NightscoutRealtimeListenerTests
         sut.StopRealtimeListenersAsync();
 
     /// <summary>
-    /// Builds a service provider wired up for the NightscoutConnectorBackgroundService.
-    /// When <paramref name="config"/> is null, no config loader is registered (used for
-    /// the "no tenants" scenario where it's never resolved).
+    /// Builds a service provider wired up for the NightscoutConnectorBackgroundService, with the
+    /// HTTP clients of <see cref="AddHttpClients"/>. When <paramref name="config"/> is null, no
+    /// config loader is registered (used for the "no tenants" scenario where it's never resolved).
     /// </summary>
     private static IServiceProvider BuildServiceProvider(
         SqliteTestDatabase db,
-        NightscoutConnectorConfiguration? config = null)
+        NightscoutConnectorConfiguration? config = null,
+        ConcurrentQueue<string>? sent = null,
+        bool connectorClient = true)
     {
         var services = new ServiceCollection();
 
         db.AddToServices(services);
         services.AddActiveTenantSnapshot();
+        AddHttpClients(services, sent, connectorClient);
 
         services.AddScoped<ITenantAccessor, Nocturne.API.Multitenancy.HttpContextTenantAccessor>();
 
+        // After the installer, whose own loader reads the tenant's stored configuration.
         if (config != null)
         {
             services.AddScoped<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>(
@@ -396,6 +842,67 @@ public class NightscoutRealtimeListenerTests
         }
 
         return services.BuildServiceProvider();
+    }
+
+    /// <summary>A provider of the HTTP clients of <see cref="AddHttpClients"/> alone.</summary>
+    private static ServiceProvider BuildHttpClients(ConcurrentQueue<string>? sent = null, bool connectorClient = true)
+    {
+        var services = new ServiceCollection();
+        AddHttpClients(services, sent, connectorClient);
+        return services.BuildServiceProvider();
+    }
+
+    /// <summary>Registers the HTTP clients the connector's installer registers.</summary>
+    /// <param name="sent">
+    /// Takes the method and path of each request the realtime client sends, a WebSocket handshake
+    /// included.
+    /// </param>
+    /// <param name="connectorClient">
+    /// False leaves the installer out, so no client is registered under the realtime client's name,
+    /// and records to <paramref name="sent"/> from a default every client name gets.
+    /// </param>
+    private static void AddHttpClients(
+        IServiceCollection services,
+        ConcurrentQueue<string>? sent,
+        bool connectorClient)
+    {
+        services.AddLogging();
+
+        if (!connectorClient)
+        {
+            services.ConfigureHttpClientDefaults(http =>
+                http.AddHttpMessageHandler(() => new RecordingHandler(sent!)));
+            return;
+        }
+
+        new NightscoutConnectorInstaller().Install(
+            services,
+            new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Connectors:Nightscout:Enabled"] = "true",
+                })
+                .Build());
+
+        if (sent != null)
+        {
+            services.AddHttpClient(NightscoutConnectorInstaller.RealtimeHttpClientName)
+                .AddHttpMessageHandler(() => new RecordingHandler(sent));
+        }
+    }
+
+    /// <summary>
+    /// Records a method in upper case, as the transport sends it: SocketIOClient names one as its
+    /// own enum does (<c>Get</c>).
+    /// </summary>
+    private sealed class RecordingHandler(ConcurrentQueue<string> sent) : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            sent.Enqueue($"{request.Method.Method.ToUpperInvariant()} {request.RequestUri!.PathAndQuery}");
+            return base.SendAsync(request, cancellationToken);
+        }
     }
 
     private sealed class StaticConfigLoader(NightscoutConnectorConfiguration config)

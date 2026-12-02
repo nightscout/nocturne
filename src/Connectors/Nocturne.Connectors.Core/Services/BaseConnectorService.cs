@@ -1,13 +1,12 @@
 using System.Net;
-using System.Reflection;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Constants;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Models;
-using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.Connectors.Core.Services;
@@ -99,23 +98,10 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     /// <remarks>
     ///     Not <see cref="ConnectorRegistrationAttribute.DeclaredOn"/>: a connector service may be
     ///     closed over a configuration carrying no registration at all, whose data types default
-    ///     to glucose rather than failing. The inherit rule is the same one.
+    ///     to glucose rather than failing.
     /// </remarks>
     private static readonly ConnectorRegistrationAttribute? Registration =
-        typeof(TConfig).GetCustomAttribute<ConnectorRegistrationAttribute>(inherit: false);
-
-    /// <summary>
-    ///     The pre-flight <see cref="RunBackgroundSyncAsync"/> runs before it fetches anything.
-    ///     It carries no configuration, so a connector whose credentials are per-tenant has nothing
-    ///     to authenticate against here and admits the run: it resolves and checks the tenant's
-    ///     credential inside <see cref="PerformSyncInternalAsync"/>, where the config is in hand.
-    ///     Only a connector holding a process-wide credential overrides this.
-    /// </summary>
-    public virtual Task<bool> AuthenticateAsync()
-    {
-        TrackSuccessfulRequest();
-        return Task.FromResult(true);
-    }
+        ConnectorRegistrationAttribute.Find(typeof(TConfig));
 
     /// <inheritdoc />
     public virtual async Task<SyncResult> SyncDataAsync(
@@ -128,19 +114,28 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         return await RunWithProgressAsync(
             progressReporter,
             cancellationToken,
-            async () => await EnsureAuthenticatedAsync(config, cancellationToken)
-                ? await PerformSyncInternalAsync(request, config, cancellationToken)
-                : AuthenticationFailedResult());
+            async () =>
+            {
+                _pendingReset = request.IsReset ? request : null;
+                using var budget = ArmBackfillBudget(request.IsCatchUp);
+                if (!await EnsureAuthenticatedAsync(config, cancellationToken))
+                    return AuthenticationFailedResult();
+
+                if (SignsInBeforeSync)
+                    await SignedInAsync(config, cancellationToken);
+
+                var from = request.To is null ? request.From : request.From ?? HistoryStart(config);
+                return await RunAsync(
+                    from, request.To, request.DataTypes, scheduled: request.IsCatchUp, config, cancellationToken);
+            });
     }
 
     /// <summary>
-    ///     Hand-shake run before <see cref="PerformSyncInternalAsync"/> on the requested-range entry
-    ///     point. Connectors that must authenticate before they can fetch override this instead of the
-    ///     <see cref="SyncRequest"/> overload, so a rejected credential still passes through
+    ///     Hand-shake run once before <see cref="PerformSyncInternalAsync"/> on both entry points, with
+    ///     the tenant's configuration in hand. Connectors that must authenticate before they can fetch
+    ///     override this rather than an entry point, so a rejected credential still passes through
     ///     <see cref="RunWithProgressAsync"/> and produces the run's one terminal progress message.
-    ///     The background entry point authenticates through <see cref="AuthenticateAsync"/> in
-    ///     <see cref="RunBackgroundSyncAsync"/> and never reaches this overload, so a connector
-    ///     overriding both is not authenticated twice for one run.
+    ///     One that does also sets <see cref="SignsInBeforeSync"/>.
     /// </summary>
     protected virtual Task<bool> EnsureAuthenticatedAsync(
         TConfig config,
@@ -179,7 +174,10 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     )
     {
         _progressReporter = progressReporter;
-        _marks = null;
+        _resumeState = null;
+        _resetCrawled = null;
+        _pendingReset = null;
+        _resumedFrom = null;
         var skippedBefore = _publisher?.SkippedDeleted ?? 0;
         var refusedBefore = _publisher?.Refused ?? 0;
         try
@@ -193,7 +191,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         }
         // A run the caller withdrew still resolves the tenant's in-progress indicator: report one
         // reasonless terminal failure under CancellationToken.None, then let the cancellation travel.
-        catch (OperationCanceledException ex) when (!ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (OperationCanceledException ex) when (!CallerCancellation.IsTimeout(ex, cancellationToken))
         {
             await ReportSyncOutcomeAsync(false, null, CancellationToken.None);
             throw;
@@ -250,154 +248,53 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         GC.SuppressFinalize(this);
     }
 
-    private async Task<DateTime?> FetchLatestEntryTimestampAsync(TConfig config)
-    {
-        if (_publisher is not { IsAvailable: true })
-        {
-            _logger.LogDebug(
-                "API data submitter not available, cannot fetch latest entry timestamp"
-            );
-            return null;
-        }
-
-        // A failed read propagates rather than reading as null: a null watermark means "no prior
-        // data", which triggers an initial backfill, unbounded for connectors with a null
-        // InitialSyncFloor. A transient read failure must fail this cycle (retried next interval),
-        // not be amplified into a full-history recrawl and republish.
-        var timestamp = await _publisher.Glucose.GetLatestEntryTimestampAsync(ConnectorSource);
-        if (timestamp.HasValue)
-            _logger.LogInformation(
-                "Latest entry timestamp from API for {ConnectorSource}: {Timestamp:yyyy-MM-dd HH:mm:ss} UTC",
-                ConnectorSource,
-                timestamp.Value
-            );
-        else
-            _logger.LogDebug(
-                "No existing entries found for {ConnectorSource}",
-                ConnectorSource
-            );
-        return timestamp;
-    }
-
-    private async Task<DateTime?> FetchLatestTreatmentTimestampAsync(TConfig config)
-    {
-        if (_publisher is not { IsAvailable: true })
-        {
-            _logger.LogDebug(
-                "API data submitter not available, cannot fetch latest treatment timestamp"
-            );
-            return null;
-        }
-
-        // A failed read propagates for the reason given in FetchLatestEntryTimestampAsync.
-        var timestamp = await _publisher.Treatments.GetLatestTreatmentTimestampAsync(ConnectorSource);
-        if (timestamp.HasValue)
-            _logger.LogInformation(
-                "Latest treatment timestamp from API for {ConnectorSource}: {Timestamp:yyyy-MM-dd HH:mm:ss} UTC",
-                ConnectorSource,
-                timestamp.Value
-            );
-        else
-            _logger.LogDebug(
-                "No existing treatments found for {ConnectorSource}",
-                ConnectorSource
-            );
-        return timestamp;
-    }
-
-    private async Task<DateTime?> FetchLatestDeviceStatusTimestampAsync(TConfig config)
-    {
-        if (_publisher is not { IsAvailable: true })
-        {
-            _logger.LogDebug(
-                "API data submitter not available, cannot fetch latest device status timestamp"
-            );
-            return null;
-        }
-
-        try
-        {
-            return await _publisher.Device.GetLatestDeviceStatusTimestampAsync(ConnectorSource);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(
-                ex,
-                "Failed to fetch latest device status timestamp for {ConnectorSource}",
-                ConnectorSource
-            );
-            return null;
-        }
-    }
-
-    private async Task<DateTime?> FetchLatestActivityTimestampAsync(TConfig config)
-    {
-        if (_publisher is not { IsAvailable: true })
-        {
-            _logger.LogDebug(
-                "API data submitter not available, cannot fetch latest activity timestamp"
-            );
-            return null;
-        }
-
-        try
-        {
-            return await _publisher.Metadata.GetLatestActivityTimestampAsync(ConnectorSource);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(
-                ex,
-                "Failed to fetch latest activity timestamp for {ConnectorSource}",
-                ConnectorSource
-            );
-            return null;
-        }
-    }
-
     /// <summary>
     ///     The glucose family's resume point: the most recent stored entry (minus the catch-up
-    ///     overlap), or <see cref="InitialSyncFloor"/> when none is stored. Combine it with a
+    ///     overlap), or <see cref="FirstSyncStart"/> when none is stored. Combine it with a
     ///     caller's bound through <see cref="ResumeFrom(DateTime?, DateTime?)"/> rather than
     ///     choosing between the two.
     /// </summary>
-    protected async Task<DateTime?> CalculateSinceTimestampAsync(TConfig config)
+    private async Task<DateTime?> CalculateSinceTimestampAsync(TConfig config)
     {
-        var latestEntryTimestamp = await FetchLatestEntryTimestampAsync(config);
+        var latestEntryTimestamp = await FetchLatestWatermarkAsync(
+            "entry", () => _publisher!.Glucose.GetLatestEntryTimestampAsync(ConnectorSource));
 
-        return CalculateSinceFromTimestamp(latestEntryTimestamp, "entries");
+        return CalculateSinceFromTimestamp(latestEntryTimestamp, "entries", config);
     }
 
     /// <summary>
     ///     The treatment family's resume point: the most recent stored treatment (minus the
-    ///     catch-up overlap), or <see cref="InitialSyncFloor"/> when none is stored.
+    ///     catch-up overlap), or <see cref="FirstSyncStart"/> when none is stored.
     /// </summary>
-    protected async Task<DateTime?> CalculateTreatmentSinceTimestampAsync(TConfig config)
+    private async Task<DateTime?> CalculateTreatmentSinceTimestampAsync(TConfig config)
     {
-        var latestTreatmentTimestamp = await FetchLatestTreatmentTimestampAsync(config);
+        var latestTreatmentTimestamp = await FetchLatestWatermarkAsync(
+            "treatment", () => _publisher!.Treatments.GetLatestTreatmentTimestampAsync(ConnectorSource));
 
-        return CalculateSinceFromTimestamp(latestTreatmentTimestamp, "treatments");
+        return CalculateSinceFromTimestamp(latestTreatmentTimestamp, "treatments", config);
     }
 
     /// <summary>
     ///     The device-status family's resume point: the most recent stored device status (minus the
-    ///     catch-up overlap), or <c>null</c> — the whole history, whatever
-    ///     <see cref="InitialSyncFloor"/> says — when none is stored.
+    ///     catch-up overlap), or, when none is stored, <see cref="HistoryStart"/>: the whole history of a
+    ///     source that serves it, whatever <see cref="InitialSyncFloor"/> says.
     /// </summary>
-    protected async Task<DateTime?> CalculateDeviceStatusCatchUpSinceAsync(TConfig config)
+    private async Task<DateTime?> CalculateDeviceStatusCatchUpSinceAsync(TConfig config)
     {
-        var latest = await FetchLatestDeviceStatusTimestampAsync(config);
-        return TryCalculateCatchUpSince(latest, "device status");
+        var latest = await FetchLatestWatermarkAsync(
+            "device status", () => _publisher!.Device.GetLatestDeviceStatusTimestampAsync(ConnectorSource));
+        return TryCalculateCatchUpSince(latest, "device status") ?? HistoryStart(config);
     }
 
     /// <summary>
     ///     The activity family's resume point, read as
     ///     <see cref="CalculateDeviceStatusCatchUpSinceAsync"/> reads device status.
     /// </summary>
-    protected async Task<DateTime?> CalculateActivityCatchUpSinceAsync(TConfig config)
+    private async Task<DateTime?> CalculateActivityCatchUpSinceAsync(TConfig config)
     {
-        var latest = await FetchLatestActivityTimestampAsync(config);
-        return TryCalculateCatchUpSince(latest, "activity");
+        var latest = await FetchLatestWatermarkAsync(
+            "activity", () => _publisher!.Metadata.GetLatestActivityTimestampAsync(ConnectorSource));
+        return TryCalculateCatchUpSince(latest, "activity") ?? HistoryStart(config);
     }
 
     /// <summary>
@@ -405,37 +302,51 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     over the newest stored record of <paramref name="type"/> alone, for a source that fetches
     ///     each treatment type separately and so can leave one behind while its siblings advance.
     /// </summary>
-    protected async Task<DateTime?> CalculateTreatmentSinceTimestampAsync(TConfig config, SyncDataType type)
+    private async Task<DateTime?> CalculateTreatmentSinceTimestampAsync(TConfig config, SyncDataType type)
     {
         var latest = await FetchLatestWatermarkAsync(
-            () => _publisher!.Treatments.GetLatestTreatmentTimestampAsync(type, ConnectorSource));
+            type.ToString(), () => _publisher!.Treatments.GetLatestTreatmentTimestampAsync(type, ConnectorSource));
 
-        return CalculateSinceFromTimestamp(latest, type.ToString());
+        return CalculateSinceFromTimestamp(latest, type.ToString(), config);
     }
 
     /// <summary>
     ///     The state-span family's resume point: the most recent stored state span outside the
-    ///     activity categories (minus the catch-up overlap), or <see cref="InitialSyncFloor"/> when
+    ///     activity categories (minus the catch-up overlap), or <see cref="FirstSyncStart"/> when
     ///     none is stored.
     /// </summary>
-    protected async Task<DateTime?> CalculateStateSpanSinceTimestampAsync(TConfig config)
+    private async Task<DateTime?> CalculateStateSpanSinceTimestampAsync(TConfig config)
     {
         var latest = await FetchLatestWatermarkAsync(
-            () => _publisher!.Metadata.GetLatestStateSpanTimestampAsync(ConnectorSource));
+            "state span", () => _publisher!.Metadata.GetLatestStateSpanTimestampAsync(ConnectorSource));
 
-        return CalculateSinceFromTimestamp(latest, "state spans");
+        return CalculateSinceFromTimestamp(latest, "state spans", config);
     }
 
     /// <summary>
-    ///     Reads one resume watermark. A failed read propagates for the reason given in
-    ///     <see cref="FetchLatestEntryTimestampAsync"/>.
+    ///     Reads one resume watermark of <paramref name="family"/>. A failed read propagates rather than
+    ///     reading as null: a null watermark means "no prior data", which triggers an initial backfill,
+    ///     unbounded for a connector whose <see cref="FirstSyncStart"/> is open, and for device status and
+    ///     activity one whose <see cref="HistoryStart"/> is. A transient read failure must fail this cycle (retried next
+    ///     interval), not be amplified into a full-history recrawl and republish.
     /// </summary>
-    private async Task<DateTime?> FetchLatestWatermarkAsync(Func<Task<DateTime?>> read)
+    private async Task<DateTime?> FetchLatestWatermarkAsync(string family, Func<Task<DateTime?>> read)
     {
         if (_publisher is not { IsAvailable: true })
+        {
+            _logger.LogDebug(
+                "API data submitter not available, cannot fetch latest {Family} timestamp", family);
             return null;
+        }
 
-        return await read();
+        var timestamp = await read();
+        if (timestamp.HasValue)
+            _logger.LogInformation(
+                "Latest {Family} timestamp from API for {ConnectorSource}: {Timestamp:yyyy-MM-dd HH:mm:ss} UTC",
+                family, ConnectorSource, timestamp.Value);
+        else
+            _logger.LogDebug("No existing {Family} records found for {ConnectorSource}", family, ConnectorSource);
+        return timestamp;
     }
 
     /// <summary>
@@ -463,7 +374,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         if (resumePoint is null)
             return null;
 
-        return requested < resumePoint ? requested : resumePoint;
+        return TimeBounds.Earlier(requested, resumePoint);
     }
 
     /// <summary>
@@ -475,30 +386,50 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         ResumeFrom(requested, (DateTime?)resumePoint) ?? resumePoint;
 
     /// <summary>
-    ///     The lower bound a family other than glucose crawls from on an open-ended request: as
-    ///     <see cref="ResumeFrom(DateTime?, DateTime?)"/>, except that a background run's derived
-    ///     glucose resume point is no bound at all.
+    ///     Where a source that reads the family in one window starts: the start a window policy set
+    ///     for the run (<see cref="RunScheduledAsync"/>), else the family's resume point on a scheduled
+    ///     run, else the caller's <see cref="SyncRequest.From"/> as given.
     /// </summary>
-    /// <remarks>
-    ///     Widening a family to the glucose resume point ties it to glucose succeeding: a glucose
-    ///     endpoint that fails every run, or nothing stored for glucose, keeps that point at the
-    ///     initial floor, and every other family re-crawls everything above it on every run.
-    /// </remarks>
-    protected static DateTime? ResumeFrom(SyncRequest request, DateTime? resumePoint) =>
-        request.FromIsGlucoseResumePoint ? resumePoint : ResumeFrom(request.From, resumePoint);
+    /// <remarks>Declare what it reads with <see cref="WindowResumesFrom"/>.</remarks>
+    protected static DateTime? WindowStart(SyncRequest request, ResumeFamily family)
+    {
+        var resume = request.Resume;
+        if (resume.HasRunStart)
+            return resume.RunStart;
+        return resume.Scheduled ? resume.Point(family) : request.From;
+    }
 
     /// <summary>
-    ///     The lower bound a whole request crawls from, for a source that cannot crawl from an open
-    ///     one. An explicit range is answered as asked: it is the shape a manual re-import of one
-    ///     window sends, and widening it back to a resume point below re-crawls everything in
-    ///     between. A range naming no lower bound is asking for everything available, so it starts
-    ///     at <paramref name="historyFloor"/> — as far back as the connector reaches, which is the
-    ///     reading the reset-cursor endpoint documents and the only one under which it resets
-    ///     anything.
+    ///     <see cref="WindowStart"/> for a source that cannot read from an open start. Every run of such
+    ///     a connector has one: a range names it or resolves to <see cref="HistoryStart"/>, and a
+    ///     scheduled run's point falls back to <see cref="FirstSyncStart"/>.
     /// </summary>
-    protected static DateTime ResumeFrom(
-        SyncRequest request, DateTime resumePoint, DateTime historyFloor) =>
-        request.To is null ? ResumeFrom(request.From, resumePoint) : request.From ?? historyFloor;
+    /// <exception cref="InvalidOperationException">
+    ///     The connector's <see cref="HistoryStart"/> or <see cref="FirstSyncStart"/> is open, so the
+    ///     run has no start.
+    /// </exception>
+    protected static DateTime ConcreteWindowStart(SyncRequest request, ResumeFamily family) =>
+        WindowStart(request, family)
+        ?? throw new InvalidOperationException("The run has no start, though this source cannot read from an open one.");
+
+    /// <summary>
+    ///     The lower bound a whole request, or one family of it, crawls from. A range is answered as
+    ///     asked, from its <see cref="SyncRequest.From"/>: widening it back to a resume point below
+    ///     re-crawls everything in between. An open-ended request goes through
+    ///     <see cref="ResumeFrom(DateTime?, DateTime?)"/> with <paramref name="resumePoint"/>, which is
+    ///     read only then, so the connector declares its points (<see cref="ResumesFrom"/>) only for one.
+    /// </summary>
+    protected static DateTime? ResumeFrom(SyncRequest request, Func<DateTime?> resumePoint) =>
+        WidensToResumePoint(request) ? ResumeFrom(request.From, resumePoint()) : request.From;
+
+    /// <summary>
+    ///     <see cref="ResumeFrom(SyncRequest, Func{DateTime?})"/>, over a resume point read
+    ///     asynchronously (<see cref="ResumePointAsync"/>).
+    /// </summary>
+    protected static async Task<DateTime?> ResumeFromAsync(SyncRequest request, Func<Task<DateTime?>> resumePoint) =>
+        WidensToResumePoint(request) ? ResumeFrom(request.From, await resumePoint()) : request.From;
+
+    private static bool WidensToResumePoint(SyncRequest request) => request.To is null;
 
     /// <summary>
     ///     Applies the catch-up overlap to a latest-record timestamp: returns the timestamp
@@ -524,18 +455,16 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     }
 
     /// <summary>
-    ///     When no prior data exists, falls back to <see cref="InitialSyncFloor"/>, which may be
+    ///     When no prior data exists, falls back to <see cref="FirstSyncStart"/>, which may be
     ///     <c>null</c> (no lower bound) for connectors that import the source's full history.
     /// </summary>
-    private DateTime? CalculateSinceFromTimestamp(DateTime? latestTimestamp, string dataType)
+    private DateTime? CalculateSinceFromTimestamp(DateTime? latestTimestamp, string dataType, TConfig config)
     {
         var catchUpSince = TryCalculateCatchUpSince(latestTimestamp, dataType);
         if (catchUpSince.HasValue)
             return catchUpSince.Value;
 
-        // No prior data: this is the initial sync. Most connectors bound the first backfill to
-        // InitialSyncFloor; a null floor means "no lower bound" — import the source's full history.
-        var fallbackSince = InitialSyncFloor;
+        var fallbackSince = FirstSyncStart(config);
         if (fallbackSince.HasValue)
             _logger?.LogInformation(
                 "No existing {DataType} found for {ConnectorSource}, performing initial sync from {Since:yyyy-MM-dd HH:mm:ss} UTC",
@@ -553,7 +482,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     }
 
     /// <summary>
-    ///     Lower bound applied to an initial sync when no prior data exists for a data type.
+    ///     Lower bound applied to an initial sync when no prior data exists for a data type, read
+    ///     through <see cref="FirstSyncStart"/>.
     ///     Connectors whose source is a full data export (e.g. Nightscout) override this to return
     ///     <c>null</c> so the first backfill imports the entire history; the default bounds the
     ///     initial window to <see cref="DefaultInitialSyncFloor"/> so a first sync against a
@@ -561,8 +491,39 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     /// </summary>
     protected virtual DateTime? InitialSyncFloor => DefaultInitialSyncFloor();
 
-    /// <summary>The default initial backfill window: six months before now.</summary>
-    protected DateTime DefaultInitialSyncFloor() => Clock.GetUtcNow().UtcDateTime.AddMonths(-6);
+    /// <summary>The default initial backfill window: <see cref="ConnectorRunLimits.DefaultInitialSyncMonths"/> before now.</summary>
+    protected DateTime DefaultInitialSyncFloor() =>
+        Clock.GetUtcNow().UtcDateTime.AddMonths(-ConnectorRunLimits.DefaultInitialSyncMonths);
+
+    /// <summary>
+    ///     Where a scheduled sync of a family with nothing stored starts: the later of
+    ///     <see cref="InitialSyncFloor"/> and <see cref="HistoryStart"/>, where <c>null</c> is
+    ///     unbounded, so one bound alone stands and two leave the start open.
+    /// </summary>
+    protected DateTime? FirstSyncStart(TConfig config) => TimeBounds.Later(InitialSyncFloor, HistoryStart(config));
+
+    /// <summary>
+    ///     <see cref="FirstSyncStart"/> for a source that cannot read from an open start, which
+    ///     begins at <see cref="DefaultInitialSyncFloor"/> when both bounds are open.
+    /// </summary>
+    protected DateTime ConcreteFirstSyncStart(TConfig config) => FirstSyncStart(config) ?? DefaultInitialSyncFloor();
+
+    /// <summary>
+    ///     Where a range naming no lower bound starts: the
+    ///     <see cref="BaseConnectorConfiguration.HistoryReach"/> of <paramref name="config"/>. <c>null</c> for a source that serves its whole
+    ///     history and reads from an open start; a connector whose whole history needs a concrete
+    ///     start overrides it.
+    /// </summary>
+    /// <remarks><see cref="FirstSyncStart"/> also bounds a scheduled first sync by it.</remarks>
+    protected virtual DateTime? HistoryStart(TConfig config) =>
+        config.HistoryReach().StartFrom(Clock.GetUtcNow().UtcDateTime);
+
+    /// <summary>
+    ///     The oldest instant the declared <see cref="ConnectorRegistrationAttribute.HistoryReach"/> covers
+    ///     from <paramref name="now"/>, for a static member that has no <see cref="Clock"/>.
+    ///     <c>null</c> for a source that serves its whole history.
+    /// </summary>
+    protected static DateTime? HistoryStartAt(DateTime now) => Registration?.HistoryReach.StartFrom(now);
 
     /// <summary>
     ///     Core synchronization logic: fetches and publishes the data types
@@ -652,6 +613,11 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     Detail about this batch — where it came from, or what it held — appended to the success log
     ///     in parentheses.
     /// </param>
+    /// <param name="origin">
+    ///     The origin to write with in place of the route's family origin, for a batch the connector
+    ///     knows is current however little the source has stored: a first sync's
+    ///     <see cref="WriteOrigin.Backfill"/> would keep it from what reacts to live writes.
+    /// </param>
     /// <returns>
     ///     Whether the batch reached the tenant. An inactive type, an empty batch and a rejected
     ///     publish are alike <c>false</c>: no record was accepted in any of them.
@@ -663,7 +629,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         TConfig config,
         CancellationToken cancellationToken,
         string? context = null,
-        SyncDataType? dataType = null) where T : class
+        SyncDataType? dataType = null,
+        WriteOrigin? origin = null) where T : class
     {
         var route = PublishRoutes.For<T>();
         var type = dataType ?? route.DefaultDataType;
@@ -683,7 +650,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             new() { ["count"] = records.Count.ToString(), ["dataType"] = type.ToString() },
             cancellationToken);
 
-        var success = await PublishByRouteAsync(records, config, cancellationToken);
+        var success = await PublishByRouteAsync(records, config, cancellationToken, origin);
         RecordPublishOutcome(result, type, records.Count, success, context);
         return success;
     }
@@ -696,11 +663,13 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     protected async Task<bool> PublishByRouteAsync<T>(
         IEnumerable<T> records,
         TConfig config,
-        CancellationToken cancellationToken) where T : class
+        CancellationToken cancellationToken,
+        WriteOrigin? origin = null) where T : class
     {
         var route = PublishRoutes.For<T>();
         return await DispatchAsync(route, records, config, false,
-            (publisher, origin) => route.Publish(publisher, records, ConnectorSource, origin, cancellationToken));
+            (publisher, resolved) => route.Publish(publisher, records, ConnectorSource, resolved, cancellationToken),
+            origin);
     }
 
     /// <summary>
@@ -736,8 +705,9 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     }
 
     /// <summary>
-    ///     The one place the publisher is checked for availability, the route's preparation step is run
-    ///     and its origin family is resolved.
+    ///     The one place the publisher is checked for availability, each record is stamped with its
+    ///     <see cref="ConnectorRecordIdentity"/>, the route's preparation step is run and its origin
+    ///     family is resolved. Every record of one dispatch is stamped with one instant.
     /// </summary>
     /// <param name="unavailable">What a caller gets when the publisher is unavailable.</param>
     private async Task<TOut> DispatchAsync<T, TOut>(
@@ -745,7 +715,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         IEnumerable<T> records,
         TConfig config,
         TOut unavailable,
-        Func<IConnectorPublisher, WriteOrigin, Task<TOut>> publish) where T : class
+        Func<IConnectorPublisher, WriteOrigin, Task<TOut>> publish,
+        WriteOrigin? originOverride = null) where T : class
     {
         if (_publisher is not { IsAvailable: true } publisher)
         {
@@ -753,11 +724,14 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             return unavailable;
         }
 
-        if (route.Prepare is { } prepare)
-            foreach (var record in records)
-                prepare(record, config);
+        var stampedAt = Clock.GetUtcNow().UtcDateTime;
+        foreach (var record in records)
+        {
+            ConnectorRecordIdentity.Stamp(record, ConnectorSource, stampedAt);
+            route.Prepare?.Invoke(record, config);
+        }
 
-        var origin = route.Origin switch
+        var origin = originOverride ?? route.Origin switch
         {
             PublishOriginFamily.Glucose => await GlucosePublishOriginAsync(),
             PublishOriginFamily.Treatment => await TreatmentPublishOriginAsync(),
@@ -993,19 +967,17 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             "Starting background data sync for {ConnectorSource}",
             ConnectorSource
         );
-        _backfillDeadline = Clock.GetUtcNow() + BackfillBudget;
+        using var budget = ArmBackfillBudget();
         try
         {
-            if (!await AuthenticateAsync())
+            if (!await EnsureAuthenticatedAsync(config, cancellationToken))
             {
                 _logger.LogError("Authentication failed for {ConnectorSource}", ConnectorSource);
                 return AuthenticationFailedResult();
             }
 
-            var request = CreateBackgroundSyncRequest(since ?? await CalculateSinceTimestampAsync(config));
-            request.FromIsGlucoseResumePoint = since is null;
-
-            var result = await PerformSyncInternalAsync(request, config, cancellationToken);
+            var result = await RunAsync(
+                since, null, SupportedDataTypes, scheduled: since is null, config, cancellationToken);
 
             if (result.Success)
             {
@@ -1033,7 +1005,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
             return result;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogError(
                 ex,
@@ -1046,17 +1018,115 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
                 Errors = { ex.Message }
             };
         }
-        finally
-        {
-            _backfillDeadline = null;
-        }
     }
 
-    protected virtual SyncRequest CreateBackgroundSyncRequest(DateTime? since) => new()
+    /// <summary>
+    ///     The scheduled run: <paramref name="run"/> syncs with the resume points it is given. The
+    ///     default runs every family from its own point. A connector with its own window policy
+    ///     overrides this, and only this, to choose the window (<see cref="ResumePoints.StartingAt"/>)
+    ///     and to record what the run covered once it returns. <paramref name="request"/> names the
+    ///     data types the run covers: a narrowed one covers only some of them.
+    /// </summary>
+    protected virtual Task<SyncResult> RunScheduledAsync(
+        SyncRequest request,
+        ResumePoints resume,
+        Func<ResumePoints, Task<SyncResult>> run,
+        TConfig config,
+        CancellationToken cancellationToken) => run(resume);
+
+    /// <summary>
+    ///     The resume points <paramref name="request"/>'s sync reads (<see cref="ResumePoints.Point(ResumeFamily)"/>),
+    ///     each of which the base reads once before the run signs in or publishes anything. Declare
+    ///     only what this run reads: a point read for nothing is a query on every scheduled run, and
+    ///     a read that fails can fail the run (<see cref="RunAsync"/>). <paramref name="request"/> carries the run's
+    ///     <see cref="ResumePoints.Scheduled"/> but no points yet.
+    /// </summary>
+    protected virtual IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, TConfig config) => [];
+
+    /// <summary>
+    ///     What <see cref="WindowStart"/> reads for <paramref name="family"/>, for a connector to
+    ///     declare in <see cref="ResumesFrom"/>.
+    /// </summary>
+    protected static IEnumerable<ResumeKey> WindowResumesFrom(SyncRequest request, ResumeFamily family) =>
+        request.Resume.Scheduled ? [family] : [];
+
+    /// <summary>The points the base resolves for the run: <see cref="ResumesFrom"/>, unless the run fetches nothing.</summary>
+    private protected virtual IEnumerable<ResumeKey> RunResumesFrom(SyncRequest request, TConfig config) =>
+        ResumesFrom(request, config);
+
+    /// <summary>
+    ///     One run: resolves its resume points, then syncs. The request is always a new one, since a
+    ///     tenant-wide reset hands the same request to every connector it fans out to and each run
+    ///     carries its own <see cref="SyncRequest.Resume"/>.
+    /// </summary>
+    /// <remarks>
+    ///     A point that cannot be read is never read as "nothing stored", which would recrawl and
+    ///     republish the family's whole history. A scheduled run's glucose point fails the run before
+    ///     it signs in or fetches anything, since the scheduled window has always started there; any
+    ///     other point fails when the sync asks for it, inside whatever bounds the family it serves,
+    ///     so one family whose point cannot be read does not stop the others.
+    /// </remarks>
+    private async Task<SyncResult> RunAsync(
+        DateTime? from,
+        DateTime? to,
+        List<SyncDataType> dataTypes,
+        bool scheduled,
+        TConfig config,
+        CancellationToken cancellationToken)
     {
-        From = since,
-        DataTypes = SupportedDataTypes,
-    };
+        SyncRequest Request(ResumePoints resume) =>
+            new() { From = from, To = to, DataTypes = dataTypes, Resume = resume };
+
+        var unresolved = new ResumePoints(scheduled);
+        var resume = unresolved.Resolved(await ReadResumePointsAsync(
+            RunResumesFrom(Request(unresolved), config), config, cancellationToken));
+
+        if (scheduled && resume.Holds(ResumeFamily.Glucose))
+            _ = resume.Point(ResumeFamily.Glucose);
+
+        return scheduled
+            ? await RunScheduledAsync(
+                Request(resume),
+                resume,
+                points => PerformSyncInternalAsync(Request(points), config, cancellationToken),
+                config,
+                cancellationToken)
+            : await PerformSyncInternalAsync(Request(resume), config, cancellationToken);
+    }
+
+    /// <summary>
+    ///     Reads each point once. A read that fails is kept, for <see cref="ResumePoints.Point(ResumeFamily)"/>
+    ///     to rethrow; only the caller's own cancel travels at once.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<ResumeKey, Task<DateTime?>>> ReadResumePointsAsync(
+        IEnumerable<ResumeKey> keys, TConfig config, CancellationToken cancellationToken)
+    {
+        var points = new Dictionary<ResumeKey, Task<DateTime?>>();
+        foreach (var key in keys)
+        {
+            if (points.ContainsKey(key))
+                continue;
+
+            var read = key.TreatmentType is { } type
+                    ? CalculateTreatmentSinceTimestampAsync(config, type)
+                    : key.Family switch
+                    {
+                        ResumeFamily.Glucose => CalculateSinceTimestampAsync(config),
+                        ResumeFamily.Treatments => CalculateTreatmentSinceTimestampAsync(config),
+                        ResumeFamily.StateSpans => CalculateStateSpanSinceTimestampAsync(config),
+                        ResumeFamily.DeviceStatus => CalculateDeviceStatusCatchUpSinceAsync(config),
+                        ResumeFamily.Activity => CalculateActivityCatchUpSinceAsync(config),
+                        _ => throw new ArgumentOutOfRangeException(nameof(keys), key.Family, null),
+                    };
+            await ((Task)read).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            if ((read.IsCanceled || read.Exception?.InnerException is OperationCanceledException)
+                && cancellationToken.IsCancellationRequested)
+                await read;
+            points[key] = read;
+        }
+
+        return points;
+    }
 
     protected virtual void Dispose(bool disposing)
     {
@@ -1196,7 +1266,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
                     TrackFailedRequest("JSON parsing error");
                     return RetryStep<T>.Complete(default);
                 }
-                catch (OperationCanceledException ex) when (ConnectorFaults.IsTimeout(ex, cancellationToken))
+                catch (OperationCanceledException ex) when (CallerCancellation.IsTimeout(ex, cancellationToken))
                 {
                     lastException = ex;
                     _logger.LogWarning(
@@ -1208,7 +1278,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
                     return RetryStep<T>.RetryAfterDelay;
                 }
-                catch (OperationCanceledException ex) when (!ConnectorFaults.IsTimeout(ex, cancellationToken))
+                catch (OperationCanceledException ex) when (!CallerCancellation.IsTimeout(ex, cancellationToken))
                 {
                     _logger.LogInformation(
                         "[{ConnectorSource}] {Operation} was cancelled",
