@@ -63,6 +63,12 @@ public static class Scope
     /// <summary>Read-only access to therapy settings (profiles).</summary>
     public const string TherapyRead = "therapy.read";
     public const string TherapyReadWrite = "therapy.readwrite";
+    /// <summary>
+    /// Lists the Nightscout v3 settings documents and receives each one as it is written: Nightscout's
+    /// <c>api:settings:admin</c>. AAPS keeps client-control pairing secrets in that collection, so
+    /// <see cref="TherapyRead"/>, which reads one document by its identifier, does not satisfy it.
+    /// </summary>
+    public const string SettingsAdmin = "settings.admin";
     /// <summary>Read-only access to alert settings and history.</summary>
     public const string AlertsRead = "alerts.read";
     public const string AlertsReadWrite = "alerts.readwrite";
@@ -174,6 +180,7 @@ public static class Scope
         DevicesReadWrite,
         TherapyRead,
         TherapyReadWrite,
+        SettingsAdmin,
         AlertsRead,
         AlertsReadWrite,
         AlertsAcknowledge,
@@ -223,6 +230,7 @@ public static class Scope
         ReportsRead,
         GoalsWrite,
         TherapyRead, TherapyReadWrite,
+        SettingsAdmin,
         AlertsRead, AlertsReadWrite, AlertsAcknowledge,
         IdentityRead,
         RolesManage,

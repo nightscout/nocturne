@@ -245,6 +245,51 @@ public class ScopeTranslatorTests
         Assert.Empty(ScopeTranslator.FromPermissions([permission]));
     }
 
+    [Theory]
+    [InlineData("api:settings:admin")]
+    [InlineData("api:settings:*")]
+    [InlineData("*")]
+    [InlineData("admin")]
+    public void FromPermissions_NightscoutSettingsAdmin_GrantsSettingsAdmin(string permission)
+    {
+        Assert.Contains(Scope.SettingsAdmin, ScopeTranslator.FromPermissions([permission]));
+    }
+
+    [Fact]
+    public void FromPermissions_SettingsAdmin_GrantsNothingElse()
+    {
+        Assert.Equal(new[] { Scope.SettingsAdmin }, ScopeTranslator.FromPermissions(["api:settings:admin"]));
+    }
+
+    /// <summary>
+    /// Upstream's search of settings needs <c>api:settings:admin</c>, which none of its read or
+    /// write wildcards spell, so neither may list settings here.
+    /// </summary>
+    [Theory]
+    [InlineData("readable")]
+    [InlineData("*:*:read")]
+    [InlineData("api:*:read")]
+    [InlineData("api:*:create")]
+    [InlineData("api:*:update")]
+    [InlineData("api:*:delete")]
+    [InlineData("api:profile:*")]
+    public void FromPermissions_ReadOrWriteWildcard_DoesNotGrantSettingsAdmin(string permission)
+    {
+        Assert.False(Scope.Satisfies(ScopeTranslator.FromPermissions([permission]), Scope.SettingsAdmin));
+    }
+
+    [Fact]
+    public void ToPermissions_SettingsAdmin_IsTheAdminVerb()
+    {
+        Assert.Equal(new[] { "api:settings:admin" }, ScopeTranslator.ToPermissions([Scope.SettingsAdmin]));
+    }
+
+    [Fact]
+    public void ToPermissions_TherapyReadWrite_DoesNotCarryTheSettingsAdminVerb()
+    {
+        Assert.DoesNotContain("api:settings:admin", ScopeTranslator.ToPermissions([Scope.TherapyReadWrite]));
+    }
+
     [Fact]
     public void ToPermissions_AlertsReadWrite_CarriesNightscoutAck()
     {

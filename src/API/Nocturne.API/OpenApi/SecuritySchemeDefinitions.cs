@@ -63,6 +63,7 @@ public static class SecuritySchemeDefinitions
             [Scope.DevicesReadWrite] = "Read and write device status data",
             [Scope.TherapyRead] = "Read therapy settings",
             [Scope.TherapyReadWrite] = "Read and write therapy settings",
+            [Scope.SettingsAdmin] = "List the Nightscout settings documents, including app pairing keys, and receive each one as it is written",
             [Scope.HeartRateRead] = "Read heart rate data",
             [Scope.HeartRateReadWrite] = "Read and write heart rate data",
             [Scope.StepCountRead] = "Read step counts",

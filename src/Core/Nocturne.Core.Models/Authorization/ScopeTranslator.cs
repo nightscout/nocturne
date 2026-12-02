@@ -45,7 +45,11 @@ public static class ScopeTranslator
     /// <param name="Resource">The middle segment of the permission string.</param>
     /// <param name="Read">The scopes the read verb carries; empty when the category has no read tier.</param>
     /// <param name="ReadWrite">The scopes any write verb carries; empty when the category is read-only.</param>
-    private sealed record Collection(string Resource, string[] Read, string[] ReadWrite);
+    private sealed record Collection(string Resource, string[] Read, string[] ReadWrite)
+    {
+        /// <summary>The scopes the <c>admin</c> verb carries; empty when the collection has no admin tier.</summary>
+        public string[] Admin { get; init; } = [];
+    }
 
     private static readonly string[] WriteVerbs = ["create", "update", "delete"];
 
@@ -76,6 +80,9 @@ public static class ScopeTranslator
         new("identity", [Scope.IdentityRead], []),
         new("sharing", [], [Scope.SharingReadWrite]),
         new("connectors", [Scope.ConnectorsRead], [Scope.ConnectorsReadWrite]),
+
+        // Nightscout lists the settings collection (search, history) only under its admin verb.
+        new("settings", [], []) { Admin = [Scope.SettingsAdmin] },
 
         // The legacy activity collection is the merged read plane over four Nocturne storages, so
         // it carries all three dedicated categories, and a grant holds it only when it holds all
@@ -127,15 +134,24 @@ public static class ScopeTranslator
                 map[$"api:{collection.Resource}:read"] = collection.Read;
             }
 
-            if (collection.ReadWrite.Length == 0)
+            if (collection.ReadWrite.Length > 0)
             {
-                continue;
+                foreach (var verb in WriteVerbs)
+                {
+                    map[$"api:{collection.Resource}:{verb}"] = collection.ReadWrite;
+                }
+            }
+
+            if (collection.Admin.Length > 0)
+            {
+                map[$"api:{collection.Resource}:admin"] = collection.Admin;
             }
 
             // The verb wildcard is how Nightscout's own seeded roles are written.
-            foreach (var verb in WriteVerbs.Append("*"))
+            string[] everyVerb = [.. collection.ReadWrite, .. collection.Admin];
+            if (everyVerb.Length > 0)
             {
-                map[$"api:{collection.Resource}:{verb}"] = collection.ReadWrite;
+                map[$"api:{collection.Resource}:*"] = everyVerb;
             }
         }
 
@@ -217,6 +233,11 @@ public static class ScopeTranslator
             if (collection.ReadWrite.Length > 0 && collection.ReadWrite.All(granted.Contains))
             {
                 permissions.UnionWith(WriteVerbs.Select(verb => $"api:{collection.Resource}:{verb}"));
+            }
+
+            if (collection.Admin.Length > 0 && collection.Admin.All(granted.Contains))
+            {
+                permissions.Add($"api:{collection.Resource}:admin");
             }
         }
 
