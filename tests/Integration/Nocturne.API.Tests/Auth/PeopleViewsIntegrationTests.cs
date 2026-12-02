@@ -18,7 +18,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// changed, reordered and deleted; refused when the body or its fact is refused, a name is taken or the limit is reached;
 /// and hidden from anyone else. The overview and review reads take a view's query.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 public class PeopleViewsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)

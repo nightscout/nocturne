@@ -13,7 +13,7 @@ namespace Nocturne.API.Tests.Integration;
 /// spans and profile activations alike, a Meal Bolus once, on real PostgreSQL, where the state-span
 /// filters run.
 /// </summary>
-[Collection(ApiIntegrationShards.One)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class TreatmentCountIntegrationTests : ApiIntegrationTestBase
 {

@@ -15,6 +15,7 @@ import {
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import PeopleRoster, { FIRST_ROWS } from "./PeopleRoster.svelte";
 import { makePerson, minutesAgo } from "./people-fixtures.js";
+import { aClickReaches } from "./roster-clicks.js";
 
 const noAccessTitle = "You do not have access to this person's alerts";
 
@@ -56,12 +57,6 @@ function linkedNames() {
     .getByTestId("person-row")
     .elements()
     .map((link) => link.querySelector("p")?.textContent?.trim());
-}
-
-/** Whether a pointer at the middle of `el` lands on it, or on what it holds. */
-function hitsItself(el: Element) {
-  const box = el.getBoundingClientRect();
-  return el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
 }
 
 /** The table row of the person, which holds their name link and every cell. */
@@ -306,7 +301,9 @@ describe("PeopleRoster sorting", () => {
     const lock = rowOf("person0").getByTitle(noAccessTitle);
     await expect.element(lock).toBeVisible();
     // Polled: a row is hit-tested as empty until it is first painted (ROW_ITEM).
-    await expect.poll(() => hitsItself(lock.element())).toBe(true);
+    await expect
+      .poll(() => aClickReaches(lock.element(), lock.element()))
+      .toBe(true);
   });
 
   it("offers the sorts in a select in place of the headings on a narrow container", async () => {

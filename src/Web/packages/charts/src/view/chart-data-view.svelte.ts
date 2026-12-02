@@ -163,7 +163,7 @@ const metadataNumber = (value: unknown): number | undefined =>
 /** A basal series point with its colours resolved to CSS values */
 export type ChartBasalPoint = TransformedChartData["basalSeries"][number];
 
-/** Scheduled basal point for the dotted overlay */
+/** Scheduled basal point for the dotted overlay; no rate where no schedule covers the point. */
 export interface ScheduledBasalPoint {
   timestamp?: number;
   rate?: number;
@@ -237,6 +237,7 @@ export interface ChartDataView {
   readonly cobData: SeriesPoint[];
   readonly basalData: ChartBasalPoint[];
   readonly scheduledBasalData: ScheduledBasalPoint[];
+  readonly hasScheduledBasal: boolean;
   readonly maxIOB: number;
   readonly minIOB: number;
   readonly maxBasalRate: number;
@@ -364,12 +365,21 @@ export function createChartDataView(
   const minIOB = $derived(serverChartData?.minIob ?? 0);
   const maxBasalRate = $derived(serverChartData?.maxBasalRate ?? 3.0);
 
-  const scheduledBasalData = $derived(
-    basalData.map((d) => ({
-      timestamp: d.timestamp,
-      rate: d.scheduledRate ?? d.rate,
-    }))
-  );
+  // A run that ends where no schedule covers the next point gets a closing point at
+  // that time, as BasalTrack does for its delivery runs: curveStepAfter draws a step
+  // only towards a following point in the same defined run.
+  const scheduledBasalData = $derived.by(() => {
+    const points: ScheduledBasalPoint[] = [];
+    for (const d of basalData) {
+      const previous = points[points.length - 1];
+      if (d.scheduledRate == null && previous?.rate != null) {
+        points.push({ timestamp: d.timestamp, rate: previous.rate });
+      }
+      points.push({ timestamp: d.timestamp, rate: d.scheduledRate });
+    }
+    return points;
+  });
+  const hasScheduledBasal = $derived(scheduledBasalData.some((d) => d.rate != null));
 
   // ---- Thresholds ----
   const resolvedThresholds = $derived(
@@ -703,6 +713,9 @@ export function createChartDataView(
     },
     get scheduledBasalData() {
       return scheduledBasalData;
+    },
+    get hasScheduledBasal() {
+      return hasScheduledBasal;
     },
     get maxIOB() {
       return maxIOB;

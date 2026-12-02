@@ -171,7 +171,7 @@ public class ProfileSnapshotServiceTests
         seg.StartMills.Should().Be(_now);
         seg.EndMills.Should().Be(_now + Day);
         seg.Dia.Should().Be(3.0);
-        seg.Basal.Should().Be(1.0);
+        seg.Basal.Should().Be(0);
         seg.Sens.Should().Be(50.0);
         seg.CarbRatio.Should().Be(10.0);
         seg.MinBg.Should().Be(100.0);

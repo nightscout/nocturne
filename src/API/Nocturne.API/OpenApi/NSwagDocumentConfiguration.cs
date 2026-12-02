@@ -31,6 +31,7 @@ public static class NSwagDocumentConfiguration
 
         settings.OperationProcessors.Add(new RemoteFunctionOperationProcessor());
         settings.OperationProcessors.Add(new ConsumesContentTypeOperationProcessor());
+        settings.OperationProcessors.Add(new RequiredQueryParameterOperationProcessor());
         settings.OperationProcessors.Add(new ControllerNameTagOperationProcessor());
         settings.OperationProcessors.Add(new SummaryToDescriptionOperationProcessor());
         settings.DocumentProcessors.Add(new SecuritySchemeDocumentProcessor());

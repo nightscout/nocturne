@@ -112,7 +112,7 @@ public sealed class SelfAdmissionResponseTests
 
         var result = await ApproveAsync(refused);
 
-        result.Should().BeOfType<BadRequestObjectResult>().Which.Value.Should().Be(refused);
+        result.ShouldBeProblem(StatusCodes.Status400BadRequest).Detail.Should().Be(refused.Error);
     }
 
     [Fact]

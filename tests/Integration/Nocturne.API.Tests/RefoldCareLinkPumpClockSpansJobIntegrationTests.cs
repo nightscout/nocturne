@@ -23,7 +23,7 @@ namespace Nocturne.API.Tests.Integration;
 /// the connector wrote it, so every suspension and loop-mode span starts off by the pump's offset; the job
 /// corrects the clocks and rebuilds the spans from the snapshots alone.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class RefoldCareLinkPumpClockSpansJobIntegrationTests : ApiIntegrationTestBase
 {

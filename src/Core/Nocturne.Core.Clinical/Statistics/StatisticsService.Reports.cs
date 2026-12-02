@@ -1,7 +1,6 @@
 using System.Globalization;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Models;
-using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.Statistics;

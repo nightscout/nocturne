@@ -20,9 +20,8 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 /// mid-window schedule edits are reflected (matching the per-instant behavior of <see cref="IBasalRateResolver"/>).
 /// An activation that carries its own schedules is one assignment. Every other stretch reads the store
 /// <see cref="IActiveProfileResolver.GetProfileSpansForRangeAsync"/> names for it, sub-divided by schedule
-/// version. When that store has no schedule rows, an assignment with no entries is emitted:
-/// <see cref="BasalCalculator"/> renders that as a constant 1.0 U/hr fallback, identical to
-/// <c>BasalRateResolver</c>'s point fallback.
+/// version. A stretch with no schedule yields no segment, as <see cref="IBasalSegmentService"/> states;
+/// <see cref="BasalCalculator"/> renders no entries as nothing.
 ///
 /// Per-window assemble cache (5s TTL) in <see cref="ITenantCache"/> absorbs the multi-period dashboard
 /// pattern where 1d/3d/7d/30d/90d are requested back-to-back.
@@ -135,22 +134,10 @@ internal sealed class BasalSegmentService : IBasalSegmentService
         double percentage,
         long timeshiftMs)
     {
-        if (toMills <= fromMills) yield break;
-        if (!byProfile.TryGetValue(profileName, out var resources))
-        {
-            // Unknown profile — emit a single empty-entries assignment; calculator falls back to 1.0 U/hr.
-            yield return new ScheduleAssignment(fromMills, toMills, profileName, [], percentage, timeshiftMs, null);
+        if (toMills <= fromMills || !byProfile.TryGetValue(profileName, out var resources))
             yield break;
-        }
 
-        var schedules = resources.Schedules;
-        if (schedules.Length == 0)
-        {
-            yield return new ScheduleAssignment(fromMills, toMills, profileName, [], percentage, timeshiftMs, resources.TimeZoneAt(fromMills));
-            yield break;
-        }
-
-        foreach (var slice in ProfileVersionCache.Slice(schedules, fromMills, toMills, BeforeFirstVersion.Newest))
+        foreach (var slice in ProfileVersionCache.Slice(resources.Schedules, fromMills, toMills, BeforeFirstVersion.Newest))
             yield return new ScheduleAssignment(
                 slice.StartMills, slice.EndMills, profileName,
                 slice.Version.Entries, percentage, timeshiftMs, resources.TimeZoneAt(slice.StartMills));

@@ -4,6 +4,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { page as pageState } from "$app/state";
 import type { TenantOverviewResponse } from "@nocturne/api-client";
 import { makePerson } from "./people-fixtures.js";
+import { handlers } from "./people-overview-mock.js";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const overview = $state<{
   data: TenantOverviewResponse | undefined;
@@ -17,28 +19,21 @@ const refresh = vi.hoisted(() => ({ run: async () => {} }));
 
 vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
 
-vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
-  getPersonReview: () => ({ current: undefined, error: undefined, loading: true, refresh: async () => {} }),
-  getGroups: () => ({ current: groups.list, error: undefined, loading: false, refresh: async () => {} }),
-  getPerson: () => {
-    throw new Error("No person is selected");
-  },
-  getOverview: () => ({
-    get current() {
-      return overview.data;
-    },
-    get error() {
-      return overview.error;
-    },
-    get loading() {
-      return overview.loading;
-    },
+vi.mock(
+  "#lib/api/generated/myTenants.generated.remote.js",
+  () => import("./people-overview-mock.js")
+);
+
+handlers.groups = () => {
+  const list = groups.list;
+  return remoteQuery(() => list);
+};
+handlers.overview = () =>
+  remoteQuery(() => overview.data, {
+    error: () => overview.error,
+    loading: () => overview.loading,
     refresh: () => refresh.run(),
-  }),
-  getReview: () => {
-    throw new Error("The Now lens reads no statistics");
-  },
-}));
+  });
 
 import PeoplePage from "./PeoplePage.svelte";
 

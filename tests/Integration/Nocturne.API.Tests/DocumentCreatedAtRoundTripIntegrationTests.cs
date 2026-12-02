@@ -8,7 +8,7 @@ using Xunit.Abstractions;
 
 namespace Nocturne.API.Tests.Integration;
 
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class DocumentCreatedAtRoundTripIntegrationTests : ApiIntegrationTestBase
 {

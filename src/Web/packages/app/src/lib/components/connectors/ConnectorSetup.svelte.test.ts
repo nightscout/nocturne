@@ -9,6 +9,7 @@ const calls = vi.hoisted(() => ({
   saved: 0,
   activated: 0,
   failActivation: false,
+  refusal: undefined as unknown,
   request: undefined as Record<string, unknown> | undefined,
 }));
 const capabilities = vi.hoisted(() => ({
@@ -81,7 +82,7 @@ vi.mock("#lib/api/generated/configurations.generated.remote.js", () => ({
   saveConfiguration: ({ request }: { request: Record<string, unknown> }) => {
     calls.saved++;
     calls.request = request;
-    return Promise.resolve({});
+    return calls.refusal ? Promise.reject(calls.refusal) : Promise.resolve({});
   },
   saveSecrets: () => Promise.resolve(secretsSave.result),
   setActive: () => {
@@ -150,6 +151,7 @@ describe("ConnectorSetup", () => {
     calls.saved = 0;
     calls.activated = 0;
     calls.failActivation = false;
+    calls.refusal = undefined;
     calls.request = undefined;
     grant.scopes = ["tenant.settings"];
     grant.refusedAsDemoSubject = false;
@@ -287,6 +289,26 @@ describe("ConnectorSetup", () => {
 
     await expect.poll(() => calls.activated).toBe(1);
     expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it("puts each refused field's message under that field", async () => {
+    calls.refusal = {
+      status: 400,
+      body: {
+        message: "Field 'url' must be an http or https URL",
+        fields: { url: ["Field 'url' must be an http or https URL"] },
+      },
+    };
+    render(ConnectorSetup, {
+      props: { connectorId: "nightscout", primaryAction: "save-only" },
+    });
+
+    await page.getByRole("textbox").first().fill("ftp://new.example");
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await expect
+      .element(page.getByTestId("field-error-url"))
+      .toHaveTextContent("Field 'url' must be an http or https URL");
   });
 
   it("keeps the user on the form when managing an existing connector", async () => {

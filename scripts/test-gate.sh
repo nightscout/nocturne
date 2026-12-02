@@ -309,15 +309,26 @@ run_logged() {
   return "$status"
 }
 
+# A port the OS reports free, bound as vite binds the browser API; see vitest.browser.config.ts.
+free_browser_port() {
+  node -e 'const s = require("net").createServer(); s.listen(0, "localhost", () => { console.log(s.address().port); s.close(); })'
+}
+export -f free_browser_port
+
 vitest_run() {
-  local kind=$1 config=$2
+  local kind=$1 config=$2 browser=
   shift 2
+  [ "$config" = vitest.browser.config.ts ] && browser=1
   JSON="$LOG_DIR/$(date +%Y%m%d-%H%M%S)-$(basename "$REPO_ROOT")-$kind-$$.json"
   mkdir -p "$LOG_DIR"
   rm -f "$JSON"
   # As CI: the workspace packages the app imports built, and .svelte-kit (its tsconfig) generated.
   run_logged "$kind" "vitest $config $*" \
-    bash -c 'cd "$1" && shift && node tools/ensure-check-deps.mjs && pnpm exec svelte-kit sync && exec pnpm exec vitest run "$@"' _ "$APP_DIR" \
+    bash -c 'cd "$1" && browser=$2 && shift 2 && node tools/ensure-check-deps.mjs && pnpm exec svelte-kit sync \
+      && if [ -n "$browser" ] && [ -z "${VITEST_BROWSER_API_PORT:-}" ]; then
+        VITEST_BROWSER_API_PORT=$(free_browser_port) && export VITEST_BROWSER_API_PORT \
+          || echo "test-gate: no free port for the browser API; vitest uses its default" >&2
+      fi && exec pnpm exec vitest run "$@"' _ "$APP_DIR" "$browser" \
       --config "$config" --reporter=default --reporter=json --outputFile.json="$(display_path "$JSON")" "$@"
 }
 

@@ -35,7 +35,6 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
     private const long WindowMillis = 24L * 60 * 60 * 1000;
     private const long StepMillis = 60_000;
 
-    private const double DefaultBasal = 1.0;
     private const double DefaultSens = 50.0;
     private const double DefaultCarbRatio = 10.0;
     private const double DefaultMinBg = 100.0;
@@ -85,7 +84,7 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
                 StartMills = nowMills,
                 EndMills = windowEnd,
                 Dia = bolus is { Dia: > 0 } ? bolus.Dia : TherapySnapshot.DefaultDia,
-                Basal = DefaultBasal,
+                Basal = 0,
                 Sens = DefaultSens,
                 CarbRatio = DefaultCarbRatio,
                 MinBg = DefaultMinBg,
@@ -167,7 +166,7 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
         return new Scalars(
             snap.SensitivityAt(t),
             snap.CarbRatioAt(t),
-            snap.BasalRateAt(t),
+            snap.BasalRateAt(t) ?? 0,
             target.Low,
             target.High,
             target.IsDefault);

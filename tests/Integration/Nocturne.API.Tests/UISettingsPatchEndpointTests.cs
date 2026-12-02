@@ -14,7 +14,7 @@ namespace Nocturne.API.Tests.Integration;
 /// <c>PATCH /api/v4/ui-settings/{section}</c> through the whole pipeline: the section type binds
 /// the body, and the merge is taken from the buffered raw JSON.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class UISettingsPatchEndpointTests : ApiIntegrationTestBase
 {

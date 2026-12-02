@@ -4,11 +4,14 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
 using Nocturne.API.Controllers.V4.Analytics;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers;
@@ -20,6 +23,9 @@ public class CurrentTherapyStateControllerTests
     private readonly Mock<IPumpSnapshotRepository> _pumpSnapshotRepository = new();
     private readonly Mock<ITherapySettingsResolver> _therapySettingsResolver = new();
     private readonly Mock<ITargetRangeResolver> _targetRangeResolver = new();
+    private readonly Mock<ITempBasalRepository> _tempBasals = new();
+    private readonly Mock<IBolusRepository> _boluses = new();
+    private readonly Mock<IStateSpanRepository> _suspensionStore = MockStateSpans.Empty();
     private readonly CurrentTherapyStateController _controller;
 
     public CurrentTherapyStateControllerTests()
@@ -38,7 +44,8 @@ public class CurrentTherapyStateControllerTests
             _sensitivityResolver.Object,
             _pumpSnapshotRepository.Object,
             _therapySettingsResolver.Object,
-            _targetRangeResolver.Object)
+            _targetRangeResolver.Object,
+            InsulinDeliveryReaders.Over(_tempBasals.Object, boluses: _boluses.Object, stateSpans: _suspensionStore.Object))
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };
@@ -152,5 +159,221 @@ public class CurrentTherapyStateControllerTests
         response.Thresholds.TargetLow.Should().BeNull();
         response.Thresholds.TargetHigh.Should().BeNull();
         _targetRangeResolver.VerifyNoOtherCalls();
+    }
+
+    private static readonly DateTime Now = DateTime.UtcNow;
+
+    private static StateSpan PumpMode(PumpModeState state, TimeSpan startedAgo) => new()
+    {
+        Id = Guid.CreateVersion7().ToString(),
+        Category = StateSpanCategory.PumpMode,
+        State = state.ToString(),
+        StartTimestamp = Now - startedAgo,
+    };
+
+    private void OpenSpans(params StateSpan[] spans)
+    {
+        _stateSpanService
+            .Setup(s => s.GetStateSpansAsync(
+                StateSpanCategory.PumpMode, It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+                It.IsAny<string?>(), true, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((StateSpanCategory? _, string? _, DateTime? _, DateTime? _, string? _, bool? _,
+                    int count, int _, bool _, CancellationToken _) =>
+                (IEnumerable<StateSpan>)[.. spans.Where(s => s.EndTimestamp is null).OrderByDescending(s => s.StartTimestamp).Take(count)]);
+        PumpDeliveryStores.HoldPumpModeLikeTheRepository(_suspensionStore, spans);
+    }
+
+    private static StateSpan Closed(StateSpan span, TimeSpan endedAgo)
+    {
+        span.EndTimestamp = Now - endedAgo;
+        return span;
+    }
+
+    private async Task<PumpModeState?> CurrentPumpMode() =>
+        Assert.IsType<CurrentTherapyStateResponse>(
+            Assert.IsType<OkObjectResult>((await _controller.GetCurrentTherapyState()).Result).Value).CurrentPumpMode;
+
+    [Fact]
+    public async Task CurrentPumpMode_ASuspensionNoDeliveryHasFollowed_IsSuspended()
+    {
+        OpenSpans(PumpMode(PumpModeState.Automatic, TimeSpan.FromHours(3)), PumpMode(PumpModeState.Suspended, TimeSpan.FromMinutes(30)));
+
+        (await CurrentPumpMode()).Should().Be(PumpModeState.Suspended);
+    }
+
+    [Fact]
+    public async Task CurrentPumpMode_ATempBasalAboveZeroAfterTheSuspension_ReadsTheModeUnderIt()
+    {
+        OpenSpans(PumpMode(PumpModeState.Automatic, TimeSpan.FromHours(3)), PumpMode(PumpModeState.Suspended, TimeSpan.FromMinutes(30)));
+        PumpDeliveryStores.HoldTempBasals(_tempBasals, new TempBasal
+        {
+            StartTimestamp = Now.AddMinutes(-10),
+            Rate = 0.8,
+            Origin = TempBasalOrigin.Algorithm,
+        });
+
+        (await CurrentPumpMode()).Should().Be(PumpModeState.Automatic);
+    }
+
+    [Fact]
+    public async Task CurrentPumpMode_ABolusAfterTheSuspension_ReadsTheModeUnderIt()
+    {
+        OpenSpans(PumpMode(PumpModeState.Manual, TimeSpan.FromHours(3)), PumpMode(PumpModeState.Suspended, TimeSpan.FromMinutes(30)));
+        PumpDeliveryStores.HoldBoluses(_boluses, new Bolus { Timestamp = Now.AddMinutes(-10), Insulin = 1.5 });
+
+        (await CurrentPumpMode()).Should().Be(PumpModeState.Manual);
+    }
+
+    [Fact]
+    public async Task CurrentPumpMode_ADeliveryBeforeTheSuspensionStarted_LeavesItSuspended()
+    {
+        OpenSpans(PumpMode(PumpModeState.Automatic, TimeSpan.FromHours(3)), PumpMode(PumpModeState.Suspended, TimeSpan.FromMinutes(30)));
+        PumpDeliveryStores.HoldBoluses(_boluses, new Bolus { Timestamp = Now.AddMinutes(-45), Insulin = 1.5 });
+        PumpDeliveryStores.HoldTempBasals(_tempBasals, new TempBasal
+        {
+            StartTimestamp = Now.AddMinutes(-45),
+            Rate = 0.8,
+            Origin = TempBasalOrigin.Algorithm,
+        });
+
+        (await CurrentPumpMode()).Should().Be(PumpModeState.Suspended);
+    }
+
+    [Fact]
+    public async Task CurrentPumpMode_ATempBasalOfZeroAfterTheSuspension_LeavesItSuspended()
+    {
+        OpenSpans(PumpMode(PumpModeState.Automatic, TimeSpan.FromHours(3)), PumpMode(PumpModeState.Suspended, TimeSpan.FromMinutes(30)));
+        PumpDeliveryStores.HoldTempBasals(
+            _tempBasals,
+            new TempBasal { StartTimestamp = Now.AddMinutes(-20), Rate = 0, Origin = TempBasalOrigin.Algorithm },
+            new TempBasal { StartTimestamp = Now.AddMinutes(-10), Rate = 0.8, Origin = TempBasalOrigin.Suspended });
+
+        (await CurrentPumpMode()).Should().Be(PumpModeState.Suspended);
+    }
+
+    [Fact]
+    public async Task CurrentPumpMode_ASuspensionPastItsCapWithNoDelivery_ReadsTheModeUnderIt()
+    {
+        OpenSpans(PumpMode(PumpModeState.Automatic, TimeSpan.FromDays(3)), PumpMode(PumpModeState.Suspended, TimeSpan.FromHours(25)));
+
+        (await CurrentPumpMode()).Should().Be(PumpModeState.Automatic);
+    }
+
+    [Fact]
+    public async Task CurrentPumpMode_AnOldOpenSuspensionBehindANewerClosedOne_ReadsTheModeUnderIt()
+    {
+        OpenSpans(
+            PumpMode(PumpModeState.Automatic, TimeSpan.FromDays(3)),
+            PumpMode(PumpModeState.Suspended, TimeSpan.FromHours(30)),
+            Closed(PumpMode(PumpModeState.Suspended, TimeSpan.FromHours(26)), TimeSpan.FromHours(25)));
+
+        (await CurrentPumpMode()).Should().Be(PumpModeState.Automatic);
+    }
+
+    [Theory]
+    [InlineData(false, PumpModeState.Suspended)]
+    [InlineData(true, PumpModeState.Automatic)]
+    public async Task CurrentPumpMode_TheNewestOpenSuspensionBehindThatOne_IsJudgedByTheRule(bool delivered, PumpModeState expected)
+    {
+        OpenSpans(
+            PumpMode(PumpModeState.Automatic, TimeSpan.FromDays(3)),
+            PumpMode(PumpModeState.Suspended, TimeSpan.FromHours(30)),
+            Closed(PumpMode(PumpModeState.Suspended, TimeSpan.FromHours(26)), TimeSpan.FromHours(25)),
+            PumpMode(PumpModeState.Suspended, TimeSpan.FromHours(3)));
+        if (delivered)
+            PumpDeliveryStores.HoldBoluses(_boluses, new Bolus { Timestamp = Now.AddMinutes(-10), Insulin = 1.5 });
+
+        (await CurrentPumpMode()).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task CurrentPumpMode_ASuspensionDatedAnHourAheadOfTheClock_IsSuspended()
+    {
+        OpenSpans(
+            PumpMode(PumpModeState.Automatic, TimeSpan.FromHours(3)),
+            PumpMode(PumpModeState.Suspended, TimeSpan.FromHours(-1)));
+
+        (await CurrentPumpMode()).Should().Be(PumpModeState.Suspended);
+    }
+
+    [Fact]
+    public async Task CurrentPumpMode_ACallerWithoutDevicesRead_ReadsNoPumpMode()
+    {
+        OpenSpans(PumpMode(PumpModeState.Automatic, TimeSpan.FromHours(3)));
+        var controller = CreateController(Scope.GlucoseRead, Scope.TherapyRead);
+
+        var response = Assert.IsType<CurrentTherapyStateResponse>(
+            Assert.IsType<OkObjectResult>((await controller.GetCurrentTherapyState()).Result).Value);
+
+        response.CurrentPumpMode.Should().BeNull();
+        _stateSpanService.Verify(s => s.GetStateSpansAsync(
+            It.IsAny<StateSpanCategory?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+            It.IsAny<string?>(), It.IsAny<bool?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CurrentPumpMode_ReadsOnlyTheNewestOpenSpans()
+    {
+        var stale = Enumerable.Range(0, 12)
+            .Select(i => PumpMode(PumpModeState.Manual, TimeSpan.FromHours(10 + i)))
+            .Append(PumpMode(PumpModeState.Suspended, TimeSpan.FromHours(1)));
+        OpenSpans([PumpMode(PumpModeState.Automatic, TimeSpan.FromDays(30)), .. stale]);
+
+        (await CurrentPumpMode()).Should().Be(PumpModeState.Suspended);
+        _stateSpanService.Verify(s => s.GetStateSpansAsync(
+            StateSpanCategory.PumpMode, It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+            It.IsAny<string?>(), true, It.Is<int>(c => c < 100), It.IsAny<int>(), It.IsAny<bool>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CurrentPumpMode_AnEndedSuspensionWithNoModeUnderIt_IsNull()
+    {
+        OpenSpans(PumpMode(PumpModeState.Suspended, TimeSpan.FromMinutes(30)));
+        PumpDeliveryStores.HoldBoluses(_boluses, new Bolus { Timestamp = Now.AddMinutes(-10), Insulin = 1.5 });
+
+        (await CurrentPumpMode()).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task CurrentPumpMode_AnUnrecognisedStateOnTheLatestOpenSpan_IsNull()
+    {
+        OpenSpans(
+            PumpMode(PumpModeState.Manual, TimeSpan.FromHours(3)),
+            new StateSpan
+            {
+                Id = Guid.CreateVersion7().ToString(),
+                Category = StateSpanCategory.PumpMode,
+                State = "NotAModeWeKnow",
+                StartTimestamp = Now.AddHours(-1),
+            });
+
+        (await CurrentPumpMode()).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task CurrentPumpMode_TwoOpenModesStartedTogether_ReadsTheOneWithTheHigherId()
+    {
+        var start = Now.AddHours(-2);
+        OpenSpans(
+            new StateSpan { Id = "00000000-0000-7000-8000-000000000002", Category = StateSpanCategory.PumpMode, State = nameof(PumpModeState.Manual), StartTimestamp = start },
+            new StateSpan { Id = "00000000-0000-7000-8000-000000000001", Category = StateSpanCategory.PumpMode, State = nameof(PumpModeState.Automatic), StartTimestamp = start });
+
+        (await CurrentPumpMode()).Should().Be(PumpModeState.Manual);
+    }
+
+    [Fact]
+    public async Task CurrentPumpMode_AStateInAnyCase_IsRead()
+    {
+        OpenSpans(new StateSpan
+        {
+            Id = Guid.CreateVersion7().ToString(),
+            Category = StateSpanCategory.PumpMode,
+            State = "automatic",
+            StartTimestamp = Now.AddHours(-1),
+        });
+
+        (await CurrentPumpMode()).Should().Be(PumpModeState.Automatic);
     }
 }

@@ -408,22 +408,34 @@
   );
   /**
    * The rows last shown from a fresh answer, with whether that answer was read
-   * with goals.
+   * with goals, and the tab and period they were read for. They stand in only
+   * there.
    */
   let lastRows = $state.raw<{
+    place: string;
     rows: TenantOverviewItem[];
     withGoals: boolean;
   } | null>(null);
   $effect.pre(() => {
     const current = freshRows;
-    if (current) lastRows = { rows: current, withGoals: wantsGoals };
+    if (current)
+      lastRows = {
+        place: untrack(() => reviewPlace),
+        rows: current,
+        withGoals: wantsGoals,
+      };
   });
-  /** The list shows a kept answer: it keeps its rows in the order they had, and states nothing it counted. */
+  const keptRows = $derived(lastRows?.place === reviewPlace ? lastRows : null);
+  /**
+   * The list waits on a fresh answer. It shows the rows kept for this tab and
+   * period in the order they had, or else the tab's own people, and states
+   * nothing it counted.
+   */
   const stale = $derived(!!data && !freshRows);
   const shownRows = $derived(
     freshRows
       ? { rows: freshRows, withGoals: wantsGoals }
-      : (lastRows ?? { rows: people, withGoals: overview.answeredWithGoals })
+      : (keptRows ?? { rows: people, withGoals: overview.answeredWithGoals })
   );
   const listed = $derived(
     rowsForGoals(shownRows.rows, wantsGoals, shownRows.withGoals)

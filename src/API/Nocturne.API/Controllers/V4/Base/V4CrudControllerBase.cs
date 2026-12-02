@@ -446,4 +446,15 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// <param name="restored">The restored record.</param>
     /// <param name="ct">Cancellation token.</param>
     protected virtual Task OnAfterRestoreAsync(TModel restored, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>
+    /// The refusal a delete by sync identifier answers when either half of the pair is empty,
+    /// or null when both are present.
+    /// </summary>
+    /// <param name="dataSource">The uploader's data source.</param>
+    /// <param name="syncIdentifier">The record's id within that source.</param>
+    protected ActionResult? SyncIdentifierRefusal(string? dataSource, string? syncIdentifier) =>
+        string.IsNullOrEmpty(dataSource) || string.IsNullOrEmpty(syncIdentifier)
+            ? this.BadRequestProblem("dataSource and syncIdentifier are required")
+            : null;
 }

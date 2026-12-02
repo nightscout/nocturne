@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -136,8 +137,7 @@ public class AlertRulesControllerConditionValidationTests
             })],
         }, CancellationToken.None);
 
-        JsonSerializer.Serialize(result.Result.Should().BeOfType<BadRequestObjectResult>().Which.Value)
-            .Should().Contain("level 0");
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest).Detail.Should().Contain("level 0");
         (await db.AlertRules.CountAsync()).Should().Be(0);
     }
 

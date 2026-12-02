@@ -12,7 +12,7 @@ namespace Nocturne.API.Tests.Integration;
 /// A V4 sleep write answers a string longer than its column with a 400 that names the property,
 /// whether the session comes alone, in a batch, or as an update.
 /// </summary>
-[Collection(ApiIntegrationShards.Four)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class V4SleepColumnCapIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)

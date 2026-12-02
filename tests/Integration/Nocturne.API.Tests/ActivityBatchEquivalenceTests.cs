@@ -24,7 +24,7 @@ namespace Nocturne.API.Tests.Integration;
 /// service, not the decomposer. A sleep activity goes to the sleep sessions
 /// (<see cref="Backfilled_SleepActivities_AreStoredAsSleepSessionsAndNeverAsStateSpans"/>).
 /// </remarks>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class ActivityBatchEquivalenceTests : ApiIntegrationTestBase
 {

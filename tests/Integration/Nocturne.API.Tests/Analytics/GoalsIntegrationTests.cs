@@ -22,7 +22,7 @@ namespace Nocturne.API.Tests.Integration.Analytics;
 /// have a goal in force; a share link and a guest link are refused the figure; a custom
 /// report draws the goals as steps; and the Goals page's spec draws a fact each week and its goal on one chart.
 /// </summary>
-[Collection(ApiIntegrationShards.One)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class GoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)

@@ -14,7 +14,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// addresses they come from. Each test works on tenants of its own, since the budget it spends is
 /// shared by every test that activates on the same tenant.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 public class GuestActivationTenantBudgetIntegrationTests : ApiIntegrationTestBase
 {

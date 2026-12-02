@@ -302,6 +302,22 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<PlatformPolicyEntity> PlatformPolicy { get; set; } = null!;
 
+    /// <summary>The keys this server signs with when it speaks to another server (not tenant-scoped).</summary>
+    public DbSet<PeerSigningKeyEntity> PeerSigningKeys { get; set; } = null!;
+
+    /// <summary>The other Nocturne servers this one has linked with (not tenant-scoped).</summary>
+    public DbSet<PeerEntity> Peers { get; set; } = null!;
+
+    public DbSet<PeerKeyEntity> PeerKeys { get; set; } = null!;
+
+    /// <summary>The operator's listed and blocked server addresses (not tenant-scoped).</summary>
+    public DbSet<PeerAddressRuleEntity> PeerAddressRules { get; set; } = null!;
+
+    /// <summary>The signing keys the operator blocked (not tenant-scoped).</summary>
+    public DbSet<PeerKeyBlockEntity> PeerKeyBlocks { get; set; } = null!;
+
+    public DbSet<PeerRequestNonceEntity> PeerRequestNonces { get; set; } = null!;
+
     public DbSet<TeamEntity> Teams { get; set; } = null!;
 
     public DbSet<TeamMemberEntity> TeamMembers { get; set; } = null!;

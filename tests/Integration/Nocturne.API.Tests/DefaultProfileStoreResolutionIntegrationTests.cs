@@ -24,7 +24,7 @@ namespace Nocturne.API.Tests.Integration;
 /// Nightscout's <c>profileFromTime</c> and <c>activeProfileToTime</c> do, whatever the store is
 /// called, on real PostgreSQL.
 /// </summary>
-[Collection(ApiIntegrationShards.Four)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestBase
 {
@@ -100,8 +100,8 @@ public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestB
     }
 
     private sealed record Answers(
-        double Sens, double CarbRatio, double Basal, double BatchBasal, (double, double) Targets,
-        double Dia, double CarbsHr, double TimelineSens, double TimelineCarbRatio, double TimelineBasal,
+        double Sens, double CarbRatio, double? Basal, double? BatchBasal, (double, double) Targets,
+        double Dia, double CarbsHr, double TimelineSens, double TimelineCarbRatio, double? TimelineBasal,
         double TimelineDia, IReadOnlyList<BasalSegment> Segments);
 
     private Task<Answers> ResolveAtAsync(long at) =>

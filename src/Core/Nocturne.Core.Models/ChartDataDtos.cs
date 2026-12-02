@@ -27,8 +27,8 @@ public class DashboardChartData
     /// <summary>Basal rate time series with scheduled rate and delivery origin.</summary>
     public List<BasalPoint> BasalSeries { get; set; } = new();
 
-    /// <summary>Default basal rate from the active profile (U/hr).</summary>
-    public double DefaultBasalRate { get; set; }
+    /// <summary>The scheduled basal rate from the active profile (U/hr), or null where no schedule is in force.</summary>
+    public double? DefaultBasalRate { get; set; }
 
     /// <summary>Maximum basal rate in the time window, used for Y-axis scaling.</summary>
     public double MaxBasalRate { get; set; }
@@ -163,9 +163,8 @@ public class BasalPoint
     public double Rate { get; set; }
 
     /// <summary>
-    /// The rate the basal schedule called for at this instant, or <c>null</c> when
-    /// there is no therapy profile to read one from. Consumers fall back to
-    /// <see cref="Rate"/> rather than substituting a placeholder.
+    /// The rate the basal schedule called for at this instant, or <c>null</c> when no schedule
+    /// covers it. A null is no scheduled rate: it is not <see cref="Rate"/>, and nothing stands in for it.
     /// </summary>
     public double? ScheduledRate { get; set; }
     public BasalDeliveryOrigin Origin { get; set; }

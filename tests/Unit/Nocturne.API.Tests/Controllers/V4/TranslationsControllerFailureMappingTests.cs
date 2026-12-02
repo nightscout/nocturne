@@ -6,6 +6,7 @@ using Moq;
 using Nocturne.API.Controllers.V4.Platform;
 using Nocturne.API.Services;
 using Nocturne.Core.Contracts.Translations;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Translations;
 using Nocturne.API.Tests.TestDoubles;
 
@@ -54,6 +55,63 @@ public class TranslationsControllerFailureMappingTests
         Entries = [new TranslationEntryDto { MsgId = "Hello", Translations = ["Bonjour"] }],
         Contributor = new ContributionContributorDto { Name = "Jane Doe" },
     };
+
+    private static void ShouldBeABadRequestCarrying(ActionResult? result, string reason)
+    {
+        var problem = result.Should().BeOfType<ObjectResult>().Which;
+        problem.StatusCode.Should().Be(400);
+        var details = problem.Value.Should().BeOfType<ProblemDetails>().Which;
+        details.Status.Should().Be(400);
+        details.Detail.Should().Be(reason);
+    }
+
+    [Fact]
+    public async Task A_Contribution_The_Service_Rejects_Is_A_Bad_Request_Carrying_The_Reason()
+    {
+        var rejection = new ContributionRejectedException("The locale has no catalog.");
+        var service = new Mock<ITranslationContributionService>();
+        service.SetupGet(s => s.HasLocalPat).Returns(true);
+        service.Setup(s => s.SubmitAsync(It.IsAny<TranslationContributionRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(rejection);
+        var controller = new TranslationsController(
+            service.Object, Mock.Of<ITranslationDraftService>(), NullLogger<TranslationsController>.Instance)
+        {
+            ProblemDetailsFactory = new EchoingProblemDetailsFactory(),
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
+
+        var result = await controller.SubmitContribution(Request(), CancellationToken.None);
+
+        ShouldBeABadRequestCarrying(result.Result, rejection.Message);
+    }
+
+    [Fact]
+    public async Task A_Drafts_Submit_The_Service_Rejects_Is_A_Bad_Request_Carrying_The_Reason()
+    {
+        var rejection = new ContributionRejectedException("There are no drafts to submit.");
+        var drafts = new Mock<ITranslationDraftService>();
+        drafts.Setup(s => s.SubmitDraftsAsync(
+                It.IsAny<string>(), It.IsAny<ContributionContributorDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(rejection);
+        var httpContext = new DefaultHttpContext();
+        httpContext.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, SubjectId = Guid.NewGuid() };
+        var controller = new TranslationsController(
+            Mock.Of<ITranslationContributionService>(), drafts.Object, NullLogger<TranslationsController>.Instance)
+        {
+            ProblemDetailsFactory = new EchoingProblemDetailsFactory(),
+            ControllerContext = new ControllerContext { HttpContext = httpContext },
+        };
+
+        var result = await controller.SubmitDrafts(
+            new SubmitTranslationDraftsRequest
+            {
+                Locale = "fr",
+                Contributor = new ContributionContributorDto { Name = "Jane Doe" },
+            },
+            CancellationToken.None);
+
+        ShouldBeABadRequestCarrying(result.Result, rejection.Message);
+    }
 
     [Fact]
     public async Task Relay_Transport_Failure_Is_A_Bad_Gateway()

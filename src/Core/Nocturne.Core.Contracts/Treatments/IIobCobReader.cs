@@ -26,6 +26,8 @@ public interface IIobCobReader
     /// </summary>
     /// <param name="live">Whether <paramref name="at"/> is the present, as a live endpoint reads it:
     /// see <c>DeviceReportedValues</c>. Only a live read is cached.</param>
+    /// <param name="at">The instant the totals are read at, in Unix milliseconds.</param>
+    /// <param name="ct">Cancels the read.</param>
     Task<IobCobReading> ReadTotalAsync(long at, bool live, CancellationToken ct = default);
 }
 
@@ -37,6 +39,8 @@ public sealed record IobCobInputs(
 /// <param name="Cob">Null when the COB calculation failed, so a COB failure does not take the IOB
 /// with it.</param>
 /// <remarks>A live reading is shared through the cache: read it, never change it.</remarks>
+/// <param name="Iob">The IOB total.</param>
+/// <param name="Inputs">The treatments the totals were calculated from.</param>
 public sealed record IobCobReading(IobResult Iob, CobResult? Cob, IobCobInputs Inputs)
 {
     /// <summary>

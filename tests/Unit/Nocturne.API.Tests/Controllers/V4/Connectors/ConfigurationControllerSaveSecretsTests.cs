@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V4.Connectors;
 using Nocturne.API.Extensions;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Authorization;
 using Xunit;
@@ -112,5 +113,36 @@ public class ConfigurationControllerSaveSecretsTests
             "dexcom", new Dictionary<string, string> { ["password"] = "s" }, CancellationToken.None);
 
         Assert.IsType<OkObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task SecretEncryptionNotConfigured_IsA400ProblemThatCarriesNoExceptionText()
+    {
+        _configService
+            .Setup(s => s.SaveSecretsAsync(
+                It.IsAny<string>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<string?>(),
+                It.IsAny<ConnectorSecretSaver?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new SecretEncryptionNotConfiguredException("api-secret internals"));
+
+        var result = await Controller(AuthType.SessionCookie).SaveSecrets(
+            "dexcom", new Dictionary<string, string> { ["password"] = "s" }, CancellationToken.None);
+
+        var problem = result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        problem.Detail.Should().Be("Secrets cannot be saved until secret encryption is configured.");
+    }
+
+    [Fact]
+    public async Task AnyOtherInvalidOperation_IsNotReportedAsMissingEncryption()
+    {
+        _configService
+            .Setup(s => s.SaveSecretsAsync(
+                It.IsAny<string>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<string?>(),
+                It.IsAny<ConnectorSecretSaver?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("sequence contains no elements"));
+
+        var save = () => Controller(AuthType.SessionCookie).SaveSecrets(
+            "dexcom", new Dictionary<string, string> { ["password"] = "s" }, CancellationToken.None);
+
+        await save.Should().ThrowAsync<InvalidOperationException>();
     }
 }

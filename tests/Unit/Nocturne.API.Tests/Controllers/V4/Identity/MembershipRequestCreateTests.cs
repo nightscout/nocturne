@@ -56,6 +56,6 @@ public class MembershipRequestCreateTests
 
         var result = await Controller().CreateRequest(new CreateMembershipRequestRequest(null), CancellationToken.None);
 
-        result.Should().BeOfType<BadRequestObjectResult>();
+        result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 }

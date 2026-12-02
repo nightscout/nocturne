@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -69,7 +70,7 @@ public class AlertRulesControllerTrackerAgeTests
             ConditionParams = TrackerAge(unknown),
         }, CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>().Which.Value
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest).Detail
             .Should().Be($"Unknown tracker definition '{unknown}'.");
         (await db.AlertRules.CountAsync()).Should().Be(0);
     }
@@ -97,7 +98,7 @@ public class AlertRulesControllerTrackerAgeTests
             ConditionParams = TrackerAge(unknown),
         }, CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>().Which.Value
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest).Detail
             .Should().Be($"Unknown tracker definition '{unknown}'.");
         (await db.AlertRules.AsNoTracking().SingleAsync()).Name.Should().Be("Stored");
     }

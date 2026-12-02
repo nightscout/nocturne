@@ -80,7 +80,6 @@ public class TreatmentBatchPublishTests
             Mock.Of<IDeviceEventRepository>(),
             Mock.Of<IPatientInsulinRepository>(),
             Mock.Of<IBasalRateResolver>(),
-            Mock.Of<ITherapySettingsResolver>(),
             Mock.Of<IPatientDeviceStamper>(),
             Mock.Of<IAuditContext>(),
             new PublishSkipTally(),

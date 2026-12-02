@@ -33,7 +33,7 @@ namespace Nocturne.API.Tests.Integration;
 /// own data source and is not sent back, and the pull after it is an echo again. A copy marked invalid
 /// upstream deletes the record.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)

@@ -18,6 +18,7 @@ vi.mock("#lib/api/generated/flagRules.generated.remote.js", async (importOrigina
 import PeopleRoster from "./PeopleRoster.svelte";
 import { makeRuleReason, ruleAttention } from "./flag-rule-fixtures.js";
 import { makePerson, makeReview, makeReviewEntry, makeStatistics } from "./people-fixtures.js";
+import { untilAClickOn } from "./roster-clicks.js";
 import type { ReviewState } from "./review-lens.js";
 
 const ward = { id: "0193b6a0-0000-7000-8000-0000000000b1", name: "Ward 4" };
@@ -79,21 +80,6 @@ function alertTone(trigger: Element): string {
 
 function textOf(el: Element | null | undefined) {
   return el?.textContent?.replace(/\s+/g, " ").trim();
-}
-
-/**
- * Waits until a click at the centre of `target` reaches `reaches`. A row is `content-visibility: auto` (ROW_ITEM), so
- * until the first rendering update after it mounts its content is skipped and a click on it reaches the row itself. A
- * pointer cannot click a row before it is drawn; a forced click can.
- */
-async function untilAClickOn(target: Element, reaches: Element) {
-  await expect
-    .poll(() => {
-      const box = target.getBoundingClientRect();
-      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-      return hit != null && reaches.contains(hit);
-    })
-    .toBe(true);
 }
 
 beforeEach(async () => {
@@ -208,9 +194,7 @@ describe("A row's flag trigger", () => {
     const nameBox = name.getBoundingClientRect();
     expect(box.left).toBeGreaterThanOrEqual(nameBox.right);
     expect(Math.abs(box.top + box.height / 2 - (nameBox.top + nameBox.height / 2))).toBeLessThanOrEqual(1);
-    await expect
-      .poll(() => trigger.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)))
-      .toBe(true);
+    await untilAClickOn(trigger, trigger);
 
     await page.getByTestId("person-row").first().click();
     expect(onSelect).toHaveBeenCalledTimes(1);

@@ -1,12 +1,9 @@
-using Moq;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Tests.Treatments;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.V4;
@@ -127,6 +124,18 @@ public class ScheduledBasalTests
         scheduled.Under(Temp(1.5, null), TempStart).Should().Be(0.5);
         scheduled.Under(Temp(1.5, null), TempEnd).Should().Be(1.0);
         scheduled.Under(Temp(1.5, 0.8), TempStart).Should().Be(0.8);
+    }
+
+    [Fact]
+    public void WhereNoScheduleIsInForce_ThereIsNoRateUnlessTheTempCarriesOne()
+    {
+        var scheduled = new ScheduledBasal([new BasalSegment(From, TempStart, 1.0, 1.0, "Default")], []);
+
+        scheduled.At(TempStart - 1).Should().Be(1.0);
+        scheduled.At(TempStart).Should().BeNull();
+        scheduled.Under(Temp(1.5, null), TempStart).Should().BeNull();
+        scheduled.Under(Temp(1.5, 0.8), TempStart).Should().Be(0.8);
+        new ScheduledBasal([], []).At(TempStart).Should().BeNull();
     }
 
     [Fact]

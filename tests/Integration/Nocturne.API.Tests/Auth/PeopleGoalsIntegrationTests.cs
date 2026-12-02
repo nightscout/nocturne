@@ -23,7 +23,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// not follow gives nothing, a caregiver limited to 24 hours gets the goals with the reason and no progress, and one
 /// without reports read gets none.
 /// </summary>
-[Collection(ApiIntegrationShards.Four)]
+[Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 public class PeopleGoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
