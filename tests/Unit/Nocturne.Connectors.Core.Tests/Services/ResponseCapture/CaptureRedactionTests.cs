@@ -128,6 +128,28 @@ public class CaptureRedactionTests
     }
 
     [Fact]
+    public void A_numeric_account_value_is_replaced_only_as_a_whole_number()
+    {
+        const string body = """<Result>{"PatientId":"4021","EventTime":"40211234","sg":140210}</Result> 4021""";
+
+        var redacted = CaptureRedaction.RedactBody(body, "text/xml", ["4021"]);
+
+        redacted.Should().Contain($"&quot;PatientId&quot;:&quot;{CaptureRedaction.Mask}&quot;")
+            .And.Contain("&quot;EventTime&quot;:&quot;40211234&quot;").And.Contain("140210")
+            .And.EndWith($"</Result> {CaptureRedaction.Mask}");
+    }
+
+    [Fact]
+    public void A_string_in_an_xml_element_is_kept_as_sent() =>
+        CaptureRedaction.RedactBody("<Comment>\"Hi\"</Comment>", "text/xml", Account)
+            .Should().Be("<Comment>\"Hi\"</Comment>");
+
+    [Fact]
+    public void A_json_string_redaction_cannot_read_is_not_kept() =>
+        CaptureRedaction.RedactBody("""{"note":"ab\ud83d","sg":120}""", "application/json", Account)
+            .Should().Be(CaptureRedaction.Unredactable);
+
+    [Fact]
     public void An_xml_element_whose_json_has_nothing_to_redact_is_kept_as_sent()
     {
         const string body = "<Result>{\"sg\":120,\"at\":\"2026-12-01T10:15:00Z\"}</Result>";

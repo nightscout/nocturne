@@ -9,8 +9,8 @@ namespace Nocturne.Connectors.Core.Services.ResponseCapture;
 /// here instead. Each capture's body is cut at <see cref="MaxBodyLength"/>, the store holds at most
 /// <see cref="Capacity"/> characters of bodies and drops the oldest capture first to make room, and a
 /// capture is gone <see cref="Retention"/> after it was taken (no read returns it, and the next call
-/// on the store drops it from memory), or when the operator clears it or the process restarts. An arm disarms itself after its count of responses or at its deadline, whichever
-/// comes first.
+/// on the store drops it from memory), or when the operator clears it or the process restarts. An arm
+/// disarms itself after its count of responses or at its deadline, whichever comes first.
 /// </remarks>
 public sealed class ConnectorResponseCaptureStore(TimeProvider clock)
 {

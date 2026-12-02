@@ -26,6 +26,9 @@ public static partial class CaptureRedaction
 {
     public const string Mask = "[redacted]";
 
+    /// <summary>What a capture keeps of a body that could not be redacted.</summary>
+    public const string Unredactable = "[not kept: the body could not be redacted]";
+
     /// <summary>Names that are secret as a whole word.</summary>
     private static readonly HashSet<string> SecretNames = new(StringComparer.Ordinal)
     {
@@ -115,7 +118,10 @@ public static partial class CaptureRedaction
     /// <summary>
     /// The body redacted as JSON, or <c>null</c> when it is not JSON. Read as a document and written
     /// back value by value rather than through a mutable tree, which refuses an object that repeats a
-    /// name; every value that is not redacted is written as the upstream sent it.
+    /// name. Every value that is not redacted is written as the upstream sent it; the whitespace
+    /// between values is not kept. A string the document cannot decode (an escaped lone surrogate, as a
+    /// JavaScript upstream writes when it cuts text inside an emoji) leaves nothing to keep but
+    /// <see cref="Unredactable"/>.
     /// </summary>
     private static string? TryRedactJson(string body, IReadOnlyList<string> accountValues)
     {
@@ -139,7 +145,16 @@ public static partial class CaptureRedaction
                 if (document.RootElement.ValueKind == JsonValueKind.String)
                     writer.WriteStringValue(Mask);
                 else
-                    WriteRedacted(writer, document.RootElement, accountValues);
+                {
+                    try
+                    {
+                        WriteRedacted(writer, document.RootElement, accountValues);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        return Unredactable;
+                    }
+                }
             }
 
             return Encoding.UTF8.GetString(buffer.WrittenSpan);
@@ -194,7 +209,9 @@ public static partial class CaptureRedaction
 
             var name = fields[i][..separator];
             var value = Uri.UnescapeDataString(fields[i][(separator + 1)..].Replace('+', ' '));
-            var redacted = IsSecretName(Uri.UnescapeDataString(name)) ? Mask : ReplaceAccountValues(value, accountValues);
+            var redacted = IsSecretName(Uri.UnescapeDataString(name))
+                ? Mask
+                : ReplaceAccountValues(value, accountValues);
 
             // Re-encoded only when a value changed, so a timestamp keeps the form the upstream sent.
             if (!string.Equals(redacted, value, StringComparison.Ordinal))
@@ -212,23 +229,32 @@ public static partial class CaptureRedaction
             if (IsSecretName(localName))
                 return $"<{tag}{match.Groups["attributes"].Value}>{Mask}</{tag}>";
 
-            // A SOAP result carries its payload as JSON text in one element (MyLife's LoginResult holds
-            // the auth token so), which no element name marks as secret.
+            // A SOAP result carries its payload as a JSON object or array in one element (MyLife's
+            // LoginResult holds the auth token so), which no element name marks as secret.
             var text = WebUtility.HtmlDecode(match.Groups["value"].Value);
-            return LooksLikeJson(text) && TryRedactJson(text, accountValues) is { } json
+            return text.AsSpan().TrimStart() is [ '{' or '[', ..]
+                && TryRedactJson(text, accountValues) is { } json
                 && !string.Equals(json, text, StringComparison.Ordinal)
                 ? $"<{tag}{match.Groups["attributes"].Value}>{SecurityElement.Escape(json)}</{tag}>"
                 : match.Value;
         });
 
     /// <summary>
-    /// <paramref name="text"/> with every account value replaced, as written and as URL-escaped.
+    /// <paramref name="text"/> with every account value replaced, as written and as URL-escaped. A value
+    /// of digits alone (a numeric patient id) is replaced only where it is a whole number, never as the
+    /// digits of a reading, a timestamp or a serial.
     /// </summary>
     private static string ReplaceAccountValues(string text, IReadOnlyList<string> accountValues)
     {
         var result = text;
         foreach (var value in accountValues.Where(v => v.Length >= MinimumAccountValueLength))
         {
+            if (value.All(char.IsAsciiDigit))
+            {
+                result = Regex.Replace(result, $"(?<![0-9]){value}(?![0-9])", Mask);
+                continue;
+            }
+
             result = result
                 .Replace(value, Mask, StringComparison.OrdinalIgnoreCase)
                 .Replace(Uri.EscapeDataString(value), Uri.EscapeDataString(Mask), StringComparison.OrdinalIgnoreCase);

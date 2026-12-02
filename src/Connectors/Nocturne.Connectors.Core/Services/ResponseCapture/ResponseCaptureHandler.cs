@@ -37,9 +37,29 @@ public sealed class ResponseCaptureHandler(ConnectorResponseCaptureStore store) 
             CaptureRedaction.RedactUrl(request.RequestUri!, call.AccountValues),
             (int)response.StatusCode,
             mediaType,
-            CaptureRedaction.RedactBody(body, mediaType, call.AccountValues));
+            RedactBody(body, mediaType, call.AccountValues));
 
         return response;
+    }
+
+    /// <summary>
+    /// A body redaction cannot read is not kept; the failure stays here, so arming a connector never
+    /// fails its sync.
+    /// </summary>
+    private static string RedactBody(string body, string? mediaType, IReadOnlyList<string> accountValues)
+    {
+        try
+        {
+            return CaptureRedaction.RedactBody(body, mediaType, accountValues);
+        }
+        catch (InvalidOperationException)
+        {
+            return CaptureRedaction.Unredactable;
+        }
+        catch (ArgumentException)
+        {
+            return CaptureRedaction.Unredactable;
+        }
     }
 
     private static async Task<string> ReadBodyAsync(HttpContent content, string? mediaType, CancellationToken ct)

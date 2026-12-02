@@ -41,7 +41,10 @@ public class ConnectorCaptureAdminController(
     /// </summary>
     /// <param name="tenantId">The target tenant.</param>
     /// <param name="connectorId">The connector, e.g. <c>carelink</c>.</param>
-    /// <param name="request">How many responses (default 5, at most 50), and until when (default and at most 24 hours from now). May be left out for both defaults.</param>
+    /// <param name="request">
+    /// How many responses (default 5, at most 50), and until when (default and at most 24 hours from
+    /// now). May be left out for both defaults.
+    /// </param>
     /// <param name="ct">Cancellation token.</param>
     [HttpPost("arm")]
     [ProducesResponseType(typeof(CaptureArm), StatusCodes.Status200OK)]
@@ -76,7 +79,8 @@ public class ConnectorCaptureAdminController(
         await authAudit.LogAsync(
             AuthAuditEventType.ConnectorCaptureArmed, targetSubjectId: null, success: true,
             ipAddress: HttpContext.GetClientAddress(), userAgent: Request.Headers.UserAgent.ToString(),
-            detailsJson: JsonSerializer.Serialize(new { connector, maxResponses = arm.RemainingResponses, until = arm.Until }),
+            detailsJson: JsonSerializer.Serialize(
+                new { connector, maxResponses = arm.RemainingResponses, until = arm.Until }),
             tenantId: tenantId);
 
         return Ok(arm);
@@ -101,7 +105,10 @@ public class ConnectorCaptureAdminController(
                 statusCode: StatusCodes.Status404NotFound, title: "Not Found");
     }
 
-    /// <summary>The arm, if any, and the captures held for the tenant's connector, oldest first, without their bodies.</summary>
+    /// <summary>
+    /// The arm, if any, and the captures held for the tenant's connector, oldest first, without their
+    /// bodies.
+    /// </summary>
     /// <param name="tenantId">The target tenant.</param>
     /// <param name="connectorId">The connector.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -200,7 +207,10 @@ public class ArmConnectorCaptureRequest
     /// <summary>How many responses to capture: 1 to 50, 5 when absent.</summary>
     public int? MaxResponses { get; init; }
 
-    /// <summary>When to disarm if the responses are not used up first: within 24 hours, 24 hours from now when absent.</summary>
+    /// <summary>
+    /// When to disarm if the responses are not used up first: within 24 hours, 24 hours from now when
+    /// absent.
+    /// </summary>
     public DateTimeOffset? Until { get; init; }
 }
 

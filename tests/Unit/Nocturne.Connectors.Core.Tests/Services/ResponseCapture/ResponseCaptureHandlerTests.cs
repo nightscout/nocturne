@@ -188,19 +188,41 @@ public class ResponseCaptureHandlerTests
     }
 
     /// <summary>
+    /// A JavaScript upstream that cuts a note inside an emoji writes a lone surrogate, which no JSON
+    /// reader can decode: the sync still reads the body, and the capture keeps none of it.
+    /// </summary>
+    [Fact]
+    public async Task A_body_redaction_cannot_read_is_not_kept_and_the_sync_still_reads_it()
+    {
+        const string cut = """{"sg":118,"notes":"pizza \ud83d","token":"t-1"}""";
+        _store.Arm(Tenant, Connector, 5, _clock.GetUtcNow().AddHours(1));
+        using var client = new HttpClient(new ResponseCaptureHandler(_store)
+        {
+            InnerHandler = new Upstream(() => new StringContent(cut, Encoding.UTF8, "application/json")),
+        });
+
+        string read;
+        using (ConnectorCall.Enter(Tenant, Configuration))
+            read = await client.GetStringAsync("https://upstream.example/data");
+
+        read.Should().Be(cut);
+        _store.List(Tenant, Connector).Should().ContainSingle().Which.Body.Should().Be(CaptureRedaction.Unredactable);
+    }
+
+    /// <summary>
     /// A site's path and query can be its credential (a proxy that admits only a secret prefix or a
     /// key), and every request to it repeats them.
     /// </summary>
     [Fact]
     public async Task The_path_and_query_of_the_accounts_address_are_kept_out_of_a_capture()
     {
-        var configuration = new AddressConfiguration { Url = "https://ns.example/hidden-prefix/?key=k3y-v4lue&lang=en" };
+        var configuration = new AddressConfiguration { Url = "https://ns.example/hidden-prefix/?key=k3y-v4lue&units=mmol" };
         _store.Arm(Tenant, "addresspump", 5, _clock.GetUtcNow().AddHours(1));
 
         using (ConnectorCall.Enter(Tenant, configuration))
         {
             ConnectorCall.Current!.AccountValues.Should()
-                .BeEquivalentTo("/hidden-prefix", "key=k3y-v4lue&lang=en", "k3y-v4lue", "en");
+                .BeEquivalentTo("/hidden-prefix", "key=k3y-v4lue&units=mmol", "k3y-v4lue");
             await _client.GetStringAsync("https://ns.example/hidden-prefix/api/v1/entries?count=10&key=k3y-v4lue");
         }
 

@@ -85,6 +85,12 @@ public sealed class ConnectorCall
             .Distinct(StringComparer.Ordinal),
     ];
 
+    /// <summary>
+    /// The shortest query value of an address that is taken as an account value: shorter ones are
+    /// settings (<c>units=mmol</c>, <c>debug=true</c>) that would be masked across the whole capture.
+    /// </summary>
+    private const int MinimumQueryValueLength = 6;
+
     private static IEnumerable<string> ValuesOf(ConnectorPropertyAttribute property, string value)
     {
         if (property.Secret || AccountKeys.Contains(property.Key))
@@ -98,7 +104,9 @@ public sealed class ConnectorCall
         [
             address.AbsolutePath.TrimEnd('/'),
             query,
-            .. query.Split('&').Select(field => Uri.UnescapeDataString(field[(field.IndexOf('=') + 1)..])),
+            .. query.Split('&')
+                .Select(field => Uri.UnescapeDataString(field[(field.IndexOf('=') + 1)..]))
+                .Where(field => field.Length >= MinimumQueryValueLength),
         ];
     }
 
