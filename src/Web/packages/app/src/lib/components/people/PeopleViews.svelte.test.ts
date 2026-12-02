@@ -80,6 +80,11 @@ const state = $state<{
   viewsError: unknown;
   limit: number;
   tenants: TenantOverviewItem[];
+  /**
+   * The people one overview read answers with, where a test gives each tab its
+   * own.
+   */
+  peopleOf: (args: Record<string, unknown>) => TenantOverviewItem[];
   pending: number;
   review: TenantReviewResponse | undefined;
   /** A read this says has not answered yet has no value, as a new remote query has none until it answers. */
@@ -93,6 +98,7 @@ const state = $state<{
   viewsError: undefined,
   limit: 20,
   tenants: [],
+  peopleOf: () => [],
   pending: 0,
   review: undefined,
   unanswered: () => false,
@@ -147,7 +153,12 @@ vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
     calls.overview.push(args);
     return {
       get current() {
-        return state.unanswered(args) ? undefined : { tenants: state.tenants, peopleWithRulesPending: state.pending };
+        return state.unanswered(args)
+          ? undefined
+          : {
+              tenants: state.peopleOf(args),
+              peopleWithRulesPending: state.pending,
+            };
       },
       error: undefined,
       get loading() {
@@ -309,6 +320,7 @@ beforeEach(async () => {
   state.viewsError = undefined;
   state.limit = 20;
   state.tenants = PEOPLE.map((slug) => makePerson({ slug }));
+  state.peopleOf = () => state.tenants;
   state.pending = 0;
   state.review = undefined;
   state.unanswered = () => false;
@@ -1132,6 +1144,78 @@ describe("the sort", () => {
     state.unanswered = () => false;
     await expect.poll(names).toEqual(["Di", "Ed", "Bo", "Fay", "Amy", "Cy"]);
     expect(page.getByTestId("people-list").element().hasAttribute("aria-busy")).toBe(false);
+  });
+
+  it("shows nothing of the previous view's people under a review sort until the new view's review answers", async () => {
+    const byRange = {
+      column: PeopleSortColumn.TimeInRange,
+      direction: PeopleSortDirection.Descending,
+    };
+    const reviewed = (
+      view: PeopleViewSummary,
+      search?: string
+    ): PeopleViewSummary => ({
+      ...view,
+      view: {
+        ...view.view,
+        query: { sort: byRange, search },
+        lens: PeopleLens.Review,
+        reviewDays: 14,
+      },
+    });
+    state.views = [reviewed(lows), reviewed(fortnight, "o")];
+    const people = (...slugs: string[]) =>
+      slugs.map((slug) => makePerson({ slug }));
+    state.peopleOf = (args) =>
+      (args.query as { search?: string } | undefined)?.search === "o"
+        ? people("cy", "di")
+        : people("amy", "bo");
+    state.review = makeReview(
+      ["amy", "bo"].map((slug) => makeReviewEntry(makePerson({ slug })))
+    );
+    openAt(`?view=${LOWS}`);
+    await expect.poll(names).toEqual(["Amy", "Bo"]);
+
+    state.unanswered = (args) =>
+      "days" in args &&
+      (args.query as { search?: string } | undefined)?.search === "o";
+    await chooseView("Fortnight");
+
+    await expect.poll(names).toEqual(["Cy", "Di"]);
+    expect(
+      page.getByTestId("people-list").element().getAttribute("aria-busy")
+    ).toBe("true");
+  });
+
+  it("shows the tab's people in the list's order, not the old period's review order, until the new period's review answers", async () => {
+    state.review = makeReview(
+      ["cy", "amy", "fay", "bo", "ed", "di"].map((slug) =>
+        makeReviewEntry(makePerson({ slug }))
+      )
+    );
+    openAt("?lens=review&days=14&sort=time-in-range.desc");
+    await expect.poll(names).toEqual(["Cy", "Amy", "Fay", "Bo", "Ed", "Di"]);
+
+    state.unanswered = (args) => args.days === 30;
+    await page.getByRole("radio", { name: "30 days" }).click();
+
+    await expect
+      .poll(() =>
+        page.getByTestId("people-list").element().getAttribute("aria-busy")
+      )
+      .toBe("true");
+    expect(names()).toEqual(["Amy", "Bo", "Cy", "Di", "Ed", "Fay"]);
+
+    state.review = makeReview(
+      ["di", "ed", "bo", "fay", "amy", "cy"].map((slug) =>
+        makeReviewEntry(makePerson({ slug }))
+      )
+    );
+    state.unanswered = () => false;
+    await expect.poll(names).toEqual(["Di", "Ed", "Bo", "Fay", "Amy", "Cy"]);
+    expect(
+      page.getByTestId("people-list").element().hasAttribute("aria-busy")
+    ).toBe(false);
   });
 
   it("says Loading only for the first read", async () => {

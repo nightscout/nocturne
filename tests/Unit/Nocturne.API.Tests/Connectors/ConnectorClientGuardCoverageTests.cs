@@ -9,6 +9,7 @@ using Nocturne.API.Services.Migration;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout;
+using Nocturne.Connectors.NocturneRemote;
 using Nocturne.Infrastructure.Outbound;
 using Xunit;
 
@@ -96,6 +97,20 @@ public class ConnectorClientGuardCoverageTests
         HttpClientNames(services, provider).Should().Contain(
             [NightscoutConnectorInstaller.RealtimeHttpClientName, MigrationJobService.HttpClientName],
             "named clients are found from their configuration, so the coverage checks reach them");
+    }
+
+    [Fact]
+    public void TheNocturneRemoteRealtimeClientIsDiscovered()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        new NocturneRemoteConnectorInstaller().Install(services, EnablingConfiguration("NocturneRemote"));
+        using var provider = services.BuildServiceProvider();
+
+        HttpClientNames(services, provider).Should().Contain(
+            NocturneRemoteConnectorInstaller.RealtimeHttpClientName,
+            "the real-time listener sends its negotiate request and every transport through this " +
+            "client, so the coverage checks have to reach it");
     }
 
     [Fact]

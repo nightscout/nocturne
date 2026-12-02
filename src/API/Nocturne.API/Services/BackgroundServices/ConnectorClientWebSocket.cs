@@ -7,14 +7,9 @@ namespace Nocturne.API.Services.BackgroundServices;
 
 /// <summary>
 /// A WebSocket SocketIOClient opens, through the handlers of a named <see cref="IHttpClientFactory"/>
-/// client in place of a bare <see cref="ClientWebSocket"/>. Its handshake then passes the same
-/// link-local guard, pinned connector and telemetry mark as the client's polling requests, and
-/// carries the client's default headers, which an <see cref="HttpClient"/> adds and its handlers do not.
+/// client in place of a bare <see cref="ClientWebSocket"/>, with the client's default headers
+/// (<see cref="ConnectorClientHandler"/>).
 /// </summary>
-/// <remarks>
-/// The factory owns the handler, so the invoker does not dispose it. A connection that has switched
-/// protocols leaves the handler's pool, so the factory retiring that handler does not close it.
-/// </remarks>
 internal sealed class ConnectorClientWebSocket : IWebSocketClient
 {
     private readonly ClientWebSocket _ws = new();
@@ -28,17 +23,13 @@ internal sealed class ConnectorClientWebSocket : IWebSocketClient
     {
         _handlers = handlers;
         _clientName = clientName;
-        foreach (var (name, values) in defaultHeaders.NonValidated)
-            _ws.Options.SetRequestHeader(name, values.ToString());
+        ConnectorClientHandler.CarryDefaultHeaders(_ws.Options, defaultHeaders);
     }
 
     public WebSocketState State => _ws.State;
 
-    public async Task ConnectAsync(Uri uri, CancellationToken cancellationToken)
-    {
-        using var invoker = new HttpMessageInvoker(_handlers.CreateHandler(_clientName), disposeHandler: false);
-        await _ws.ConnectAsync(uri, invoker, cancellationToken);
-    }
+    public Task ConnectAsync(Uri uri, CancellationToken cancellationToken) =>
+        ConnectorClientHandler.ConnectAsync(_ws, uri, _handlers.CreateHandler(_clientName), cancellationToken);
 
     public Task SendAsync(
         ArraySegment<byte> buffer,

@@ -1,14 +1,30 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.WebSockets;
 using FluentAssertions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Http;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Moq;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.NocturneRemote;
 using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Mocks;
 using Xunit;
@@ -201,6 +217,393 @@ public class NocturneRemoteRealtimeListenerTests
         logger.Entries.Should().NotContain(e => e.Message.Contains("Failed to connect SignalR"));
     }
 
+    /// <summary>
+    /// The negotiate request goes through the connector client, so its address is checked as the
+    /// address of a read is: a link-local one is not requested.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_NegotiateRequest_IsCheckedAsTheConnectorsReadsAre()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+
+        var config = new NocturneRemoteConnectorConfiguration
+        {
+            Enabled = true,
+            Url = "http://169.254.1.1",
+            AccessToken = "test-token",
+        };
+
+        var logger = new ListLogger<NocturneRemoteConnectorBackgroundService>();
+        var sut = NewService(BuildServiceProvider(db, config), logger);
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        logger.Entries.Should().Contain(e =>
+            e.Message.Contains("Failed to connect SignalR") && e.Exception is OutboundRefusedException);
+        HubConnections(sut).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A remote may answer the negotiate request with another address, in the negotiate response or as
+    /// an HTTP redirect. The request that follows goes through the connector client too, so that
+    /// address is checked like the first.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StartRealtimeListenersAsync_AddressANegotiateRedirectNames_IsCheckedAsTheConnectorsReadsAre(bool httpRedirect)
+    {
+        var seen = new ConcurrentQueue<SeenRequest>();
+        await using var remote = await StartRemoteAsync(seen, routes: app =>
+            app.MapPost("/moved/hubs/data/negotiate", context =>
+            {
+                if (httpRedirect)
+                {
+                    context.Response.Redirect(
+                        "http://169.254.1.1/hubs/data/negotiate", permanent: false, preserveMethod: true);
+                    return Task.CompletedTask;
+                }
+
+                context.Response.ContentType = "application/json";
+                return context.Response.WriteAsync("""{"url":"http://169.254.1.1/hubs/data"}""");
+            }));
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+
+        var config = new NocturneRemoteConnectorConfiguration
+        {
+            Enabled = true,
+            Url = $"{remote.Urls.Single()}/moved",
+            AccessToken = "test-token",
+        };
+
+        var logger = new ListLogger<NocturneRemoteConnectorBackgroundService>();
+        var sut = NewService(BuildServiceProvider(db, config), logger);
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        logger.Entries.Should().Contain(e =>
+            e.Message.Contains("Failed to connect SignalR") && e.Exception is OutboundRefusedException);
+        seen.Should().ContainSingle().Which.PathAndQuery.Should().StartWith("/moved/hubs/data/negotiate");
+        HubConnections(sut).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Told to skip the negotiate request, the SignalR client dials the WebSocket first. The socket
+    /// goes through the connector client as a request does, so its address is checked the same way.
+    /// </summary>
+    [Fact]
+    public async Task SendThroughConnectorClient_WebSocketOpenedWithoutNegotiation_IsCheckedAsTheConnectorsReadsAre()
+    {
+        using var db = TestDbContextFactory.CreateSqlite();
+        var serviceProvider = BuildServiceProvider(db);
+
+        await using var connection = new HubConnectionBuilder()
+            .WithUrl("http://169.254.1.1/hubs/data", options =>
+            {
+                NocturneRemoteConnectorBackgroundService.SendThroughConnectorClient(
+                    options,
+                    serviceProvider.GetRequiredService<IHttpClientFactory>(),
+                    serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>());
+                options.SkipNegotiation = true;
+                options.Transports = HttpTransportType.WebSockets;
+            })
+            .Build();
+
+        var start = () => connection.StartAsync();
+
+        await start.Should().ThrowAsync<WebSocketException>()
+            .WithInnerException(typeof(OutboundRefusedException));
+    }
+
+    /// <summary>
+    /// Whichever transport the remote offers, every request it receives, the negotiate request and the
+    /// transport's own, went out through the connector's realtime client and carries the site's token.
+    /// </summary>
+    [Theory]
+    [InlineData(HttpTransportType.WebSockets)]
+    [InlineData(HttpTransportType.ServerSentEvents)]
+    [InlineData(HttpTransportType.LongPolling)]
+    public async Task StartRealtimeListenersAsync_AllowedAddress_ConnectsOnEachTransportThroughTheConnectorClient(
+        HttpTransportType transport)
+    {
+        var seen = new ConcurrentQueue<SeenRequest>();
+        await using var remote = await StartRemoteAsync(seen, transport);
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+
+        var config = new NocturneRemoteConnectorConfiguration
+        {
+            Enabled = true,
+            Url = remote.Urls.Single(),
+            AccessToken = "test-token",
+        };
+
+        var sent = new ConcurrentQueue<string>();
+        var sut = NewService(
+            BuildServiceProvider(db, config, sent),
+            new ListLogger<NocturneRemoteConnectorBackgroundService>());
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        try
+        {
+            HubConnections(sut).Values.Should().ContainSingle()
+                .Which.State.Should().Be(HubConnectionState.Connected);
+
+            var received = seen.ToList();
+            received.Should().Contain(r => r.Method == "POST" && r.PathAndQuery.StartsWith("/hubs/data/negotiate"));
+            received.Should().Contain(r => r.Transport == transport);
+            received.Should().OnlyContain(r => r.Authorization == "Bearer test-token" && r.UserAgent != "");
+            received.Select(r => r.Line).Should().BeSubsetOf(sent);
+        }
+        finally
+        {
+            await InvokeStopRealtimeListenersAsync(sut);
+        }
+    }
+
+    /// <summary>
+    /// A negotiate response may name another address with an access token for it. The SignalR client
+    /// sends that token in place of the configured one, on the WebSocket as on its requests.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_NegotiateRedirectWithAnAccessToken_ConnectsThereWithThatToken()
+    {
+        var seen = new ConcurrentQueue<SeenRequest>();
+        await using var remote = await StartRemoteAsync(seen, routes: app =>
+            app.MapPost("/moved/hubs/data/negotiate", context =>
+            {
+                context.Response.ContentType = "application/json";
+                return context.Response.WriteAsync(
+                    $$"""{"url":"{{app.Urls.Single()}}/hubs/data","accessToken":"redirect-token"}""");
+            }));
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+
+        var config = new NocturneRemoteConnectorConfiguration
+        {
+            Enabled = true,
+            Url = $"{remote.Urls.Single()}/moved",
+            AccessToken = "test-token",
+        };
+
+        var sent = new ConcurrentQueue<string>();
+        var sut = NewService(
+            BuildServiceProvider(db, config, sent),
+            new ListLogger<NocturneRemoteConnectorBackgroundService>());
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        try
+        {
+            HubConnections(sut).Values.Should().ContainSingle()
+                .Which.State.Should().Be(HubConnectionState.Connected);
+
+            var received = seen.ToList();
+            received.Should().Contain(r =>
+                r.PathAndQuery.StartsWith("/moved/") && r.Authorization == "Bearer test-token");
+            var redirected = received.Where(r => r.PathAndQuery.StartsWith("/hubs/data")).ToList();
+            redirected.Should().Contain(r => r.Transport == HttpTransportType.WebSockets);
+            redirected.Should().OnlyContain(r => r.Authorization == "Bearer redirect-token");
+            received.Select(r => r.Line).Should().BeSubsetOf(sent);
+        }
+        finally
+        {
+            await InvokeStopRealtimeListenersAsync(sut);
+        }
+    }
+
+    /// <summary>
+    /// The factory hands a name nobody registered a default handler, and client defaults, such as the
+    /// service defaults set, give that name handler actions too, so its options read like a registered
+    /// client's. The listener reads the handler it is handed, and sends nothing through one that is
+    /// not a connector client's.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_RealtimeClientNotRegistered_SendsNothing()
+    {
+        var seen = new ConcurrentQueue<SeenRequest>();
+        await using var remote = await StartRemoteAsync(seen);
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+
+        var config = new NocturneRemoteConnectorConfiguration
+        {
+            Enabled = true,
+            Url = remote.Urls.Single(),
+            AccessToken = "test-token",
+        };
+
+        var sent = new ConcurrentQueue<string>();
+        var serviceProvider = BuildServiceProvider(db, config, sent, connectorClient: false);
+        serviceProvider.GetRequiredService<IOptionsMonitor<HttpClientFactoryOptions>>()
+            .Get(NocturneRemoteConnectorInstaller.RealtimeHttpClientName)
+            .HttpMessageHandlerBuilderActions.Should().NotBeEmpty(
+                "client defaults configure every name, whether or not a client is registered under it");
+
+        var logger = new ListLogger<NocturneRemoteConnectorBackgroundService>();
+        var sut = NewService(serviceProvider, logger);
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        logger.Entries.Should().Contain(e =>
+            e.Message.Contains("Failed to connect SignalR")
+            && e.Exception is InvalidOperationException
+            && e.Exception.Message.Contains(NocturneRemoteConnectorInstaller.RealtimeHttpClientName));
+        seen.Should().BeEmpty();
+        sent.Should().BeEmpty();
+        HubConnections(sut).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The API registers its clients under the service defaults, which add handlers of their own to
+    /// every client. The realtime client still reads as a connector client there, and a name nobody
+    /// registered still does not.
+    /// </summary>
+    [Fact]
+    public void Guarded_UnderTheServiceDefaults_AcceptsTheRealtimeClientAndRefusesAnUnregisteredName()
+    {
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+        {
+            EnvironmentName = Environments.Production,
+        });
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ASPNETCORE_URLS"] = "http://127.0.0.1:0",
+            ["OTEL_EXPORTER_OTLP_ENDPOINT"] = "",
+            ["Connectors:NocturneRemote:Enabled"] = "true",
+        });
+        builder.AddServiceDefaults();
+        new NocturneRemoteConnectorInstaller().Install(builder.Services, builder.Configuration);
+        using var host = builder.Build();
+        var handlers = host.Services.GetRequiredService<IHttpMessageHandlerFactory>();
+
+        var registered = () => ConnectorClientHandler.Guarded(
+            handlers, NocturneRemoteConnectorInstaller.RealtimeHttpClientName);
+        var unregistered = () => ConnectorClientHandler.Guarded(handlers, "a-name-nobody-registered");
+
+        registered.Should().NotThrow();
+        unregistered.Should().Throw<InvalidOperationException>();
+    }
+
+    /// <summary>
+    /// A remote behind a load balancer that pins a client by cookie refuses a transport request that
+    /// does not carry the cookie its negotiate response set.
+    /// </summary>
+    [Theory]
+    [InlineData(HttpTransportType.WebSockets)]
+    [InlineData(HttpTransportType.ServerSentEvents)]
+    [InlineData(HttpTransportType.LongPolling)]
+    public async Task StartRealtimeListenersAsync_RemotePinningClientsByCookie_ConnectsOnEachTransport(
+        HttpTransportType transport)
+    {
+        var seen = new ConcurrentQueue<SeenRequest>();
+        await using var remote = await StartRemoteAsync(seen, transport, affinity: "node-a");
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+
+        var config = new NocturneRemoteConnectorConfiguration
+        {
+            Enabled = true,
+            Url = remote.Urls.Single(),
+            AccessToken = "test-token",
+        };
+
+        var sut = NewService(
+            BuildServiceProvider(db, config),
+            new ListLogger<NocturneRemoteConnectorBackgroundService>());
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        try
+        {
+            HubConnections(sut).Values.Should().ContainSingle()
+                .Which.State.Should().Be(HubConnectionState.Connected);
+
+            var received = seen.ToList();
+            received.Should().Contain(r => r.Transport == transport);
+            received.Where(r => !r.PathAndQuery.StartsWith("/hubs/data/negotiate"))
+                .Should().OnlyContain(r => r.Cookie.Contains("affinity=node-a"));
+            received.Should().NotContain(r => r.Cookie.Contains("elsewhere"));
+        }
+        finally
+        {
+            await InvokeStopRealtimeListenersAsync(sut);
+        }
+    }
+
+    /// <summary>
+    /// Both connections send through the one pooled connector client, to two sites a cookie jar would
+    /// not tell apart: the same host on two ports. Each carries only the cookies its own site set,
+    /// the WebSocket handshake's among them.
+    /// </summary>
+    [Fact]
+    public async Task SendThroughConnectorClient_TwoRemotes_EachConnectionKeepsItsOwnCookies()
+    {
+        var seenA = new ConcurrentQueue<SeenRequest>();
+        var seenB = new ConcurrentQueue<SeenRequest>();
+        await using var remoteA = await StartRemoteAsync(seenA, affinity: "node-a");
+        await using var remoteB = await StartRemoteAsync(seenB, affinity: "node-b");
+        using var db = TestDbContextFactory.CreateSqlite();
+        var serviceProvider = BuildServiceProvider(db);
+
+        var cookies = new ConcurrentDictionary<WebApplication, CookieContainer>();
+        HubConnection ConnectionTo(WebApplication remote) => new HubConnectionBuilder()
+            .WithUrl($"{remote.Urls.Single()}/hubs/data", options =>
+            {
+                NocturneRemoteConnectorBackgroundService.SendThroughConnectorClient(
+                    options,
+                    serviceProvider.GetRequiredService<IHttpClientFactory>(),
+                    serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>());
+                cookies[remote] = options.Cookies;
+            })
+            .Build();
+
+        await using var a = ConnectionTo(remoteA);
+        await using var b = ConnectionTo(remoteB);
+        await a.StartAsync();
+        await b.StartAsync();
+
+        seenA.Should().Contain(r => r.Transport == HttpTransportType.WebSockets && r.Cookie.Contains("affinity=node-a"));
+        seenB.Should().Contain(r => r.Transport == HttpTransportType.WebSockets && r.Cookie.Contains("affinity=node-b"));
+        seenA.Should().NotContain(r => r.Cookie.Contains("node-b"));
+        seenB.Should().NotContain(r => r.Cookie.Contains("node-a"));
+        cookies[remoteA].GetCookies(new Uri(remoteA.Urls.Single()))
+            .Select(cookie => $"{cookie.Name}={cookie.Value}")
+            .Should().BeEquivalentTo("affinity=node-a", "socket=opened");
+    }
+
+    /// <summary>
+    /// A cookie jar keeps a value that no header can carry: one with a control character, or one
+    /// outside ASCII. The negotiate request and the WebSocket handshake both send the connection's
+    /// other cookies without it.
+    /// </summary>
+    [Fact]
+    public async Task SendThroughConnectorClient_CookieNoHeaderCanCarry_IsLeftOutAndTheOthersAreSent()
+    {
+        var seen = new ConcurrentQueue<SeenRequest>();
+        await using var remote = await StartRemoteAsync(seen);
+        using var db = TestDbContextFactory.CreateSqlite();
+        var serviceProvider = BuildServiceProvider(db);
+
+        await using var connection = new HubConnectionBuilder()
+            .WithUrl($"{remote.Urls.Single()}/hubs/data", options =>
+            {
+                NocturneRemoteConnectorBackgroundService.SendThroughConnectorClient(
+                    options,
+                    serviceProvider.GetRequiredService<IHttpClientFactory>(),
+                    serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>());
+                var address = new Uri(remote.Urls.Single());
+                options.Cookies.SetCookies(address, "control=node\u0001a; path=/");
+                options.Cookies.SetCookies(address, "affinity=node-a; path=/");
+                options.Cookies.SetCookies(address, "accent=caf\u00e9; path=/");
+            })
+            .Build();
+
+        await connection.StartAsync();
+
+        connection.State.Should().Be(HubConnectionState.Connected);
+        seen.Should().Contain(r => r.Method == "POST" && r.PathAndQuery.StartsWith("/hubs/data/negotiate"));
+        seen.Should().Contain(r => r.Transport == HttpTransportType.WebSockets);
+        seen.Should().OnlyContain(r => r.Cookie == "affinity=node-a");
+    }
+
     #region Helpers
 
     private static Task InvokeStartRealtimeListenersAsync(
@@ -210,22 +613,73 @@ public class NocturneRemoteRealtimeListenerTests
     private static Task InvokeStopRealtimeListenersAsync(NocturneRemoteConnectorBackgroundService sut) =>
         sut.StopRealtimeListenersAsync();
 
+    private static NocturneRemoteConnectorBackgroundService NewService(
+        IServiceProvider serviceProvider,
+        ILogger<NocturneRemoteConnectorBackgroundService> logger) =>
+        new(
+            serviceProvider,
+            new ConnectorSyncBudget(),
+            Mock.Of<IJobLedger>(),
+            serviceProvider.GetRequiredService<ActiveTenantSnapshot>(),
+            logger,
+            TimeProvider.System);
+
+    private static ConcurrentDictionary<Guid, HubConnection> HubConnections(NocturneRemoteConnectorBackgroundService sut)
+        => (ConcurrentDictionary<Guid, HubConnection>)typeof(NocturneRemoteConnectorBackgroundService)
+            .GetField("_hubConnections", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(sut)!;
+
     /// <summary>
-    /// Builds a service provider wired up for the NocturneRemoteConnectorBackgroundService.
-    /// When <paramref name="config"/> is null, no config loader is registered (used for
-    /// the "no tenants" scenario where it's never resolved).
+    /// Builds a service provider wired up for the NocturneRemoteConnectorBackgroundService, with the
+    /// HTTP clients the connector's installer registers. When <paramref name="config"/> is null, no
+    /// config loader is registered (used for the "no tenants" scenario where it's never resolved).
     /// </summary>
+    /// <param name="sent">
+    /// Takes the method and path of each request the realtime client sends, a WebSocket handshake
+    /// included. It is recorded beneath the guard, so each hop of a redirect is one.
+    /// </param>
+    /// <param name="connectorClient">
+    /// False leaves the installer out, so no client is registered under the realtime client's name,
+    /// and records to <paramref name="sent"/> from a default every client name gets.
+    /// </param>
     private static IServiceProvider BuildServiceProvider(
         SqliteTestDatabase db,
-        NocturneRemoteConnectorConfiguration? config = null)
+        NocturneRemoteConnectorConfiguration? config = null,
+        ConcurrentQueue<string>? sent = null,
+        bool connectorClient = true)
     {
         var services = new ServiceCollection();
 
         db.AddToServices(services);
         services.AddActiveTenantSnapshot();
+        services.AddLogging();
+
+        if (connectorClient)
+        {
+            new NocturneRemoteConnectorInstaller().Install(
+                services,
+                new ConfigurationBuilder()
+                    .AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["Connectors:NocturneRemote:Enabled"] = "true",
+                    })
+                    .Build());
+
+            if (sent != null)
+            {
+                services.AddHttpClient(NocturneRemoteConnectorInstaller.RealtimeHttpClientName)
+                    .AddHttpMessageHandler(() => new RecordingHandler(sent));
+            }
+        }
+        else
+        {
+            services.ConfigureHttpClientDefaults(http =>
+                http.AddHttpMessageHandler(() => new RecordingHandler(sent!)));
+        }
 
         services.AddScoped<ITenantAccessor, Nocturne.API.Multitenancy.HttpContextTenantAccessor>();
 
+        // After the installer, whose own loader reads the tenant's stored configuration.
         if (config != null)
         {
             services.AddScoped<IConnectorConfigurationLoader<NocturneRemoteConnectorConfiguration>>(
@@ -239,6 +693,97 @@ public class NocturneRemoteRealtimeListenerTests
         }
 
         return services.BuildServiceProvider();
+    }
+
+    /// <summary>
+    /// A remote Nocturne as far as its data hub, offering <paramref name="transports"/> and adding
+    /// each request it receives to <paramref name="seen"/>.
+    /// </summary>
+    /// <param name="affinity">
+    /// When given, the remote answers as behind a load balancer that pins a client by cookie. A
+    /// negotiate response sets <c>affinity</c> to this value, and a cookie for another domain, which no
+    /// client keeps. Any other request without <c>affinity</c> is refused, and a WebSocket handshake
+    /// that carries it sets <c>socket</c>.
+    /// </param>
+    private static async Task<WebApplication> StartRemoteAsync(
+        ConcurrentQueue<SeenRequest> seen,
+        HttpTransportType transports =
+            HttpTransportType.WebSockets | HttpTransportType.ServerSentEvents | HttpTransportType.LongPolling,
+        Action<WebApplication>? routes = null,
+        string? affinity = null)
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        builder.Services.AddSignalR();
+        var remote = builder.Build();
+        remote.Use((context, next) =>
+        {
+            var request = new SeenRequest(
+                context.Request.Method,
+                $"{context.Request.Path}{context.Request.QueryString}",
+                context.Request.Headers.Authorization.ToString(),
+                context.Request.Headers.UserAgent.ToString(),
+                context.Request.Headers.Upgrade.ToString(),
+                context.Request.Headers.Accept.ToString(),
+                context.Request.Headers.Cookie.ToString());
+            seen.Enqueue(request);
+
+            if (affinity is null)
+                return next(context);
+
+            if (context.Request.Path.Value!.EndsWith("/negotiate", StringComparison.Ordinal))
+            {
+                context.Response.Headers.Append("Set-Cookie", $"affinity={affinity}; path=/");
+                context.Response.Headers.Append("Set-Cookie", "elsewhere=1; domain=other.example; path=/");
+            }
+            else if (!request.Cookie.Contains($"affinity={affinity}", StringComparison.Ordinal))
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return Task.CompletedTask;
+            }
+            else if (request.Transport == HttpTransportType.WebSockets)
+            {
+                context.Response.Headers.Append("Set-Cookie", "socket=opened; path=/");
+            }
+
+            return next(context);
+        });
+        remote.MapHub<RemoteHub>("/hubs/data", options => options.Transports = transports);
+        routes?.Invoke(remote);
+        await remote.StartAsync();
+        return remote;
+    }
+
+    public sealed class RemoteHub : Hub;
+
+    private sealed record SeenRequest(
+        string Method,
+        string PathAndQuery,
+        string Authorization,
+        string UserAgent,
+        string Upgrade,
+        string Accept,
+        string Cookie)
+    {
+        public string Line => $"{Method} {PathAndQuery}";
+
+        /// <summary>The transport this request opens or polls, or null for a negotiate request or a send.</summary>
+        public HttpTransportType? Transport =>
+            Method != "GET" ? null
+            : Upgrade.Equals("websocket", StringComparison.OrdinalIgnoreCase) ? HttpTransportType.WebSockets
+            : Accept.Contains("text/event-stream", StringComparison.Ordinal) ? HttpTransportType.ServerSentEvents
+            : HttpTransportType.LongPolling;
+    }
+
+    private sealed class RecordingHandler(ConcurrentQueue<string> sent) : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            sent.Enqueue($"{request.Method} {request.RequestUri!.PathAndQuery}");
+            return base.SendAsync(request, cancellationToken);
+        }
     }
 
     private sealed class StaticConfigLoader(NocturneRemoteConnectorConfiguration config)

@@ -41,7 +41,7 @@ public class MongoMigrationTests : ApiIntegrationTestBase, IClassFixture<Migrati
         {
             Mode = MigrationMode.MongoDb,
             MongoConnectionString = _migration.MongoConnectionString,
-            MongoDatabaseName = MigrationTestFixture.DatabaseName
+            MongoDatabaseName = _migration.DatabaseName
         };
 
         // Act
@@ -284,13 +284,13 @@ public class MongoMigrationTests : ApiIntegrationTestBase, IClassFixture<Migrati
         MigrationMode mode,
         List<string>? collections = null,
         DateTime? startDate = null,
-        string databaseName = MigrationTestFixture.DatabaseName)
+        string? databaseName = null)
     {
         var request = new StartMigrationRequest
         {
             Mode = mode,
             MongoConnectionString = _migration.MongoConnectionString,
-            MongoDatabaseName = databaseName,
+            MongoDatabaseName = databaseName ?? _migration.DatabaseName,
             Collections = collections ?? [],
             StartDate = startDate,
         };
