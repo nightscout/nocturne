@@ -30,13 +30,17 @@ public sealed class TreatmentSocketCollection(ITreatmentService treatments, IDoc
         TreatmentClientId.NsClientIdOf,
     ];
 
+    /// <summary>
+    /// The amounts upstream's similar match compares when the new treatment gives them. A duration
+    /// counts only when one was set, since <see cref="Treatment.Duration"/> derives one otherwise.
+    /// </summary>
     private static readonly Func<Treatment, double?>[] Amounts =
     [
         treatment => treatment.Insulin,
         treatment => treatment.Carbs,
         treatment => treatment.Percent,
         treatment => treatment.Absolute,
-        treatment => treatment.DurationOnWire,
+        treatment => treatment.HasSetDuration ? treatment.DurationOnWire : null,
     ];
 
     public override string Name => LegacySocketConditions.Treatments;

@@ -145,6 +145,19 @@ public class TreatmentSocketCollectionTests
     }
 
     [Fact]
+    public async Task A_duration_the_new_treatment_does_not_send_is_not_compared()
+    {
+        var stored = Stored("s", T0 - 1000, "Temp Basal", insulin: 1);
+        stored.Absolute = 1;
+        stored.Duration = 120;
+        _window = [stored];
+
+        await Add($$"""{"created_at":"{{At}}","eventType":"Temp Basal","insulin":1,"absolute":1}""");
+
+        _created.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_treatment_whose_amount_differs_is_not_similar()
     {
         _window = [Stored("s", T0 - 1000, "Meal Bolus", carbs: 20)];

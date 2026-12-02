@@ -92,6 +92,21 @@ describe('SocketIOServer re-admission of a socket admitted on its own credential
     expect(socket.disconnect).not.toHaveBeenCalled();
   });
 
+  it('acks a later authorize with the permissions of the latest re-check', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(admission({ tenantRelay: true, read: true, write: true, writeTreatment: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    const server = makeServer();
+    const socket = admittedSocket();
+    await server.handleAuthorize(socket as never, { secret: 'sha1hash' });
+
+    fetchMock.mockResolvedValue(admission({ tenantRelay: true, read: true }));
+    await server.readmit(socket as never);
+    const callback = vi.fn();
+    await server.handleAuthorize(socket as never, { secret: 'sha1hash' }, callback);
+
+    expect(callback).toHaveBeenCalledWith({ read: true, write: false, write_treatment: false });
+  });
+
   it('narrows a restricted socket to the category rooms a fresh admission still grants', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       admission({ tenantRelay: false, categories: ['entries', 'care'], historyClamped: false }),
