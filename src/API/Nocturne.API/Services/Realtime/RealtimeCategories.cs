@@ -24,6 +24,12 @@ public static class RealtimeCategories
     /// The v3 settings collection. AAPS client control travels through it: a paired client writes a
     /// command document and the master acts on the <c>create</c>/<c>update</c> event, never polling.
     /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout sends these events to any <c>api:settings:read</c> holder. Each
+    /// event carries the whole document as it is written, pairing secrets included, so receiving
+    /// them is listing the collection and needs <see cref="Scope.SettingsAdmin"/>, as the v3
+    /// settings search does.
+    /// </remarks>
     public const string Settings = "settings";
 
     /// <summary>The food catalog, which upstream spells singular and AAPS subscribes to as <c>foods</c>.</summary>
@@ -55,7 +61,8 @@ public static class RealtimeCategories
     /// <see cref="ShareDataCategories.GoverningScopes"/>, which covers only the share-reachable
     /// categories — <c>profiles</c>/<c>therapy</c> here answer to <see cref="Scope.TherapyRead"/>,
     /// which no share link can hold. <c>care</c> and <c>treatments</c> are the treatment family, so
-    /// they answer to <see cref="Scope.TreatmentsRead"/>.
+    /// they answer to <see cref="Scope.TreatmentsRead"/>. <c>settings</c> answers to
+    /// <see cref="Scope.SettingsAdmin"/>, for the reason on <see cref="Settings"/>.
     /// </remarks>
     public static readonly IReadOnlyDictionary<string, string> GoverningScopes =
         new Dictionary<string, string>(StringComparer.Ordinal)
@@ -64,7 +71,7 @@ public static class RealtimeCategories
             [Treatments] = Scope.TreatmentsRead,
             [DeviceStatus] = Scope.DevicesRead,
             [Profiles] = Scope.TherapyRead,
-            [Settings] = Scope.TherapyRead,
+            [Settings] = Scope.SettingsAdmin,
             [Food] = Scope.FoodRead,
             [Glucose] = Scope.GlucoseRead,
             [Care] = Scope.TreatmentsRead,
