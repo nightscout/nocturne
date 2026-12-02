@@ -17,7 +17,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// A credential minted for a subject is issued, refreshed and redeemed only while the subject is
 /// active, and the refusal reads as the one an unknown or spent credential gets.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public partial class InactiveSubjectCredentialIntegrationTests : ApiIntegrationTestBase
 {

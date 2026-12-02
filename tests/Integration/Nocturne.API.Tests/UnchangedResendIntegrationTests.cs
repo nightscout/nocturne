@@ -12,7 +12,7 @@ namespace Nocturne.API.Tests.Integration;
 /// A byte-identical re-send of a device status, a treatment batch or a profile leaves every row it
 /// decomposed into as it was: no row version changes and no update stamp moves.
 /// </summary>
-[Collection(ApiIntegrationShards.Four)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class UnchangedResendIntegrationTests : ApiIntegrationTestBase
 {

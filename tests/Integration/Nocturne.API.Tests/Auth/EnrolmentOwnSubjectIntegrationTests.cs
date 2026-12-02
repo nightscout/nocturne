@@ -21,7 +21,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// Only the options steps are driven. The complete steps need a WebAuthn attestation; that each
 /// completes as the subject its own challenge names is pinned by <c>PasskeyControllerTests</c>.
 /// </remarks>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 public class EnrolmentOwnSubjectIntegrationTests : ApiIntegrationTestBase
 {

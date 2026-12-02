@@ -27,7 +27,7 @@ namespace Nocturne.API.Tests.Integration;
 /// brings it back. Only the client's own id deletes a live status: a status at the same time is
 /// another one.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class UploadedInvalidDeviceStatusIntegrationTests : ApiIntegrationTestBase
 {

@@ -18,7 +18,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// assertion and its challenge, at once, exactly one signs in, and every other is answered as a
 /// refused sign-in.
 /// </summary>
-[Collection(ApiIntegrationShards.Four)]
+[Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 public class PasskeyChallengeSpendIntegrationTests : ApiIntegrationTestBase
 {

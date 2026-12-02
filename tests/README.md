@@ -4,7 +4,7 @@
 |---|---|---|---|
 | .NET unit | `tests/Unit/*` | xUnit, SQLite in memory | `unit` |
 | .NET integration, database | `tests/Integration/Nocturne.Infrastructure.Data.Tests`, `Nocturne.Connectors.Tests`, `Category=Integration` in `tests/Unit/Nocturne.API.Tests` | xUnit, one shared Postgres container | `integration-db` |
-| .NET integration, API | `tests/Integration/Nocturne.API.Tests` | the API in-process on a real port, shared Postgres; Nightscout + MongoDB containers for parity and migration | `integration-api` |
+| .NET integration, API | `tests/Integration/Nocturne.API.Tests` | the API in-process on a real port, shared Postgres; Nightscout + MongoDB containers for parity and migration | `integration-api`, two runners (`CiRunner` trait) |
 | Alert engine parity | `tests/Parity`, `tests/Unit/Nocturne.Alerts.Native.Tests` | golden corpus, Rust FFI | `alert-corpus-check`, `alerts-ffi-parity` |
 | Web unit | `src/Web/packages/{app,bot,bridge,cms,portal}` | vitest (node) | `web-app-unit`, `web-static` |
 | Web components | `src/Web/packages/app/**/*.svelte.test.ts` | vitest browser mode, headless chromium | `web-app-browser`, four shards (`--shard`) |
@@ -175,17 +175,31 @@ fixture seeds its own tenant the same way, with Nightscout's `API_SECRET` as a l
 over the API: the API's entry point also carries NSwag's static `CreateHostBuilder`, which
 `WebApplicationFactory` otherwise prefers, and that host has no endpoints.
 
-**API integration shards.** The classes deriving `ApiIntegrationTestBase` are split across four
-xUnit collections, `ApiIntegrationShards.One` to `Four` (`Infrastructure/IntegrationTestCollection.cs`).
+**API integration shards.** The classes deriving `ApiIntegrationTestBase` are split across eight
+xUnit collections, `ApiIntegrationShards.One` to `Eight` (`Infrastructure/IntegrationTestCollection.cs`).
 Each has its own `ApiIntegrationTestFixture`, so its own API host on its own port and its own
 database. The shards run in parallel; the tests inside one run one after another. A class names its
 shard on itself, `[Collection(ApiIntegrationShards.Two)]`; the remarks on `ApiIntegrationShards`
 give the rules and `ApiIntegrationShardTests` holds them. The shards are balanced by measured
-duration, so put a new class in the shortest. To find it or to rebalance, run the suite with
+duration, so put a new class in the shortest. To find it or to rebalance, take the
+`integration-api-trx-<runner>` artifacts of a CI run (kept on success too), or run the suite with
 `--logger "trx;LogFileName=api.trx"`. Within a shard the classes run one after another, so order a
 shard's results by start time and charge each class from the previous class's last test end to its
 own last test end. That charge includes the cleanup before each test and the class's own fixtures,
 such as the MongoDB container of the migration classes. Total the classes of each shard.
+
+**CI runners.** CI runs the suite on two runners, the `integration-api` matrix. Every test carries a
+`CiRunner` trait that `CiRunnerTestFramework` reads off its collection, and each runner runs
+`--filter "CiRunner=<runner>"`. `CiRunners` (`Infrastructure/CiRunners.cs`) places four API shards and
+one parity shard on each runner; a class in no shard runs on runner 1. `CiRunnerTests` holds that
+every shard has a runner and that the matrix lists every runner. A runner pays the containers, the
+template migration and the hosts once, so balance the runners' totals as well as the shards. With
+five shards on four cores, `xunit.runner.json` allows six threads, so no shard waits for a slot. To
+run one runner's share locally, use the same filter:
+
+```bash
+dotnet test tests/Integration/Nocturne.API.Tests --filter "CiRunner=2"
+```
 
 **Parity shards.** The parity classes are split the same way across `ParityShards.One` and `Two`
 (`Infrastructure/ParityTestFixture.cs`), each with its own `ParityTestFixture`: a Nightscout 15.0.3
@@ -206,9 +220,10 @@ process into each test's in-memory database with SQLite's backup API instead of 
 
 `tests/quarantine.txt` lists the tests that fail on a known product bug, one line each: the test's
 fully qualified name and the bug. It is the only such list. `tests/quarantine.sh exclude` turns it
-into the `dotnet test --filter` that CI's blocking `integration-api` step runs with, and
-`tests/quarantine.sh include` into the filter of the non-blocking step after it, which runs only the
-quarantined tests so they stay visible without failing the job:
+into the `dotnet test --filter` that CI's blocking `integration-api` runners add to their own, and
+`tests/quarantine.sh include` into the filter of the non-blocking `integration-api-quarantine` job,
+which runs only the quarantined tests so they stay visible without failing the run (`tests-passed`
+does not need it):
 
 ```bash
 dotnet test tests/Integration/Nocturne.API.Tests --filter "$(tests/quarantine.sh exclude)"
@@ -232,7 +247,9 @@ A difference that is a Nocturne bug is quarantined instead.
 
 CI collects Cobertura coverage from the .NET jobs (`unit`, `integration-db` and `integration-api`;
 `--settings tests/coverage.runsettings --collect "XPlat Code Coverage"`, which excludes test
-assemblies, migrations and generated code). The quarantined run in `integration-api` collects none.
+assemblies, migrations and generated code). Each `integration-api` runner uploads its own report,
+`coverage-dotnet-integration-api-<runner>`, and the coverage job merges every `coverage-*` artifact.
+The quarantined run collects none.
 CI also collects coverage from the web vitest suites (`--coverage`, the v8 provider). The app's
 suites (`web-app-unit` and the `web-app-browser` shards) collect it only on pushes to main and
 manual runs (`APP_COVERAGE`), for the trend. An app figure from the node suite alone would
@@ -274,8 +291,10 @@ node .github/scripts/coverage-report.mjs --base origin/main \
 - .NET: `dotnet test` over a solution builds and runs the test assemblies in parallel (MSBuild
   nodes); xUnit runs collections in parallel on one thread per core, which measured faster than a
   lower cap for the same memory. Integration fixtures each get their own cloned database, so their
-  collections run in parallel too, the four API integration shards and the two parity shards among
-  them.
+  collections run in parallel too, the API integration and parity shards of a CI runner among
+  them. The unit `Nocturne.API.Tests` starts its slowest classes first (`TestSuite/SlowestClassesFirst.cs`),
+  so none of them runs alone at the end of the run; list a class there when it grows past about
+  40 s in the unit TRX.
 - vitest: the app unit suite uses half the cores, between two and four; the browser suite two pages,
   always headless; the other packages run their default pool.
 - e2e: vitest and Playwright use half the cores, at least two (`E2E_API_WORKERS`,

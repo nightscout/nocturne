@@ -19,7 +19,7 @@ namespace Nocturne.API.Tests.Integration;
 /// second must wait on the first and then merge over what it wrote; without the row lock it merges
 /// over the row as it was before the first and writes it back, undoing the first change.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class UISettingsPatchConcurrencyTests : ApiIntegrationTestBase
 {

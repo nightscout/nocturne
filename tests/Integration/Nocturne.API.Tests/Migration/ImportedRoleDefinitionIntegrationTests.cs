@@ -19,7 +19,7 @@ namespace Nocturne.API.Tests.Integration.Migration;
 /// one tenant, and never under the reserved platform-admin name. The imported token's scopes come
 /// from the source's definitions either way.
 /// </summary>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class ImportedRoleDefinitionIntegrationTests
     : ApiIntegrationTestBase, IClassFixture<ImportedRoleDefinitionIntegrationTests.NightscoutAuthorizationSource>

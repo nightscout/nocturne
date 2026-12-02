@@ -7,7 +7,7 @@ using Xunit.Abstractions;
 
 namespace Nocturne.API.Tests.Integration.Infrastructure;
 
-[Collection(ApiIntegrationShards.One)]
+[Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 public class FixtureHostTests : ApiIntegrationTestBase
 {

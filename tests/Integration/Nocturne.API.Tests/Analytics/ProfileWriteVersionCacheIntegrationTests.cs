@@ -7,7 +7,7 @@ using Xunit.Abstractions;
 namespace Nocturne.API.Tests.Integration.Analytics;
 
 /// <summary>A profile write is seen by the next read of the profile versions, however soon it follows.</summary>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class ProfileWriteVersionCacheIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : LoopAnalysisIntegrationTestBase(fixture, output)

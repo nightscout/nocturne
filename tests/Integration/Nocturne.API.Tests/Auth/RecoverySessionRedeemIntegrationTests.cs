@@ -25,7 +25,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// is a private site. A stuck follower is a member with no way to sign in on a site its owner can
 /// still reach; recovery mode is the owner unable to sign in.
 /// </remarks>
-[Collection(ApiIntegrationShards.Four)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class RecoverySessionRedeemIntegrationTests : ApiIntegrationTestBase
 {
