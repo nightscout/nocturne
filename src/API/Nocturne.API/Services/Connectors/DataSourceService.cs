@@ -506,7 +506,7 @@ public class DataSourceService : IDataSourceService
                 Id = "rockit",
                 Platform = UploaderPlatform.Mobile,
                 Category = UploaderCategory.AidSystem,
-                Icon = "rockit",
+                Icon = "device",
             },
             new()
             {
@@ -674,7 +674,7 @@ public class DataSourceService : IDataSourceService
             info.Name = "Rockit";
             info.SourceType = "rockit";
             info.Category = "aid-system";
-            info.Icon = "rockit";
+            info.Icon = "device";
             info.Description = "Rockit AID System";
         }
         else if (lowerDevice.Contains("dexcom"))

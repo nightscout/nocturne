@@ -227,6 +227,7 @@ public class DataSourceServiceDiscoveryTests : IDisposable
         info.Name.Should().Be("Rockit");
         info.SourceType.Should().Be("rockit");
         info.Category.Should().Be("aid-system");
+        info.Icon.Should().Be("device");
     }
 
     [Fact]

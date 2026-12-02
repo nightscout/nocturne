@@ -10,13 +10,11 @@
 export const FALLBACK_LOGO = "/logos/device.svg";
 
 /**
- * Ids that render another asset: CareLink is Medtronic's service, so it shares
- * the Medtronic mark rather than shipping a second copy of it. Rockit has no
- * published mark yet, so it shows the generic device mark.
+ * Ids that render another brand's asset: CareLink is Medtronic's service, so it
+ * shares the Medtronic mark rather than shipping a second copy of it.
  */
 export const logoAliases: Record<string, string> = {
   carelink: "medtronic",
-  rockit: "device",
 };
 
 /**

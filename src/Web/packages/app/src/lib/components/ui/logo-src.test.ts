@@ -37,10 +37,6 @@ describe("resolveLogoSrc", () => {
 		expect(resolveLogoName("carelink")).toBe("medtronic");
 		expect(resolveLogoSrc("carelink")).toBe("/logos/medtronic.jpg");
 	});
-
-	it("shows the device mark for Rockit, which has no mark of its own", () => {
-		expect(resolveLogoSrc("rockit")).toBe(FALLBACK_LOGO);
-	});
 });
 
 describe("logo assets", () => {
