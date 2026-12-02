@@ -56467,3 +56467,12 @@ msgstr ""
 #: src/routes/(authenticated)/people/teams/[teamId]/groups/[groupId]/+page.svelte
 msgid "This team has no such group. <0>See all groups</0>"
 msgstr ""
+
+#: src/lib/components/connectors/AddConnectionDialog.svelte
+#: src/lib/components/connectors/DataSourceSelectionView.svelte
+msgid "Android and iOS"
+msgstr ""
+
+#: src/lib/components/connectors/UploaderSetupDialog.svelte
+msgid "In Rockit, open Uploads, select Add an upload, then select Nocturne. Enter the Nocturne URL below in Your Nocturne's address. Rockit opens your browser. Sign in there and allow Rockit."
+msgstr ""
