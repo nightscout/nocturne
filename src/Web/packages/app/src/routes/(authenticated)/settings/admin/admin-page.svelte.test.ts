@@ -95,6 +95,23 @@ describe("administration page: editing an identity provider", () => {
       request: expect.objectContaining({ isEnabled: false }),
       force: true,
     });
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(mocks.disable).not.toHaveBeenCalled();
+  });
+
+  it("does not force the edit when the person declines the override", async () => {
+    vi.mocked(window.confirm).mockReturnValue(false);
+    mocks.update.mockRejectedValueOnce({
+      status: 409,
+      body: { message: "Members would be locked out." },
+    });
+    await switchOffAndSave();
+
+    await vi.waitFor(() => expect(window.confirm).toHaveBeenCalledTimes(1));
+    expect(mocks.update).toHaveBeenCalledTimes(1);
+    expect(mocks.update).toHaveBeenCalledWith(
+      expect.objectContaining({ force: false })
+    );
     expect(mocks.disable).not.toHaveBeenCalled();
   });
 });
