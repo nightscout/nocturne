@@ -19,6 +19,13 @@ public readonly record struct InsulinRecords(
     PumpSuspensions Suspensions,
     List<BasalInjection> BasalInjections);
 
+/// <summary>What <see cref="InsulinDeliveryReader.ScheduledBasalFillAsync"/> adds to a pump's reported basal.</summary>
+/// <param name="Pieces">The schedule over the time no reported delivery covers.</param>
+/// <param name="Uncounted">
+/// Whether some of that time has no schedule either, so the basal the pump delivered then is not counted.
+/// </param>
+public sealed record ScheduledBasalFill(List<TempBasal> Pieces, bool Uncounted);
+
 /// <summary>The records <see cref="InsulinDeliveryReader.Calculate"/> computes the insulin delivery figures from.</summary>
 public sealed record InsulinDeliveryRecords(InsulinRecords Insulin, List<CarbIntake> Carbs)
 {
@@ -159,35 +166,40 @@ public sealed class InsulinDeliveryReader(
 
     /// <summary>
     /// One <see cref="TempBasalOrigin.Scheduled"/> temp basal per step of <see cref="ScheduledBasal"/> over
-    /// <c>[startUtc, endUtc]</c>, leaving out the time of <paramref name="suspensions"/>: a suspended pump
-    /// delivers nothing, and <see cref="StatisticsService.ClipOverlappingTempBasals"/> reads a suspension as
-    /// no delivery; <paramref name="untilMills"/> bounds a suspension still open. The schedule is the
-    /// profile's, read by <see cref="ReadProfileBasalSegmentsAsync"/> unless the caller passes
+    /// <c>[startUtc, endUtc]</c>, for the time no piece <see cref="StatisticsService.DeliveredWithin"/> reads
+    /// from <paramref name="tempBasals"/> and <paramref name="suspensions"/> covers: a pump runs its schedule
+    /// wherever it reports no temp basal, and a closed loop that uploads only its temps leaves the time between
+    /// them to the schedule. <paramref name="untilMills"/> bounds a record or a suspension still open. The
+    /// schedule is the profile's, read by <see cref="ReadProfileBasalSegmentsAsync"/> unless the caller passes
     /// <paramref name="profileSegments"/>, under the override scale factors, which the caller may pass as
     /// <paramref name="overrides"/>.
     /// </summary>
-    public async Task<List<TempBasal>> ScheduledBasalPiecesAsync(
+    public async Task<ScheduledBasalFill> ScheduledBasalFillAsync(
+        IEnumerable<TempBasal> tempBasals,
+        PumpSuspensions suspensions,
         DateTime startUtc,
         DateTime endUtc,
-        PumpSuspensions suspensions,
         long untilMills,
         CancellationToken ct,
         IReadOnlyList<BasalSegment>? profileSegments = null,
         IReadOnlyList<ScaleFactorInterval>? overrides = null)
     {
+        var (startMills, endMills) = (startUtc.ToMills(), endUtc.ToMills());
         var scheduled = await ScheduledBasalAsync(
             stateSpanRepository,
             profileSegments ?? await ReadProfileBasalSegmentsAsync(startUtc, endUtc, ct),
-            startUtc.ToMills(),
-            endUtc.ToMills(),
+            startMills,
+            endMills,
             ct,
             overrides);
-        var suspended = IntervalSet.Of(
-            suspensions.Until(untilMills).Select(s => new MillsInterval(s.StartMills, s.EndMills!.Value)));
+        var covered = IntervalSet.Of(StatisticsService.DeliveredWithin(tempBasals, suspensions, startUtc, untilMills)
+            .Select(p => new MillsInterval(p.StartMills, p.EndMills!.Value)));
         var pieces = new List<TempBasal>();
+        var steps = new List<MillsInterval>();
         foreach (var step in scheduled.Segments([]))
         {
-            suspended.ForEachGap(step.Start, step.End, (start, end) => pieces.Add(new TempBasal
+            steps.Add(new MillsInterval(step.Start, step.End));
+            covered.ForEachGap(step.Start, step.End, (start, end) => pieces.Add(new TempBasal
             {
                 StartTimestamp = start.ToUtcDateTime(),
                 EndTimestamp = end.ToUtcDateTime(),
@@ -195,7 +207,11 @@ public sealed class InsulinDeliveryReader(
                 Origin = TempBasalOrigin.Scheduled,
             }));
         }
-        return pieces;
+
+        var uncounted = false;
+        covered.Union(IntervalSet.Of(steps))
+            .ForEachGap(startMills, Math.Min(endMills, untilMills), (_, _) => uncounted = true);
+        return new ScheduledBasalFill(pieces, uncounted);
     }
 
     /// <summary>Reads the profile's basal schedule over the window, as <see cref="IBasalSegmentService"/> gives it.</summary>

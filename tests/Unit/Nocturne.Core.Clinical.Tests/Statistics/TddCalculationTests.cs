@@ -681,6 +681,53 @@ public class TddCalculationTests
     }
 
     [Fact]
+    public void TDD_ATempWithNoScheduleInForce_LeavesTheSplitUnknownAndTheTotalKnown()
+    {
+        var result = DeliveryOf(MakeAlgorithmTempBasal(hourOffset: 10, rateUPerHr: 2.0, durationMinutes: 60));
+
+        result.TotalBasal.Should().Be(2.0);
+        result.ScheduledBasal.Should().BeNull();
+        result.AdditionalBasal.Should().BeNull();
+        result.ScheduledBasalPerDay.Should().BeNull();
+    }
+
+    [Fact]
+    public void TDD_ScheduleInForceForPartOfTheDeliveredBasal_LeavesTheSplitUnknown()
+    {
+        var result = DeliveryOf(
+            MakeAlgorithmTempBasal(hourOffset: 2, rateUPerHr: 2.0, durationMinutes: 60, scheduledRate: 1.0),
+            MakeScheduledBasal(hourOffset: 4, rateUPerHr: 1.0, durationMinutes: 60),
+            MakeAlgorithmTempBasal(hourOffset: 10, rateUPerHr: 2.0, durationMinutes: 60));
+
+        result.TotalBasal.Should().Be(5.0);
+        result.ScheduledBasal.Should().BeNull();
+        result.AdditionalBasal.Should().BeNull();
+    }
+
+    [Fact]
+    public void TDD_AZeroTempWithNoSchedule_DeliversNothingToSplit()
+    {
+        var result = DeliveryOf(
+            MakeAlgorithmTempBasal(hourOffset: 2, rateUPerHr: 2.0, durationMinutes: 60, scheduledRate: 1.0),
+            MakeTempBasal(hourOffset: 10, rateUPerHr: 0, durationMinutes: 60, origin: TempBasalOrigin.Algorithm));
+
+        result.ScheduledBasal.Should().Be(1.0);
+        result.AdditionalBasal.Should().Be(1.0);
+        result.ScheduledBasalPerDay.Should().Be(1.0);
+    }
+
+    private InsulinDeliveryStatistics DeliveryOf(params TempBasal[] tempBasals) =>
+        _statisticsService.CalculateInsulinDeliveryStatistics(
+            Array.Empty<Bolus>(),
+            Array.Empty<Bolus>(),
+            tempBasals,
+            PumpSuspensions.None,
+            Array.Empty<CarbIntake>(),
+            StartDate,
+            EndDate,
+            Mills(EndDate));
+
+    [Fact]
     public void TDD_MixedTemps_ShouldNeverNetAdditionalBelowZero()
     {
         // A below-schedule temp and an above-schedule temp must not cancel: the rising temp's

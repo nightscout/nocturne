@@ -363,6 +363,33 @@ public class CurrentTherapyStateControllerTests
         (await CurrentPumpMode()).Should().Be(PumpModeState.Manual);
     }
 
+    [Theory]
+    [InlineData("suspended", false, PumpModeState.Suspended)]
+    [InlineData("SuSpEnDeD", false, PumpModeState.Suspended)]
+    [InlineData("suspended", true, PumpModeState.Automatic)]
+    [InlineData("SuSpEnDeD", true, PumpModeState.Automatic)]
+    public async Task CurrentPumpMode_ASuspensionInAnotherCase_IsSuspendedUntilADeliveryEndsIt(
+        string state, bool delivered, PumpModeState expected)
+    {
+        var suspension = PumpMode(PumpModeState.Automatic, TimeSpan.FromMinutes(30));
+        suspension.State = state;
+        OpenSpans(PumpMode(PumpModeState.Automatic, TimeSpan.FromHours(3)), suspension);
+        if (delivered)
+            PumpDeliveryStores.HoldBoluses(_boluses, new Bolus { Timestamp = Now.AddMinutes(-10), Insulin = 1.5 });
+
+        (await CurrentPumpMode()).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task CurrentPumpMode_TheSuspendedMembersNumber_IsNoSuspension()
+    {
+        var numbered = PumpMode(PumpModeState.Automatic, TimeSpan.FromMinutes(30));
+        numbered.State = ((int)PumpModeState.Suspended).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        OpenSpans(PumpMode(PumpModeState.Automatic, TimeSpan.FromHours(3)), numbered);
+
+        (await CurrentPumpMode()).Should().BeNull();
+    }
+
     [Fact]
     public async Task CurrentPumpMode_AStateInAnyCase_IsRead()
     {

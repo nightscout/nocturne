@@ -58,6 +58,49 @@ public class PumpModeLineSuccessionTests : IAsyncLifetime
         automatic.SupersededById.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("suspended")]
+    [InlineData("SuSpEnDeD")]
+    public async Task ASuspensionInAnotherCase_LeavesAnOpenAutomaticSpanOpen(string state)
+    {
+        await UpsertAsync(Mode("auto", PumpModeState.Automatic, Now, null));
+        await UpsertAsync(Mode("suspended", state, Now.AddHours(1), null));
+
+        (await ReadAsync("auto")).EndTimestamp.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ASuspensionInOneCase_EndsAnOpenSuspensionInAnother()
+    {
+        await UpsertAsync(Mode("first", "suspended", Now, null));
+        await UpsertAsync(Mode("second", "SUSPENDED", Now.AddHours(1), null));
+
+        var first = await ReadAsync("first");
+        first.EndTimestamp.Should().Be(Now.AddHours(1));
+        first.SupersededById.Should().Be((await ReadAsync("second")).Id);
+    }
+
+    /// <summary>PostgreSQL reads each line's query (<see cref="PumpModeLines.On"/>) as the rule reads a state.</summary>
+    [Fact]
+    public async Task EachLinesQuery_ReadsTheStatesOfThatLine_InAnyCase()
+    {
+        string?[] states = ["Suspended", "suspended", "SuSpEnDeD", "Automatic", "manual", "Unknown", "", null];
+        for (var i = 0; i < states.Length; i++)
+            await UpsertAsync(Mode($"span-{i}", states[i], Now.AddHours(i), Now.AddHours(i)));
+
+        await using var read = await _provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(_tenant);
+        foreach (var line in Enum.GetValues<PumpModeLine>())
+        {
+            var stored = await read.StateSpans.AsNoTracking()
+                .Where(s => s.LegacyId != null && s.LegacyId.StartsWith("span-"))
+                .Where(StateSpanSuccession.OnLine(line))
+                .Select(s => s.LegacyId)
+                .ToListAsync();
+            stored.Should().BeEquivalentTo(
+                Enumerable.Range(0, states.Length).Where(i => PumpModeLines.Of(states[i]) == line).Select(i => $"span-{i}"));
+        }
+    }
+
     /// <summary>
     /// A Manual span dated a day ahead ends the real Automatic span at its start. Once it ends at its own
     /// start it ends nothing, so the store releases Automatic.
@@ -76,13 +119,16 @@ public class PumpModeLineSuccessionTests : IAsyncLifetime
         reopened.SupersededById.Should().BeNull();
     }
 
-    private static StateSpan Mode(string originalId, PumpModeState state, DateTime start, DateTime? end) => new()
+    private static StateSpan Mode(string originalId, PumpModeState state, DateTime start, DateTime? end) =>
+        Mode(originalId, state.ToString(), start, end);
+
+    private static StateSpan Mode(string originalId, string? state, DateTime start, DateTime? end) => new()
     {
         Id = originalId,
         OriginalId = originalId,
         Source = "pump",
         Category = StateSpanCategory.PumpMode,
-        State = state.ToString(),
+        State = state,
         StartTimestamp = start,
         EndTimestamp = end,
     };

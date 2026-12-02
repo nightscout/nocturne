@@ -1931,37 +1931,111 @@ public partial class StatisticsControllerTests
             Times.Never);
     }
 
+    /// <summary>A closed loop that uploads only its temps leaves the time between them to the schedule.</summary>
     [Fact]
-    public async Task GetMultiPeriodStatistics_WithTempBasals_DoesNotFallBackToProfileBasal()
+    public async Task GetMultiPeriodStatistics_WithTempsSeparatedByScheduledTime_CountsTheScheduleBetweenThemAsScheduledBasal()
     {
-        var start = DefaultNow.UtcDateTime.AddHours(-23);
+        var start = DefaultNow.UtcDateTime.AddHours(-24);
         SetupMultiPeriodWithProfile(
             [new BasalSegment(Mills(start), Mills(start.AddDays(1)), 1.0, 1.0, "Default")]);
-        _tempBasalRepoMock
-            .Setup(r => r.GetAsync(
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
-                It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<TempBasal>
-            {
-                new()
-                {
-                    StartTimestamp = start,
-                    EndTimestamp = start.AddHours(2),
-                    Rate = 1.5,
-                    Origin = TempBasalOrigin.Manual,
-                },
-            });
+        SetupTempBasals(TempsSeparatedByScheduledTime(start));
 
         var delivery = await MultiPeriodLastDayDelivery();
 
-        delivery.TotalBasal.Should().Be(3);
-        delivery.BasalCount.Should().Be(1);
-        _basalSegmentsMock.Verify(
-            s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        delivery.TotalBasal.Should().Be(25);
+        delivery.ScheduledBasal.Should().Be(23);
+        delivery.AdditionalBasal.Should().Be(2);
+        delivery.Tdd.Should().Be(25);
     }
+
+    [Fact]
+    public async Task GetMultiPeriodStatistics_WithTempsAndNoScheduleBetweenThem_CountsOnlyTheTemps()
+    {
+        var start = DefaultNow.UtcDateTime.AddHours(-24);
+        SetupMultiPeriodWithProfile([]);
+        SetupTempBasals(TempsSeparatedByScheduledTime(start));
+
+        var delivery = await MultiPeriodLastDayDelivery();
+
+        delivery.TotalBasal.Should().Be(4);
+        delivery.ScheduledBasal.Should().Be(2);
+        delivery.AdditionalBasal.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task GetMultiPeriodStatistics_ATempWithNoScheduledRate_IsSplitAgainstTheScheduleInForce()
+    {
+        var start = DefaultNow.UtcDateTime.AddHours(-24);
+        SetupMultiPeriodWithProfile(
+            [new BasalSegment(Mills(start), Mills(start.AddDays(1)), 1.0, 1.0, "Default")]);
+        SetupTempBasals(TempWithNoScheduledRate(start));
+
+        var delivery = await MultiPeriodLastDayDelivery();
+
+        delivery.TotalBasal.Should().Be(26);
+        delivery.ScheduledBasal.Should().Be(24);
+        delivery.AdditionalBasal.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task GetMultiPeriodStatistics_ATempWithNoScheduleInForce_LeavesTheSplitUnknown()
+    {
+        var start = DefaultNow.UtcDateTime.AddHours(-24);
+        SetupMultiPeriodWithProfile([]);
+        SetupTempBasals(TempWithNoScheduledRate(start));
+
+        var delivery = await MultiPeriodLastDayDelivery();
+
+        delivery.TotalBasal.Should().Be(4);
+        delivery.ScheduledBasal.Should().BeNull();
+        delivery.AdditionalBasal.Should().BeNull();
+        delivery.ScheduledBasalPerDay.Should().BeNull();
+    }
+
+    private static TempBasal TempWithNoScheduledRate(DateTime start) => new()
+    {
+        StartTimestamp = start,
+        EndTimestamp = start.AddHours(2),
+        Rate = 2.0,
+        Origin = TempBasalOrigin.Algorithm,
+    };
+
+    [Fact]
+    public async Task GetBasalAnalysis_WithTempsSeparatedByScheduledTime_CountsTheScheduleBetweenThem()
+    {
+        var start = DefaultNow.UtcDateTime.AddHours(-24);
+        SetupMultiPeriodWithProfile(
+            [new BasalSegment(Mills(start), Mills(start.AddDays(1)), 1.0, 1.0, "Default")]);
+        SetupTempBasals(TempsSeparatedByScheduledTime(start));
+
+        var result = await CreateController(statisticsService: new StatisticsService(TimeProvider.System))
+            .GetBasalAnalysis(start, DefaultNow.UtcDateTime);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<BasalAnalysisResponse>().Subject
+            .Stats.TotalDelivered.Should().Be(25);
+    }
+
+    /// <summary>2 U/hr against a 1 U/hr schedule for two hours, then a zero temp for an hour ten hours later.</summary>
+    private static TempBasal[] TempsSeparatedByScheduledTime(DateTime start) =>
+    [
+        new()
+        {
+            StartTimestamp = start,
+            EndTimestamp = start.AddHours(2),
+            Rate = 2.0,
+            ScheduledRate = 1.0,
+            Origin = TempBasalOrigin.Algorithm,
+        },
+        new()
+        {
+            StartTimestamp = start.AddHours(12),
+            EndTimestamp = start.AddHours(13),
+            Rate = 0,
+            ScheduledRate = 1.0,
+            Origin = TempBasalOrigin.Algorithm,
+        },
+    ];
 
     private void SetupTempBasals(params TempBasal[] tempBasals) =>
         _tempBasalRepoMock

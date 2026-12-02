@@ -24,8 +24,11 @@ public class PumpModeLinesTests
     [InlineData("", "Manual", true)]
     [InlineData("Unknown", "Automatic", true)]
     [InlineData("Unknown", "Suspended", false)]
-    [InlineData("suspended", "Suspended", false)]
-    public void OnOneLine_SuspendedIsALineAlone_AndEveryOtherStateIsOnTheLoopLine(string? state, string? other, bool expected)
+    [InlineData("suspended", "Suspended", true)]
+    [InlineData("SUSPENDED", "Suspended", true)]
+    [InlineData("sUsPeNdEd", "Automatic", false)]
+    [InlineData("8", "Suspended", false)]
+    public void OnOneLine_SuspendedInAnyCaseIsALineAlone_AndEveryOtherStateIsOnTheLoopLine(string? state, string? other, bool expected)
     {
         PumpModeLines.OnOneLine(state, other).Should().Be(expected);
     }
@@ -34,12 +37,14 @@ public class PumpModeLinesTests
     [Fact]
     public void On_MatchesExactlyTheStatesOfTheLine()
     {
-        string?[] states = [.. Enum.GetNames<PumpModeState>(), null, "", "Unknown", "suspended"];
+        string[] otherCases = ["suspended", "SUSPENDED", "sUsPeNdEd"];
+        string?[] states = [.. Enum.GetNames<PumpModeState>(), null, "", "Unknown", "suspended ", .. otherCases];
+        string[] suspended = [nameof(PumpModeState.Suspended), .. otherCases];
         var onLoop = PumpModeLines.On(PumpModeLine.Loop).Compile();
         var onSuspension = PumpModeLines.On(PumpModeLine.Suspension).Compile();
 
-        states.Where(s => onSuspension(s)).Should().Equal(nameof(PumpModeState.Suspended));
-        states.Where(s => onLoop(s)).Should().Equal(states.Where(s => s != nameof(PumpModeState.Suspended)));
+        states.Where(s => onSuspension(s)).Should().Equal(suspended);
+        states.Where(s => onLoop(s)).Should().Equal(states.Where(s => !suspended.Contains(s)));
         states.Should().OnlyContain(s => onLoop(s) == (PumpModeLines.Of(s) == PumpModeLine.Loop));
     }
 }

@@ -99,8 +99,17 @@ public class CurrentTherapyStateController : ControllerBase
             .OrderByDescending(s => s.StartTimestamp)
             .ThenByDescending(s => s.Id, StringComparer.Ordinal)
             .FirstOrDefault();
-        return Enum.TryParse<PumpModeState>(latest?.State, ignoreCase: true, out var mode) ? mode : null;
+        return ModeOf(latest?.State);
     }
+
+    /// <summary>
+    /// <paramref name="state"/> as a mode, suspended only when <see cref="PumpModeLines"/> puts it on
+    /// <see cref="PumpModeLine.Suspension"/>, so the mode read here and the suspension the basal readers end agree.
+    /// </summary>
+    private static PumpModeState? ModeOf(string? state) =>
+        PumpModeLines.Of(state) == PumpModeLine.Suspension ? PumpModeState.Suspended
+        : Enum.TryParse<PumpModeState>(state, ignoreCase: true, out var mode) && mode != PumpModeState.Suspended ? mode
+        : null;
 
     /// <summary>
     /// The key AndroidAPS's Medtronic driver puts an OrangeLink's battery voltage under, in the

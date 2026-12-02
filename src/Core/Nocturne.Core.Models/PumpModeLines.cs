@@ -24,11 +24,16 @@ public enum PumpModeLine
 /// <see cref="PumpModeLine.Loop"/>. The pump-mode folds and the store's succession both read it, so a span a
 /// fold ends and one the store ends follow one rule.
 /// </summary>
+/// <remarks>
+/// The state is read in any case: an upload or an import can store one in a case the folds do not write, and
+/// a reader that saw it as suspended while another saw a loop mode would disagree on when the pump resumed.
+/// </remarks>
 public static class PumpModeLines
 {
-    private const string Suspended = nameof(PumpModeState.Suspended);
+    private const string Suspended = "suspended";
 
-    private static readonly Expression<Func<string?, bool>> OnSuspension = state => state == Suspended;
+    private static readonly Expression<Func<string?, bool>> OnSuspension =
+        state => state != null && state.ToLower() == Suspended;
 
     private static readonly Expression<Func<string?, bool>> OnLoop =
         Expression.Lambda<Func<string?, bool>>(Expression.Not(OnSuspension.Body), OnSuspension.Parameters);

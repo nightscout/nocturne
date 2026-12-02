@@ -160,6 +160,17 @@ public class PumpSuspensionsTests
             .Should().Equal((1, 3), (4, 5));
     }
 
+    [Theory]
+    [InlineData("suspended")]
+    [InlineData("SuSpEnDeD")]
+    public void ASuspensionStoredInAnotherCase_EndsAtTheFirstDeliveryOrAtTheCap(string state)
+    {
+        var span = Span(1, null, state);
+
+        Resumed(span, [Temp(3, 1.0)], []).Should().Equal((1, 3));
+        PumpSuspensions.Of([span]).ResumedBy([], []).EndOf(span, T0 + 30 * Hour).Should().Be(T0 + 25 * Hour);
+    }
+
     [Fact]
     public void ResumeWindows_AreAfterEachOpenStartUntilTheCap()
     {
