@@ -46,7 +46,7 @@ public class RetrospectiveController : ControllerBase
     private readonly IEntryService _entryService;
     private readonly ITempBasalRepository _tempBasalRepository;
     private readonly IBolusRepository _bolusRepository;
-    private readonly ITherapyTimelineResolver _therapyTimelineResolver;
+    private readonly IBasalSegmentService _basalSegments;
     private readonly IStateSpanRepository _stateSpanRepository;
     private readonly IIobCobReader _iobCobReader;
     private readonly IIobCobSeriesReader _iobCobSeriesReader;
@@ -56,7 +56,7 @@ public class RetrospectiveController : ControllerBase
         IEntryService entryService,
         ITempBasalRepository tempBasalRepository,
         IBolusRepository bolusRepository,
-        ITherapyTimelineResolver therapyTimelineResolver,
+        IBasalSegmentService basalSegments,
         IStateSpanRepository stateSpanRepository,
         IIobCobReader iobCobReader,
         IIobCobSeriesReader iobCobSeriesReader,
@@ -67,7 +67,7 @@ public class RetrospectiveController : ControllerBase
         _entryService = entryService;
         _tempBasalRepository = tempBasalRepository;
         _bolusRepository = bolusRepository;
-        _therapyTimelineResolver = therapyTimelineResolver;
+        _basalSegments = basalSegments;
         _stateSpanRepository = stateSpanRepository;
         _iobCobReader = iobCobReader;
         _iobCobSeriesReader = iobCobSeriesReader;
@@ -420,11 +420,9 @@ public class RetrospectiveController : ControllerBase
         }
         return null;
     }
-    private async Task<ScheduledBasal> ScheduledBasalAsync(long from, long to, CancellationToken ct)
-    {
-        var timeline = await _therapyTimelineResolver.BuildAsync(from, to + 1, ct: ct);
-        return await InsulinDeliveryReader.ScheduledBasalAsync(_stateSpanRepository, timeline.BasalSegments(), from, to, ct);
-    }
+    private async Task<ScheduledBasal> ScheduledBasalAsync(long from, long to, CancellationToken ct) =>
+        await InsulinDeliveryReader.ScheduledBasalAsync(
+            _stateSpanRepository, await _basalSegments.GetSegmentsAsync(from, to + 1, ct).ToListAsync(ct), from, to, ct);
 
     /// <summary>
     /// The temp basal in force at <paramref name="targetTime"/>, else <paramref name="scheduledRateAt"/>;

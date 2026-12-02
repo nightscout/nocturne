@@ -57,8 +57,7 @@ public class LoopAnalysisDailyProfileBudgetTests(ITestOutputHelper output)
         var snapshot = new TherapySnapshot(
             dia: 5, carbsPerHour: 30, timezone: Zone, ccpPercentage: null, ccpTimeshiftMs: 0,
             sensitivityEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 50 }],
-            carbRatioEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 10 }],
-            basalEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 0.8 }]);
+            carbRatioEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 10 }]);
         var timeline = new TherapyTimeline([new TherapySegment(compareFrom, to + 1, snapshot)]);
         var iob = new IobCalculator(null!, null!, null!, null!, null!, null!);
         var cob = new CobCalculator(NullLogger<CobCalculator>.Instance, iob, null!, null!, null!, null!);

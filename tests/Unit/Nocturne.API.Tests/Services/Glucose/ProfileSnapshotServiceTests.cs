@@ -7,7 +7,9 @@ using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.Services.Glucose;
 
@@ -22,6 +24,7 @@ public class ProfileSnapshotServiceTests
     private static readonly DateTimeOffset Midnight = new(2024, 1, 15, 0, 0, 0, TimeSpan.Zero);
 
     private readonly Mock<ITherapyTimelineResolver> _timeline = new();
+    private readonly Mock<IBasalSegmentService> _basal = MockBasalSegments.Of(Entry(0, 1.0));
     private readonly Mock<ITargetRangeResolver> _targetRange = new();
     private readonly Mock<ITherapySettingsResolver> _therapySettings = new();
     private readonly Mock<IPatientInsulinRepository> _insulins = new();
@@ -39,6 +42,7 @@ public class ProfileSnapshotServiceTests
 
         _sut = new ProfileSnapshotService(
             _timeline.Object,
+            _basal.Object,
             _targetRange.Object,
             _therapySettings.Object,
             _insulins.Object,
@@ -54,12 +58,14 @@ public class ProfileSnapshotServiceTests
         long ccpTimeshiftMs = 0,
         TimeZoneInfo? timezone = null,
         IEnumerable<ScheduleEntry>? sens = null,
-        IEnumerable<ScheduleEntry>? carb = null,
-        IEnumerable<ScheduleEntry>? basal = null) =>
+        IEnumerable<ScheduleEntry>? carb = null) =>
         new(dia, 30.0, timezone, ccpPercentage, ccpTimeshiftMs,
             sens ?? new[] { Entry(0, 50.0) },
-            carb ?? new[] { Entry(0, 10.0) },
-            basal ?? new[] { Entry(0, 1.0) });
+            carb ?? new[] { Entry(0, 10.0) });
+
+    private void GivenSchedule(Func<long, long, List<BasalSegment>> segments) =>
+        _basal.Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Returns((long from, long to, CancellationToken _) => segments(from, to).ToAsyncEnumerable());
 
     private void GivenStoredTargets(Func<long, (double Low, double High)?> targetsAt) =>
         _targetRange.Setup(r => r.FindBGTargetRangeAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
@@ -94,8 +100,8 @@ public class ProfileSnapshotServiceTests
     [Fact]
     public async Task IntraDayBasalChange_CoalescesToDistinctStatesNotEveryMinute()
     {
-        var basal = new[] { Entry(0, 0.8), Entry(6 * 3600, 1.0) };
-        GivenTimeline(new TherapySegment(_now, _now + Day, Snapshot(basal: basal)));
+        GivenSchedule((from, to) => MockBasalSegments.Over(from, to, [Entry(0, 0.8), Entry(6 * 3600, 1.0)]));
+        GivenTimeline(new TherapySegment(_now, _now + Day, Snapshot()));
 
         var result = await _sut.BuildAsync(null);
 
@@ -111,9 +117,9 @@ public class ProfileSnapshotServiceTests
     [Fact]
     public async Task SegmentsAreContiguousAndCoverTheFullWindow()
     {
-        var basal = new[] { Entry(0, 0.8), Entry(6 * 3600, 1.0), Entry(18 * 3600, 0.6) };
+        GivenSchedule((from, to) => MockBasalSegments.Over(from, to, [Entry(0, 0.8), Entry(6 * 3600, 1.0), Entry(18 * 3600, 0.6)]));
         var sens = new[] { Entry(0, 45.0), Entry(12 * 3600, 55.0) };
-        GivenTimeline(new TherapySegment(_now, _now + Day, Snapshot(sens: sens, basal: basal)));
+        GivenTimeline(new TherapySegment(_now, _now + Day, Snapshot(sens: sens)));
 
         var result = await _sut.BuildAsync(null);
 
@@ -126,6 +132,7 @@ public class ProfileSnapshotServiceTests
     [Fact]
     public async Task CcpActive_ScalesSensCarbInverseAndBasalForward_ButNotTargets()
     {
+        GivenSchedule((from, to) => MockBasalSegments.Over(from, to, [Entry(0, 1.0)], percentage: 200));
         GivenTimeline(new TherapySegment(_now, _now + Day, Snapshot(ccpPercentage: 200)));
 
         var result = await _sut.BuildAsync(null);
@@ -162,6 +169,7 @@ public class ProfileSnapshotServiceTests
     public async Task NoData_EmitsSingleDefaultSegmentMatchingPredictionServiceDefaults()
     {
         _therapySettings.Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        GivenSchedule((_, _) => []);
         _insulins.Setup(r => r.GetPrimaryBolusInsulinAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync((PatientInsulin?)null);
 
@@ -247,6 +255,49 @@ public class ProfileSnapshotServiceTests
         var result = await _sut.BuildAsync(null);
 
         result.Segments.Should().ContainSingle().Which.Dia.Should().Be(3.0);
+    }
+
+    [Fact]
+    public async Task NoTherapySettings_StillSendsTheBasalSchedule_CutWhereItsRateChanges()
+    {
+        _therapySettings.Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        GivenSchedule((from, to) => MockBasalSegments.Over(from, to, [Entry(0, 0.8), Entry(6 * 3600, 1.2), Entry(18 * 3600, 0.6)]));
+
+        var result = await _sut.BuildAsync(null);
+
+        result.UsesDefaults.Should().BeTrue();
+        result.Segments.Select(s => (s.StartMills, s.EndMills, s.Basal)).Should().Equal(
+            (_now, _now + 6 * Hour, 0.8),
+            (_now + 6 * Hour, _now + 18 * Hour, 1.2),
+            (_now + 18 * Hour, _now + Day, 0.6));
+    }
+
+    [Fact]
+    public async Task ANamedProfile_ReadsThatProfilesSchedule()
+    {
+        _therapySettings.Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        _basal.Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), "Night", It.IsAny<CancellationToken>()))
+            .Returns((long from, long to, string _, CancellationToken _) =>
+                MockBasalSegments.Over(from, to, [Entry(0, 0.4)]).ToAsyncEnumerable());
+
+        var result = await _sut.BuildAsync("Night");
+
+        result.Segments.Should().ContainSingle().Which.Basal.Should().Be(0.4);
+    }
+
+    [Fact]
+    public async Task ScheduleSegmentsOfOneRate_AreNotCutApart()
+    {
+        GivenSchedule((from, to) =>
+        [
+            new BasalSegment(from, from + 3 * Hour, 1.0, 1.0, "Default"),
+            new BasalSegment(from + 3 * Hour, to, 1.0, 1.0, "Night"),
+        ]);
+        GivenTimeline(new TherapySegment(_now, _now + Day, Snapshot()));
+
+        var result = await _sut.BuildAsync(null);
+
+        result.Segments.Should().ContainSingle().Which.Basal.Should().Be(1.0);
     }
 
     [Fact]

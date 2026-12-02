@@ -29,8 +29,7 @@ public class IobCobReaderTests
     private static readonly TherapySnapshot FlatTherapy = new(
         dia: 4.0, carbsPerHour: 30.0, timezone: null, ccpPercentage: null, ccpTimeshiftMs: 0,
         sensitivityEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 50.0 }],
-        carbRatioEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 10.0 }],
-        basalEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 1.0 }]);
+        carbRatioEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 10.0 }]);
 
     public IobCobReaderTests()
     {
@@ -101,7 +100,7 @@ public class IobCobReaderTests
 
         return new IobCobReader(
             iob, cobCalculator ?? cob, _boluses.Object, _tempBasals.Object, _carbs.Object,
-            _timelines.Object, _stateSpans.Object, _seriesAps.Object, _seriesPump.Object,
+            _timelines.Object, MockBasalSegments.Flat(1.0).Object, _stateSpans.Object, _seriesAps.Object, _seriesPump.Object,
             TestTenantCache.Create(partition: partition), NullLogger<IobCobReader>.Instance);
     }
 
@@ -266,11 +265,12 @@ public class IobCobReaderTests
         var snapshot = new TherapySnapshot(
             dia: 4.0, carbsPerHour: 30.0, timezone: null, ccpPercentage: null, ccpTimeshiftMs: 0,
             sensitivityEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 50.0 }],
-            carbRatioEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 10.0 }],
-            basalEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 1.0 }]);
+            carbRatioEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 10.0 }]);
         var timeline = new TherapyTimeline([new TherapySegment(at - 24L * 60 * 60 * 1000, at + 1, snapshot)]);
         var chartTick = IobCobSeries.Build(
-            iobCalculator, Mock.Of<ICobCalculator>(), [], [], [suspend], PumpSuspensions.None, timeline, new ScheduledBasal(timeline.BasalSegments(), []), null, at, at, at, 5 * 60 * 1000).Single();
+            iobCalculator, Mock.Of<ICobCalculator>(), [], [], [suspend], PumpSuspensions.None, timeline,
+            new ScheduledBasal(MockBasalSegments.Over(at - 24L * 60 * 60 * 1000, at + 1, [new ScheduleEntry { TimeAsSeconds = 0, Value = 1.0 }]), []),
+            null, at, at, at, 5 * 60 * 1000).Single();
 
         chartTick.Iob.Should().BeLessThan(0);
         read.Iob.Iob.Should().BeApproximately(chartTick.Iob, 0.001);

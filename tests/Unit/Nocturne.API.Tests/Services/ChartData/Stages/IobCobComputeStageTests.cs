@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Mocks;
 using Nocturne.API.Tests.Infrastructure;
@@ -21,6 +22,7 @@ public class IobCobComputeStageTests
     private readonly Mock<ICobCalculator> _mockCobCalculator = new();
     private readonly Mock<IBasalSeriesBuilder> _mockBasalSeriesBuilder = new();
     private readonly Mock<ITherapyTimelineResolver> _mockTherapyTimelineResolver = new();
+    private readonly Mock<IBasalSegmentService> _basalSegments = MockBasalSegments.None();
     private readonly IMemoryCache _cache = new MemoryCache(new MemoryCacheOptions());
     private readonly IobCobComputeStage _stage;
 
@@ -55,8 +57,7 @@ public class IobCobComputeStageTests
             ccpPercentage: null,
             ccpTimeshiftMs: 0,
             sensitivityEntries: null,
-            carbRatioEntries: null,
-            basalEntries: null);
+            carbRatioEntries: null);
         _mockTherapyTimelineResolver
             .Setup(r => r.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((long from, long to, string? _, CancellationToken _) =>
@@ -70,6 +71,7 @@ public class IobCobComputeStageTests
         _mockCobCalculator.Object,
         _mockBasalSeriesBuilder.Object,
         _mockTherapyTimelineResolver.Object,
+        _basalSegments.Object,
         cache,
         NullLogger<IobCobComputeStage>.Instance
     );
@@ -288,8 +290,7 @@ public class IobCobComputeStageTests
         var snapshot = new TherapySnapshot(
             dia: 3.0, carbsPerHour: 30.0, timezone: null, ccpPercentage: null, ccpTimeshiftMs: 0,
             sensitivityEntries: new[] { new ScheduleEntry { TimeAsSeconds = 0, Value = 50.0 } },
-            carbRatioEntries: new[] { new ScheduleEntry { TimeAsSeconds = 0, Value = 10.0 } },
-            basalEntries: new[] { new ScheduleEntry { TimeAsSeconds = 0, Value = 0.8 } });
+            carbRatioEntries: new[] { new ScheduleEntry { TimeAsSeconds = 0, Value = 10.0 } });
         var timelineResolver = new Mock<ITherapyTimelineResolver>();
         timelineResolver
             .Setup(r => r.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
@@ -301,7 +302,7 @@ public class IobCobComputeStageTests
             .ReturnsAsync(new List<BasalPoint>());
 
         var stage = new IobCobComputeStage(
-            realIob, realCob, basalSeriesBuilder.Object, timelineResolver.Object,
+            realIob, realCob, basalSeriesBuilder.Object, timelineResolver.Object, MockBasalSegments.Flat(0.8).Object,
             TestTenantCache.Create(_cache), NullLogger<IobCobComputeStage>.Instance);
 
         var context = new ChartDataContext
@@ -503,7 +504,7 @@ public class IobCobComputeStageTests
         var start = TestMills;
         var timeline = new TherapyTimeline([new TherapySegment(start - 600 * minute, start + 600 * minute,
             new TherapySnapshot(3.0, TherapySnapshot.DefaultCarbsPerHour,
-                null, null, 0, null, null, null))]);
+                null, null, 0, null, null))]);
         List<Bolus> boluses = [new Bolus
         {
             Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(start - 5 * minute).UtcDateTime,
@@ -518,7 +519,7 @@ public class IobCobComputeStageTests
             .Returns(() => new IobResult { Iob = calculated });
 
         List<double> At(long now) => _stage
-            .BuildIobCobSeries(boluses, [], start, start + 5 * minute, now, 5, [], PumpSuspensions.None, timeline, [], aps)
+            .BuildIobCobSeries(boluses, [], start, start + 5 * minute, now, 5, [], PumpSuspensions.None, timeline, [], [], aps)
             .iobSeries.Select(p => p.Value).ToList();
 
         var firstTickLive = At(start + 3 * minute);
@@ -538,7 +539,7 @@ public class IobCobComputeStageTests
         const long minute = 60 * 1000;
         var timeline = new TherapyTimeline([new TherapySegment(TestMills - 600 * minute, TestMills + 600 * minute,
             new TherapySnapshot(3.0, TherapySnapshot.DefaultCarbsPerHour,
-                null, null, 0, null, null, null))]);
+                null, null, 0, null, null))]);
         List<Bolus> boluses = [new Bolus
         {
             Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(TestMills - 5 * minute).UtcDateTime,
@@ -549,7 +550,7 @@ public class IobCobComputeStageTests
             .Returns(new IobResult { Iob = 2.0 });
 
         List<long> TicksFrom(long start) => _stage
-            .BuildIobCobSeries(boluses, [], start, start + 5 * minute, start + 60 * minute, 5, [], PumpSuspensions.None, timeline, [])
+            .BuildIobCobSeries(boluses, [], start, start + 5 * minute, start + 60 * minute, 5, [], PumpSuspensions.None, timeline, [], [])
             .iobSeries.Select(p => p.Timestamp).ToList();
 
         var first = TicksFrom(TestMills);
@@ -638,7 +639,7 @@ public class IobCobComputeStageTests
             .ReturnsAsync((long from, long to, string? _, CancellationToken _) =>
                 new TherapyTimeline([new TherapySegment(from, to, new TherapySnapshot(
                     dia, TherapySnapshot.DefaultCarbsPerHour,
-                    null, null, 0, null, null, null))]));
+                    null, null, 0, null, null))]));
         _mockIobCalculator
             .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>()))
             .Returns((List<Bolus> _, TherapySnapshot snapshot, long _) => new IobResult { Iob = snapshot.Dia });
@@ -672,12 +673,9 @@ public class IobCobComputeStageTests
         // block from 22:10 to 22:13, which changes the rate under the temp basal's first chunk but
         // not at the only tick.
         var basal = new List<ScheduleEntry> { new() { TimeAsSeconds = 0, Value = 1.0 } };
-        _mockTherapyTimelineResolver
-            .Setup(r => r.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((long from, long to, string? _, CancellationToken _) =>
-                new TherapyTimeline([new TherapySegment(from, to, new TherapySnapshot(
-                    3.0, TherapySnapshot.DefaultCarbsPerHour,
-                    null, null, 0, null, null, basal.ToList()))]));
+        _basalSegments
+            .Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Returns((long from, long to, CancellationToken _) => MockBasalSegments.Over(from, to, basal).ToAsyncEnumerable());
         _mockIobCalculator
             .Setup(s => s.FromTempBasals(It.IsAny<List<TempBasal>>(), It.IsAny<TherapySnapshot>(), It.IsAny<Func<TempBasal, long, double?>>(), It.IsAny<long>(), It.IsAny<long>()))
             .Returns((List<TempBasal> tempBasals, TherapySnapshot _, Func<TempBasal, long, double?> scheduledUnder, long _, long _) =>
@@ -779,10 +777,21 @@ public class IobCobComputeStageTests
 
     private const long Minute = 60 * 1000;
 
-    private static TherapySnapshot FlatSchedule(double basalRate) => new(
+    private static TherapySnapshot Therapy() => new(
         3.0, TherapySnapshot.DefaultCarbsPerHour, null, null, 0,
-        [new ScheduleEntry { TimeAsSeconds = 0, Value = 95.0 }], null,
-        [new ScheduleEntry { TimeAsSeconds = 0, Value = basalRate }]);
+        [new ScheduleEntry { TimeAsSeconds = 0, Value = 95.0 }], null);
+
+    private void GivenFlatSchedule(double basalRate)
+    {
+        _mockTherapyTimelineResolver
+            .Setup(r => r.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long from, long to, string? _, CancellationToken _) =>
+                new TherapyTimeline([new TherapySegment(from, to, Therapy())]));
+        _basalSegments
+            .Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Returns((long from, long to, CancellationToken _) =>
+                new[] { new BasalSegment(from, to, basalRate, basalRate, "Default") }.ToAsyncEnumerable());
+    }
 
     /// <summary>
     /// The stage with the real IOB calculator over the mocked timeline and a COB calculator that is
@@ -799,6 +808,7 @@ public class IobCobComputeStageTests
         new Mock<ICobCalculator>(MockBehavior.Strict).Object,
         _mockBasalSeriesBuilder.Object,
         _mockTherapyTimelineResolver.Object,
+        _basalSegments.Object,
         TestTenantCache.Create(new MemoryCache(new MemoryCacheOptions())),
         NullLogger<IobCobComputeStage>.Instance);
 
@@ -816,18 +826,15 @@ public class IobCobComputeStageTests
         // The profile in force until 20 minutes before the window had a 2 U/h schedule. A 1 U/h temp
         // over the 30 minutes before the window withheld 1/12 U in each of its chunks 30 and 25
         // minutes old and nothing after: -(0.922216 + 0.94444) / 12 = -0.155555 on the DIA 3 h curve,
-        // where a dose m minutes old keeps 1 - 0.001852 (m/5)(m/5 + 1). Built from the window start,
-        // the timeline would put every chunk under the later 1 U/h profile.
+        // where a dose m minutes old keeps 1 - 0.001852 (m/5)(m/5 + 1). Read from the window start,
+        // the schedule would put every chunk under the later 1 U/h profile.
         var switchAt = TestMills - 20 * Minute;
-        _mockTherapyTimelineResolver
-            .Setup(r => r.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((long from, long to, string? _, CancellationToken _) => from < switchAt
-                ? new TherapyTimeline(
-                [
-                    new TherapySegment(from, switchAt, FlatSchedule(2.0)),
-                    new TherapySegment(switchAt, to, FlatSchedule(1.0)),
-                ])
-                : new TherapyTimeline([new TherapySegment(from, to, FlatSchedule(1.0))]));
+        GivenFlatSchedule(1.0);
+        _basalSegments
+            .Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Returns((long from, long to, CancellationToken _) => (from < switchAt
+                ? new[] { new BasalSegment(from, switchAt, 2.0, 2.0, "Default"), new BasalSegment(switchAt, to, 1.0, 1.0, "Default") }
+                : new[] { new BasalSegment(from, to, 1.0, 1.0, "Default") }).ToAsyncEnumerable());
 
         var result = await RealIobStage().ExecuteAsync(new ChartDataContext
         {
@@ -850,10 +857,7 @@ public class IobCobComputeStageTests
         // chunks, (0.996296 + 0.988888 + 0.977776 + 0.96296 + 0.94444 + 0.922216) / 12 = 0.483, so the
         // tick is -0.022. Five minutes earlier the bolus keeps 0.5 * 0.94444 = 0.472 and five chunks are
         // withheld, (0.996296 + 0.988888 + 0.977776 + 0.96296 + 0.94444) / 12 = 0.406, so 0.066.
-        _mockTherapyTimelineResolver
-            .Setup(r => r.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((long from, long to, string? _, CancellationToken _) =>
-                new TherapyTimeline([new TherapySegment(from, to, FlatSchedule(1.0))]));
+        GivenFlatSchedule(1.0);
 
         var result = await RealIobStage().ExecuteAsync(new ChartDataContext
         {
@@ -1016,10 +1020,7 @@ public class IobCobComputeStageTests
             .Setup(s => s.FromTempBasals(It.IsAny<List<TempBasal>>(), It.IsAny<TherapySnapshot>(), It.IsAny<Func<TempBasal, long, double?>>(), It.IsAny<long>(), It.IsAny<long>()))
             .Returns((List<TempBasal> pieces, TherapySnapshot _, Func<TempBasal, long, double?> scheduledUnder, long _, long _) =>
                 new IobResult { BasalIob = scheduledUnder(pieces[0], pieces[0].StartMills) });
-        _mockTherapyTimelineResolver
-            .Setup(r => r.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((long from, long to, string? _, CancellationToken _) =>
-                new TherapyTimeline([new TherapySegment(from, to, FlatSchedule(1.0))]));
+        GivenFlatSchedule(1.0);
         var window = WindowOf(temps: [Temp(TestMills - 10 * Minute, TestMills, rate: 2.0)]);
 
         var (first, second) = await TwoRuns(

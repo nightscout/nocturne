@@ -5,6 +5,7 @@ using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.API.Services.Caching;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.ChartData.Stages;
@@ -15,12 +16,14 @@ namespace Nocturne.API.Services.ChartData.Stages;
 /// <remarks>
 /// <para>
 /// The series itself, and its preference for device-reported values, is <see cref="IobCobSeries"/>.
+/// The scheduled basal its net basal IOB is read against comes from <see cref="IBasalSegmentService"/>,
+/// as live IOB's does.
 /// </para>
 /// <para>
 /// Results are cached in the local tier of <see cref="ITenantCache"/> for one minute. The cache
 /// key is a 64-bit SHA-256 prefix of every input the series depends on (treatments, temp basals,
-/// APS snapshots, overrides and the contents of every therapy segment) combined with the rounded time
-/// boundaries and interval.
+/// APS snapshots, overrides, the scheduled basal and the contents of every therapy segment) combined
+/// with the rounded time boundaries and interval.
 /// </para>
 /// <para>
 /// Basal series construction is delegated to <see cref="IBasalSeriesBuilder"/>, which uses
@@ -42,6 +45,7 @@ internal sealed class IobCobComputeStage(
     ICobCalculator cobCalculator,
     IBasalSeriesBuilder basalSeriesBuilder,
     ITherapyTimelineResolver therapyTimelineResolver,
+    IBasalSegmentService basalSegments,
     ITenantCache cache,
     ILogger<IobCobComputeStage> logger
 ) : IChartDataStage
@@ -60,12 +64,14 @@ internal sealed class IobCobComputeStage(
         var intervalMinutes = context.IntervalMinutes;
         var defaultBasalRate = context.DefaultBasalRate;
 
-        var timeline = await therapyTimelineResolver.BuildAsync(
-            context.SeriesWindow.TherapyStart, context.SeriesWindow.TimelineEnd, ct: cancellationToken);
+        var window = context.SeriesWindow;
+        var timeline = await therapyTimelineResolver.BuildAsync(window.TherapyStart, window.TimelineEnd, ct: cancellationToken);
+        var schedule = await basalSegments.GetSegmentsAsync(window.TherapyStart, window.TimelineEnd, cancellationToken)
+            .ToListAsync(cancellationToken);
 
         var (iobSeries, cobSeries, minIob, maxIob, maxCob) = BuildIobCobSeries(
             bolusList, carbIntakeList, startTime, endTime, context.NowMills, intervalMinutes,
-            tempBasalList, context.Suspensions, timeline, context.Overrides, context.ApsSnapshotList, context.PumpIobPointList, cancellationToken
+            tempBasalList, context.Suspensions, timeline, schedule, context.Overrides, context.ApsSnapshotList, context.PumpIobPointList, cancellationToken
         );
 
         var basalSeries = await basalSeriesBuilder.BuildAsync(
@@ -109,6 +115,7 @@ internal sealed class IobCobComputeStage(
         List<TempBasal>? tempBasals,
         PumpSuspensions suspensions,
         TherapyTimeline timeline,
+        IReadOnlyList<BasalSegment> schedule,
         IReadOnlyList<ScaleFactorInterval> overrides,
         IReadOnlyList<ApsIobCobPoint>? apsSnapshots = null,
         IReadOnlyList<PumpIobPoint>? pumpIobPoints = null,
@@ -116,7 +123,7 @@ internal sealed class IobCobComputeStage(
     )
     {
         var cacheKey = GenerateIobCobCacheKey(
-            boluses, carbIntakes, startTime, endTime, nowMills, intervalMinutes, timeline, overrides, tempBasals, suspensions, apsSnapshots, pumpIobPoints);
+            boluses, carbIntakes, startTime, endTime, nowMills, intervalMinutes, timeline, schedule, overrides, tempBasals, suspensions, apsSnapshots, pumpIobPoints);
 
         if (
             cache.TryGetLocal(
@@ -143,7 +150,7 @@ internal sealed class IobCobComputeStage(
 
         var ticks = IobCobSeries.Build(
             iobCalculator, cobCalculator, boluses, carbIntakes, tempBasals, suspensions, timeline,
-            new ScheduledBasal(timeline.BasalSegments(), overrides),
+            new ScheduledBasal(schedule, overrides),
             DeviceReadings.Of(apsSnapshots, pumpIobPoints),
             startTime, endTime, nowMills, intervalMinutes * 60 * 1000L, ct: ct);
 
@@ -175,9 +182,10 @@ internal sealed class IobCobComputeStage(
     /// series depends on and the rounded time range.
     /// </summary>
     /// <remarks>
-    /// The therapy part covers each segment's whole snapshot and the boundaries between segments,
-    /// not the values at the ticks: the calculation also reads the snapshot between ticks, e.g. DIA
-    /// at the window end and the scheduled basal rate under every chunk of a temp basal.
+    /// The therapy part covers each segment's whole snapshot, the boundaries between segments and
+    /// every scheduled basal segment, not the values at the ticks: the calculation also reads them
+    /// between ticks, e.g. DIA at the window end and the scheduled basal rate under every chunk of a
+    /// temp basal.
     /// </remarks>
     private static string GenerateIobCobCacheKey(
         List<Bolus> boluses,
@@ -187,6 +195,7 @@ internal sealed class IobCobComputeStage(
         long nowMills,
         int intervalMinutes,
         TherapyTimeline timeline,
+        IReadOnlyList<BasalSegment> schedule,
         IReadOnlyList<ScaleFactorInterval> overrides,
         List<TempBasal>? tempBasals,
         PumpSuspensions suspensions,
@@ -291,6 +300,9 @@ internal sealed class IobCobComputeStage(
                 sb.Append('@').Append(segments[i].StartMills).Append(':');
             segments[i].Snapshot.AppendFingerprint(sb);
         }
+        sb.Append('#');
+        foreach (var b in schedule)
+            sb.Append(b.StartMills).Append(':').Append(b.EndMills).Append(':').Append(b.UnitsPerHour).Append('|');
 
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())))[
             ..16

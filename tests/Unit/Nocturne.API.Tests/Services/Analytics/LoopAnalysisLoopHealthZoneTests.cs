@@ -65,7 +65,7 @@ public class LoopAnalysisLoopHealthZoneTests
             .ReturnsAsync(new TherapyTimeline([
                 new TherapySegment(0, long.MaxValue,
                     new TherapySnapshot(1.0, TherapySnapshot.DefaultCarbsPerHour,
-                        null, null, 0, null, null, null)),
+                        null, null, 0, null, null)),
             ]));
 
         var series = new Mock<IBasalSeriesBuilder>();

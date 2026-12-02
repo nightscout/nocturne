@@ -50,16 +50,30 @@ internal sealed class BasalSegmentService : IBasalSegmentService
         _cache = cache;
     }
 
-    public async IAsyncEnumerable<BasalSegment> GetSegmentsAsync(
+    public IAsyncEnumerable<BasalSegment> GetSegmentsAsync(
         long fromMills,
         long toMills,
-        [EnumeratorCancellation] CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        SegmentsAsync(fromMills, toMills, null, ct);
+
+    public IAsyncEnumerable<BasalSegment> GetSegmentsAsync(
+        long fromMills,
+        long toMills,
+        string specProfile,
+        CancellationToken ct = default) =>
+        SegmentsAsync(fromMills, toMills, specProfile, ct);
+
+    private async IAsyncEnumerable<BasalSegment> SegmentsAsync(
+        long fromMills,
+        long toMills,
+        string? specProfile,
+        [EnumeratorCancellation] CancellationToken ct)
     {
         if (toMills <= fromMills)
             yield break;
 
         var window = new BasalWindow(fromMills, toMills);
-        var assignments = await GetAssignmentsAsync(window, ct);
+        var assignments = await GetAssignmentsAsync(window, specProfile, ct);
 
         foreach (var seg in BasalCalculator.BuildSegments(window, assignments))
         {
@@ -70,21 +84,26 @@ internal sealed class BasalSegmentService : IBasalSegmentService
 
     private async Task<IReadOnlyList<ScheduleAssignment>> GetAssignmentsAsync(
         BasalWindow window,
+        string? specProfile,
         CancellationToken ct)
     {
         return await _cache.GetOrCreateLocalAsync(
-            $"basal-assignments:{window.StartMills}:{window.EndMills}",
-            () => BuildAssignmentsAsync(window, ct),
+            $"basal-assignments:{window.StartMills}:{window.EndMills}:{specProfile}",
+            () => BuildAssignmentsAsync(window, specProfile, ct),
             TimeSpan.FromSeconds(CacheTtlSeconds),
             ct);
     }
 
     private async Task<IReadOnlyList<ScheduleAssignment>> BuildAssignmentsAsync(
         BasalWindow window,
+        string? specProfile,
         CancellationToken ct)
     {
-        var spans = await _activeProfileResolver.GetProfileSpansForRangeAsync(
-            window.StartMills, window.EndMills, ct);
+        IReadOnlyList<ProfileSpan> spans = specProfile is null
+            ? await _activeProfileResolver.GetProfileSpansForRangeAsync(window.StartMills, window.EndMills, ct)
+            : [new ProfileSpan(
+                specProfile, window.StartMills, window.EndMills,
+                await _activeProfileResolver.GetCircadianAdjustmentAsync(window.StartMills, ct))];
 
         // For each profile name, load schedule and settings version history.
         var patientTimezone = (await _patientRecordRepo.GetAsync(ct))?.Timezone;

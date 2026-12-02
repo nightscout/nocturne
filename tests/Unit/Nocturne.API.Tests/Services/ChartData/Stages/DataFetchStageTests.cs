@@ -587,14 +587,13 @@ public class DataFetchStageTests
 
     private static IobCobComputeStage IobStage()
     {
-        var schedule = new TherapySnapshot(
-            3.0, TherapySnapshot.DefaultCarbsPerHour, null, null, 0, null, null,
-            [new ScheduleEntry { TimeAsSeconds = 0, Value = 1.0 }]);
+        var therapy = new TherapySnapshot(
+            3.0, TherapySnapshot.DefaultCarbsPerHour, null, null, 0, null, null);
         var timelines = new Mock<ITherapyTimelineResolver>();
         timelines
             .Setup(r => r.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((long from, long to, string? _, CancellationToken _) =>
-                new TherapyTimeline([new TherapySegment(from, to, schedule)]));
+                new TherapyTimeline([new TherapySegment(from, to, therapy)]));
         var basalSeries = new Mock<IBasalSeriesBuilder>();
         basalSeries
             .Setup(b => b.BuildAsync(
@@ -605,7 +604,7 @@ public class DataFetchStageTests
             new IobCalculator(
                 Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), MockBasalSegments.None().Object,
                 Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(), MockStateSpans.Empty().Object),
-            Mock.Of<ICobCalculator>(), basalSeries.Object, timelines.Object,
+            Mock.Of<ICobCalculator>(), basalSeries.Object, timelines.Object, MockBasalSegments.Flat(1.0).Object,
             TestTenantCache.Create(new MemoryCache(new MemoryCacheOptions())), NullLogger<IobCobComputeStage>.Instance);
     }
 
