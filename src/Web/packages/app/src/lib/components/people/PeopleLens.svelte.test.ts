@@ -536,12 +536,15 @@ describe("PeoplePage address", () => {
       const chart = page.getByTestId(testId).nth(1);
       await expect.element(chart).toBeVisible();
 
-      // Forced, so the click lands where the chart is drawn whatever takes it there, as a pointer's would.
       const handler =
         testId === "review-bar"
           ? chart.element().closest('[data-testid="review-ranges-group"]')!
-          : page.getByTestId("person-row").nth(1).element();
+          : chart
+              .element()
+              .closest('[role="row"]')!
+              .querySelector('[data-testid="person-row"]')!;
       await untilAClickOn(chart.element(), handler);
+      // Forced, so the click lands where the chart is drawn whatever takes it there, as a pointer's would.
       await chart.click({ force: true });
 
       await expect.element(page.getByTestId("person-panel")).toBeVisible();

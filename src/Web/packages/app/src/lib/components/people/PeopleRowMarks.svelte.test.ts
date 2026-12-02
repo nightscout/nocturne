@@ -194,9 +194,7 @@ describe("A row's flag trigger", () => {
     const nameBox = name.getBoundingClientRect();
     expect(box.left).toBeGreaterThanOrEqual(nameBox.right);
     expect(Math.abs(box.top + box.height / 2 - (nameBox.top + nameBox.height / 2))).toBeLessThanOrEqual(1);
-    await expect
-      .poll(() => trigger.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)))
-      .toBe(true);
+    await untilAClickOn(trigger, trigger);
 
     await page.getByTestId("person-row").first().click();
     expect(onSelect).toHaveBeenCalledTimes(1);
