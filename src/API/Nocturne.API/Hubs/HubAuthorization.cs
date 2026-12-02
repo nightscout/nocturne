@@ -63,7 +63,7 @@ public enum HubCredentialKind
 /// </param>
 /// <param name="HistoryClamped">
 /// Whether the credential may read only the last 24 hours: its own limit combined with its
-/// membership's by <see cref="MemberScopeResolver.IsHistoryClamped"/>. Required rather than defaulted,
+/// membership's by <see cref="MemberScopeResolver.IsHistoryClamped(bool, bool, IReadOnlySet{string}, AuthType)"/>. Required rather than defaulted,
 /// so a construction site cannot leave a limited credential reading full history by omission.
 /// </param>
 public sealed record HubAuthorization(

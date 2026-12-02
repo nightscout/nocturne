@@ -165,7 +165,7 @@ public sealed record SubjectSignInState(bool IsActive, bool IsPlatformAdmin, Sub
     /// <summary>
     /// Whether the subject may act as a platform admin now: only an active account of this server may.
     /// </summary>
-    public bool IsActivePlatformAdmin => IsActive && IsPlatformAdmin && Kind == SubjectKind.Local;
+    public bool IsActivePlatformAdmin => IsActive && IsPlatformAdmin && AccountOfThisServer.Is(Kind);
 }
 
 /// <summary>What assigning a global role to a subject found.</summary>

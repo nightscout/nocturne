@@ -56,7 +56,7 @@ public class SubjectEntity : IEntityTimestamped
     /// </summary>
     public bool SetEmail(string? email)
     {
-        if (Kind == SubjectKind.Remote)
+        if (!AccountOfThisServer.Is(Kind))
             return false;
 
         var changed = !EmailAddresses.AreSame(Email, email);

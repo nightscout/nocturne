@@ -7,14 +7,15 @@ namespace Nocturne.API.Authorization;
 
 /// <summary>
 /// Refuses a remote person's session (<see cref="AuthType.RemoteSession"/>) at an action an account
-/// holder of this server takes for themselves: making a site, or joining one by an invite, a
-/// creation link or a request.
+/// holder of this server takes for themselves: making a site, joining one by an invite, a creation
+/// link or a request, or registering a device to be sent alerts.
 /// </summary>
 /// <remarks>
-/// No scope gates these, because the caller is not yet a member of what they ask for, and
-/// <see cref="RequireInteractiveSessionAttribute"/> is not on them, because a session opened from a
-/// sign-in link may take them. A remote account reaches a site only through the link between its
-/// home server and this one, which ends when that link does; a membership joined here would not.
+/// No scope refuses these: the caller is not yet a member of what they ask for, or, for a device, any
+/// member holds the device scopes. <see cref="RequireInteractiveSessionAttribute"/> is not on them,
+/// because a session opened from a sign-in link may take them. A remote account reaches a site only
+/// through the link between its home server and this one, which ends when that link does; a
+/// membership joined here would not. Where a remote person is sent alerts is not decided here.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
 public sealed class DenyRemoteSessionAttribute : Attribute, IAuthorizationFilter

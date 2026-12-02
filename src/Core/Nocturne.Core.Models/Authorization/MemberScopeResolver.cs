@@ -53,18 +53,14 @@ public static class MemberScopeResolver
     };
 
     /// <summary>
-    /// What a membership's effective permissions count as on <paramref name="authType"/>: all of
-    /// them, except on a remote person's session (<see cref="AuthType.RemoteSession"/>), where only
-    /// those that do not run the site count (<see cref="Scope.IsDataOnly"/>, the rule the membership
-    /// writer applies). Full access counts as every data atom. So a membership of a remote account
-    /// that holds more anyway, from a hand-written row or a role edited after it was given, resolves
-    /// to data scopes and is never exempt from its history clamp.
+    /// What a membership's effective permissions count as on <paramref name="authType"/>: a remote
+    /// person's session (<see cref="AuthType.RemoteSession"/>) is a remote account's, and counts as
+    /// <see cref="MemberPermissions.CountedFor"/> says; every other credential takes them as read,
+    /// which <see cref="MemberPermissions.Effective"/> has already counted for the account's kind.
     /// </summary>
     public static IReadOnlySet<string> CountedPermissions(IReadOnlySet<string> effectivePermissions, AuthType authType) =>
         authType == AuthType.RemoteSession
-            ? Scope.NormalizeMemberPermissions(effectivePermissions)
-                .Where(p => !Scope.AdministrativePermissions.Contains(p))
-                .ToHashSet(StringComparer.Ordinal)
+            ? MemberPermissions.CountedFor(effectivePermissions, SubjectKind.Remote).ToHashSet(StringComparer.Ordinal)
             : effectivePermissions;
 
     /// <summary>
@@ -113,6 +109,15 @@ public static class MemberScopeResolver
     /// </summary>
     public const string ExemptFromHistoryClampDetail =
         "An owner or a member who manages site settings cannot be limited to the last 24 hours.";
+
+    /// <summary>
+    /// The scopes a membership grants its member with no credential of their own to bound it: what the
+    /// member may act on or give on their own behalf. <paramref name="effectivePermissions"/> must have
+    /// been counted for the member's account (<see cref="MemberPermissions.Effective"/>), as every
+    /// membership read is, so a remote account's resolves to no permission that runs the site.
+    /// </summary>
+    public static IReadOnlySet<string> ResolveForMember(IReadOnlySet<string> effectivePermissions) =>
+        Resolve(effectivePermissions, AuthType.SessionCookie, new HashSet<string>());
 
     /// <summary>
     /// Resolves the scopes a membership grants on a credential.

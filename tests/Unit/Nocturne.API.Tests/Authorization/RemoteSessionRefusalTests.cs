@@ -63,15 +63,17 @@ public class RemoteSessionRefusalTests
         } && SourceMentions.Rightmost(access.Expression) == nameof(RequireInteractiveSessionAttribute)));
 
     /// <summary>
-    /// The actions an account holder of this server takes for themselves, which no scope and no
-    /// interactive gate covers, and which a remote person's session is refused by name.
+    /// The actions an account holder of this server takes for themselves, which no scope or interactive
+    /// gate refuses to a remote person's session, so it is refused by name, each with its reason.
     /// </summary>
-    private static readonly IReadOnlySet<string> DeniedByName = new HashSet<string>(StringComparer.Ordinal)
+    private static readonly IReadOnlyDictionary<string, string> DeniedByName = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        "MyTenantsController.CreateTenant",
-        "MemberInviteController.AcceptInvite",
-        "MembershipRequestController.CreateRequest",
-        "TenantCreationInviteController.Redeem",
+        ["MyTenantsController.CreateTenant"] = "makes a site, which only an account holder of this server owns",
+        ["MemberInviteController.AcceptInvite"] = "joins by an invite, a membership that would outlast the link to the home server",
+        ["MembershipRequestController.CreateRequest"] = "asks to join, for a membership that would outlast the link to the home server",
+        ["TenantCreationInviteController.Redeem"] = "makes a site from a creation link, which only an account holder of this server owns",
+        ["ClientDevicesController.Register"] =
+            "registers a device to be sent alerts and actions; where a remote person is sent them is not decided here",
     };
 
     private static IReadOnlyList<(Type Controller, MethodInfo Action)> Actions() =>
@@ -187,7 +189,7 @@ public class RemoteSessionRefusalTests
             .Select(x => NameOf(x.Controller, x.Action))
             .ToList();
 
-        carrying.Should().BeEquivalentTo(DeniedByName);
+        carrying.Should().BeEquivalentTo(DeniedByName.Keys);
     }
 
     public static TheoryData<AuthType> CredentialTypes => new(Enum.GetValues<AuthType>());

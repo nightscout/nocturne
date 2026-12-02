@@ -13,7 +13,7 @@ public static class DevTenantMemberSelection
     /// <summary>Active, non-system member subjects of this server: the ones a dev sign-in may act as.</summary>
     public static List<TenantMemberRecord> Candidates(IEnumerable<TenantMemberRecord> members) =>
         members
-            .Where(m => m is { SubjectIsActive: true, IsSystemSubject: false, SubjectKind: SubjectKind.Local })
+            .Where(m => m is { SubjectIsActive: true, IsSystemSubject: false } && AccountOfThisServer.Is(m.SubjectKind))
             .ToList();
 
     /// <summary>The tenant's longest-standing owner, else the first candidate.</summary>

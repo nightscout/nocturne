@@ -264,17 +264,24 @@ internal static class MembershipReasons
     }
 
     /// <summary>
-    /// Refuses roles or direct permissions a remote account (<see cref="SubjectKind.Remote"/>) may
-    /// not be given: the owner role, a role that holds a permission that runs a site, or such a
-    /// permission given directly (<see cref="Scope.IsDataOnly"/>). Any other subject is given what
-    /// the caller asks.
+    /// Whether a remote account may hold a role of <paramref name="slug"/> holding
+    /// <paramref name="permissions"/>: not the owner role, and no permission that runs a site
+    /// (<see cref="Scope.IsDataOnly"/>). The rule both refusals below read.
+    /// </summary>
+    private static bool IsDataRole(string slug, IEnumerable<string> permissions) =>
+        slug != RoleSeeds.Owner && Scope.IsDataOnly(permissions);
+
+    /// <summary>
+    /// Refuses roles an account not of this server (<see cref="AccountOfThisServer"/>) may not hold
+    /// (<see cref="IsDataRole"/>), or a permission that runs a site given directly. A subject whose
+    /// row is not found is refused as one. An account of this server is given what the caller asks.
     /// </summary>
     /// <remarks>
-    /// It judges what is being given, so taking access away is never refused. A role edited later to
-    /// hold more is not seen here: <see cref="MemberScopeResolver.CountedPermissions"/> bounds what
-    /// a remote person's session resolves to, whatever its row holds.
+    /// It judges what is being given, so taking access away is never refused. Widening a role such an
+    /// account already holds is refused by <see cref="RefuseRemoteHoldersAsync"/>, and every read
+    /// counts what the row holds by <see cref="MemberPermissions.Effective"/>.
     /// </remarks>
-    /// <exception cref="RemoteAccountAccessException">The subject is a remote account and the grant is not data only.</exception>
+    /// <exception cref="RemoteAccountAccessException">The subject is not of this server and the grant is not data only.</exception>
     private static async Task RefuseRemoteAdministrationAsync(
         NocturneDbContext db, Guid subjectId, IEnumerable<Guid> roleIds, IEnumerable<string>? directPermissions,
         CancellationToken ct)
@@ -282,7 +289,7 @@ internal static class MembershipReasons
         // A subject staged on this context and not yet saved is read from the context.
         var kind = db.Subjects.Local.FirstOrDefault(s => s.Id == subjectId)?.Kind
             ?? await db.Subjects.AsNoTracking().Where(s => s.Id == subjectId).Select(s => (SubjectKind?)s.Kind).FirstOrDefaultAsync(ct);
-        if (kind != SubjectKind.Remote)
+        if (kind is { } known && AccountOfThisServer.Is(known))
             return;
 
         if (directPermissions is not null && !Scope.IsDataOnly(directPermissions))
@@ -296,7 +303,34 @@ internal static class MembershipReasons
             .Where(r => given.Contains(r.Id))
             .Select(r => new { r.Slug, r.Permissions })
             .ToListAsync(ct);
-        if (roles.Any(r => r.Slug == RoleSeeds.Owner || !Scope.IsDataOnly(r.Permissions)))
+        if (roles.Any(r => !IsDataRole(r.Slug, r.Permissions)))
+            throw new RemoteAccountAccessException(subjectId);
+    }
+
+    /// <summary>
+    /// Refuses to make role <paramref name="roleId"/> one of <paramref name="slug"/> holding
+    /// <paramref name="permissions"/> when an account not of this server may not hold that
+    /// (<see cref="IsDataRole"/>) and such an account holds the role, on its row or on any reason. A
+    /// holder whose subject row is not found is refused as one.
+    /// </summary>
+    /// <exception cref="RemoteAccountAccessException">A holder is not of this server and the role would not be data only.</exception>
+    public static async Task RefuseRemoteHoldersAsync(
+        NocturneDbContext db, Guid roleId, string slug, IEnumerable<string> permissions, CancellationToken ct)
+    {
+        if (IsDataRole(slug, permissions))
+            return;
+
+        var holders = db.TenantMemberRoles.AsNoTracking()
+            .Where(mr => mr.TenantRoleId == roleId)
+            .Select(mr => mr.TenantMember.SubjectId)
+            .Union(db.TenantMemberReasonRoles.AsNoTracking()
+                .Where(rr => rr.TenantRoleId == roleId)
+                .Select(rr => rr.TenantMemberReason.TenantMember.SubjectId));
+        var remote = await holders
+            .Where(id => !db.Subjects.Any(s => s.Id == id && AccountOfThisServer.Is(s.Kind)))
+            .Select(id => (Guid?)id)
+            .FirstOrDefaultAsync(ct);
+        if (remote is { } subjectId)
             throw new RemoteAccountAccessException(subjectId);
     }
 

@@ -328,6 +328,131 @@ public class RemoteAccountPostgresTests(RemoteAccountPostgresTests.Database data
         narrowed.DirectPermissions.Should().BeNull();
     }
 
+    /// <summary>The SQL rule for an account of this server is the loaded one, for every kind.</summary>
+    [Fact]
+    public async Task AnAccountOfThisServer_IsTheSameInSqlAsLoaded()
+    {
+        var site = await SeedSiteAsync("sqlkind");
+        var remote = await Accounts().FindOrCreateAsync(await SeedPeerAsync("sqlkind"), Guid.CreateVersion7(), "Follower", Ct);
+        await using var db = Context(site.Tenant);
+
+        var both = db.Subjects.AsNoTracking().Where(s => s.Id == site.Owner || s.Id == remote);
+
+        var loaded = await both.Select(s => new { s.Id, s.Kind }).ToListAsync(Ct);
+        var inSql = await both.Where(s => AccountOfThisServer.Is(s.Kind)).Select(s => s.Id).ToListAsync(Ct);
+
+        loaded.Select(s => s.Kind).Should().BeEquivalentTo(Enum.GetValues<SubjectKind>());
+        inSql.Should().BeEquivalentTo(loaded.Where(s => AccountOfThisServer.Is(s.Kind)).Select(s => s.Id));
+        (await both.OfThisServer().Select(s => s.Id).ToListAsync(Ct)).Should().BeEquivalentTo(inSql);
+    }
+
+    /// <summary>The SQL owner rule is the loaded one, for each kind of account with and without the owner role.</summary>
+    [Fact]
+    public async Task TheOwnerRule_IsTheSameInSqlAsLoaded()
+    {
+        var site = await SeedSiteAsync("sqlowner");
+        var peer = await SeedPeerAsync("sqlowner");
+        var subjects = new SubjectRepository(site.Factory, AccountLinkRoutes.Off);
+        var localViewer = await subjects.CreateAsync(new NewSubject("local-viewer"), Ct);
+        (await site.Members.AddMemberAsync(Member(site, localViewer, [site.ViewerRole]), Ct)).Should().BeTrue();
+        var remoteOwner = await Accounts().FindOrCreateAsync(peer, Guid.CreateVersion7(), "Owning Follower", Ct);
+        await ForceMembershipAsync(site, remoteOwner, site.OwnerRole, "[]");
+        var remoteViewer = await Accounts().FindOrCreateAsync(peer, Guid.CreateVersion7(), "Viewing Follower", Ct);
+        await ForceMembershipAsync(site, remoteViewer, site.ViewerRole, "[]");
+        await using var db = Context(site.Tenant);
+
+        var owning = await db.TenantMembers.AsNoTracking().Where(m => m.TenantId == site.Tenant).Owning()
+            .Select(m => m.SubjectId).ToListAsync(Ct);
+        var loaded = await site.Members.ListMembersAsync(site.Tenant, Ct);
+
+        loaded.Select(m => (m.SubjectKind, IsOwner: m.Roles.Any(r => r.Slug == RoleSeeds.Owner))).Should().BeEquivalentTo(
+            [(SubjectKind.Local, true), (SubjectKind.Local, false), (SubjectKind.Remote, true), (SubjectKind.Remote, false)],
+            "every combination is read");
+        loaded.Where(m => m.IsOwner).Select(m => m.SubjectId).Should().BeEquivalentTo(owning).And.Equal([site.Owner]);
+    }
+
+    /// <summary>
+    /// A row that holds more than it may, read anywhere a membership's permissions are read, counts as
+    /// data permissions only.
+    /// </summary>
+    [Fact]
+    public async Task ARowThatRunsTheSite_CountsAsDataPermissionsForARemoteAccount()
+    {
+        var site = await SeedSiteAsync("counted");
+        var remote = await Accounts().FindOrCreateAsync(await SeedPeerAsync("counted"), Guid.CreateVersion7(), "Follower", Ct);
+        await ForceMembershipAsync(site, remote, site.AdminRole, """["*"]""");
+
+        var member = (await site.Members.FindMemberAsync(site.Tenant, remote, Ct))!;
+        var access = (await site.Members.GetMemberAccessAsync(site.Tenant, remote, Now, Ct))!;
+        var facts = (await site.Members.ReadSubjectMembershipAsync(remote, site.Tenant, Now, Ct))!.Membership!;
+
+        member.Holds(Scope.MembersManage).Should().BeFalse();
+        member.Holds(Scope.GlucoseRead).Should().BeTrue();
+        foreach (var permissions in new[] { member.EffectivePermissions().ToList(), [.. access.EffectivePermissions], [.. facts.Access.EffectivePermissions], [.. facts.Direct!.EffectivePermissions] })
+        {
+            permissions.Should().NotIntersectWith(Scope.AdministrativePermissions).And.NotContain(Scope.FullAccess);
+            permissions.Should().Contain(Scope.GlucoseRead);
+        }
+    }
+
+    [Fact]
+    public async Task ARoleARemoteAccountHolds_MayNotBeMadeToRunTheSite()
+    {
+        var site = await SeedSiteAsync("roleedit");
+        var remote = await Accounts().FindOrCreateAsync(await SeedPeerAsync("roleedit"), Guid.CreateVersion7(), "Follower", Ct);
+        var readers = await site.Members.CreateRoleAsync(
+            new NewTenantRole(site.Tenant, "Readers", "readers", null, [Scope.GlucoseRead], IsSystem: false), Ct);
+        (await site.Members.AddMemberAsync(Member(site, remote, [readers.Id]), Ct)).Should().BeTrue();
+
+        await Refused(() => TeamWrites.EditRoleAsync(
+            site.Factory, site.Tenant, readers.Id,
+            new TenantRoleEdit("Readers", "readers", null, [Scope.GlucoseRead, Scope.MembersManage, Scope.TenantSettings]), site.Owner, Now));
+        await Refused(() => TeamWrites.EditRoleAsync(
+            site.Factory, site.Tenant, readers.Id, new TenantRoleEdit("Readers", "readers", null, [Scope.FullAccess]), site.Owner, Now));
+
+        (await site.Members.GetRoleAsync(site.Tenant, readers.Id, Ct))!.Permissions.Should().Equal([Scope.GlucoseRead]);
+        (await TeamWrites.EditRoleAsync(
+                site.Factory, site.Tenant, readers.Id,
+                new TenantRoleEdit("Readers", "readers", null, [Scope.GlucoseRead, Scope.TreatmentsRead]), site.Owner, Now))
+            .Outcome.Should().Be(RoleChangeOutcome.Changed, "a data-only edit gives the remote account nothing that runs the site");
+    }
+
+    [Fact]
+    public async Task ARoleOnlyAccountsOfThisServerHold_MayBeMadeToRunTheSite()
+    {
+        var site = await SeedSiteAsync("localroleedit");
+        var local = await new SubjectRepository(site.Factory, AccountLinkRoutes.Off).CreateAsync(new NewSubject("local"), Ct);
+        var readers = await site.Members.CreateRoleAsync(
+            new NewTenantRole(site.Tenant, "Readers", "readers", null, [Scope.GlucoseRead], IsSystem: false), Ct);
+        (await site.Members.AddMemberAsync(Member(site, local, [readers.Id]), Ct)).Should().BeTrue();
+
+        (await TeamWrites.EditRoleAsync(
+                site.Factory, site.Tenant, readers.Id,
+                new TenantRoleEdit("Readers", "readers", null, [Scope.GlucoseRead, Scope.MembersManage]), site.Owner, Now))
+            .Outcome.Should().Be(RoleChangeOutcome.Changed);
+    }
+
+    /// <summary>A remote account flagged platform admin anyway is not counted as one, so it never stands in for the last local one.</summary>
+    [Fact]
+    public async Task APlatformAdminFlagOnARemoteAccount_IsNotCounted()
+    {
+        var accounts = Accounts();
+        var remote = await accounts.FindOrCreateAsync(await SeedPeerAsync("flagged"), Guid.CreateVersion7(), "Flagged Follower", Ct);
+        var subjects = new SubjectRepository(new SuppliedContextFactory(() => Context(Guid.Empty)), AccountLinkRoutes.Off);
+        var before = await subjects.CountPlatformAdminsAsync(Ct);
+
+        await using (var conn = await NpgsqlTestCommands.OpenAsync(database.MigratorConnectionString))
+            await conn.ExecuteAsync("UPDATE subjects SET is_platform_admin = true WHERE id = @id;", ("id", remote));
+        (await subjects.GrantPlatformAdminAsync([remote], Ct)).Should().Be(0, "only an account of this server is granted it");
+
+        (await subjects.CountPlatformAdminsAsync(Ct)).Should().Be(before);
+        if (before == 0)
+        {
+            (await subjects.AnyPlatformAdminAsync(Ct)).Should().BeFalse();
+            (await subjects.EveryPlatformAdminIsStrandedAsync(Ct)).Should().BeFalse("no account of this server is a platform admin");
+        }
+    }
+
     private static async Task Refused(Func<Task> write) =>
         (await FluentActions.Awaiting(write).Should().ThrowAsync<RemoteAccountAccessException>())
             .Which.Message.Should().Be(RemoteAccountAccessException.Detail);

@@ -737,7 +737,7 @@ public class SubjectRepository : ISubjectRepository
         await using var lease = await OpenAsync(ct);
         return await lease.Context.Subjects.AsNoTracking()
             .Where(s => s.Id == subjectId)
-            .Select(s => s.IsPlatformAdmin && s.IsActive && s.Kind == SubjectKind.Local)
+            .Select(s => s.IsPlatformAdmin && s.IsActive && AccountOfThisServer.Is(s.Kind))
             .FirstOrDefaultAsync(ct);
     }
 
@@ -745,14 +745,14 @@ public class SubjectRepository : ISubjectRepository
     public virtual async Task<bool> AnyPlatformAdminAsync(CancellationToken ct)
     {
         await using var db = await Pinnable.CreatePlatformAsync(ct);
-        return await db.Subjects.AnyAsync(s => s.IsPlatformAdmin, ct);
+        return await PlatformAdmins(db).AnyAsync(ct);
     }
 
     /// <inheritdoc/>
     public virtual async Task<int> CountPlatformAdminsAsync(CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
-        return await lease.Context.Subjects.CountAsync(s => s.IsPlatformAdmin, ct);
+        return await PlatformAdmins(lease.Context).CountAsync(ct);
     }
 
     /// <inheritdoc/>
@@ -763,7 +763,7 @@ public class SubjectRepository : ISubjectRepository
 
         await using var db = await Pinnable.CreatePlatformAsync(ct);
         var ids = subjectIds.ToList();
-        var subjects = await db.Subjects.Where(s => ids.Contains(s.Id)).ToListAsync(ct);
+        var subjects = await db.Subjects.OfThisServer().Where(s => ids.Contains(s.Id)).ToListAsync(ct);
         foreach (var subject in subjects)
             subject.IsPlatformAdmin = true;
 
@@ -805,7 +805,7 @@ public class SubjectRepository : ISubjectRepository
     /// </summary>
     private async Task<List<SubjectEntity>?> LoadStrandedPlatformAdminsAsync(NocturneDbContext db, CancellationToken ct)
     {
-        var admins = db.Subjects.Where(s => s.IsPlatformAdmin);
+        var admins = PlatformAdmins(db);
         var reachable = admins.WhoCanSignIn(db, _linkRoute, db.SubjectOidcIdentities);
         if (await reachable.AnyAsync(ct))
             return null;
@@ -819,6 +819,13 @@ public class SubjectRepository : ISubjectRepository
 
         return stranded;
     }
+
+    /// <summary>
+    /// The subjects flagged platform admin that may act as one: accounts of this server only, as
+    /// <see cref="SubjectSignInState.IsActivePlatformAdmin"/> reads a loaded row.
+    /// </summary>
+    private static IQueryable<SubjectEntity> PlatformAdmins(NocturneDbContext db) =>
+        db.Subjects.OfThisServer().Where(s => s.IsPlatformAdmin);
 
     /// <summary>
     /// Whether the subject holds an unredeemed, unexpired recovery code or recovery session on any

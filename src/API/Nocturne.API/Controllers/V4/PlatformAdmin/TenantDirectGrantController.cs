@@ -67,7 +67,8 @@ public class TenantDirectGrantController : ControllerBase
             return Challenge();
 
         if (!await _tenantMemberService.IsMemberAsync(request.SubjectId, tenantId, ct)
-            || await _subjects.GetSignInStateAsync(request.SubjectId, ct) is not { IsActive: true, Kind: SubjectKind.Local })
+            || await _subjects.GetSignInStateAsync(request.SubjectId, ct) is not { IsActive: true } state
+            || !AccountOfThisServer.Is(state.Kind))
         {
             return Problem(
                 detail: "Subject is not a member of this tenant", statusCode: 400, title: "Bad Request");

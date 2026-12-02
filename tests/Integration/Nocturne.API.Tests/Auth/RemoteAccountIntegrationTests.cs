@@ -7,6 +7,8 @@ using Microsoft.Extensions.Options;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Identity;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -221,6 +223,102 @@ public class RemoteAccountIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task Widening_a_role_a_remote_member_holds_to_run_the_site_is_refused_and_a_data_edit_is_not()
+    {
+        await using var conn = await OpenPostgresAsync();
+        var remote = await SeedRemoteMemberAsync(conn, "Role Holding Follower", holdsEverything: false);
+        using var owner = await OperatorSessionAsync(conn);
+        var created = await owner.PostAsJsonAsync(
+            "/api/v4/roles", new { name = $"Readers {Guid.NewGuid():N}"[..16], description = (string?)null, permissions = new[] { Scope.GlucoseRead } });
+        var role = (await JsonAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var given = await owner.PutAsJsonAsync($"/api/v4/member-invites/members/{remote.MemberId}/roles", new { roleIds = new[] { role } });
+        given.IsSuccessStatusCode.Should().BeTrue(await given.Content.ReadAsStringAsync());
+
+        await ShouldRefuseAdministrationAsync(await owner.PutAsJsonAsync(
+            $"/api/v4/roles/{role}",
+            new { name = "Readers", description = (string?)null, permissions = new[] { Scope.GlucoseRead, Scope.MembersManage, Scope.TenantSettings } }));
+
+        (await conn.ScalarInTenantAsync<string>("SELECT permissions::text FROM tenant_roles WHERE id = @key;", role))
+            .Should().Be($"[\"{Scope.GlucoseRead}\"]");
+        var widened = await owner.PutAsJsonAsync(
+            $"/api/v4/roles/{role}", new { name = "Readers", description = (string?)null, permissions = new[] { Scope.GlucoseRead, Scope.TreatmentsRead } });
+        widened.StatusCode.Should().Be(HttpStatusCode.OK, await widened.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>
+    /// A row that gives a remote account the owner role and full access, which no writer of this
+    /// server makes: no reader of the membership acts on what it stores.
+    /// </summary>
+    [Fact]
+    public async Task A_remote_member_whose_row_runs_the_site_anyway_is_told_of_no_request_and_can_be_limited()
+    {
+        await using var conn = await OpenPostgresAsync();
+        var remote = await SeedRemoteMemberAsync(conn, "Forced Admin Follower", holdsEverything: true);
+        var requester = Guid.CreateVersion7();
+        await conn.ExecuteAsync(
+            """
+            INSERT INTO subjects (id, name, is_active, is_system_subject, created_at, updated_at, approval_status)
+            VALUES (@id, 'Requesting Visitor', true, false, now(), now(), 'Approved');
+            """,
+            ("id", requester));
+        var message = $"Let me follow {Guid.NewGuid():N}";
+
+        // Filed as the access-request ceremony files it, through the host's request service.
+        using (var scope = Fixture.Services.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<ITenantAccessor>().SetTenant(
+                new TenantContext(Fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, false));
+            (await scope.ServiceProvider.GetRequiredService<IMembershipRequestService>()
+                    .CreateRequestAsync(Fixture.TenantId, requester, message))
+                .Success.Should().BeTrue();
+        }
+
+        const string told = "SELECT count(*) FROM in_app_notifications WHERE user_id = @user AND subtitle = @message;";
+        await conn.PinTenantAsync(Fixture.TenantId);
+        (await conn.ScalarAsync<long>(told, ("user", Fixture.OwnerSubjectId.ToString()), ("message", message)))
+            .Should().Be(1, "an owner of this server decides the request");
+        (await conn.ScalarAsync<long>(told, ("user", remote.SubjectId.ToString()), ("message", message)))
+            .Should().Be(0);
+
+        using var owner = await OperatorSessionAsync(conn);
+        var limited = await owner.PutAsJsonAsync(
+            $"/api/v4/member-invites/members/{remote.MemberId}/limit-to-24-hours", new { limitTo24Hours = true });
+        limited.StatusCode.Should().Be(HttpStatusCode.NoContent, await limited.Content.ReadAsStringAsync());
+        (await conn.ScalarInTenantAsync<bool>("SELECT limit_to_24_hours FROM tenant_members WHERE id = @key;", remote.MemberId))
+            .Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_remote_session_may_not_register_a_device_though_it_holds_the_device_scopes()
+    {
+        await using var conn = await OpenPostgresAsync();
+        var remote = await SeedRemoteMemberAsync(conn, "Device Follower", holdsEverything: false);
+        using var session = await UnawareSessionAsync(remote.SubjectId, Transport.Bearer);
+
+        var scopes = (await JsonAsync(await session.GetAsync("/api/v4/me/permissions")))
+            .GetProperty("scopes").EnumerateArray().Select(s => s.GetString()).ToList();
+        var registered = await session.PostAsJsonAsync("/api/v4/client-devices", new { installId = "follower-phone", kind = "prelude" });
+
+        scopes.Should().Contain([Scope.DeviceNotify, Scope.DeviceActuate]);
+        registered.StatusCode.Should().Be(HttpStatusCode.Forbidden, await registered.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task A_remote_account_cannot_be_made_a_platform_admin()
+    {
+        await using var conn = await OpenPostgresAsync();
+        var remote = await SeedRemoteMemberAsync(conn, "Would Be Admin", holdsEverything: false);
+        using var operatorSession = await OperatorSessionAsync(conn);
+
+        var promoted = await operatorSession.PutAsJsonAsync(
+            $"/api/v4/admin/subjects/{remote.SubjectId}/platform-admin", new { isPlatformAdmin = true });
+
+        promoted.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await conn.ScalarAsync<bool>("SELECT is_platform_admin FROM subjects WHERE id = @id;", ("id", remote.SubjectId)))
+            .Should().BeFalse();
+    }
+
+    [Fact]
     public async Task The_member_list_names_a_remote_members_home_server()
     {
         await using var conn = await OpenPostgresAsync();
@@ -332,10 +430,10 @@ public class RemoteAccountIntegrationTests : ApiIntegrationTestBase
             .Should().Be(RemoteAccountAccessException.Detail);
     }
 
-    private static async Task<JsonElement> JsonAsync(HttpResponseMessage response)
+    private static async Task<JsonElement> JsonAsync(HttpResponseMessage response, HttpStatusCode expected = HttpStatusCode.OK)
     {
         var body = await response.Content.ReadAsStringAsync();
-        response.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        response.StatusCode.Should().Be(expected, body);
         return JsonSerializer.Deserialize<JsonElement>(body);
     }
 }

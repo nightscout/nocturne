@@ -70,7 +70,7 @@ public sealed class RemoteAccountRepository(INocturneDbContextFactory contexts) 
     /// row joined to any other account names no one.
     /// </summary>
     private static IQueryable<RemoteAccountEntity> Homes(NocturneDbContext db) =>
-        db.RemoteAccounts.AsNoTracking().Where(a => a.Subject!.Kind == SubjectKind.Remote);
+        db.RemoteAccounts.AsNoTracking().Where(a => !AccountOfThisServer.Is(a.Subject!.Kind));
 
     private static async Task<Guid?> FindAsync(
         NocturneDbContext db, Guid peerId, Guid remoteSubjectId, CancellationToken ct)

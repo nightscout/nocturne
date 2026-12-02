@@ -30,7 +30,7 @@ public class SessionService : ISessionService
     {
         var subject = await _subjectService.GetSubjectByIdAsync(subjectId)
             ?? throw new SubjectNotFoundException(subjectId);
-        if (subject.Kind == SubjectKind.Remote)
+        if (!AccountOfThisServer.Is(subject.Kind))
             throw new RemoteAccountSessionException(subjectId);
 
         var roles = await _subjectService.GetSubjectRolesAsync(subjectId);

@@ -175,7 +175,8 @@ public sealed class ExternalNotificationService(
             if (audience is null)
                 return (granter is null ? [] : [granter.SubjectId], null);
 
-            if (granter is null || !granter.Roles.Any(r => r.Slug is RoleSeeds.Owner or RoleSeeds.Admin))
+            if (granter is null
+                || !TenantOwnership.HoldsAnyOf(granter.SubjectKind, granter.Roles.Select(r => r.Slug), RoleSeeds.Owner, RoleSeeds.Admin))
             {
                 return ([], new ExternalNotificationRefusal(
                     StatusCodes.Status403Forbidden,

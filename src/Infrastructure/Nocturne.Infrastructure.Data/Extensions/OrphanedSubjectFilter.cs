@@ -113,7 +113,7 @@ public static class OrphanedSubjectFilter
     /// here nor able to sign in here.
     /// </summary>
     private static readonly Expression<Func<SubjectEntity, bool>> HoldsStanding =
-        s => s.IsActive && !s.IsSystemSubject && !s.IsDemoSubject && s.Kind == SubjectKind.Local;
+        s => s.IsActive && !s.IsSystemSubject && !s.IsDemoSubject && AccountOfThisServer.Is(s.Kind);
 
     /// <summary>Whether a loaded subject holds standing: <see cref="HoldsStanding"/>, compiled.</summary>
     public static readonly Func<SubjectEntity, bool> IsStanding = HoldsStanding.Compile();

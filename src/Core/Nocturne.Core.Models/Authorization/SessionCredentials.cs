@@ -33,5 +33,5 @@ public static class SessionCredentials
     /// of <paramref name="kind"/>. Any other credential keeps its type.
     /// </summary>
     public static AuthType TypeFor(AuthType presented, SubjectKind kind) =>
-        IsSession(presented) && kind == SubjectKind.Remote ? AuthType.RemoteSession : presented;
+        IsSession(presented) && !AccountOfThisServer.Is(kind) ? AuthType.RemoteSession : presented;
 }

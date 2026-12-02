@@ -136,7 +136,7 @@ public interface ITenantOverviewService
 /// <param name="Tenant">The tenant.</param>
 /// <param name="AllowedScopes">What the caller may see there.</param>
 /// <param name="MembershipLimitTo24Hours">
-/// The membership's own flag, before <see cref="MemberScopeResolver.IsHistoryClamped"/> combines it
+/// The membership's own flag, before <see cref="MemberScopeResolver.IsHistoryClamped(bool, bool, IEnumerable{string})"/> combines it
 /// with the credential's limit and the member's exemption.
 /// </param>
 /// <param name="EffectivePermissions">

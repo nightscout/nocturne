@@ -37,6 +37,12 @@ public interface ITenantService
     /// <summary>Returns the tenant with its member list, or null if not found.</summary>
     Task<TenantDetailDto?> GetByIdAsync(Guid id, CancellationToken ct = default);
 
+    /// <summary>
+    /// Whether <paramref name="subjectId"/> owns <paramref name="tenantId"/> (<see cref="Models.Authorization.TenantOwnership"/>),
+    /// read from a membership pinned to that tenant; false when either is not found.
+    /// </summary>
+    Task<bool> IsOwnerAsync(Guid tenantId, Guid subjectId, CancellationToken ct = default);
+
     /// <summary>Updates a tenant's display name, active state, and access-request policy.</summary>
     Task<TenantDto> UpdateAsync(Guid id, string displayName, bool isActive, bool? allowAccessRequests = null, CancellationToken ct = default);
 

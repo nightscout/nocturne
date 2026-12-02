@@ -134,7 +134,7 @@ public class DevAdminController : ControllerBase
             // bring it back as an account of this server.
             var members = await db.TenantMembers
                 .AsNoTracking()
-                .Where(m => m.TenantId == tenant.Id && m.Subject!.Kind == SubjectKind.Local)
+                .Where(m => m.TenantId == tenant.Id && AccountOfThisServer.Is(m.Subject!.Kind))
                 .ToListAsync(ct);
 
             var memberIds = members.Select(m => m.Id).ToList();

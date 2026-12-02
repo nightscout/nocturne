@@ -49,23 +49,24 @@ public sealed record TenantMemberRecord(
 
     /// <summary>The permissions every held reason but the direct one gives, which no edit of the direct reason takes away.</summary>
     public IEnumerable<string> PermissionsBesideDirect =>
-        HeldReasons.Where(r => r.Kind != MembershipReasonKind.Direct).SelectMany(r => r.EffectivePermissions());
+        HeldReasons.Where(r => r.Kind != MembershipReasonKind.Direct).SelectMany(r => r.EffectivePermissions(SubjectKind));
 
-    /// <summary>The union of the roles' permissions and the direct permissions, leaving out <paramref name="excludingRoleId"/>.</summary>
+    /// <summary>
+    /// The union of the roles' permissions and the direct permissions, leaving out
+    /// <paramref name="excludingRoleId"/>, as they count for the member's account (<see cref="MemberPermissions.Effective"/>).
+    /// </summary>
     public IEnumerable<string> EffectivePermissions(Guid? excludingRoleId = null) =>
         MemberPermissions.Effective(
             Roles.Where(r => r.RoleId != excludingRoleId).Select(r => r.Permissions),
-            DirectPermissions);
+            DirectPermissions,
+            SubjectKind);
 
     /// <summary>Whether the membership's effective permissions satisfy <paramref name="required"/>.</summary>
     public bool Holds(string required) =>
         Scope.Satisfies(Scope.NormalizeMemberPermissions(EffectivePermissions()), required);
 
-    /// <summary>
-    /// Whether one of the roles is the tenant's owner role. Never for a remote account, whatever its
-    /// row holds: an owner is an account holder of this server.
-    /// </summary>
-    public bool IsOwner => SubjectKind == SubjectKind.Local && Roles.Any(r => r.Slug == RoleSeeds.Owner);
+    /// <summary>Whether the member owns the tenant (<see cref="TenantOwnership"/>).</summary>
+    public bool IsOwner => TenantOwnership.Holds(SubjectKind, Roles.Select(r => r.Slug));
 }
 
 /// <summary>One stored reason a membership holds its access, with the roles it gives.</summary>
@@ -83,12 +84,15 @@ public sealed record TenantMemberReasonRecord(
     bool LimitTo24Hours,
     DateTime? AccessEndsAt)
 {
-    /// <summary>The union of the reason's roles' permissions and its direct permissions.</summary>
-    public IEnumerable<string> EffectivePermissions() =>
-        MemberPermissions.Effective(Roles.Select(r => r.Permissions), DirectPermissions);
+    /// <summary>
+    /// The union of the reason's roles' permissions and its direct permissions, as they count for the
+    /// member's account of <paramref name="kind"/> (<see cref="MemberPermissions.Effective"/>).
+    /// </summary>
+    public IEnumerable<string> EffectivePermissions(SubjectKind kind) =>
+        MemberPermissions.Effective(Roles.Select(r => r.Permissions), DirectPermissions, kind);
 
-    /// <summary>Whether one of the reason's roles is the tenant's owner role.</summary>
-    public bool IsOwner => Roles.Any(r => r.Slug == RoleSeeds.Owner);
+    /// <summary>Whether the reason makes a member whose account is of <paramref name="kind"/> an owner (<see cref="TenantOwnership"/>).</summary>
+    public bool OwnsFor(SubjectKind kind) => TenantOwnership.Holds(kind, Roles.Select(r => r.Slug));
 }
 
 /// <summary>The team a team reason comes from, by its current name.</summary>

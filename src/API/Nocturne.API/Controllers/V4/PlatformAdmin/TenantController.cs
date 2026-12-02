@@ -237,7 +237,7 @@ public class TenantController : ControllerBase
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
 
-        if (await subjects.GetSignInStateAsync(subjectId, ct) is { Kind: SubjectKind.Remote })
+        if (await subjects.GetSignInStateAsync(subjectId, ct) is { } state && !AccountOfThisServer.Is(state.Kind))
             return NotFound();
 
         var (outcome, _) = await subjectService.AttachOidcIdentityAsync(
@@ -323,7 +323,8 @@ public class TenantController : ControllerBase
         CancellationToken ct) =>
         IssueCodeAsync(
             id, subjectId, LoginCodePurpose.Login, dbContextFactory, loginCodeService,
-            async token => await subjects.GetSignInStateAsync(subjectId, token) is { IsActive: true, Kind: SubjectKind.Local }
+            async token => await subjects.GetSignInStateAsync(subjectId, token) is { IsActive: true } state
+                && AccountOfThisServer.Is(state.Kind)
                 && await tenantMembers.IsMemberAsync(subjectId, id, token),
             ct);
 
@@ -471,13 +472,7 @@ public class TenantController : ControllerBase
         if (authContext?.SubjectId is not { } subjectId)
             return false;
 
-        var tenant = await _tenantService.GetByIdAsync(tenantId, ct);
-        if (tenant == null) return false;
-
-        var member = tenant.Members.FirstOrDefault(m => m.SubjectId == subjectId);
-        if (member == null) return false;
-
-        return member.Roles.Any(r => r.Slug == RoleSeeds.Owner);
+        return await _tenantService.IsOwnerAsync(tenantId, subjectId, ct);
     }
 }
 

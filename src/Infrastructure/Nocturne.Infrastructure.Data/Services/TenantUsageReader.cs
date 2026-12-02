@@ -99,7 +99,7 @@ public sealed class TenantUsageReader(INocturneDbContextFactory contexts, TimePr
                 .Where(m => ids.Contains(m.TenantId))
                 .LiveAt(now)
                 .Where(m => !m.Subject!.IsSystemSubject && !m.Subject.IsDemoSubject && m.Subject.IsActive
-                    && m.Subject.Kind == SubjectKind.Local)
+                    && AccountOfThisServer.Is(m.Subject.Kind))
                 .Select(m => new
                 {
                     m.TenantId,

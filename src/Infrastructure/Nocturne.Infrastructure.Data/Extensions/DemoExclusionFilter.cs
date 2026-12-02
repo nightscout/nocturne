@@ -1,4 +1,3 @@
-using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Extensions;
@@ -28,12 +27,4 @@ public static class DemoExclusionFilter
     /// <summary>Drops every demo subject.</summary>
     public static IQueryable<SubjectEntity> ExcludeDemo(this IQueryable<SubjectEntity> subjects) =>
         subjects.Where(s => !s.IsDemoSubject);
-}
-
-/// <summary>The one predicate over subjects for "an account of this server".</summary>
-public static class LocalAccountFilter
-{
-    /// <summary>Drops every remote account (<see cref="SubjectKind.Remote"/>).</summary>
-    public static IQueryable<SubjectEntity> OfThisServer(this IQueryable<SubjectEntity> subjects) =>
-        subjects.Where(s => s.Kind == SubjectKind.Local);
 }

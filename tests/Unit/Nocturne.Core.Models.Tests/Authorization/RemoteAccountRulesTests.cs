@@ -147,6 +147,43 @@ public class RemoteAccountRulesTests
         Member(SubjectKind.Remote, owner).IsOwner.Should().BeFalse();
     }
 
+    [Fact]
+    public void ARemoteAccountsRow_CountsAsItsDataPermissions_WhereverItIsRead()
+    {
+        var admin = new Nocturne.Core.Models.Identity.TenantMemberRoleRecord(
+            Guid.CreateVersion7(), "Admin", RoleSeeds.Admin, [Scope.MembersManage, Scope.TenantSettings, Scope.GlucoseRead]);
+        var remote = Member(SubjectKind.Remote, admin) with { DirectPermissions = [Scope.FullAccess] };
+
+        remote.Holds(Scope.MembersManage).Should().BeFalse();
+        remote.Holds(Scope.GlucoseRead).Should().BeTrue();
+        remote.EffectivePermissions().Should().NotIntersectWith(Scope.AdministrativePermissions).And.NotContain(Scope.FullAccess);
+        remote.HeldReasons.Single().EffectivePermissions(remote.SubjectKind).Should().BeEquivalentTo(remote.EffectivePermissions());
+        MemberScopeResolver.IsExemptFromHistoryClamp(remote.EffectivePermissions()).Should().BeFalse();
+    }
+
+    [Fact]
+    public void AnAccountOfThisServersRow_CountsAsItIsStored()
+    {
+        string[] stored = [Scope.MembersManage, Scope.FullAccess];
+
+        MemberPermissions.Effective([stored], null, SubjectKind.Local).Should().BeEquivalentTo(stored);
+        MemberPermissions.CountedFor(stored, SubjectKind.Local).Should().BeSameAs(stored);
+    }
+
+    [Fact]
+    public void ARemoteSession_CountsAsARemoteAccount() =>
+        MemberScopeResolver.CountedPermissions(new HashSet<string> { Scope.FullAccess }, AuthType.RemoteSession)
+            .Should().BeEquivalentTo(MemberPermissions.CountedFor([Scope.FullAccess], SubjectKind.Remote));
+
+    [Theory]
+    [InlineData(SubjectKind.Local, RoleSeeds.Admin, true)]
+    [InlineData(SubjectKind.Local, RoleSeeds.Owner, true)]
+    [InlineData(SubjectKind.Local, RoleSeeds.Viewer, false)]
+    [InlineData(SubjectKind.Remote, RoleSeeds.Admin, false)]
+    [InlineData(SubjectKind.Remote, RoleSeeds.Owner, false)]
+    public void ASeedRoleThatRunsTheSite_CountsOnlyForAnAccountOfThisServer(SubjectKind kind, string slug, bool expected) =>
+        TenantOwnership.HoldsAnyOf(kind, [slug], RoleSeeds.Owner, RoleSeeds.Admin).Should().Be(expected);
+
     private static Nocturne.Core.Models.Identity.TenantMemberRecord Member(
         SubjectKind kind, Nocturne.Core.Models.Identity.TenantMemberRoleRecord role) =>
         new(

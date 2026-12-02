@@ -384,7 +384,7 @@ public class LoginCodeService : ILoginCodeService
     /// (<see cref="SubjectKind.Remote"/>).
     /// </summary>
     internal static readonly Expression<Func<LoginCodeEntity, bool>> UsableByItsSubject = c =>
-        c.Subject!.Kind == SubjectKind.Local
+        AccountOfThisServer.Is(c.Subject!.Kind)
         && ((c.Purpose != LoginCodePurpose.Login && c.Purpose != LoginCodePurpose.RecoverySession)
             || c.Subject!.IsActive);
 

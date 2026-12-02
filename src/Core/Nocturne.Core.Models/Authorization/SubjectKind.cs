@@ -9,8 +9,9 @@ namespace Nocturne.Core.Models.Authorization;
 /// server, held here so a membership has someone to belong to. It holds no credential on this
 /// server and is no account holder here, so everything this server offers an account holder reads
 /// this kind first: a way to sign in, recovery, a credential minted for them, standing as an owner,
-/// a manager or an administrator (<see cref="SubjectStanding"/>), and any permission that runs a
-/// site (<see cref="MemberScopeResolver.CountedPermissions"/>).
+/// a manager or an administrator (<see cref="SubjectStanding"/>, <see cref="TenantOwnership"/>), and
+/// any permission that runs a site (<see cref="MemberPermissions.CountedFor"/>). Whether an account is
+/// one of this server's is <see cref="AccountOfThisServer.Is"/>, and nothing else.
 /// <para>
 /// The system and demo subjects are local accounts told apart by their own columns, which this
 /// kind can take over.
@@ -45,5 +46,34 @@ public sealed class RemoteAccountAccessException(Guid subjectId) : InvalidOperat
 public static class SubjectStanding
 {
     public static bool Holds(bool isActive, bool isSystemSubject, bool isDemoSubject, SubjectKind kind) =>
-        isActive && !isSystemSubject && !isDemoSubject && kind == SubjectKind.Local;
+        isActive && !isSystemSubject && !isDemoSubject && AccountOfThisServer.Is(kind);
+}
+
+/// <summary>
+/// Whether an account is one of this server's: the one rule, read of a loaded row and, mapped to
+/// SQL by <c>LocalAccountFilter</c>, inside a query. An account whose row was not found is read as
+/// another server's.
+/// </summary>
+public static class AccountOfThisServer
+{
+    public static bool Is(SubjectKind kind) => kind == SubjectKind.Local;
+}
+
+/// <summary>
+/// Whether a membership owns its tenant: it holds the owner role, and its account is one of this
+/// server's (<see cref="AccountOfThisServer"/>), so a row that gives a remote account the owner role is
+/// not read as an owner. The loaded form of the rule <c>TenantOwnerFilter.IsOwner</c> applies in SQL.
+/// </summary>
+public static class TenantOwnership
+{
+    public static bool Holds(SubjectKind kind, IEnumerable<string> roleSlugs) =>
+        HoldsAnyOf(kind, roleSlugs, RoleSeeds.Owner);
+
+    /// <summary>
+    /// Whether a member whose account is of <paramref name="kind"/> holds one of
+    /// <paramref name="seedRoles"/>, seed roles that run the site and so count only for an account of
+    /// this server, as the owner role does.
+    /// </summary>
+    public static bool HoldsAnyOf(SubjectKind kind, IEnumerable<string> roleSlugs, params string[] seedRoles) =>
+        AccountOfThisServer.Is(kind) && roleSlugs.Any(seedRoles.Contains);
 }

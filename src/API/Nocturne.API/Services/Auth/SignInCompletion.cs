@@ -33,7 +33,7 @@ public sealed class SignInCompletion(
         // Built before any step so a method or enrolment with no row name throws before any write.
         var details = MethodDetails(attempt);
 
-        if (await subjects.GetSubjectByIdAsync(attempt.SubjectId) is { Kind: SubjectKind.Remote })
+        if (await subjects.GetSubjectByIdAsync(attempt.SubjectId) is { } subject && !AccountOfThisServer.Is(subject.Kind))
             return await RefuseAsync(attempt, SignInRefusal.RemoteAccount, details);
 
         if (!await IsAdmittedAsync(attempt.Admission, attempt.SubjectId, ct))

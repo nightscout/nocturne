@@ -671,7 +671,7 @@ public class MemberInviteController : ControllerBase
         if (!(await _tenantRoleService.ValidateRoleGrantAsync(
                 tenantId, [caretaker], ceiling.Scopes, ct)).Ok
             || !(await _tenantRoleService.ValidateRoleGrantAsync(
-                tenantId, [caretaker], Scope.NormalizeMemberPermissions(direct.EffectivePermissions()), ct)).Ok)
+                tenantId, [caretaker], Scope.NormalizeMemberPermissions(direct.EffectivePermissions(member.SubjectKind)), ct)).Ok)
             return Problem(detail: "Cannot step down to a role with more access than you have.", statusCode: 403);
 
         var removed = direct.Roles.Where(r => r.RoleId != caretaker).ToList();
@@ -843,7 +843,7 @@ public class MemberInviteController : ControllerBase
             && MemberScopeResolver.IsExemptFromHistoryClamp(
                 member.HeldReasons.Count == 1
                     ? await _tenantRoleService.GetEffectivePermissionsAsync(id, ct)
-                    : direct.EffectivePermissions()))
+                    : direct.EffectivePermissions(member.SubjectKind)))
             return Problem(detail: MemberScopeResolver.ExemptFromHistoryClampDetail, statusCode: 400);
 
         await _members.SetLimitTo24HoursAsync(tenantId, member.Id, request.LimitTo24Hours, DateTime.UtcNow, ct);
@@ -956,7 +956,7 @@ public class MemberInviteController : ControllerBase
         TenantMemberRecord member, IEnumerable<string> permissionsAfter, CancellationToken ct) =>
         member.LimitTo24Hours
         && HttpContext.CallerGrantCeiling() is not { HistoryClamped: false }
-        && MemberScopeResolver.IsExemptFromHistoryClamp(permissionsAfter)
+        && MemberScopeResolver.IsExemptFromHistoryClamp(MemberPermissions.CountedFor(permissionsAfter, member.SubjectKind))
         && !MemberScopeResolver.IsExemptFromHistoryClamp(
             await _tenantRoleService.GetEffectivePermissionsAsync(member.Id, ct));
 
