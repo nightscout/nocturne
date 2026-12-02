@@ -295,7 +295,9 @@ Full setup guide: [Observability docs](src/Web/packages/portal/src/content/docs/
 
 ### License
 
-Nocturne is licensed under the [GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE). Commercial licensing is available for organizations that need to use Nocturne without AGPL obligations — contact the maintainers for details.
+Nocturne is licensed under the [GNU Affero General Public License v3.0 (AGPL-3.0)](https://www.gnu.org/licenses/agpl-3.0.html). Commercial licensing is available for organizations that need to use Nocturne without AGPL obligations — contact the maintainers for details.
+
+The client SDKs generated from its API (`sdk/`, published for TypeScript, C#, Python, Java, Kotlin, Swift and Rust) are licensed under the GNU Affero General Public License, version 3 or (at your option) any later version (AGPL-3.0-or-later). Each package ships the license text, which is also in [sdk/LICENSE](sdk/LICENSE).
 
 ### Disclaimer
 
