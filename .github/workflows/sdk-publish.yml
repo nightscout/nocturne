@@ -618,9 +618,7 @@ jobs:
 
       - name: Fix crate metadata
         run: |
-          sed -i 's/^license = .*/license = "AGPL-3.0-only"/' sdk/rust/out/Cargo.toml
           sed -i 's/^authors = .*/authors = ["Nightscout Foundation"]/' sdk/rust/out/Cargo.toml
-          sed -i '/^license = /a repository = "https://github.com/nightscout/nocturne"' sdk/rust/out/Cargo.toml
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
