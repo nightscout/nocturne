@@ -57,7 +57,7 @@ vi.mock("../../current-tenant.remote", () => ({
 import TenantsPage from "./+page.svelte";
 
 const LAST_ADMIN_MESSAGE =
-  "You cannot remove the last platform administrator. Make another person a platform administrator first.";
+  "You cannot remove the last platform admin. Make another person a platform admin first.";
 
 describe("tenants page: platform administrator switch", () => {
   beforeEach(() => {
@@ -86,6 +86,11 @@ describe("tenants page: platform administrator switch", () => {
       })
     );
     await expect.element(page.getByText(LAST_ADMIN_MESSAGE)).toBeVisible();
+    await expect
+      .element(
+        page.getByRole("switch", { name: "Revoke platform admin from Ada" })
+      )
+      .toBeChecked();
   });
 
   it("does not show that message for another refusal", async () => {

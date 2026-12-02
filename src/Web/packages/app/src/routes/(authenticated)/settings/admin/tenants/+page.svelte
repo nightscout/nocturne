@@ -179,7 +179,7 @@
         "Failed to update platform admin status.",
         {
           last_platform_admin:
-            "You cannot remove the last platform administrator. Make another person a platform administrator first.",
+            "You cannot remove the last platform admin. Make another person a platform admin first.",
         }
       );
     } finally {
@@ -457,9 +457,11 @@
                 <Loader2 class="h-4 w-4 animate-spin text-muted-foreground" />
               {/if}
               <Switch
-                checked={member.isPlatformAdmin}
+                bind:checked={
+                  () => member.isPlatformAdmin ?? false,
+                  () => togglePlatformAdmin(member)
+                }
                 disabled={platformAdminSavingId === member.subjectId}
-                onCheckedChange={() => togglePlatformAdmin(member)}
                 aria-label={member.isPlatformAdmin
                   ? `Revoke platform admin from ${member.name}`
                   : `Grant platform admin to ${member.name}`}
