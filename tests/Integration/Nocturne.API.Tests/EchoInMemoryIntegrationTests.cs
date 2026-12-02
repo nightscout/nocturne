@@ -69,8 +69,8 @@ public class EchoInMemoryIntegrationTests : ApiIntegrationTestBase
         var result = await response.Content.ReadFromJsonAsync<JsonElement>(
             cancellationToken: CancellationToken.None
         );
-        result.TryGetProperty("error", out var errorProperty).Should().BeTrue();
-        errorProperty.GetString().Should().Contain("Invalid storage type");
+        result.GetProperty("status").GetInt32().Should().Be(400);
+        result.GetProperty("detail").GetString().Should().Contain("Invalid storage type");
     }
 
     [Fact]

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models;
@@ -81,18 +82,18 @@ public class DndWindowsController : ControllerBase
         [FromBody] CreateDndWindowRequest request, CancellationToken ct)
     {
         if (request.Id == Guid.Empty)
-            return BadRequest("A client-supplied window id is required.");
+            return this.BadRequestProblem("A client-supplied window id is required.");
 
         // Scope is nullable on the request so an omitted field is rejected rather than
         // silently defaulting to the zero enum member (lows) — muting the wrong class of
         // alert is not a reasonable reading of a malformed request.
         if (request.Scope is not { } scope)
-            return BadRequest("scope is required (lows | highs | all).");
+            return this.BadRequestProblem("scope is required (lows | highs | all).");
 
         var startedAt = request.StartedAt.AsUtc();
         var endsAt = request.EndsAt is { } e ? e.AsUtc() : (DateTime?)null;
         if (endsAt is { } ends && ends <= startedAt)
-            return BadRequest("ends_at must be after started_at.");
+            return this.BadRequestProblem("ends_at must be after started_at.");
 
         var result = await _windows.CreateAsync(
             new NewDndWindow(request.Id, scope, startedAt, endsAt, request.Source), ct);
@@ -102,7 +103,7 @@ public class DndWindowsController : ControllerBase
             { Outcome: DndWindowCreateOutcome.Created, Window: { } created } =>
                 CreatedAtAction(nameof(GetActive), MapToResponse(created)),
             { Window: { } stored } => Ok(MapToResponse(stored)),
-            _ => Conflict("window id is already in use."),
+            _ => Problem(detail: "window id is already in use.", statusCode: StatusCodes.Status409Conflict, title: "Conflict"),
         };
     }
 
