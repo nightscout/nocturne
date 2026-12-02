@@ -555,15 +555,17 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
 
     private async Task AssertSeededPeopleAreFlaggedAsync()
     {
+        // Only the people asserted on are seeded; the others stay empty, and an empty site is judged at once. Each
+        // seed is its own tenant's, so they run side by side.
         using (var admin = AdminClient())
         {
-            foreach (var person in DemoClinic.People)
+            await Task.WhenAll(new[] { "tom", "rory", "lena", "katie" }.Select(async key =>
             {
                 var seed = await admin.PostAsJsonAsync(
                     "/api/v4/admin/demo/seed-extras",
-                    new { days = DemoClinic.PersonBackfillDays, includeGlucose = true, person = person.Key });
+                    new { days = DemoClinic.PersonBackfillDays, includeGlucose = true, person = key });
                 seed.StatusCode.Should().Be(HttpStatusCode.OK, await seed.Content.ReadAsStringAsync());
-            }
+            }));
         }
 
         using var persona = await PersonaClientAsync();
@@ -576,8 +578,7 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
                 overview = await response.Content.ReadFromJsonAsync<JsonElement>();
                 return overview.GetProperty("peopleWithRulesPending").GetInt32() == 0;
             },
-            patience: TimeSpan.FromMinutes(2),
-            step: TimeSpan.FromSeconds(1),
+            step: TimeSpan.FromMilliseconds(250),
             lastSeen: () => overview.ToString());
 
         JsonElement ItemOf(string key) => overview.GetProperty("tenants").EnumerateArray()
@@ -609,8 +610,7 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
                 low = await response.Content.ReadFromJsonAsync<JsonElement>();
                 return low.GetProperty("peopleWithRulesPending").GetInt32() == 0;
             },
-            patience: TimeSpan.FromMinutes(2),
-            step: TimeSpan.FromSeconds(1),
+            step: TimeSpan.FromMilliseconds(250),
             lastSeen: () => low.ToString());
         low.GetProperty("tenants").EnumerateArray().Select(t => t.GetProperty("slug").GetString())
             .Should().Contain(DemoClinic.SlugOf(HostSlug, DemoClinic.People.Single(p => p.Key == "lena")));
