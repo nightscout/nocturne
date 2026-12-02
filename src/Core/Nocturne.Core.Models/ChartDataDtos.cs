@@ -27,8 +27,8 @@ public class DashboardChartData
     /// <summary>Basal rate time series with scheduled rate and delivery origin.</summary>
     public List<BasalPoint> BasalSeries { get; set; } = new();
 
-    /// <summary>Default basal rate from the active profile (U/hr).</summary>
-    public double DefaultBasalRate { get; set; }
+    /// <summary>The scheduled basal rate from the active profile (U/hr), or null where no schedule is in force.</summary>
+    public double? DefaultBasalRate { get; set; }
 
     /// <summary>Maximum basal rate in the time window, used for Y-axis scaling.</summary>
     public double MaxBasalRate { get; set; }

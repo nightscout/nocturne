@@ -1,6 +1,5 @@
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.Statistics;
-using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Tests.Shared.Mocks;
@@ -21,8 +20,7 @@ internal static class InsulinDeliveryReaders
             tempBasals ?? Mock.Of<ITempBasalRepository>(),
             basalInjections ?? Mock.Of<IBasalInjectionRepository>(),
             stateSpans ?? MockStateSpans.Empty().Object,
-            Mock.Of<IBasalSegmentService>(),
-            Mock.Of<ITherapySettingsResolver>(),
+            MockBasalSegments.None().Object,
             new StatisticsService(time ?? TimeProvider.System),
             time ?? TimeProvider.System);
 }

@@ -1,6 +1,5 @@
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.Statistics;
-using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Mocks;
@@ -50,8 +49,7 @@ public class PunchCardReaderTests
                 _tempBasals.Object,
                 _injections.Object,
                 MockStateSpans.Empty().Object,
-                Mock.Of<IBasalSegmentService>(),
-                Mock.Of<ITherapySettingsResolver>(),
+                MockBasalSegments.None().Object,
                 statistics,
                 TimeProvider.System),
             statistics,

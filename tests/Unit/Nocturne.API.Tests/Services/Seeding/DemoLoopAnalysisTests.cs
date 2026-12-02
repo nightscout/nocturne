@@ -61,9 +61,7 @@ public class DemoLoopAnalysisTests(ITestOutputHelper output)
         var segments = new Mock<IBasalSegmentService>();
         segments.Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .Returns((long start, long end, CancellationToken _) => Clip(schedule, start, end));
-        var therapy = new Mock<ITherapySettingsResolver>();
-        therapy.Setup(t => t.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        var builder = new BasalSeriesBuilder(therapy.Object, segments.Object, NullLogger<BasalSeriesBuilder>.Instance);
+        var builder = new BasalSeriesBuilder(segments.Object, NullLogger<BasalSeriesBuilder>.Instance);
 
         var profile = DemoTherapyProfile.BuildProfile(config, DateTime.UtcNow, "Pacific/Auckland").Store[DemoTherapyProfile.ProfileName];
         static List<ScheduleEntry> Entries(IEnumerable<TimeValue> values) =>
@@ -75,7 +73,7 @@ public class DemoLoopAnalysisTests(ITestOutputHelper output)
 
         var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(temps, PumpSuspensions.None, to);
         var scheduled = new ScheduledBasal(timeline.BasalSegments(), []);
-        var series = builder.BuildAsync(clipped, from, to, snapshot.BasalRateAt(from), []).GetAwaiter().GetResult();
+        var series = builder.BuildAsync(clipped, from, to, []).GetAwaiter().GetResult();
         var iob = new IobCalculator(null!, null!, null!, null!, null!, null!);
         var cob = new CobCalculator(NullLogger<CobCalculator>.Instance, iob, null!, null!, null!, null!);
 

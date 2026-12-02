@@ -67,7 +67,7 @@ public interface IIobCalculator
     IobResult FromTempBasals(
         List<TempBasal> pieces,
         TherapySnapshot snapshot,
-        Func<TempBasal, long, double> scheduledUnder,
+        Func<TempBasal, long, double?> scheduledUnder,
         long time,
         long deliveredUntil);
 }

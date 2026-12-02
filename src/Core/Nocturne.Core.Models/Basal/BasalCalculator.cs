@@ -17,11 +17,10 @@ namespace Nocturne.Core.Models.Basal;
 /// </remarks>
 public static class BasalCalculator
 {
-    private const double DefaultRate = 1.0;
-
     /// <summary>
     /// Walk the assignments, emit clipped segments in chronological order. Empty input or an invalid
-    /// window yields no segments. Assignments that don't overlap the window are skipped. Assignments
+    /// window yields no segments. Assignments that don't overlap the window are skipped, and an
+    /// assignment with no entries yields none: with no schedule there is no scheduled basal. Assignments
     /// must already be non-overlapping; the orchestrator is responsible for sub-dividing at profile-
     /// switch and schedule-version boundaries.
     /// </summary>
@@ -57,12 +56,7 @@ public static class BasalCalculator
         ScheduleAssignment assignment)
     {
         if (assignment.Entries.Count == 0)
-        {
-            // No entries: fall back to default rate (still scaled by CCP).
-            var defRate = DefaultRate * (assignment.Percentage / 100.0);
-            yield return new BasalSegment(fromMills, toMills, defRate, DefaultRate, assignment.ProfileName);
             yield break;
-        }
 
         var tz = ResolveTimeZone(assignment.TimeZoneId);
         // Dedupe by time-of-day: a duplicate entry (same TimeAsSeconds) would otherwise produce

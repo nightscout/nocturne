@@ -127,6 +127,18 @@ public class ScheduledBasalTests
     }
 
     [Fact]
+    public void WhereNoScheduleIsInForce_ThereIsNoRateUnlessTheTempCarriesOne()
+    {
+        var scheduled = new ScheduledBasal([new BasalSegment(From, TempStart, 1.0, 1.0, "Default")], []);
+
+        scheduled.At(TempStart - 1).Should().Be(1.0);
+        scheduled.At(TempStart).Should().BeNull();
+        scheduled.Under(Temp(1.5, null), TempStart).Should().BeNull();
+        scheduled.Under(Temp(1.5, 0.8), TempStart).Should().Be(0.8);
+        new ScheduledBasal([], []).At(TempStart).Should().BeNull();
+    }
+
+    [Fact]
     public void TheTimelinesSegments_HoldTheRateTheSnapshotReadsAtEveryInstant()
     {
         var sydney = TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney");

@@ -27,7 +27,8 @@ namespace Nocturne.API.Services.ChartData.Stages;
 /// v4 <see cref="TempBasal"/> records as the source of truth and fills any gaps with
 /// <see cref="ScheduledBasal"/> at its exact boundaries. When no TempBasal records
 /// exist the entire series is inferred from it. The y-axis maximum is clamped to at least
-/// 2.5× the default basal rate so the chart always shows meaningful scale.
+/// 2.5× the scheduled basal rate, or <see cref="UnscheduledBasalAxisMax"/> with no schedule, so the
+/// chart always shows meaningful scale.
 /// </para>
 /// <para>
 /// The IOB axis maximum is at least 3 U and the COB maximum at least 30 g, so the chart axes are
@@ -46,6 +47,8 @@ internal sealed class IobCobComputeStage(
 ) : IChartDataStage
 {
     private static readonly TimeSpan IobCobCacheExpiration = TimeSpan.FromMinutes(1);
+
+    private const double UnscheduledBasalAxisMax = 2.5;
 
     public async Task<ChartDataContext> ExecuteAsync(ChartDataContext context, CancellationToken cancellationToken)
     {
@@ -69,14 +72,13 @@ internal sealed class IobCobComputeStage(
             context.DisplayTempBasals.ToList(),
             startTime,
             endTime,
-            defaultBasalRate,
             context.Overrides,
             cancellationToken
         );
 
         var maxBasalRate = Math.Max(
-            defaultBasalRate * 2.5,
-            basalSeries.Any() ? basalSeries.Max(b => b.Rate) : defaultBasalRate
+            defaultBasalRate * 2.5 ?? UnscheduledBasalAxisMax,
+            basalSeries.Any() ? basalSeries.Max(b => b.Rate) : 0
         );
 
         return context with

@@ -272,7 +272,7 @@ public class IobCalculator(
     public IobResult FromTempBasals(
         List<TempBasal> pieces,
         TherapySnapshot snapshot,
-        Func<TempBasal, long, double> scheduledUnder,
+        Func<TempBasal, long, double?> scheduledUnder,
         long time,
         long deliveredUntil)
     {
@@ -326,7 +326,7 @@ public class IobCalculator(
         long cutoff,
         double profileDia,
         double sens,
-        Func<TempBasal, long, double> scheduledUnder)
+        Func<TempBasal, long, double?> scheduledUnder)
     {
         double? basalIob = null;
         var activity = 0.0;
@@ -365,7 +365,8 @@ public class IobCalculator(
     /// from its start, the last one partial, and each chunk decays from its own start on the same
     /// insulin curve as a bolus (<see cref="CalcInsulin"/>).
     /// A temp below the schedule, or a suspend, withholds insulin, so its chunks are negative and so
-    /// are the IOB and activity they give. Delivery stops at <paramref name="deliveryEnd"/>, the
+    /// are the IOB and activity they give. A chunk with no scheduled rate under it gives none, since
+    /// there is nothing to measure it against. Delivery stops at <paramref name="deliveryEnd"/>, the
     /// caller's cutoff at the latest; the curve is read at <paramref name="time"/>, which can be
     /// later.
     /// </summary>
@@ -374,7 +375,7 @@ public class IobCalculator(
         long deliveryEnd,
         double profileDia,
         double sens,
-        Func<TempBasal, long, double> scheduledUnder,
+        Func<TempBasal, long, double?> scheduledUnder,
         long time)
     {
         // A percent temp's Rate was resolved against the schedule at its start, so one that crosses a
@@ -393,9 +394,11 @@ public class IobCalculator(
 
         for (var chunkStart = firstChunkStart; chunkStart < deliveryEnd; chunkStart += NET_BASAL_CHUNK_MS)
         {
-            var chunkEnd = Math.Min(chunkStart + NET_BASAL_CHUNK_MS, deliveryEnd);
+            if (scheduledUnder(piece, chunkStart) is not { } scheduled)
+                continue;
 
-            var units = (rate - scheduledUnder(piece, chunkStart)) * (chunkEnd - chunkStart) / 3_600_000.0;
+            var chunkEnd = Math.Min(chunkStart + NET_BASAL_CHUNK_MS, deliveryEnd);
+            var units = (rate - scheduled) * (chunkEnd - chunkStart) / 3_600_000.0;
 
             var contribution = CalcInsulin(units, chunkStart, piece.InsulinContext, profileDia, sens, time);
             iob += contribution.IobContrib;

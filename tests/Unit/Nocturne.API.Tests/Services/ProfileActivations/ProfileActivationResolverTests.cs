@@ -320,13 +320,13 @@ public sealed class ProfileActivationResolverTests : IDisposable
         var rates = BasalRates(Resolver());
 
         var many = await rates.FindBasalRatesAsync(times);
-        var each = new List<double>();
+        var each = new List<double?>();
         foreach (var time in times)
             each.Add(await rates.GetBasalRateAsync(time));
 
-        double[] expected = [0.5, 0.6, 0.9, 3.0, 3.0, 1.5];
-        many.Select(r => r ?? 1.0).Should().Equal(expected, (a, b) => Math.Abs(a - b) < 1e-9);
-        each.Should().Equal(expected, (a, b) => Math.Abs(a - b) < 1e-9);
+        double?[] expected = [0.5, 0.6, 0.9, 3.0, 3.0, 1.5];
+        many.Should().Equal(expected, (a, b) => a is { } x && b is { } y && Math.Abs(x - y) < 1e-9);
+        each.Should().Equal(expected, (a, b) => a is { } x && b is { } y && Math.Abs(x - y) < 1e-9);
     }
 
     [Fact]
