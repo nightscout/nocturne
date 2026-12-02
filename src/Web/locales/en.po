@@ -55111,3 +55111,7 @@ msgstr "{0} of {1}."
 #: src/lib/components/people/person-goals.svelte.ts
 msgid "Each goal uses its own number of days, not the period of this list."
 msgstr "Each goal uses its own number of days, not the period of this list."
+
+#: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
+msgid "You cannot remove the last platform admin. Make another person a platform admin first."
+msgstr "You cannot remove the last platform admin. Make another person a platform admin first."
