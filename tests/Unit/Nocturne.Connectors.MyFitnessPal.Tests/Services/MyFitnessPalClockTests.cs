@@ -121,6 +121,8 @@ public class MyFitnessPalClockTests
 
         internal InMemoryConnectorStateStore State { get; }
 
+        internal Mock<IConnectorConfigurationService> ConfigService { get; } = new();
+
         /// <param name="publisher">
         ///     The publisher the service writes to; when null, one that records the imports in
         ///     <see cref="Imported"/> and keeps state in a fresh <see cref="State"/>.
@@ -145,7 +147,7 @@ public class MyFitnessPalClockTests
                 Mock.Of<IRetryDelayStrategy>(),
                 clock);
 
-            var configService = new Mock<IConnectorConfigurationService>();
+            var configService = ConfigService;
             configService
                 .Setup(s => s.GetSecretsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new Dictionary<string, string>());

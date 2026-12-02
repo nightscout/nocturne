@@ -10,8 +10,8 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// sends without an <see cref="HttpClient"/> the factory built: a WebSocket's handshake, or a
 /// connection that builds an <see cref="HttpClient"/> of its own, and the client itself for a library
 /// that sends with one it is given (<see cref="GuardedClient"/>). What is sent through either passes
-/// the same <see cref="LinkLocalGuardHandler"/>, <see cref="PinnedConnector"/> and telemetry mark as
-/// the client's own requests.
+/// the same <see cref="LinkLocalGuardHandler"/>, <see cref="HeaderValueGuardHandler"/>,
+/// <see cref="PinnedConnector"/> and telemetry mark as the client's own requests.
 /// </summary>
 /// <remarks>
 /// The factory owns the handler. An invoker over it is told not to dispose it, and a dispose that
@@ -22,8 +22,9 @@ internal static class ConnectorClientHandler
 {
     /// <summary>
     /// The handler of <paramref name="clientName"/>, required to be a connector client's: a
-    /// <see cref="LinkLocalGuardHandler"/> in its chain, over a transport that follows no redirects
-    /// and connects through a <see cref="PinnedConnector"/>. The factory answers every name with a
+    /// <see cref="LinkLocalGuardHandler"/> in its chain with a <see cref="HeaderValueGuardHandler"/>
+    /// beneath it, over a transport that follows no redirects and connects through a
+    /// <see cref="PinnedConnector"/>. The factory answers every name with a
     /// handler, and a name's options do not tell a registered client from another once client
     /// defaults configure every name, so the handler itself is read.
     /// </summary>
@@ -83,11 +84,15 @@ internal static class ConnectorClientHandler
 
     private static bool IsGuarded(HttpMessageHandler? handler)
     {
-        var guarded = false;
+        var linkLocal = false;
+        var headerValues = false;
         for (; handler is DelegatingHandler outer; handler = outer.InnerHandler)
-            guarded |= outer is LinkLocalGuardHandler;
+        {
+            linkLocal |= outer is LinkLocalGuardHandler;
+            headerValues |= linkLocal && outer is HeaderValueGuardHandler;
+        }
 
-        return guarded
+        return headerValues
             && handler is SocketsHttpHandler { AllowAutoRedirect: false, ConnectCallback.Target: PinnedConnector };
     }
 }

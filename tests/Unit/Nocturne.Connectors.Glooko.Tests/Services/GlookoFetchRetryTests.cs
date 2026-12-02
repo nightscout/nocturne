@@ -10,6 +10,7 @@ using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Outbound;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
 
@@ -51,6 +52,23 @@ public class GlookoFetchRetryTests
         await act.Should().ThrowAsync<GlookoDataForbiddenException>();
         handler.Requests.Count.Should().Be(1, "the patient code is part of the URL, so retrying it unchanged would 403 again");
         delays.Verify(d => d.ApplyRetryDelayAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 3)]
+    public async Task FetchWithRetry_WhenTheRequestIsNotSent_TriesAgainOnlyWhenTheRefusalIsNotFinal(
+        bool isFinal, int expectedRequests)
+    {
+        var handler = new FakeHttpHandler(_ => throw new OutboundRefusedException("not sent", isFinal));
+        var (service, delays) = BuildService(handler);
+
+        var act = () => service.FetchFromGlookoEndpointWithRetry(Context(), Url);
+
+        await act.Should().ThrowAsync<OutboundRefusedException>().WithMessage("not sent");
+        handler.Requests.Count.Should().Be(expectedRequests);
+        delays.Verify(d => d.ApplyRetryDelayAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()),
+            Times.Exactly(expectedRequests - 1));
     }
 
     private static GlookoSyncContext Context()

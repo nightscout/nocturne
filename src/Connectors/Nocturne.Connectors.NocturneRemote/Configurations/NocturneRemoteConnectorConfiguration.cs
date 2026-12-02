@@ -48,7 +48,7 @@ public class NocturneRemoteConnectorConfiguration : BaseConnectorConfiguration
     /// <summary>
     ///     Direct grant bearer token for the remote instance.
     /// </summary>
-    [ConnectorProperty(ConnectorPropertyKey.AccessToken, Required = true, Secret = true)]
+    [ConnectorProperty(ConnectorPropertyKey.AccessToken, Required = true, Secret = true, SentInHeader = true)]
     public string AccessToken { get; set; } = string.Empty;
 
     /// <summary>
