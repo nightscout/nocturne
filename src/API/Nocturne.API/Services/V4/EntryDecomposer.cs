@@ -73,31 +73,42 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         => DecomposeBatchAsync(entries, origin, edit: false, ct);
 
     /// <inheritdoc />
-    public async Task<UnstoredEntries> MapUnstoredAsync(IReadOnlyList<Entry> entries, CancellationToken ct = default)
+    public async Task ImportSeededAsync(IReadOnlyList<Entry> entries, CancellationToken ct = default)
     {
-        var mapped = new UnstoredEntries();
+        List<SensorGlucose> sensorGlucose = [];
+        List<MeterGlucose> meterGlucose = [];
+        List<Calibration> calibrations = [];
+        var unsupported = 0;
         foreach (var entry in entries)
         {
             switch (entry.Type?.ToLowerInvariant())
             {
                 case "sgv":
-                    mapped.SensorGlucose.Add(await BuildSensorGlucoseAsync(entry, Guid.CreateVersion7(), ct));
+                    sensorGlucose.Add(await BuildSensorGlucoseAsync(entry, Guid.CreateVersion7(), ct));
                     break;
                 case "mbg":
-                    mapped.MeterGlucose.Add(MapToMeterGlucose(entry, Guid.CreateVersion7()));
+                    meterGlucose.Add(MapToMeterGlucose(entry, Guid.CreateVersion7()));
                     break;
                 case "cal":
-                    mapped.Calibrations.Add(MapToCalibration(entry, Guid.CreateVersion7()));
+                    calibrations.Add(MapToCalibration(entry, Guid.CreateVersion7()));
                     break;
                 default:
-                    mapped.Unsupported++;
+                    unsupported++;
                     break;
             }
         }
 
-        await AttributeAsync(mapped.SensorGlucose, DeviceAttributionCategories.SensorGlucose, ct);
-        await AttributeAsync(mapped.MeterGlucose, DeviceAttributionCategories.MeterGlucose, ct);
-        return mapped;
+        await AttributeAsync(sensorGlucose, DeviceAttributionCategories.SensorGlucose, ct);
+        await AttributeAsync(meterGlucose, DeviceAttributionCategories.MeterGlucose, ct);
+        if (unsupported > 0)
+        {
+            throw new ArgumentException(
+                $"{unsupported} entries are of a type Nocturne does not store.", nameof(entries));
+        }
+
+        await _sensorGlucoseRepository.BulkCreateAsync(sensorGlucose, WriteOrigin.Backfill, ct);
+        await _meterGlucoseRepository.BulkCreateAsync(meterGlucose, WriteOrigin.Backfill, ct);
+        await _calibrationRepository.BulkCreateAsync(calibrations, WriteOrigin.Backfill, ct);
     }
 
     /// <summary>

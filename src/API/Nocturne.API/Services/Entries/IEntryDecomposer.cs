@@ -72,22 +72,10 @@ internal interface IEntryDecomposer
         IReadOnlyList<Entry> entries, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
-    /// The rows <paramref name="entries"/> decompose into when none of them is stored yet, mapped and
-    /// attributed to devices as <see cref="DecomposeBatchAsync"/> does, each under a fresh correlation
-    /// id. Nothing is written: the caller inserts them.
+    /// Inserts the rows <paramref name="entries"/> decompose into when none of them is stored yet, mapped and
+    /// attributed to devices as <see cref="DecomposeBatchAsync"/> does, each under a fresh correlation id, with one
+    /// <see cref="WriteOrigin.Backfill"/> bulk create a table.
     /// </summary>
-    Task<UnstoredEntries> MapUnstoredAsync(IReadOnlyList<Entry> entries, CancellationToken ct = default);
-}
-
-/// <summary>The rows of <see cref="IEntryDecomposer.MapUnstoredAsync"/>, by table.</summary>
-internal sealed class UnstoredEntries
-{
-    public List<SensorGlucose> SensorGlucose { get; } = [];
-
-    public List<MeterGlucose> MeterGlucose { get; } = [];
-
-    public List<Calibration> Calibrations { get; } = [];
-
-    /// <summary>Entries of a type Nocturne does not store.</summary>
-    public int Unsupported { get; set; }
+    /// <exception cref="ArgumentException">An entry is of a type Nocturne does not store. No row is inserted.</exception>
+    Task ImportSeededAsync(IReadOnlyList<Entry> entries, CancellationToken ct = default);
 }
