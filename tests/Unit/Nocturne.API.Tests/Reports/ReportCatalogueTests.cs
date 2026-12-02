@@ -245,6 +245,17 @@ public class ReportCatalogueTests(AuthenticationTestFactory factory) : IClassFix
     }
 
     [Fact]
+    public void A_panel_kind_lists_the_fields_it_shows_only_by_name_apart_from_its_columns()
+    {
+        var statistics = Catalogue().Datasets.Single(d => d.Name == "glucose_statistics");
+        var tiles = statistics.PanelKinds.Single(k => k.Name == "stat_tiles");
+
+        tiles.OnRequest.Should().Contain(["gri", "mage"]).And.NotIntersectWith(tiles.Columns);
+        tiles.OnRequest.Should().OnlyContain(f => statistics.Fields.Any(field => field.Name == f));
+        Catalogue().Datasets.Single(d => d.Name == "device_status").PanelKinds.Should().OnlyContain(k => k.OnRequest.Count == 0);
+    }
+
+    [Fact]
     public void Glucose_fields_are_in_the_tenants_unit()
     {
         Catalogue(useMmol: true).Datasets.Single(d => d.Name == "glucose_series").Fields.Single(f => f.Name == "glucose").Unit

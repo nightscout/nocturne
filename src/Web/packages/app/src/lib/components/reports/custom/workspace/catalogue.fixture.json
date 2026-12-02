@@ -907,7 +907,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -1055,7 +1056,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -1175,7 +1177,8 @@
       "aidActivePercent",
       "aidRunningPercent",
       "aidCoveredPercent"
-     ]
+     ],
+     "onRequest": []
     },
     {
      "name": "table",
@@ -1183,7 +1186,8 @@
       "aidActivePercent",
       "aidRunningPercent",
       "aidCoveredPercent"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [],
@@ -1263,7 +1267,8 @@
       "delivered",
       "scheduled",
       "origin"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -1440,7 +1445,8 @@
       "weight",
       "bodyFat",
       "leanMass"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -1642,7 +1648,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -1788,7 +1795,8 @@
       "siteHoursLeft",
       "insulinOnBoard",
       "carbsOnBoard"
-     ]
+     ],
+     "onRequest": []
     },
     {
      "name": "table",
@@ -1798,7 +1806,8 @@
       "siteHoursLeft",
       "insulinOnBoard",
       "carbsOnBoard"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [],
@@ -2020,7 +2029,8 @@
       "cob",
       "targetLow",
       "targetHigh"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -2416,7 +2426,8 @@
       "totalBasal",
       "totalCarbs",
       "partial"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -2719,7 +2730,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -2866,7 +2878,8 @@
       "pumpBattery",
       "uploaderBattery",
       "sensorAgeHours"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -3070,7 +3083,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -4983,7 +4997,8 @@
       "netInsulin",
       "gramsPerUnit",
       "summary"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -5313,7 +5328,8 @@
       "inRange",
       "high",
       "veryHigh"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -5626,7 +5642,8 @@
       "aboveTightRange",
       "high",
       "veryHigh"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -5966,7 +5983,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -6166,7 +6184,8 @@
       "iob",
       "cob",
       "basalRate"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -6676,6 +6695,198 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "gri",
+     "label": "Glycemic risk index",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "highMinutesPerDay",
+     "label": "Time high per day",
+     "kind": "number",
+     "unit": "min",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "highEpisodesPerDay",
+     "label": "High episodes per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "lowMinutesPerDay",
+     "label": "Time low per day",
+     "kind": "number",
+     "unit": "min",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "lowEpisodesPerDay",
+     "label": "Low episodes per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "median",
+     "label": "Median glucose",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "lbgi",
+     "label": "LBGI",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "hbgi",
+     "label": "HBGI",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "mage",
+     "label": "MAGE",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "conga",
+     "label": "CONGA",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "adrr",
+     "label": "ADRR",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "basalPerDay",
+     "label": "Basal per day",
+     "kind": "number",
+     "unit": "U",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "bolusesPerDay",
+     "label": "Manual boluses per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "icr",
+     "label": "Carb ratio",
+     "kind": "number",
+     "unit": "g/U",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "daysWithData",
+     "label": "Days with data",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "readingsPerDay",
+     "label": "Readings per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [],
@@ -6703,6 +6914,24 @@
       "tdd",
       "basalPercent",
       "carbsPerDay"
+     ],
+     "onRequest": [
+      "gri",
+      "highMinutesPerDay",
+      "highEpisodesPerDay",
+      "lowMinutesPerDay",
+      "lowEpisodesPerDay",
+      "median",
+      "lbgi",
+      "hbgi",
+      "mage",
+      "conga",
+      "adrr",
+      "basalPerDay",
+      "bolusesPerDay",
+      "icr",
+      "daysWithData",
+      "readingsPerDay"
      ]
     },
     {
@@ -6728,6 +6957,24 @@
       "tdd",
       "basalPercent",
       "carbsPerDay"
+     ],
+     "onRequest": [
+      "gri",
+      "highMinutesPerDay",
+      "highEpisodesPerDay",
+      "lowMinutesPerDay",
+      "lowEpisodesPerDay",
+      "median",
+      "lbgi",
+      "hbgi",
+      "mage",
+      "conga",
+      "adrr",
+      "basalPerDay",
+      "bolusesPerDay",
+      "icr",
+      "daysWithData",
+      "readingsPerDay"
      ]
     }
    ],
@@ -6808,7 +7055,8 @@
       "bpm",
       "bpmMin",
       "bpmMax"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -7044,7 +7292,8 @@
      "columns": [
       "day",
       "hba1c"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -7201,7 +7450,8 @@
      "columns": [
       "time",
       "meterGlucose"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -7543,7 +7793,8 @@
       "unit",
       "verdict",
       "color"
-     ]
+     ],
+     "onRequest": []
     },
     {
      "name": "table",
@@ -7559,7 +7810,8 @@
       "unit",
       "verdict",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [],
@@ -7782,7 +8034,8 @@
       "tdd",
       "basalPercent",
       "carbsPerDay"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -8072,7 +8325,8 @@
       "time",
       "trendRate",
       "noise"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -8483,7 +8737,8 @@
       "noValueReason",
       "rejected",
       "rejections"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -8793,7 +9048,8 @@
      "columns": [
       "overnightSleep",
       "sleepNightsPercent"
-     ]
+     ],
+     "onRequest": []
     },
     {
      "name": "table",
@@ -8808,7 +9064,8 @@
       "remSleep",
       "awake",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -9031,7 +9288,8 @@
       "hrv",
       "spo2",
       "breathingRate"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -9301,7 +9559,8 @@
       "hrv",
       "spo2",
       "breathingRate"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -9597,7 +9856,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -9745,7 +10005,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -9878,14 +10139,16 @@
      "columns": [
       "stepsPerDay",
       "stepDaysPercent"
-     ]
+     ],
+     "onRequest": []
     },
     {
      "name": "table",
      "columns": [
       "time",
       "steps"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -10118,7 +10381,8 @@
      "columns": [
       "alarmsPerDay",
       "warningsPerDay"
-     ]
+     ],
+     "onRequest": []
     },
     {
      "name": "table",
@@ -10128,7 +10392,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -10276,7 +10541,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -10490,7 +10756,8 @@
       "durationMinutes",
       "automatic",
       "detail"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
