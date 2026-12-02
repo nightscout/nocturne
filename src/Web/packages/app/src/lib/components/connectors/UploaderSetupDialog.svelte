@@ -119,6 +119,13 @@
           <div class="border-b pb-4 mb-4">
             <AapsClientSetupCode instanceUrl={window.location.origin} />
           </div>
+        {:else if selectedUploader?.id === "rockit"}
+          <div class="border-b pb-4 mb-4">
+            <p class="text-sm text-muted-foreground">
+              In Rockit, open Uploads, select Add an upload, then select Nocturne. Enter the Nocturne URL
+              below in Your Nocturne's address. Rockit opens your browser. Sign in there and allow Rockit.
+            </p>
+          </div>
         {/if}
 
         <!-- Connection Info -->
@@ -207,13 +214,6 @@
                 settings, paste the URL into Nightscout URL and the API token into NS access token.
               </p>
             {/if}
-          {/if}
-
-          {#if selectedUploader.id === "rockit"}
-            <p class="text-sm text-muted-foreground">
-              In Rockit, open Uploads, select Add an upload, then select Nocturne. Enter the URL.
-              Rockit opens your browser. Sign in there and allow Rockit to send your records.
-            </p>
           {/if}
 
         <Separator />
