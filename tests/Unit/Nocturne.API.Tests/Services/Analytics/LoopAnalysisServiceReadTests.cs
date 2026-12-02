@@ -86,7 +86,7 @@ public class LoopAnalysisServiceReadTests
             .ReturnsAsync(new TherapyTimeline([
                 new TherapySegment(0, long.MaxValue,
                     new TherapySnapshot(5.0, TherapySnapshot.DefaultCarbsPerHour,
-                        null, null, 0, null, null, null)),
+                        null, null, 0, null, null)),
             ]));
 
         return new LoopAnalysisService(

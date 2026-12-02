@@ -150,8 +150,7 @@ public class IobCalculatorTests
         ccpPercentage: null,
         ccpTimeshiftMs: 0,
         sensitivityEntries: new[] { new ScheduleEntry { TimeAsSeconds = 0, Value = DefaultSensitivity } },
-        carbRatioEntries: null,
-        basalEntries: new[] { new ScheduleEntry { TimeAsSeconds = 0, Value = DefaultBasalRate } });
+        carbRatioEntries: null);
 
     [Fact]
     public void CalcBolus_SnapshotOverload_MatchesAsyncResolverPath()
@@ -557,7 +556,9 @@ public class IobCalculatorTests
         var timeline = new TherapyTimeline([new TherapySegment(now - 60 * 60_000L, now + 1, MatchingSnapshot())]);
 
         var ticks = IobCobSeries.Build(
-            _calculator, Mock.Of<ICobCalculator>(), [], [], LoopStream(now), PumpSuspensions.None, timeline, new ScheduledBasal(timeline.BasalSegments(), []), null, now, now, now, 5 * 60_000L);
+            _calculator, Mock.Of<ICobCalculator>(), [], [], LoopStream(now), PumpSuspensions.None, timeline,
+            new ScheduledBasal(MockBasalSegments.Over(now - 60 * 60_000L, now + 1, [new ScheduleEntry { TimeAsSeconds = 0, Value = DefaultBasalRate }]), []),
+            null, now, now, now, 5 * 60_000L);
 
         Assert.Equal(LoopStreamBasalIob, ticks.Single().Iob, 0.002);
     }

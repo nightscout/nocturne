@@ -25,6 +25,7 @@ public sealed class IobCobReader(
     ITempBasalRepository tempBasalRepository,
     ICarbIntakeRepository carbIntakeRepository,
     ITherapyTimelineResolver therapyTimelineResolver,
+    IBasalSegmentService basalSegments,
     IStateSpanRepository stateSpanRepository,
     IApsSnapshotRepository apsSnapshotRepository,
     IPumpSnapshotRepository pumpSnapshotRepository,
@@ -124,7 +125,7 @@ public sealed class IobCobReader(
 
         var timeline = await therapyTimelineResolver.BuildAsync(window.TherapyStart, window.TimelineEnd, ct: ct);
         var scheduled = new ScheduledBasal(
-            timeline.BasalSegments(),
+            await basalSegments.GetSegmentsAsync(window.TherapyStart, window.TimelineEnd, ct).ToListAsync(ct),
             await ScheduledBasal.OverridesAsync(stateSpanRepository, window.TherapyStart, window.OverrideEnd, ct));
 
         var deviceFrom = window.DeviceReadStart.ToUtcDateTime();

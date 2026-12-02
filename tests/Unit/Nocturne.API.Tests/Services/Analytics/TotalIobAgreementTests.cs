@@ -17,10 +17,13 @@ using Nocturne.API.Services.ChartData.Stages;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Profiles;
+using Nocturne.API.Services.Profiles.Resolvers;
+using Nocturne.API.Tests.Services.Glucose;
 using Nocturne.API.Tests.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Clinical.Treatments;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Legacy;
@@ -70,7 +73,11 @@ public class TotalIobAgreementTests
     private static readonly DateTimeOffset Reading = new(2024, 1, 15, 10, 0, 0, TimeSpan.Zero);
     private static readonly long ReadingMills = Reading.ToUnixTimeMilliseconds();
 
-    private readonly IobCalculator _calculator;
+    private readonly Mock<ITherapySettingsResolver> _therapy = new();
+    private readonly Mock<ISensitivityResolver> _sensitivity = new();
+    private IobCalculator _calculator;
+    private IBasalSegmentService _segments = MockBasalSegments.Flat(1.0).Object;
+    private ITherapyTimelineResolver _timeline;
     private readonly Mock<ICobCalculator> _cob = new();
     private readonly Mock<ITherapyTimelineResolver> _timelines = new();
     private readonly Mock<ICarbIntakeRepository> _carbs = new();
@@ -81,10 +88,8 @@ public class TotalIobAgreementTests
 
     public TotalIobAgreementTests()
     {
-        var therapy = new Mock<ITherapySettingsResolver>();
-        therapy.Setup(t => t.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(3.0);
-        var sensitivity = new Mock<ISensitivityResolver>();
-        sensitivity.Setup(s => s.GetSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(95.0);
+        _therapy.Setup(t => t.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(3.0);
+        _sensitivity.Setup(s => s.GetSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(95.0);
         _aps.Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool _, CancellationToken _) =>
                 (IEnumerable<ApsSnapshot>)_apsRows.Where(s => s.Timestamp >= from && s.Timestamp <= to)
@@ -100,7 +105,7 @@ public class TotalIobAgreementTests
             .ReturnsAsync((DateTime from, DateTime to, CancellationToken _) =>
                 (IReadOnlyList<PumpIobPoint>)PumpPoints(from, to));
         _calculator = new IobCalculator(
-            therapy.Object, sensitivity.Object, MockBasalSegments.Flat(1.0).Object, _aps.Object, _pump.Object, MockStateSpans.Empty().Object);
+            _therapy.Object, _sensitivity.Object, _segments, _aps.Object, _pump.Object, MockStateSpans.Empty().Object);
 
         _cob
             .Setup(c => c.CalculateTotalAsync(
@@ -117,12 +122,12 @@ public class TotalIobAgreementTests
 
         var snapshot = new TherapySnapshot(
             3.0, 30.0, null, null, 0,
-            [new ScheduleEntry { TimeAsSeconds = 0, Value = 95.0 }], null,
-            [new ScheduleEntry { TimeAsSeconds = 0, Value = 1.0 }]);
+            [new ScheduleEntry { TimeAsSeconds = 0, Value = 95.0 }], null);
         _timelines
             .Setup(r => r.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((long from, long to, string? _, CancellationToken _) =>
                 new TherapyTimeline([new TherapySegment(from, to, snapshot)]));
+        _timeline = _timelines.Object;
     }
 
     private List<ApsIobCobPoint> ApsPoints(DateTime from, DateTime to) =>
@@ -152,8 +157,8 @@ public class TotalIobAgreementTests
     private IobCobReader Reader(
         long at, IBolusRepository? boluses = null, ITempBasalRepository? temps = null, IStateSpanRepository? spans = null) =>
         new IobCobReader(
-            _calculator, _cob.Object, boluses ?? Boluses(at), temps ?? TempBasals(at), _carbs.Object, _timelines.Object,
-            spans ?? MockStateSpans.Empty().Object, _aps.Object, _pump.Object, TestTenantCache.Create(), NullLogger<IobCobReader>.Instance);
+            _calculator, _cob.Object, boluses ?? Boluses(at), temps ?? TempBasals(at), _carbs.Object, _timeline,
+            _segments, spans ?? MockStateSpans.Empty().Object, _aps.Object, _pump.Object, TestTenantCache.Create(), NullLogger<IobCobReader>.Instance);
 
     private IobController V1(IobCobReader reader) =>
         new(_calculator, reader, reader, new FakeTimeProvider(Reading));
@@ -214,6 +219,95 @@ public class TotalIobAgreementTests
         retrospectiveTimeline.BolusIob.Should().Be(BolusPart);
         retrospectiveTimeline.BasalIob.Should().Be(BasalPart);
         (retrospectiveTimeline.BolusIob + retrospectiveTimeline.BasalIob).Should().BeApproximately(retrospectiveTimeline.Iob, 1e-9);
+    }
+
+    /// <summary>
+    /// A stored basal schedule of 1 U/h and no therapy settings, read through the real resolvers. The
+    /// timeline resolver gives DIA, ISF and CR only, so every reader takes the schedule from the segment
+    /// service, and the forecast from the point resolver, which reads the same versions.
+    /// </summary>
+    private BasalRateResolver StoredScheduleWithoutTherapySettings()
+    {
+        var activeProfile = ActiveProfileResolverMock.WithDefault();
+        activeProfile
+            .Setup(a => a.GetProfileSpansForRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long from, long to, CancellationToken _) =>
+                (IReadOnlyList<ProfileSpan>)[new ProfileSpan("Default", from, to, null)]);
+        var schedules = new Mock<IBasalScheduleRepository>();
+        schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new BasalSchedule
+            {
+                ProfileName = "Default",
+                Timestamp = Reading.AddDays(-7).UtcDateTime,
+                Entries = [new ScheduleEntry { Time = "00:00", TimeAsSeconds = 0, Value = 1.0 }],
+            },
+        ]);
+        _therapy.Setup(t => t.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        var cache = TestTenantCache.Create(new MemoryCache(new MemoryCacheOptions()));
+
+        _segments = new BasalSegmentService(
+            activeProfile.Object, schedules.Object, Mock.Of<ITherapySettingsRepository>(),
+            Mock.Of<IPatientRecordRepository>(), cache);
+        _timeline = new TherapyTimelineResolver(
+            _therapy.Object, activeProfile.Object, Mock.Of<ITherapySettingsRepository>(),
+            Mock.Of<ISensitivityScheduleRepository>(), Mock.Of<ICarbRatioScheduleRepository>(),
+            new ProfileVersionCache(cache), NullLogger<TherapyTimelineResolver>.Instance);
+        _calculator = new IobCalculator(
+            _therapy.Object, _sensitivity.Object, _segments, _aps.Object, _pump.Object, MockStateSpans.Empty().Object);
+        return new BasalRateResolver(
+            schedules.Object, Mock.Of<ITherapySettingsRepository>(), Mock.Of<IPatientRecordRepository>(),
+            activeProfile.Object, new ProfileVersionCache(cache), NullLogger<BasalRateResolver>.Instance);
+    }
+
+    [Fact]
+    public async Task ABasalScheduleWithoutTherapySettings_LiveChartAndRetrospective_ReportTheSameNetBasal()
+    {
+        StoredScheduleWithoutTherapySettings();
+        var (v1, v1Hourly) = await V1Async();
+        var (retrospective, retrospectiveTimeline) = await RetrospectiveAsync();
+
+        v1.Iob.Should().Be(Total);
+        v1.BasalIob.Should().Be(BasalPart);
+        (await AlertsAsync()).Should().Be(TotalAsDecimal);
+        (await ChartAsync()).Should().BeApproximately(Total, 1e-9);
+        v1Hourly.TotalIOB.Should().BeApproximately(Total, 1e-9);
+        v1Hourly.BasalIOB.Should().Be(BasalPart);
+        retrospective.Total.Should().Be(Total);
+        retrospective.Basal.Should().Be(BasalPart);
+        retrospectiveTimeline.Iob.Should().Be(Total);
+        retrospectiveTimeline.BasalIob.Should().Be(BasalPart);
+    }
+
+    [Fact]
+    public async Task ABasalScheduleWithoutTherapySettings_TheForecastIsGivenItsRateAndTheSuspend()
+    {
+        var basalRate = StoredScheduleWithoutTherapySettings();
+        var entries = new Mock<IEntryService>();
+        entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new Entry { Sgv = 110, Mgdl = 110, Mills = ReadingMills }]);
+        var treatments = new Mock<ITreatmentService>();
+        treatments
+            .Setup(t => t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                new Treatment { EventType = TreatmentTypes.CorrectionBolus, Insulin = 0.5, Mills = ReadingMills - 30 * Minute },
+                new Treatment { EventType = TreatmentTypes.TempBasal, Rate = 0, Duration = 30, Mills = ReadingMills - 30 * Minute },
+            ]);
+        var service = new PredictionServiceTests.TestablePredictionService(
+            entries.Object, treatments.Object, basalRate, _sensitivity.Object, Mock.Of<ICarbRatioResolver>(),
+            Mock.Of<ITargetRangeResolver>(), _therapy.Object, Mock.Of<IPatientInsulinRepository>(),
+            new FakeTimeProvider(Reading), NullLogger<PredictionService>.Instance)
+        {
+            Version = "test",
+            Status = new Nocturne.Core.Oref.Models.GlucoseStatus { Glucose = 110 },
+        };
+
+        await Assert.ThrowsAsync<PredictionServiceTests.StopAtIob>(() => service.GetPredictionsAsync());
+
+        service.Profile!.CurrentBasal.Should().Be(1.0);
+        service.Treatments!.Select(t => (t.EventType, t.Rate)).Should().Equal(
+            (TreatmentTypes.CorrectionBolus, (double?)null), (TreatmentTypes.TempBasal, 0));
     }
 
     // The device path: beside the same bolus and suspend, a recent device snapshot holds instead of
@@ -292,7 +386,7 @@ public class TotalIobAgreementTests
             .ReturnsAsync([]);
         var stage = new IobCobComputeStage(
             _calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, basalSeries.Object,
-            _timelines.Object, TestTenantCache.Create(new MemoryCache(new MemoryCacheOptions())),
+            _timeline, _segments, TestTenantCache.Create(new MemoryCache(new MemoryCacheOptions())),
             NullLogger<IobCobComputeStage>.Instance);
 
         var result = await stage.ExecuteAsync(new ChartDataContext
@@ -681,7 +775,7 @@ public class TotalIobAgreementTests
         entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var reader = Reader(ReadingMills);
         var controller = new RetrospectiveController(
-            entries.Object, TempBasals(ReadingMills), Boluses(ReadingMills), _timelines.Object, MockStateSpans.Empty().Object, reader, reader,
+            entries.Object, TempBasals(ReadingMills), Boluses(ReadingMills), _segments, MockStateSpans.Empty().Object, reader, reader,
             TimeProvider.System, NullLogger<RetrospectiveController>.Instance);
         var http = new DefaultHttpContext();
         http.Items["GrantedScopes"] = new HashSet<string> { Scope.GlucoseRead, Scope.TreatmentsRead };

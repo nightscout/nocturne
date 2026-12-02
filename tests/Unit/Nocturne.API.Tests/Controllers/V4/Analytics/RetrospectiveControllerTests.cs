@@ -13,6 +13,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Mocks;
@@ -30,6 +31,7 @@ public class RetrospectiveControllerTests
     private readonly Mock<ITempBasalRepository> _tempBasalRepoMock = new();
     private readonly Mock<IStateSpanRepository> _stateSpans = MockStateSpans.Empty();
     private readonly Mock<ITherapyTimelineResolver> _therapyTimelineResolverMock = new();
+    private readonly Mock<IBasalSegmentService> _basalSegments = MockBasalSegments.Flat(0.8);
     private readonly Mock<ILogger<RetrospectiveController>> _loggerMock = new();
 
     public RetrospectiveControllerTests()
@@ -37,13 +39,12 @@ public class RetrospectiveControllerTests
         _therapyTimelineResolverMock
             .Setup(r => r.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((long from, long to, string? _, CancellationToken _) =>
-                new TherapyTimeline([new TherapySegment(from, to, FlatSchedule(0.8))]));
+                new TherapyTimeline([new TherapySegment(from, to, Therapy())]));
     }
 
-    private static TherapySnapshot FlatSchedule(double basalRate) => new(
+    private static TherapySnapshot Therapy() => new(
         3.0, TherapySnapshot.DefaultCarbsPerHour, null, null, 0,
-        [new ScheduleEntry { TimeAsSeconds = 0, Value = 95.0 }], null,
-        [new ScheduleEntry { TimeAsSeconds = 0, Value = basalRate }]);
+        [new ScheduleEntry { TimeAsSeconds = 0, Value = 95.0 }], null);
 
     private void SetupOverride(DateTime start, DateTime end, double factor) =>
         _stateSpans
@@ -73,8 +74,8 @@ public class RetrospectiveControllerTests
     private RetrospectiveController CreateController(TimeProvider? timeProvider = null)
     {
         var reader = new IobCobReader(_iobCalculatorMock.Object, _cobCalculatorMock.Object, _bolusRepoMock.Object,
-            _tempBasalRepoMock.Object, _carbIntakeRepoMock.Object, _therapyTimelineResolverMock.Object, _stateSpans.Object,
-            Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
+            _tempBasalRepoMock.Object, _carbIntakeRepoMock.Object, _therapyTimelineResolverMock.Object, _basalSegments.Object,
+            _stateSpans.Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
             TestTenantCache.Create(partition: null), NullLogger<IobCobReader>.Instance);
         return CreateController(reader, timeProvider);
     }
@@ -85,11 +86,11 @@ public class RetrospectiveControllerTests
             _entryServiceMock.Object,
             _tempBasalRepoMock.Object,
             _bolusRepoMock.Object,
-            _therapyTimelineResolverMock.Object,
+            _basalSegments.Object,
             _stateSpans.Object,
             new IobCobReader(_iobCalculatorMock.Object, _cobCalculatorMock.Object, _bolusRepoMock.Object,
-                _tempBasalRepoMock.Object, _carbIntakeRepoMock.Object, _therapyTimelineResolverMock.Object, _stateSpans.Object,
-                Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
+                _tempBasalRepoMock.Object, _carbIntakeRepoMock.Object, _therapyTimelineResolverMock.Object, _basalSegments.Object,
+                _stateSpans.Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
                 TestTenantCache.Create(partition: null), NullLogger<IobCobReader>.Instance),
             seriesReader,
             timeProvider ?? TimeProvider.System,
@@ -415,11 +416,9 @@ public class RetrospectiveControllerTests
     }
 
     private void SetupNoBasalSchedule() =>
-        _therapyTimelineResolverMock
-            .Setup(r => r.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((long from, long to, string? _, CancellationToken _) =>
-                new TherapyTimeline([new TherapySegment(from, to, new TherapySnapshot(
-                    3.0, TherapySnapshot.DefaultCarbsPerHour, null, null, 0, null, null, null))]));
+        _basalSegments
+            .Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Returns(AsyncEnumerable.Empty<BasalSegment>());
 
     [Fact]
     public async Task GetBasalTimeline_WithNoBasalSchedule_ShowsNoRateOutsideATemp()
@@ -490,7 +489,7 @@ public class RetrospectiveControllerTests
         var reader = new Mock<IIobCobSeriesReader>();
         reader
             .Setup(r => r.ReadSeriesAsync(It.IsAny<IobCobSeriesWindow>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IobCobSeriesReading([], [], [], [], PumpSuspensions.None, new TherapyTimeline([new TherapySegment(0, 1, FlatSchedule(0.8))]), new ScheduledBasal([], [])));
+            .ReturnsAsync(new IobCobSeriesReading([], [], [], [], PumpSuspensions.None, new TherapyTimeline([new TherapySegment(0, 1, Therapy())]), new ScheduledBasal([], [])));
         using var cts = new CancellationTokenSource();
         var now = new DateTimeOffset(2024, 1, 15, 13, 7, 0, TimeSpan.Zero);
 

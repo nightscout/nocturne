@@ -68,11 +68,12 @@ public class DemoLoopAnalysisTests(ITestOutputHelper output)
             [.. values.Select(v => new ScheduleEntry { Time = v.Time, Value = v.Value, TimeAsSeconds = v.TimeAsSeconds })];
         var snapshot = new TherapySnapshot(
             profile.Dia, profile.CarbsHr, Zone, null, 0,
-            Entries(profile.Sens), Entries(profile.CarbRatio), Entries(profile.Basal));
+            Entries(profile.Sens), Entries(profile.CarbRatio));
         var timeline = new TherapyTimeline([new TherapySegment(from - DailyProfileCalculator.ActingMs, to + 1, snapshot)]);
 
         var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(temps, PumpSuspensions.None, to);
-        var scheduled = new ScheduledBasal(timeline.BasalSegments(), []);
+        var scheduled = new ScheduledBasal(
+            [.. Clip(schedule, from - DailyProfileCalculator.ActingMs, to + 1).ToBlockingEnumerable()], []);
         var series = builder.BuildAsync(clipped, from, to, []).GetAwaiter().GetResult();
         var iob = new IobCalculator(null!, null!, null!, null!, null!, null!);
         var cob = new CobCalculator(NullLogger<CobCalculator>.Instance, iob, null!, null!, null!, null!);
