@@ -15,12 +15,13 @@ namespace Nocturne.API.Tests.Integration.Migration;
 /// </summary>
 /// <remarks>
 /// Every fixture's database is on one MongoDB container per test process, started by the first
-/// fixture to need it. Testcontainers' reaper removes it when the process exits.
+/// fixture to need it; a start that fails is tried again by the next fixture. Testcontainers' reaper
+/// removes it when the process exits (unless Ryuk is disabled, e.g. TESTCONTAINERS_RYUK_DISABLED).
 /// </remarks>
 public class MigrationTestFixture : IAsyncLifetime
 {
-    private static readonly Lazy<Task<MongoDbContainer>> SharedMongo =
-        new(StartMongoAsync, LazyThreadSafetyMode.ExecutionAndPublication);
+    private static readonly Lock SharedMongoLock = new();
+    private static Task<MongoDbContainer>? _sharedMongo;
 
     private MongoDbContainer? _mongoContainer;
     private FakeNightscout? _mockNightscout;
@@ -73,16 +74,36 @@ public class MigrationTestFixture : IAsyncLifetime
         }
     }
 
+    private static Task<MongoDbContainer> SharedMongoAsync()
+    {
+        lock (SharedMongoLock)
+        {
+            if (_sharedMongo is null || _sharedMongo.IsFaulted || _sharedMongo.IsCanceled)
+                _sharedMongo = StartMongoAsync();
+            return _sharedMongo;
+        }
+    }
+
     private static async Task<MongoDbContainer> StartMongoAsync()
     {
         var container = new MongoDbBuilder("mongo:7").Build();
-        await container.StartAsync();
-        return container;
+        var started = false;
+        try
+        {
+            await container.StartAsync();
+            started = true;
+            return container;
+        }
+        finally
+        {
+            if (!started)
+                await container.DisposeAsync();
+        }
     }
 
     public async Task InitializeAsync()
     {
-        _mongoContainer = await SharedMongo.Value;
+        _mongoContainer = await SharedMongoAsync();
 
         // Seed MongoDB with fixture data
         var client = new MongoClient(MongoConnectionString);
