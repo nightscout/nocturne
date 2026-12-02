@@ -116,6 +116,15 @@ export interface ChartStateSpanDto {
 	profileActivation?: ProfileActivationDto | undefined;
 }
 
+export interface ChartTemporaryTargetDto {
+	id?: string;
+	startMills?: number;
+	endMills?: number | undefined;
+	low?: number;
+	high?: number;
+	reason?: string | undefined;
+}
+
 export interface BasalDeliverySpanDto {
 	id?: string;
 	startMills?: number;
@@ -165,6 +174,7 @@ export interface DashboardChartDataDto {
 	pumpModeSpans?: ChartStateSpanDto[];
 	profileSpans?: ChartStateSpanDto[];
 	overrideSpans?: ChartStateSpanDto[];
+	temporaryTargetSpans?: ChartTemporaryTargetDto[];
 	activitySpans?: ChartStateSpanDto[];
 	tempBasalSpans?: ChartStateSpanDto[];
 	basalDeliverySpans?: BasalDeliverySpanDto[];
