@@ -1248,11 +1248,11 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         ], WriteOrigin.Live);
     }
 
-    /// <summary>Stores an open pump-mode span arriving at <paramref name="arrivedAt"/>, written apart from the fold, as another source writes one.</summary>
     private Task StoreSpanAsync(
         DateTime arrivedAt, string id, PumpModeState state, DateTime start, string source = "other") =>
         StoreSpanAsync(arrivedAt, id, state.ToString(), start, source);
 
+    /// <summary>Stores an open pump-mode span arriving at <paramref name="arrivedAt"/>, written apart from the fold, as another source writes one.</summary>
     private async Task StoreSpanAsync(
         DateTime arrivedAt, string id, string state, DateTime start, string source = "other")
     {
