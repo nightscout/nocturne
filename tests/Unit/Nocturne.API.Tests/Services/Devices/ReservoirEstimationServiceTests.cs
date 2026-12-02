@@ -39,7 +39,7 @@ public class ReservoirEstimationServiceTests
             Mock.Of<IBasalInjectionRepository>(), _stateSpans.Object, _basalSegments.Object,
             _therapySettings.Object, Mock.Of<IStatisticsService>(), TimeProvider.System);
         _sut = new ReservoirEstimationService(
-            _pumpSnapshots.Object, _boluses.Object, _tempBasals.Object, _stateSpans.Object, insulinDelivery,
+            _pumpSnapshots.Object, _boluses.Object, _tempBasals.Object, _stateSpans.Object, _basalSegments.Object, insulinDelivery,
             new FakeTimeProvider(new DateTimeOffset(Now)), _logger);
     }
 
@@ -167,15 +167,18 @@ public class ReservoirEstimationServiceTests
     }
 
     [Fact]
-    public async Task ScheduledFallback_TenantWithoutTherapySettings_CountsNothing()
+    public async Task ScheduledFallback_TenantWithoutTherapySettings_CountsTheSegmentServiceStandIn()
     {
         SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
         SetupBoluses(MakeBolus(2));
         _therapySettings.Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        // The 1.0 U/h stand-in IBasalSegmentService answers when there are no therapy settings.
+        SetupSegments(new BasalSegment(Mills(Now.AddHours(-10)), Mills(Now), 1.0, 1.0, "Default"));
+        MockStateSpans.Hold(_stateSpans, MockStateSpans.Suspension(Mills(Now.AddHours(-3)), Mills(Now.AddHours(-2))));
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate!.Units.Should().Be(98m);
+        estimate!.Units.Should().Be(89m);
     }
 
     [Fact]

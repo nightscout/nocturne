@@ -141,9 +141,10 @@ public sealed class InsulinDeliveryReader(
     /// One <see cref="TempBasalOrigin.Scheduled"/> temp basal per step of <see cref="ScheduledBasal"/> over
     /// <c>[startUtc, endUtc]</c>, leaving out the time of <paramref name="suspensions"/>: a suspended pump
     /// delivers nothing, and <see cref="StatisticsService.ClipOverlappingTempBasals"/> reads a suspension as
-    /// no delivery. The schedule is the profile's, read by <see cref="ReadProfileBasalSegmentsAsync"/> unless
-    /// the caller passes <paramref name="profileSegments"/>, under the override scale factors, which the
-    /// caller may pass as <paramref name="overrides"/>.
+    /// no delivery; <paramref name="untilMills"/> bounds a suspension still open. The schedule is the
+    /// profile's, read by <see cref="ReadProfileBasalSegmentsAsync"/> unless the caller passes
+    /// <paramref name="profileSegments"/>, under the override scale factors, which the caller may pass as
+    /// <paramref name="overrides"/>.
     /// </summary>
     public async Task<List<TempBasal>> ScheduledBasalPiecesAsync(
         DateTime startUtc,

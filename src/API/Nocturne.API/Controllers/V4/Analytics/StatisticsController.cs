@@ -106,10 +106,8 @@ public class StatisticsController : ControllerBase
         StatisticsService.UntilMills(endUtc, _timeProvider.GetUtcNow());
 
     /// <summary>
-    /// Appends one <see cref="TempBasalOrigin.Scheduled"/> TempBasal per step of
-    /// <see cref="ScheduledBasal"/> when the pump reported none, leaving out the time of
-    /// <paramref name="suspensions"/>, which <see cref="StatisticsService.ClipOverlappingTempBasals"/> reads as
-    /// no delivery.
+    /// Appends <see cref="InsulinDeliveryReader.ScheduledBasalPiecesAsync"/> when the pump reported no
+    /// temp basal and the caller holds no basal injections.
     /// </summary>
     /// <remarks>
     /// <paramref name="recordedBasal"/> is basal delivered by a route other than TempBasals. One

@@ -1,8 +1,10 @@
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Devices;
@@ -35,8 +37,8 @@ public interface IReservoirEstimationService
 /// Anchors on the newest exact reservoir reading (an uploaded level or a manual
 /// reservoir report) and subtracts insulin delivered since: boluses plus temp-basal
 /// segments (clipped per <see cref="StatisticsService.ClipOverlappingTempBasals"/>),
-/// falling back to the scheduled basal, less the time the pump was suspended, when the window has no temp basals or
-/// algorithm boluses (non-AID pumps). A newer capped reading ("50+") acts as a floor:
+/// falling back to the scheduled basal, less the time the pump was suspended, when the window has no
+/// temp basals or algorithm boluses (non-AID pumps). A newer capped reading ("50+") acts as a floor:
 /// the true level is at least the bound, so a lower estimate is raised to it and
 /// flagged as a lower bound.
 /// </summary>
@@ -51,6 +53,7 @@ internal sealed class ReservoirEstimationService(
     IBolusRepository boluses,
     ITempBasalRepository tempBasals,
     IStateSpanRepository stateSpans,
+    IBasalSegmentService basalSegments,
     InsulinDeliveryReader insulinDelivery,
     TimeProvider timeProvider,
     ILogger<ReservoirEstimationService> logger) : IReservoirEstimationService
@@ -163,7 +166,9 @@ internal sealed class ReservoirEstimationService(
         if (!anyTempBasalDelivery && !bolusRecords.Any(b => b.Kind == BolusKind.Algorithm))
         {
             var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(stateSpans, from, to, ct);
-            foreach (var piece in await insulinDelivery.ScheduledBasalPiecesAsync(from, to, suspensions, toMs, ct))
+            var schedule = await basalSegments.GetSegmentsAsync(from.ToMills(), toMs, ct).ToListAsync(ct);
+            foreach (var piece in await insulinDelivery.ScheduledBasalPiecesAsync(
+                from, to, suspensions, toMs, ct, schedule))
                 total += StatisticsService.GetTempBasalInsulin(piece) ?? 0;
         }
 
