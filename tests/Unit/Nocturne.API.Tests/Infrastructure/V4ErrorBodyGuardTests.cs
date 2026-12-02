@@ -15,7 +15,8 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// or <c>StatusCode(status, body)</c> with the status in a variable.
 /// The inline 400 problem scan reads only a <c>statusCode:</c> named argument or a <c>Status =</c> initializer
 /// with a literal 400, within a call nested at most two parentheses deep, so it does not see a status passed
-/// by position, held in a variable, or set in a <c>ProblemWithCode</c> call.
+/// by position, held in a variable, computed in the argument (a conditional or a <c>switch</c>), or set in a
+/// <c>ProblemWithCode</c> call, nor a call whose string literal holds an unbalanced parenthesis.
 /// </remarks>
 [Trait("Category", "Unit")]
 public class V4ErrorBodyGuardTests
@@ -45,7 +46,7 @@ public class V4ErrorBodyGuardTests
 
     /// <summary>
     /// The 400 problems built inline because <c>BadRequestProblem</c> cannot say them, by the file and the
-    /// start of the call with its whitespace collapsed.
+    /// start of the call with its whitespace collapsed. Each entry names one call.
     /// </summary>
     private static readonly (string Path, string Call, string Reason)[] InlineBadRequestProblems =
     [
@@ -66,9 +67,9 @@ public class V4ErrorBodyGuardTests
         sites.Where(site => !InlineBadRequestProblems.Any(allowed => Excuses(allowed, site)))
             .Select(site => $"{site.Path}: {site.Call}")
             .Should().BeEmpty("a 400 problem goes through V4Problems.BadRequestProblem, so every refusal shares one title and body");
-        InlineBadRequestProblems.Where(allowed => !sites.Any(site => Excuses(allowed, site)))
+        InlineBadRequestProblems.Where(allowed => sites.Count(site => Excuses(allowed, site)) != 1)
             .Select(allowed => $"{allowed.Path}: {allowed.Call}")
-            .Should().BeEmpty("an allowlist entry that no longer matches a call hides nothing and is stale");
+            .Should().BeEmpty("an allowlist entry excuses exactly one call: with none it is stale, and with more it hides a new one");
     }
 
     [Theory]

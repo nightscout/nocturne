@@ -8,7 +8,7 @@ namespace Nocturne.API.Tests.Controllers.V4.Base;
 /// <summary>
 /// A 400 problem without a title is the same body as <see cref="V4Problems.BadRequestProblem"/>:
 /// MVC's own <c>ProblemDetailsFactory</c> fills the title and type of a 400 from
-/// <c>ApiBehaviorOptions.ClientErrorMapping</c>, as the API registers it.
+/// <c>ApiBehaviorOptions.ClientErrorMapping</c>, which the API does not customise.
 /// </summary>
 public class V4ProblemsTests
 {
