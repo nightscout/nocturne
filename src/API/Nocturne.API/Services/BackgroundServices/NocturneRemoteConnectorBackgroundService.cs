@@ -255,8 +255,11 @@ public class NocturneRemoteConnectorBackgroundService
     /// <remarks>
     /// An origin is a scheme, a host and a port: <c>ws</c> reads as <c>http</c> and <c>wss</c> as
     /// <c>https</c>, a default port is the same written or not, and a host is compared in its ASCII
-    /// form. The same host on the other scheme is another origin, as it is to
-    /// <see cref="LinkLocalGuardHandler"/> when it follows a redirect.
+    /// form. The same host on the other scheme is another origin, so a request addressed there is
+    /// given no token. A request's redirect from <c>http</c> on port 80 to <c>https</c> on port 443 of
+    /// one host is followed beneath this, by <see cref="LinkLocalGuardHandler"/>, with the headers the
+    /// request had. A socket's handshake is not such a request: that handler follows a redirect of a
+    /// handshake from <c>ws</c> to <c>https</c> as a redirect to another origin.
     /// </remarks>
     internal sealed class ConfiguredOriginToken
     {

@@ -2,7 +2,8 @@ namespace Nocturne.Infrastructure.Outbound;
 
 /// <summary>
 /// An outbound request the server declined to make: the host could not be found, it resolves to
-/// an address a user-supplied target may not reach, or a header holds a value no header carries.
+/// an address a user-supplied target may not reach, a header holds a value no header carries, or it
+/// was answered with a redirect that would carry its body to another origin.
 /// </summary>
 /// <remarks>
 /// <see cref="Exception.Message"/> names the cause for the person who reads the result, and says
