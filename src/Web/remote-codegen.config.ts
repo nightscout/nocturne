@@ -124,7 +124,11 @@ export default {
     // command or form rejects its caller with an `HttpError(404)` — SvelteKit
     // renders an error page only for a failed load, so a dialog still gets to
     // show its own "already gone" wording.
-    on500: (functionName: string) =>
+    //
+    // Only the fallthrough logs (`logError`): a forwarded status is an answer
+    // the page expects and handles, so logging it would put an error line in
+    // the server log on every ordinary not-found.
+    on500: (functionName: string, logError: string) =>
       `const e = err as any;\n` +
       `    const b = parseErrorBody(e);\n` +
       `    const errors = e?.errors ?? b?.errors;\n` +
@@ -137,6 +141,7 @@ export default {
       `    if (status === 429) throw error(429, 'Too many requests', coded);\n` +
       `    if (status === 404) throw error(404, 'Not found', coded);\n` +
       `    if (status === 400 || status === 409) throw error(status, message ?? 'Request rejected', { ...(issues ? { issues } : {}), ...(fields ? { fields } : {}), ...coded });\n` +
+      `    ${logError};\n` +
       `    throw error(500, message ?? 'Failed to ${functionName}')`,
   },
 };
