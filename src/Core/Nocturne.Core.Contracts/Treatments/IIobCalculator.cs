@@ -60,14 +60,15 @@ public interface IIobCalculator
     /// does not clip, since the tick loop calls it for every tick over the same pieces.</param>
     /// <param name="scheduledUnder">The scheduled rate under a piece at an instant, as
     /// <c>ScheduledBasal.Under</c> gives it. It is read under every chunk delivered before
-    /// <paramref name="deliveredUntil"/>.</param>
+    /// <paramref name="deliveredUntil"/>; null where no schedule is in force, and that chunk then adds
+    /// no net basal (see <c>IobCalculator.CalcNetBasal</c>).</param>
     /// <param name="snapshot">The therapy settings in force at <paramref name="time"/>.</param>
     /// <param name="time">The instant IOB is read at, in Unix milliseconds.</param>
     /// <param name="deliveredUntil">When delivery stops, in Unix milliseconds.</param>
     IobResult FromTempBasals(
         List<TempBasal> pieces,
         TherapySnapshot snapshot,
-        Func<TempBasal, long, double> scheduledUnder,
+        Func<TempBasal, long, double?> scheduledUnder,
         long time,
         long deliveredUntil);
 }

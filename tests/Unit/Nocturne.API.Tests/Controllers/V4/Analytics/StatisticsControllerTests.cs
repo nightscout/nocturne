@@ -39,7 +39,7 @@ public partial class StatisticsControllerTests
     private readonly Mock<ITargetRangeScheduleRepository> _targetRangeScheduleRepoMock = new();
     private readonly Mock<IBasalInjectionRepository> _basalInjectionRepoMock = new();
     private readonly Mock<IActiveProfileResolver> _activeProfileResolverMock = ActiveProfileResolverMock.WithDefault();
-    private readonly Mock<IBasalSegmentService> _basalSegmentsMock = new();
+    private readonly Mock<IBasalSegmentService> _basalSegmentsMock = MockBasalSegments.None();
     private readonly Mock<IPatientDeviceRepository> _patientDeviceRepoMock = new();
     private readonly Mock<IApsSnapshotRepository> _apsSnapshotRepoMock = new();
     private readonly Mock<IDeviceEventRepository> _deviceEventRepoMock = new();
@@ -96,7 +96,6 @@ public partial class StatisticsControllerTests
             _basalInjectionRepoMock.Object,
             _stateSpanRepoMock.Object,
             _basalSegmentsMock.Object,
-            _therapySettingsResolverMock.Object,
             statistics,
             clock);
 
@@ -1200,7 +1199,7 @@ public partial class StatisticsControllerTests
     }
 
     [Fact]
-    public async Task GetHourlyInsulinDelivery_WithNoTherapySettings_PassesNoProfileSchedule()
+    public async Task GetHourlyInsulinDelivery_WithNoBasalSchedule_PassesNoProfileSchedule()
     {
         var start = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
         SetupEmptyTreatments();
@@ -1785,9 +1784,6 @@ public partial class StatisticsControllerTests
 
     private void SetupScheduledFallbackFor(CancellationToken token)
     {
-        _therapySettingsResolverMock
-            .Setup(r => r.HasDataAsync(token))
-            .ReturnsAsync(true);
         _basalSegmentsMock
             .Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), token))
             .Returns(AsAsync([new BasalSegment(Mills(DenseDay), Mills(DenseDay.AddDays(1)), 1.0, 1.0, "Default")]));
@@ -1799,7 +1795,6 @@ public partial class StatisticsControllerTests
             r => r.GetByCategories(
                 It.Is<IEnumerable<StateSpanCategory>>(c => c.Contains(StateSpanCategory.Override)), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), token),
             Times.Once);
-        _therapySettingsResolverMock.Verify(r => r.HasDataAsync(token), Times.Once);
         _basalSegmentsMock.Verify(
             s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), token), Times.Once);
     }

@@ -170,7 +170,7 @@ public class RecordDatasetTests
                 new TenantClockResolver(Therapy.Object, new CategoryReadContext(), new ShareClockDouble(Therapy.Object), NullLogger<TenantClockResolver>.Instance),
                 Profiles.Object, TargetRanges.Object,
                 new InsulinDeliveryReader(Boluses.Object, Carbs.Object, Temps.Object, Injections.Object, MockStateSpans.Empty().Object,
-                    Mock.Of<IBasalSegmentService>(), Therapy.Object, statistics, time),
+                    MockBasalSegments.None().Object, statistics, time),
                 time, NullLogger<RangeAnalyticsReader>.Instance);
         }
 

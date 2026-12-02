@@ -474,7 +474,7 @@ public class RecentTreatmentRepublishTests : IDisposable
             service,
             bolus, carbs, bgChecks, calculations, Mock.Of<ITempBasalRepository>(),
             Mock.Of<IBasalInjectionRepository>(), notes, deviceEvents,
-            Mock.Of<IPatientInsulinRepository>(), Mock.Of<IBasalRateResolver>(), Mock.Of<ITherapySettingsResolver>(),
+            Mock.Of<IPatientInsulinRepository>(), Mock.Of<IBasalRateResolver>(),
             Mock.Of<IPatientDeviceStamper>(), audit, _tally, new SettableTenantAccessor(), NullLogger<TreatmentPublisher>.Instance);
     }
 }

@@ -210,9 +210,8 @@ internal sealed partial class LoopAnalysisService(
         var timeline = await therapyTimelineResolver.BuildAsync(actingFrom, to + 1, ct: ct);
 
         var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(common.TempBasals, common.Suspensions, Math.Min(to, now));
-        var scheduled = new ScheduledBasal(hasTherapy ? await ScheduleAsync(actingFrom, to, ct) : [], common.Overrides);
-        var series = await basalSeriesBuilder.BuildAsync(
-            clipped, tickStart, to, timeline.SnapshotAt(from).BasalRateAt(from), common.Overrides, ct);
+        var scheduled = new ScheduledBasal(await ScheduleAsync(actingFrom, to, ct), common.Overrides);
+        var series = await basalSeriesBuilder.BuildAsync(clipped, tickStart, to, common.Overrides, ct);
         var delivered = NetInsulinAboveSchedule.DeliveredFromSeries(series, to, evidence);
 
         var doses = common.Boluses

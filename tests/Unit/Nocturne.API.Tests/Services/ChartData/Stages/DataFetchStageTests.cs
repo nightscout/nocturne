@@ -535,7 +535,7 @@ public class DataFetchStageTests
             .ReturnsAsync([]);
         var service = new Nocturne.API.Services.Analytics.ChartDataService(
             [], Mock.Of<IChartDataAssembler>(), Mock.Of<IBasalSeriesBuilder>(), _mockTempBasalRepo.Object, _mockBolusRepo.Object,
-            _mockStateSpanRepo.Object, Mock.Of<ITherapySettingsResolver>(), Mock.Of<IBasalRateResolver>(),
+            _mockStateSpanRepo.Object,
             new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(EndTime)),
             NullLogger<Nocturne.API.Services.Analytics.ChartDataService>.Instance);
 
@@ -598,12 +598,12 @@ public class DataFetchStageTests
         var basalSeries = new Mock<IBasalSeriesBuilder>();
         basalSeries
             .Setup(b => b.BuildAsync(
-                It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<double>(),
+                It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(),
                 It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         return new IobCobComputeStage(
             new IobCalculator(
-                Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), Mock.Of<IBasalSegmentService>(),
+                Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), MockBasalSegments.None().Object,
                 Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(), MockStateSpans.Empty().Object),
             Mock.Of<ICobCalculator>(), basalSeries.Object, timelines.Object,
             TestTenantCache.Create(new MemoryCache(new MemoryCacheOptions())), NullLogger<IobCobComputeStage>.Instance);

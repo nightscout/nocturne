@@ -34,7 +34,6 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     private readonly IDeviceEventRepository _deviceEventRepository;
     private readonly IPatientInsulinRepository _patientInsulinRepository;
     private readonly IBasalRateResolver _basalRateResolver;
-    private readonly ITherapySettingsResolver _therapySettingsResolver;
     private readonly IPatientDeviceStamper _patientDeviceStamper;
 
     public TreatmentPublisher(
@@ -49,7 +48,6 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         IDeviceEventRepository deviceEventRepository,
         IPatientInsulinRepository patientInsulinRepository,
         IBasalRateResolver basalRateResolver,
-        ITherapySettingsResolver therapySettingsResolver,
         IPatientDeviceStamper patientDeviceStamper,
         IAuditContext auditContext,
         PublishSkipTally skips,
@@ -68,7 +66,6 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         _deviceEventRepository = deviceEventRepository ?? throw new ArgumentNullException(nameof(deviceEventRepository));
         _patientInsulinRepository = patientInsulinRepository ?? throw new ArgumentNullException(nameof(patientInsulinRepository));
         _basalRateResolver = basalRateResolver ?? throw new ArgumentNullException(nameof(basalRateResolver));
-        _therapySettingsResolver = therapySettingsResolver ?? throw new ArgumentNullException(nameof(therapySettingsResolver));
         _patientDeviceStamper = patientDeviceStamper ?? throw new ArgumentNullException(nameof(patientDeviceStamper));
     }
 
@@ -207,6 +204,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     /// so downstream chart code emits the correct overlay. In either case, overwrite
     /// <see cref="TempBasal.ScheduledRate"/> with the resolved programmed rate (some connectors
     /// copy Rate into ScheduledRate, which makes the chart's reference line track the algorithm).
+    /// A record with no schedule in force at its start is left as it is.
     /// </summary>
     private async Task<int> ReclassifyScheduledAlgorithmicBasalsAsync(
         List<TempBasal> records,
@@ -221,11 +219,6 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             .ToList();
         if (scheduledRecords.Count == 0) return 0;
 
-        // Without therapy settings on file, the resolver falls back to a hardcoded default and
-        // would mass-reclassify every record. Skip — we don't yet know what the schedule is.
-        if (!await _therapySettingsResolver.HasDataAsync(cancellationToken))
-            return 0;
-
         var minMills = scheduledRecords.Min(r => r.StartMills);
         var maxMills = scheduledRecords.Max(r => r.StartMills);
 
@@ -235,7 +228,9 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         var reclassified = 0;
         foreach (var record in scheduledRecords)
         {
-            var programmedRate = resolve(record.StartMills);
+            if (resolve(record.StartMills) is not { } programmedRate)
+                continue;
+
             record.ScheduledRate = programmedRate;
 
             if (record.Rate is { } rate && Math.Abs(rate - programmedRate) > rateTolerance)

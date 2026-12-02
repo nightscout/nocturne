@@ -75,7 +75,7 @@ internal static class ChartDataReadScopeGuard
             data.OverrideSpans = [];
             data.TempBasalSpans = [];
             data.BasalDeliverySpans = [];
-            data.DefaultBasalRate = 0;
+            data.DefaultBasalRate = null;
             data.MaxBasalRate = 0;
             data.MinIob = 0;
             data.MaxIob = 0;

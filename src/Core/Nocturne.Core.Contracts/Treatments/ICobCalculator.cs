@@ -39,6 +39,6 @@ public interface ICobCalculator
         List<Bolus>? boluses,
         List<TempBasal>? tempBasals,
         TherapySnapshot snapshot,
-        Func<TempBasal, long, double> scheduledUnder,
+        Func<TempBasal, long, double?> scheduledUnder,
         long time);
 }

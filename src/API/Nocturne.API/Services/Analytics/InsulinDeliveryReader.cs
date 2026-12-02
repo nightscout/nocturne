@@ -64,7 +64,6 @@ public sealed class InsulinDeliveryReader(
     IBasalInjectionRepository basalInjectionRepository,
     IStateSpanRepository stateSpanRepository,
     IBasalSegmentService basalSegments,
-    ITherapySettingsResolver therapySettingsResolver,
     IStatisticsService statisticsService,
     TimeProvider timeProvider)
 {
@@ -199,18 +198,10 @@ public sealed class InsulinDeliveryReader(
         return pieces;
     }
 
-    /// <summary>
-    /// Reads the profile's basal schedule over the window, none when the tenant has no therapy
-    /// settings: <see cref="IBasalSegmentService"/> would otherwise answer with its constant 1.0 U/h
-    /// fallback.
-    /// </summary>
+    /// <summary>Reads the profile's basal schedule over the window, as <see cref="IBasalSegmentService"/> gives it.</summary>
     public async Task<IReadOnlyList<BasalSegment>> ReadProfileBasalSegmentsAsync(
-        DateTime startUtc, DateTime endUtc, CancellationToken ct)
-    {
-        if (!await therapySettingsResolver.HasDataAsync(ct)) return [];
-
-        return await basalSegments.GetSegmentsAsync(startUtc.ToMills(), endUtc.ToMills(), ct).ToListAsync(ct);
-    }
+        DateTime startUtc, DateTime endUtc, CancellationToken ct) =>
+        await basalSegments.GetSegmentsAsync(startUtc.ToMills(), endUtc.ToMills(), ct).ToListAsync(ct);
 
     /// <summary>
     /// Fills <see cref="TempBasal.ScheduledRate"/> from <see cref="ScheduledBasal"/> at each

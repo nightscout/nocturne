@@ -662,6 +662,69 @@ public class IobCalculatorTests
     }
 
     [Fact]
+    public void NoSchedule_ATempAddsNoNetBasalIob()
+    {
+        var high = NetBasal([Temp(Now - 30 * Minute, Now, rate: 2.0)], []);
+        var suspended = NetBasal([Temp(Now - 30 * Minute, Now, rate: 1.5, origin: TempBasalOrigin.Suspended)], []);
+
+        Assert.Equal((0.0, 0.0), (high.BasalIob, high.Activity));
+        Assert.Equal((0.0, 0.0), (suspended.BasalIob, suspended.Activity));
+    }
+
+    [Fact]
+    public void NoSchedule_ATempCarryingItsDeviceRate_IsStillMeasuredAgainstIt()
+    {
+        // 2 U/h against the 1 U/h the pump reported, 10 and 5 minutes old, as RunningTemp above: 0.165432.
+        var result = NetBasal([Temp(Now - 10 * Minute, Now, rate: 2.0, scheduledRate: 1.0)], []);
+
+        Assert.Equal(0.165, result.BasalIob);
+    }
+
+    [Fact]
+    public void AScheduleCoveringPartOfATemp_CountsOnlyThePartItCovers()
+    {
+        // 2 U/h over 30 minutes, with a 1 U/h schedule only over the last 10: 0.165432, as RunningTemp.
+        var result = NetBasal(
+            [Temp(Now - 30 * Minute, Now, rate: 2.0)],
+            [new BasalSegment(Now - 10 * Minute, Now + 1, 1.0, 1.0, "Default")]);
+
+        Assert.Equal(0.165, result.BasalIob);
+    }
+
+    [Fact]
+    public async Task CalculateTotalAsync_NoSchedule_ATempAddsNoNetBasalIob_AndABolusIsUnchanged()
+    {
+        var therapySettings = new Mock<ITherapySettingsResolver>();
+        therapySettings
+            .Setup(t => t.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(DefaultDIA);
+        var sensitivity = new Mock<ISensitivityResolver>();
+        sensitivity
+            .Setup(s => s.GetSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(DefaultSensitivity);
+        var noSchedule = new Mock<IBasalSegmentService>();
+        noSchedule
+            .Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Returns(AsyncEnumerable.Empty<BasalSegment>());
+        var calculator = new IobCalculator(
+            therapySettings.Object,
+            sensitivity.Object,
+            noSchedule.Object,
+            _apsSnapshotRepo.Object,
+            _pumpSnapshotRepo.Object,
+            _stateSpans.Object);
+        List<Bolus> bolus = [new Bolus { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Now - 30 * Minute).UtcDateTime, Insulin = 1.0 }];
+
+        var result = await calculator.CalculateFromTreatmentsAsync(
+            bolus, [Temp(Now - 30 * Minute, Now, rate: 2.0)], PumpSuspensions.None, Now);
+        var withSchedule = await _calculator.CalculateFromTreatmentsAsync(bolus, null, PumpSuspensions.None, Now);
+
+        result.BasalIob.Should().Be(0);
+        result.BolusIob.Should().BeApproximately(0.922, 0.001);
+        result.Iob.Should().Be(withSchedule.Iob);
+    }
+
+    [Fact]
     public void OneChunkTemp_EqualsABolusOfItsNetUnits()
     {
         // Five minutes at 3 U/h on a 1 U/h schedule is 2 / 12 = 1/6 U, delivered 30 minutes ago:

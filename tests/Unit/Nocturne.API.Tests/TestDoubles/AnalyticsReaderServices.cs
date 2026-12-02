@@ -26,7 +26,7 @@ internal static class AnalyticsReaderServices
         services.TryAddSingleton(Mock.Of<IBasalInjectionRepository>());
         services.TryAddSingleton(Mock.Of<IPatientDeviceRepository>());
         services.TryAddSingleton(MockStateSpans.Empty().Object);
-        services.TryAddSingleton(Mock.Of<IBasalSegmentService>());
+        services.TryAddSingleton(MockBasalSegments.None().Object);
         services.TryAddSingleton(Mock.Of<ITherapySettingsResolver>());
         services.TryAddSingleton(Mock.Of<IActiveProfileResolver>());
         services.TryAddSingleton(Mock.Of<ITargetRangeScheduleRepository>());

@@ -4,7 +4,6 @@ using Nocturne.API.Services.ChartData;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Analytics;
-using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -32,8 +31,6 @@ public class ChartDataService : IChartDataService
     private readonly ITempBasalRepository _tempBasalRepository;
     private readonly IBolusRepository _bolusRepository;
     private readonly IStateSpanRepository _stateSpanRepository;
-    private readonly ITherapySettingsResolver _therapySettingsResolver;
-    private readonly IBasalRateResolver _basalRateResolver;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ChartDataService> _logger;
 
@@ -46,8 +43,6 @@ public class ChartDataService : IChartDataService
     /// <param name="tempBasalRepository">Repository for fetching temp basal records.</param>
     /// <param name="bolusRepository">Repository for the boluses that end a pump suspension still open.</param>
     /// <param name="stateSpanRepository">Repository for fetching the override spans that scale the scheduled basal.</param>
-    /// <param name="therapySettingsResolver">Resolves whether therapy settings (profile) data exists.</param>
-    /// <param name="basalRateResolver">Resolves the active basal rate at a point in time.</param>
     /// <param name="timeProvider">The clock a temp basal still running stops at.</param>
     /// <param name="logger">The logger instance.</param>
     public ChartDataService(
@@ -57,8 +52,6 @@ public class ChartDataService : IChartDataService
         ITempBasalRepository tempBasalRepository,
         IBolusRepository bolusRepository,
         IStateSpanRepository stateSpanRepository,
-        ITherapySettingsResolver therapySettingsResolver,
-        IBasalRateResolver basalRateResolver,
         TimeProvider timeProvider,
         ILogger<ChartDataService> logger
     )
@@ -69,8 +62,6 @@ public class ChartDataService : IChartDataService
         _tempBasalRepository = tempBasalRepository;
         _bolusRepository = bolusRepository;
         _stateSpanRepository = stateSpanRepository;
-        _therapySettingsResolver = therapySettingsResolver;
-        _basalRateResolver = basalRateResolver;
         _timeProvider = timeProvider;
         _logger = logger;
     }
@@ -107,16 +98,10 @@ public class ChartDataService : IChartDataService
         CancellationToken cancellationToken = default
     )
     {
-        var defaultBasalRate = 1.0;
-        var hasData = await _therapySettingsResolver.HasDataAsync(cancellationToken);
-        if (hasData)
-            defaultBasalRate = await _basalRateResolver.GetBasalRateAsync(endTime, ct: cancellationToken);
-
         return await _basalSeriesBuilder.BuildAsync(
             await GetDisplayTempBasalsAsync(startTime, endTime, cancellationToken),
             startTime,
             endTime,
-            defaultBasalRate,
             await ScheduledBasal.OverridesAsync(_stateSpanRepository, startTime, endTime, cancellationToken),
             cancellationToken
         );

@@ -13,9 +13,9 @@ describe("isBasalAdjusted", () => {
     expect(isBasalAdjusted(BasalDeliveryOrigin.Manual, 0.9, 0.9)).toBe(false);
   });
 
-  // With no therapy profile the server sends a null scheduledRate. Comparing a
-  // number against null is always unequal, which would paint every algorithm
-  // basal as a deviation and render a blank "Scheduled" row beside it.
+  // Where no schedule covers the time, the server sends a null scheduledRate.
+  // Comparing a number against null is always unequal, which would paint every
+  // algorithm basal as a deviation and render a blank "Scheduled" row beside it.
   it("does not treat an unknown schedule as a deviation", () => {
     expect(isBasalAdjusted(BasalDeliveryOrigin.Algorithm, 0.65, null)).toBe(
       false

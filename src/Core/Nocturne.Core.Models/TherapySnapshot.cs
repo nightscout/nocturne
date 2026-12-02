@@ -19,8 +19,8 @@ namespace Nocturne.Core.Models;
 /// <para>
 /// Schedule entries are sorted once at construction so each lookup is a forward
 /// scan with no allocation. A null entry list means "no schedule loaded for this
-/// segment" and the caller-supplied default applies without CCP scaling, matching
-/// the early-return branches in the legacy resolvers.
+/// segment": sensitivity and carb ratio fall back to their defaults without CCP scaling,
+/// matching the early-return branches in the legacy resolvers, and there is no scheduled basal.
 /// </para>
 /// <para>
 /// CCP is conveyed via primitives (<see cref="CcpPercentage"/> nullable, <see cref="CcpTimeshiftMs"/> long).
@@ -32,7 +32,6 @@ public sealed class TherapySnapshot
 {
     public const double DefaultSensitivity = 50.0;
     public const double DefaultCarbRatio = 30.0;
-    public const double DefaultBasalRate = 1.0;
     public const double DefaultDia = 3.0;
     public const int DefaultPeakMinutes = 75;
     public const double DefaultCarbsPerHour = 30.0;
@@ -97,11 +96,11 @@ public sealed class TherapySnapshot
             ? DefaultCarbRatio
             : ApplyInverseCcp(LookupAt(_carbRatioEntries, ShiftedSecondsFromMidnight(timeMills)) ?? DefaultCarbRatio);
 
-    /// <summary>Returns the scheduled basal rate (U/hr) at the given time.</summary>
-    public double BasalRateAt(long timeMills) =>
-        _basalEntries is null
-            ? DefaultBasalRate
-            : ApplyForwardCcp(LookupAt(_basalEntries, ShiftedSecondsFromMidnight(timeMills)) ?? DefaultBasalRate);
+    /// <summary>Returns the scheduled basal rate (U/hr) at the given time, or null where there is no schedule.</summary>
+    public double? BasalRateAt(long timeMills) =>
+        _basalEntries is not null && LookupAt(_basalEntries, ShiftedSecondsFromMidnight(timeMills)) is { } rate
+            ? ApplyForwardCcp(rate)
+            : null;
 
     /// <summary>
     /// The scheduled basal rate over <c>[fromMills, toMills)</c> as segments, each holding the rate
@@ -109,7 +108,7 @@ public sealed class TherapySnapshot
     /// </summary>
     public IEnumerable<BasalSegment> BasalSegments(long fromMills, long toMills) =>
         _basalEntries is null
-            ? [new BasalSegment(fromMills, toMills, DefaultBasalRate, DefaultBasalRate, "")]
+            ? []
             : BasalCalculator.BuildSegments(
                 new BasalWindow(fromMills, toMills),
                 [new ScheduleAssignment(

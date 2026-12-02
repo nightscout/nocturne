@@ -1,4 +1,7 @@
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Controllers.V4.Devices;
+using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Devices;
 using Nocturne.Core.Contracts.Analytics;
@@ -22,7 +25,6 @@ public class ReservoirEstimationServiceTests
     private readonly Mock<ITempBasalRepository> _tempBasals = new();
     private readonly Mock<IBasalSegmentService> _basalSegments = new();
     private readonly Mock<IStateSpanRepository> _stateSpans = MockStateSpans.Empty();
-    private readonly Mock<ITherapySettingsResolver> _therapySettings = new();
     // Moq cannot proxy ILogger<ReservoirEstimationService>: the generic argument is internal.
     private readonly ListLogger<ReservoirEstimationService> _logger = new();
     private readonly ReservoirEstimationService _sut;
@@ -33,11 +35,10 @@ public class ReservoirEstimationServiceTests
         SetupBoluses();
         SetupTempBasals();
         SetupSegments();
-        _therapySettings.Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
         var insulinDelivery = new InsulinDeliveryReader(
             _boluses.Object, Mock.Of<ICarbIntakeRepository>(), _tempBasals.Object,
             Mock.Of<IBasalInjectionRepository>(), _stateSpans.Object, _basalSegments.Object,
-            _therapySettings.Object, Mock.Of<IStatisticsService>(), TimeProvider.System);
+            Mock.Of<IStatisticsService>(), TimeProvider.System);
         _sut = new ReservoirEstimationService(
             _pumpSnapshots.Object, _boluses.Object, _tempBasals.Object, _stateSpans.Object, _basalSegments.Object, insulinDelivery,
             new FakeTimeProvider(new DateTimeOffset(Now)), _logger);
@@ -53,6 +54,7 @@ public class ReservoirEstimationServiceTests
     public async Task FreshExactReading_PassesThroughUnestimated()
     {
         SetupSnapshots(new PumpSnapshot { Reservoir = 42.5, Timestamp = Now.AddMinutes(-3) });
+        SetupSegments(new BasalSegment(Mills(Now.AddMinutes(-3)), Mills(Now), 0.5, 0.5, "Default"));
 
         var estimate = await _sut.GetEstimateAsync(null);
 
@@ -167,18 +169,74 @@ public class ReservoirEstimationServiceTests
     }
 
     [Fact]
-    public async Task ScheduledFallback_TenantWithoutTherapySettings_CountsTheSegmentServiceStandIn()
+    public async Task ScheduledFallback_WithNoSchedule_DepletesNothingAndIsMarkedEstimated()
     {
         SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
-        SetupBoluses(MakeBolus(2));
-        _therapySettings.Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
-        // The 1.0 U/h stand-in IBasalSegmentService answers when there are no therapy settings.
-        SetupSegments(new BasalSegment(Mills(Now.AddHours(-10)), Mills(Now), 1.0, 1.0, "Default"));
-        MockStateSpans.Hold(_stateSpans, MockStateSpans.Suspension(Mills(Now.AddHours(-3)), Mills(Now.AddHours(-2))));
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate!.Units.Should().Be(89m);
+        estimate.Should().Be(new ReservoirEstimate(100m, IsLowerBound: false, IsEstimated: true));
+    }
+
+    [Fact]
+    public async Task ScheduledFallback_WithAScheduleTheWholeWay_IsEstimatedOnceItCountsAnyDelivery()
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
+        SetupSegments(new BasalSegment(Mills(Now.AddHours(-10)), Mills(Now), 0, 0, "Default"));
+        SetupBoluses(MakeBolus(0.05));
+
+        var estimate = await _sut.GetEstimateAsync(null);
+
+        estimate!.IsEstimated.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task TheV4Endpoint_WithNoSchedule_SaysTheEstimateIsNotExact()
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
+
+        var result = await new ReservoirController(_sut).GetEstimate();
+
+        ((OkObjectResult)result.Result!).Value.Should().BeEquivalentTo(new ReservoirEstimateResponse
+        {
+            Found = true,
+            Units = 100m,
+            IsLowerBound = false,
+            IsEstimated = true,
+        });
+    }
+
+    [Fact]
+    public async Task ScheduledFallback_WithASchedulePartOfTheWay_CountsItAndIsMarkedEstimated()
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
+        SetupSegments(new BasalSegment(Mills(Now.AddHours(-10)), Mills(Now.AddHours(-9)), 0.01, 0.01, "Default"));
+
+        var estimate = await _sut.GetEstimateAsync(null);
+
+        estimate.Should().Be(new ReservoirEstimate(100m, IsLowerBound: false, IsEstimated: true));
+    }
+
+    [Fact]
+    public async Task ScheduledFallback_WithAScheduleTheWholeWay_IsExactWhenItDeliversNothing()
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
+        SetupSegments(new BasalSegment(Mills(Now.AddHours(-10)), Mills(Now), 0, 0, "Default"));
+
+        var estimate = await _sut.GetEstimateAsync(null);
+
+        estimate.Should().Be(new ReservoirEstimate(100m, IsLowerBound: false, IsEstimated: false));
+    }
+
+    [Fact]
+    public async Task AidPump_WithNoSchedule_IsNotMarkedEstimatedForTheSchedule()
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 50, Timestamp = Now.AddHours(-2) });
+        SetupTempBasals(MakeTempBasal(rate: 0.01, start: Now.AddHours(-2), end: Now.AddHours(-1)));
+
+        var estimate = await _sut.GetEstimateAsync(null);
+
+        estimate.Should().Be(new ReservoirEstimate(50m, IsLowerBound: false, IsEstimated: false));
     }
 
     [Fact]
