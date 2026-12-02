@@ -169,7 +169,7 @@ public sealed class InsulinDeliveryReader(
     /// cannot hold a NUL, so no stored record carries it, and
     /// <see cref="StatisticsService.ClipOverlappingTempBasals"/> never ranks the fill into a real stream.
     /// </summary>
-    public const string ScheduledBasalFillDevice = " scheduled-basal-fill";
+    public const string ScheduledBasalFillDevice = "\0scheduled-basal-fill";
 
     /// <summary>
     /// One <see cref="TempBasalOrigin.Scheduled"/> temp basal per step of <see cref="ScheduledBasal"/> over
@@ -182,10 +182,11 @@ public sealed class InsulinDeliveryReader(
     /// <paramref name="overrides"/>.
     /// </summary>
     /// <remarks>
-    /// When the window holds a temp basal or one of <paramref name="algorithmBoluses"/>, the pump is a
-    /// closed loop, and the time before its first one is neither filled nor
+    /// When <paramref name="tempBasals"/> or <paramref name="algorithmBoluses"/> hold a record, the pump is a
+    /// closed loop, and the window's time before the first of them, read or not in the window, is neither filled nor
     /// <see cref="ScheduledBasalFill.Uncounted"/>: it may predate the loop's uploads, and a schedule over it
-    /// would be history no record shows.
+    /// would be history no record shows. A record before the window shows the loop was uploading, so the whole
+    /// window is filled.
     /// </remarks>
     public async Task<ScheduledBasalFill> ScheduledBasalFillAsync(
         IEnumerable<TempBasal> tempBasals,
@@ -206,8 +207,7 @@ public sealed class InsulinDeliveryReader(
             endMills,
             ct,
             overrides);
-        var firstLoopRecord = StatisticsService.DeliveredWithin(tempBasals, PumpSuspensions.None, startUtc, untilMills)
-            .Select(p => p.StartMills)
+        var firstLoopRecord = tempBasals.Select(t => t.StartMills)
             .Concat(algorithmBoluses.Select(b => b.Mills))
             .DefaultIfEmpty(startMills)
             .Min();

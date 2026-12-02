@@ -1,7 +1,6 @@
 using System.Linq.Expressions;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
@@ -992,22 +991,14 @@ public class StateSpanRepository : IStateSpanRepository
         return spans.Where(s => s.Category == category).Where(FoldedSuspension);
     }
 
-    private static readonly Expression<Func<StateSpanEntity, bool>> FoldedSuspension = Joined(
+    private static readonly Expression<Func<StateSpanEntity, bool>> FoldedSuspension = ObservationWindow.Combine(
         Expression.AndAlso,
         StateSpanSuccession.OnLine(PumpModeLine.Suspension),
         s => s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.StatusPrefix)
-            || s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix));
+            || s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix))!;
 
-    private static readonly Expression<Func<StateSpanEntity, bool>> FoldedSuspensionOrMode = Joined(
-        Expression.OrElse, FoldedSuspension, s => s.LegacyId!.StartsWith(PumpModeSpanKeys.Prefix));
-
-    private static Expression<Func<StateSpanEntity, bool>> Joined(
-        Func<Expression, Expression, BinaryExpression> join,
-        Expression<Func<StateSpanEntity, bool>> left,
-        Expression<Func<StateSpanEntity, bool>> right) =>
-        Expression.Lambda<Func<StateSpanEntity, bool>>(
-            join(left.Body, ReplacingExpressionVisitor.Replace(right.Parameters[0], left.Parameters[0], right.Body)),
-            left.Parameters);
+    private static readonly Expression<Func<StateSpanEntity, bool>> FoldedSuspensionOrMode = ObservationWindow.Combine(
+        Expression.OrElse, FoldedSuspension, s => s.LegacyId!.StartsWith(PumpModeSpanKeys.Prefix))!;
 
     /// <summary>
     /// The live <see cref="PumpSuspensions"/>, with the live spans the loop-mode fold opened

@@ -102,6 +102,14 @@ public class ScheduledBasalFillTests
     }
 
     [Fact]
+    public async Task OnALoop_ATempReadBeforeTheWindow_FillsTheWindowFromItsStart()
+    {
+        var fill = await FillAsync([Temp(-2, -1, 2.0), Temp(2, 3, 0.5)], PumpSuspensions.None, 6, 6, Schedule(0, 6, 1.0));
+
+        Hours(fill.Pieces).Should().Equal((0, 2, 1.0), (3, 6, 1.0));
+    }
+
+    [Fact]
     public async Task APumpWithNoTempOrAlgorithmBolus_IsFilledOverTheWholeWindow()
     {
         var fill = await FillAsync([], [], PumpSuspensions.None, 6, 6, Schedule(0, 6, 1.0));
