@@ -1,7 +1,9 @@
+using System.Reflection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Controllers.V4.TenantAdmin;
 using Nocturne.Core.Models.Authorization;
+using OpenApi.Remote.Attributes;
 
 namespace Nocturne.API.Tests.Controllers.V4.TenantAdmin;
 
@@ -45,5 +47,23 @@ public sealed class SubjectAdminControllerTests
 
         result.Should().BeOfType<NoContentResult>();
         _subjects.Verify(s => s.UpdateAsync(id, It.Is<SubjectEdit>(e => e.IsPlatformAdmin == false), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    private static MethodInfo SetPlatformAdminAction =>
+        typeof(SubjectAdminController).GetMethod(nameof(SubjectAdminController.SetPlatformAdmin))!;
+
+    [Fact]
+    public void SetPlatformAdmin_is_a_remote_command()
+    {
+        SetPlatformAdminAction.GetCustomAttribute<RemoteCommandAttribute>().Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData(StatusCodes.Status404NotFound)]
+    [InlineData(StatusCodes.Status409Conflict)]
+    public void SetPlatformAdmin_declares_its_refusals_as_problem_details(int status)
+    {
+        SetPlatformAdminAction.GetCustomAttributes<ProducesResponseTypeAttribute>()
+            .Should().Contain(a => a.StatusCode == status && a.Type == typeof(ProblemDetails));
     }
 }

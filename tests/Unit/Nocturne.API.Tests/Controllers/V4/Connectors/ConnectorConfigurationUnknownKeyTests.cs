@@ -1,12 +1,10 @@
 using System.Reflection;
 using System.Text.Json;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using Nocturne.API.Controllers.V4.Connectors;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Realtime;
@@ -19,8 +17,8 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Shared.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Connectors;
 
@@ -53,7 +51,7 @@ public class ConnectorConfigurationUnknownKeyTests : IDisposable
             new ConnectorConfigurationRepository(_dbContext.AsFactory()),
             new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
             new OAuthGrantRepository(_dbContext.AsFactory()),
-            Mock.Of<ISecretEncryptionService>(),
+            new SecretEncryptionService(new ConfigurationBuilder().Build(), NullLogger<SecretEncryptionService>.Instance),
             Mock.Of<ISignalRBroadcastService>(),
             Mock.Of<IAuditContext>(),
             new ConfigurationBuilder().Build(),
@@ -110,6 +108,20 @@ public class ConnectorConfigurationUnknownKeyTests : IDisposable
     {
         var save = () => _service.SaveSecretsAsync(
             ConnectorName, new Dictionary<string, string> { ["password"] = "p" }, "tester", null, CancellationToken.None);
+
+        await save.Should().ThrowAsync<SecretEncryptionNotConfiguredException>();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SaveSecrets_WithNothingToEncrypt_WithoutEncryptionConfigured_StillRefuses(bool blankValue)
+    {
+        var secrets = blankValue
+            ? new Dictionary<string, string> { ["password"] = "" }
+            : new Dictionary<string, string>();
+
+        var save = () => _service.SaveSecretsAsync(ConnectorName, secrets, "tester", null, CancellationToken.None);
 
         await save.Should().ThrowAsync<SecretEncryptionNotConfiguredException>();
     }
