@@ -59,7 +59,10 @@ public class CurrentTherapyStateController : ControllerBase
     public async Task<ActionResult<CurrentTherapyStateResponse>> GetCurrentTherapyState(
         CancellationToken cancellationToken = default)
     {
-        var pumpMode = await CurrentPumpModeAsync(cancellationToken);
+        var grantedScopes = HttpContext.GetGrantedScopes();
+        var pumpMode = CurrentTherapyStateReadScopeGuard.ReadsPumpMode(grantedScopes)
+            ? await CurrentPumpModeAsync(cancellationToken)
+            : null;
         var sensitivityPercent = await _sensitivityResolver.GetCurrentSensitivityPercentAsync(cancellationToken);
         var latestPump = await _pumpSnapshotRepository.GetLatestAsync(asOf: null, cancellationToken);
         var thresholds = await ChartThresholdsBuilder.BuildAsync(
@@ -78,14 +81,20 @@ public class CurrentTherapyStateController : ControllerBase
                 LinkBatteryVoltage = LinkBatteryVoltage(latestPump),
                 Thresholds = thresholds,
             },
-            HttpContext.GetGrantedScopes()));
+            grantedScopes));
     }
+
+    /// <summary>
+    /// The newest open pump-mode spans read to find the mode: the fold keeps about one open span per line,
+    /// so this reaches the one under a suspension without reading every open span a store can hold.
+    /// </summary>
+    private const int OpenPumpModeSpansRead = 10;
 
     private async Task<PumpModeState?> CurrentPumpModeAsync(CancellationToken cancellationToken)
     {
         var open = await _stateSpanService.GetStateSpansAsync(
-            StateSpanCategory.PumpMode, active: true, count: int.MaxValue, cancellationToken: cancellationToken);
-        var latest = (await _insulinDelivery.WithoutEndedSuspensionsAsync(
+            StateSpanCategory.PumpMode, active: true, count: OpenPumpModeSpansRead, cancellationToken: cancellationToken);
+        var latest = (await _insulinDelivery.InEffectAsync(
                 open, DateTime.UtcNow, cancellationToken))
             .OrderByDescending(s => s.StartTimestamp)
             .ThenByDescending(s => s.Id, StringComparer.Ordinal)
@@ -111,8 +120,8 @@ public class CurrentTherapyStateResponse
 {
     /// <summary>
     /// The active pump operational mode, derived from the most recently started
-    /// open-ended <see cref="StateSpanCategory.PumpMode"/> span, leaving out a suspension
-    /// the pump's first later delivery has ended. Null when no pump-mode span is currently open.
+    /// open-ended <see cref="StateSpanCategory.PumpMode"/> span, leaving out a suspension that has ended,
+    /// at the pump's first later delivery or at the 24 h cap. Null when no pump-mode span is currently open.
     /// </summary>
     public PumpModeState? CurrentPumpMode { get; set; }
 

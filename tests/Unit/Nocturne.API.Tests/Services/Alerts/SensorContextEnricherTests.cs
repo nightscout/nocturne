@@ -709,9 +709,11 @@ public class SensorContextEnricherTests
     /// <summary>
     /// Stores <paramref name="spans"/>, read as the repository reads them: a range read keeps a span that
     /// ends at or after <c>from</c> and starts at or before <c>to</c>, and an at-read one that contains the instant.
+    /// The suspensions are read from the same spans as the repository reads them.
     /// </summary>
     private void SpansStored(params StateSpan[] spans)
     {
+        PumpDeliveryStores.HoldPumpModeLikeTheRepository(_stateSpans, spans);
         _stateSpanService.Setup(s => s.GetStateSpansAsync(
                 It.IsAny<StateSpanCategory?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
                 It.IsAny<string?>(), It.IsAny<bool?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
@@ -1404,13 +1406,6 @@ public class SensorContextEnricherTests
         MakeRule(AlertConditionType.PumpState, SuspendedModeRule),
     ];
 
-    /// <summary>Holds <paramref name="spans"/> in the span service the facts read and in the store suspensions are read from.</summary>
-    private void SpansHeld(params StateSpan[] spans)
-    {
-        SpansStored(spans);
-        MockStateSpans.Hold(_stateSpans, spans);
-    }
-
     private static TempBasal Delivery(DateTime at, double rate = 0.8, TempBasalOrigin origin = TempBasalOrigin.Algorithm) =>
         new() { StartTimestamp = at, Rate = rate, Origin = origin };
 
@@ -1421,7 +1416,7 @@ public class SensorContextEnricherTests
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         PumpIsFresh();
-        SpansHeld(PumpSpan("Automatic", now.AddMinutes(-90)), PumpSpan("Suspended", now.AddMinutes(-30)));
+        SpansStored(PumpSpan("Automatic", now.AddMinutes(-90)), PumpSpan("Suspended", now.AddMinutes(-30)));
         if (byTempBasal)
             PumpDeliveryStores.HoldTempBasals(_tempBasalRepository, Delivery(now.AddMinutes(-10)));
         else
@@ -1438,7 +1433,7 @@ public class SensorContextEnricherTests
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         PumpIsFresh();
-        SpansHeld(PumpSpan("Automatic", now.AddMinutes(-90)), PumpSpan("Suspended", now.AddMinutes(-30)));
+        SpansStored(PumpSpan("Automatic", now.AddMinutes(-90)), PumpSpan("Suspended", now.AddMinutes(-30)));
         PumpDeliveryStores.HoldTempBasals(
             _tempBasalRepository,
             Delivery(now.AddMinutes(-40)),
@@ -1459,7 +1454,7 @@ public class SensorContextEnricherTests
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         PumpIsFresh();
-        SpansHeld(PumpSpan("Automatic", now.AddDays(-3)), PumpSpan("Suspended", now.AddHours(-hoursAgo)));
+        SpansStored(PumpSpan("Automatic", now.AddDays(-3)), PumpSpan("Suspended", now.AddHours(-hoursAgo)));
 
         var enriched = await BuildEnricher().EnrichAsync(BaseContext(), PumpSuspensionRules, CancellationToken.None);
 
@@ -1469,11 +1464,59 @@ public class SensorContextEnricherTests
     }
 
     [Fact]
+    public async Task An_old_open_suspension_behind_a_newer_closed_one_is_not_a_suspension_or_a_mode()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        var closed = PumpSpan("Suspended", now.AddHours(-26));
+        closed.EndTimestamp = now.AddHours(-25);
+        SpansStored(PumpSpan("Automatic", now.AddDays(-3)), PumpSpan("Suspended", now.AddHours(-30)), closed);
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), PumpSuspensionRules, CancellationToken.None);
+
+        enriched.ActivePumpSuspension.Should().BeNull();
+        enriched.ActivePumpModes.Should().Equal(new PumpModeSnapshot("Automatic", now.AddDays(-3)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_newest_open_suspension_behind_that_one_is_judged_by_the_rule(bool delivered)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        var closed = PumpSpan("Suspended", now.AddHours(-26));
+        closed.EndTimestamp = now.AddHours(-25);
+        SpansStored(
+            PumpSpan("Automatic", now.AddDays(-3)),
+            PumpSpan("Suspended", now.AddHours(-30)),
+            closed,
+            PumpSpan("Suspended", now.AddHours(-3)));
+        if (delivered)
+            PumpDeliveryStores.HoldTempBasals(_tempBasalRepository, Delivery(now.AddMinutes(-10)));
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), PumpSuspensionRules, CancellationToken.None);
+
+        if (delivered)
+        {
+            enriched.ActivePumpSuspension.Should().BeNull();
+            enriched.ActivePumpModes.Should().Equal(new PumpModeSnapshot("Automatic", now.AddDays(-3)));
+        }
+        else
+        {
+            enriched.ActivePumpSuspension!.StartedAt.Should().Be(now.AddHours(-3));
+            enriched.ActivePumpModes.Should().Equal(
+                new PumpModeSnapshot("Automatic", now.AddDays(-3)),
+                new PumpModeSnapshot("Suspended", now.AddHours(-3)));
+        }
+    }
+
+    [Fact]
     public async Task A_replay_tick_reads_a_delivery_only_once_it_has_come()
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         PumpIsFresh();
-        SpansHeld(PumpSpan("Suspended", now.AddMinutes(-30)));
+        SpansStored(PumpSpan("Suspended", now.AddMinutes(-30)));
         PumpDeliveryStores.HoldTempBasals(_tempBasalRepository, Delivery(now.AddMinutes(5)));
 
         var before = await BuildEnricher().EnrichAsOfAsync(BaseContext(), PumpSuspensionRules, now, CancellationToken.None);
@@ -1490,7 +1533,7 @@ public class SensorContextEnricherTests
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         PumpIsFresh();
-        SpansHeld(PumpSpan("Suspended", now.AddMinutes(-30)), PumpSpan("Suspended", now.AddMinutes(2)));
+        SpansStored(PumpSpan("Suspended", now.AddMinutes(-30)), PumpSpan("Suspended", now.AddMinutes(2)));
         PumpDeliveryStores.HoldTempBasals(_tempBasalRepository, Delivery(now.AddMinutes(-10)));
 
         var enriched = await BuildEnricher().EnrichAsync(BaseContext(), PumpSuspensionRules, CancellationToken.None);
@@ -1514,7 +1557,7 @@ public class SensorContextEnricherTests
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         PumpIsFresh();
-        SpansHeld(PumpSpan("Automatic", now.AddMinutes(-90)));
+        SpansStored(PumpSpan("Automatic", now.AddMinutes(-90)));
 
         await BuildEnricher().EnrichAsync(BaseContext(), PumpSuspensionRules, CancellationToken.None);
 

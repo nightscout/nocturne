@@ -835,6 +835,10 @@ public partial class AnalyticsReadScopeGuardTests
         data.SensitivityPercent.Should().Be(90);
         data.CurrentPumpMode.Should().BeNull();
         data.Reservoir.Should().BeNull();
+        stateSpans.Verify(s => s.GetStateSpansAsync(
+            It.IsAny<StateSpanCategory?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+            It.IsAny<string?>(), It.IsAny<bool?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+            It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

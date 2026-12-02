@@ -177,8 +177,16 @@ public class CurrentTherapyStateControllerTests
             .Setup(s => s.GetStateSpansAsync(
                 StateSpanCategory.PumpMode, It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
                 It.IsAny<string?>(), true, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(spans);
-        MockStateSpans.Hold(_suspensionStore, spans);
+            .ReturnsAsync((StateSpanCategory? _, string? _, DateTime? _, DateTime? _, string? _, bool? _,
+                    int count, int _, bool _, CancellationToken _) =>
+                (IEnumerable<StateSpan>)[.. spans.Where(s => s.EndTimestamp is null).OrderByDescending(s => s.StartTimestamp).Take(count)]);
+        PumpDeliveryStores.HoldPumpModeLikeTheRepository(_suspensionStore, spans);
+    }
+
+    private static StateSpan Closed(StateSpan span, TimeSpan endedAgo)
+    {
+        span.EndTimestamp = Now - endedAgo;
+        return span;
     }
 
     private async Task<PumpModeState?> CurrentPumpMode() =>
@@ -249,6 +257,64 @@ public class CurrentTherapyStateControllerTests
         OpenSpans(PumpMode(PumpModeState.Automatic, TimeSpan.FromDays(3)), PumpMode(PumpModeState.Suspended, TimeSpan.FromHours(25)));
 
         (await CurrentPumpMode()).Should().Be(PumpModeState.Automatic);
+    }
+
+    [Fact]
+    public async Task CurrentPumpMode_AnOldOpenSuspensionBehindANewerClosedOne_ReadsTheModeUnderIt()
+    {
+        OpenSpans(
+            PumpMode(PumpModeState.Automatic, TimeSpan.FromDays(3)),
+            PumpMode(PumpModeState.Suspended, TimeSpan.FromHours(30)),
+            Closed(PumpMode(PumpModeState.Suspended, TimeSpan.FromHours(26)), TimeSpan.FromHours(25)));
+
+        (await CurrentPumpMode()).Should().Be(PumpModeState.Automatic);
+    }
+
+    [Theory]
+    [InlineData(false, PumpModeState.Suspended)]
+    [InlineData(true, PumpModeState.Automatic)]
+    public async Task CurrentPumpMode_TheNewestOpenSuspensionBehindThatOne_IsJudgedByTheRule(bool delivered, PumpModeState expected)
+    {
+        OpenSpans(
+            PumpMode(PumpModeState.Automatic, TimeSpan.FromDays(3)),
+            PumpMode(PumpModeState.Suspended, TimeSpan.FromHours(30)),
+            Closed(PumpMode(PumpModeState.Suspended, TimeSpan.FromHours(26)), TimeSpan.FromHours(25)),
+            PumpMode(PumpModeState.Suspended, TimeSpan.FromHours(3)));
+        if (delivered)
+            PumpDeliveryStores.HoldBoluses(_boluses, new Bolus { Timestamp = Now.AddMinutes(-10), Insulin = 1.5 });
+
+        (await CurrentPumpMode()).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task CurrentPumpMode_ACallerWithoutDevicesRead_ReadsNoPumpMode()
+    {
+        OpenSpans(PumpMode(PumpModeState.Automatic, TimeSpan.FromHours(3)));
+        var controller = CreateController(Scope.GlucoseRead, Scope.TherapyRead);
+
+        var response = Assert.IsType<CurrentTherapyStateResponse>(
+            Assert.IsType<OkObjectResult>((await controller.GetCurrentTherapyState()).Result).Value);
+
+        response.CurrentPumpMode.Should().BeNull();
+        _stateSpanService.Verify(s => s.GetStateSpansAsync(
+            It.IsAny<StateSpanCategory?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+            It.IsAny<string?>(), It.IsAny<bool?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CurrentPumpMode_ReadsOnlyTheNewestOpenSpans()
+    {
+        var stale = Enumerable.Range(0, 12)
+            .Select(i => PumpMode(PumpModeState.Manual, TimeSpan.FromHours(10 + i)))
+            .Append(PumpMode(PumpModeState.Suspended, TimeSpan.FromHours(1)));
+        OpenSpans([PumpMode(PumpModeState.Automatic, TimeSpan.FromDays(30)), .. stale]);
+
+        (await CurrentPumpMode()).Should().Be(PumpModeState.Suspended);
+        _stateSpanService.Verify(s => s.GetStateSpansAsync(
+            StateSpanCategory.PumpMode, It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+            It.IsAny<string?>(), true, It.Is<int>(c => c < 100), It.IsAny<int>(), It.IsAny<bool>(),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
