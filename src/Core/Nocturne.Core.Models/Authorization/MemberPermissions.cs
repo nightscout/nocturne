@@ -28,4 +28,19 @@ public static class MemberPermissions
         AccountOfThisServer.Is(kind)
             ? permissions
             : Scope.NormalizeMemberPermissions(permissions).Where(p => !Scope.AdministrativePermissions.Contains(p));
+
+    /// <summary>
+    /// Whether an account not of this server may hold a role of <paramref name="slug"/> holding
+    /// <paramref name="permissions"/>: not the owner role, and no permission that runs a site
+    /// (<see cref="Scope.IsDataOnly"/>). The writer refuses any other (<c>MembershipReasons</c>).
+    /// </summary>
+    public static bool IsDataRole(string slug, IEnumerable<string> permissions) =>
+        slug != RoleSeeds.Owner && Scope.IsDataOnly(permissions);
+
+    /// <summary>
+    /// Whether a role a member's row holds counts as held by an account of <paramref name="kind"/>:
+    /// every role for an account of this server, and for any other only one it may hold (<see cref="IsDataRole"/>).
+    /// </summary>
+    public static bool CountsRole(SubjectKind kind, string slug, IEnumerable<string> permissions) =>
+        AccountOfThisServer.Is(kind) || IsDataRole(slug, permissions);
 }

@@ -46,8 +46,16 @@ public sealed class RemoteAccountRepository(INocturneDbContextFactory contexts) 
             }
         }
 
-        return await FindAsync(peerId, remoteSubjectId, ct)
-            ?? throw new InvalidOperationException(
+        await using var reread = await contexts.CreatePlatformAsync(ct);
+        if (await FindAsync(reread, peerId, remoteSubjectId, ct) is { } made)
+            return made;
+        var heldBy = await reread.RemoteAccounts.AsNoTracking()
+            .Where(a => a.PeerId == peerId && a.RemoteSubjectId == remoteSubjectId)
+            .Select(a => (Guid?)a.SubjectId)
+            .FirstOrDefaultAsync(ct);
+        throw heldBy is { } subjectId
+            ? new RemoteAccountConflictException(peerId, remoteSubjectId, subjectId)
+            : new InvalidOperationException(
                 $"The account of {remoteSubjectId} of peer {peerId} was refused as a duplicate and then not found.");
     }
 

@@ -27,6 +27,9 @@ public interface IRemoteAccountRepository
     /// <exception cref="ArgumentException">
     /// <paramref name="name"/> is empty or longer than <see cref="RemoteAccount.MaxNameLength"/>.
     /// </exception>
+    /// <exception cref="RemoteAccountConflictException">
+    /// The person is named by a home row that belongs to an account of this server.
+    /// </exception>
     Task<Guid> FindOrCreateAsync(Guid peerId, Guid remoteSubjectId, string name, CancellationToken ct);
 
     /// <summary>The home of each of <paramref name="subjectIds"/> that is a remote account.</summary>

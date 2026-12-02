@@ -62,7 +62,7 @@ public static class AccountOfThisServer
 /// <summary>
 /// Whether a membership owns its tenant: it holds the owner role, and its account is one of this
 /// server's (<see cref="AccountOfThisServer"/>), so a row that gives a remote account the owner role is
-/// not read as an owner. The loaded form of the rule <c>TenantOwnerFilter.IsOwner</c> applies in SQL.
+/// not read as an owner. The loaded form of the rule <c>TenantOwnerFilter.Owns</c> applies in SQL.
 /// </summary>
 public static class TenantOwnership
 {

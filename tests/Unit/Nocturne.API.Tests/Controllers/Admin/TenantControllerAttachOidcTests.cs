@@ -35,13 +35,17 @@ public class TenantControllerAttachOidcTests
             .Setup(s => s.AttachOidcIdentityAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>()))
             .ReturnsAsync((OidcLinkOutcome.AlreadyLinkedToOther, (Guid?)null));
+        var local = Guid.NewGuid();
+        var subjects = new Mock<ISubjectRepository>();
+        subjects.Setup(s => s.GetSignInStateAsync(local, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SubjectSignInState(IsActive: true, IsPlatformAdmin: false, SubjectKind.Local));
 
         var result = await _controller.AttachOidcIdentity(
             Guid.NewGuid(),
-            Guid.NewGuid(),
+            local,
             new AdminAttachOidcRequest(Guid.NewGuid(), "oidc-sub", "https://issuer.example", null),
             _subjectService.Object,
-            Mock.Of<ISubjectRepository>(),
+            subjects.Object,
             CancellationToken.None);
 
         var objectResult = result.Should().BeOfType<ObjectResult>().Subject;
@@ -65,6 +69,24 @@ public class TenantControllerAttachOidcTests
             new AdminAttachOidcRequest(Guid.NewGuid(), "oidc-sub", "https://issuer.example", null),
             _subjectService.Object,
             subjects.Object,
+            CancellationToken.None);
+
+        result.Should().BeOfType<NotFoundResult>();
+        _subjectService.Verify(
+            s => s.AttachOidcIdentityAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task AttachOidcIdentity_to_a_subject_with_no_row_is_not_found_and_attaches_nothing()
+    {
+        var result = await _controller.AttachOidcIdentity(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            new AdminAttachOidcRequest(Guid.NewGuid(), "oidc-sub", "https://issuer.example", null),
+            _subjectService.Object,
+            Mock.Of<ISubjectRepository>(),
             CancellationToken.None);
 
         result.Should().BeOfType<NotFoundResult>();

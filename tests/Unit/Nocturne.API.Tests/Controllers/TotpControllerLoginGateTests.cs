@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
+using Nocturne.API.Tests.TestDoubles;
 
 namespace Nocturne.API.Tests.Controllers;
 
@@ -28,7 +29,7 @@ public class TotpControllerLoginGateTests
     private readonly Mock<ITotpService> _totpService = new();
     private readonly Mock<ITrustedDeviceService> _trustedDevices = new();
     private readonly Mock<ISessionService> _sessionService = new();
-    private readonly Mock<ISubjectService> _subjectService = new();
+    private readonly Mock<ISubjectService> _subjectService = new Mock<ISubjectService>().FindsLocalAccounts();
     private readonly Mock<IAuthAuditService> _auditService = new();
     private ITenantAccessor _tenantAccessor = new SettableTenantAccessor();
     private readonly Mock<ITenantMemberService> _tenantMemberService = new();

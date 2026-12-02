@@ -99,8 +99,9 @@ public interface ITenantMembershipRepository
     Task<bool> IsDirectMemberAsync(Guid tenantId, Guid subjectId, DateTime now, CancellationToken ct);
 
     /// <summary>
-    /// The names of the tenant roles <paramref name="subjectId"/> holds on <paramref name="tenantId"/>;
-    /// none when the membership has ended at <paramref name="now"/>.
+    /// The names of the tenant roles <paramref name="subjectId"/> holds on <paramref name="tenantId"/>, as
+    /// they count for its account (<see cref="MemberPermissions.CountsRole"/>); none when the membership has
+    /// ended at <paramref name="now"/>.
     /// </summary>
     Task<IReadOnlyList<string>> GetMemberRoleNamesAsync(Guid tenantId, Guid subjectId, DateTime now, CancellationToken ct);
 

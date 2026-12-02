@@ -15,7 +15,8 @@ namespace Nocturne.API.Services.Auth;
 /// <remarks>
 /// Admission runs before the gate so a non-member is never minted a step-up token, and is answered
 /// as a non-member whatever factors they hold. A remote account (<see cref="SubjectKind.Remote"/>)
-/// is refused before either: it signs in on its home server, and no method here is one of its own.
+/// is refused before either: it signs in on its home server, and no method here is one of its own. A
+/// subject whose row is not found is refused as one.
 /// <para>
 /// Every step after the session can fail and nothing here catches it: the caller gets no outcome,
 /// so no cookie is written, and the refresh token the session stored is never delivered.
@@ -33,7 +34,7 @@ public sealed class SignInCompletion(
         // Built before any step so a method or enrolment with no row name throws before any write.
         var details = MethodDetails(attempt);
 
-        if (await subjects.GetSubjectByIdAsync(attempt.SubjectId) is { } subject && !AccountOfThisServer.Is(subject.Kind))
+        if (await subjects.GetSubjectByIdAsync(attempt.SubjectId) is not { } subject || !AccountOfThisServer.Is(subject.Kind))
             return await RefuseAsync(attempt, SignInRefusal.RemoteAccount, details);
 
         if (!await IsAdmittedAsync(attempt.Admission, attempt.SubjectId, ct))

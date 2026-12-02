@@ -414,16 +414,17 @@ public class TenantMembershipRepository : ITenantMembershipRepository
             var member = await lease.Context.TenantMembers.AsNoTracking()
                 .Where(inForce)
                 .Where(m => m.TenantId == tenantId && m.SubjectId == subjectId)
-                .Select(m => new { m.Id, m.NextReasonLapseAt })
+                .Select(m => new { m.Id, m.NextReasonLapseAt, Kind = (SubjectKind?)m.Subject!.Kind })
                 .FirstOrDefaultAsync(token);
             if (member is null)
                 return ((IReadOnlyList<string>)[], subjectId, null);
 
-            var names = await lease.Context.TenantMemberRoles.AsNoTracking()
+            var roles = await lease.Context.TenantMemberRoles.AsNoTracking()
                 .Where(mr => mr.TenantMemberId == member.Id)
-                .Select(mr => mr.TenantRole.Name)
-                .Distinct()
+                .Select(mr => new { mr.TenantRole.Name, mr.TenantRole.Slug, mr.TenantRole.Permissions })
                 .ToListAsync(token);
+            var kind = member.Kind ?? SubjectKind.Remote;
+            var names = roles.Where(r => MemberPermissions.CountsRole(kind, r.Slug, r.Permissions)).Select(r => r.Name).Distinct().ToList();
             return ((IReadOnlyList<string>)names, subjectId, member.NextReasonLapseAt);
         }, ct);
 
@@ -1124,6 +1125,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         var staff = await StaffOfRoleAsync(db, tenantId, roleId, ct);
         if (!locked.IsSupersetOf(staff))
             return null;
+        await db.LockMembershipsAsync(staff.Select(subjectId => (tenantId, subjectId)), ct);
 
         var (outcome, updated) = await StageRoleEditAsync(db, tenantId, roleId, edit, editorSubjectId, now, ct);
         if (outcome != RoleChangeOutcome.Changed)
@@ -1363,7 +1365,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
             m.Subject?.IsDemoSubject ?? false,
             m.Subject?.Kind ?? SubjectKind.Remote,
             m.Subject?.RemoteAccount?.Peer?.Address,
-            m.Subject?.IsPlatformAdmin ?? false,
+            m.Subject is { } subject && subject.IsPlatformAdmin && AccountOfThisServer.Is(subject.Kind),
             m.Subject?.EmailConfirmedAt is not null,
             m.MemberRoles
                 .Where(mr => mr.TenantRole is not null)

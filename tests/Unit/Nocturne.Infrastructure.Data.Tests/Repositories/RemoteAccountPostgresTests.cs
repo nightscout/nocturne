@@ -157,6 +157,9 @@ public class RemoteAccountPostgresTests(RemoteAccountPostgresTests.Database data
 
         (await Accounts().FindAsync(peer, remoteId, Ct)).Should().BeNull();
         (await Accounts().GetHomesAsync([site.Owner], Ct)).Should().BeEmpty();
+        (await FluentActions.Awaiting(() => Accounts().FindOrCreateAsync(peer, remoteId, "Follower", Ct))
+                .Should().ThrowAsync<RemoteAccountConflictException>())
+            .Which.Should().BeEquivalentTo(new { PeerId = peer, RemoteSubjectId = remoteId, HeldBy = site.Owner });
     }
 
     /// <summary>
@@ -415,6 +418,135 @@ public class RemoteAccountPostgresTests(RemoteAccountPostgresTests.Database data
                 site.Factory, site.Tenant, readers.Id,
                 new TenantRoleEdit("Readers", "readers", null, [Scope.GlucoseRead, Scope.TreatmentsRead]), site.Owner, Now))
             .Outcome.Should().Be(RoleChangeOutcome.Changed, "a data-only edit gives the remote account nothing that runs the site");
+    }
+
+    private static readonly TenantRoleEdit RunsTheSite = new("Readers", "readers", null, [Scope.GlucoseRead, Scope.MembersManage]);
+
+    private async Task<(Site Site, Guid Remote, Guid Readers)> SeedRoleRaceAsync(string slug)
+    {
+        var site = await SeedSiteAsync(slug);
+        var remote = await Accounts().FindOrCreateAsync(await SeedPeerAsync(slug), Guid.CreateVersion7(), "Follower", Ct);
+        var readers = await site.Members.CreateRoleAsync(
+            new NewTenantRole(site.Tenant, "Readers", "readers", null, [Scope.GlucoseRead], IsSystem: false), Ct);
+        return (site, remote, readers.Id);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="work"/> in a unit of its own, saves what it staged, and holds the transaction open until
+    /// <paramref name="release"/> completes. <c>Held</c> is the unit's backend once the work has run.
+    /// </summary>
+    private static (Task<int> Held, Task Done) HoldOpen(Site site, Func<DbUnitOfWork, CancellationToken, Task> work, Task release)
+    {
+        var held = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var done = Task.Run(async () =>
+        {
+            await using var unit = await DbUnitOfWork.OpenForTenantAsync(site.Factory, site.Tenant);
+            await unit.CommitAsync(async ct =>
+            {
+                await work(unit, ct);
+                await unit.Context.SaveChangesAsync(ct);
+                held.TrySetResult(((NpgsqlConnection)unit.Context.Database.GetDbConnection()).ProcessID);
+                await release;
+            }, Ct);
+        });
+        _ = done.ContinueWith(
+            t => held.TrySetException(t.Exception!.InnerExceptions), CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+        return (held.Task, done);
+    }
+
+    /// <summary>
+    /// An edit that makes a role run the site holds the role's row; a grant of that role to a remote
+    /// account waits for it, then reads the edited role and is refused.
+    /// </summary>
+    [Fact]
+    public async Task AGrantToARemoteAccount_WaitsForARoleEdit_AndIsRefused()
+    {
+        var (site, remote, readers) = await SeedRoleRaceAsync("editfirst");
+        var release = new TaskCompletionSource();
+        var (held, edit) = HoldOpen(
+            site, (unit, ct) => TenantMembershipRepository.LockRoleEditAsync(unit, site.Tenant, readers, RunsTheSite, site.Owner, Now, ct),
+            release.Task);
+        var editor = await held;
+
+        var grant = site.Members.AddMemberAsync(Member(site, remote, [readers]), Ct);
+        await PostgresLockWaits.UntilBlockedByAsync(database.AppConnectionString, editor, grant);
+        release.SetResult();
+        await edit;
+
+        await Refused(() => grant);
+        (await site.Members.FindMemberAsync(site.Tenant, remote, Ct)).Should().BeNull();
+        (await site.Members.GetRoleAsync(site.Tenant, readers, Ct))!.Permissions.Should().Contain(Scope.MembersManage);
+    }
+
+    /// <summary>
+    /// A grant of a role to a remote account holds the role's row; an edit that makes the role run the
+    /// site waits for it, then sees the remote holder and is refused.
+    /// </summary>
+    [Fact]
+    public async Task ARoleEdit_WaitsForAGrantToARemoteAccount_AndIsRefused()
+    {
+        var (site, remote, readers) = await SeedRoleRaceAsync("grantfirst");
+        var release = new TaskCompletionSource();
+        var (held, grant) = HoldOpen(
+            site, (unit, ct) => new TenantMembershipRepository(unit, AccountLinkRoutes.Off).AddMemberAsync(Member(site, remote, [readers]), ct),
+            release.Task);
+        var granter = await held;
+
+        var edit = TeamWrites.EditRoleAsync(site.Factory, site.Tenant, readers, RunsTheSite, site.Owner, Now);
+        await PostgresLockWaits.UntilBlockedByAsync(database.AppConnectionString, granter, edit);
+        release.SetResult();
+        await grant;
+
+        await Refused(() => edit);
+        (await site.Members.FindMemberAsync(site.Tenant, remote, Ct))!.Roles.Select(r => r.RoleId).Should().Equal([readers]);
+        (await site.Members.GetRoleAsync(site.Tenant, readers, Ct))!.Permissions.Should().Equal([Scope.GlucoseRead]);
+    }
+
+    /// <summary>A grant to an account of this server reads no role row under a lock, so it does not wait for the edit.</summary>
+    [Fact]
+    public async Task AGrantToALocalAccount_DoesNotWaitForARoleEdit()
+    {
+        var (site, _, readers) = await SeedRoleRaceAsync("localgrant");
+        var local = await new SubjectRepository(site.Factory, AccountLinkRoutes.Off).CreateAsync(new NewSubject("local"), Ct);
+        var release = new TaskCompletionSource();
+        var (held, edit) = HoldOpen(
+            site, (unit, ct) => TenantMembershipRepository.LockRoleEditAsync(unit, site.Tenant, readers, RunsTheSite, site.Owner, Now, ct),
+            release.Task);
+        var editor = await held;
+
+        var grant = site.Members.AddMemberAsync(Member(site, local, [readers]), Ct);
+        await FluentActions.Awaiting(() => PostgresLockWaits.UntilBlockedByAsync(database.AppConnectionString, editor, grant))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("The contender finished*");
+        release.SetResult();
+        await edit;
+
+        (await grant).Should().BeTrue();
+        (await site.Members.FindMemberAsync(site.Tenant, local, Ct))!.Holds(Scope.MembersManage).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// The role names a membership is read with count as the account's permissions do: a remote
+    /// account's row that holds the owner role is not shown holding it.
+    /// </summary>
+    [Fact]
+    public async Task TheRoleNamesOfARemoteAccount_AreOnlyTheRolesItMayHold()
+    {
+        var site = await SeedSiteAsync("rolenames");
+        var remote = await Accounts().FindOrCreateAsync(await SeedPeerAsync("rolenames"), Guid.CreateVersion7(), "Follower", Ct);
+        await ForceMembershipAsync(site, remote, site.OwnerRole, "[]");
+        await NpgsqlTestCommands.ExecuteAsTenantAsync(
+            database.MigratorConnectionString, site.Tenant,
+            $"""
+            INSERT INTO tenant_member_roles (id, tenant_member_id, tenant_role_id, sys_created_at)
+            SELECT '{Guid.CreateVersion7()}', id, '{site.CaretakerRole}', now() FROM tenant_members
+             WHERE tenant_id = '{site.Tenant}' AND subject_id = '{remote}';
+            """);
+        var caretaker = (await site.Members.GetRoleAsync(site.Tenant, site.CaretakerRole, Ct))!.Name;
+        var owner = (await site.Members.GetRoleAsync(site.Tenant, site.OwnerRole, Ct))!.Name;
+
+        (await site.Members.GetMemberRoleNamesAsync(site.Tenant, remote, Now, Ct)).Should().Equal([caretaker]);
+        (await site.Members.GetMemberRoleNamesAsync(site.Tenant, site.Owner, Now, Ct)).Should().Equal([owner]);
     }
 
     [Fact]

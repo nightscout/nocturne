@@ -95,6 +95,8 @@ public class RemoteAccountIntegrationTests : ApiIntegrationTestBase
             ["new site"] = await session.PostAsJsonAsync("/api/v4/me/tenants", new { slug = $"follower-{Guid.NewGuid():N}"[..20], displayName = "Mine" }),
             ["recovery code for another member"] = await session.PostAsync($"/api/v4/member-recovery/{Fixture.OwnerSubjectId}/code", null),
             ["team"] = await session.PostAsJsonAsync("/api/v4/me/teams", new { name = "Mine" }),
+            ["picture"] = await session.PostAsync("/api/v4/me/avatar", new MultipartFormDataContent()),
+            ["picture removed"] = await session.DeleteAsync("/api/v4/me/avatar"),
         };
 
         foreach (var (what, refused) in refusals)
@@ -153,6 +155,10 @@ public class RemoteAccountIntegrationTests : ApiIntegrationTestBase
             $"{members}/{remote.SubjectId}/credentials/oidc",
             new { providerId = Guid.CreateVersion7(), oidcSubjectId = "sub", issuer = "https://idp.example", email = (string?)null })).StatusCode
             .Should().Be(HttpStatusCode.NotFound);
+        (await operatorSession.PostAsJsonAsync(
+            $"{members}/{Guid.CreateVersion7()}/credentials/oidc",
+            new { providerId = Guid.CreateVersion7(), oidcSubjectId = "sub", issuer = "https://idp.example", email = (string?)null })).StatusCode
+            .Should().Be(HttpStatusCode.NotFound, "a subject with no row is not read as an account of this server");
 
         (await operatorSession.PostAsync($"{members}/{lockedOut}/login-code", null)).StatusCode
             .Should().Be(HttpStatusCode.OK, "the same request is answered for an account of this server");
@@ -286,6 +292,31 @@ public class RemoteAccountIntegrationTests : ApiIntegrationTestBase
         limited.StatusCode.Should().Be(HttpStatusCode.NoContent, await limited.Content.ReadAsStringAsync());
         (await conn.ScalarInTenantAsync<bool>("SELECT limit_to_24_hours FROM tenant_members WHERE id = @key;", remote.MemberId))
             .Should().BeTrue();
+    }
+
+    /// <summary>
+    /// The owner role and the platform-admin flag a remote account's rows hold anyway are not shown as
+    /// held: not in its own session, and not in the site's member list.
+    /// </summary>
+    [Fact]
+    public async Task A_remote_member_whose_row_runs_the_site_anyway_is_shown_holding_no_role_or_flag_that_does()
+    {
+        await using var conn = await OpenPostgresAsync();
+        var remote = await SeedRemoteMemberAsync(conn, "Displayed Follower", holdsEverything: true);
+        using var session = await UnawareSessionAsync(remote.SubjectId, Transport.Bearer);
+        using var owner = await OperatorSessionAsync(conn);
+
+        var roles = (await JsonAsync(await session.GetAsync("/api/auth/oidc/session"))).GetProperty("roles");
+        var ownerRoles = (await JsonAsync(await owner.GetAsync("/api/auth/oidc/session"))).GetProperty("roles");
+        var members = (await JsonAsync(await owner.GetAsync($"/api/v4/admin/tenants/{Fixture.TenantId}")))
+            .GetProperty("members").EnumerateArray().ToList();
+
+        roles.EnumerateArray().Should().BeEmpty();
+        ownerRoles.EnumerateArray().Should().NotBeEmpty("the same read names an owner's role for an account of this server");
+        members.Single(m => m.GetProperty("subjectId").GetGuid() == remote.SubjectId)
+            .GetProperty("isPlatformAdmin").GetBoolean().Should().BeFalse();
+        members.Single(m => m.GetProperty("subjectId").GetGuid() == Fixture.OwnerSubjectId)
+            .GetProperty("isPlatformAdmin").GetBoolean().Should().BeTrue();
     }
 
     [Fact]

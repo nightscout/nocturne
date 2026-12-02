@@ -72,7 +72,7 @@ internal static class MembershipReasons
         NocturneDbContext db, TenantMemberEntity member, MembershipGrant direct, Guid? createdFromInviteId,
         MembershipJoinHow how, Guid? by, MemberAccessSource? source, CancellationToken ct)
     {
-        await RefuseRemoteAdministrationAsync(db, member.SubjectId, direct.RoleIds, direct.DirectPermissions, ct);
+        await RefuseRemoteAdministrationAsync(db, member.TenantId, member.SubjectId, direct.RoleIds, direct.DirectPermissions, ct);
         MemberAccessAudit.StageJoined(db, member.TenantId, member.SubjectId, how, createdFromInviteId, by, team: null, source);
         db.TenantMembers.Add(member);
         var reason = Described(db, NewReason(db, member.Id, MembershipReasonKind.Direct, sourceId: null, direct, createdFromInviteId));
@@ -94,7 +94,7 @@ internal static class MembershipReasons
         string? label, string? username, MembershipJoinHow how, Guid? by, MemberAccessSource? source, DateTime now,
         CancellationToken ct)
     {
-        await RefuseRemoteAdministrationAsync(db, member.SubjectId, direct.RoleIds, direct.DirectPermissions, ct);
+        await RefuseRemoteAdministrationAsync(db, member.TenantId, member.SubjectId, direct.RoleIds, direct.DirectPermissions, ct);
         if ((await AlignedAsync(db, member, now, ct)).Any(r => r.Kind == MembershipReasonKind.Direct))
             throw new InvalidOperationException($"Member {member.Id} already holds a direct reason.");
 
@@ -163,7 +163,7 @@ internal static class MembershipReasons
             .FirstOrDefaultAsync(a => a.Id == teamAccessId && a.TenantId == tenantId, ct)
             ?? throw new InvalidOperationException($"Team access {teamAccessId} is not of tenant {tenantId}.");
         await RefuseOwnerRoleAsync(db, grant, ct);
-        await RefuseRemoteAdministrationAsync(db, subjectId, grant.RoleIds, grant.DirectPermissions, ct);
+        await RefuseRemoteAdministrationAsync(db, tenantId, subjectId, grant.RoleIds, grant.DirectPermissions, ct);
 
         await db.LockMembershipAsync(tenantId, subjectId, ct);
         var team = new MemberAccessTeam(access.TeamId, access.Team!.Name);
@@ -239,7 +239,7 @@ internal static class MembershipReasons
         CancellationToken ct)
     {
         await RefuseOwnerRoleAsync(db, grant, ct);
-        await RefuseRemoteAdministrationAsync(db, member.SubjectId, grant.RoleIds, grant.DirectPermissions, ct);
+        await RefuseRemoteAdministrationAsync(db, member.TenantId, member.SubjectId, grant.RoleIds, grant.DirectPermissions, ct);
         var reason = (await AlignedAsync(db, member, now, ct)).FirstOrDefault(r => IsOfTeamAccess(r, teamAccessId))
             ?? throw new InvalidOperationException($"Member {member.Id} has no reason from team access {teamAccessId} to set.");
 
@@ -264,26 +264,20 @@ internal static class MembershipReasons
     }
 
     /// <summary>
-    /// Whether a remote account may hold a role of <paramref name="slug"/> holding
-    /// <paramref name="permissions"/>: not the owner role, and no permission that runs a site
-    /// (<see cref="Scope.IsDataOnly"/>). The rule both refusals below read.
-    /// </summary>
-    private static bool IsDataRole(string slug, IEnumerable<string> permissions) =>
-        slug != RoleSeeds.Owner && Scope.IsDataOnly(permissions);
-
-    /// <summary>
     /// Refuses roles an account not of this server (<see cref="AccountOfThisServer"/>) may not hold
-    /// (<see cref="IsDataRole"/>), or a permission that runs a site given directly. A subject whose
+    /// (<see cref="MemberPermissions.IsDataRole"/>), or a permission that runs a site given directly. A subject whose
     /// row is not found is refused as one. An account of this server is given what the caller asks.
     /// </summary>
     /// <remarks>
     /// It judges what is being given, so taking access away is never refused. Widening a role such an
     /// account already holds is refused by <see cref="RefuseRemoteHoldersAsync"/>, and every read
-    /// counts what the row holds by <see cref="MemberPermissions.Effective"/>.
+    /// counts what the row holds by <see cref="MemberPermissions.Effective"/>. For such an account it
+    /// takes the membership's lock and reads the given roles <c>FOR SHARE</c>, in the order
+    /// <see cref="RefuseRemoteHoldersAsync"/> states.
     /// </remarks>
     /// <exception cref="RemoteAccountAccessException">The subject is not of this server and the grant is not data only.</exception>
     private static async Task RefuseRemoteAdministrationAsync(
-        NocturneDbContext db, Guid subjectId, IEnumerable<Guid> roleIds, IEnumerable<string>? directPermissions,
+        NocturneDbContext db, Guid tenantId, Guid subjectId, IEnumerable<Guid> roleIds, IEnumerable<string>? directPermissions,
         CancellationToken ct)
     {
         // A subject staged on this context and not yet saved is read from the context.
@@ -299,26 +293,55 @@ internal static class MembershipReasons
         if (given.Count == 0)
             return;
 
+        // The membership lock first, held already by most callers, so the roles' rows come after it.
+        await db.LockMembershipAsync(tenantId, subjectId, ct);
+        if (db.Database.IsNpgsql())
+        {
+            var locked = given.Distinct().Order().ToArray();
+            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM tenant_roles WHERE id = ANY({locked}) ORDER BY id FOR SHARE", ct);
+        }
         var roles = await db.TenantRoles.AsNoTracking()
             .Where(r => given.Contains(r.Id))
             .Select(r => new { r.Slug, r.Permissions })
             .ToListAsync(ct);
-        if (roles.Any(r => !IsDataRole(r.Slug, r.Permissions)))
+        if (roles.Any(r => !MemberPermissions.IsDataRole(r.Slug, r.Permissions)))
             throw new RemoteAccountAccessException(subjectId);
     }
 
     /// <summary>
     /// Refuses to make role <paramref name="roleId"/> one of <paramref name="slug"/> holding
     /// <paramref name="permissions"/> when an account not of this server may not hold that
-    /// (<see cref="IsDataRole"/>) and such an account holds the role, on its row or on any reason. A
+    /// (<see cref="MemberPermissions.IsDataRole"/>) and such an account holds the role, on its row or on any reason. A
     /// holder whose subject row is not found is refused as one.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A grant of the role to such an account and this edit race only through the role's row: the grant
+    /// reads its roles <c>FOR SHARE</c> (<see cref="RefuseRemoteAdministrationAsync"/>) and this takes the
+    /// row <c>FOR NO KEY UPDATE</c> before it reads the holders, so whichever comes second waits for the
+    /// first to commit and then sees it: the grant reads the widened role, or this reads the new holder.
+    /// <c>NO KEY UPDATE</c> is what the edit's own <c>UPDATE</c> takes, and conflicts only with
+    /// <c>SHARE</c> or stronger, so a grant to an account of this server, which reads no role and takes only
+    /// the foreign key's <c>KEY SHARE</c>, neither waits for an edit nor makes one wait.
+    /// </para>
+    /// <para>
+    /// The role's row comes after every advisory lock (<see cref="Extensions.MembershipLock"/>): the edit
+    /// takes the staff's subject rows, the owners lock, the team access lock and the membership locks of the
+    /// staff it may sync, then the role's row; a grant takes the subject's row, any owners or team access
+    /// lock its caller takes, and the membership lock (<see cref="RefuseRemoteAdministrationAsync"/> takes it
+    /// when its caller has not yet), then the roles' rows, in id order. After a role's row neither takes an
+    /// advisory lock its session does not already hold, so the two cannot each hold what the other waits for.
+    /// </para>
+    /// </remarks>
     /// <exception cref="RemoteAccountAccessException">A holder is not of this server and the role would not be data only.</exception>
     public static async Task RefuseRemoteHoldersAsync(
         NocturneDbContext db, Guid roleId, string slug, IEnumerable<string> permissions, CancellationToken ct)
     {
-        if (IsDataRole(slug, permissions))
+        if (MemberPermissions.IsDataRole(slug, permissions))
             return;
+
+        if (db.Database.IsNpgsql())
+            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM tenant_roles WHERE id = {roleId} FOR NO KEY UPDATE", ct);
 
         var holders = db.TenantMemberRoles.AsNoTracking()
             .Where(mr => mr.TenantRoleId == roleId)
@@ -342,7 +365,7 @@ internal static class MembershipReasons
     public static async Task SetDirectPermissionsAsync(
         NocturneDbContext db, TenantMemberEntity member, IReadOnlyList<string>? permissions, DateTime now, CancellationToken ct)
     {
-        await RefuseRemoteAdministrationAsync(db, member.SubjectId, [], permissions, ct);
+        await RefuseRemoteAdministrationAsync(db, member.TenantId, member.SubjectId, [], permissions, ct);
         var direct = await DirectReasonAsync(db, member, now, ct);
         direct.DirectPermissions = permissions?.ToList();
         Project(db, member, now);
@@ -375,7 +398,7 @@ internal static class MembershipReasons
         NocturneDbContext db, TenantMemberEntity member, IReadOnlyCollection<Guid> removedRoleIds,
         IReadOnlyCollection<Guid> addedRoleIds, DateTime now, CancellationToken ct)
     {
-        await RefuseRemoteAdministrationAsync(db, member.SubjectId, addedRoleIds, directPermissions: null, ct);
+        await RefuseRemoteAdministrationAsync(db, member.TenantId, member.SubjectId, addedRoleIds, directPermissions: null, ct);
         var direct = await DirectReasonAsync(db, member, now, ct);
         db.TenantMemberReasonRoles.RemoveRange(RolesOf(db, direct.Id).Where(rr => removedRoleIds.Contains(rr.TenantRoleId)));
         foreach (var roleId in addedRoleIds)

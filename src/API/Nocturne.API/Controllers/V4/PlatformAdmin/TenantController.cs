@@ -237,7 +237,7 @@ public class TenantController : ControllerBase
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
 
-        if (await subjects.GetSignInStateAsync(subjectId, ct) is { } state && !AccountOfThisServer.Is(state.Kind))
+        if (await subjects.GetSignInStateAsync(subjectId, ct) is not { } state || !AccountOfThisServer.Is(state.Kind))
             return NotFound();
 
         var (outcome, _) = await subjectService.AttachOidcIdentityAsync(

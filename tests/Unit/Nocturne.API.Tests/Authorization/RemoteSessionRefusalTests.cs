@@ -65,6 +65,8 @@ public class RemoteSessionRefusalTests
     /// <summary>
     /// The actions an account holder of this server takes for themselves, which no scope or interactive
     /// gate refuses to a remote person's session, so it is refused by name, each with its reason.
+    /// <c>SessionsController</c> is not here: a remote person lists and revokes the sessions it holds on
+    /// this server.
     /// </summary>
     private static readonly IReadOnlyDictionary<string, string> DeniedByName = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -74,6 +76,8 @@ public class RemoteSessionRefusalTests
         ["TenantCreationInviteController.Redeem"] = "makes a site from a creation link, which only an account holder of this server owns",
         ["ClientDevicesController.Register"] =
             "registers a device to be sent alerts and actions; where a remote person is sent them is not decided here",
+        ["AvatarController.Upload"] = "sets a picture, which for a remote account belongs to its home server",
+        ["AvatarController.Delete"] = "removes a picture, which for a remote account belongs to its home server",
     };
 
     private static IReadOnlyList<(Type Controller, MethodInfo Action)> Actions() =>

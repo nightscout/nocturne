@@ -73,6 +73,21 @@ public class RemoteAccountSignInTests
         _subjects.Verify(s => s.UpdateLastLoginAsync(It.IsAny<Guid>()), Times.Never);
     }
 
+    /// <summary>A subject whose row is not found is not read as an account of this server.</summary>
+    [Fact]
+    public async Task ASubjectWithNoRow_IsRefusedAsARemoteAccount()
+    {
+        var missing = Guid.CreateVersion7();
+        var completion = new SignInCompletion(_totp.Object, _members.Object, _sessions.Object, _subjects.Object, _audit.Object);
+
+        var outcome = await completion.CompleteAsync(new SignInAttempt(
+            missing, SignInMethod.Passkey, new SignInAdmission.Account(), new SecondFactorProof.Primary(TrustedDeviceToken: null),
+            new SessionContext(DeviceDescription: "Browser")));
+
+        outcome.Should().Be(new SignInOutcome.Refused(SignInRefusal.RemoteAccount));
+        _subjects.Verify(s => s.UpdateLastLoginAsync(It.IsAny<Guid>()), Times.Never);
+    }
+
     [Fact]
     public async Task IssuingASession_ForARemoteAccount_Throws_AndStoresNoRefreshToken()
     {

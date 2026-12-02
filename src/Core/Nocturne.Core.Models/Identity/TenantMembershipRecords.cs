@@ -7,6 +7,7 @@ namespace Nocturne.Core.Models.Identity;
 /// A row of <c>tenant_members</c> with the subject it belongs to and the tenant roles it holds.
 /// </summary>
 /// <param name="HomeServer">The address of a remote account's home server; null for a local account.</param>
+/// <param name="IsPlatformAdmin">The subject's platform-admin flag, read as false for an account not of this server.</param>
 public sealed record TenantMemberRecord(
     Guid Id,
     Guid TenantId,
