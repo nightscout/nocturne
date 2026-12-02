@@ -949,8 +949,8 @@ public class StatisticsController : ControllerBase
     /// basal, temp adjustments, and boluses, as <see cref="IStatisticsService.CalculateHourlyInsulinDelivery"/>
     /// describes. Basal injections are read from <see cref="StatisticsService.BasalInjectionReadSpan"/>,
     /// and the profile's schedule stands in for the time no temp basal or suspension covers, unless
-    /// injections reach the window. On a closed loop it stands in only from the loop's first record in the
-    /// window (<see cref="InsulinDeliveryReader.ScheduledBasalFillAsync"/>). Basal insulin is
+    /// injections reach the window. On a closed loop it stands in only from the loop's first record
+    /// (<see cref="InsulinDeliveryReader.ScheduledBasalFillAsync"/>). Basal insulin is
     /// duration-weighted across the user-local hours each TempBasal overlaps, and averages are taken over
     /// the days that have delivery data, so the days before a closed loop's first record do not dilute
     /// them. Also serves the profile's scheduled rate per hour and the period totals of total and basal

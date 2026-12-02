@@ -183,10 +183,10 @@ public sealed class InsulinDeliveryReader(
     /// </summary>
     /// <remarks>
     /// When <paramref name="tempBasals"/> or <paramref name="algorithmBoluses"/> hold a record, the pump is a
-    /// closed loop, and the window's time before the first of them, read or not in the window, is neither filled nor
+    /// closed loop, and the window's time before the first of them is neither filled nor
     /// <see cref="ScheduledBasalFill.Uncounted"/>: it may predate the loop's uploads, and a schedule over it
-    /// would be history no record shows. A record before the window shows the loop was uploading, so the whole
-    /// window is filled.
+    /// would be history no record shows. A temp read from before the window shows the loop was uploading, so the
+    /// bound is then the window's start.
     /// </remarks>
     public async Task<ScheduledBasalFill> ScheduledBasalFillAsync(
         IEnumerable<TempBasal> tempBasals,
