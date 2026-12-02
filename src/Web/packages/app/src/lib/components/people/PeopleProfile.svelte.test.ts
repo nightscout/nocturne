@@ -29,7 +29,7 @@ function reviewOf(list: TenantOverviewItem[]): TenantReviewResponse {
   );
 }
 
-vi.mock("$app/navigation", () => ({ replaceState: () => {}, afterNavigate: () => {} }));
+vi.mock("$app/navigation", () => ({ goto: async () => {}, replaceState: () => {}, afterNavigate: () => {} }));
 
 vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
 

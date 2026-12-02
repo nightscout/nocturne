@@ -370,6 +370,46 @@ public sealed record TeamSiteAccess(
     int PendingStaffCount,
     int DeclinedStaffCount);
 
+/// <summary>Whether a staff member of a team sees a site the team follows, as a manager of the team reads it.</summary>
+public static class TeamPersonStaffState
+{
+    public const string Sees = "sees";
+
+    /// <summary>Waits for an owner of the site to approve them.</summary>
+    public const string Waits = "waits";
+
+    /// <summary>
+    /// Neither sees the site nor waits for it. Why is told only when the team caused it
+    /// (<see cref="TeamPersonStaffReason"/>), never when the site did.
+    /// </summary>
+    public const string Cannot = "cannot";
+}
+
+/// <summary>Why a staff member cannot see a site the team follows, when the team caused it.</summary>
+public static class TeamPersonStaffReason
+{
+    /// <summary>The team narrows to groups (<see cref="TeamStaffReach.TheirGroups"/>) and they share none with the site.</summary>
+    public const string NotInGroup = "not_in_group";
+
+    /// <summary>Their end, or the end of the team's access to the site, has passed.</summary>
+    public const string Ended = "ended";
+}
+
+/// <summary>A staff member of a team, as a manager reads them for one site the team follows.</summary>
+/// <param name="State">A <see cref="TeamPersonStaffState"/> value.</param>
+/// <param name="Reason">
+/// A <see cref="TeamPersonStaffReason"/> value when they cannot see the site and the team caused it; otherwise
+/// null, so a site's stop or decline reads as any other cause on the site's side.
+/// </param>
+public sealed record TeamPersonStaff(Guid SubjectId, string DisplayName, string State, string? Reason);
+
+/// <summary>
+/// The current staff of a team for one site it follows, as a manager of the team reads them: those who see it,
+/// then those who wait for it, then those who cannot, each by name.
+/// </summary>
+/// <param name="DisplayName">The site's name, as <see cref="TeamSiteAccess.DisplayName"/> reads it.</param>
+public sealed record TeamPersonStaffList(Guid TenantId, string DisplayName, IReadOnlyList<TeamPersonStaff> Staff);
+
 /// <summary>An access link, read by the person holding its token.</summary>
 /// <param name="Refusal">Why it cannot be used, or null when it can.</param>
 public sealed record TeamAccessLinkInfo(

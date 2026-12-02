@@ -51,6 +51,9 @@ public class DemoSubjectTeamSurfaceTests
 
             ["TeamsController.CreateTeam"] = null,
 
+            // A manager's read; the persona is staff, so it would only ever answer 404.
+            ["TeamsController.GetTeamPersonStaff"] = null,
+
             ["TeamsController.CreateManagerInvite"] = null,
             ["TeamsController.RevokeManagerInvite"] = null,
             ["TeamsController.GetInviteInfo"] = null,
@@ -75,9 +78,8 @@ public class DemoSubjectTeamSurfaceTests
             ["TeamsController.CreateGroup"] = null,
             ["TeamsController.RenameGroup"] = null,
             ["TeamsController.DeleteGroup"] = null,
-            ["TeamsController.AddGroupPerson"] = null,
             ["TeamsController.RemoveGroupPerson"] = null,
-            ["TeamsController.AddGroupStaff"] = null,
+            ["TeamsController.AddGroupMembers"] = null,
             ["TeamsController.RemoveGroupStaff"] = null,
             ["TeamsController.SetStaffReach"] = null,
             ["TeamsController.DeleteTeam"] = null,

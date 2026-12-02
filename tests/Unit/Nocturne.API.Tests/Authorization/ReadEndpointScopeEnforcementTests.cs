@@ -123,6 +123,7 @@ public class ReadEndpointScopeEnforcementTests
             ["MyTenantsController.GetMyTenants"] = V4Reason.OwnData,
             ["TeamsController.GetMyTeams"] = V4Reason.OwnDataInteractiveOnly,
             ["TeamsController.GetTeam"] = V4Reason.OwnDataInteractiveOnly,
+            ["TeamsController.GetTeamPersonStaff"] = V4Reason.OwnDataInteractiveOnly,
             ["TeamsController.GetInviteInfo"] = V4Reason.CapabilityToken,
             ["TeamsController.GetStaffInviteInfo"] = V4Reason.CapabilityToken,
             ["TeamsController.GetAccessLinkInfo"] = V4Reason.CapabilityToken,
