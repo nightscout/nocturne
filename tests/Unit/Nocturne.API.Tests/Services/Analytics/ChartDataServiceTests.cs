@@ -1802,7 +1802,8 @@ public class ChartDataServiceTests
             bool hasTherapySettings = false,
             IBasalRateResolver? basalRate = null,
             IBasalSegmentService? segments = null,
-            IStateSpanRepository? stateSpans = null)
+            IStateSpanRepository? stateSpans = null,
+            IBolusRepository? boluses = null)
         {
             var settings = new Mock<ITherapySettingsResolver>();
             settings.Setup(s => s.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(hasTherapySettings);
@@ -1812,6 +1813,7 @@ public class ChartDataServiceTests
                 new BasalSeriesBuilder(
                     settings.Object, segments ?? Mock.Of<IBasalSegmentService>(), NullLogger<BasalSeriesBuilder>.Instance),
                 repository,
+                boluses ?? Mock.Of<IBolusRepository>(),
                 stateSpans ?? NoOverrides(),
                 settings.Object,
                 basalRate ?? Mock.Of<IBasalRateResolver>(),
@@ -1863,6 +1865,7 @@ public class ChartDataServiceTests
                 Mock.Of<IChartDataAssembler>(),
                 new BasalSeriesBuilder(Mock.Of<ITherapySettingsResolver>(), Mock.Of<IBasalSegmentService>(), NullLogger<BasalSeriesBuilder>.Instance),
                 repository.Object,
+                Mock.Of<IBolusRepository>(),
                 NoOverrides(),
                 Mock.Of<ITherapySettingsResolver>(),
                 Mock.Of<IBasalRateResolver>(),

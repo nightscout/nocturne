@@ -910,6 +910,56 @@ public partial class StatisticsControllerTests
             .Stats.TotalDelivered.Should().Be(24);
     }
 
+    private void SetupBolusAt(DateTime at) =>
+        _bolusRepoMock
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+                It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<BolusKind?>(),
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int _, int _, bool _, BolusKind? _, DateTime? _, Guid? _, CancellationToken _) =>
+                at >= from && at <= to ? [new Bolus { Timestamp = at, Insulin = 1 }] : []);
+
+    [Fact]
+    public async Task GetBasalAnalysis_OverAPumpSuspensionLeftOpenAtTheStartOfATwoDayWindow_CountsTheScheduleFromALaterBolus()
+    {
+        var start = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+        SetupEmptyTreatments();
+        SetupBolusAt(start.AddHours(6));
+        SetupProfileOf(1.0, start);
+        MockStateSpans.Hold(_stateSpanRepoMock, MockStateSpans.Suspension(Mills(start), null));
+
+        var result = await CreateController(statisticsService: new StatisticsService(TimeProvider.System))
+            .GetBasalAnalysis(start, start.AddDays(2));
+
+        result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<BasalAnalysisResponse>().Subject
+            .Stats.TotalDelivered.Should().Be(42);
+    }
+
+    [Theory]
+    [InlineData(false, 6, 23)]
+    [InlineData(true, 6, 7)]
+    public async Task GetHourlyInsulinDelivery_OverAPumpSuspensionLeftOpen_CountsNoScheduleUntilALaterBolus(
+        bool bolusAtEight, int firstHourWithheld, int lastHourWithheld)
+    {
+        var start = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+        SetupEmptyTreatments();
+        if (bolusAtEight)
+            SetupBolusAt(start.AddHours(8));
+        SetupProfileOf(1.0, start);
+        MockStateSpans.Hold(_stateSpanRepoMock, MockStateSpans.Suspension(Mills(start.AddHours(6)), null));
+
+        var result = await CreateController(statisticsService: new StatisticsService(TimeProvider.System))
+            .GetHourlyInsulinDelivery(start, start.AddDays(1));
+
+        var hours = result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<HourlyInsulinDeliveryResponse>().Subject.Hours;
+        hours.Where(h => h.Hour >= firstHourWithheld && h.Hour <= lastHourWithheld).Should().OnlyContain(h => h.Basal == 0);
+        hours.Where(h => h.Hour < firstHourWithheld || h.Hour > lastHourWithheld).Should().OnlyContain(h => h.Basal == 1);
+    }
+
     [Fact]
     public async Task GetHourlyInsulinDelivery_WithNoTempBasals_CountsNoScheduledBasalWhileThePumpIsSuspended()
     {

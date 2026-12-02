@@ -5,6 +5,7 @@ using Nocturne.Core.Clinical.Schedules;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
@@ -2313,13 +2314,40 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// The <see cref="PumpSuspensions"/> of a window starting at <paramref name="windowStart"/>, read over
     /// the time its temp basals are read over (<see cref="TempBasalReadStart"/> to <paramref name="to"/>) as
     /// <see cref="IStateSpanRepository.GetByCategories"/> reads them, so a suspension still open when the
-    /// read starts is among them.
+    /// read starts is among them. Each one still open is <see cref="PumpSuspensions.ResumedBy"/> the
+    /// deliveries in its <see cref="PumpSuspensions.ResumeWindows"/> window, read over that window
+    /// whatever window the caller asked for. A suspension whose window ends at or before the temp basal
+    /// read start stays at its cap, which is before anything the caller reads, and reads no deliveries.
     /// </summary>
+    /// <remarks>
+    /// The temp basal read takes the whole window: the repository cannot filter by rate, and any number
+    /// of zero-rate or suspended records may precede the first delivery, so no smaller limit finds it
+    /// correctly. A caller under the 24 hour history clamp does not see deliveries older than the
+    /// clamp, so a suspension that old ends at its cap for that caller.
+    /// </remarks>
     public static async Task<PumpSuspensions> ReadPumpSuspensionsAsync(
-        IStateSpanRepository stateSpans, DateTime windowStart, DateTime to, CancellationToken ct) =>
-        PumpSuspensions.Of(
+        IStateSpanRepository stateSpans,
+        ITempBasalRepository tempBasals,
+        IBolusRepository boluses,
+        DateTime windowStart,
+        DateTime to,
+        CancellationToken ct)
+    {
+        var suspensions = PumpSuspensions.Of(
             (await stateSpans.GetByCategories([StateSpanCategory.PumpMode], TempBasalReadStart(windowStart), to, ct))
             .GetValueOrDefault(StateSpanCategory.PumpMode) ?? []);
+        var readStartMills = TempBasalReadStart(windowStart).ToMills();
+        var reads = await Task.WhenAll(suspensions.ResumeWindows.Where(w => w.Before > readStartMills).Select(async w =>
+        {
+            var (from, until) = ((w.After + 1).ToUtcDateTime(), w.Before.ToUtcDateTime());
+            var temps = tempBasals.GetAsync(
+                from: from, to: until, device: null, source: null, limit: int.MaxValue, offset: 0, descending: false, ct: ct);
+            var first = boluses.GetAsync(
+                from: from, to: until, device: null, source: null, limit: 1, offset: 0, descending: false, ct: ct);
+            return (Temps: await temps, Boluses: await first);
+        }));
+        return suspensions.ResumedBy(reads.SelectMany(r => r.Temps), reads.SelectMany(r => r.Boluses));
+    }
 
     /// <summary>
     /// The longest a basal injection's piece runs (<see cref="BasalInjectionPieces"/>): a DIA

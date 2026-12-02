@@ -534,7 +534,7 @@ public class DataFetchStageTests
                 (from, _, _, _, _, _, _, _) => starts.Add(from))
             .ReturnsAsync([]);
         var service = new Nocturne.API.Services.Analytics.ChartDataService(
-            [], Mock.Of<IChartDataAssembler>(), Mock.Of<IBasalSeriesBuilder>(), _mockTempBasalRepo.Object,
+            [], Mock.Of<IChartDataAssembler>(), Mock.Of<IBasalSeriesBuilder>(), _mockTempBasalRepo.Object, _mockBolusRepo.Object,
             _mockStateSpanRepo.Object, Mock.Of<ITherapySettingsResolver>(), Mock.Of<IBasalRateResolver>(),
             new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(EndTime)),
             NullLogger<Nocturne.API.Services.Analytics.ChartDataService>.Instance);
@@ -585,10 +585,8 @@ public class DataFetchStageTests
             (SuspendedFrom, (long?)SuspendedTo, (double?)0.0, TempBasalOrigin.Suspended));
     }
 
-    [Fact]
-    public async Task ExecuteAsync_APumpSuspensionNoTempBasalCovers_WithholdsTheScheduledBasalFromIob()
+    private static IobCobComputeStage IobStage()
     {
-        MockStateSpans.Hold(_mockStateSpanRepo, MockStateSpans.Suspension(SuspendedFrom, SuspendedTo));
         var schedule = new TherapySnapshot(
             3.0, TherapySnapshot.DefaultCarbsPerHour, null, null, 0, null, null,
             [new ScheduleEntry { TimeAsSeconds = 0, Value = 1.0 }]);
@@ -603,17 +601,103 @@ public class DataFetchStageTests
                 It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<double>(),
                 It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
-        var iobStage = new IobCobComputeStage(
+        return new IobCobComputeStage(
             new IobCalculator(
                 Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), Mock.Of<IBasalSegmentService>(),
                 Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(), MockStateSpans.Empty().Object),
             Mock.Of<ICobCalculator>(), basalSeries.Object, timelines.Object,
             TestTenantCache.Create(new MemoryCache(new MemoryCacheOptions())), NullLogger<IobCobComputeStage>.Instance);
+    }
+
+    private async Task<List<double>> ChartIob(StateSpan suspension, params TempBasal[] temps)
+    {
+        MockStateSpans.Hold(_mockStateSpanRepo, suspension);
+        _mockTempBasalRepo
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(temps);
 
         var fetched = await _stage.ExecuteAsync(Window(includeHealthSeries: false), CancellationToken.None);
-        var computed = await iobStage.ExecuteAsync(fetched with { DefaultBasalRate = 1.0 }, CancellationToken.None);
+        var computed = await IobStage().ExecuteAsync(fetched with { DefaultBasalRate = 1.0 }, CancellationToken.None);
+        return [.. computed.IobSeries.Select(p => p.Value)];
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_APumpSuspensionNoTempBasalCovers_WithholdsTheScheduledBasalFromIob()
+    {
+        MockStateSpans.Hold(_mockStateSpanRepo, MockStateSpans.Suspension(SuspendedFrom, SuspendedTo));
+
+        var fetched = await _stage.ExecuteAsync(Window(includeHealthSeries: false), CancellationToken.None);
+        var computed = await IobStage().ExecuteAsync(fetched with { DefaultBasalRate = 1.0 }, CancellationToken.None);
 
         computed.IobSeries.Single(p => p.Timestamp == SuspendedTo).Value.Should().BeLessThan(-0.1);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_APumpSuspensionLeftOpen_WithholdsTheScheduledBasalFromIobOnlyUntilALaterTempBasal()
+    {
+        var resumed = new TempBasal
+        {
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(SuspendedTo).UtcDateTime,
+            EndTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(EndTime).UtcDateTime,
+            Rate = 1.0,
+            Origin = TempBasalOrigin.Algorithm,
+        };
+
+        var open = await ChartIob(MockStateSpans.Suspension(SuspendedFrom, null), resumed);
+        var closed = await ChartIob(MockStateSpans.Suspension(SuspendedFrom, SuspendedTo), resumed);
+        var openWithNoDelivery = await ChartIob(MockStateSpans.Suspension(SuspendedFrom, null));
+
+        closed.Min().Should().BeLessThan(-0.1);
+        open.Should().Equal(closed);
+        openWithNoDelivery.Min().Should().BeLessThan(closed.Min() - 0.3);
+    }
+
+    private async Task<(long? LaneEnd, long? BasalEnd)> SuspendedLaneAndBasal(long suspendedFrom, params TempBasal[] temps)
+    {
+        MockStateSpans.Hold(_mockStateSpanRepo, MockStateSpans.Suspension(suspendedFrom, null));
+        _mockTempBasalRepo
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(temps);
+
+        var fetched = await _stage.ExecuteAsync(Window(includeHealthSeries: false), CancellationToken.None);
+        var mapped = await new DtoMappingStage(Mock.Of<ITreatmentFoodService>()).ExecuteAsync(fetched, CancellationToken.None);
+
+        return (
+            mapped.PumpModeSpans.Single(s => s.State == nameof(PumpModeState.Suspended)).EndMills,
+            fetched.DisplayTempBasals.Single(t => t.Origin == TempBasalOrigin.Suspended).EndMills);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_APumpSuspensionLeftOpen_EndsInTheLaneWhereALaterTempBasalEndsItsBasal()
+    {
+        var resumed = new TempBasal
+        {
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(SuspendedTo).UtcDateTime,
+            EndTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(SuspendedTo + 30 * 60 * 1000L).UtcDateTime,
+            Rate = 0.8,
+            Origin = TempBasalOrigin.Algorithm,
+        };
+
+        (await SuspendedLaneAndBasal(SuspendedFrom, resumed)).Should().Be(((long?)SuspendedTo, (long?)SuspendedTo));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_APumpSuspensionLeftOpenTwentyFourHoursAgo_EndsInTheLaneWhereTheCapEndsItsBasal()
+    {
+        var suspendedFrom = StartTime - 2 * 60 * 60 * 1000L;
+        var cap = suspendedFrom + 24 * 60 * 60 * 1000L;
+
+        (await SuspendedLaneAndBasal(suspendedFrom)).Should().Be(((long?)cap, (long?)cap));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_APumpSuspensionStillRunning_StaysOpenInTheLaneWhileItsBasalRunsToNow()
+    {
+        (await SuspendedLaneAndBasal(SuspendedFrom)).Should().Be(((long?)null, (long?)EndTime));
     }
 
     [Fact]

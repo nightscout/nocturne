@@ -524,6 +524,55 @@ public class TotalIobAgreementTests
         result.BasalIob.Should().Be(BasalPart);
     }
 
+    private ITempBasalRepository Temps(params TempBasal[] temps)
+    {
+        var repository = new Mock<ITempBasalRepository>();
+        repository
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(temps);
+        return repository.Object;
+    }
+
+    private async Task<IobResult> V1TreatmentsOverASuspensionLeftOpen(params TempBasal[] temps)
+    {
+        var suspended = MockStateSpans.With(MockStateSpans.Suspension(ReadingMills - 30 * Minute, null));
+        var controller = V1(Reader(ReadingMills, temps: Temps(temps), spans: suspended.Object));
+
+        return (await controller.GetIobFromTreatments(time: ReadingMills)).Result
+            .Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<IobResult>().Subject;
+    }
+
+    [Fact]
+    public async Task V1Treatments_OverAPumpSuspensionLeftOpen_WithNoLaterDelivery_WithholdsTheScheduledBasalToTheReading()
+    {
+        var result = await V1TreatmentsOverASuspensionLeftOpen();
+
+        result.Iob.Should().Be(Total);
+        result.BasalIob.Should().Be(BasalPart);
+    }
+
+    /// <remarks>
+    /// The temp at the schedule's rate from 15 minutes before the reading ends the suspension there, so
+    /// only the three oldest chunks are withheld: (0.96296 + 0.94444 + 0.922216) / 12 = 0.236 U. The
+    /// bolus at the suspension's start is not after it, so it does not end it.
+    /// </remarks>
+    [Fact]
+    public async Task V1Treatments_OverAPumpSuspensionLeftOpen_EndsItAtALaterTempBasal()
+    {
+        var result = await V1TreatmentsOverASuspensionLeftOpen(new TempBasal
+        {
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(ReadingMills - 15 * Minute).UtcDateTime,
+            EndTimestamp = Reading.UtcDateTime,
+            Rate = 1.0,
+            Origin = TempBasalOrigin.Algorithm,
+        });
+
+        result.BasalIob.Should().Be(-0.236);
+        result.Iob.Should().Be(0.225);
+    }
+
     [Fact]
     public async Task V1Hourly_ReadsTempBasalsUpToTheChartsLimit()
     {
@@ -631,7 +680,7 @@ public class TotalIobAgreementTests
         entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var reader = Reader(ReadingMills);
         var controller = new RetrospectiveController(
-            entries.Object, TempBasals(ReadingMills), _timelines.Object, MockStateSpans.Empty().Object, reader, reader,
+            entries.Object, TempBasals(ReadingMills), Boluses(ReadingMills), _timelines.Object, MockStateSpans.Empty().Object, reader, reader,
             TimeProvider.System, NullLogger<RetrospectiveController>.Instance);
         var http = new DefaultHttpContext();
         http.Items["GrantedScopes"] = new HashSet<string> { Scope.GlucoseRead, Scope.TreatmentsRead };

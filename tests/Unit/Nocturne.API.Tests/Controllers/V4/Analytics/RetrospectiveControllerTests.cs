@@ -84,6 +84,7 @@ public class RetrospectiveControllerTests
         var controller = new RetrospectiveController(
             _entryServiceMock.Object,
             _tempBasalRepoMock.Object,
+            _bolusRepoMock.Object,
             _therapyTimelineResolverMock.Object,
             _stateSpans.Object,
             new IobCobReader(_iobCalculatorMock.Object, _cobCalculatorMock.Object, _bolusRepoMock.Object,

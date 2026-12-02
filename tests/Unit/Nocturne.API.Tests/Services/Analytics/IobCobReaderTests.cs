@@ -475,4 +475,83 @@ public class IobCobReaderTests
         fromTemp.Ticks[0].BasalIob.Should().BeLessThan(-0.1);
         fromSpan.Ticks.Select(t => t.BasalIob).Should().Equal(fromTemp.Ticks.Select(t => t.BasalIob));
     }
+
+    private TempBasal ScheduledRateTemp(long from, long to) => new()
+    {
+        StartTimestamp = Utc(from),
+        EndTimestamp = Utc(to),
+        Rate = 1.0,
+        Origin = TempBasalOrigin.Algorithm,
+    };
+
+    [Fact]
+    public async Task AnOpenPumpSuspension_EndsAtALaterDelivery_AsIfItsResumeHadArrived()
+    {
+        var now = NowMills;
+        var suspendedFrom = now - 2 * Hour;
+        _storedTempBasals.Add(ScheduledRateTemp(now - Hour, now));
+
+        MockStateSpans.Hold(_stateSpans, MockStateSpans.Suspension(suspendedFrom, null));
+        var open = await NewReader().ReadTotalAsync(now, live: false);
+
+        MockStateSpans.Hold(_stateSpans, MockStateSpans.Suspension(suspendedFrom, now - Hour));
+        var resumed = await NewReader().ReadTotalAsync(now, live: false);
+
+        resumed.Iob.BasalIob.Should().BeLessThan(-0.1);
+        open.Iob.BasalIob.Should().Be(resumed.Iob.BasalIob);
+        open.Iob.Iob.Should().Be(resumed.Iob.Iob);
+    }
+
+    [Fact]
+    public async Task AnOpenPumpSuspension_WithNoLaterDelivery_WithholdsTheScheduledBasalToNow()
+    {
+        var now = NowMills;
+        var suspendedFrom = now - 2 * Hour;
+
+        MockStateSpans.Hold(_stateSpans, MockStateSpans.Suspension(suspendedFrom, null));
+        var open = await NewReader().ReadTotalAsync(now, live: false);
+
+        MockStateSpans.Hold(_stateSpans, MockStateSpans.Suspension(suspendedFrom, now));
+        var toNow = await NewReader().ReadTotalAsync(now, live: false);
+
+        MockStateSpans.Hold(_stateSpans, MockStateSpans.Suspension(suspendedFrom, now - Hour));
+        var forAnHour = await NewReader().ReadTotalAsync(now, live: false);
+
+        open.Iob.BasalIob.Should().Be(toNow.Iob.BasalIob);
+        open.Iob.BasalIob.Should().BeLessThan(forAnHour.Iob.BasalIob!.Value - 0.1);
+    }
+
+    [Fact]
+    public async Task ASeries_EndsAnOpenPumpSuspensionAtALaterDelivery()
+    {
+        var suspendedFrom = SeriesFirstTick - 2 * Hour;
+        _storedTempBasals.Add(ScheduledRateTemp(SeriesFirstTick - Hour, SeriesFirstTick + Hour));
+
+        MockStateSpans.Hold(_stateSpans, MockStateSpans.Suspension(suspendedFrom, null));
+        var open = await NewReader().ReadSeriesAsync(Series, Series.LastTick, readCarbs: false);
+
+        MockStateSpans.Hold(_stateSpans, MockStateSpans.Suspension(suspendedFrom, SeriesFirstTick - Hour));
+        var resumed = await NewReader().ReadSeriesAsync(Series, Series.LastTick, readCarbs: false);
+
+        resumed.Ticks[0].BasalIob.Should().BeLessThan(-0.1);
+        open.Ticks.Select(t => t.BasalIob).Should().Equal(resumed.Ticks.Select(t => t.BasalIob));
+    }
+
+    [Fact]
+    public async Task ASeries_WithNoLaterDelivery_WithholdsTheScheduledBasalThroughAnOpenPumpSuspension()
+    {
+        var suspendedFrom = SeriesFirstTick - 2 * Hour;
+
+        MockStateSpans.Hold(_stateSpans, MockStateSpans.Suspension(suspendedFrom, null));
+        var open = await NewReader().ReadSeriesAsync(Series, Series.LastTick, readCarbs: false);
+
+        MockStateSpans.Hold(_stateSpans, MockStateSpans.Suspension(suspendedFrom, Series.LastTick));
+        var throughTheSeries = await NewReader().ReadSeriesAsync(Series, Series.LastTick, readCarbs: false);
+
+        MockStateSpans.Hold(_stateSpans, MockStateSpans.Suspension(suspendedFrom, SeriesFirstTick - Hour));
+        var forAnHour = await NewReader().ReadSeriesAsync(Series, Series.LastTick, readCarbs: false);
+
+        open.Ticks.Select(t => t.BasalIob).Should().Equal(throughTheSeries.Ticks.Select(t => t.BasalIob));
+        open.Ticks[^1].BasalIob.Should().BeLessThan(forAnHour.Ticks[^1].BasalIob!.Value - 0.1);
+    }
 }

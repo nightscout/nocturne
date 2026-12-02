@@ -1,5 +1,6 @@
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.Tests.Statistics;
@@ -113,7 +114,8 @@ public class PumpSuspensionDeliveryTests
                 Start.AddDays(-1), Start.AddDays(1), CancellationToken.None))
             .ReturnsAsync(new Dictionary<StateSpanCategory, List<StateSpan>> { [StateSpanCategory.PumpMode] = [Span(1, 2)] });
 
-        var read = await StatisticsService.ReadPumpSuspensionsAsync(store.Object, Start, Start.AddDays(1), CancellationToken.None);
+        var read = await StatisticsService.ReadPumpSuspensionsAsync(
+            store.Object, Mock.Of<ITempBasalRepository>(), Mock.Of<IBolusRepository>(), Start, Start.AddDays(1), CancellationToken.None);
 
         Shape(read.Until(Until)).Should().Equal((1, 2, 0, TempBasalOrigin.Suspended));
     }
@@ -127,9 +129,115 @@ public class PumpSuspensionDeliveryTests
                 It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<StateSpanCategory, List<StateSpan>>());
 
-        var read = await StatisticsService.ReadPumpSuspensionsAsync(store.Object, Start, Start.AddDays(1), CancellationToken.None);
+        var read = await StatisticsService.ReadPumpSuspensionsAsync(
+            store.Object, Mock.Of<ITempBasalRepository>(), Mock.Of<IBolusRepository>(), Start, Start.AddDays(1), CancellationToken.None);
 
         read.Until(Until).Should().BeEmpty();
+    }
+
+    private static Mock<IStateSpanRepository> Holding(params StateSpan[] spans)
+    {
+        var store = new Mock<IStateSpanRepository>();
+        store
+            .Setup(s => s.GetByCategories(
+                It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<StateSpanCategory, List<StateSpan>> { [StateSpanCategory.PumpMode] = [.. spans] });
+        return store;
+    }
+
+    private static Mock<ITempBasalRepository> TempsAfterHourOne(params TempBasal[] temps)
+    {
+        var repository = new Mock<ITempBasalRepository>();
+        repository
+            .Setup(r => r.GetAsync(
+                Start.AddHours(1).AddMilliseconds(1), Start.AddHours(25), null, null,
+                It.IsAny<int>(), 0, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(temps);
+        return repository;
+    }
+
+    private static Mock<IBolusRepository> FirstBolusAfterHourOne(params double[] atHours)
+    {
+        var repository = new Mock<IBolusRepository>();
+        repository
+            .Setup(r => r.GetAsync(
+                Start.AddHours(1).AddMilliseconds(1), Start.AddHours(25), null, null,
+                1, 0, false, null, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. atHours.Select(h => new Bolus { Timestamp = Start.AddHours(h), Insulin = 1 })]);
+        return repository;
+    }
+
+    [Fact]
+    public async Task ReadPumpSuspensions_AnOpenSuspension_EndsAtTheFirstNonZeroTempBasalReadAfterItsStart()
+    {
+        var read = await StatisticsService.ReadPumpSuspensionsAsync(
+            Holding(Span(1, null)).Object,
+            TempsAfterHourOne(Temp(2, 3, 0, TempBasalOrigin.Algorithm), Temp(3, 4, 0.8, TempBasalOrigin.Algorithm)).Object,
+            FirstBolusAfterHourOne().Object,
+            Start, Start.AddDays(1), CancellationToken.None);
+
+        Shape(read.Until(Until)).Should().Equal((1, 3, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
+    public async Task ReadPumpSuspensions_AnOpenSuspension_EndsAtTheFirstBolusReadAfterItsStart()
+    {
+        var read = await StatisticsService.ReadPumpSuspensionsAsync(
+            Holding(Span(1, null)).Object,
+            TempsAfterHourOne(Temp(3, 4, 0.8, TempBasalOrigin.Algorithm)).Object,
+            FirstBolusAfterHourOne(2.5).Object,
+            Start, Start.AddDays(1), CancellationToken.None);
+
+        Shape(read.Until(Until)).Should().Equal((1, 2.5, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Theory]
+    [InlineData(-49)]
+    [InlineData(-48)]
+    public async Task ReadPumpSuspensions_AnOpenSuspensionWhoseCapIsAtOrBeforeTheTempBasalReadStart_ReadsNoDeliveryAndStaysAtItsCap(
+        double startHours)
+    {
+        var temps = new Mock<ITempBasalRepository>(MockBehavior.Strict);
+        var boluses = new Mock<IBolusRepository>(MockBehavior.Strict);
+
+        var read = await StatisticsService.ReadPumpSuspensionsAsync(
+            Holding(Span(startHours, null)).Object, temps.Object, boluses.Object, Start, Start.AddDays(1), CancellationToken.None);
+
+        Shape(read.Until(Until)).Should().Equal((startHours, startHours + 24, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
+    public async Task ReadPumpSuspensions_AnOpenSuspensionWhoseCapIsAfterTheTempBasalReadStart_ReadsItsDeliveries()
+    {
+        var temps = new Mock<ITempBasalRepository>();
+        temps
+            .Setup(r => r.GetAsync(
+                Start.AddHours(-47).AddMilliseconds(1), Start.AddHours(-23), null, null,
+                It.IsAny<int>(), 0, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Temp(-30, -29, 0.8, TempBasalOrigin.Algorithm)]);
+        var boluses = new Mock<IBolusRepository>();
+        boluses
+            .Setup(r => r.GetAsync(
+                Start.AddHours(-47).AddMilliseconds(1), Start.AddHours(-23), null, null,
+                1, 0, false, null, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var read = await StatisticsService.ReadPumpSuspensionsAsync(
+            Holding(Span(-47, null)).Object, temps.Object, boluses.Object, Start, Start.AddDays(1), CancellationToken.None);
+
+        Shape(read.Until(Until)).Should().Equal((-47, -30, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
+    public async Task ReadPumpSuspensions_WithNoSuspensionOpen_ReadsNoDelivery()
+    {
+        var temps = new Mock<ITempBasalRepository>(MockBehavior.Strict);
+        var boluses = new Mock<IBolusRepository>(MockBehavior.Strict);
+
+        var read = await StatisticsService.ReadPumpSuspensionsAsync(
+            Holding(Span(1, 2)).Object, temps.Object, boluses.Object, Start, Start.AddDays(1), CancellationToken.None);
+
+        Shape(read.Until(Until)).Should().Equal((1, 2, 0, TempBasalOrigin.Suspended));
     }
 
     [Fact]
