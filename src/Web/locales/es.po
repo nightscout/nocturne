@@ -48145,11 +48145,11 @@ msgstr ""
 
 #: src/lib/components/connectors/AddConnectionDialog.svelte
 msgid "Sign in again to connect an app or create an API token."
-msgstr ""
+msgstr "Vuelve a iniciar sesión para conectar una aplicación o crear un token de API."
 
 #: src/lib/components/connectors/DataSourceSelectionView.svelte
 msgid "Sign in again to connect an app."
-msgstr ""
+msgstr "Vuelve a iniciar sesión para conectar una aplicación."
 
 #: src/lib/components/members/GuestLinksSection.svelte
 msgid "Sign in again to make a guest link."
@@ -48393,7 +48393,7 @@ msgstr ""
 
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
 msgid "<0/> Keep this connection"
-msgstr ""
+msgstr "<0/> Conservar esta conexión"
 
 #. 0: secretInUseStopsAt
 #: src/lib/components/connectors/ConnectorSetup.svelte
@@ -48403,7 +48403,7 @@ msgstr ""
 #. 0: savedSecretStopsAt
 #: src/lib/components/connectors/ConnectorSetup.svelte
 msgid "Your access ends on {0}. This credential stops then."
-msgstr ""
+msgstr "Tu acceso termina el {0}. A partir de entonces, esta credencial dejará de funcionar."
 
 #: src/lib/components/alerts/AlertRuleRow.svelte
 msgid "Waiting"
@@ -49057,15 +49057,15 @@ msgstr ""
 #: src/lib/components/connectors/ConnectorDangerZone.svelte
 #: src/lib/components/connectors/DataSourceManageDialog.svelte
 msgid "Only members who can manage this site's settings can delete synced data."
-msgstr ""
+msgstr "Solo los miembros que pueden gestionar los ajustes de este sitio pueden borrar los datos sincronizados."
 
 #: src/lib/components/connectors/ConnectorSetup.svelte
 msgid "Only members who can manage this site's settings can sign in to CareLink."
-msgstr ""
+msgstr "Solo los miembros que pueden gestionar los ajustes de este sitio pueden iniciar sesión en CareLink."
 
 #: src/lib/components/connectors/ConnectorSetup.svelte
 msgid "Only members who can set up this site's data sources can configure or enable this connector."
-msgstr ""
+msgstr "Solo los miembros que pueden configurar las fuentes de datos de este sitio pueden configurar o activar este conector."
 
 #: src/lib/components/connectors/ConnectorSetup.svelte
 msgid "Saving a Nightscout API secret here does not create an API secret for uploaders."
@@ -53158,7 +53158,7 @@ msgstr ""
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "Historical sync is not supported for this connector."
-msgstr ""
+msgstr "Este conector no admite la sincronización histórica."
 
 #: src/lib/components/connectors/HistoryReach.svelte
 msgid "A date range with no start date gets the last # hour of data."
@@ -55476,7 +55476,7 @@ msgstr ""
 
 #: src/lib/components/goals/GoalsPage.svelte
 msgid "Could not get the goals. Try again."
-msgstr ""
+msgstr "No se han podido cargar los objetivos. Vuelve a intentarlo."
 
 #. 0: selectedGoal.label; 1: formatNumber(selectedGoal.days)
 #: src/lib/components/goals/GoalsPage.svelte
@@ -55753,11 +55753,11 @@ msgstr ""
 
 #: src/lib/components/goals/GoalEditor.svelte
 msgid "Add a goal"
-msgstr ""
+msgstr "Añadir un objetivo"
 
 #: src/lib/components/goals/GoalEditor.svelte
 msgid "Propose a goal"
-msgstr ""
+msgstr "Proponer un objetivo"
 
 #: src/lib/components/goals/GoalEditor.svelte
 msgid "Set goal"
@@ -55775,7 +55775,7 @@ msgstr ""
 
 #: src/lib/components/goals/GoalEditorForm.svelte
 msgid "Could not save the goal. Try again."
-msgstr ""
+msgstr "No se ha podido guardar el objetivo. Vuelve a intentarlo."
 
 #: src/lib/components/goals/GoalEditorForm.svelte
 msgid "Could not get the measures. Try again."
@@ -55835,11 +55835,11 @@ msgstr ""
 
 #: src/lib/components/goals/GoalProposalAnswer.svelte
 msgid "Could not accept the proposal. Try again."
-msgstr ""
+msgstr "No se ha podido aceptar la propuesta. Vuelve a intentarlo."
 
 #: src/lib/components/goals/GoalProposalAnswer.svelte
 msgid "Could not decline the proposal. Try again."
-msgstr ""
+msgstr "No se ha podido rechazar la propuesta. Vuelve a intentarlo."
 
 #: src/lib/components/goals/GoalProposalAnswer.svelte
 msgid "Accept this next step?"
@@ -55930,7 +55930,7 @@ msgstr ""
 
 #: src/lib/components/goals/goal-editor-phrases.svelte.ts
 msgid "The goal changed after this page got it. Try again."
-msgstr ""
+msgstr "El objetivo ha cambiado desde que se cargó esta página. Vuelve a intentarlo."
 
 #: src/lib/components/goals/goal-editor-phrases.svelte.ts
 msgid "Only an owner of this site can accept, decline or retire a goal."
@@ -55998,7 +55998,7 @@ msgstr ""
 #. 0: formatMinutesDuration(minutes)
 #: src/lib/components/migration/TimeRemaining.svelte
 msgid "About {0} remaining"
-msgstr ""
+msgstr "Tiempo restante aproximado: {0}"
 
 #: src/lib/components/people/GoalsCount.svelte
 msgid "Loading goals"
@@ -56049,4 +56049,8 @@ msgstr ""
 
 #: src/lib/components/people/person-goals.svelte.ts
 msgid "Each goal uses its own number of days, not the period of this list."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
+msgid "You cannot remove the last platform admin. Make another person a platform admin first."
 msgstr ""

@@ -1,11 +1,9 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Tests.Treatments;
 using Nocturne.Core.Clinical.Treatments;
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.V4;
 
@@ -383,7 +381,7 @@ public class SettingsEvidenceCalculatorTests
                 Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), Mock.Of<IBasalSegmentService>(),
                 Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(), MockStateSpans.Empty().Object);
             var iob = IobCobSeries.Build(
-                    calculator, Mock.Of<ICobCalculator>(), boluses, [], temps, Timeline(), new ScheduledBasal(Timeline().BasalSegments(), []), null,
+                    calculator, Mock.Of<ICobCalculator>(), boluses, [], temps, PumpSuspensions.None, Timeline(), new ScheduledBasal(Timeline().BasalSegments(), []), null,
                     start, end, end, 5 * Minute)
                 .ToDictionary(t => t.Mills, t => t.Iob);
             Iob = t => iob[t];

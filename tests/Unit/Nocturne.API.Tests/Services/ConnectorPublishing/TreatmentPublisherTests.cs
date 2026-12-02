@@ -34,7 +34,6 @@ public class TreatmentPublisherTests
     private readonly Mock<IDeviceEventRepository> _mockDeviceEventRepository;
     private readonly Mock<IPatientInsulinRepository> _mockPatientInsulinRepository;
     private readonly Mock<IBasalRateResolver> _mockBasalRateResolver;
-    private readonly Mock<ITherapySettingsResolver> _mockTherapySettingsResolver;
     private readonly TreatmentPublisher _publisher;
 
     public TreatmentPublisherTests()
@@ -56,15 +55,11 @@ public class TreatmentPublisherTests
         _mockDeviceEventRepository = new Mock<IDeviceEventRepository>();
         _mockPatientInsulinRepository = new Mock<IPatientInsulinRepository>();
         _mockBasalRateResolver = new Mock<IBasalRateResolver>();
-        _mockTherapySettingsResolver = new Mock<ITherapySettingsResolver>();
 
         // Default: resolver returns a constant 1.0 U/hr. Individual tests override as needed.
         _mockBasalRateResolver
             .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Func<long, double>)(_ => 1.0));
-        _mockTherapySettingsResolver
-            .Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+            .ReturnsAsync((Func<long, double?>)(_ => 1.0));
 
         _publisher = CreatePublisher(Mock.Of<IAuditContext>());
     }
@@ -83,7 +78,6 @@ public class TreatmentPublisherTests
             _mockDeviceEventRepository.Object,
             _mockPatientInsulinRepository.Object,
             _mockBasalRateResolver.Object,
-            _mockTherapySettingsResolver.Object,
             Mock.Of<IPatientDeviceStamper>(),
             auditContext,
             new PublishSkipTally(),
@@ -392,7 +386,7 @@ public class TreatmentPublisherTests
         // A connector that flattens algorithmic adjustments emits these as Scheduled.
         _mockBasalRateResolver
             .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Func<long, double>)(_ => 1.0));
+            .ReturnsAsync((Func<long, double?>)(_ => 1.0));
 
         var startTs = new DateTime(2026, 5, 14, 12, 0, 0, DateTimeKind.Utc);
         var records = new List<TempBasal>
@@ -425,7 +419,7 @@ public class TreatmentPublisherTests
     {
         _mockBasalRateResolver
             .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Func<long, double>)(_ => 1.0));
+            .ReturnsAsync((Func<long, double?>)(_ => 1.0));
 
         var records = new List<TempBasal>
         {
@@ -453,7 +447,7 @@ public class TreatmentPublisherTests
         // 0.025 U/hr is the typical pump rate increment. Below that should not trigger reclassification.
         _mockBasalRateResolver
             .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Func<long, double>)(_ => 1.0));
+            .ReturnsAsync((Func<long, double?>)(_ => 1.0));
 
         var records = new List<TempBasal>
         {
@@ -520,7 +514,7 @@ public class TreatmentPublisherTests
     {
         _mockBasalRateResolver
             .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Func<long, double>)(_ => 1.0));
+            .ReturnsAsync((Func<long, double?>)(_ => 1.0));
 
         var ts = new DateTime(2026, 5, 14, 12, 0, 0, DateTimeKind.Utc);
         var records = new List<TempBasal>
@@ -542,13 +536,13 @@ public class TreatmentPublisherTests
     }
 
     [Fact]
-    public async Task PublishTempBasalsAsync_SkipsReclassification_WhenNoTherapyData()
+    public async Task PublishTempBasalsAsync_SkipsReclassification_WhenNoScheduleIsInForce()
     {
         // First-sync scenario: no basal_schedules on file yet, so we can't determine what was
-        // programmed. Leave records as-is rather than mass-reclassifying against the fallback default.
-        _mockTherapySettingsResolver
-            .Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+        // programmed. Leave records as-is rather than reclassifying against a rate nobody set.
+        _mockBasalRateResolver
+            .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Func<long, double?>)(_ => null));
 
         var records = new List<TempBasal>
         {
@@ -567,9 +561,6 @@ public class TreatmentPublisherTests
         result.Should().BeTrue();
         records[0].Origin.Should().Be(TempBasalOrigin.Scheduled);
         records[0].ScheduledRate.Should().Be(0.4); // untouched
-        _mockBasalRateResolver.Verify(
-            r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()),
-            Times.Never);
     }
 
     [Fact]
@@ -772,7 +763,7 @@ public class TreatmentPublisherTests
                 resolveFrom = from;
                 resolveTo = to;
             })
-            .ReturnsAsync((Func<long, double>)(_ => 1.0));
+            .ReturnsAsync((Func<long, double?>)(_ => 1.0));
 
         var first = new DateTime(2026, 5, 14, 12, 0, 0, DateTimeKind.Utc);
         var last = first.AddHours(6);

@@ -62,6 +62,40 @@ public class AlertReplayControllerOnUnknownTests
     }
 
     [Fact]
+    public async Task Every_replay_that_stops_at_the_step_limit_is_a_bad_request_carrying_the_reason()
+    {
+        var (controller, service) = Create();
+        var stop = new ReplayStepLimitException(Guid.NewGuid(), "Night low", new InvalidOperationException());
+        service.Setup(s => s.ReplayAsync(
+                It.IsAny<DateOnly?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(stop);
+        service.Setup(s => s.ReplayDryRunAsync(
+                It.IsAny<DateOnly?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+                It.IsAny<ReplayRuleOverride>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(stop);
+        service.Setup(s => s.FindFiringsAsync(
+                It.IsAny<ReplayRuleOverride>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(stop);
+        var start = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        var replay = await controller.Replay(
+            new AlertReplayRequest(null, null, start, start.AddDays(1)), CancellationToken.None);
+        var dryRun = await controller.ReplayDryRun(
+            new AlertReplayDryRunRequest(null, null, Rule(null)), CancellationToken.None);
+        var firings = await controller.FindFirings(new AlertFiringSearchRequest(Rule(null)), CancellationToken.None);
+
+        foreach (var result in new[] { replay.Result, dryRun.Result, firings.Result })
+        {
+            var problem = result.Should().BeOfType<ObjectResult>().Which;
+            problem.StatusCode.Should().Be(400);
+            var details = problem.Value.Should().BeOfType<ProblemDetails>().Which;
+            details.Status.Should().Be(400);
+            details.Detail.Should().Be(stop.Message);
+        }
+    }
+
+    [Fact]
     public async Task A_dry_run_passes_the_bound_to_the_replay()
     {
         var (controller, service) = Create();

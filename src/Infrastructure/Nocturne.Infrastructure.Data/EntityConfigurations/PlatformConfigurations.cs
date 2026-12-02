@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Nocturne.Core.Models.Peers;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.EntityConfigurations;
@@ -26,6 +27,11 @@ internal sealed class PlatformPolicyEntityConfiguration : IEntityTypeConfigurati
         entity
             .Property(p => p.RestrictTeamCreationToAdmins)
             .HasDefaultValue(false);
+
+        entity
+            .Property(p => p.PeerPolicy)
+            .HasConversion<string>()
+            .HasDefaultValue(PeerPolicy.Open);
     }
 }
 

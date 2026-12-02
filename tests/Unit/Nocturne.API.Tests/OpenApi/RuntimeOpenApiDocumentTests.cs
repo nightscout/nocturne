@@ -60,6 +60,36 @@ public sealed class RuntimeOpenApiDocumentTests : IClassFixture<AuthenticationTe
             .Should().Contain(["number", "string"]);
     }
 
+    private async Task<Dictionary<string, bool>> QueryParametersAsync(string name, string path) =>
+        (await DocumentAsync(name)).GetProperty("paths").GetProperty(path).GetProperty("get").GetProperty("parameters")
+            .EnumerateArray()
+            .Where(parameter => parameter.GetProperty("in").GetString() == "query")
+            .ToDictionary(
+                parameter => parameter.GetProperty("name").GetString()!,
+                parameter => parameter.TryGetProperty("required", out var required) && required.GetBoolean());
+
+    [Fact]
+    public async Task Preview_flag_rule_keeps_its_strings_required_and_its_optional_parameters_optional()
+    {
+        (await QueryParametersAsync("nocturne", "/api/v4/me/flag-rules/preview")).Should().BeEquivalentTo(
+            new Dictionary<string, bool>
+            {
+                ["comparison"] = true,
+                ["value"] = true,
+                ["dataset"] = true,
+                ["field"] = true,
+                ["days"] = false,
+                ["teamId"] = false,
+            });
+    }
+
+    [Fact]
+    public async Task A_non_nullable_string_query_parameter_with_no_default_is_required()
+    {
+        (await QueryParametersAsync("nocturne", "/api/v4/setup/validate-username"))
+            .Should().Contain("username", true);
+    }
+
     private static List<(string Name, List<string> Tags)> Groups(JsonElement document) =>
         document.GetProperty("x-tagGroups").EnumerateArray()
             .Select(group => (

@@ -12,6 +12,8 @@ import {
   makeStatistics,
   makeVariedProfile,
 } from "./people-fixtures.js";
+import { handlers } from "./people-overview-mock.js";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const people = $state<{ list: TenantOverviewItem[] }>({ list: [] });
 const reads = vi.hoisted(() => ({ personReviews: [] as { tenantId: string; days: number }[] }));
@@ -33,44 +35,24 @@ vi.mock("$app/navigation", () => ({ replaceState: () => {}, afterNavigate: () =>
 
 vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
 
-vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
-  getGroups: () => ({ current: [], error: undefined, loading: false, refresh: async () => {} }),
-  getOverview: () => ({
-    get current() {
-      return { tenants: people.list };
-    },
-    error: undefined,
-    loading: false,
-    refresh: async () => {},
-  }),
-  getReview: () => ({
-    get current() {
-      return reviewOf(people.list);
-    },
-    error: undefined,
-    loading: false,
-    refresh: async () => {},
-  }),
-  getPerson: ({ tenantId }: { tenantId: string }) => ({
-    get current() {
-      const person = people.list.find((p) => p.tenantId === tenantId);
-      return person ? makeDetail(person) : undefined;
-    },
-    error: undefined,
-    loading: false,
-    refresh: async () => {},
-  }),
-  getPersonReview: (args: { tenantId: string; days: number }) => {
-    reads.personReviews.push(args);
-    return {
-      get current() {
-        return reviewOf(people.list.filter((p) => p.tenantId === args.tenantId));
-      },
-      error: undefined,
-      refresh: async () => {},
-    };
-  },
-}));
+vi.mock(
+  "#lib/api/generated/myTenants.generated.remote.js",
+  () => import("./people-overview-mock.js")
+);
+
+handlers.overview = () => remoteQuery(() => ({ tenants: people.list }));
+handlers.review = () => remoteQuery(() => reviewOf(people.list));
+handlers.person = ({ tenantId }) =>
+  remoteQuery(() => {
+    const person = people.list.find((p) => p.tenantId === tenantId);
+    return person ? makeDetail(person) : undefined;
+  });
+handlers.personReview = (args) => {
+  reads.personReviews.push(args);
+  return remoteQuery(() =>
+    reviewOf(people.list.filter((p) => p.tenantId === args.tenantId))
+  );
+};
 
 import PeoplePage from "./PeoplePage.svelte";
 

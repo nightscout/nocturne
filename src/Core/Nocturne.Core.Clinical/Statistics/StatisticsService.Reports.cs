@@ -1,7 +1,6 @@
 using System.Globalization;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Models;
-using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.Statistics;
@@ -66,6 +65,7 @@ public partial class StatisticsService
         IReadOnlyCollection<Bolus> manualBoluses,
         IReadOnlyCollection<Bolus> algorithmBoluses,
         IReadOnlyCollection<TempBasal> tempBasals,
+        PumpSuspensions suspensions,
         IReadOnlyCollection<BasalInjection> basalInjections,
         IReadOnlyCollection<CarbIntake> carbs,
         IReadOnlyCollection<DeviceEvent> deviceEvents,
@@ -98,6 +98,7 @@ public partial class StatisticsService
             manualBoluses,
             algorithmBoluses,
             tempBasals,
+            suspensions,
             carbs,
             startDate,
             endDate,
@@ -137,6 +138,7 @@ public partial class StatisticsService
         IEnumerable<Bolus> algorithmBoluses,
         IEnumerable<CarbIntake> carbs,
         IEnumerable<TempBasal> tempBasals,
+        PumpSuspensions suspensions,
         IEnumerable<BasalInjection> basalInjections,
         DateOnly startDate,
         DateOnly endDate,
@@ -153,7 +155,7 @@ public partial class StatisticsService
         var algorithm = algorithmBoluses.ToList();
 
         var dailyBasalBolus = CalculateDailyBasalBolusRatios(
-            manual, algorithm, tempBasals, startUtc, untilMills, timeZone, basalInjections);
+            manual, algorithm, tempBasals, suspensions, startUtc, untilMills, timeZone, basalInjections);
         var dailyBasalMap = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (var d in dailyBasalBolus.DailyData)
         {

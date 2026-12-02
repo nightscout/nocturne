@@ -239,7 +239,7 @@
   expandedPumpModes={legend.expandedPumpModes}
   hasBgChecks={view.bgCheckMarkers.length > 0}
   {hasUnreportedBasal}
-  hasScheduledBasal={legend.basal && view.scheduledBasalData.length > 0}
+  hasScheduledBasal={legend.basal && view.hasScheduledBasal}
   targetLow={view.thresholds.targetLow}
   targetHigh={view.thresholds.targetHigh}
   onToggleExpandedPumpModes={() => legend.toggle("expandedPumpModes")}

@@ -17,6 +17,9 @@ import {
   makeReviewEntry,
   makeStatistics,
 } from "./people-fixtures.js";
+import { untilAClickOn } from "./roster-clicks.js";
+import { handlers } from "./people-overview-mock.js";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const overview = $state<{ data: TenantOverviewResponse | undefined; error: unknown }>({
   data: undefined,
@@ -57,45 +60,32 @@ vi.mock("#lib/utils/refresh-on-return.svelte.js", () => ({
 
 vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
 
-vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
-  getPersonReview: () => ({ current: undefined, error: undefined, loading: true, refresh: async () => {} }),
-  getGroups: () => ({ current: [], error: undefined, loading: false, refresh: async () => {} }),
-  getPerson: ({ tenantId }: { tenantId: string }) => ({
-    get current() {
-      const person = overview.data?.tenants?.find((p) => p.tenantId === tenantId);
-      return person ? makeDetail(person) : undefined;
-    },
-    error: undefined,
-    loading: false,
-    refresh: async () => {},
-  }),
-  getOverview: () => ({
-    get current() {
-      return overview.data;
-    },
-    get error() {
-      return overview.error;
-    },
-    loading: false,
+vi.mock(
+  "#lib/api/generated/myTenants.generated.remote.js",
+  () => import("./people-overview-mock.js")
+);
+
+handlers.person = ({ tenantId }) =>
+  remoteQuery(() => {
+    const person = overview.data?.tenants?.find((p) => p.tenantId === tenantId);
+    return person ? makeDetail(person) : undefined;
+  });
+handlers.overview = () =>
+  remoteQuery(() => overview.data, {
+    error: () => overview.error,
     refresh: () => overviewRefresh.run(),
-  }),
-  getReview: (args: unknown) => {
-    reviewCalls.args.push(args);
-    return {
-      get current() {
-        const days = (args as { days: number }).days;
-        return Object.hasOwn(byDays, days) ? byDays[days] : review.data;
-      },
-      get error() {
-        return review.error;
-      },
-      get loading() {
-        return review.loading;
-      },
+  });
+handlers.review = (args) => {
+  reviewCalls.args.push(args);
+  return remoteQuery(
+    () => (Object.hasOwn(byDays, args.days) ? byDays[args.days] : review.data),
+    {
+      error: () => review.error,
+      loading: () => review.loading,
       refresh: () => reviewRefresh.run(),
-    };
-  },
-}));
+    }
+  );
+};
 
 import PeoplePage from "./PeoplePage.svelte";
 
@@ -526,19 +516,30 @@ describe("PeoplePage address", () => {
     await expect.poll(() => nav.address.search).toBe("?lens=review&days=30&person=person2");
   });
 
-  it.each(["review-bar", "review-profile"])("opens the person from a click on their %s", async (testId) => {
-    await page.viewport(1400, 900);
-    setUp();
-    openAt("?lens=review&days=14");
-    const chart = page.getByTestId(testId).nth(1);
-    await expect.element(chart).toBeVisible();
+  it.each(["review-bar", "review-profile"])(
+    "opens the person from a click on their %s",
+    async (testId) => {
+      await page.viewport(1400, 900);
+      setUp();
+      openAt("?lens=review&days=14");
+      const chart = page.getByTestId(testId).nth(1);
+      await expect.element(chart).toBeVisible();
 
-    // Forced, so the click lands where the chart is drawn whatever takes it there, as a pointer's would.
-    await chart.click({ force: true });
+      const handler =
+        testId === "review-bar"
+          ? chart.element().closest('[data-testid="review-ranges-group"]')!
+          : chart
+              .element()
+              .closest('[role="row"]')!
+              .querySelector('[data-testid="person-row"]')!;
+      await untilAClickOn(chart.element(), handler);
+      // Forced, so the click lands where the chart is drawn whatever takes it there, as a pointer's would.
+      await chart.click({ force: true });
 
-    await expect.element(page.getByTestId("person-panel")).toBeVisible();
-    expect(nav.address.searchParams.get("person")).toBe("person1");
-  });
+      await expect.element(page.getByTestId("person-panel")).toBeVisible();
+      expect(nav.address.searchParams.get("person")).toBe("person1");
+    }
+  );
 
   it("drops a person who leaves the list from the address and keeps the lens", async () => {
     setUp();

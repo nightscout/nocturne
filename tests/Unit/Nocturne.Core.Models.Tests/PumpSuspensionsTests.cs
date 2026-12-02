@@ -1,0 +1,236 @@
+using FluentAssertions;
+using Nocturne.Core.Models.V4;
+using Xunit;
+
+namespace Nocturne.Core.Models.Tests;
+
+public class PumpSuspensionsTests
+{
+    private static readonly DateTime Start = new(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    private const long Hour = 60 * 60 * 1000;
+    private static readonly long T0 = new DateTimeOffset(Start).ToUnixTimeMilliseconds();
+
+    private static StateSpan Span(
+        double fromHours, double? toHours, string state = nameof(PumpModeState.Suspended),
+        StateSpanCategory category = StateSpanCategory.PumpMode, string? id = null) => new()
+        {
+            Id = id ?? Guid.NewGuid().ToString(),
+            Category = category,
+            State = state,
+            StartTimestamp = Start.AddHours(fromHours),
+            EndTimestamp = toHours is { } h ? Start.AddHours(h) : null,
+        };
+
+    private static List<(double From, double To)> Hours(IEnumerable<TempBasal> pieces) =>
+        [.. pieces.Select(p => ((p.StartMills - T0) / (double)Hour, (p.EndMills!.Value - T0) / (double)Hour))];
+
+    [Fact]
+    public void EachSuspension_IsAZeroRateSuspendedTempBasalCarryingItsSpansId()
+    {
+        var id = Guid.NewGuid();
+
+        var piece = PumpSuspensions.Of([Span(1, 2, id: id.ToString())]).Until(T0 + 24 * Hour).Single();
+
+        (piece.Id, piece.Rate, piece.Origin).Should().Be((id, 0.0, TempBasalOrigin.Suspended));
+        Hours([piece]).Should().Equal((1, 2));
+    }
+
+    [Fact]
+    public void ASpanWhoseIdIsNotAGuid_KeepsItsTime_WithAnEmptyId()
+    {
+        var piece = PumpSuspensions.Of([Span(1, 2, id: "pump-suspended:42")]).Until(T0 + 24 * Hour).Single();
+
+        piece.Id.Should().Be(Guid.Empty);
+        Hours([piece]).Should().Equal((1, 2));
+    }
+
+    [Fact]
+    public void OnlyThePumpModeSpansOnTheSuspensionLineCount()
+    {
+        PumpSuspensions.Of(
+            [
+                Span(1, 2, nameof(PumpModeState.Manual)),
+                Span(1, 2, nameof(PumpModeState.Automatic)),
+                Span(1, 2, category: StateSpanCategory.Override),
+            ])
+            .Until(T0 + 24 * Hour).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void TheSuspensions_ComeInStartOrder()
+    {
+        Hours(PumpSuspensions.Of([Span(5, 6), Span(1, 2), Span(3, 4)]).Until(T0 + 24 * Hour))
+            .Should().Equal((1, 2), (3, 4), (5, 6));
+    }
+
+    [Fact]
+    public void NoSuspensionRunsPastUntil_AndOneStillOpenRunsToIt()
+    {
+        Hours(PumpSuspensions.Of([Span(1, 5), Span(2, null)]).Until(T0 + 3 * Hour))
+            .Should().Equal((1, 3), (2, 3));
+    }
+
+    [Fact]
+    public void AnOpenSuspensionBegunThirtyHoursBeforeUntil_WithholdsBasalForExactlyTheLongestTempBasal()
+    {
+        Hours(PumpSuspensions.Of([Span(0, null)]).Until(T0 + 30 * Hour)).Should().Equal((0, 24));
+    }
+
+    [Fact]
+    public void AnOpenSuspensionBegunTwoHoursBeforeUntil_RunsToUntil()
+    {
+        Hours(PumpSuspensions.Of([Span(28, null)]).Until(T0 + 30 * Hour)).Should().Equal((28, 30));
+    }
+
+    [Fact]
+    public void AClosedSuspensionLongerThanTheLongestTempBasal_IsNotCut()
+    {
+        Hours(PumpSuspensions.Of([Span(0, 30)]).Until(T0 + 40 * Hour)).Should().Equal((0, 30));
+    }
+
+    [Fact]
+    public void ASuspensionThatStartsAtOrAfterUntil_GivesNoPiece()
+    {
+        PumpSuspensions.Of([Span(3, null), Span(4, 5)]).Until(T0 + 3 * Hour).Should().BeEmpty();
+    }
+
+    private static TempBasal Temp(double atHours, double? rate, TempBasalOrigin origin = TempBasalOrigin.Algorithm) => new()
+    {
+        StartTimestamp = Start.AddHours(atHours),
+        EndTimestamp = Start.AddHours(atHours + 0.5),
+        Rate = rate,
+        Origin = origin,
+    };
+
+    private static Bolus BolusAt(double atHours) => new() { Timestamp = Start.AddHours(atHours), Insulin = 1 };
+
+    private static List<(double From, double To)> Resumed(
+        StateSpan span, IEnumerable<TempBasal> temps, IEnumerable<Bolus> boluses, double untilHours = 30) =>
+        Hours(PumpSuspensions.Of([span]).ResumedBy(temps, boluses).Until(T0 + (long)(untilHours * Hour)));
+
+    [Fact]
+    public void AnOpenSuspension_EndsAtTheFirstNonZeroTempBasalAfterItsStart()
+    {
+        Resumed(Span(1, null), [Temp(4, 1.2), Temp(3, 0.8)], []).Should().Equal((1, 3));
+    }
+
+    [Fact]
+    public void AnOpenSuspension_EndsAtTheFirstBolusAfterItsStart()
+    {
+        Resumed(Span(1, null), [Temp(4, 1.2)], [BolusAt(5), BolusAt(2.5)]).Should().Equal((1, 2.5));
+    }
+
+    [Fact]
+    public void AStoredScheduledTempBasal_EndsAnOpenSuspension()
+    {
+        Resumed(Span(1, null), [Temp(2, 0.9, TempBasalOrigin.Scheduled)], []).Should().Equal((1, 2));
+    }
+
+    [Theory]
+    [InlineData(0.0, TempBasalOrigin.Algorithm)]
+    [InlineData(null, TempBasalOrigin.Algorithm)]
+    [InlineData(1.0, TempBasalOrigin.Suspended)]
+    public void ATempBasalThatDeliversNothing_DoesNotEndAnOpenSuspension(double? rate, TempBasalOrigin origin)
+    {
+        Resumed(Span(1, null), [Temp(2, rate, origin)], []).Should().Equal((1, 25));
+    }
+
+    [Fact]
+    public void ADeliveryAtOrBeforeTheStart_DoesNotEndAnOpenSuspension()
+    {
+        Resumed(Span(1, null), [Temp(0.5, 1.0), Temp(1, 1.0)], [BolusAt(0.5), BolusAt(1)]).Should().Equal((1, 25));
+    }
+
+    [Fact]
+    public void ADeliveryLaterThanTheLongestTempBasal_LeavesTheCapToEndIt()
+    {
+        Resumed(Span(1, null), [Temp(26, 1.0), Temp(25, 1.0)], [BolusAt(27)]).Should().Equal((1, 25));
+    }
+
+    [Fact]
+    public void AClosedSuspension_KeepsItsEndWhateverIsDeliveredInIt()
+    {
+        Resumed(Span(1, 6), [Temp(2, 1.0)], [BolusAt(3)]).Should().Equal((1, 6));
+    }
+
+    [Fact]
+    public void EachOpenSuspension_EndsAtTheFirstDeliveryAfterItsOwnStart()
+    {
+        Hours(PumpSuspensions.Of([Span(1, null), Span(4, null)]).ResumedBy([Temp(3, 1.0), Temp(5, 1.0)], []).Until(T0 + 30 * Hour))
+            .Should().Equal((1, 3), (4, 5));
+    }
+
+    [Fact]
+    public void ResumeWindows_AreAfterEachOpenStartUntilTheCap()
+    {
+        PumpSuspensions.Of([Span(1, 2), Span(3, null)]).ResumeWindows
+            .Should().Equal((T0 + 3 * Hour, T0 + 27 * Hour));
+    }
+
+    [Fact]
+    public void EndOf_AnOpenSuspensionADeliveryEnded_IsTheDeliveryOnceItHasCome()
+    {
+        var span = Span(1, null);
+        var suspensions = PumpSuspensions.Of([span]).ResumedBy([Temp(3, 1.0)], []);
+
+        (suspensions.EndOf(span, T0 + 3 * Hour), suspensions.EndOf(span, T0 + 3 * Hour - 1))
+            .Should().Be((T0 + 3 * Hour, (long?)null));
+    }
+
+    [Fact]
+    public void EndOf_AnOpenSuspensionNothingEnded_IsTheCapOnceItHasPassed()
+    {
+        var span = Span(1, null);
+        var suspensions = PumpSuspensions.Of([span]).ResumedBy([], []);
+
+        (suspensions.EndOf(span, T0 + 30 * Hour), suspensions.EndOf(span, T0 + 2 * Hour))
+            .Should().Be((T0 + 25 * Hour, (long?)null));
+    }
+
+    [Fact]
+    public void EndOf_AClosedSpanOrAnotherMode_IsItsOwnEnd()
+    {
+        var closed = Span(1, 2);
+        var automatic = Span(1, null, nameof(PumpModeState.Automatic));
+        var suspensions = PumpSuspensions.Of([closed, automatic]).ResumedBy([Temp(1.5, 1.0)], []);
+
+        (suspensions.EndOf(closed, T0 + Hour), suspensions.EndOf(automatic, T0 + 30 * Hour))
+            .Should().Be((T0 + 2 * Hour, (long?)null));
+    }
+
+    [Fact]
+    public void EndOf_TellsOpenSuspensionsApartByIdAndStart()
+    {
+        var first = Span(1, null, id: "not-a-guid");
+        var second = Span(4, null, id: "not-a-guid");
+        var other = Span(4, null);
+        var suspensions = PumpSuspensions.Of([first, second, other]).ResumedBy([Temp(3, 1.0), Temp(5, 1.0)], []);
+
+        (suspensions.EndOf(first, T0 + 30 * Hour), suspensions.EndOf(second, T0 + 30 * Hour), suspensions.EndOf(other, T0 + 30 * Hour))
+            .Should().Be((T0 + 3 * Hour, T0 + 5 * Hour, T0 + 5 * Hour));
+    }
+
+    [Fact]
+    public void EndOf_AnOpenSuspensionItWasNotReadFrom_IsTheCapOnceItHasPassed()
+    {
+        var unread = Span(1, null);
+        var read = PumpSuspensions.Of([Span(30, null)]);
+
+        (PumpSuspensions.None.EndOf(unread, T0 + 2 * Hour), PumpSuspensions.None.EndOf(unread, T0 + 25 * Hour - 1), PumpSuspensions.None.EndOf(unread, T0 + 30 * Hour))
+            .Should().Be(((long?)null, (long?)null, T0 + 25 * Hour));
+        (read.EndOf(unread, T0 + 2 * Hour), read.EndOf(unread, T0 + 30 * Hour))
+            .Should().Be(((long?)null, T0 + 25 * Hour));
+    }
+
+    [Fact]
+    public void EndOf_AnOpenSuspensionDatedAfterNow_IsOpen()
+    {
+        PumpSuspensions.None.EndOf(Span(2, null), T0 + Hour).Should().BeNull();
+    }
+
+    [Fact]
+    public void None_HasNoSuspension()
+    {
+        PumpSuspensions.None.Until(long.MaxValue).Should().BeEmpty();
+    }
+}

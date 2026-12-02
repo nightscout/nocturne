@@ -1,16 +1,12 @@
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
-using Xunit;
 
 namespace Nocturne.API.Tests.Reports;
 
@@ -28,10 +24,10 @@ public class CurrentStatusOnBoardTests
     private static IobCobReading Reported(double units = 1.2349, double grams = 12.5) => new(
         new IobResult { Iob = units, ReportedByDevice = true },
         new CobResult { Cob = grams, ReportedByDevice = true },
-        new IobCobInputs([], [], []));
+        new IobCobInputs([], [], [], PumpSuspensions.None));
 
     /// <summary>Totals with nothing behind them: no device, and no treatment in the window.</summary>
-    private static IobCobReading Unknown() => new(new IobResult(), new CobResult(), new IobCobInputs([], [], []));
+    private static IobCobReading Unknown() => new(new IobResult(), new CobResult(), new IobCobInputs([], [], [], PumpSuspensions.None));
 
     [Fact]
     public async Task The_row_gives_the_insulin_and_carbs_on_board_rounded_to_hundredths_and_whole_grams()

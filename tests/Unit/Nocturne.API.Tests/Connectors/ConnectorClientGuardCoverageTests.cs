@@ -1,16 +1,14 @@
-using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Migration;
-using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Services.ResponseCapture;
 using Nocturne.Connectors.Nightscout;
+using Nocturne.Connectors.NocturneRemote;
 using Nocturne.Infrastructure.Outbound;
-using Xunit;
 
 namespace Nocturne.API.Tests.Connectors;
 
@@ -99,6 +97,20 @@ public class ConnectorClientGuardCoverageTests
     }
 
     [Fact]
+    public void TheNocturneRemoteRealtimeClientIsDiscovered()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        new NocturneRemoteConnectorInstaller().Install(services, EnablingConfiguration("NocturneRemote"));
+        using var provider = services.BuildServiceProvider();
+
+        HttpClientNames(services, provider).Should().Contain(
+            NocturneRemoteConnectorInstaller.RealtimeHttpClientName,
+            "the real-time listener sends its negotiate request and every transport through this " +
+            "client, so the coverage checks have to reach it");
+    }
+
+    [Fact]
     public void EveryClientTheNightscoutImportRegisters_CarriesTheGuardAndNoTransportRedirects()
     {
         var services = new ServiceCollection();
@@ -142,6 +154,11 @@ public class ConnectorClientGuardCoverageTests
         builder.AdditionalHandlers.Should().ContainItemsAssignableTo<LinkLocalGuardHandler>(
             "{0}'s '{1}' client must go through ConfigureConnectorClient; a bare " +
             "AddHttpClient opts it out of the link-local guard",
+            connectorName, clientName);
+
+        builder.AdditionalHandlers.Should().ContainItemsAssignableTo<ResponseCaptureHandler>(
+            "{0}'s '{1}' client must go through ConfigureConnectorClient; without it the operator " +
+            "cannot capture its responses",
             connectorName, clientName);
 
         var primary = builder.PrimaryHandler;

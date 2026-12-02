@@ -93,7 +93,7 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
             Owned("liam", "timeInRangePercent", "active"),
             $"rory:timeAbove:proposed:{DemoClinic.PersonaName}:",
             Owned("paula", "timeBelow", "active"),
-            Owned("katie", "sensorWornPercent", "active"),
+            Owned("katie", "mean", "active"),
             Owned("john", "timeInRangePercent", "active"),
         ];
 
@@ -537,15 +537,51 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
     private static Task<JsonElement> PermissionsAsync(HttpClient client) =>
         client.GetFromJsonAsync<JsonElement>("/api/v4/me/permissions");
 
+    private const string Tom = "tom";
+    private const string Rory = "rory";
+    private const string Lena = "lena";
+    private const string Katie = "katie";
+
+    /// <summary>
+    /// The people the flagged test seeds and asserts on. The other people are seeded by
+    /// <see cref="Every_other_person_of_the_clinic_seeds_through_the_seed_extras_endpoint"/>: seeding all ten for
+    /// <see cref="DemoClinic.PersonBackfillDays"/> in one test takes about three times as long.
+    /// </summary>
+    private static readonly string[] AssertedPeople = [Tom, Rory, Lena, Katie];
+
+    /// <summary>
+    /// The days the smoke seed covers: one full sensor cycle. Device changes are scheduled a cycle further back than the
+    /// seed, so every kind is written whatever the length.
+    /// </summary>
+    private const int SmokeSeedDays = 10;
+
     [Fact]
     public async Task After_provision_and_seed_Tom_and_Rory_are_flagged_Lena_is_low_in_the_last_day_and_Katie_is_stale()
     {
         await ProvisionAsync();
+        await InDemoModeAsync(AssertSeededPeopleAreFlaggedAsync);
+    }
+
+    [Fact]
+    public async Task Every_other_person_of_the_clinic_seeds_through_the_seed_extras_endpoint()
+    {
+        await ProvisionAsync();
+        await InDemoModeAsync(async () =>
+        {
+            var seeded = await SeedPeopleAsync(DemoClinic.People.Select(p => p.Key).Except(AssertedPeople), SmokeSeedDays);
+            seeded.Should().HaveCount(DemoClinic.People.Count - AssertedPeople.Length);
+            foreach (var (key, result) in seeded)
+                result.GetProperty("entries").GetInt32().Should().BePositive($"{key} is seeded with glucose: {result}");
+        });
+    }
+
+    private async Task InDemoModeAsync(Func<Task> act)
+    {
         var originalDemoMode = Fixture.DemoModeService.IsEnabled;
         Fixture.DemoModeService.IsEnabled = true;
         try
         {
-            await AssertSeededPeopleAreFlaggedAsync();
+            await act();
         }
         finally
         {
@@ -553,18 +589,25 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         }
     }
 
+    /// <summary>Seeds each of <paramref name="keys"/> as the demo service does, side by side: each is its own tenant's.</summary>
+    private async Task<IReadOnlyList<(string Key, JsonElement Result)>> SeedPeopleAsync(
+        IEnumerable<string> keys, int days = DemoClinic.PersonBackfillDays)
+    {
+        using var admin = AdminClient();
+        return await Task.WhenAll(keys.Select(async key =>
+        {
+            var seed = await admin.PostAsJsonAsync(
+                "/api/v4/admin/demo/seed-extras",
+                new { days, includeGlucose = true, person = key });
+            seed.StatusCode.Should().Be(HttpStatusCode.OK, $"{key}: {await seed.Content.ReadAsStringAsync()}");
+            return (key, await seed.Content.ReadFromJsonAsync<JsonElement>());
+        }));
+    }
+
     private async Task AssertSeededPeopleAreFlaggedAsync()
     {
-        using (var admin = AdminClient())
-        {
-            foreach (var person in DemoClinic.People)
-            {
-                var seed = await admin.PostAsJsonAsync(
-                    "/api/v4/admin/demo/seed-extras",
-                    new { days = DemoClinic.PersonBackfillDays, includeGlucose = true, person = person.Key });
-                seed.StatusCode.Should().Be(HttpStatusCode.OK, await seed.Content.ReadAsStringAsync());
-            }
-        }
+        // The people not seeded here stay empty, and an empty site is judged at once.
+        await SeedPeopleAsync(AssertedPeople);
 
         using var persona = await PersonaClientAsync();
         JsonElement overview = default;
@@ -576,8 +619,7 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
                 overview = await response.Content.ReadFromJsonAsync<JsonElement>();
                 return overview.GetProperty("peopleWithRulesPending").GetInt32() == 0;
             },
-            patience: TimeSpan.FromMinutes(2),
-            step: TimeSpan.FromSeconds(1),
+            step: TimeSpan.FromMilliseconds(250),
             lastSeen: () => overview.ToString());
 
         JsonElement ItemOf(string key) => overview.GetProperty("tenants").EnumerateArray()
@@ -585,13 +627,13 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         IEnumerable<string?> ReasonsOf(string key) => ItemOf(key).GetProperty("attention").EnumerateArray()
             .Select(a => a.GetProperty("kind").GetString());
 
-        foreach (var flagged in new[] { "tom", "rory" })
+        foreach (var flagged in new[] { Tom, Rory })
         {
             ItemOf(flagged).GetProperty("latest").ValueKind.Should().NotBe(JsonValueKind.Null, $"{flagged} has readings: {ItemOf(flagged)}");
             ReasonsOf(flagged).Should().Contain("FlagRule", $"{flagged} meets a flag rule").And.NotContain("NoRecentReading");
         }
 
-        ReasonsOf("lena").Should().NotContain("FlagRule", "a short low each night is under every two-week rule");
+        ReasonsOf(Lena).Should().NotContain("FlagRule", "a short low each night is under every two-week rule");
         var lowView = DemoClinicSeeds.Views.Single(v => v.Name == "Low in the last day").Query.Filters!.Single();
         JsonElement low = default;
         await Eventually.UntilAsync(
@@ -609,15 +651,14 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
                 low = await response.Content.ReadFromJsonAsync<JsonElement>();
                 return low.GetProperty("peopleWithRulesPending").GetInt32() == 0;
             },
-            patience: TimeSpan.FromMinutes(2),
-            step: TimeSpan.FromSeconds(1),
+            step: TimeSpan.FromMilliseconds(250),
             lastSeen: () => low.ToString());
         low.GetProperty("tenants").EnumerateArray().Select(t => t.GetProperty("slug").GetString())
-            .Should().Contain(DemoClinic.SlugOf(HostSlug, DemoClinic.People.Single(p => p.Key == "lena")));
+            .Should().Contain(DemoClinic.SlugOf(HostSlug, DemoClinic.People.Single(p => p.Key == Lena)));
 
-        ItemOf("katie").GetProperty("latest").ValueKind.Should().NotBe(JsonValueKind.Null, "Katie has readings, but old ones");
-        ItemOf("katie").GetProperty("status").GetString().Should().Be("Stale");
-        var quiet = ItemOf("katie").GetProperty("attention").EnumerateArray()
+        ItemOf(Katie).GetProperty("latest").ValueKind.Should().NotBe(JsonValueKind.Null, "Katie has readings, but old ones");
+        ItemOf(Katie).GetProperty("status").GetString().Should().Be("Stale");
+        var quiet = ItemOf(Katie).GetProperty("attention").EnumerateArray()
             .Single(a => a.GetProperty("kind").GetString() == "NoRecentReading");
         quiet.GetProperty("minutesSinceReading").GetInt32().Should().BeGreaterThan(120);
     }

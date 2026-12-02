@@ -7,17 +7,6 @@ namespace Nocturne.Core.Models.Basal;
 /// </summary>
 public static class BasalSegmentExtensions
 {
-    /// <summary>Total units delivered across the segment stream.</summary>
-    public static async Task<double> SumUnitsAsync(
-        this IAsyncEnumerable<BasalSegment> segments,
-        CancellationToken ct = default)
-    {
-        double total = 0;
-        await foreach (var seg in segments.WithCancellation(ct))
-            total += seg.Units;
-        return total;
-    }
-
     /// <summary>Materialise into a list. Useful when the caller needs to fold the stream more than once.</summary>
     public static async Task<IReadOnlyList<BasalSegment>> ToListAsync(
         this IAsyncEnumerable<BasalSegment> segments,

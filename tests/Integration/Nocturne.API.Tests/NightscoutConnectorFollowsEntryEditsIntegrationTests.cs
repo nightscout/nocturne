@@ -29,7 +29,7 @@ namespace Nocturne.API.Tests.Integration;
 /// minutes ago among them, so the open-ended sync after it crawls only the last minutes, and only its
 /// hourly full reconcile reads the older ones again.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class NightscoutConnectorFollowsEntryEditsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)

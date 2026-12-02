@@ -19,7 +19,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// The V2 roles API writes the global roles every tenant's subjects hold, so a write needs
 /// instance-wide standing. Full access on one tenant is not enough.
 /// </summary>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public partial class GlobalRoleWriteStandingIntegrationTests : ApiIntegrationTestBase
 {

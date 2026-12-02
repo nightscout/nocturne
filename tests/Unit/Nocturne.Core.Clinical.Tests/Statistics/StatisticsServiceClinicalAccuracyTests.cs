@@ -1,6 +1,4 @@
-using FluentAssertions;
 using Nocturne.Core.Clinical.Statistics;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using static Nocturne.Core.Clinical.Tests.Statistics.WindowEnd;
 
@@ -599,7 +597,7 @@ public class StatisticsServiceClinicalAccuracyTests
             new Bolus { Insulin = 1.5, Automatic = false, Timestamp = DateTimeOffset.Parse("2024-01-02T20:00:00Z").UtcDateTime },
         };
 
-        var result = _sut.CalculateInsulinDeliveryStatistics(boluses, Array.Empty<Bolus>(), Array.Empty<TempBasal>(), Array.Empty<CarbIntake>(), startDate, endDate, Mills(endDate));
+        var result = _sut.CalculateInsulinDeliveryStatistics(boluses, Array.Empty<Bolus>(), Array.Empty<TempBasal>(), PumpSuspensions.None, Array.Empty<CarbIntake>(), startDate, endDate, Mills(endDate));
 
         // Bolus = 5 + 7 + 2 + 1.5 = 15.5
         result.TotalBolus.Should().Be(15.5);
@@ -622,6 +620,7 @@ public class StatisticsServiceClinicalAccuracyTests
             Array.Empty<Bolus>(),
             Array.Empty<Bolus>(),
             Array.Empty<TempBasal>(),
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             new DateTime(2024, 1, 1),
             new DateTime(2024, 1, 8),
@@ -660,6 +659,7 @@ public class StatisticsServiceClinicalAccuracyTests
             boluses,
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             new DateTime(2024, 1, 1),
             new DateTime(2024, 1, 2),
@@ -684,6 +684,7 @@ public class StatisticsServiceClinicalAccuracyTests
             boluses,
             Array.Empty<Bolus>(),
             Array.Empty<TempBasal>(),
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             new DateTime(2024, 1, 1),
             new DateTime(2024, 1, 3),

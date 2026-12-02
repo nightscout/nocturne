@@ -37,6 +37,10 @@ public sealed class PunchCardReader(
     /// False for a caller that may not see insulin or carbs: none is read, and every carb, insulin and
     /// ratio figure of the card is zero.
     /// </param>
+    /// <param name="startDate">First local day of the card.</param>
+    /// <param name="endDate">Last local day of the card, inclusive.</param>
+    /// <param name="timeZone">The tenant zone that bounds each day.</param>
+    /// <param name="ct">Cancels the reads.</param>
     public async Task<PunchCardRead> ReadAsync(
         DateOnly startDate, DateOnly endDate, TimeZoneInfo timeZone, bool treatments, CancellationToken ct)
     {
@@ -49,7 +53,7 @@ public sealed class PunchCardReader(
 
         var insulin = treatments
             ? await insulinDelivery.ReadRecordsAsync(startUtc, endUtc, ct, glucoseTask, carbTask)
-            : new InsulinRecords([], [], [], []);
+            : new InsulinRecords([], [], [], PumpSuspensions.None, []);
 
         var glucose = (await glucoseTask).ToList();
         var carbs = (await carbTask).ToList();
@@ -60,6 +64,7 @@ public sealed class PunchCardReader(
             insulin.AlgorithmBoluses,
             carbs,
             insulin.TempBasals,
+            insulin.Suspensions,
             insulin.BasalInjections,
             startDate,
             endDate,

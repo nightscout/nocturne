@@ -1,12 +1,9 @@
-using Moq;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
-using Xunit;
 
 namespace Nocturne.Core.Clinical.Tests.Treatments;
 
@@ -50,7 +47,7 @@ public class IobCobSeriesTests
 
     private static IobCobTick TickAtNow(IEnumerable<Bolus> boluses, IEnumerable<TempBasal> temps, TherapyTimeline timeline) =>
         IobCobSeries.Build(
-                Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, boluses, [], temps, timeline, new ScheduledBasal(timeline.BasalSegments(), []), null,
+                Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, boluses, [], temps, PumpSuspensions.None, timeline, new ScheduledBasal(timeline.BasalSegments(), []), null,
                 Now, Now, Now, 5 * Minute)
             .Single();
 
@@ -104,7 +101,7 @@ public class IobCobSeriesTests
 
     private static List<IobCobTick> TwoTicks(DeviceReadings device, long nowMills) =>
         IobCobSeries.Build(
-            Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, [], [], null, Flat(1.0), new ScheduledBasal(Flat(1.0).BasalSegments(), []), device,
+            Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, [], [], null, PumpSuspensions.None, Flat(1.0), new ScheduledBasal(Flat(1.0).BasalSegments(), []), device,
             Now - 5 * Minute, Now, nowMills, 5 * Minute);
 
     private static DateTime At(long minutesFromNow) =>
@@ -177,7 +174,7 @@ public class IobCobSeriesTests
         var timeline = Flat(1.0);
 
         var ticks = IobCobSeries.Build(
-            Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, [bolus], [], [], timeline,
+            Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, [bolus], [], [], PumpSuspensions.None, timeline,
             new ScheduledBasal(timeline.BasalSegments(), []), null, Now - 330 * Minute, Now, Now, 5 * Minute);
 
         Assert.Contains(ticks, tick => tick.Mills == Now - 60 * Minute && tick.BolusIob > 0);

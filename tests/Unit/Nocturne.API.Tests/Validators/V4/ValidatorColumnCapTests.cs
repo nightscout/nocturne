@@ -62,6 +62,8 @@ public class ValidatorColumnCapTests
         ["MarkFailed"] = ["AlertDelivery"],
         ["DiscrepancyAnalysisDto"] = ["DiscrepancyAnalysis"],
         ["DiscrepancyDetailDto"] = ["DiscrepancyDetail"],
+        ["PlatformPolicyUpdate"] = ["PlatformPolicy"],
+        ["ReinstatePeer"] = ["PeerKey"],
     };
 
     private static readonly Dictionary<string, string> ColumnByRequestProperty = new()

@@ -2,6 +2,7 @@ using Nocturne.API.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Identity;
@@ -50,7 +51,7 @@ public class MembershipRequestController(
             return Problem(detail: result.Error, statusCode: StatusCodes.Status409Conflict, title: "Conflict");
 
         if (!result.Success)
-            return BadRequest(result);
+            return this.BadRequestProblem(result.Error!);
 
         return Ok(result);
     }
@@ -131,7 +132,7 @@ public class MembershipRequestController(
             return this.ProblemWithCode(code, result.Error, StatusCodes.Status403Forbidden);
 
         if (!result.Success)
-            return BadRequest(result);
+            return this.BadRequestProblem(result.Error!);
 
         return Ok(result);
     }
@@ -157,7 +158,7 @@ public class MembershipRequestController(
             id, tenantId, subjectId.Value, ct);
 
         if (!result.Success)
-            return BadRequest(result);
+            return this.BadRequestProblem(result.Error!);
 
         return Ok(result);
     }

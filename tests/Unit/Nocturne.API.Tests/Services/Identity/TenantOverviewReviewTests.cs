@@ -1,14 +1,11 @@
 using Nocturne.Core.Models.Identity;
-using FluentAssertions;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Services.Analytics;
-using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Tests.Infrastructure;
@@ -19,17 +16,14 @@ using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
-using Nocturne.Infrastructure.Data.Abstractions;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
+using Nocturne.Tests.Shared.Mocks;
 using static Nocturne.API.Tests.Services.Identity.TenantOverviewTestKit;
 
 namespace Nocturne.API.Tests.Services.Identity;
@@ -584,9 +578,8 @@ public partial class TenantOverviewReviewTests
                         Mock.Of<ICarbIntakeRepository>(),
                         Mock.Of<ITempBasalRepository>(),
                         Mock.Of<IBasalInjectionRepository>(),
-                        Mock.Of<IStateSpanRepository>(),
-                        Mock.Of<IBasalSegmentService>(),
-                        therapy.Object,
+                        MockStateSpans.Empty().Object,
+                        MockBasalSegments.None().Object,
                         statistics,
                         TimeProvider.System),
                     TimeProvider.System,

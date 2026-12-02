@@ -1,6 +1,4 @@
-using FluentAssertions;
 using Nocturne.Core.Clinical.Statistics;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using static Nocturne.Core.Clinical.Tests.Statistics.WindowEnd;
 
@@ -112,7 +110,7 @@ public class StatisticsServiceTDDTests
         };
 
         var result = _sut.CalculateInsulinDeliveryStatistics(
-            boluses, Array.Empty<Bolus>(), Array.Empty<TempBasal>(), Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
+            boluses, Array.Empty<Bolus>(), Array.Empty<TempBasal>(), PumpSuspensions.None, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
 
         result.TotalBolus.Should().Be(6.8);
         result.TotalBasal.Should().Be(0);
@@ -130,7 +128,7 @@ public class StatisticsServiceTDDTests
         };
 
         var result = _sut.CalculateInsulinDeliveryStatistics(
-            Array.Empty<Bolus>(), Array.Empty<Bolus>(), tempBasals, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
+            Array.Empty<Bolus>(), Array.Empty<Bolus>(), tempBasals, PumpSuspensions.None, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
 
         result.TotalBasal.Should().Be(1.3);
         result.TotalBolus.Should().Be(0);
@@ -152,7 +150,7 @@ public class StatisticsServiceTDDTests
         };
 
         var result = _sut.CalculateInsulinDeliveryStatistics(
-            boluses, Array.Empty<Bolus>(), tempBasals, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
+            boluses, Array.Empty<Bolus>(), tempBasals, PumpSuspensions.None, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
 
         result.Tdd.Should().Be(10.0, "70U / 7 days = 10 U/day");
         result.WindowDays.Should().Be(7);
@@ -179,7 +177,7 @@ public class StatisticsServiceTDDTests
 
         var summary = _sut.CalculateTreatmentSummary(boluses, Array.Empty<CarbIntake>());
         var delivery = _sut.CalculateInsulinDeliveryStatistics(
-            boluses, Array.Empty<Bolus>(), tempBasals, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
+            boluses, Array.Empty<Bolus>(), tempBasals, PumpSuspensions.None, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
 
         // TreatmentSummary in v4 only tracks bolus (basal comes from TempBasals)
         summary.Totals.Insulin.Bolus.Should().Be(delivery.TotalBolus,
@@ -202,7 +200,7 @@ public class StatisticsServiceTDDTests
 
         var summary = _sut.CalculateTreatmentSummary(boluses, Array.Empty<CarbIntake>());
         var delivery = _sut.CalculateInsulinDeliveryStatistics(
-            boluses, Array.Empty<Bolus>(), tempBasals, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
+            boluses, Array.Empty<Bolus>(), tempBasals, PumpSuspensions.None, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
 
         summary.Totals.Insulin.Bolus.Should().Be(delivery.TotalBolus,
             "bolus totals should match between methods");
@@ -227,8 +225,8 @@ public class StatisticsServiceTDDTests
         };
 
         var delivery = _sut.CalculateInsulinDeliveryStatistics(
-            boluses, Array.Empty<Bolus>(), tempBasals, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
-        var ratios = _sut.CalculateDailyBasalBolusRatios(boluses, Array.Empty<Bolus>(), tempBasals, StartDate, Mills(EndDate), TimeZoneInfo.Utc);
+            boluses, Array.Empty<Bolus>(), tempBasals, PumpSuspensions.None, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
+        var ratios = _sut.CalculateDailyBasalBolusRatios(boluses, Array.Empty<Bolus>(), tempBasals, PumpSuspensions.None, StartDate, Mills(EndDate), TimeZoneInfo.Utc);
 
         var ratiosGrandTotal = ratios.DailyData.Sum(d => d.Total);
 
@@ -250,7 +248,7 @@ public class StatisticsServiceTDDTests
 
         var summary = _sut.CalculateTreatmentSummary(boluses, Array.Empty<CarbIntake>());
         var delivery = _sut.CalculateInsulinDeliveryStatistics(
-            boluses, Array.Empty<Bolus>(), tempBasals, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
+            boluses, Array.Empty<Bolus>(), tempBasals, PumpSuspensions.None, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
 
         (delivery.BolusPercent + delivery.BasalPercent).Should().BeApproximately(100.0, 0.1,
             "InsulinDelivery basal% + bolus% should sum to 100");
@@ -293,7 +291,7 @@ public class StatisticsServiceTDDTests
 
         var summary = _sut.CalculateTreatmentSummary(boluses, Array.Empty<CarbIntake>());
         var delivery = _sut.CalculateInsulinDeliveryStatistics(
-            boluses, Array.Empty<Bolus>(), tempBasals, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
+            boluses, Array.Empty<Bolus>(), tempBasals, PumpSuspensions.None, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
 
         // Bolus total from TreatmentSummary should match delivery bolus total
         summary.Totals.Insulin.Bolus.Should().Be(delivery.TotalBolus,
@@ -328,7 +326,7 @@ public class StatisticsServiceTDDTests
         };
 
         var result = _sut.CalculateInsulinDeliveryStatistics(
-            boluses, algorithmBoluses, tempBasals, carbs, StartDate, EndDate, Mills(EndDate));
+            boluses, algorithmBoluses, tempBasals, PumpSuspensions.None, carbs, StartDate, EndDate, Mills(EndDate));
 
         result.WindowDays.Should().Be(7);
         result.TotalBolusPerDay.Should().Be(2.07, "14.5 U over 7 days");
@@ -357,7 +355,7 @@ public class StatisticsServiceTDDTests
         };
 
         var result = _sut.CalculateInsulinDeliveryStatistics(
-            boluses, Array.Empty<Bolus>(), Array.Empty<TempBasal>(), carbs, StartDate, EndDate, Mills(EndDate));
+            boluses, Array.Empty<Bolus>(), Array.Empty<TempBasal>(), PumpSuspensions.None, carbs, StartDate, EndDate, Mills(EndDate));
 
         result.ManualBolusCount.Should().Be(4);
         result.MealBolusPercent.Should().Be(75);
@@ -376,7 +374,7 @@ public class StatisticsServiceTDDTests
         var carbs = new[] { MakeCarbIntake(40, Day1Mills) };
 
         var result = _sut.CalculateInsulinDeliveryStatistics(
-            boluses, Array.Empty<Bolus>(), Array.Empty<TempBasal>(), carbs, StartDate, EndDate, Mills(EndDate));
+            boluses, Array.Empty<Bolus>(), Array.Empty<TempBasal>(), PumpSuspensions.None, carbs, StartDate, EndDate, Mills(EndDate));
 
         result.MealBolusPercent.Should().Be(33.3);
         result.CorrectionBolusPercent.Should().Be(66.7);
@@ -388,7 +386,7 @@ public class StatisticsServiceTDDTests
         var algorithmBoluses = new[] { MakeBolus(0.5, Day1Mills, automatic: true) };
 
         var result = _sut.CalculateInsulinDeliveryStatistics(
-            Array.Empty<Bolus>(), algorithmBoluses, Array.Empty<TempBasal>(), Array.Empty<CarbIntake>(),
+            Array.Empty<Bolus>(), algorithmBoluses, Array.Empty<TempBasal>(), PumpSuspensions.None, Array.Empty<CarbIntake>(),
             StartDate, EndDate, Mills(EndDate));
 
         result.ManualBolusCount.Should().Be(0);
@@ -403,7 +401,7 @@ public class StatisticsServiceTDDTests
     public void InsulinDelivery_NoBasal_ScheduledBasalPerDayIsZero()
     {
         var result = _sut.CalculateInsulinDeliveryStatistics(
-            [MakeBolus(2.0, Day1Mills)], Array.Empty<Bolus>(), Array.Empty<TempBasal>(), Array.Empty<CarbIntake>(),
+            [MakeBolus(2.0, Day1Mills)], Array.Empty<Bolus>(), Array.Empty<TempBasal>(), PumpSuspensions.None, Array.Empty<CarbIntake>(),
             StartDate, EndDate, Mills(EndDate));
 
         result.ScheduledBasalPerDay.Should().Be(0);
@@ -415,7 +413,7 @@ public class StatisticsServiceTDDTests
     {
         var tempBasals = new[] { MakeTempBasal(rate: 1.0, durationMinutes: 600, mills: Day1Mills) };
 
-        var result = _sut.CalculateBasalAnalysis(tempBasals, StartDate, EndDate, Mills(EndDate));
+        var result = _sut.CalculateBasalAnalysis(tempBasals, PumpSuspensions.None, StartDate, EndDate, Mills(EndDate));
 
         result.WindowDays.Should().Be(7);
         result.Stats.TotalDelivered.Should().Be(10);
@@ -425,7 +423,7 @@ public class StatisticsServiceTDDTests
     [Fact]
     public void BasalAnalysis_NoTempBasals_TotalDeliveredPerDayIsZero()
     {
-        var result = _sut.CalculateBasalAnalysis(Array.Empty<TempBasal>(), StartDate, EndDate, Mills(EndDate));
+        var result = _sut.CalculateBasalAnalysis(Array.Empty<TempBasal>(), PumpSuspensions.None, StartDate, EndDate, Mills(EndDate));
 
         result.Stats.TotalDeliveredPerDay.Should().Be(0);
     }
@@ -448,10 +446,11 @@ public class StatisticsServiceTDDTests
 
         var delivery = _sut.CalculateInsulinDeliveryStatistics(
             Array.Empty<Bolus>(), Array.Empty<Bolus>(), tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
 
         var ratios = _sut.CalculateDailyBasalBolusRatios(
-            Array.Empty<Bolus>(), Array.Empty<Bolus>(), tempBasals, StartDate, Mills(EndDate), TimeZoneInfo.Utc);
+            Array.Empty<Bolus>(), Array.Empty<Bolus>(), tempBasals, PumpSuspensions.None, StartDate, Mills(EndDate), TimeZoneInfo.Utc);
 
         delivery.TotalBasal.Should().BeApproximately(1.417, 0.01,
             "11 clipped to 5-min windows + last record at full 30 min = 1.417 U, not 6.0 U (naive)");
@@ -474,6 +473,7 @@ public class StatisticsServiceTDDTests
 
         var delivery = _sut.CalculateInsulinDeliveryStatistics(
             Array.Empty<Bolus>(), Array.Empty<Bolus>(), tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
 
         delivery.TotalBasal.Should().BeApproximately(2.083, 0.01,
@@ -495,7 +495,7 @@ public class StatisticsServiceTDDTests
 
         var summary = _sut.CalculateTreatmentSummary(boluses, Array.Empty<CarbIntake>());
         var delivery = _sut.CalculateInsulinDeliveryStatistics(
-            boluses, Array.Empty<Bolus>(), Array.Empty<TempBasal>(), Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
+            boluses, Array.Empty<Bolus>(), Array.Empty<TempBasal>(), PumpSuspensions.None, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
 
         // Only bolus insulin should be reported
         summary.Totals.Insulin.Bolus.Should().Be(11.0);
@@ -529,7 +529,7 @@ public class StatisticsServiceTDDTests
 
         var summary = _sut.CalculateTreatmentSummary(boluses, Array.Empty<CarbIntake>());
         var delivery = _sut.CalculateInsulinDeliveryStatistics(
-            boluses, Array.Empty<Bolus>(), tempBasals, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
+            boluses, Array.Empty<Bolus>(), tempBasals, PumpSuspensions.None, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
 
         // Basal comes from TempBasal: 20/24 U/hr * 24 hr = 20U
         delivery.TotalBasal.Should().BeApproximately(20.0, 0.01, "long-acting basal = 20U via TempBasal");
@@ -561,7 +561,7 @@ public class StatisticsServiceTDDTests
             MakeTempBasal(rate: 0.8, durationMinutes: 60, mills: Day2Mills), // 0.8U
         };
 
-        var result = _sut.CalculateDailyBasalBolusRatios(boluses, Array.Empty<Bolus>(), tempBasals, StartDate, Mills(EndDate), TimeZoneInfo.Utc);
+        var result = _sut.CalculateDailyBasalBolusRatios(boluses, Array.Empty<Bolus>(), tempBasals, PumpSuspensions.None, StartDate, Mills(EndDate), TimeZoneInfo.Utc);
 
         result.DaysWithData.Should().Be(2);
         result.DailyData.Should().HaveCount(2);
@@ -586,7 +586,7 @@ public class StatisticsServiceTDDTests
             MakeBolus(20.0, Day2Mills),
         };
 
-        var result = _sut.CalculateDailyBasalBolusRatios(boluses, Array.Empty<Bolus>(), Array.Empty<TempBasal>(), StartDate, Mills(EndDate), TimeZoneInfo.Utc);
+        var result = _sut.CalculateDailyBasalBolusRatios(boluses, Array.Empty<Bolus>(), Array.Empty<TempBasal>(), PumpSuspensions.None, StartDate, Mills(EndDate), TimeZoneInfo.Utc);
 
         // AverageTdd divides by DaysWithData (days with data), not date range
         result.DaysWithData.Should().Be(2);
@@ -610,7 +610,7 @@ public class StatisticsServiceTDDTests
         };
 
         var result = _sut.CalculateDailyBasalBolusRatios(
-            boluses, Array.Empty<Bolus>(), Array.Empty<TempBasal>(), StartDate, Mills(EndDate), TimeZoneInfo.Utc, carbIntakes: carbs);
+            boluses, Array.Empty<Bolus>(), Array.Empty<TempBasal>(), PumpSuspensions.None, StartDate, Mills(EndDate), TimeZoneInfo.Utc, carbIntakes: carbs);
 
         result.DailyData.Select(d => (d.Date, d.Carbs)).Should().Equal(
             ("2024-01-01", 75.5),
@@ -641,8 +641,8 @@ public class StatisticsServiceTDDTests
         };
 
         var delivery = _sut.CalculateInsulinDeliveryStatistics(
-            boluses, Array.Empty<Bolus>(), Array.Empty<TempBasal>(), Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
-        var ratios = _sut.CalculateDailyBasalBolusRatios(boluses, Array.Empty<Bolus>(), Array.Empty<TempBasal>(), StartDate, Mills(EndDate), TimeZoneInfo.Utc);
+            boluses, Array.Empty<Bolus>(), Array.Empty<TempBasal>(), PumpSuspensions.None, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
+        var ratios = _sut.CalculateDailyBasalBolusRatios(boluses, Array.Empty<Bolus>(), Array.Empty<TempBasal>(), PumpSuspensions.None, StartDate, Mills(EndDate), TimeZoneInfo.Utc);
 
         // InsulinDelivery: 70U / 7 days = 10 U/day
         delivery.WindowDays.Should().Be(7);
@@ -718,8 +718,8 @@ public class StatisticsServiceTDDTests
 
         var summary = _sut.CalculateTreatmentSummary(emptyBoluses, Array.Empty<CarbIntake>());
         var delivery = _sut.CalculateInsulinDeliveryStatistics(
-            emptyBoluses, emptyAlgorithmBoluses, emptyTempBasals, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
-        var ratios = _sut.CalculateDailyBasalBolusRatios(emptyBoluses, emptyAlgorithmBoluses, emptyTempBasals, StartDate, Mills(EndDate), TimeZoneInfo.Utc);
+            emptyBoluses, emptyAlgorithmBoluses, emptyTempBasals, PumpSuspensions.None, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
+        var ratios = _sut.CalculateDailyBasalBolusRatios(emptyBoluses, emptyAlgorithmBoluses, emptyTempBasals, PumpSuspensions.None, StartDate, Mills(EndDate), TimeZoneInfo.Utc);
 
         summary.Totals.Insulin.Bolus.Should().Be(0);
         delivery.TotalInsulin.Should().Be(0);
@@ -737,7 +737,7 @@ public class StatisticsServiceTDDTests
 
         var summary = _sut.CalculateTreatmentSummary(boluses, Array.Empty<CarbIntake>());
         var delivery = _sut.CalculateInsulinDeliveryStatistics(
-            boluses, Array.Empty<Bolus>(), Array.Empty<TempBasal>(), Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
+            boluses, Array.Empty<Bolus>(), Array.Empty<TempBasal>(), PumpSuspensions.None, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
 
         // 20 * 0.05 = 1.0U
         summary.Totals.Insulin.Bolus.Should().BeApproximately(1.0, 0.001,
@@ -755,7 +755,7 @@ public class StatisticsServiceTDDTests
         };
 
         var delivery = _sut.CalculateInsulinDeliveryStatistics(
-            Array.Empty<Bolus>(), Array.Empty<Bolus>(), tempBasals, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
+            Array.Empty<Bolus>(), Array.Empty<Bolus>(), tempBasals, PumpSuspensions.None, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
 
         delivery.TotalBasal.Should().Be(0);
     }
@@ -795,8 +795,8 @@ public class StatisticsServiceTDDTests
 
         var summary = _sut.CalculateTreatmentSummary(boluses, Array.Empty<CarbIntake>());
         var delivery = _sut.CalculateInsulinDeliveryStatistics(
-            boluses, Array.Empty<Bolus>(), tempBasals, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
-        var ratios = _sut.CalculateDailyBasalBolusRatios(boluses, Array.Empty<Bolus>(), tempBasals, StartDate, Mills(EndDate), TimeZoneInfo.Utc);
+            boluses, Array.Empty<Bolus>(), tempBasals, PumpSuspensions.None, Array.Empty<CarbIntake>(), StartDate, EndDate, Mills(EndDate));
+        var ratios = _sut.CalculateDailyBasalBolusRatios(boluses, Array.Empty<Bolus>(), tempBasals, PumpSuspensions.None, StartDate, Mills(EndDate), TimeZoneInfo.Utc);
 
         var expectedTotalBolus = dailyExpectedBolus.Sum();
         var expectedTotalBasal = dailyExpectedBasal.Sum();
@@ -830,7 +830,7 @@ public class StatisticsServiceTDDTests
             MakeTempBasal(rate: 1.2, durationMinutes: 60, mills: Day1Mills + 7_200_000L),
         };
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals(records, Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals(records, PumpSuspensions.None, Now);
 
         Spans(clipped).Should().Equal(records.Select(r => (r.StartMills, r.EndMills!.Value)));
     }
@@ -840,7 +840,7 @@ public class StatisticsServiceTDDTests
     {
         var record = MakeTempBasal(rate: 1.0, durationMinutes: 30, mills: Day1Mills);
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals(new[] { record }, Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals(new[] { record }, PumpSuspensions.None, Now);
 
         Spans(clipped).Should().Equal((record.StartMills, record.EndMills!.Value));
     }
@@ -850,7 +850,7 @@ public class StatisticsServiceTDDTests
     {
         var running = Running(Day1Mills);
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([running], Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([running], PumpSuspensions.None, Now);
 
         Spans(clipped).Should().Equal((Day1Mills, Now));
     }
@@ -861,7 +861,7 @@ public class StatisticsServiceTDDTests
         var running = Running(Day1Mills);
         var next = MakeTempBasal(rate: 0.5, durationMinutes: 30, mills: Day1Mills + 90 * Minute);
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([running, next], Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([running, next], PumpSuspensions.None, Now);
 
         Spans(clipped).Should().Equal(
             (Day1Mills, Day1Mills + 90 * Minute),
@@ -871,7 +871,7 @@ public class StatisticsServiceTDDTests
     [Fact]
     public void Clip_RunningRecordThatStartsAfterNow_DeliversNothing()
     {
-        StatisticsService.ClipOverlappingTempBasals([Running(Now + Minute)], Now).Should().BeEmpty();
+        StatisticsService.ClipOverlappingTempBasals([Running(Now + Minute)], PumpSuspensions.None, Now).Should().BeEmpty();
     }
 
     [Fact]
@@ -880,7 +880,7 @@ public class StatisticsServiceTDDTests
         var temp = MakeTempBasal(rate: 2.0, durationMinutes: 30, mills: Day1Mills);
         var cancel = Cancel(Day1Mills + 10 * Minute);
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([temp, cancel], Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([temp, cancel], PumpSuspensions.None, Now);
 
         Spans(clipped).Should().Equal((Day1Mills, Day1Mills + 10 * Minute));
     }
@@ -891,7 +891,7 @@ public class StatisticsServiceTDDTests
         var temp = MakeTempBasal(rate: 2.0, durationMinutes: 30, mills: Day1Mills + 10 * Minute);
         var cancel = Cancel(Day1Mills + 10 * Minute);
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([temp, cancel], Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([temp, cancel], PumpSuspensions.None, Now);
 
         Spans(clipped).Should().Equal((Day1Mills + 10 * Minute, Day1Mills + 40 * Minute));
     }
@@ -909,7 +909,7 @@ public class StatisticsServiceTDDTests
             MakeTempBasal(rate: 1.0, durationMinutes: 30, mills: t2),
         };
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals(records, Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals(records, PumpSuspensions.None, Now);
 
         Spans(clipped).Should().Equal((t0, t1), (t1, t2), (t2, t2 + 30 * Minute));
     }
@@ -923,7 +923,7 @@ public class StatisticsServiceTDDTests
             MakeTempBasal(rate: 1.0, durationMinutes: 30, mills: Day1Mills),
         };
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals(records, Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals(records, PumpSuspensions.None, Now);
 
         Spans(clipped).Should().Equal((Day1Mills, Day1Mills + 30 * Minute));
     }
@@ -934,7 +934,7 @@ public class StatisticsServiceTDDTests
         var loop = Stream("openaps://Trio", Day1Mills, count: 3, everyMinutes: 5, durationMinutes: 30, loop: true);
         var mirror = Stream("tidepool", Day1Mills + 60 * Minute, count: 3, everyMinutes: 5, durationMinutes: 30);
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([.. loop, .. mirror], Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([.. loop, .. mirror], PumpSuspensions.None, Now);
 
         Spans(clipped).Should().Equal(
             (Day1Mills, Day1Mills + 5 * Minute),
@@ -952,7 +952,7 @@ public class StatisticsServiceTDDTests
         var loop = Stream("openaps://Trio", Day1Mills + 30 * Minute, count: 4, everyMinutes: 5, durationMinutes: 5, loop: true);
         var mirror = Stream("tidepool", Day1Mills, count: 7, everyMinutes: 10, durationMinutes: 30);
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([.. mirror, .. loop], Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([.. mirror, .. loop], PumpSuspensions.None, Now);
 
         Spans(clipped.Where(tb => tb.Device == "tidepool")).Should().Equal(
             (Day1Mills, Day1Mills + 10 * Minute),
@@ -983,7 +983,7 @@ public class StatisticsServiceTDDTests
         }
         var mirror = Stream("tidepool", Day1Mills, count: 4, everyMinutes: 15, durationMinutes: 15);
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([.. uploads, .. mirror], Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([.. uploads, .. mirror], PumpSuspensions.None, Now);
 
         clipped.Select(tb => tb.Device == "tidepool").Distinct().Should().Equal(!beatsTheBusierMirror);
     }
@@ -999,7 +999,7 @@ public class StatisticsServiceTDDTests
             Temp("medtronic", Day1Mills + 60 * Minute, 30),
         };
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([.. old, oldRunning, .. replacement], Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([.. old, oldRunning, .. replacement], PumpSuspensions.None, Now);
 
         Spans(clipped.Where(tb => tb.Device == "openaps://Trio")).Should().Equal(
             (Day1Mills, Day1Mills + 5 * Minute),
@@ -1017,7 +1017,7 @@ public class StatisticsServiceTDDTests
         var mirrorRunning = RunningTemp("tidepool", Day1Mills + 15 * Minute);
         var mirror = new[] { Temp("tidepool", Day1Mills + 5 * Minute, 30), mirrorRunning };
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([.. mirror, .. loop], Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([.. mirror, .. loop], PumpSuspensions.None, Now);
 
         clipped.Should().NotContain(tb => tb.Device == "tidepool");
         Spans(clipped).Should().Equal(
@@ -1040,7 +1040,7 @@ public class StatisticsServiceTDDTests
             Temp("tidepool", Day1Mills + Minute, 10),
         };
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([.. mirror, .. loop], Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([.. mirror, .. loop], PumpSuspensions.None, Now);
 
         clipped.Should().OnlyContain(tb => tb.Device == "openaps://Trio");
         Spans(clipped).Should().Equal((Day1Mills - 5 * Minute, Day1Mills), (Day1Mills, Now));
@@ -1058,7 +1058,7 @@ public class StatisticsServiceTDDTests
         mirrorRunning.Rate = 0.5;
         var mirror = new[] { Temp("tidepool", Day1Mills - 5 * Minute, 10), mirrorRunning };
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([.. mirror, .. loop], Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([.. mirror, .. loop], PumpSuspensions.None, Now);
 
         clipped.Should().OnlyContain(tb => tb.Device == "openaps://Trio" && tb.Rate == 1.5);
         Spans(clipped).Should().Equal((Day1Mills - 5 * Minute, Day1Mills), (Day1Mills, Now));
@@ -1074,7 +1074,7 @@ public class StatisticsServiceTDDTests
             Temp("tidepool", Day1Mills + 20 * Minute, 10),
         };
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([.. mirror, running], Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([.. mirror, running], PumpSuspensions.None, Now);
 
         Spans(clipped).Should().Equal(
             (Day1Mills - 30 * Minute, Day1Mills - 20 * Minute),
@@ -1088,7 +1088,7 @@ public class StatisticsServiceTDDTests
     {
         var running = Running(Day1Mills);
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([running], Day1Mills + 30 * 60 * Minute);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([running], PumpSuspensions.None, Day1Mills + 30 * 60 * Minute);
 
         Spans(clipped).Should().Equal((Day1Mills, Day1Mills + 24 * 60 * Minute));
     }
@@ -1102,7 +1102,7 @@ public class StatisticsServiceTDDTests
             RunningTemp("tidepool", At(59))]);
 
         var clipped = StatisticsService.ClipOverlappingTempBasals(
-            [.. loop, RunningTemp("openaps://Trio", At(60), loop: true), .. mirror], Now);
+            [.. loop, RunningTemp("openaps://Trio", At(60), loop: true), .. mirror], PumpSuspensions.None, Now);
 
         Spans(clipped.Where(tb => tb.Device == "tidepool")).Should().Equal((At(-1), At(0)));
         Spans(clipped.Where(tb => tb.Device == "openaps://Trio")).Last().Should().Be((At(60), Now));
@@ -1117,7 +1117,7 @@ public class StatisticsServiceTDDTests
             RunningTemp("tidepool", At(61))]);
 
         var clipped = StatisticsService.ClipOverlappingTempBasals(
-            [.. loop, RunningTemp("openaps://Trio", At(60), loop: true), .. mirror], Now);
+            [.. loop, RunningTemp("openaps://Trio", At(60), loop: true), .. mirror], PumpSuspensions.None, Now);
 
         clipped.Should().OnlyContain(tb => tb.Device == "openaps://Trio");
         Spans(clipped).Last().Should().Be((At(60), Now));
@@ -1130,7 +1130,7 @@ public class StatisticsServiceTDDTests
         var mirror = WithRate(0.5, Stream("tidepool", At(1), count: 13, everyMinutes: 5, durationMinutes: 30));
 
         var clipped = StatisticsService.ClipOverlappingTempBasals(
-            [.. loop, RunningTemp("openaps://Trio", At(60), loop: true), .. mirror], Now);
+            [.. loop, RunningTemp("openaps://Trio", At(60), loop: true), .. mirror], PumpSuspensions.None, Now);
 
         clipped.Should().OnlyContain(tb => tb.Device == "openaps://Trio");
         Spans(clipped).Last().Should().Be((At(60), Now));
@@ -1143,7 +1143,7 @@ public class StatisticsServiceTDDTests
         var mirror = WithRate(0.5, Stream("tidepool", At(-1), count: 13, everyMinutes: 5, durationMinutes: 30));
 
         var clipped = StatisticsService.ClipOverlappingTempBasals(
-            [.. loop, RunningTemp("openaps://Trio", At(60), loop: true), .. mirror], Now);
+            [.. loop, RunningTemp("openaps://Trio", At(60), loop: true), .. mirror], PumpSuspensions.None, Now);
 
         Spans(clipped.Where(tb => tb.Device == "tidepool")).Should().Equal((At(-1), At(0)));
         Spans(clipped.Where(tb => tb.Device == "openaps://Trio")).Last().Should().Be((At(60), Now));
@@ -1162,7 +1162,7 @@ public class StatisticsServiceTDDTests
             .. Stream("tidepool", At(1), count: 30, everyMinutes: 5, durationMinutes: 5),
             RunningTemp("tidepool", At(151))]);
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([.. loop, .. mirror], Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([.. loop, .. mirror], PumpSuspensions.None, Now);
 
         var fromMirror = Spans(clipped.Where(tb => tb.Device == "tidepool")).ToList();
         fromMirror.First().Item1.Should().Be(At(60));
@@ -1180,7 +1180,7 @@ public class StatisticsServiceTDDTests
             RunningTemp("medtronic", At(180))]);
 
         var clipped = StatisticsService.ClipOverlappingTempBasals(
-            [.. oldPump, .. loop, RunningTemp("openaps://Trio", At(60), loop: true), .. newPump], Now);
+            [.. oldPump, .. loop, RunningTemp("openaps://Trio", At(60), loop: true), .. newPump], PumpSuspensions.None, Now);
 
         Spans(clipped.Where(tb => tb.Device == "openaps://Trio")).Last().Should().Be((At(60), At(90)));
         Spans(clipped.Where(tb => tb.Device == "medtronic" && tb.StartMills >= At(0))).Should().Equal(
@@ -1195,6 +1195,7 @@ public class StatisticsServiceTDDTests
 
         var clipped = StatisticsService.ClipOverlappingTempBasals(
             [Temp("medtronic", At(-300), 30), .. loop, RunningTemp("openaps://Trio", At(60), loop: true), .. newPump],
+            PumpSuspensions.None,
             Now);
 
         Spans(clipped.Where(tb => tb.Device == "openaps://Trio")).Last().Should().Be((At(60), At(90)));
@@ -1211,7 +1212,7 @@ public class StatisticsServiceTDDTests
         var mirror = WithRate(0.5, Stream("tidepool", At(1), count: 60, everyMinutes: 5, durationMinutes: 5));
 
         var clipped = StatisticsService.ClipOverlappingTempBasals(
-            [.. loop, RunningTemp("openaps://Trio", At(55), loop: true), .. mirror], Now);
+            [.. loop, RunningTemp("openaps://Trio", At(55), loop: true), .. mirror], PumpSuspensions.None, Now);
 
         Spans(clipped.Where(tb => tb.Device == "openaps://Trio")).Last().Should().Be((At(55), At(66)));
         var fromMirror = Spans(clipped.Where(tb => tb.Device == "tidepool")).ToList();
@@ -1226,7 +1227,7 @@ public class StatisticsServiceTDDTests
         var running = RunningTemp("openaps://Trio", Day1Mills, loop: true);
         var mirrorInWindow = Temp("tidepool", Day1Mills + 20 * Minute, 10);
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([mirrorInWindow, running], Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([mirrorInWindow, running], PumpSuspensions.None, Now);
 
         Spans(clipped).Should().Equal(
             (Day1Mills, Day1Mills + 20 * Minute),
@@ -1243,7 +1244,7 @@ public class StatisticsServiceTDDTests
         };
         var mirror = Temp("tidepool", Day1Mills - 5 * Minute, 40);
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([mirror, .. loop], Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([mirror, .. loop], PumpSuspensions.None, Now);
 
         Spans(clipped.Where(tb => tb.Device == "tidepool")).Should().Equal(
             (Day1Mills - 5 * Minute, Day1Mills),
@@ -1258,7 +1259,7 @@ public class StatisticsServiceTDDTests
         loop.ApsSnapshotId = Guid.NewGuid();
         var mirror = Stream("tidepool", Day1Mills, count: 3, everyMinutes: 10, durationMinutes: 10);
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([.. mirror, loop], Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([.. mirror, loop], PumpSuspensions.None, Now);
 
         clipped.Should().ContainSingle().Which.Device.Should().Be("openaps://Trio");
     }
@@ -1269,7 +1270,7 @@ public class StatisticsServiceTDDTests
         var loop = Temp("openaps://Trio", Day1Mills, 30);
         var mirror = Stream("tidepool", Day1Mills, count: 3, everyMinutes: 10, durationMinutes: 10);
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([.. mirror, loop], Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([.. mirror, loop], PumpSuspensions.None, Now);
 
         clipped.Should().ContainSingle().Which.Device.Should().Be("openaps://Trio");
     }
@@ -1284,9 +1285,9 @@ public class StatisticsServiceTDDTests
         bool StartsIn(TempBasal tb, long from, long to) => tb.StartMills >= from && tb.StartMills < to;
 
         var first = StatisticsService.ClipOverlappingTempBasals(
-            all.Where(tb => StartsIn(tb, Day1Mills, Day1Mills + 60 * Minute)), Now);
+            all.Where(tb => StartsIn(tb, Day1Mills, Day1Mills + 60 * Minute)), PumpSuspensions.None, Now);
         var second = StatisticsService.ClipOverlappingTempBasals(
-            all.Where(tb => StartsIn(tb, Day1Mills + 30 * Minute, Day1Mills + 120 * Minute)), Now);
+            all.Where(tb => StartsIn(tb, Day1Mills + 30 * Minute, Day1Mills + 120 * Minute)), PumpSuspensions.None, Now);
 
         bool InOverlap(TempBasal tb) => tb.StartMills < Day1Mills + 60 * Minute && tb.EndMills > Day1Mills + 30 * Minute;
         first.Where(InOverlap).Select(tb => tb.Device).Should().OnlyContain(d => d == "openaps://Trio");
@@ -1299,7 +1300,7 @@ public class StatisticsServiceTDDTests
         var coarse = Temp("pump-a", Day1Mills, 30);
         var fine = Stream("pump-b", Day1Mills + 10 * Minute, count: 2, everyMinutes: 5, durationMinutes: 5);
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([coarse, .. fine], Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([coarse, .. fine], PumpSuspensions.None, Now);
 
         Spans(clipped).Should().Equal(
             (Day1Mills, Day1Mills + 10 * Minute),
@@ -1315,7 +1316,7 @@ public class StatisticsServiceTDDTests
         var earlier = Temp("pump-b", Day1Mills, 30);
         var later = Temp("pump-a", Day1Mills + 10 * Minute, 30);
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([later, earlier], Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([later, earlier], PumpSuspensions.None, Now);
 
         Spans(clipped).Should().Equal(
             (Day1Mills, Day1Mills + 30 * Minute),
@@ -1333,7 +1334,7 @@ public class StatisticsServiceTDDTests
         mirror[0].OriginEvidence = TempBasalOriginEvidence.OtherDevice;
         mirror[0].ApsSnapshotId = Guid.NewGuid();
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([.. mirror, .. loop], Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([.. mirror, .. loop], PumpSuspensions.None, Now);
 
         clipped.Should().OnlyContain(tb => tb.Device == "loop://iPhone");
         clipped.Sum(tb => StatisticsService.GetTempBasalInsulin(tb)!.Value).Should().Be(0, "the loop's own records say it zero-temped");
@@ -1348,7 +1349,7 @@ public class StatisticsServiceTDDTests
         foreach (var tb in mirror)
             tb.OriginEvidence = TempBasalOriginEvidence.OtherDevice;
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([.. mirror, stated], Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([.. mirror, stated], PumpSuspensions.None, Now);
 
         clipped.Should().ContainSingle().Which.Device.Should().Be("pump-a", "the mirror's three records would otherwise outnumber it");
     }
@@ -1359,7 +1360,7 @@ public class StatisticsServiceTDDTests
         var running = Running(Day1Mills);
         var next = MakeTempBasal(rate: 0.5, durationMinutes: 30, mills: Day1Mills + 3 * 24 * 60 * Minute);
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([running, next], next.EndMills!.Value);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([running, next], PumpSuspensions.None, next.EndMills!.Value);
 
         Spans(clipped).Should().Equal(
             (Day1Mills, Day1Mills + 24 * 60 * Minute),
@@ -1373,7 +1374,7 @@ public class StatisticsServiceTDDTests
         TempBasal[] after = [Temp("pump-a", At(180), 30), Temp("pump-a", At(210), 30)];
         TempBasal[] other = [Temp("pump-b", At(-30), 20), Temp("pump-b", At(30), 5)];
 
-        var clipped = StatisticsService.ClipOverlappingTempBasals([running, .. after, .. other], Now);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([running, .. after, .. other], PumpSuspensions.None, Now);
 
         Spans(clipped.Where(tb => tb.Device == "pump-a")).Should().Equal(
             (At(0), At(30)), (At(180), At(210)), (At(210), At(240)));
@@ -1387,8 +1388,8 @@ public class StatisticsServiceTDDTests
         foreach (var tb in mirror)
             tb.Rate = 3.0;
 
-        var loopOnly = _sut.CalculateInsulinDeliveryStatistics([], [], loop, [], StartDate, EndDate, Mills(EndDate));
-        var both = _sut.CalculateInsulinDeliveryStatistics([], [], [.. loop, .. mirror], [], StartDate, EndDate, Mills(EndDate));
+        var loopOnly = _sut.CalculateInsulinDeliveryStatistics([], [], loop, PumpSuspensions.None, [], StartDate, EndDate, Mills(EndDate));
+        var both = _sut.CalculateInsulinDeliveryStatistics([], [], [.. loop, .. mirror], PumpSuspensions.None, [], StartDate, EndDate, Mills(EndDate));
 
         both.TotalBasal.Should().BeApproximately(loopOnly.TotalBasal, 1e-9);
     }
@@ -1398,7 +1399,7 @@ public class StatisticsServiceTDDTests
     {
         var running = Running(Mills(EndDate) - 120 * Minute);
 
-        var delivery = _sut.CalculateInsulinDeliveryStatistics([], [], [running], [], StartDate, EndDate, Mills(EndDate));
+        var delivery = _sut.CalculateInsulinDeliveryStatistics([], [], [running], PumpSuspensions.None, [], StartDate, EndDate, Mills(EndDate));
 
         delivery.TotalBasal.Should().BeApproximately(2.0, 1e-9);
     }
@@ -1409,7 +1410,7 @@ public class StatisticsServiceTDDTests
         var now = Mills(EndDate) - 90 * Minute;
         var running = Running(Mills(EndDate) - 120 * Minute);
 
-        var delivery = _sut.CalculateInsulinDeliveryStatistics([], [], [running], [], StartDate, EndDate, now);
+        var delivery = _sut.CalculateInsulinDeliveryStatistics([], [], [running], PumpSuspensions.None, [], StartDate, EndDate, now);
 
         delivery.TotalBasal.Should().BeApproximately(0.5, 1e-9);
         delivery.WindowDays.Should().Be(7);

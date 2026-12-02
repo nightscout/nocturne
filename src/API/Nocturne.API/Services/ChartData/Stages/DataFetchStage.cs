@@ -1,4 +1,4 @@
-using Microsoft.Extensions.Logging;
+using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -208,6 +208,10 @@ internal sealed class DataFetchStage(
             var overrides = await ScheduledBasal.OverridesAsync(
                 stateSpanRepository, window.TherapyStart, window.OverrideEnd, cancellationToken);
 
+            var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
+                stateSpanRepository, tempBasalRepository, bolusRepository,
+                window.InsulinReadStart.ToUtcDateTime(), window.ReadEnd.ToUtcDateTime(), cancellationToken);
+
             var profileSegments = await profileActivationResolver.GetRangeAsync(startTime, endTime, cancellationToken);
 
             var systemEventsResult = await systemEventRepository.GetSystemEventsAsync(
@@ -251,6 +255,7 @@ internal sealed class DataFetchStage(
             {
                 StateSpans = stateSpansReadOnly,
                 Overrides = overrides,
+                Suspensions = suspensions,
                 ProfileSegments = profileSegments,
                 SystemEvents = systemEventsResult?.ToList() ?? [],
                 Trackers = trackerDefs?.ToList() ?? [],
@@ -287,7 +292,7 @@ internal sealed class DataFetchStage(
             .ToList();
         var nowMills = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         var displayTempBasals = Nocturne.API.Services.Analytics.ChartDataService
-            .SelectDisplayTempBasals(tempBasalList, startTime, endTime, nowMills);
+            .SelectDisplayTempBasals(tempBasalList, scopedReads.Suspensions, startTime, endTime, nowMills);
 
         logger.LogDebug(
             "DataFetchStage: fetched {Glucose} glucose, {Bolus} bolus, {Carb} carb, {BgCheck} bg-check, {DeviceEvent} device-event, {TempBasal} temp-basal, {HeartRate} heart-rate, {StepCount} step-count, {Sleep} sleep records",

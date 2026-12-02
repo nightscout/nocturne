@@ -1,18 +1,15 @@
 using Nocturne.Core.Models.Identity;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.Tests.Shared.Infrastructure;
-using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Linq.Expressions;
-using Moq;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Contracts.Repositories;
@@ -20,18 +17,14 @@ using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
-using Nocturne.Core.Models.Widget;
 using Nocturne.Infrastructure.Data;
-using Nocturne.Infrastructure.Data.Abstractions;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
-using Xunit;
 using static Nocturne.API.Tests.Services.Identity.TenantOverviewTestKit;
 
 namespace Nocturne.API.Tests.Services.Identity;
@@ -1041,7 +1034,7 @@ public partial class TenantOverviewServiceTests
 
     private static IobCobReading OnBoard(double iob, double cob, bool insulin = true, bool carbs = true) =>
         new(new IobResult { Iob = iob }, new CobResult { Cob = cob },
-            new IobCobInputs([], [], carbs ? [new CarbIntake()] : []))
+            new IobCobInputs([], [], carbs ? [new CarbIntake()] : [], PumpSuspensions.None))
         {
             InsulinInWindow = insulin,
         };

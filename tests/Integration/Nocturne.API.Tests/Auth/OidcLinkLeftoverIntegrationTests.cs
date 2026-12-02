@@ -22,7 +22,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// each test calls <see cref="OidcAuthService.AttachVerifiedIdentityAsync"/> with the state and
 /// claims the callback passes it, against Postgres under the app role.
 /// </remarks>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 public class OidcLinkLeftoverIntegrationTests : ApiIntegrationTestBase
 {

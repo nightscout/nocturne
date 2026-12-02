@@ -106,7 +106,7 @@ public partial class SetupController : ControllerBase
         [FromBody] SetupTenantRequest request, CancellationToken ct)
     {
         if (await _setupState.IsSetupCompleteAsync(ct))
-            return Conflict(new { error = "setup_already_complete" });
+            return SetupAlreadyComplete();
 
         if (string.IsNullOrWhiteSpace(request.Slug) || string.IsNullOrWhiteSpace(request.DisplayName))
             return Problem(detail: "Slug and display name are required", statusCode: 400, title: "Bad Request");
@@ -471,10 +471,10 @@ public partial class SetupController : ControllerBase
         var tenants = await _tenants.ListNonDemoAsync(2, ct);
 
         if (tenants.Count == 0)
-            return (null, Conflict(new { error = "no_tenant_exists" }));
+            return (null, NoTenantExists());
 
         if (tenants.Count > 1)
-            return (null, Conflict(new { error = "setup_already_complete" }));
+            return (null, SetupAlreadyComplete());
 
         var tenant = tenants[0];
 
@@ -620,7 +620,14 @@ public partial class SetupController : ControllerBase
         return Problem(detail: "Passkey registration failed during setup", statusCode: 400, title: "Registration Failed");
     }
 
-    private ConflictObjectResult OwnerAlreadyExists() => Conflict(new { error = "owner_already_exists" });
+    private ObjectResult SetupAlreadyComplete() =>
+        this.ProblemWithCode("setup_already_complete", "Setup is already complete.", StatusCodes.Status409Conflict, "Conflict");
+
+    private ObjectResult NoTenantExists() =>
+        this.ProblemWithCode("no_tenant_exists", "No tenant exists yet. Create one first.", StatusCodes.Status409Conflict, "Conflict");
+
+    private ObjectResult OwnerAlreadyExists() =>
+        this.ProblemWithCode("owner_already_exists", "This tenant already has an owner.", StatusCodes.Status409Conflict, "Conflict");
 
     private ObjectResult StartSetupAgain() =>
         Problem(detail: "Start setup again to create the owner account", statusCode: 400, title: "Bad Request");

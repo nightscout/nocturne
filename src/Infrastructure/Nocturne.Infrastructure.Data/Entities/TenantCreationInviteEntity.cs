@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using Nocturne.Core.Models.Peers;
 
 namespace Nocturne.Infrastructure.Data.Entities;
 
@@ -88,6 +89,11 @@ public class PlatformPolicyEntity : ISystemTimestamped
     /// <inheritdoc cref="Nocturne.Core.Models.Identity.PlatformPolicy.RestrictTeamCreationToAdmins"/>
     [Column("restrict_team_creation_to_admins")]
     public bool RestrictTeamCreationToAdmins { get; set; }
+
+    /// <inheritdoc cref="Nocturne.Core.Models.Identity.PlatformPolicy.PeerPolicy"/>
+    [MaxLength(16)]
+    [Column("peer_policy")]
+    public PeerPolicy PeerPolicy { get; set; }
 
     [Column("sys_created_at")]
     public DateTime SysCreatedAt { get; set; }

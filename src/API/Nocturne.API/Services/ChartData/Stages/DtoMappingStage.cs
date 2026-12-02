@@ -45,7 +45,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
         await ProcessFoodOffsetsAsync(carbMarkers, carbIntakeIds, context.DisplayCarbIntakes.ToList(), cancellationToken);
 
         var pumpModeSpans = context.StateSpans.TryGetValue(StateSpanCategory.PumpMode, out var pumpModeRaw)
-            ? MapStateSpans(pumpModeRaw, StateSpanCategory.PumpMode)
+            ? MapStateSpans(pumpModeRaw, StateSpanCategory.PumpMode, span => context.Suspensions.EndOf(span, context.NowMills))
             : [];
         var profileSpans = MapProfileSegments(context.ProfileSegments);
         var overrideSpans = context.StateSpans.TryGetValue(StateSpanCategory.Override, out var overrideRaw)
@@ -115,7 +115,8 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
         };
     }
 
-    private static List<ChartStateSpanDto> MapStateSpans(IEnumerable<StateSpan> spans, StateSpanCategory category)
+    private static List<ChartStateSpanDto> MapStateSpans(
+        IEnumerable<StateSpan> spans, StateSpanCategory category, Func<StateSpan, long?>? endOf = null)
     {
         return spans
             .Select(span => new ChartStateSpanDto
@@ -124,7 +125,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
                 Category = category,
                 State = span.State ?? "Unknown",
                 StartMills = span.StartMills,
-                EndMills = span.EndMills,
+                EndMills = endOf is null ? span.EndMills : endOf(span),
                 Color = category switch
                 {
                     StateSpanCategory.PumpMode => ChartColorMapper.FromPumpMode(span.State ?? ""),

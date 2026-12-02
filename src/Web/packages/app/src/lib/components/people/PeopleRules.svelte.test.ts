@@ -8,6 +8,8 @@ import { makePerson } from "./people-fixtures.js";
 import { makeRuleReason, ruleAttention } from "./flag-rule-fixtures.js";
 import { overviewFeed as feed, overviewSockets as clients } from "./people-socket-fixture.svelte.js";
 import { RULES_PENDING_REREAD_MS } from "./people-overview.svelte.js";
+import { handlers } from "./people-overview-mock.js";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const overview = vi.hoisted(() => ({
   tenants: [] as unknown[],
@@ -23,29 +25,21 @@ vi.mock("#lib/api/generated/flagRules.generated.remote.js", async (importOrigina
 
 vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
 
-vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
-  getPersonReview: () => ({ current: undefined, error: undefined, loading: true, refresh: async () => {} }),
-  getGroups: () => ({ current: [], error: undefined, loading: false, refresh: async () => {} }),
-  getOverview: (args: unknown) => {
-    overview.args.push(args);
-    return {
-      get current() {
-        return { tenants: overview.tenants, peopleWithRulesPending: overview.pending };
-      },
-      error: undefined,
-      loading: false,
-      refresh: async () => {
-        overview.refreshes++;
-      },
-    };
-  },
-  getReview: () => {
-    throw new Error("The Now lens reads no statistics");
-  },
-  getPerson: () => {
-    throw new Error("No person is open");
-  },
-}));
+vi.mock(
+  "#lib/api/generated/myTenants.generated.remote.js",
+  () => import("./people-overview-mock.js")
+);
+
+handlers.overview = (args) => {
+  overview.args.push(args);
+  return remoteQuery(
+    () => ({
+      tenants: overview.tenants,
+      peopleWithRulesPending: overview.pending,
+    }),
+    { refresh: () => void overview.refreshes++ }
+  );
+};
 
 import PeoplePage from "./PeoplePage.svelte";
 

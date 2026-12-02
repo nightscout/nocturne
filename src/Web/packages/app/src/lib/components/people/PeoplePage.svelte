@@ -77,6 +77,7 @@
   } from "./people-query.js";
   import { DEFAULT_COLUMNS } from "./people-columns.js";
   import { RULES_PENDING_REREAD_MS, followPeople } from "./people-overview.svelte.js";
+  import { rowsForGoals } from "./person-goals.svelte.js";
   import {
     VIEW_NAME_MAX_LENGTH,
     isNameTaken,
@@ -134,6 +135,9 @@
   const lens = $derived<Lens>(shown?.lens ?? "now");
   const days = $derived<ReviewDays>(shown?.days ?? DEFAULT_REVIEW_DAYS);
 
+  const wantsGoals = $derived(
+    lens === "review" && (shown?.columns ?? []).includes(PeopleColumn.Goals)
+  );
   const overview = followPeople(
     () => (shown ? { tab, query: shown.query } : null),
     () => {
@@ -141,7 +145,7 @@
       void viewsQuery.refresh().catch(() => {});
     },
     OverviewRuleSet.All,
-    () => lens === "review" && (shown?.columns ?? []).includes(PeopleColumn.Goals)
+    () => wantsGoals
   );
   const overviewQuery = $derived(overview.query);
   const clock = new Now();
@@ -401,14 +405,40 @@
           ? inReviewOrder(people, freshReview)
           : null
   );
-  let lastRows = $state.raw<TenantOverviewItem[] | null>(null);
+  /**
+   * The rows last shown from a fresh answer, with whether that answer was read
+   * with goals, and the tab and period they were read for. They stand in only
+   * there.
+   */
+  let lastRows = $state.raw<{
+    place: string;
+    rows: TenantOverviewItem[];
+    withGoals: boolean;
+  } | null>(null);
   $effect.pre(() => {
     const current = freshRows;
-    if (current) lastRows = current;
+    if (current)
+      lastRows = {
+        place: untrack(() => reviewPlace),
+        rows: current,
+        withGoals: wantsGoals,
+      };
   });
-  /** The list shows a kept answer: it keeps its rows in the order they had, and states nothing it counted. */
+  const keptRows = $derived(lastRows?.place === reviewPlace ? lastRows : null);
+  /**
+   * The list waits on a fresh answer. It shows the rows kept for this tab and
+   * period in the order they had, or else the tab's own people, and states
+   * nothing it counted.
+   */
   const stale = $derived(!!data && !freshRows);
-  const rows = $derived(freshRows ?? lastRows ?? people);
+  const shownRows = $derived(
+    freshRows
+      ? { rows: freshRows, withGoals: wantsGoals }
+      : (keptRows ?? { rows: people, withGoals: overview.answeredWithGoals })
+  );
+  const listed = $derived(
+    rowsForGoals(shownRows.rows, wantsGoals, shownRows.withGoals)
+  );
   /** People still being checked for a data filter, whom the list leaves out until they are. */
   const stillChecking = $derived(
     hasFactFilter(query) && !stale
@@ -759,7 +789,7 @@
               <PeopleRoster
                 bind:this={roster}
                 labelledby={headingId}
-                people={rows}
+                people={listed}
                 {review}
                 columns={shown?.columns}
                 sort={query.sort}

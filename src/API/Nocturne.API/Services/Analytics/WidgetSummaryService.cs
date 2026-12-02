@@ -11,10 +11,8 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models.Widget;
 using Nocturne.Core.Contracts.Repositories;
-using Nocturne.Infrastructure.Data.Services;
 
 using Nocturne.API.Services.Glucose;
-using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Entries;
 
 namespace Nocturne.API.Services.Analytics;
@@ -251,7 +249,7 @@ public class WidgetSummaryService : IWidgetSummaryService
 
         var pumpFrom = nowUtc - PumpLookback;
         var temps = await _insulinDelivery.ReadTempBasalsAsync(pumpFrom, nowUtc, cancellationToken);
-        if (StatisticsService.DeliveredWithin(temps, pumpFrom, now).Count > 0)
+        if (StatisticsService.DeliveredWithin(temps, PumpSuspensions.None, pumpFrom, now).Count > 0)
         {
             return;
         }

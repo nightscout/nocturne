@@ -1,21 +1,16 @@
-using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.API.Services.ChartData;
 using Nocturne.Core.Clinical.Treatments;
-using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Mocks;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Analytics;
 
@@ -56,8 +51,8 @@ public class LoopAnalysisServiceReadTests
             .ReturnsAsync([]);
         _series
             .Setup(b => b.BuildAsync(
-                It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<double>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<CancellationToken>()))
-            .Callback((List<TempBasal> temps, long _, long _, double _, IReadOnlyList<ScaleFactorInterval> overrides, CancellationToken _) =>
+                It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<CancellationToken>()))
+            .Callback((List<TempBasal> temps, long _, long _, IReadOnlyList<ScaleFactorInterval> overrides, CancellationToken _) =>
             {
                 _seriesTemps.AddRange(temps);
                 _seriesOverrides.AddRange(overrides);
@@ -108,9 +103,9 @@ public class LoopAnalysisServiceReadTests
             therapySettingsResolver: Mock.Of<ITherapySettingsResolver>(),
             activeProfileResolver: profiles.Object,
             basalSeriesBuilder: _series.Object,
-            basalSegmentService: Mock.Of<IBasalSegmentService>(),
+            basalSegmentService: MockBasalSegments.None().Object,
             iobCalculator: new IobCalculator(
-                Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), Mock.Of<IBasalSegmentService>(),
+                Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), MockBasalSegments.None().Object,
                 Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(), MockStateSpans.Empty().Object),
             cobCalculator: Mock.Of<ICobCalculator>(),
             therapySettingsRepository: Mock.Of<ITherapySettingsRepository>(),
@@ -140,6 +135,19 @@ public class LoopAnalysisServiceReadTests
 
         _seriesTemps.Should().ContainSingle().Which.EndTimestamp.Should().Be(To,
             "the load reads past the range for climbs, but nothing after now has been delivered");
+    }
+
+    [Fact]
+    public async Task SettingsEvidence_ReadsAPumpSuspensionNoTempBasalCovers_AsSuspendedDelivery()
+    {
+        var service = Service();
+        MockStateSpans.Hold(_spans, MockStateSpans.Suspension(
+            new DateTimeOffset(From.AddHours(2)).ToUnixTimeMilliseconds(), new DateTimeOffset(From.AddHours(3)).ToUnixTimeMilliseconds()));
+
+        await service.GetSettingsEvidenceAsync(new LoopAnalysisFilter { From = From, To = To, Now = To }, Utc);
+
+        _seriesTemps.Select(t => (t.StartTimestamp, t.EndTimestamp, t.Rate, t.Origin)).Should().Equal(
+            (From.AddHours(2), (DateTime?)From.AddHours(3), (double?)0.0, TempBasalOrigin.Suspended));
     }
 
     [Fact]

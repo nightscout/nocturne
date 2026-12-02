@@ -24,6 +24,8 @@ import { OVERVIEW_PING_DEBOUNCE_MS } from "./live-overview.svelte.js";
 import { answerOf, crowd as clinic, nextPoll } from "./people-crowd-fixtures.js";
 import { makePerson } from "./people-fixtures.js";
 import { overviewFeed as feed, overviewSockets as clients } from "./people-socket-fixture.svelte.js";
+import { handlers } from "./people-overview-mock.js";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 /** What the API answers: `data` and `error` for everyone, `groupReads` and `groupErrors` for each group. */
 const overview = $state<{
@@ -64,36 +66,27 @@ vi.mock("./person.js", async (importOriginal) => {
 });
 vi.mock("#lib/utils/refresh-on-return.svelte.js", () => ({ refreshOnVisible: () => {} }));
 vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
-vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
-  getPersonReview: () => ({ current: undefined, error: undefined, loading: true, refresh: async () => {} }),
-  getGroups: () => ({
-    get current() {
-      return overview.groups;
-    },
-    get error() {
-      return overview.groupsError;
-    },
-    loading: false,
-    refresh: async () => {},
-  }),
-  getOverview: (args?: { group?: string; rules?: OverviewRuleSet; query?: unknown }) => {
-    refreshes.reads.push(args);
-    const group = args?.group;
-    return {
-      get current() {
-        return group ? overview.groupReads[group] : overview.data;
-      },
-      get error() {
-        return group ? overview.groupErrors[group] : overview.error;
-      },
-      loading: false,
+vi.mock(
+  "#lib/api/generated/myTenants.generated.remote.js",
+  () => import("./people-overview-mock.js")
+);
+
+handlers.groups = () =>
+  remoteQuery(() => overview.groups, { error: () => overview.groupsError });
+handlers.overview = (args) => {
+  refreshes.reads.push(args);
+  const group = args?.group;
+  return remoteQuery(
+    () => (group ? overview.groupReads[group] : overview.data),
+    {
+      error: () => (group ? overview.groupErrors[group] : overview.error),
       refresh: async () => {
         refreshes.count++;
         await refreshes.run();
       },
-    };
-  },
-}));
+    }
+  );
+};
 
 vi.mock("#lib/api/generated/peopleViews.generated.remote.js", () => ({
   getPeopleViews: () => ({

@@ -242,7 +242,7 @@ public class ClientIdRekeyTests : IDisposable
             service,
             bolus, carbs, bgChecks, calculations, Mock.Of<ITempBasalRepository>(),
             Mock.Of<IBasalInjectionRepository>(), notes, deviceEvents,
-            Mock.Of<IPatientInsulinRepository>(), Mock.Of<IBasalRateResolver>(), Mock.Of<ITherapySettingsResolver>(),
+            Mock.Of<IPatientInsulinRepository>(), Mock.Of<IBasalRateResolver>(),
             Mock.Of<IPatientDeviceStamper>(), audit, new PublishSkipTally(), new SettableTenantAccessor(), NullLogger<TreatmentPublisher>.Instance);
     }
 }

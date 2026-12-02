@@ -1,12 +1,8 @@
-using FluentAssertions;
-using Moq;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.Statistics;
-using Nocturne.Core.Contracts.Profiles.Resolvers;
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
-using Xunit;
+using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.Services.Analytics;
 
@@ -52,9 +48,8 @@ public class PunchCardReaderTests
                 _carbs.Object,
                 _tempBasals.Object,
                 _injections.Object,
-                Mock.Of<IStateSpanRepository>(),
-                Mock.Of<IBasalSegmentService>(),
-                Mock.Of<ITherapySettingsResolver>(),
+                MockStateSpans.Empty().Object,
+                MockBasalSegments.None().Object,
                 statistics,
                 TimeProvider.System),
             statistics,

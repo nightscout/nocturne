@@ -1,19 +1,15 @@
-using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Platform;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models.Widget;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Platform;
 
@@ -71,7 +67,7 @@ public class ClockFaceDataServiceTests
     {
         _iobCob.Setup(r => r.ReadTotalAsync(It.IsAny<long>(), true, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new IobCobReading(
-                new IobResult { Iob = 1.2349, ReportedByDevice = true }, new CobResult(), new IobCobInputs([], [], [])));
+                new IobResult { Iob = 1.2349, ReportedByDevice = true }, new CobResult(), new IobCobInputs([], [], [], PumpSuspensions.None)));
 
         var data = await Service().ReadAsync(
             Face(new ClockElement { Type = "iob" }, new ClockElement { Type = "cob" }), AllScopes, CancellationToken.None);

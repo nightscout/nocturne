@@ -32,7 +32,7 @@ import {
  * What a failed API call looks like by the time a page sees it.
  *
  * Every generated remote function ends in the catch block
- * openapi-remote-codegen 0.5.0 writes: the status is read off the thrown value,
+ * openapi-remote-codegen writes: the status is read off the thrown value,
  * 401 and 403 get a line each, and everything else falls to
  * {@link config.errorHandling.on500} — which is ours. A status `on500` does not
  * name is flattened to a 500 and never reaches the browser, so a page cannot
@@ -40,9 +40,12 @@ import {
  * source, compiled the way the build compiles the generated file, over the
  * shape NSwag actually throws — not a hand-built `{ status }`.
  */
-async function crossTheBoundary(thrown: unknown): Promise<unknown> {
+async function crossTheBoundary(
+  thrown: unknown,
+  logged: unknown[] = []
+): Promise<unknown> {
   const compiled = await transformWithEsbuild(
-    `(err, status, error, parseErrorBody, parseIssues, parseCode, parseFieldErrors) => { ${config.errorHandling.on500("get invite info")}; }`,
+    `(err, status, error, parseErrorBody, parseIssues, parseCode, parseFieldErrors, logged) => { ${config.errorHandling.on500("get invite info", "logged.push(status)")}; }`,
     "on500.ts",
     { loader: "ts" }
   );
@@ -56,11 +59,12 @@ async function crossTheBoundary(thrown: unknown): Promise<unknown> {
     parseErrorBody: typeof import("./error-body").parseErrorBody,
     parseIssues: typeof import("./error-body").parseIssues,
     parseCode: typeof import("./error-body").parseCode,
-    parseFieldErrors: typeof import("./error-body").parseFieldErrors
+    parseFieldErrors: typeof import("./error-body").parseFieldErrors,
+    logged: unknown[]
   ) => never = new Function(`return ${source}`)();
 
   try {
-    flatten(thrown, errorStatus(thrown), error, parseErrorBody, parseIssues, parseCode, parseFieldErrors);
+    flatten(thrown, errorStatus(thrown), error, parseErrorBody, parseIssues, parseCode, parseFieldErrors, logged);
   } catch (crossed) {
     return crossed;
   }
@@ -190,6 +194,17 @@ describe("the status a generated remote function lets through", () => {
     expect(remoteErrorMessage(crossed, "You need alerts.readwrite.")).toBe(
       rateLimitedError()
     );
+  });
+
+  it("logs only an error it flattens to a 500, not a status it forwards", async () => {
+    const forwarded: unknown[] = [];
+    for (const status of [400, 404, 409, 429])
+      await crossTheBoundary(problemDetails(status, "Refused"), forwarded);
+    expect(forwarded).toEqual([]);
+
+    const flattened: unknown[] = [];
+    await crossTheBoundary(nswagApiException(500, ""), flattened);
+    expect(flattened).toEqual([500]);
   });
 
   it("forwards a 404 rather than flattening it to a 500", async () => {

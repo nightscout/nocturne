@@ -1,11 +1,8 @@
 using System.Text.Json;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
-using Nocturne.API.Reports;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Reports.Goals;
@@ -19,13 +16,12 @@ using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Mocks;
 using Npgsql;
-using Xunit;
 
 namespace Nocturne.API.Tests.Reports;
 
@@ -173,8 +169,8 @@ public class RecordDatasetTests
                 Glucose.Object, Boluses.Object, Carbs.Object, Mock.Of<IPatientDeviceRepository>(), statistics,
                 new TenantClockResolver(Therapy.Object, new CategoryReadContext(), new ShareClockDouble(Therapy.Object), NullLogger<TenantClockResolver>.Instance),
                 Profiles.Object, TargetRanges.Object,
-                new InsulinDeliveryReader(Boluses.Object, Carbs.Object, Temps.Object, Injections.Object, Mock.Of<IStateSpanRepository>(),
-                    Mock.Of<IBasalSegmentService>(), Therapy.Object, statistics, time),
+                new InsulinDeliveryReader(Boluses.Object, Carbs.Object, Temps.Object, Injections.Object, MockStateSpans.Empty().Object,
+                    MockBasalSegments.None().Object, statistics, time),
                 time, NullLogger<RangeAnalyticsReader>.Instance);
         }
 
@@ -972,7 +968,10 @@ public class RecordDatasetTests
 
         row["tdd"].Should().Be(6.0, "10 U of bolus and 2 U of temp basal over two days");
         harness.Therapy.Verify(t => t.HasDataAsync(It.IsAny<CancellationToken>()), Times.Never);
-        harness.StateSpans.Invocations.Should().BeEmpty("a temp basal with no scheduled rate is not filled from the profile for a dataset");
+        harness.StateSpans.Verify(s => s.GetByCategories(
+                It.Is<IEnumerable<StateSpanCategory>>(c => c.Contains(StateSpanCategory.Override)),
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()),
+            Times.Never, "a temp basal with no scheduled rate is not filled from the profile for a dataset");
         readLog.Datasets.Should().Equal("glucose", "treatments");
     }
 

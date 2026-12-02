@@ -133,7 +133,7 @@ public class PublishSkippedDeletedTests : IDisposable
             Mock.Of<IBolusRepository>(), Mock.Of<ICarbIntakeRepository>(), Mock.Of<IBGCheckRepository>(),
             Mock.Of<IBolusCalculationRepository>(), Mock.Of<ITempBasalRepository>(),
             Mock.Of<IBasalInjectionRepository>(), Mock.Of<INoteRepository>(), Mock.Of<IDeviceEventRepository>(),
-            Mock.Of<IPatientInsulinRepository>(), Mock.Of<IBasalRateResolver>(), Mock.Of<ITherapySettingsResolver>(),
+            Mock.Of<IPatientInsulinRepository>(), Mock.Of<IBasalRateResolver>(),
             Mock.Of<IPatientDeviceStamper>(), Mock.Of<IAuditContext>(), _tally,
             new SettableTenantAccessor(), NullLogger<TreatmentPublisher>.Instance);
     }

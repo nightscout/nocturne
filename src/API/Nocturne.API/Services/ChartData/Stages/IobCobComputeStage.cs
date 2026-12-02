@@ -1,11 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
-using Microsoft.Extensions.Logging;
 using Nocturne.Core.Clinical.Treatments;
-using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
-using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.API.Services.Caching;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -30,7 +27,8 @@ namespace Nocturne.API.Services.ChartData.Stages;
 /// v4 <see cref="TempBasal"/> records as the source of truth and fills any gaps with
 /// <see cref="ScheduledBasal"/> at its exact boundaries. When no TempBasal records
 /// exist the entire series is inferred from it. The y-axis maximum is clamped to at least
-/// 2.5× the default basal rate so the chart always shows meaningful scale.
+/// 2.5× the scheduled basal rate, or <see cref="UnscheduledBasalAxisMax"/> with no schedule, so the
+/// chart always shows meaningful scale.
 /// </para>
 /// <para>
 /// The IOB axis maximum is at least 3 U and the COB maximum at least 30 g, so the chart axes are
@@ -50,6 +48,8 @@ internal sealed class IobCobComputeStage(
 {
     private static readonly TimeSpan IobCobCacheExpiration = TimeSpan.FromMinutes(1);
 
+    private const double UnscheduledBasalAxisMax = 2.5;
+
     public async Task<ChartDataContext> ExecuteAsync(ChartDataContext context, CancellationToken cancellationToken)
     {
         var bolusList = context.BolusList.ToList();
@@ -65,21 +65,20 @@ internal sealed class IobCobComputeStage(
 
         var (iobSeries, cobSeries, minIob, maxIob, maxCob) = BuildIobCobSeries(
             bolusList, carbIntakeList, startTime, endTime, context.NowMills, intervalMinutes,
-            tempBasalList, timeline, context.Overrides, context.ApsSnapshotList, context.PumpIobPointList, cancellationToken
+            tempBasalList, context.Suspensions, timeline, context.Overrides, context.ApsSnapshotList, context.PumpIobPointList, cancellationToken
         );
 
         var basalSeries = await basalSeriesBuilder.BuildAsync(
             context.DisplayTempBasals.ToList(),
             startTime,
             endTime,
-            defaultBasalRate,
             context.Overrides,
             cancellationToken
         );
 
         var maxBasalRate = Math.Max(
-            defaultBasalRate * 2.5,
-            basalSeries.Any() ? basalSeries.Max(b => b.Rate) : defaultBasalRate
+            defaultBasalRate * 2.5 ?? UnscheduledBasalAxisMax,
+            basalSeries.Any() ? basalSeries.Max(b => b.Rate) : 0
         );
 
         return context with
@@ -108,6 +107,7 @@ internal sealed class IobCobComputeStage(
         long nowMills,
         int intervalMinutes,
         List<TempBasal>? tempBasals,
+        PumpSuspensions suspensions,
         TherapyTimeline timeline,
         IReadOnlyList<ScaleFactorInterval> overrides,
         IReadOnlyList<ApsIobCobPoint>? apsSnapshots = null,
@@ -116,7 +116,7 @@ internal sealed class IobCobComputeStage(
     )
     {
         var cacheKey = GenerateIobCobCacheKey(
-            boluses, carbIntakes, startTime, endTime, nowMills, intervalMinutes, timeline, overrides, tempBasals, apsSnapshots, pumpIobPoints);
+            boluses, carbIntakes, startTime, endTime, nowMills, intervalMinutes, timeline, overrides, tempBasals, suspensions, apsSnapshots, pumpIobPoints);
 
         if (
             cache.TryGetLocal(
@@ -142,7 +142,7 @@ internal sealed class IobCobComputeStage(
         );
 
         var ticks = IobCobSeries.Build(
-            iobCalculator, cobCalculator, boluses, carbIntakes, tempBasals, timeline,
+            iobCalculator, cobCalculator, boluses, carbIntakes, tempBasals, suspensions, timeline,
             new ScheduledBasal(timeline.BasalSegments(), overrides),
             DeviceReadings.Of(apsSnapshots, pumpIobPoints),
             startTime, endTime, nowMills, intervalMinutes * 60 * 1000L, ct: ct);
@@ -188,7 +188,8 @@ internal sealed class IobCobComputeStage(
         int intervalMinutes,
         TherapyTimeline timeline,
         IReadOnlyList<ScaleFactorInterval> overrides,
-        List<TempBasal>? tempBasals = null,
+        List<TempBasal>? tempBasals,
+        PumpSuspensions suspensions,
         IReadOnlyList<ApsIobCobPoint>? apsSnapshots = null,
         IReadOnlyList<PumpIobPoint>? pumpIobPoints = null
     )
@@ -246,6 +247,10 @@ internal sealed class IobCobComputeStage(
                     .Append('|');
             }
         }
+
+        sb.Append('#');
+        foreach (var s in suspensions.Until(nowTick + intervalMs))
+            sb.Append(s.Id).Append(':').Append(s.StartMills).Append(':').Append(s.EndMills).Append('|');
 
         // Include APS snapshot data in cache key — a new snapshot changes the series. Null and 0
         // fingerprint differently ("~" vs "0"): null falls back to computed while 0 is a device

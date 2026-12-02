@@ -14,14 +14,17 @@ export { RULES_PENDING_REREAD_MS };
 export type PeopleRead = { tab: PeopleTab; query: QueryState } | null;
 
 /**
- * The overview read of a tab with its query, kept current by the one-minute poll and the `/overview`
- * feed. The read follows `read` as it changes, and there is none while it is null. `alongside` is read
- * again on each poll with it. `rules` names the flag rules the API judges beside the fixed reasons: the
- * page reads every rule that applies to the viewer, and the wall, which others in the room see too, reads
- * its teams' rules and not the viewer's own. While `goals` answers true, each person carries their goals.
- * While the API says rules, fact filters or a person's goals are still being checked for some people, the
- * read runs again after {@link RULES_PENDING_REREAD_MS}. Call during
- * component initialization.
+ * The overview read of a tab with its query, kept current by the one-minute
+ * poll and the `/overview` feed. The read follows `read` as it changes, and
+ * there is none while it is null. `alongside` is read again on each poll with
+ * it. `rules` names the flag rules the API judges beside the fixed reasons: the
+ * page reads every rule that applies to the viewer, and the wall, which others
+ * in the room see too, reads its teams' rules and not the viewer's own. While
+ * `goals` answers true, each person carries their goals. While the API says
+ * rules, fact filters or a person's goals are still being checked for some
+ * people, the read runs again after {@link RULES_PENDING_REREAD_MS}.
+ * `answeredWithGoals` is whether the last answer was read with goals. Call
+ * during component initialization.
  */
 export function followPeople(
   read: () => PeopleRead,
@@ -39,6 +42,10 @@ export function followPeople(
     const reread = setTimeout(() => void query?.refresh(), RULES_PENDING_REREAD_MS);
     return () => clearTimeout(reread);
   });
+  let answeredWithGoals = $state(false);
+  $effect.pre(() => {
+    if (query?.current) answeredWithGoals = goals();
+  });
   // A bare await would answer with the value this page already holds.
   refreshOnVisible(() => {
     void query?.refresh();
@@ -48,6 +55,9 @@ export function followPeople(
   return {
     get query() {
       return query;
+    },
+    get answeredWithGoals() {
+      return answeredWithGoals;
     },
     get live() {
       return feed.live;

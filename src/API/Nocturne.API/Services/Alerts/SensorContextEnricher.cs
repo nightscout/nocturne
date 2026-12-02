@@ -1,12 +1,10 @@
-using Microsoft.Extensions.DependencyInjection;
-using Nocturne.API.Configuration;
 using Nocturne.API.Services.Alerts.Conditions;
+using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
-using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -605,7 +603,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         try
         {
             var result = await _deps.Iob.CalculateTotalAsync(
-                inputs.Boluses, inputs.TempBasals, now.ToMills(), live: live, ct: ct);
+                inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now.ToMills(), live: live, ct: ct);
             _logger.LogDebug(
                 "IOB compute @ {Now}: boluses={BolusCount}, tempBasals={TempBasalCount}, result.Iob={Iob}, source={Source}",
                 now, inputs.Boluses.Count, inputs.TempBasals.Count, result.Iob, result.Source ?? "(none)");
@@ -623,7 +621,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         try
         {
             var result = await _deps.Cob.CalculateTotalAsync(
-                inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, now.ToMills(), live: live, ct: ct);
+                inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now.ToMills(), live: live, ct: ct);
             _logger.LogDebug(
                 "COB compute @ {Now}: carbIntakes={CarbCount}, result.Cob={Cob}, source={Source}",
                 now, inputs.CarbIntakes.Count, result.Cob, result.Source ?? "(none)");
@@ -726,7 +724,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     }
 
     /// <summary>
-    /// The pump-mode spans the facts read at <paramref name="now"/>: those open at it, and live, per mode with
+    /// The pump-mode spans the facts read at <paramref name="now"/>: those open at it, less the suspensions
+    /// <see cref="InsulinDeliveryReader.InEffectAsync"/> drops, and live, per mode with
     /// none open, the soonest open span starting no later than <see cref="AlertReadings.Bound"/> after it, as
     /// the engine-semantics.md section 5.4 Host paragraph states. The ahead spans are a separate, bounded read,
     /// so no span beyond the bound can use up the cap of the current one or push the one sent out of its page.
@@ -735,10 +734,12 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     /// </summary>
     private async Task<PumpModeSpans> ReadPumpModeSpansAsync(DateTime now, bool isReplay, CancellationToken ct)
     {
-        var current = (await _deps.StateSpans.GetStateSpansAsync(
+        var current = await _deps.InsulinDelivery.InEffectAsync(
+            (await _deps.StateSpans.GetStateSpansAsync(
                 StateSpanCategory.PumpMode, from: now, to: now, cancellationToken: ct))
-            .Where(s => s.EndTimestamp is null || s.EndTimestamp > now)
-            .ToList();
+            .Where(s => s.EndTimestamp is null || s.EndTimestamp > now),
+            now,
+            ct);
         if (isReplay)
             return new PumpModeSpans(current, null);
 

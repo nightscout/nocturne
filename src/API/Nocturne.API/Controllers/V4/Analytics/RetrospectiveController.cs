@@ -6,7 +6,6 @@ using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Analytics;
-using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
@@ -18,7 +17,6 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
-using System.Linq;
 namespace Nocturne.API.Controllers.V4.Analytics;
 /// <summary>
 /// Day-in-review data: IOB, COB, interpolated glucose and basal rate at a point in time, or across
@@ -33,8 +31,7 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 /// </list>
 /// Glucose values are linearly interpolated from surrounding <see cref="Entry"/> records.
 /// The point reads IOB and COB through <see cref="IIobCobReader"/>, the timeline through <see cref="IIobCobSeriesReader"/>.
-/// Scheduled basal falls back to <see cref="IBasalRateResolver.GetBasalRateAsync"/> when no temp basal
-/// treatment is active.
+/// The basal is the temp basal in force, else the scheduled rate; with neither there is no basal.
 /// </remarks>
 /// <seealso cref="IIobCalculator"/>
 /// <seealso cref="ICobCalculator"/>
@@ -48,6 +45,7 @@ public class RetrospectiveController : ControllerBase
 {
     private readonly IEntryService _entryService;
     private readonly ITempBasalRepository _tempBasalRepository;
+    private readonly IBolusRepository _bolusRepository;
     private readonly ITherapyTimelineResolver _therapyTimelineResolver;
     private readonly IStateSpanRepository _stateSpanRepository;
     private readonly IIobCobReader _iobCobReader;
@@ -57,6 +55,7 @@ public class RetrospectiveController : ControllerBase
     public RetrospectiveController(
         IEntryService entryService,
         ITempBasalRepository tempBasalRepository,
+        IBolusRepository bolusRepository,
         ITherapyTimelineResolver therapyTimelineResolver,
         IStateSpanRepository stateSpanRepository,
         IIobCobReader iobCobReader,
@@ -67,6 +66,7 @@ public class RetrospectiveController : ControllerBase
     {
         _entryService = entryService;
         _tempBasalRepository = tempBasalRepository;
+        _bolusRepository = bolusRepository;
         _therapyTimelineResolver = therapyTimelineResolver;
         _stateSpanRepository = stateSpanRepository;
         _iobCobReader = iobCobReader;
@@ -115,13 +115,14 @@ public class RetrospectiveController : ControllerBase
         var reading = await _iobCobReader.ReadTotalAsync(time, live: false, cancellationToken);
         var iobResult = reading.Iob;
         var cobResult = reading.Cob;
-        var (boluses, tempBasals, carbIntakes) = reading.Inputs;
+        var (boluses, tempBasals, carbIntakes, suspensions) = reading.Inputs;
         // Get glucose at the specified time (interpolated)
         var glucoseData = GetGlucoseAtTime(entryList, time);
         // Get basal rate at the specified time
         var scheduledAtTime = await ScheduledBasalAsync(time, time + 1, cancellationToken);
         var basalData = GetBasalRateAtTime(
-            StatisticsService.ClipOverlappingTempBasals(tempBasals, Math.Min(time + 1, _timeProvider.GetUtcNow().ToUnixTimeMilliseconds())),
+            StatisticsService.ClipOverlappingTempBasals(
+                tempBasals, suspensions, Math.Min(time + 1, _timeProvider.GetUtcNow().ToUnixTimeMilliseconds())),
             time,
             scheduledAtTime.At);
         // Get recent treatments as summary data (boluses and carb intakes within 30 minutes)
@@ -226,7 +227,7 @@ public class RetrospectiveController : ControllerBase
         // stream StatisticsService.ClipOverlappingTempBasals ranks first, and so a tick's basal.
         var series = await _iobCobSeriesReader.ReadSeriesAsync(
             new IobCobSeriesWindow(startMills, lastPoint, intervalMs) { ReadEnd = endMills }, now, readCarbs: true, cancellationToken);
-        var delivered = StatisticsService.ClipOverlappingTempBasals(series.TempBasals, Math.Min(endMills, now));
+        var delivered = StatisticsService.ClipOverlappingTempBasals(series.TempBasals, series.Suspensions, Math.Min(endMills, now));
         foreach (var tick in series.Ticks)
         {
             var pointTime = tick.Mills;
@@ -247,8 +248,8 @@ public class RetrospectiveController : ControllerBase
                 BolusIob = ScaledRounding.Round(tick.BolusIob ?? 0, 3),
                 BasalIob = ScaledRounding.Round(tick.BasalIob ?? 0, 3),
                 Cob = ScaledRounding.Round(tick.Cob, 1),
-                BasalRate = basal.Rate,
-                IsTemp = basal.IsTemp
+                BasalRate = basal?.Rate,
+                IsTemp = basal?.IsTemp ?? false
             });
         }
         var response = new RetrospectiveTimelineResponse
@@ -295,8 +296,10 @@ public class RetrospectiveController : ControllerBase
         var fetchTo = dayEnd.UtcDateTime;
         var tempBasals = (await InsulinDeliveryReader.ReadTempBasalsAsync(
             _tempBasalRepository, dayStart.UtcDateTime, fetchTo, cancellationToken)).ToList();
+        var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
+            _stateSpanRepository, _tempBasalRepository, _bolusRepository, dayStart.UtcDateTime, fetchTo, cancellationToken);
         var delivered = StatisticsService.ClipOverlappingTempBasals(
-            tempBasals, Math.Min(endMills, _timeProvider.GetUtcNow().ToUnixTimeMilliseconds()));
+            tempBasals, suspensions, Math.Min(endMills, _timeProvider.GetUtcNow().ToUnixTimeMilliseconds()));
         // Generate basal timeline
         var scheduled = await ScheduledBasalAsync(startMills, endMills, cancellationToken);
         var dataPoints = new List<BasalDataPoint>();
@@ -312,8 +315,8 @@ public class RetrospectiveController : ControllerBase
                 Hour = timestamp.Hour,
                 Minute = timestamp.Minute,
                 TimeLabel = timestamp.ToString("HH:mm", CultureInfo.InvariantCulture),
-                Rate = basal.Rate,
-                IsTemp = basal.IsTemp
+                Rate = basal?.Rate,
+                IsTemp = basal?.IsTemp ?? false
             });
         }
         var response = new BasalTimelineResponse
@@ -424,17 +427,20 @@ public class RetrospectiveController : ControllerBase
     }
 
     /// <summary>
-    /// The temp basal in force at <paramref name="targetTime"/>, else <paramref name="scheduledRateAt"/>.
+    /// The temp basal in force at <paramref name="targetTime"/>, else <paramref name="scheduledRateAt"/>;
+    /// null when neither gives a rate.
     /// </summary>
-    private static BasalData GetBasalRateAtTime(
-        List<TempBasal> tempBasals, long targetTime, Func<long, double> scheduledRateAt)
+    private static BasalData? GetBasalRateAtTime(
+        List<TempBasal> tempBasals, long targetTime, Func<long, double?> scheduledRateAt)
     {
         foreach (var tb in tempBasals.Where(tb => tb.EndMills is not null))
         {
             if (targetTime >= tb.StartMills && targetTime < tb.EndMills && tb.Rate is { } rate)
                 return new BasalData { Rate = rate, IsTemp = true };
         }
-        return new BasalData { Rate = scheduledRateAt(targetTime), IsTemp = false };
+        return scheduledRateAt(targetTime) is { } scheduled
+            ? new BasalData { Rate = scheduled, IsTemp = false }
+            : null;
     }
     #endregion
 }
@@ -524,7 +530,9 @@ public class RetrospectiveDataPoint
     public double BolusIob { get; set; }
     public double BasalIob { get; set; }
     public double Cob { get; set; }
-    public double BasalRate { get; set; }
+
+    /// <summary>The temp basal rate in force, else the scheduled rate; null when there is neither.</summary>
+    public double? BasalRate { get; set; }
     public bool IsTemp { get; set; }
 }
 /// <summary>
@@ -548,7 +556,9 @@ public class BasalDataPoint
     public int Hour { get; set; }
     public int Minute { get; set; }
     public string? TimeLabel { get; set; }
-    public double Rate { get; set; }
+
+    /// <summary>As <see cref="RetrospectiveDataPoint.BasalRate"/>.</summary>
+    public double? Rate { get; set; }
     public bool IsTemp { get; set; }
 }
 /// <summary>

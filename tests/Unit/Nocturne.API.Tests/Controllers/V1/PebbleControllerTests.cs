@@ -1,21 +1,16 @@
 using System.Text.Json;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
-using Moq;
 using Nocturne.API.Controllers.V1;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
 using Nocturne.Core.Contracts.Entries;
 
 namespace Nocturne.API.Tests.Controllers.V1;
@@ -112,7 +107,7 @@ public class PebbleControllerTests
             .ReturnsAsync(new IobCobReading(
                 new IobResult { Iob = 1.254, Source = "OpenAPS" },
                 new CobResult { Cob = 17.8333333, Source = "OpenAPS" },
-                new IobCobInputs([], [], [])));
+                new IobCobInputs([], [], [], PumpSuspensions.None)));
         var controller = NewController("mg/dl", Sgv(113, 0));
 
         var bg = FirstBg(await Get(controller));

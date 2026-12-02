@@ -36,11 +36,8 @@ public sealed class BasalSegmentServiceTests : IDisposable
         Entries = [new ScheduleEntry { Time = "00:00", TimeAsSeconds = 0, Value = rate }],
     };
 
-    [Fact]
-    public async Task BeforeTheFirstScheduleVersion_TheNewestIsRead()
+    private async Task<List<BasalSegment>> SegmentsAsync()
     {
-        _schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Version(From + 2 * Hour, 1.2), Version(From + Hour, 0.8)]);
         var service = new BasalSegmentService(
             _activeProfile.Object,
             _schedules.Object,
@@ -51,6 +48,50 @@ public sealed class BasalSegmentServiceTests : IDisposable
         var segments = new List<BasalSegment>();
         await foreach (var segment in service.GetSegmentsAsync(From, To))
             segments.Add(segment);
+        return segments;
+    }
+
+    [Fact]
+    public async Task WithNoScheduleVersion_ThereIsNoSegment()
+    {
+        _schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        (await SegmentsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task WithNoActiveProfile_ThereIsNoSegment()
+    {
+        _activeProfile
+            .Setup(a => a.GetProfileSpansForRangeAsync(From, To, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        (await SegmentsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AProfileWithNoSchedule_LeavesItsSpanUncovered()
+    {
+        _activeProfile
+            .Setup(a => a.GetProfileSpansForRangeAsync(From, To, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ProfileSpan("Default", From, From + Hour, null), new ProfileSpan("Empty", From + Hour, To, null)]);
+        _schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Version(From, 0.7)]);
+        _schedules.Setup(r => r.GetByProfileNameAsync("Empty", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        (await SegmentsAsync()).Should().NotBeEmpty()
+            .And.OnlyContain(s => s.UnitsPerHour == 0.7 && s.EndMills <= From + Hour);
+    }
+
+    [Fact]
+    public async Task BeforeTheFirstScheduleVersion_TheNewestIsRead()
+    {
+        _schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Version(From + 2 * Hour, 1.2), Version(From + Hour, 0.8)]);
+
+        var segments = await SegmentsAsync();
 
         segments.Where(s => s.StartMills < From + Hour)
             .Should().NotBeEmpty().And.OnlyContain(s => s.UnitsPerHour == 1.2);

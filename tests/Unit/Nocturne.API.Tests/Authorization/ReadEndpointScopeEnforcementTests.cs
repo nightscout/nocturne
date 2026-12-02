@@ -167,6 +167,10 @@ public class ReadEndpointScopeEnforcementTests
             ["PageCountsAdminController.GetPageRoutes"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["TenantCreationInviteAdminController.GetOverview"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["PlatformPolicyController.GetPolicy"] = V4ScopeGuardExemptions.PlatformAdminRole,
+            ["PeerAdminController.GetPeers"] = V4ScopeGuardExemptions.PlatformAdminRole,
+            ["PeerAdminController.GetAddressRules"] = V4ScopeGuardExemptions.PlatformAdminRole,
+            ["PeerAdminController.ReviewIdentity"] = V4ScopeGuardExemptions.PlatformAdminRole,
+            ["PeerAdminController.GetKeyBlocks"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["TenantUsageController.Get"] = V4ScopeGuardExemptions.PlatformAdminRole,
 
             ["WebhookSettingsController.GetWebhookSettings"] = V4Reason.NotStored,

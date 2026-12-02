@@ -260,6 +260,9 @@ The insulin left in the pump, in units.
 - **Good to know:** some pumps, such as Omnipod, only report "50+" until the
   reservoir drops under 50 units. Nocturne treats "50+" as "at least 50", so it
   can satisfy "more than 20" but never "at most 10".
+- **Good to know:** Nocturne counts basal insulin from your basal schedule or
+  from the basal deliveries that your pump sends. If Nocturne has neither, the
+  reservoir value can be higher than the true value.
 
 ### Site age
 

@@ -56,11 +56,13 @@ public sealed class IobCobReader(
         var tempBasals = await tempBasalRepository.GetAsync(
             from: StatisticsService.TempBasalReadStart(insulinFrom), to: to, device: null, source: null,
             limit: ChartDataService.TempBasalQueryLimit, offset: 0, descending: false, ct: ct);
+        var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
+            stateSpanRepository, tempBasalRepository, bolusRepository, insulinFrom, to, ct);
         var carbIntakes = await carbIntakeRepository.GetAsync(
             from: to.AddHours(-IIobCobReader.CarbLookbackHours), to: to, device: null, source: null,
             limit: Limit, offset: 0, descending: false, ct: ct);
 
-        return new IobCobInputs(boluses.ToList(), tempBasals.ToList(), carbIntakes.ToList());
+        return new IobCobInputs(boluses.ToList(), tempBasals.ToList(), carbIntakes.ToList(), suspensions);
     }
 
     /// <inheritdoc />
@@ -73,10 +75,11 @@ public sealed class IobCobReader(
     {
         var inputs = await ReadInputsAsync(at, ct);
         var iob = await iobCalculator.CalculateTotalAsync(
-            inputs.Boluses, inputs.TempBasals, at, live: live, ct: ct);
+            inputs.Boluses, inputs.TempBasals, inputs.Suspensions, at, live: live, ct: ct);
         var windowStart = at - DailyProfileCalculator.ActingMs;
         var insulinInWindow = inputs.Boluses.Count > 0
-            || inputs.TempBasals.Any(t => t.EndMills is null || t.EndMills >= windowStart);
+            || inputs.TempBasals.Any(t => t.EndMills is null || t.EndMills >= windowStart)
+            || inputs.Suspensions.Until(at).Any(s => s.EndMills >= windowStart);
         return new IobCobReading(iob, await CobAsync(at, live, inputs, ct), inputs)
         {
             InsulinInWindow = insulinInWindow,
@@ -88,7 +91,7 @@ public sealed class IobCobReader(
         try
         {
             return await cobCalculator.CalculateTotalAsync(
-                inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, at, live: live, ct: ct);
+                inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, inputs.Suspensions, at, live: live, ct: ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -111,6 +114,8 @@ public sealed class IobCobReader(
             from: window.TempBasalReadStart.ToUtcDateTime(), to: to,
             device: null, source: null,
             limit: ChartDataService.TempBasalQueryLimit, offset: 0, descending: false, ct: ct)];
+        var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
+            stateSpanRepository, tempBasalRepository, bolusRepository, insulinFrom, to, ct);
         List<CarbIntake> carbIntakes = readCarbs
             ? [.. await carbIntakeRepository.GetAsync(
                 from: insulinFrom, to: to, device: null, source: null,
@@ -129,9 +134,9 @@ public sealed class IobCobReader(
             await pumpSnapshotRepository.GetIobPointsAsync(deviceFrom, deviceTo, ct));
 
         var ticks = IobCobSeries.Build(
-            iobCalculator, cobCalculator, boluses, carbIntakes, tempBasals, timeline, scheduled, devices,
+            iobCalculator, cobCalculator, boluses, carbIntakes, tempBasals, suspensions, timeline, scheduled, devices,
             window.FirstTick, window.LastTick, nowMills, window.IntervalMs, ct);
 
-        return new IobCobSeriesReading(ticks, boluses, carbIntakes, tempBasals, timeline, scheduled);
+        return new IobCobSeriesReading(ticks, boluses, carbIntakes, tempBasals, suspensions, timeline, scheduled);
     }
 }

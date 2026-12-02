@@ -116,10 +116,13 @@ public class PredictionService : IPredictionService
             toMills: nowMills,
             cancellationToken);
 
-        // Convert to oref treatments
-        // A percent temp basal of unknown rate gives oref no delivery to work from, so it is left out
+        var (profile, hasScheduledBasal) = await GetProfileAsync(profileId, nowMills, cancellationToken);
+
+        // A percent temp basal of unknown rate gives oref no delivery to work from, and with no scheduled
+        // basal no temp basal has a rate to be measured against, so either is left out.
         var orefTreatments = treatments
-            .Where(t => t.EventType != TreatmentTypes.TempBasal || (t.DeliveredRate ?? t.Rate) is not null)
+            .Where(t => t.EventType != TreatmentTypes.TempBasal
+                || (hasScheduledBasal && (t.DeliveredRate ?? t.Rate) is not null))
             .Select(t => new OrefModels.OrefTreatment
             {
                 EventType = t.EventType ?? "",
@@ -131,11 +134,8 @@ public class PredictionService : IPredictionService
             })
             .ToList();
 
-        // Get or create default profile
-        var profile = await GetProfileAsync(profileId, nowMills, cancellationToken);
-
         // Calculate IOB
-        var iobData = OrefService.CalculateIob(profile, orefTreatments, now);
+        var iobData = CalculateIob(profile, orefTreatments, now);
         if (iobData == null)
         {
             iobData = new OrefModels.IobData { Iob = 0, Activity = 0, Time = nowMills };
@@ -193,9 +193,11 @@ public class PredictionService : IPredictionService
     /// <summary>
     /// Build an oref profile from V4 resolvers, anchored at <paramref name="nowMills"/> so
     /// schedule-driven settings (basal, sensitivity, carb ratio, target) reflect the
-    /// active segment at that instant rather than at wall-clock now.
+    /// active segment at that instant rather than at wall-clock now. Where no basal schedule is in
+    /// force the current basal is 0, so a zero temp withholds nothing and the zero-temp curve follows
+    /// the IOB curve.
     /// </summary>
-    private async Task<OrefModels.OrefProfile> GetProfileAsync(
+    private async Task<(OrefModels.OrefProfile Profile, bool HasScheduledBasal)> GetProfileAsync(
         string? profileId, long nowMills, CancellationToken cancellationToken)
     {
         // Resolve insulin pharmacokinetics from active bolus insulin
@@ -218,7 +220,7 @@ public class PredictionService : IPredictionService
                 var orefProfile = new OrefModels.OrefProfile
                 {
                     Dia = dia,
-                    CurrentBasal = basal,
+                    CurrentBasal = basal ?? 0,
                     Sens = sens,
                     CarbRatio = carbs,
                     MinBg = minBg,
@@ -231,7 +233,7 @@ public class PredictionService : IPredictionService
                 if (curve != null) orefProfile.Curve = curve;
                 if (peak.HasValue) orefProfile.Peak = peak.Value;
 
-                return orefProfile;
+                return (orefProfile, basal is not null);
             }
         }
         catch (Exception ex)
@@ -239,10 +241,10 @@ public class PredictionService : IPredictionService
             _logger.LogWarning(ex, "Failed to resolve profile from V4 resolvers, using defaults");
         }
 
-        return new OrefModels.OrefProfile
+        return (new OrefModels.OrefProfile
         {
             Dia = await ResolveFallbackDiaAsync(profileId, nowMills, cancellationToken),
-            CurrentBasal = 1.0,
+            CurrentBasal = 0,
             Sens = 50.0,
             CarbRatio = 10.0,
             MinBg = 100.0,
@@ -250,7 +252,7 @@ public class PredictionService : IPredictionService
             MaxIob = 10.0,
             MaxBasal = 4.0,
             MaxDailyBasal = 2.0
-        };
+        }, false);
     }
 
     private async Task<double> ResolveFallbackDiaAsync(string? profileId, long nowMills, CancellationToken cancellationToken)
@@ -287,4 +289,8 @@ public class PredictionService : IPredictionService
 
     internal virtual OrefModels.GlucoseStatus? CalculateGlucoseStatus(IEnumerable<OrefModels.GlucoseReading> readings) =>
         OrefService.CalculateGlucoseStatus(readings);
+
+    internal virtual OrefModels.IobData? CalculateIob(
+        OrefModels.OrefProfile profile, List<OrefModels.OrefTreatment> treatments, DateTimeOffset now) =>
+        OrefService.CalculateIob(profile, treatments, now);
 }

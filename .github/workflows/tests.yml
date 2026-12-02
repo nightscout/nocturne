@@ -261,44 +261,64 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # Two runners: tests/Unit/Nocturne.API.Tests, which alone takes as long as every other unit
+  # assembly together, and the rest as one solution, so those assemblies are tested concurrently.
+  # The build job packed the nocturne_alerts cdylib into every output, so a native test may not skip.
   unit:
+    name: unit (${{ matrix.part }})
     needs: [changes, build]
     if: needs.changes.outputs.dotnet == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [api, others]
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
       - uses: ./.github/actions/dotnet-build-output
-      # One solution of the unit test projects, so the assemblies are tested concurrently. The build
-      # job packed the nocturne_alerts cdylib into every output, so a native test may not skip.
       - name: Test
         env:
           NOCTURNE_ALERTS_REQUIRE_NATIVE: "1"
+          PART: ${{ matrix.part }}
         run: |
           set -euo pipefail
-          sln="$RUNNER_TEMP/unit/unit.slnx"
-          dotnet new sln -n unit -o "$RUNNER_TEMP/unit" --format slnx
-          dotnet sln "$sln" add --include-references false tests/Unit/*/*.csproj
-          dotnet test "$sln" --no-build \
+          api=tests/Unit/Nocturne.API.Tests/Nocturne.API.Tests.csproj
+          if [ "$PART" = api ]; then
+            target=$api
+          else
+            target="$RUNNER_TEMP/unit/unit.slnx"
+            dotnet new sln -n unit -o "$RUNNER_TEMP/unit" --format slnx
+            projects=()
+            for project in tests/Unit/*/*.csproj; do
+              [ "$project" = "$api" ] || projects+=("$project")
+            done
+            dotnet sln "$target" add --include-references false "${projects[@]}"
+          fi
+          dotnet test "$target" --no-build \
             --filter "Category!=Integration" \
             --logger "trx;LogFileName=unit.trx" \
             --settings tests/coverage.runsettings \
             --collect "XPlat Code Coverage" \
             --test-adapter-path .coverlet \
-            --results-directory TestResults/unit
+            --results-directory TestResults/unit \
+            -- RunConfiguration.TreatNoTestsAsError=true
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: coverage-dotnet-unit
+          name: coverage-dotnet-unit-${{ matrix.part }}
           path: TestResults/unit/**/coverage.cobertura.xml
           if-no-files-found: ignore
           retention-days: 7
+      # Kept on success too: the classes SlowestClassesFirst lists come from its timings.
       - uses: actions/upload-artifact@v6
-        if: failure()
+        if: always()
         with:
-          name: unit-trx
-          path: "**/*.trx"
+          name: unit-trx-${{ matrix.part }}
+          path: TestResults/unit/**/*.trx
+          if-no-files-found: ignore
+          retention-days: 30
 
   # Rust alert engine: tests, lints and formats the crates workspace, including the golden corpus
   # (tests/Parity/AlertEngineCorpus), the engine's normative spec. The corpus is frozen: a missing
@@ -620,18 +640,25 @@ jobs:
       - name: Lint UI copy
         run: pnpm run lint:copy --min=error --gate-docs
 
+  # Two runners, as the test processes are CPU-bound: run side by side on one runner they took as
+  # long as one after another. Each process starts its own PostgreSQL container (tests/Shared
+  # SharedPostgres), migrated once and cloned per fixture.
   integration-db:
+    name: integration-db (${{ matrix.part }})
     needs: [changes, build]
     if: needs.changes.outputs.dotnet == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [integration-projects, unit-projects]
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
       - uses: ./.github/actions/dotnet-build-output
-      # One PostgreSQL container per test process (tests/Shared SharedPostgres), migrated once
-      # and cloned per fixture; each project runs as its own process, in parallel.
-      - name: Integration tests (Infrastructure.Data, Connectors, API Postgres tests)
+      - name: Infrastructure.Data and Connectors integration projects
+        if: matrix.part == 'integration-projects'
         run: |
           set -euo pipefail
           sln="$RUNNER_TEMP/integration/integration.slnx"
@@ -646,8 +673,9 @@ jobs:
             --collect "XPlat Code Coverage" \
             --test-adapter-path .coverlet \
             --results-directory TestResults/integration \
-            || exit 1
-      - name: Integration tests (API unit project, real Postgres)
+            -- RunConfiguration.TreatNoTestsAsError=true
+      - name: API unit project, real Postgres
+        if: matrix.part == 'unit-projects'
         run: |
           dotnet test tests/Unit/Nocturne.API.Tests/Nocturne.API.Tests.csproj \
             --no-build \
@@ -656,8 +684,10 @@ jobs:
             --settings tests/coverage.runsettings \
             --collect "XPlat Code Coverage" \
             --test-adapter-path .coverlet \
-            --results-directory TestResults/integration
-      - name: Integration tests (Infrastructure.Data unit project, real Postgres)
+            --results-directory TestResults/integration \
+            -- RunConfiguration.TreatNoTestsAsError=true
+      - name: Infrastructure.Data unit project, real Postgres
+        if: ${{ !cancelled() && matrix.part == 'unit-projects' }}
         run: |
           dotnet test tests/Unit/Nocturne.Infrastructure.Data.Tests/Nocturne.Infrastructure.Data.Tests.csproj \
             --no-build \
@@ -666,18 +696,19 @@ jobs:
             --settings tests/coverage.runsettings \
             --collect "XPlat Code Coverage" \
             --test-adapter-path .coverlet \
-            --results-directory TestResults/integration
+            --results-directory TestResults/integration \
+            -- RunConfiguration.TreatNoTestsAsError=true
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: coverage-dotnet-integration
+          name: coverage-dotnet-integration-${{ matrix.part }}
           path: TestResults/integration/**/coverage.cobertura.xml
           if-no-files-found: ignore
           retention-days: 7
       - uses: actions/upload-artifact@v6
         if: failure()
         with:
-          name: integration-db-trx
+          name: integration-db-trx-${{ matrix.part }}
           path: "**/*.trx"
 
   # The app's node unit suite, on the build job's generated client (coverage: see APP_COVERAGE).
@@ -762,47 +793,91 @@ jobs:
 
   # tests/Integration/Nocturne.API.Tests: the API in-process on a real port against its own
   # database on the shared Postgres container, plus the Nightscout parity and migration suites
-  # (their own Nightscout, MongoDB and mock containers).
+  # (their own Nightscout, MongoDB and mock containers). The suite is split across runners: each
+  # test carries a CiRunner trait from its xUnit collection (CiRunners in
+  # Infrastructure/CiRunners.cs, whose CiRunnerTests read the runner list below), so a shard that
+  # fails fails this job and the runners together run every test. Every blocking .NET run sets
+  # TreatNoTestsAsError: should xUnit fall back to its own framework, no test carries the trait,
+  # and a filter matching nothing would otherwise pass.
   integration-api:
+    name: integration-api (${{ matrix.runner }})
     needs: [changes, build]
     if: needs.changes.outputs.dotnet == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2]
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
       - uses: ./.github/actions/dotnet-build-output
       - name: API integration, parity and migration tests
+        env:
+          RUNNER_INDEX: ${{ matrix.runner }}
         run: |
+          set -euo pipefail
+          filter="CiRunner=$RUNNER_INDEX"
+          quarantined=$(tests/quarantine.sh exclude)
+          [ -z "$quarantined" ] || filter+="&$quarantined"
           dotnet test tests/Integration/Nocturne.API.Tests/Nocturne.API.Tests.csproj --no-build \
-            --filter "$(tests/quarantine.sh exclude)" \
+            --filter "$filter" \
             --logger "trx;LogFileName=integration-api.trx" \
             --settings tests/coverage.runsettings \
             --collect "XPlat Code Coverage" \
             --test-adapter-path .coverlet \
-            --results-directory TestResults/integration-api
-      # tests/quarantine.txt: tests failing on a known product bug. Run so they stay visible, and
-      # never fail the job; a quarantined test that passes means its line can go.
+            --results-directory TestResults/integration-api \
+            -- RunConfiguration.TreatNoTestsAsError=true
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: coverage-dotnet-integration-api-${{ matrix.runner }}
+          path: TestResults/integration-api/**/coverage.cobertura.xml
+          if-no-files-found: ignore
+          retention-days: 7
+      # Kept on success too: its per-test start and end times are what the shards are balanced by
+      # (tests/README.md).
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: integration-api-trx-${{ matrix.runner }}
+          path: TestResults/integration-api/*.trx
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # tests/quarantine.txt: tests failing on a known product bug. Run so they stay visible, and never
+  # fail: neither tests-passed nor coverage needs this job, and a quarantined test that passes means
+  # its line can go. A job of its own, as its process starts the same containers and hosts as a shard.
+  integration-api-quarantine:
+    needs: [changes, build]
+    if: needs.changes.outputs.dotnet == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-dotnet
+      - uses: ./.github/actions/dotnet-build-output
       - name: Quarantined tests (non-blocking)
-        if: ${{ !cancelled() }}
         continue-on-error: true
         run: |
+          set -euo pipefail
+          filter=$(tests/quarantine.sh include)
+          if [ -z "$filter" ]; then
+            echo "No test is quarantined."
+            exit 0
+          fi
           dotnet test tests/Integration/Nocturne.API.Tests/Nocturne.API.Tests.csproj --no-build \
-            --filter "$(tests/quarantine.sh include)" \
+            --filter "$filter" \
             --logger "trx;LogFileName=integration-api-quarantine.trx" \
             --results-directory TestResults/integration-api-quarantine
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: coverage-dotnet-integration-api
-          path: TestResults/integration-api/**/coverage.cobertura.xml
+          name: integration-api-quarantine-trx
+          path: TestResults/integration-api-quarantine/*.trx
           if-no-files-found: ignore
-          retention-days: 7
-      - uses: actions/upload-artifact@v6
-        if: failure()
-        with:
-          name: integration-api-trx
-          path: "**/*.trx"
+          retention-days: 30
 
   # The production API and web images, built once here (never pulled) for e2e and
   # migration-upgrade, which load them from artifacts. It starts beside `build` rather than after
@@ -966,6 +1041,9 @@ jobs:
         with:
           node-version: "24"
           check-latest: true
+      # A lone matching artifact (an app-only pull request uploads only coverage-web-packages) is
+      # extracted straight into coverage-input, without its coverage-<name> folder, so the Cobertura
+      # globs below find each family by its file name at any depth rather than by that folder.
       - uses: actions/download-artifact@v5
         with:
           pattern: coverage-*
@@ -993,10 +1071,21 @@ jobs:
           fi
           [ -f "$out/cobertura-coverage.xml" ] || echo "incomplete=true" >> "$GITHUB_OUTPUT"
       - name: Merge the .NET reports
+        env:
+          DOTNET_TESTED: ${{ needs.changes.outputs.dotnet }}
         run: |
           set -euo pipefail
           shopt -s globstar nullglob
-          reports=(coverage-input/coverage-dotnet-*/**/coverage.cobertura.xml)
+          # One report per .NET matrix entry; a missing one leaves the .NET figures short.
+          if [ "$DOTNET_TESTED" = true ]; then
+            for name in unit-api unit-others integration-integration-projects integration-unit-projects \
+                        integration-api-1 integration-api-2; do
+              found=(coverage-input/coverage-dotnet-"$name"/**/coverage.cobertura.xml)
+              [ ${#found[@]} -gt 0 ] \
+                || echo "::warning::coverage-dotnet-$name did not arrive, so the .NET coverage is incomplete."
+            done
+          fi
+          reports=(coverage-input/**/coverage.cobertura.xml)
           if [ ${#reports[@]} -eq 0 ]; then
             echo "No .NET coverage in this run."
             exit 0
@@ -1026,7 +1115,7 @@ jobs:
           APP_INCOMPLETE: ${{ steps.app-browser.outputs.incomplete }}
         run: |
           set -o pipefail
-          args=(--reports 'coverage-merged/Cobertura.xml,coverage-input/coverage-web-*/**/cobertura-coverage.xml,coverage-input/coverage-rust-*/**/cobertura.xml'
+          args=(--reports 'coverage-merged/Cobertura.xml,coverage-input/**/cobertura-coverage.xml,coverage-input/**/cobertura.xml'
                 --threshold "$COVERAGE_PATCH_THRESHOLD"
                 --out-markdown coverage.md --out-json coverage-summary.json)
           [ -f baseline/coverage-summary.json ] && args+=(--baseline baseline/coverage-summary.json)
