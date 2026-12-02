@@ -74,7 +74,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
             command.CommandText = """
-                TRUNCATE peers, peer_keys, peer_address_rules, peer_request_nonces, peer_signing_keys, platform_policy, instance_key_check;
+                TRUNCATE peers, peer_keys, peer_address_rules, peer_key_blocks, peer_request_nonces, peer_signing_keys, platform_policy, instance_key_check;
                 """;
             await command.ExecuteNonQueryAsync();
         }
@@ -540,6 +540,49 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         listed.Id.Should().Be(block.Id, "an address has one rule");
         (await _home.ListAsync()).Single().Status.Should().Be(PeerStatus.Active);
         (await _home.VerifyAsync(Inbound(token))).Refusal.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ABlockedKeyIsRefusedUnderWhateverAddressItShowsUp()
+    {
+        var token = await SignedByPersonAsync();
+        var key = (await _home.FindAsync(_person.Address)).Peer!.Keys.Single();
+        var document = (await _person.DocumentAsync())!;
+        _network.Serve("https://renamed.example", document with { Address = "https://renamed.example" });
+        var blocks = _home.Services.CreateScope().ServiceProvider.GetRequiredService<PeerKeyBlocks>();
+
+        var block = await blocks.BlockAsync(key.Kid, default);
+
+        (await blocks.BlockAsync(key.Kid, default)).Should().Be(block, "a key is blocked once");
+        (await blocks.ListAsync(default)).Should().Equal(block);
+        (await _home.JudgeAsync(_person.Address)).Should().BeNull("the address is not what is blocked");
+        (await _home.FindAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.Blocked);
+        (await _home.ReconcileAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.Blocked);
+        (await _home.VerifyAsync(Inbound(token))).PeerRefusal.Should().Be(PeerRefusal.Blocked);
+        (await _home.ListAsync()).Single().Status.Should().Be(PeerStatus.Blocked);
+        (await _home.PinAsync("https://renamed.example")).Refusal.Should().Be(
+            PeerRefusal.Blocked, "the same server under another name shows the same key");
+        (await _home.ListAsync()).Should().ContainSingle("no peer was made of it");
+
+        (await blocks.RemoveAsync(block.Id, default)).Should().BeTrue();
+        (await blocks.RemoveAsync(block.Id, default)).Should().BeFalse();
+
+        (await _home.ListAsync()).Single().Status.Should().Be(PeerStatus.Active);
+        (await _home.VerifyAsync(Inbound(token))).Refusal.Should().BeNull();
+        (await _home.PinAsync("https://renamed.example")).Peer.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task ASuspendedPeerThatShowsABlockedKeyIsNotReinstated()
+    {
+        var peer = await _home.LinkToAsync(_person);
+        var shown = (await SuspendPersonAtHomeAsync()).Keys.Single().Kid;
+        await _home.InScopeAsync(s => s.GetRequiredService<PeerKeyBlocks>().BlockAsync(shown, default));
+
+        (await _home.ReinstateAsync(peer.Id, [shown])).Refusal.Should().Be(PeerRefusal.Blocked);
+
+        (await _home.ListAsync()).Single().Should().Match<PeerSummary>(p =>
+            p.Status == PeerStatus.Suspended && p.KeyIds.Single() == peer.Keys.Single().Kid);
     }
 
     [Fact]
@@ -1051,6 +1094,18 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
 
             (await controller.RemoveAddressRule(rule.Id, default)).Should().BeOfType<NoContentResult>();
             (await controller.RemoveAddressRule(rule.Id, default)).Should().BeOfType<NotFoundResult>();
+
+            var keyId = (await _home.ListAsync()).Single().KeyIds.Single();
+            var block = (await controller.BlockKey(new UpsertPeerKeyBlockRequest(keyId), default))
+                .Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<PeerKeyBlock>().Subject;
+            block.KeyId.Should().Be(keyId);
+            (await controller.GetKeyBlocks(default)).Should().BeOfType<OkObjectResult>()
+                .Which.Value.Should().BeEquivalentTo(new[] { block });
+            (await controller.GetPeers(default)).Should().BeOfType<OkObjectResult>()
+                .Which.Value.Should().BeAssignableTo<IReadOnlyList<PeerSummary>>()
+                .Which.Single().Status.Should().Be(PeerStatus.Blocked);
+            (await controller.UnblockKey(block.Id, default)).Should().BeOfType<NoContentResult>();
+            (await controller.UnblockKey(block.Id, default)).Should().BeOfType<NotFoundResult>();
             (await controller.GetAddressRules(default)).Should().BeOfType<OkObjectResult>()
                 .Which.Value.Should().BeAssignableTo<IReadOnlyList<PeerAddressRule>>().Which.Should().BeEmpty();
             return true;
@@ -1094,7 +1149,11 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
     }
 
     private static PeerAdminController Controller(IServiceProvider services, IAuthAuditService audit) =>
-        new(services.GetRequiredService<PeerDirectory>(), services.GetRequiredService<PeerAddressRules>(), audit)
+        new(
+            services.GetRequiredService<PeerDirectory>(),
+            services.GetRequiredService<PeerAddressRules>(),
+            services.GetRequiredService<PeerKeyBlocks>(),
+            audit)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

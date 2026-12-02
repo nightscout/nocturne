@@ -44,6 +44,7 @@ public class HistoryClampLiftPremiseTests
         // The peer tables are platform tables no policy covers.
         "src/API/Nocturne.API/Services/Peers/PeerAddressRules.cs",
         "src/API/Nocturne.API/Services/Peers/PeerDirectory.cs",
+        "src/API/Nocturne.API/Services/Peers/PeerKeyBlocks.cs",
         "src/API/Nocturne.API/Services/Peers/PeerRequestNonces.cs",
         "src/API/Nocturne.API/Services/Peers/PeerSigningKeyStore.cs",
         // platform_policy is a platform table no policy covers, and its insert does nothing on conflict.

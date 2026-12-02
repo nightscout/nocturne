@@ -42,7 +42,7 @@ public enum PeerStatus
     /// </summary>
     [JsonStringEnumMemberName("suspended")] Suspended,
 
-    /// <summary>The operator blocked its address. A suspension underneath is kept.</summary>
+    /// <summary>The operator blocked its address or one of its keys. A suspension underneath is kept.</summary>
     [JsonStringEnumMemberName("blocked")] Blocked,
 }
 

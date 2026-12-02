@@ -12,8 +12,9 @@ using OpenApi.Remote.Attributes;
 namespace Nocturne.API.Controllers.V4.PlatformAdmin;
 
 /// <summary>
-/// The other Nocturne servers this one has linked with, and the addresses the operator listed or
-/// blocked. Which servers are admitted at all is <c>peerPolicy</c> on the platform policy.
+/// The other Nocturne servers this one has linked with, the addresses the operator listed or
+/// blocked, and the keys the operator blocked. Which servers are admitted at all is
+/// <c>peerPolicy</c> on the platform policy.
 /// </summary>
 [ApiController]
 [ErrorEnvelope]
@@ -21,7 +22,8 @@ namespace Nocturne.API.Controllers.V4.PlatformAdmin;
 [Route("api/v4/admin/peers")]
 [Produces("application/json")]
 [Authorize(Roles = "platform_admin")]
-public class PeerAdminController(PeerDirectory directory, PeerAddressRules rules, IAuthAuditService audit)
+public class PeerAdminController(
+    PeerDirectory directory, PeerAddressRules rules, PeerKeyBlocks keyBlocks, IAuthAuditService audit)
     : ControllerBase
 {
     /// <inheritdoc cref="PeerDirectory.ListAsync"/>
@@ -117,6 +119,29 @@ public class PeerAdminController(PeerDirectory directory, PeerAddressRules rules
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> RemoveAddressRule(Guid id, CancellationToken ct) =>
         await rules.RemoveAsync(id, ct) ? NoContent() : NotFound();
+
+    [HttpGet("key-blocks")]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(List<PeerKeyBlock>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetKeyBlocks(CancellationToken ct) => Ok(await keyBlocks.ListAsync(ct));
+
+    /// <summary>
+    /// Blocks a signing key by its id, as <c>keyIds</c> of a peer lists it. Every server that shows
+    /// the key or is pinned to it is refused, under any address: a block on an address alone is
+    /// passed by the same server under another host name or port.
+    /// </summary>
+    [HttpPut("key-blocks")]
+    [RemoteCommand(Invalidates = ["GetKeyBlocks", "GetPeers"])]
+    [ProducesResponseType(typeof(PeerKeyBlock), StatusCodes.Status200OK)]
+    public async Task<IActionResult> BlockKey([FromBody] UpsertPeerKeyBlockRequest request, CancellationToken ct) =>
+        Ok(await keyBlocks.BlockAsync(request.KeyId, ct));
+
+    [HttpDelete("key-blocks/{id:guid}")]
+    [RemoteCommand(Invalidates = ["GetKeyBlocks", "GetPeers"])]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UnblockKey(Guid id, CancellationToken ct) =>
+        await keyBlocks.RemoveAsync(id, ct) ? NoContent() : NotFound();
 }
 
 /// <param name="Address">The server's address, <c>https://host[:port]</c>.</param>
@@ -127,3 +152,6 @@ public sealed record UpsertPeerAddressRuleRequest(string Address, PeerAddressDis
 /// them. The suspension is lifted only if the peer still shows exactly these.
 /// </param>
 public sealed record ReinstatePeerRequest(IReadOnlyList<string> KeyIds);
+
+/// <param name="KeyId">The id of the key to block.</param>
+public sealed record UpsertPeerKeyBlockRequest(string KeyId);

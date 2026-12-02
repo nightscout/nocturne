@@ -17,7 +17,7 @@ public enum PeerRefusal
     /// <summary>The operator turned dealing with other servers off.</summary>
     PolicyOff,
 
-    /// <summary>The operator blocked the address.</summary>
+    /// <summary>The operator blocked the address, or a key the server shows or is pinned to.</summary>
     Blocked,
 
     /// <summary>Only listed servers are admitted and the address is not listed.</summary>
@@ -85,6 +85,9 @@ public sealed record PeerIdentityReview(
     IReadOnlyList<string> KeyIds,
     IReadOnlyList<string> PinnedKeyIds,
     IReadOnlyList<string> UnannouncedKeyIds);
+
+/// <summary>A signing key the operator blocked, by its id.</summary>
+public sealed record PeerKeyBlock(Guid Id, string KeyId, DateTime CreatedAt);
 
 /// <summary>The operator's word on one server's address.</summary>
 public sealed record PeerAddressRule(Guid Id, string Address, PeerAddressDisposition Disposition, DateTime CreatedAt);

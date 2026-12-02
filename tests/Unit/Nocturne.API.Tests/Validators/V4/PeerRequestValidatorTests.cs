@@ -40,11 +40,19 @@ public class PeerRequestValidatorTests
                 "https://" + new string('a', PeerAddress.MaxLength), PeerAddressDisposition.Blocked))
             .IsValid.Should().BeFalse();
 
+    [Theory]
+    [InlineData(43, true)]
+    [InlineData(0, false)]
+    [InlineData(44, false)]
+    public void AKeyBlockNamesAKeyId(int length, bool valid) =>
+        new UpsertPeerKeyBlockRequestValidator()
+            .Validate(new UpsertPeerKeyBlockRequest(new string('k', length))).IsValid.Should().Be(valid);
+
     [Fact]
     public void AReinstatementNamesTheKeysItAccepts()
     {
         var validator = new ReinstatePeerRequestValidator();
-        var keyId = new string('k', ReinstatePeerRequestValidator.KeyIdLength);
+        var keyId = new string('k', PeerJws.KeyIdLength);
 
         validator.Validate(new ReinstatePeerRequest([keyId])).IsValid.Should().BeTrue();
         validator.Validate(new ReinstatePeerRequest([])).IsValid.Should().BeFalse();

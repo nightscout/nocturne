@@ -67,6 +67,17 @@ internal sealed class PeerAddressRuleEntityConfiguration : IEntityTypeConfigurat
     }
 }
 
+internal sealed class PeerKeyBlockEntityConfiguration : IEntityTypeConfiguration<PeerKeyBlockEntity>
+{
+    public void Configure(EntityTypeBuilder<PeerKeyBlockEntity> entity)
+    {
+        entity
+            .HasIndex(b => b.KeyId)
+            .HasDatabaseName("ux_peer_key_blocks_key_id")
+            .IsUnique();
+    }
+}
+
 internal sealed class PeerRequestNonceEntityConfiguration : IEntityTypeConfiguration<PeerRequestNonceEntity>
 {
     public void Configure(EntityTypeBuilder<PeerRequestNonceEntity> entity)

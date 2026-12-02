@@ -52,6 +52,7 @@ public class PeerIdentityIntegrationTests : ApiIntegrationTestBase
         {
             await db.Peers.ExecuteDeleteAsync();
             await db.PeerAddressRules.ExecuteDeleteAsync();
+            await db.PeerKeyBlocks.ExecuteDeleteAsync();
             await db.PeerRequestNonces.ExecuteDeleteAsync();
         }
 
@@ -161,6 +162,18 @@ public class PeerIdentityIntegrationTests : ApiIntegrationTestBase
         rules.EnumerateArray().Should().ContainSingle()
             .Which.GetProperty("id").GetGuid().Should().Be(rule.GetProperty("id").GetGuid());
         (await admin.GetFromJsonAsync<JsonElement>(AdminRoute)).GetArrayLength().Should().Be(0);
+
+        using (var owner = await AuthenticatedClient.PutAsJsonAsync($"{AdminRoute}/key-blocks", new { keyId = "a-key" }))
+            owner.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        using (var blocked = await admin.PutAsJsonAsync($"{AdminRoute}/key-blocks", new { keyId = "a-key" }))
+        {
+            blocked.StatusCode.Should().Be(HttpStatusCode.OK);
+            var block = await blocked.Content.ReadFromJsonAsync<JsonElement>();
+            (await admin.GetFromJsonAsync<JsonElement>($"{AdminRoute}/key-blocks")).EnumerateArray().Should().ContainSingle()
+                .Which.GetProperty("keyId").GetString().Should().Be("a-key");
+            using var unblocked = await admin.DeleteAsync($"{AdminRoute}/key-blocks/{block.GetProperty("id").GetGuid()}");
+            unblocked.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
 
         using (var removed = await admin.DeleteAsync($"{AdminRoute}/address-rules/{rule.GetProperty("id").GetGuid()}"))
             removed.StatusCode.Should().Be(HttpStatusCode.NoContent);

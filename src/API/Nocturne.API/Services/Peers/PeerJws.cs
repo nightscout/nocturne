@@ -22,6 +22,9 @@ public static class PeerJws
 {
     public const string Algorithm = "ES256";
 
+    /// <summary>The length of a key id: a SHA-256 thumbprint in base64url.</summary>
+    public const int KeyIdLength = 43;
+
     private const string KeyType = "EC";
     private const string Curve = "P-256";
     private const string SignatureUse = "sig";

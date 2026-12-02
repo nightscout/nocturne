@@ -10,12 +10,9 @@ namespace Nocturne.API.Validators.V4;
 /// </summary>
 public class ReinstatePeerRequestValidator : AbstractValidator<ReinstatePeerRequest>
 {
-    /// <summary>The length of a SHA-256 thumbprint in base64url.</summary>
-    internal const int KeyIdLength = 43;
-
     public ReinstatePeerRequestValidator()
     {
         RuleFor(x => x.KeyIds).NotEmpty().Must(ids => ids.Count <= PeerIdentityDocumentCheck.MaxKeys);
-        RuleForEach(x => x.KeyIds).NotEmpty().MaximumLength(KeyIdLength);
+        RuleForEach(x => x.KeyIds).NotEmpty().MaximumLength(PeerJws.KeyIdLength);
     }
 }

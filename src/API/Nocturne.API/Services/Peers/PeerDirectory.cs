@@ -12,7 +12,8 @@ namespace Nocturne.API.Services.Peers;
 /// <summary>
 /// The servers this one has linked with (<c>peers</c>, <c>peer_keys</c>), and the only place one is
 /// looked up, pinned, refreshed or reinstated. Each of those asks <see cref="PeerAdmission"/>
-/// first, so nothing that holds a <see cref="Peer"/> got it past the operator's policy.
+/// first, and refuses a server that shows or is pinned to a key in <see cref="PeerKeyBlocks"/>, so
+/// nothing that holds a <see cref="Peer"/> got it past the operator's policy.
 /// </summary>
 /// <remarks>
 /// A peer is its address and the keys pinned for it, one row for every site on this server. What
@@ -70,10 +71,13 @@ public class PeerDirectory(
         await using var db = await contexts.CreatePlatformAsync(ct);
         return await db.ExecuteInTransactionAsync(async token =>
         {
+            var blocked = document is not null
+                && await PeerKeyBlocks.AnyAsync(db, document.Keys.Select(k => k.Kid).ToList(), token);
+
             // The insert waits out another transaction that is making the same peer, so exactly one
             // approval pins it and every other one finds the row and refreshes.
             var id = Guid.CreateVersion7();
-            var made = meets && await db.Database.ExecuteSqlInterpolatedAsync(
+            var made = meets && !blocked && await db.Database.ExecuteSqlInterpolatedAsync(
                 $"""
                 INSERT INTO peers (id, address, first_linked_at, protocol_versions, sys_created_at, sys_updated_at)
                 VALUES ({id}, {normalized}, {now}, {document!.ProtocolVersions.ToArray()}, {now}, {now})
@@ -89,7 +93,9 @@ public class PeerDirectory(
             if (await LockAsync(db, normalized!, token) is not { } row)
             {
                 return PeerLookup.Refused(
-                    document is null ? PeerRefusal.InvalidDocument : PeerRefusal.IncompatibleProtocol);
+                    document is null ? PeerRefusal.InvalidDocument
+                    : blocked ? PeerRefusal.Blocked
+                    : PeerRefusal.IncompatibleProtocol);
             }
 
             return row.SuspendedAt is not null
@@ -189,6 +195,8 @@ public class PeerDirectory(
                 return PeerLookup.Refused(PeerRefusal.Unknown);
             if (row.SuspendedAt is null)
                 return PeerLookup.Refused(PeerRefusal.NotSuspended);
+            if (await PeerKeyBlocks.AnyAsync(db, document.Keys.Select(k => k.Kid).ToList(), token))
+                return PeerLookup.Refused(PeerRefusal.Blocked);
 
             await db.Peers
                 .Where(p => p.Id == row.Id)
@@ -212,22 +220,24 @@ public class PeerDirectory(
             .Where(r => r.Disposition == PeerAddressDisposition.Blocked)
             .Select(r => r.Address)
             .ToListAsync(ct);
+        var blockedKeys = await db.PeerKeyBlocks.AsNoTracking().Select(b => b.KeyId).ToListAsync(ct);
         var rows = await db.Peers.AsNoTracking()
             .Include(p => p.Keys)
             .OrderBy(p => p.Address)
             .ToListAsync(ct);
 
         return rows
+            .Select(p => (Row: p, KeyIds: p.Keys.Where(k => k.RetiredAt == null).OrderBy(k => k.PinnedAt).Select(k => k.KeyId).ToList()))
             .Select(p => new PeerSummary(
-                p.Id,
-                p.Address,
-                blocked.Contains(p.Address) ? PeerStatus.Blocked
-                    : p.SuspendedAt is not null ? PeerStatus.Suspended
+                p.Row.Id,
+                p.Row.Address,
+                blocked.Contains(p.Row.Address) || p.KeyIds.Intersect(blockedKeys).Any() ? PeerStatus.Blocked
+                    : p.Row.SuspendedAt is not null ? PeerStatus.Suspended
                     : PeerStatus.Active,
-                p.FirstLinkedAt,
-                p.SuspendedAt,
-                p.SuspensionReason,
-                p.Keys.Where(k => k.RetiredAt == null).OrderBy(k => k.PinnedAt).Select(k => k.KeyId).ToList()))
+                p.Row.FirstLinkedAt,
+                p.Row.SuspendedAt,
+                p.Row.SuspensionReason,
+                p.KeyIds))
             .ToList();
     }
 
@@ -349,18 +359,17 @@ public class PeerDirectory(
             .SingleOrDefaultAsync(p => p.Address == address, ct);
         if (row is null)
             return PeerLookup.Refused(PeerRefusal.Unknown);
+
+        var keys = row.Keys.Where(k => k.RetiredAt == null).ToList();
+        if (await PeerKeyBlocks.AnyAsync(db, keys.Select(k => k.KeyId).ToList(), ct))
+            return PeerLookup.Refused(PeerRefusal.Blocked);
         if (row.SuspendedAt is not null)
             return PeerLookup.Refused(PeerRefusal.Suspended);
         if (PeerProtocol.Negotiate(row.ProtocolVersions) is not { } version)
             return PeerLookup.Refused(PeerRefusal.IncompatibleProtocol);
 
         return new PeerLookup(
-            new Peer(
-                row.Id,
-                row.Address,
-                version,
-                row.Keys.Where(k => k.RetiredAt == null).Select(k => Parse(k.PublicJwk)).ToList()),
-            null);
+            new Peer(row.Id, row.Address, version, keys.Select(k => Parse(k.PublicJwk)).ToList()), null);
     }
 
     private static PeerJwk Parse(string json) =>

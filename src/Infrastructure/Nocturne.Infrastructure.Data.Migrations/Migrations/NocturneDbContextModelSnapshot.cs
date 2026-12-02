@@ -4531,6 +4531,34 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.ToTable("peers");
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.PeerKeyBlockEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("KeyId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("key_id");
+
+                    b.Property<DateTime>("SysCreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("KeyId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_peer_key_blocks_key_id");
+
+                    b.ToTable("peer_key_blocks");
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.PeerKeyEntity", b =>
                 {
                     b.Property<Guid>("Id")

@@ -313,6 +313,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// <summary>The operator's listed and blocked server addresses (not tenant-scoped).</summary>
     public DbSet<PeerAddressRuleEntity> PeerAddressRules { get; set; } = null!;
 
+    /// <summary>The signing keys the operator blocked (not tenant-scoped).</summary>
+    public DbSet<PeerKeyBlockEntity> PeerKeyBlocks { get; set; } = null!;
+
     public DbSet<PeerRequestNonceEntity> PeerRequestNonces { get; set; } = null!;
 
     public DbSet<TeamEntity> Teams { get; set; } = null!;
