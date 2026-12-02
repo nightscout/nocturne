@@ -261,26 +261,42 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # Two runners: tests/Unit/Nocturne.API.Tests, which alone takes as long as every other unit
+  # assembly together, and the rest as one solution, so those assemblies are tested concurrently.
+  # The build job packed the nocturne_alerts cdylib into every output, so a native test may not skip.
   unit:
+    name: unit (${{ matrix.part }})
     needs: [changes, build]
     if: needs.changes.outputs.dotnet == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [api, others]
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
       - uses: ./.github/actions/dotnet-build-output
-      # One solution of the unit test projects, so the assemblies are tested concurrently. The build
-      # job packed the nocturne_alerts cdylib into every output, so a native test may not skip.
       - name: Test
         env:
           NOCTURNE_ALERTS_REQUIRE_NATIVE: "1"
+          PART: ${{ matrix.part }}
         run: |
           set -euo pipefail
-          sln="$RUNNER_TEMP/unit/unit.slnx"
-          dotnet new sln -n unit -o "$RUNNER_TEMP/unit" --format slnx
-          dotnet sln "$sln" add --include-references false tests/Unit/*/*.csproj
-          dotnet test "$sln" --no-build \
+          api=tests/Unit/Nocturne.API.Tests/Nocturne.API.Tests.csproj
+          if [ "$PART" = api ]; then
+            target=$api
+          else
+            target="$RUNNER_TEMP/unit/unit.slnx"
+            dotnet new sln -n unit -o "$RUNNER_TEMP/unit" --format slnx
+            projects=()
+            for project in tests/Unit/*/*.csproj; do
+              [ "$project" = "$api" ] || projects+=("$project")
+            done
+            dotnet sln "$target" add --include-references false "${projects[@]}"
+          fi
+          dotnet test "$target" --no-build \
             --filter "Category!=Integration" \
             --logger "trx;LogFileName=unit.trx" \
             --settings tests/coverage.runsettings \
@@ -290,15 +306,18 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: coverage-dotnet-unit
+          name: coverage-dotnet-unit-${{ matrix.part }}
           path: TestResults/unit/**/coverage.cobertura.xml
           if-no-files-found: ignore
           retention-days: 7
+      # Kept on success too: the classes SlowestClassesFirst lists come from its timings.
       - uses: actions/upload-artifact@v6
-        if: failure()
+        if: always()
         with:
-          name: unit-trx
-          path: "**/*.trx"
+          name: unit-trx-${{ matrix.part }}
+          path: TestResults/unit/**/*.trx
+          if-no-files-found: ignore
+          retention-days: 30
 
   # Rust alert engine: tests, lints and formats the crates workspace, including the golden corpus
   # (tests/Parity/AlertEngineCorpus), the engine's normative spec. The corpus is frozen: a missing
