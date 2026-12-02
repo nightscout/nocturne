@@ -30,7 +30,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// on that tenant's host is. Only the WebAuthn verification is stubbed: it stores a credential through the
 /// real repository, as the real one does once the attestation checks out.
 /// </remarks>
-[Collection(ApiIntegrationShards.One)]
+[Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 public class AccessRequestCeremonyTenantIsolationTests : ApiIntegrationTestBase
 {

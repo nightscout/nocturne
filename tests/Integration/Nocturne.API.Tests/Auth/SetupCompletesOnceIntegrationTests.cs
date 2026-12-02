@@ -36,7 +36,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// identity through <see cref="OidcAuthService.CompleteSetupAsync"/>. Routing, the rate limiter and
 /// the middleware are not exercised.
 /// </remarks>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class SetupCompletesOnceIntegrationTests : ApiIntegrationTestBase
 {

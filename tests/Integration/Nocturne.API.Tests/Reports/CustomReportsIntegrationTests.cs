@@ -17,7 +17,7 @@ namespace Nocturne.API.Tests.Integration.Reports;
 /// credentials cannot reach or change them, a run reads as the caller, and a spec that no longer
 /// validates says why.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class CustomReportsIntegrationTests : ApiIntegrationTestBase
 {

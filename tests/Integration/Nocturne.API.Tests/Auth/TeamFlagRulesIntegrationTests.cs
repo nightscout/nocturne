@@ -17,7 +17,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// for a staff member's write, each change kept in the team's history and never in a site's member history, and judged
 /// for the team's staff on the overview's team and full reads but not for its managers.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class TeamFlagRulesIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)

@@ -13,7 +13,7 @@ namespace Nocturne.API.Tests.Integration;
 /// stores it: no search serves it, v3 history serves it as deleted, and an upload of its id without
 /// <c>isValid</c> brings it back. Under the id of a live document it deletes that document.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 public class UploadedInvalidFoodAndProfileIntegrationTests : ApiIntegrationTestBase
 {

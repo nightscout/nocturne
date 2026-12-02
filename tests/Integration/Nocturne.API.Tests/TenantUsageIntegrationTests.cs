@@ -16,7 +16,7 @@ namespace Nocturne.API.Tests.Integration;
 /// <summary>
 /// The operator's usage summary, read across tenants under row level security.
 /// </summary>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 public class TenantUsageIntegrationTests : ApiIntegrationTestBase
 {

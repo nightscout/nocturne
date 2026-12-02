@@ -16,7 +16,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// stranger cannot see it, and the stranger joins it only by opening its invite link. On a tenant
 /// host an access token of the same person is refused.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class TeamsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)

@@ -17,7 +17,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// Wrong authenticator codes at the sign-in step are bounded per step-up token and per member,
 /// whatever client address each one comes from.
 /// </summary>
-[Collection(ApiIntegrationShards.Four)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class StepUpWrongCodeBoundIntegrationTests : ApiIntegrationTestBase
 {

@@ -18,7 +18,7 @@ namespace Nocturne.API.Tests.Integration;
 /// Random entry sequences decomposed two ways leave the same rows in every table an entry writes,
 /// once the columns that name a row rather than describe it are normalised.
 /// </summary>
-[Collection(ApiIntegrationShards.One)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class EntryBatchEquivalenceTests : ApiIntegrationTestBase
 {

@@ -16,7 +16,7 @@ namespace Nocturne.API.Tests.Integration.Infrastructure;
 /// class take <see cref="ApiIntegrationTestFixture"/> as a class fixture, which would boot a private
 /// host for it. <see cref="ApiIntegrationShardTests"/> holds these rules. The shards are balanced by
 /// measured duration and a new class goes in the shortest; <c>tests/README.md</c> says how to measure
-/// them.
+/// them. Each shard runs on the CI runner <see cref="CiRunners"/> gives it.
 /// </remarks>
 public static class ApiIntegrationShards
 {
@@ -24,8 +24,12 @@ public static class ApiIntegrationShards
     public const string Two = "ApiIntegration2";
     public const string Three = "ApiIntegration3";
     public const string Four = "ApiIntegration4";
+    public const string Five = "ApiIntegration5";
+    public const string Six = "ApiIntegration6";
+    public const string Seven = "ApiIntegration7";
+    public const string Eight = "ApiIntegration8";
 
-    public static readonly IReadOnlyList<string> All = [One, Two, Three, Four];
+    public static readonly IReadOnlyList<string> All = [One, Two, Three, Four, Five, Six, Seven, Eight];
 }
 
 [CollectionDefinition(ApiIntegrationShards.One)]
@@ -39,3 +43,15 @@ public class ApiIntegrationShard3 : ICollectionFixture<ApiIntegrationTestFixture
 
 [CollectionDefinition(ApiIntegrationShards.Four)]
 public class ApiIntegrationShard4 : ICollectionFixture<ApiIntegrationTestFixture>;
+
+[CollectionDefinition(ApiIntegrationShards.Five)]
+public class ApiIntegrationShard5 : ICollectionFixture<ApiIntegrationTestFixture>;
+
+[CollectionDefinition(ApiIntegrationShards.Six)]
+public class ApiIntegrationShard6 : ICollectionFixture<ApiIntegrationTestFixture>;
+
+[CollectionDefinition(ApiIntegrationShards.Seven)]
+public class ApiIntegrationShard7 : ICollectionFixture<ApiIntegrationTestFixture>;
+
+[CollectionDefinition(ApiIntegrationShards.Eight)]
+public class ApiIntegrationShard8 : ICollectionFixture<ApiIntegrationTestFixture>;

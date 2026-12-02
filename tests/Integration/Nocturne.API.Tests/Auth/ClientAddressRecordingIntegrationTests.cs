@@ -19,7 +19,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// different depths: the credential handler's last-used stamp (before the audit context exists), the
 /// mutation audit (from the audit context) and an auth audit row (passed in by a controller).
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class ClientAddressRecordingIntegrationTests : ApiIntegrationTestBase
 {

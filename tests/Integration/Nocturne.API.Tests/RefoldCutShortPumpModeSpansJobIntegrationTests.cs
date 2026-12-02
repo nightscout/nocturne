@@ -29,7 +29,7 @@ namespace Nocturne.API.Tests.Integration;
 /// are stored through the real folds, their arrivals and the spans are then set to a shape stored then, and
 /// the job rebuilds the suspensions from S1 to the run out of the records alone.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTestBase
 {

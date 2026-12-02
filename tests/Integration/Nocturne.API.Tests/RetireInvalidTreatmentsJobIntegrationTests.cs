@@ -25,7 +25,7 @@ namespace Nocturne.API.Tests.Integration;
 /// stored deleted, as the upload deletes one now: as the system's delete, with the span it ended
 /// reopened, the activation it ended settled again and another source's copy promoted.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class RetireInvalidTreatmentsJobIntegrationTests : ApiIntegrationTestBase
 {
