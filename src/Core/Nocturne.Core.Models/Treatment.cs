@@ -579,14 +579,6 @@ public class Treatment : ProcessableDocumentBase
     public double? CR { get; set; }
 
     /// <summary>
-    /// Nightscout client identifier
-    /// </summary>
-    [JsonPropertyName("NSCLIENT_ID")]
-    [Sanitizable]
-    [JsonConverter(typeof(FlexibleStringConverter))]
-    public string? NsClientId { get; set; }
-
-    /// <summary>
     /// Whether this is the first treatment in a series
     /// </summary>
     [JsonPropertyName("first")]

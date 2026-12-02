@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.Core.Models.Serializers;
@@ -29,6 +30,11 @@ public static class NightscoutJsonBody
     }
 
     public static T? ReadObject<T>(JsonElement body) => body.Deserialize<T>(Options);
+
+    /// <summary><paramref name="value"/> as a v1 response serves it.</summary>
+    public static JsonObject ToObject<T>(T value) =>
+        JsonSerializer.SerializeToNode(value, Options) as JsonObject
+            ?? throw new JsonException($"A {typeof(T).Name} did not serialize to an object.");
 
     /// <summary>The documents in an object or an array body, or null for any other body. Null elements are skipped.</summary>
     public static List<T>? ReadObjects<T>(JsonElement body) where T : class =>

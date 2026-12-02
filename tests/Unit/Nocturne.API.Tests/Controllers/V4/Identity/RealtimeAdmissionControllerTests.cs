@@ -294,4 +294,18 @@ public class RealtimeAdmissionControllerTests
             .OfType<IAuthorizeData>()
             .Should().BeEmpty();
     }
+
+    [Theory]
+    [InlineData(new[] { Scope.FullAccess }, true, true, true)]
+    [InlineData(new[] { Scope.GlucoseRead }, false, false, false)]
+    [InlineData(new[] { Scope.GlucoseRead, Scope.TreatmentsReadWrite }, false, false, true)]
+    public void Admission_reports_the_classic_ack_flags_of_the_callers_scopes(
+        string[] scopes, bool read, bool write, bool writeTreatment)
+    {
+        var admission = AdmissionFor(MemberSession(), scopes);
+
+        admission.Read.Should().Be(read);
+        admission.Write.Should().Be(write);
+        admission.WriteTreatment.Should().Be(writeTreatment);
+    }
 }
