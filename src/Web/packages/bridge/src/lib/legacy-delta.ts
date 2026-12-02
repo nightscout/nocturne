@@ -4,9 +4,7 @@ import { isRecord, stringField, type Payload } from './payload.js';
  * The classic `dataUpdate` delta a Nightscout socket client expects once it has authorized:
  * `{ delta: true, sgvs?, mbgs?, cals?, treatments?, devicestatus?, profiles?, food? }`, as upstream's
  * `lib/data/calcdelta.js` builds it. The API broadcasts one storage event per record instead, so
- * the bridge folds those into deltas here. Upstream's delta never carries `food`, so its clients see
- * a food change only on their next full load; its web client merges a `food` delta as it merges
- * treatments, by `_id` and `action`, which is how the bridge sends one.
+ * the bridge folds those into deltas here.
  *
  * LoopFollow reads a delta only for which keys it holds and refetches those collections over REST,
  * and it polls three times slower once the socket has announced itself (see `connected` in
@@ -35,6 +33,9 @@ const FAMILY_OF_CATEGORY: Record<string, LegacyFamily> = {
   device: 'devicestatus',
   profiles: 'profiles',
   therapy: 'profiles',
+  // NIGHTSCOUT-COMPAT: upstream's delta never carries `food`, so its clients see a food change only on
+  // their next full load. Its web client merges a `food` delta as it merges treatments, by `_id` and
+  // `action`, which is how the bridge sends one.
   food: 'food',
 };
 

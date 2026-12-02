@@ -578,7 +578,7 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
       const body = url.pathname === '/api/v4/me/realtime-admission' ? grant : reads[url.pathname];
       if (typeof body === 'number') return Promise.resolve({ ok: false, status: body });
       if (body === undefined) return Promise.resolve({ ok: false, status: 404 });
-      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(structuredClone(body)) });
     });
     vi.stubGlobal('fetch', fetchMock);
     return fetchMock;
@@ -753,12 +753,16 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     expect(events.filter((event) => ['connected', 'dataUpdate', 'ack'].includes(event)))
       .toEqual(['connected', 'dataUpdate', 'ack']);
     expect(readOf(fetchMock, '/api/v2/ddata')?.url.searchParams.get('token')).toBe(TOKEN);
+    expect(readOf(fetchMock, '/api/v1/status')).toBeUndefined();
     await server.stop();
   });
 
-  it('adds the status to the full data when authorize asks for it', async () => {
+  it('adds the status to the full data when authorize asks for it, without the REST status block for a token', async () => {
     const status = { status: 'ok', name: 'Nocturne' };
-    const fetchMock = admitting(FULL_GRANT, { '/api/v2/ddata': DDATA, '/api/v1/status': status });
+    const fetchMock = admitting(FULL_GRANT, {
+      '/api/v2/ddata': DDATA,
+      '/api/v1/status': { ...status, authorized: { token: 'minted.jwt' } },
+    });
     const { server, port } = await listening();
 
     const { initialUpdates } = await loopFollow(port, TOKEN, { status: true });
@@ -870,10 +874,10 @@ describe('SocketIOServer loadRetro', () => {
     return call && { url: call[0], init: (call as unknown as [URL, RequestInit])[1] };
   }
 
-  async function connected(authorize?: Record<string, unknown>) {
+  async function connected(authorize?: Record<string, unknown>, apiBaseUrl: string | null = 'http://api.internal') {
     vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
     const http = createServer();
-    const server = servingTenant(new SocketIOServer(http, {}, 'nocturne.run', null, SECRET, 'http://api.internal'));
+    const server = servingTenant(new SocketIOServer(http, {}, 'nocturne.run', null, SECRET, apiBaseUrl));
     await server.start();
     await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
     const client = connectClient(`http://127.0.0.1:${(http.address() as AddressInfo).port}`, {
@@ -909,7 +913,11 @@ describe('SocketIOServer loadRetro', () => {
     const read = devicestatusRead(fetchMock)!;
     expect(read.url.searchParams.get('find[created_at][$gte]')).toBe('2026-12-02T12:00:00.000Z');
     expect(read.url.searchParams.get('token')).toBe(TOKEN);
-    expect(read.init.headers).toEqual(expect.objectContaining({ 'X-Forwarded-Host': 'rhys.nocturne.run' }));
+    expect(read.init).toEqual(expect.objectContaining({ method: 'GET' }));
+    expect(read.init.headers).toEqual(expect.objectContaining({
+      'X-Forwarded-Host': 'rhys.nocturne.run',
+      'Cache-Control': 'no-cache, no-store',
+    }));
     await server.stop();
   });
 
@@ -947,6 +955,55 @@ describe('SocketIOServer loadRetro', () => {
     expect(read.init.headers).not.toHaveProperty('api-secret');
     expect(read.init.headers).not.toHaveProperty('Authorization');
     await server.stop();
+  });
+
+  it('acks Not permitted on a bridge with no API to read from', async () => {
+    const fetchMock = api([]);
+    const { server, client } = await connected(undefined, null);
+
+    expect(await client.emitWithAck('loadRetro', {})).toEqual({ result: 'Not permitted' });
+    expect(devicestatusRead(fetchMock)).toBeUndefined();
+    await server.stop();
+  });
+
+  it.each([
+    ['no ack', []],
+    ['a last argument that is not a function', [1]],
+  ])('sends the device status to a client that sends %s', async (_case, rest) => {
+    api([{ _id: 'd1', mills: NOW - 60_000 }]);
+    const { server, client, retro } = await connected({ client: 'AndroidAPS', token: TOKEN });
+
+    client.emit('loadRetro', {}, ...rest);
+    await vi.waitFor(() => expect(retro).toEqual([{ devicestatus: [{ _id: 'd1', mills: NOW - 60_000 }] }]));
+    await server.stop();
+  });
+
+  it('refuses a client that sends no ack without an unhandled error', async () => {
+    api(403);
+    const { server, client } = await connected({ client: 'AndroidAPS', token: TOKEN });
+
+    client.emit('loadRetro', {});
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(client.connected).toBe(true);
+    await server.stop();
+  });
+
+  it('reads as an anonymous caller for a socket a ticket admitted', async () => {
+    const fetchMock = api(401);
+    const server = servingTenant(new SocketIOServer(createServer(), {}, 'nocturne.run', null, SECRET, 'http://api.internal'));
+    const callback = vi.fn();
+
+    await server.handleLoadRetro(
+      { id: 'sock1', data: { tenantSlug: 'rhys', readmission: { kind: 'ticket' } }, emit: vi.fn() } as never,
+      callback,
+    );
+
+    expect(callback).toHaveBeenCalledWith({ result: 'Not permitted' });
+    const read = devicestatusRead(fetchMock)!;
+    expect(read.url.searchParams.has('token')).toBe(false);
+    expect(read.init.headers).not.toHaveProperty('api-secret');
+    expect(read.init.headers).not.toHaveProperty('Authorization');
   });
 
   it('acks success with no device status when the API gives no answer', async () => {
@@ -990,6 +1047,19 @@ describe('SocketIOServer.handleAuthorize', () => {
   function admission(body: unknown) {
     return { ok: true, status: 200, json: () => Promise.resolve(body) };
   }
+
+  it('sends no full data to a socket that disconnected while it was read', async () => {
+    const socket = { ...pendingSocket('rhys'), connected: true, emit: vi.fn() };
+    vi.stubGlobal('fetch', vi.fn((url: URL) => {
+      if (url.pathname !== '/api/v2/ddata') return Promise.resolve(admission({ tenantRelay: true, categories: ['entries'] }));
+      socket.connected = false;
+      return Promise.resolve(admission({ sgvs: [] }));
+    }));
+
+    await makeApiServer().handleAuthorize(socket as never, { secret: 'sha1hash' }, vi.fn());
+
+    expect(socket.emit).not.toHaveBeenCalledWith('dataUpdate', expect.anything());
+  });
 
   it('joins the tenant room when the API admits the credential to it', async () => {
     const fetchMock = vi.fn().mockResolvedValue(admission({ tenantRelay: true }));

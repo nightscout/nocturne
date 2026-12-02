@@ -52,7 +52,8 @@ class ClassicSocket {
       socket.once("connect", resolve);
       socket.once("connect_error", reject);
     });
-    socket.emit("authorize", { client: "LoopFollow", history: 1, secret: token });
+    const ack = await socket.timeout(10_000).emitWithAck("authorize", { client: "LoopFollow", history: 1, secret: token });
+    expect(ack).toMatchObject({ read: true });
     return client;
   }
 

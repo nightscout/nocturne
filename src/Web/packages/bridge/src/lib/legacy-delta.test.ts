@@ -22,6 +22,11 @@ describe('ddataDocuments', () => {
       { _id: 'b', created_at: '2026-11-14T00:05:00Z', mills: Date.UTC(2026, 10, 14, 0, 5) },
     ]);
   });
+
+  it('orders documents that arrive newest first', () => {
+    expect(ddataDocuments('devicestatus', [{ _id: 'c', mills: 3 }, { _id: 'b', mills: 2 }, { _id: 'a', mills: 1 }])
+      .map((doc) => doc._id)).toEqual(['a', 'b', 'c']);
+  });
 });
 
 describe('deltaEntry', () => {
@@ -51,6 +56,7 @@ describe('deltaEntry', () => {
     ['create', { colName: 'food', doc: { _id: 'f1', name: 'Toast' } }, { _id: 'f1', name: 'Toast' }],
     ['update', { colName: 'food', doc: { _id: 'f1', name: 'Toast' } }, { _id: 'f1', name: 'Toast', action: 'update' }],
     ['delete', { colName: 'food', identifier: 'f1', doc: { _id: 'f1' } }, { _id: 'f1', action: 'remove' }],
+    ['delete', { colName: 'food', identifier: 'f1' }, { _id: 'f1', action: 'remove' }],
   ] as const)('puts a food %s in the food delta the way its client merges it', (eventType, event, doc) => {
     expect(deltaEntry(eventType, { ...event })).toEqual({ family: 'food', key: 'food', doc });
   });

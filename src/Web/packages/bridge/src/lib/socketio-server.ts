@@ -62,7 +62,7 @@ interface BridgeSocketData {
 
 /**
  * A client's own credential, as it presented it. The bridge replays it against the API so the API
- * applies its own policy to the client; it never stands in the bridge's instance key, which would
+ * applies its own policy to the client; the bridge's instance key never stands in for it, which would
  * authenticate any caller as a service.
  */
 interface ClientCredential {
@@ -113,11 +113,26 @@ type Unanswered = typeof UNANSWERED;
 /** How far back `loadRetro` reads device status, the window upstream's data loader holds. */
 export const RETRO_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-/**
- * The count `loadRetro` asks for. Upstream returns every device status in its window; the API caps a
- * legacy read below this anyway.
- */
+/** The count `loadRetro` asks for: the most a legacy read returns, since upstream returns every device status in its window. */
 const RETRO_DEVICESTATUS_COUNT = 10_000;
+
+type Ack = (result: unknown) => void;
+
+function isAck(callback: unknown): callback is Ack {
+  return typeof callback === 'function';
+}
+
+/** The client's ack, when its last argument is one: Socket.IO passes on whatever a client sent there. */
+function ackOf(callback: unknown): Ack | undefined {
+  return isAck(callback) ? callback : undefined;
+}
+
+/** The API's status as upstream's socket sends it, without the `authorized` block its REST status adds for a token. */
+function socketStatus(status: Payload): Payload {
+  const sent = { ...status };
+  delete sent.authorized;
+  return sent;
+}
 
 /**
  * Whether a probe's status is the API's answer about the credential. A 5xx,
@@ -554,12 +569,12 @@ class SocketIOServer {
 
       // Classic Nightscout authorization: legacy clients connect first and then
       // send their credentials in an `authorize` message.
-      socket.on('authorize', (payload: unknown, callback?: (result: unknown) => void) => {
-        void this.handleAuthorize(socket, payload, callback);
+      socket.on('authorize', (payload: unknown, callback?: unknown) => {
+        void this.handleAuthorize(socket, payload, ackOf(callback));
       });
 
-      socket.on('loadRetro', (_opts: unknown, callback?: (result: unknown) => void) => {
-        void this.handleLoadRetro(socket, callback);
+      socket.on('loadRetro', (_opts: unknown, callback?: unknown) => {
+        void this.handleLoadRetro(socket, ackOf(callback));
       });
 
       // Handle client disconnection
@@ -788,7 +803,7 @@ class SocketIOServer {
   async handleAuthorize(
     socket: BridgeSocket,
     payload: unknown,
-    callback?: (result: unknown) => void,
+    callback?: Ack,
   ): Promise<void> {
     const deny = (reason: string) => {
       logger.warn(`Authorize failed for ${socket.id}: ${reason}`);
@@ -845,7 +860,7 @@ class SocketIOServer {
     if (!isRecord(data)) return;
     if (withStatus) {
       const status = await this.readAsClient(tenantSlug, credential, '/api/v1/status');
-      if (isRecord(status)) data.status = status;
+      if (isRecord(status)) data.status = socketStatus(status);
     }
     if (socket.connected) socket.emit('dataUpdate', data);
   }
@@ -854,12 +869,13 @@ class SocketIOServer {
    * Handles the classic `loadRetro` request: acks `{ result: 'success' }` and sends the socket a
    * `retroUpdate` carrying the last {@link RETRO_WINDOW_MS} of device status, oldest first, or acks
    * `{ result: 'Not permitted' }` when its credential may not read device status. A socket that has
-   * not authorized reads as an anonymous caller, as upstream resolves its default permissions. The
+   * not authorized reads as an anonymous caller, as upstream resolves its default permissions; so does a
+   * ticket socket, since the bridge holds no credential of a browser's to replay. The
    * read uses the socket's own credential, so the API's history clamp narrows it. When the API gives
    * no answer the `retroUpdate` carries no device status, as upstream's does before its first load.
    * Exposed for unit testing.
    */
-  async handleLoadRetro(socket: BridgeSocket, callback?: (result: unknown) => void): Promise<void> {
+  async handleLoadRetro(socket: BridgeSocket, callback?: Ack): Promise<void> {
     const tenantSlug = socket.data.tenantSlug ?? socket.data.pendingTenantSlug;
     const { readmission } = socket.data;
     const credential: ClientCredential = readmission?.kind === 'credential' ? readmission : {};
