@@ -120,7 +120,6 @@ public class StateSpanDedupSupersessionTests : IDisposable
         (await _repository.GetStateSpansAsync(category: StateSpanCategory.PumpMode))
             .Should().ContainSingle();
         await TheOneOpenSpanAsync(StateSpanCategory.PumpMode, PumpModeState.Automatic.ToString());
-        (await _repository.GetCurrentPumpModeAsync()).Should().Be(PumpModeState.Automatic);
     }
 
     [Theory]
@@ -133,7 +132,6 @@ public class StateSpanDedupSupersessionTests : IDisposable
 
         (await _repository.GetStateSpansAsync(category: StateSpanCategory.PumpMode)).Should().ContainSingle();
         await TheOneOpenSpanAsync(StateSpanCategory.PumpMode, PumpModeState.Automatic.ToString());
-        (await _repository.GetCurrentPumpModeAsync()).Should().Be(PumpModeState.Automatic);
     }
 
     /// <summary>
@@ -146,7 +144,6 @@ public class StateSpanDedupSupersessionTests : IDisposable
         await UpsertInOrderAsync([PumpMode("pm-0", 0), PumpMode("pm-50", 50), PumpMode("pm-25", 25)]);
 
         await TheOneOpenSpanAsync(StateSpanCategory.PumpMode, PumpModeState.Automatic.ToString());
-        (await _repository.GetCurrentPumpModeAsync()).Should().Be(PumpModeState.Automatic);
     }
 
     [Fact]

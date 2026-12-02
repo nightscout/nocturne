@@ -32,7 +32,7 @@ public class CareLinkLegacyIdTests
     {
         var alarm = new CareLinkAlarm { Type = "PUMP_ALERT", Code = 102, Datetime = "2024-01-15T14:30:00" };
 
-        CareLinkSystemEventMapper.Map(alarm, 0, 0)!.OriginalId.Should().Be("carelink_alarm_102_1705329000000");
+        CareLinkSystemEventMapper.Map(alarm, 0)!.OriginalId.Should().Be("carelink_alarm_102_1705329000000");
     }
 
     [Fact]

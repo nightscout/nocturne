@@ -803,8 +803,15 @@ public partial class AnalyticsReadScopeGuardTests
     public async Task CurrentTherapyState_Handler_RedactsTheCategoriesTheCallerLacks()
     {
         var stateSpans = new Mock<IStateSpanService>();
-        stateSpans.Setup(s => s.GetCurrentPumpModeAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(PumpModeState.Manual);
+        stateSpans.Setup(s => s.GetStateSpansAsync(
+                StateSpanCategory.PumpMode, It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+                It.IsAny<string?>(), true, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new StateSpan
+            {
+                Category = StateSpanCategory.PumpMode,
+                State = nameof(PumpModeState.Manual),
+                StartTimestamp = DateTime.UtcNow.AddHours(-1),
+            }]);
 
         var sensitivity = new Mock<ISensitivityResolver>();
         sensitivity.Setup(s => s.GetCurrentSensitivityPercentAsync(It.IsAny<CancellationToken>()))
@@ -816,7 +823,7 @@ public partial class AnalyticsReadScopeGuardTests
 
         var controller = new CurrentTherapyStateController(
             stateSpans.Object, sensitivity.Object, pumps.Object,
-            Mock.Of<ITherapySettingsResolver>(), Mock.Of<ITargetRangeResolver>())
+            Mock.Of<ITherapySettingsResolver>(), Mock.Of<ITargetRangeResolver>(), InsulinDeliveryReaders.Over())
         {
             ControllerContext = ContextWith(Granted(Scope.TherapyRead)),
         };
@@ -828,14 +835,25 @@ public partial class AnalyticsReadScopeGuardTests
         data.SensitivityPercent.Should().Be(90);
         data.CurrentPumpMode.Should().BeNull();
         data.Reservoir.Should().BeNull();
+        stateSpans.Verify(s => s.GetStateSpansAsync(
+            It.IsAny<StateSpanCategory?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+            It.IsAny<string?>(), It.IsAny<bool?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+            It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
     public async Task CurrentTherapyState_Handler_GlucoseOnlyCaller_GetsTheThresholdsAlone()
     {
         var stateSpans = new Mock<IStateSpanService>();
-        stateSpans.Setup(s => s.GetCurrentPumpModeAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(PumpModeState.Manual);
+        stateSpans.Setup(s => s.GetStateSpansAsync(
+                StateSpanCategory.PumpMode, It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+                It.IsAny<string?>(), true, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new StateSpan
+            {
+                Category = StateSpanCategory.PumpMode,
+                State = nameof(PumpModeState.Manual),
+                StartTimestamp = DateTime.UtcNow.AddHours(-1),
+            }]);
 
         var sensitivity = new Mock<ISensitivityResolver>();
         sensitivity.Setup(s => s.GetCurrentSensitivityPercentAsync(It.IsAny<CancellationToken>()))
@@ -847,7 +865,7 @@ public partial class AnalyticsReadScopeGuardTests
 
         var controller = new CurrentTherapyStateController(
             stateSpans.Object, sensitivity.Object, pumps.Object,
-            Mock.Of<ITherapySettingsResolver>(), Mock.Of<ITargetRangeResolver>())
+            Mock.Of<ITherapySettingsResolver>(), Mock.Of<ITargetRangeResolver>(), InsulinDeliveryReaders.Over())
         {
             ControllerContext = ContextWith(Granted(Scope.GlucoseRead)),
         };

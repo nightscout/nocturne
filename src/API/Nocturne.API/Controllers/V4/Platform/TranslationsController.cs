@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services;
 using Nocturne.Core.Contracts.Translations;
@@ -75,7 +76,6 @@ public partial class TranslationsController(
     [EnableRateLimiting(ServiceRegistrationExtensions.ContributionsRateLimitPolicy)]
     [ProducesResponseType(typeof(TranslationContributionResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType(StatusCodes.Status502BadGateway)]
     public async Task<ActionResult<TranslationContributionResponse>> SubmitContribution(
         [FromBody] TranslationContributionRequest request, CancellationToken ct)
@@ -128,7 +128,7 @@ public partial class TranslationsController(
         }
         catch (ContributionRejectedException ex)
         {
-            return Problem(detail: ex.Message, statusCode: 422, title: "Unprocessable Entity");
+            return this.BadRequestProblem(ex.Message);
         }
         // A caller that went away is not an upstream failure, and answering it is pointless. The
         // guard is on the token rather than the exception type because an HttpClient timeout also
@@ -218,7 +218,6 @@ public partial class TranslationsController(
     [EnableRateLimiting(ServiceRegistrationExtensions.ContributionsRateLimitPolicy)]
     [ProducesResponseType(typeof(TranslationDraftSubmitResult), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType(StatusCodes.Status502BadGateway)]
     public async Task<ActionResult<TranslationDraftSubmitResult>> SubmitDrafts(
         [FromBody] SubmitTranslationDraftsRequest request, CancellationToken ct)
@@ -238,7 +237,7 @@ public partial class TranslationsController(
         }
         catch (ContributionRejectedException ex)
         {
-            return Problem(detail: ex.Message, statusCode: 422, title: "Unprocessable Entity");
+            return this.BadRequestProblem(ex.Message);
         }
         // Same policy as the contribution ingresses above, for the same reasons.
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

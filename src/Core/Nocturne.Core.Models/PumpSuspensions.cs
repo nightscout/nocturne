@@ -93,22 +93,30 @@ public sealed class PumpSuspensions
     /// <summary>
     /// The end of <paramref name="span"/> as the basal readers read it: its own, or for a suspension still
     /// open the end <see cref="Until"/> gives it once that has come by <paramref name="nowMills"/>. Null
-    /// while it still runs, and for an open span of another kind.
+    /// while it still runs, and for an open span of another kind. An open suspension these do not hold has
+    /// no delivery read for it, so it ends at <see cref="TempBasal.MaxDuration"/> after its start.
     /// </summary>
     public long? EndOf(StateSpan span, long nowMills)
     {
         if (span.EndMills is not null || !IsSuspension(span))
             return span.EndMills;
+        var stop = TryFind(span, out var held) ? StopOf(held.Start, held.End) : StopOf(span.StartMills, null);
+        return stop <= nowMills ? stop : null;
+    }
+
+    private bool TryFind(StateSpan span, out (Guid Id, long Start, long? End) found)
+    {
         var id = IdOf(span);
         foreach (var s in _spans)
         {
             if (s.Id != id || s.Start != span.StartMills)
                 continue;
-            var stop = StopOf(s.Start, s.End);
-            return stop <= nowMills ? stop : null;
+            found = s;
+            return true;
         }
 
-        return null;
+        found = default;
+        return false;
     }
 
     private static long StopOf(long start, long? end) => end ?? start + MaxOpenMills;
