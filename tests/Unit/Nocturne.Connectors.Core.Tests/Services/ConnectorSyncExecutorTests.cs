@@ -1,9 +1,12 @@
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Moq;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Services.ResponseCapture;
+using Nocturne.Core.Contracts.Multitenancy;
 using Xunit;
 
 namespace Nocturne.Connectors.Core.Tests.Services;
@@ -57,6 +60,27 @@ public class ConnectorSyncExecutorTests
         register.Should().Throw<InvalidOperationException>().WithMessage("*acmepump*");
     }
 
+    [Fact]
+    public async Task ExecuteSyncAsync_RunsTheSyncAsACallOfTheScopesTenantAndTheConnector()
+    {
+        var tenantId = Guid.NewGuid();
+        var tenant = new Mock<ITenantAccessor>();
+        tenant.SetupGet(t => t.TenantId).Returns(tenantId);
+        var service = new CallRecordingService();
+        using var provider = new ServiceCollection()
+            .AddSingleton(tenant.Object)
+            .AddSingleton<IConnectorConfigurationLoader<AcmeConfiguration>>(new AcmeLoader())
+            .AddSingleton(service)
+            .BuildServiceProvider();
+
+        await new ConnectorSyncExecutor<CallRecordingService, AcmeConfiguration>()
+            .ExecuteSyncAsync(provider, new SyncRequest(), CancellationToken.None);
+
+        service.Call.Should().NotBeNull();
+        service.Call!.TenantId.Should().Be(tenantId);
+        service.Call.ConnectorId.Should().Be("acmepump");
+    }
+
     private static ConnectorSyncExecutor<StubService<TConfig>, TConfig> Executor<TConfig>()
         where TConfig : BaseConnectorConfiguration => new();
 
@@ -73,6 +97,25 @@ public class ConnectorSyncExecutorTests
     /// <summary>A second service type over the same config, so two executors answer one id.</summary>
     private sealed class OtherStubService : StubService<AcmeConfiguration>;
 
+    private sealed class AcmeLoader : IConnectorConfigurationLoader<AcmeConfiguration>
+    {
+        public Task<AcmeConfiguration> LoadForTenantAsync(CancellationToken ct) => Task.FromResult(new AcmeConfiguration());
+    }
+
+    /// <summary>Records the call its sync ran in.</summary>
+    private sealed class CallRecordingService : StubService<AcmeConfiguration>
+    {
+        public ConnectorCall? Call { get; private set; }
+
+        public override Task<SyncResult> SyncDataAsync(
+            SyncRequest request, AcmeConfiguration config, CancellationToken cancellationToken,
+            ISyncProgressReporter? progressReporter = null)
+        {
+            Call = ConnectorCall.Current;
+            return Task.FromResult(new SyncResult());
+        }
+    }
+
     private class StubService<TConfig> : IConnectorService<TConfig>
         where TConfig : BaseConnectorConfiguration
     {
@@ -80,7 +123,7 @@ public class ConnectorSyncExecutorTests
         public List<SyncDataType> SupportedDataTypes => [];
         public void Dispose() { }
 
-        public Task<SyncResult> SyncDataAsync(
+        public virtual Task<SyncResult> SyncDataAsync(
             SyncRequest request, TConfig config, CancellationToken cancellationToken,
             ISyncProgressReporter? progressReporter = null) =>
             Task.FromResult(new SyncResult());

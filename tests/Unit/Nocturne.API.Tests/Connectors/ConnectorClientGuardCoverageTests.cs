@@ -1,17 +1,14 @@
-using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Migration;
-using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Services.ResponseCapture;
 using Nocturne.Connectors.Nightscout;
 using Nocturne.Connectors.NocturneRemote;
 using Nocturne.Infrastructure.Outbound;
-using Xunit;
 
 namespace Nocturne.API.Tests.Connectors;
 
@@ -157,6 +154,11 @@ public class ConnectorClientGuardCoverageTests
         builder.AdditionalHandlers.Should().ContainItemsAssignableTo<LinkLocalGuardHandler>(
             "{0}'s '{1}' client must go through ConfigureConnectorClient; a bare " +
             "AddHttpClient opts it out of the link-local guard",
+            connectorName, clientName);
+
+        builder.AdditionalHandlers.Should().ContainItemsAssignableTo<ResponseCaptureHandler>(
+            "{0}'s '{1}' client must go through ConfigureConnectorClient; without it the operator " +
+            "cannot capture its responses",
             connectorName, clientName);
 
         var primary = builder.PrimaryHandler;

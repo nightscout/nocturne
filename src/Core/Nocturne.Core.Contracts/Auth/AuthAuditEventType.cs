@@ -179,6 +179,18 @@ public static class AuthAuditEventType
     public const string PlatformAdminGrantRevoked = "platform_admin_grant_revoked";
 
     /// <summary>
+    /// Event type when a platform administrator arms the capture of a tenant's connector's upstream
+    /// responses. The details name the connector, the count of responses and the deadline.
+    /// </summary>
+    public const string ConnectorCaptureArmed = "connector_capture_armed";
+
+    /// <summary>
+    /// Event type when a platform administrator downloads one captured upstream response of a
+    /// tenant's connector. The details name the connector and the capture.
+    /// </summary>
+    public const string ConnectorCaptureDownloaded = "connector_capture_downloaded";
+
+    /// <summary>
     /// Event type when a platform administrator mints a single-use login code for a tenant member.
     /// </summary>
     public const string LoginCodeIssued = "login_code_issued";

@@ -1,12 +1,11 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
+using Nocturne.API.Services.Jobs;
 using Nocturne.Connectors.Core.Constants;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
-using Nocturne.API.Services.Jobs;
+using Nocturne.Connectors.Core.Services.ResponseCapture;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Jobs;
@@ -512,6 +511,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         SyncResult result;
         try
         {
+            using var call = ConnectorCall.Enter(tenantId, config);
             result = await PerformSyncAsync(run.Services, config, stoppingToken, progressReporter);
         }
         catch (Exception ex)
