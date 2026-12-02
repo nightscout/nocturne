@@ -119,6 +119,78 @@ public class HealthDatasetTests
         output.Sentence.Should().Be("Overnight sleep: median 7.5 h, from 7.5 h to 7.5 h over 1 night.");
     }
 
+    private static ReportDatasetRequest Tiles(ReportDatasetParameters parameters, IServiceProvider services, TimeSpan span) =>
+        new(parameters, ReportPanelKind.StatTiles, To - span, To, false, new HashSet<string>(), services, new ReportReadLog(), Zone: TimeZoneInfo.Utc);
+
+    [Fact]
+    public async Task Steps_per_day_is_the_mean_over_the_days_with_steps_and_its_coverage_is_those_days()
+    {
+        var steps = new Mock<IStepCountService>();
+        steps.Setup(s => s.GetStepCountsByDateRangeAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, 0, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new StepCount { Timestamp = To.AddDays(-3).AddHours(9).UtcDateTime, Metric = 1000 },
+                new StepCount { Timestamp = To.AddDays(-3).AddHours(18).UtcDateTime, Metric = 500 },
+                new StepCount { Timestamp = To.AddDays(-1).AddHours(12).UtcDateTime, Metric = 3000 },
+                new StepCount { Timestamp = To.AddDays(-1).AddHours(13).UtcDateTime, Metric = 9000, Source = StepCount.PossibleRunningTotalFlag },
+            ]);
+
+        var output = await new StepsDataset().RunAsync(
+            Tiles(new StepsParameters(), new ServiceCollection().AddSingleton(steps.Object).BuildServiceProvider(), TimeSpan.FromDays(3)),
+            CancellationToken.None);
+
+        var row = output.Rows.Should().ContainSingle().Subject;
+        row["stepsPerDay"].Should().Be(2250.0, "1500 and 3000 on the two days with steps; the day with none is not in the mean");
+        row[StepsDataset.CoverageField].Should().Be(66.7);
+        output.Sentence.Should().Be("Steps: 2,250 a day, over 2 days with steps in 3.");
+    }
+
+    [Fact]
+    public async Task Overnight_sleep_is_the_median_night_with_a_nights_sessions_added_up_and_naps_left_out()
+    {
+        var sleep = new Mock<ISleepSessionRepository>();
+        sleep.Setup(s => s.GetSessionsAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), 0, false, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new SleepSession
+                {
+                    StartTime = To.AddDays(-3).AddHours(-1).UtcDateTime, EndTime = To.AddDays(-3).AddHours(2).UtcDateTime,
+                    Type = SleepSessionType.Overnight, TotalSleepMs = 3 * 3_600_000L,
+                },
+                new SleepSession
+                {
+                    StartTime = To.AddDays(-3).AddHours(3).UtcDateTime, EndTime = To.AddDays(-3).AddHours(7).UtcDateTime,
+                    Type = SleepSessionType.Overnight, TotalSleepMs = 4 * 3_600_000L,
+                },
+                new SleepSession
+                {
+                    StartTime = To.AddDays(-1).AddHours(-2).UtcDateTime, EndTime = To.AddDays(-1).AddHours(6).UtcDateTime,
+                    Type = SleepSessionType.Overnight, TotalSleepMs = 8 * 3_600_000L,
+                },
+                new SleepSession
+                {
+                    StartTime = To.AddHours(-10).UtcDateTime, EndTime = To.AddHours(-9).UtcDateTime, Type = SleepSessionType.Nap, TotalSleepMs = 3_600_000,
+                },
+            ]);
+
+        var output = await new SleepDataset().RunAsync(
+            Tiles(new SleepParameters(), new ServiceCollection().AddSingleton(sleep.Object).BuildServiceProvider(), TimeSpan.FromDays(3)),
+            CancellationToken.None);
+
+        var row = output.Rows.Should().ContainSingle().Subject;
+        row["overnightSleep"].Should().Be(7.5, "the median of a 7-hour night (3 and 4 hours) and an 8-hour night");
+        row[SleepDataset.CoverageField].Should().Be(66.7);
+    }
+
+    [Fact]
+    public void Steps_per_day_and_overnight_sleep_are_period_facts_judged_on_their_coverage()
+    {
+        FlagFacts.Of(new StepsDataset()).Select(f => (f.Name, f.FlagFact!.Kind, f.FlagFact.CoverageField)).Should().Equal(
+            ("stepsPerDay", ReportFlagFactKind.Period, StepsDataset.CoverageField),
+            (StepsDataset.CoverageField, ReportFlagFactKind.Period, null));
+        FlagFacts.Of(new SleepDataset()).Select(f => (f.Name, f.FlagFact!.Kind, f.FlagFact.CoverageField)).Should().Equal(
+            ("overnightSleep", ReportFlagFactKind.Period, SleepDataset.CoverageField),
+            (SleepDataset.CoverageField, ReportFlagFactKind.Period, null));
+    }
+
     [Theory]
     [InlineData("heart_rate", Scope.HeartRateRead)]
     [InlineData("steps", Scope.StepCountRead)]

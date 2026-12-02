@@ -4,6 +4,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
+using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -396,6 +397,59 @@ public class RollingFiguresDatasetTests
         harness.ScheduleReads.Should().Be(0);
     }
 
+    /// <summary><paramref name="inner"/>, with <paramref name="steps"/> as its step count service.</summary>
+    private sealed class WithSteps(IServiceProvider inner, IStepCountService steps) : IServiceProvider
+    {
+        public object? GetService(Type serviceType) => serviceType == typeof(IStepCountService) ? steps : inner.GetService(serviceType);
+    }
+
+    private static IServiceProvider StepServices(RecordDatasetTests.Harness harness, params string[] scopes)
+    {
+        var steps = new Mock<IStepCountService>();
+        steps.Setup(s => s.GetStepCountsByDateRangeAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, 0, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime from, DateTime to, string? _, int _, CancellationToken _) =>
+                Enumerable.Range(0, HistoryDays)
+                    .Select(d => new StepCount { Timestamp = DateTime.SpecifyKind(Now.UtcDateTime.Date.AddDays(-d).AddHours(12), DateTimeKind.Utc), Metric = 1000 + d })
+                    .Where(s => s.Timestamp >= from && s.Timestamp < to)
+                    .ToList());
+        return new WithSteps(Services(harness, scopes), steps.Object);
+    }
+
+    [Fact]
+    public async Task A_steps_series_gives_steps_per_day_over_each_window_as_the_steps_dataset_does()
+    {
+        var harness = Arrange();
+        string[] scopes = [.. AllScopes, Scope.StepCountRead];
+        var services = StepServices(harness, scopes);
+        var parameters = new RollingFiguresParameters { Source = ReportRollingSource.Steps, WindowDays = 7 };
+
+        var output = await new RollingFiguresDataset().RunAsync(
+            Request(services, parameters, Now.AddDays(-28), Now, scopes: scopes), CancellationToken.None);
+        var alone = await new StepsDataset().RunAsync(new ReportDatasetRequest(
+            new StepsParameters(), ReportPanelKind.StatTiles, Now.AddDays(-7), Now, false, new HashSet<string>(scopes),
+            services, new ReportReadLog(), Now: Now, Zone: London), CancellationToken.None);
+
+        output.Rows.Should().HaveCountGreaterThan(3).And.OnlyContain(r => r[StepsDataset.CoverageField] as double? == 100.0,
+            "a step every day is every day of each window, whichever local days the window touches");
+        output.Rows[^1]["stepsPerDay"].Should().Be(alone.Rows[0]["stepsPerDay"]).And.NotBeNull();
+        output.Rows[^1][StepsDataset.CoverageField].Should().Be(alone.Rows[0][StepsDataset.CoverageField]);
+        output.Rows.Should().OnlyContain(r => !r.ContainsKey("timeInRangePercent"));
+        new RollingFiguresDataset().DefaultBindings(ReportMark.Line, parameters)!.Y.Should().Equal("stepsPerDay");
+    }
+
+    [Fact]
+    public async Task A_series_of_a_source_the_reader_lacks_the_scope_for_reads_nothing_and_says_so()
+    {
+        var harness = Arrange();
+        var services = StepServices(harness);
+
+        var output = await new RollingFiguresDataset().RunAsync(
+            Request(services, new RollingFiguresParameters { Source = ReportRollingSource.Steps }, Now.AddDays(-28), Now), CancellationToken.None);
+
+        output.Rows.Should().BeEmpty();
+        output.Sentence.Should().Be("Not shown: the token does not hold the 'stepcount.read' scope that steps needs.");
+    }
+
     [Fact]
     public async Task A_reader_limited_to_24_hours_gets_no_rows_and_the_panel_says_why()
     {
@@ -520,8 +574,8 @@ public class RollingFiguresDatasetTests
         { "\"windowDays\": 1.5", "windowDays", "Send a whole number." },
         { "\"every\": \"year\"", "every", "Send one of: day, week, month." },
         { "\"every\": 7", "every", "Send one of: day, week, month." },
-        { "\"source\": \"glucose_series\"", "source", "Send one of: glucose_statistics." },
-        { "\"source\": 3", "source", "Send one of: glucose_statistics." },
+        { "\"source\": \"glucose_series\"", "source", "Send one of: glucose_statistics, aid_use, system_events, steps, sleep." },
+        { "\"source\": 99", "source", "Send one of: glucose_statistics, aid_use, system_events, steps, sleep." },
         { "\"steps\": 5", "steps", "Not a known key. Keys here: name, source, windowDays, every." },
     };
 
@@ -550,16 +604,18 @@ public class RollingFiguresDatasetTests
         entry.Marks.Select(m => m.Name).Should().Equal("line", "points", "bars");
         entry.PanelKinds.Select(k => k.Name).Should().Equal("table");
         var properties = entry.Parameters.GetProperty("properties");
-        properties.GetProperty("source").GetProperty("enum").EnumerateArray().Select(e => e.GetString()).Should().Equal("glucose_statistics");
+        properties.GetProperty("source").GetProperty("enum").EnumerateArray().Select(e => e.GetString()).Should().Equal("glucose_statistics", "aid_use", "system_events", "steps", "sleep");
         properties.GetProperty("windowDays").GetProperty("minimum").GetDouble().Should().Be(1);
         properties.GetProperty("windowDays").GetProperty("maximum").GetDouble().Should().Be(90);
         properties.GetProperty("windowDays").GetProperty("default").GetInt32().Should().Be(14);
         properties.GetProperty("every").GetProperty("enum").EnumerateArray().Select(e => e.GetString()).Should().Equal("day", "week", "month");
         properties.GetProperty("every").GetProperty("default").GetString().Should().Be("week");
 
-        var facts = catalogue.FlagFacts.Where(f => f.Dataset == GlucoseStatisticsParameters.Name && f.Kind == "period").Select(f => f.Field.Name);
+        string[] sources = [GlucoseStatisticsParameters.Name, AidUseParameters.Name, SystemEventsParameters.Name, StepsParameters.Name, SleepParameters.Name];
+        var facts = sources.SelectMany(source => catalogue.FlagFacts.Where(f => f.Dataset == source && f.Kind == "period").Select(f => f.Field.Name));
         entry.Fields.Select(f => f.Name).Should().Equal([RollingFiguresDataset.TimeField, .. facts]);
         entry.Fields.Single(f => f.Name == "tdd").Permitted.Should().BeFalse("the reader lacks treatments.read");
+        entry.Fields.Single(f => f.Name == "stepsPerDay").Permitted.Should().BeFalse("the reader lacks stepcount.read");
         entry.Fields.Single(f => f.Name == "timeInOwnRange").Scope.Should().Be(Scope.TherapyRead);
         catalogue.FlagFacts.Should().NotContain(f => f.Dataset == RollingFiguresParameters.Name, "a series is not one figure a rule judges");
     }

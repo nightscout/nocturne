@@ -16,6 +16,22 @@ internal enum ReportRollingSource
     [Description("Glucose statistics")]
     [EnumMember(Value = GlucoseStatisticsParameters.Name), JsonStringEnumMemberName(GlucoseStatisticsParameters.Name)]
     GlucoseStatistics,
+
+    [Description("AID use")]
+    [EnumMember(Value = AidUseParameters.Name), JsonStringEnumMemberName(AidUseParameters.Name)]
+    AidUse,
+
+    [Description("Device alarms")]
+    [EnumMember(Value = SystemEventsParameters.Name), JsonStringEnumMemberName(SystemEventsParameters.Name)]
+    SystemEvents,
+
+    [Description("Steps")]
+    [EnumMember(Value = StepsParameters.Name), JsonStringEnumMemberName(StepsParameters.Name)]
+    Steps,
+
+    [Description("Sleep")]
+    [EnumMember(Value = SleepParameters.Name), JsonStringEnumMemberName(SleepParameters.Name)]
+    Sleep,
 }
 
 /// <summary>How far apart the steps of a <c>rolling_figures</c> series are, on the tenant's local calendar.</summary>
@@ -102,21 +118,42 @@ internal sealed class RollingFiguresDataset : ReportDataset<RollingFiguresParame
                 await span.Cache.InsulinAsync(span, cancellationToken);
         });
 
-    private static Source SourceOf(ReportRollingSource source) => source switch
+    /// <summary>A source the run's cache holds no read of: each window reads its own range.</summary>
+    private static Source Unshared(IReportDataset dataset, ReportDatasetParameters parameters) =>
+        new(dataset, parameters, (_, _) => Task.CompletedTask);
+
+    private static readonly IReadOnlyDictionary<ReportRollingSource, Source> Sources = new Dictionary<ReportRollingSource, Source>
     {
-        ReportRollingSource.GlucoseStatistics => GlucoseStatistics,
-        _ => throw new ArgumentOutOfRangeException(nameof(source), source, null),
+        [ReportRollingSource.GlucoseStatistics] = GlucoseStatistics,
+        [ReportRollingSource.AidUse] = Unshared(new AidUseDataset(), new AidUseParameters()),
+        [ReportRollingSource.SystemEvents] = Unshared(new SystemEventsDataset(), new SystemEventsParameters()),
+        [ReportRollingSource.Steps] = Unshared(new StepsDataset(), new StepsParameters()),
+        [ReportRollingSource.Sleep] = Unshared(new SleepDataset(), new SleepParameters()),
     };
 
+    /// <summary>The datasets a series can follow, in the order of <see cref="ReportRollingSource"/>: those with period facts.</summary>
+    internal static IReadOnlyList<IReportDataset> SourceDatasets { get; } =
+        [.. Enum.GetValues<ReportRollingSource>().Select(s => Sources[s].Dataset)];
+
+    private static Source SourceOf(ReportRollingSource source) =>
+        Sources.TryGetValue(source, out var found) ? found : throw new ArgumentOutOfRangeException(nameof(source), source, null);
+
+    private static IEnumerable<ReportField> PeriodFacts(IReportDataset dataset) =>
+        dataset.FieldsFor(ReportPanelKind.StatTiles).Where(f => f.FlagFact?.Kind == ReportFlagFactKind.Period);
+
     /// <summary>
-    /// The source's period facts as fields of a series: the same name, words, unit, colour and scope, judged by nothing.
+    /// Every source's period facts as fields of a series: the same name, words, unit and colour, judged by nothing. A
+    /// field takes its source's scope where it has none of its own and the source needs another than glucose statistics.
     /// A grid folds the steps in one slot to their mean and carries none into a slot without one.
     /// </summary>
     private static readonly IReadOnlyList<ReportField> ValueFields =
     [
-        .. GlucoseStatistics.Dataset.FieldsFor(ReportPanelKind.StatTiles)
-            .Where(f => f.FlagFact?.Kind == ReportFlagFactKind.Period)
-            .Select(f => f with { FlagFact = null, Aggregate = ReportAggregate.Mean }),
+        .. SourceDatasets.SelectMany(dataset => PeriodFacts(dataset).Select(f => f with
+        {
+            FlagFact = null,
+            Aggregate = ReportAggregate.Mean,
+            Scope = f.Scope ?? (dataset.RequiredScope == GlucoseStatistics.Dataset.RequiredScope ? null : dataset.RequiredScope),
+        })),
     ];
 
     public override string Label => "Rolling figures";
@@ -137,6 +174,12 @@ internal sealed class RollingFiguresDataset : ReportDataset<RollingFiguresParame
 
     public override ReportLayerBindings? DefaultBindings(ReportMark mark) =>
         new() { X = TimeField, Y = ["timeInRangePercent"] };
+
+    /// <summary>The source's first period fact.</summary>
+    public override ReportLayerBindings? DefaultBindings(ReportMark mark, RollingFiguresParameters parameters) =>
+        Sources.TryGetValue(parameters.Source, out var source)
+            ? new() { X = TimeField, Y = [PeriodFacts(source.Dataset).First().Name] }
+            : DefaultBindings(mark);
 
     public override TimeSpan DefaultRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
 
@@ -165,6 +208,12 @@ internal sealed class RollingFiguresDataset : ReportDataset<RollingFiguresParame
     {
         var source = SourceOf(parameters.Source);
         var heading = Heading(source, parameters);
+
+        if (!request.HasScope(source.Dataset.RequiredScope))
+        {
+            var refused = $"Not shown: the token does not hold the '{source.Dataset.RequiredScope}' scope that {source.Dataset.Name} needs.";
+            return new ReportDatasetOutput { Rows = [], Summary = $"{heading}.\n{refused}", Sentence = refused };
+        }
 
         if (request.HistoryClamped)
             return new ReportDatasetOutput
