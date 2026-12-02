@@ -103,7 +103,7 @@ public class MemberInviteController : ControllerBase
                     _tenantAccessor.TenantId, request.RoleIds, HttpContext.RequestAborted))
                 .Concat(request.DirectPermissions ?? []);
             if (MemberScopeResolver.IsExemptFromHistoryClamp(invitePermissions))
-                return Problem(detail: MemberScopeResolver.ExemptFromHistoryClampDetail, statusCode: 400);
+                return this.BadRequestProblem(MemberScopeResolver.ExemptFromHistoryClampDetail);
         }
 
         try
@@ -125,7 +125,7 @@ public class MemberInviteController : ControllerBase
         }
         catch (ArgumentException ex)
         {
-            return Problem(detail: ex.Message, statusCode: 400);
+            return this.BadRequestProblem(ex.Message);
         }
     }
 
@@ -179,7 +179,7 @@ public class MemberInviteController : ControllerBase
     public async Task<IActionResult> RemoveMember(Guid subjectId, CancellationToken ct)
     {
         if (IsCallersOwnMembership(subjectId))
-            return Problem(detail: SelfRemovalDetail, statusCode: 400);
+            return this.BadRequestProblem(SelfRemovalDetail);
 
         if (HttpContext.CallerGrantCeiling() is not { } ceiling)
             return this.CallerAccessFromTeamProblem();
@@ -194,7 +194,7 @@ public class MemberInviteController : ControllerBase
             return AccessFromTeamProblem();
         return result.Ok
             ? NoContent()
-            : Problem(detail: result.ErrorDescription, statusCode: 400);
+            : this.BadRequestProblem(result.ErrorDescription);
     }
 
     /// <summary>
@@ -237,7 +237,7 @@ public class MemberInviteController : ControllerBase
                 : invite.IsRevoked ? "This invite has been revoked."
                 : "This invite has reached its maximum uses.";
 
-            return Problem(detail: reason, statusCode: StatusCodes.Status400BadRequest);
+            return this.BadRequestProblem(reason);
         }
 
         var subjectId = HttpContext.GetSubjectId();
@@ -294,7 +294,7 @@ public class MemberInviteController : ControllerBase
             return this.ProblemWithCode(SelfAdmission.OwnInviteCode, result.ErrorDescription, StatusCodes.Status403Forbidden);
 
         if (!result.Success)
-            return Problem(detail: result.ErrorDescription, statusCode: 400);
+            return this.BadRequestProblem(result.ErrorDescription);
 
         return Ok(result);
     }
@@ -586,15 +586,15 @@ public class MemberInviteController : ControllerBase
             return outlasts;
 
         if (IsCallersOwnMembership(member.SubjectId))
-            return Problem(detail: SelfEditDetail, statusCode: 400);
+            return this.BadRequestProblem(SelfEditDetail);
 
         if (DeviceHolderDetail(member) is { } deviceHolder)
-            return Problem(detail: deviceHolder, statusCode: 400);
+            return this.BadRequestProblem(deviceHolder);
 
         if (request.RoleIds.Count == 0 && (direct.DirectPermissions == null || direct.DirectPermissions.Count == 0))
         {
             const string reason = "Cannot remove all roles when member has no direct permissions";
-            return Problem(detail: reason, statusCode: 400);
+            return this.BadRequestProblem(reason);
         }
 
         var held = direct.Roles.Select(r => r.RoleId).ToList();
@@ -617,9 +617,9 @@ public class MemberInviteController : ControllerBase
         switch (await _tenantService.ReplaceMemberRolesAsync(tenantId, member.Id, removed, added, ct))
         {
             case OwnerGuardedChange.LastOwner:
-                return Problem(detail: TenantOwnerFilter.LastOwnerRefusal, statusCode: 400);
+                return this.BadRequestProblem(TenantOwnerFilter.LastOwnerRefusal);
             case OwnerGuardedChange.OwnerAccessEnds:
-                return Problem(detail: AccessEndRequest.ClearBeforeOwnerDetail, statusCode: 400);
+                return this.BadRequestProblem(AccessEndRequest.ClearBeforeOwnerDetail);
             case OwnerGuardedChange.FromTeam:
                 return AccessFromTeamProblem();
         }
@@ -678,7 +678,7 @@ public class MemberInviteController : ControllerBase
         return await _tenantService.ReplaceMemberRolesAsync(
                 tenantId, member.Id, removed.Select(r => r.RoleId).ToList(), assigned ? [caretaker] : [], ct) switch
         {
-            OwnerGuardedChange.LastOwner => Problem(detail: TenantOwnerFilter.LastOwnerRefusal, statusCode: 400),
+            OwnerGuardedChange.LastOwner => this.BadRequestProblem(TenantOwnerFilter.LastOwnerRefusal),
             OwnerGuardedChange.FromTeam => AccessFromTeamProblem(),
             _ => NoContent(),
         };
@@ -723,15 +723,15 @@ public class MemberInviteController : ControllerBase
             return outlasts;
 
         if (IsCallersOwnMembership(member.SubjectId))
-            return Problem(detail: SelfEditDetail, statusCode: 400);
+            return this.BadRequestProblem(SelfEditDetail);
 
         if (DeviceHolderDetail(member) is { } deviceHolder)
-            return Problem(detail: deviceHolder, statusCode: 400);
+            return this.BadRequestProblem(deviceHolder);
 
         if ((request.DirectPermissions == null || request.DirectPermissions.Count == 0) && direct.Roles.Count == 0)
         {
             const string reason = "Cannot remove all permissions when member has no roles";
-            return Problem(detail: reason, statusCode: 400);
+            return this.BadRequestProblem(reason);
         }
 
         // The Public system subject serves the anonymous share viewer, so the granter's own
@@ -747,7 +747,7 @@ public class MemberInviteController : ControllerBase
             if (outsideShareVocabulary.Count > 0)
             {
                 var reason = $"Public access cannot be granted: {string.Join(", ", outsideShareVocabulary)}.";
-                return Problem(detail: reason, statusCode: 400);
+                return this.BadRequestProblem(reason);
             }
         }
         else
@@ -830,10 +830,10 @@ public class MemberInviteController : ControllerBase
         // The clamp is enforced in RLS via app.history_clamped, so lifting your own is a
         // self-widening edit — the same class the role and permission editors refuse.
         if (IsCallersOwnMembership(member.SubjectId))
-            return Problem(detail: SelfEditDetail, statusCode: 400);
+            return this.BadRequestProblem(SelfEditDetail);
 
         if (DeviceHolderDetail(member) is { } deviceHolder)
-            return Problem(detail: deviceHolder, statusCode: 400);
+            return this.BadRequestProblem(deviceHolder);
 
         if (!request.LimitTo24Hours && ceiling.HistoryClamped)
             return Problem(detail: HttpContextExtensions.HistoryCeilingDetail, statusCode: 403);
@@ -843,7 +843,7 @@ public class MemberInviteController : ControllerBase
                 member.HeldReasons.Count == 1
                     ? await _tenantRoleService.GetEffectivePermissionsAsync(id, ct)
                     : direct.EffectivePermissions()))
-            return Problem(detail: MemberScopeResolver.ExemptFromHistoryClampDetail, statusCode: 400);
+            return this.BadRequestProblem(MemberScopeResolver.ExemptFromHistoryClampDetail);
 
         await _members.SetLimitTo24HoursAsync(tenantId, member.Id, request.LimitTo24Hours, DateTime.UtcNow, ct);
 
@@ -897,10 +897,10 @@ public class MemberInviteController : ControllerBase
             return outlasts;
 
         if (IsCallersOwnMembership(member.SubjectId))
-            return Problem(detail: SelfEditDetail, statusCode: 400);
+            return this.BadRequestProblem(SelfEditDetail);
 
         if (member.IsSystemSubject)
-            return Problem(detail: AccessEndRequest.SystemSubjectDetail, statusCode: 400);
+            return this.BadRequestProblem(AccessEndRequest.SystemSubjectDetail);
 
         var now = time.GetUtcNow().UtcDateTime;
         var accessEndsAt = AccessEndRequest.Instant(request.AccessEndsAt);
@@ -910,7 +910,7 @@ public class MemberInviteController : ControllerBase
         return await _tenantService.SetMemberAccessEndAsync(tenantId, member.Id, accessEndsAt, now, ct) switch
         {
             OwnerGuardedChange.NotFound => NotFound(),
-            OwnerGuardedChange.OwnerAccessEnds => Problem(detail: AccessEndRequest.OwnerDetail, statusCode: 400),
+            OwnerGuardedChange.OwnerAccessEnds => this.BadRequestProblem(AccessEndRequest.OwnerDetail),
             OwnerGuardedChange.FromTeam => AccessFromTeamProblem(),
             _ => NoContent(),
         };
@@ -976,7 +976,7 @@ public class MemberInviteController : ControllerBase
     /// </summary>
     private ObjectResult GrantProblem(GrantCeilingViolation violation) =>
         violation.Code == GrantCeilingViolation.UnknownPermission
-            ? Problem(detail: violation.Description, statusCode: 400)
+            ? this.BadRequestProblem(violation.Description)
             : Problem(detail: violation.Description, statusCode: 403);
 
     /// <summary>
@@ -984,7 +984,7 @@ public class MemberInviteController : ControllerBase
     /// </summary>
     private ObjectResult RoleGrantProblem(RoleGrantValidation validation) =>
         validation.ErrorCode == RoleGrantValidation.ForeignRole
-            ? Problem(detail: validation.ErrorDescription, statusCode: 400)
+            ? this.BadRequestProblem(validation.ErrorDescription)
             : Problem(detail: validation.ErrorDescription, statusCode: 403);
 
     /// <summary>

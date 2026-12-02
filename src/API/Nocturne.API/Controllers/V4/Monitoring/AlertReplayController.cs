@@ -51,7 +51,7 @@ public class AlertReplayController : ControllerBase
         }
         catch (ReplayWindowTooLargeException ex)
         {
-            return Problem(detail: ex.Message, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(ex.Message);
         }
         catch (ReplayStepLimitException ex)
         {
@@ -81,7 +81,7 @@ public class AlertReplayController : ControllerBase
         }
         catch (ReplayWindowTooLargeException ex)
         {
-            return Problem(detail: ex.Message, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(ex.Message);
         }
         catch (ReplayStepLimitException ex)
         {
@@ -122,9 +122,9 @@ public class AlertReplayController : ControllerBase
     private ObjectResult? Invalid(ReplayRuleDefinition rule)
     {
         if (rule.OnUnknown is not null && !AlertRuleOnUnknown.IsKnown(rule.OnUnknown))
-            return Problem(detail: AlertRuleOnUnknown.InvalidMessage, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(AlertRuleOnUnknown.InvalidMessage);
         if (!AlertRuleGlucoseFreshness.IsValid(rule.GlucoseFreshnessMinutes))
-            return Problem(detail: AlertRuleGlucoseFreshness.InvalidMessage, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(AlertRuleGlucoseFreshness.InvalidMessage);
         return null;
     }
 

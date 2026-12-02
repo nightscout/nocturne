@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Controllers.V4.Base;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.Core.Contracts.Auth;
@@ -82,7 +83,7 @@ public class AccessRequestController(
             case ApproveAccessRequestOutcome.Approved:
                 return Ok();
             case ApproveAccessRequestOutcome.NothingGranted:
-                return Problem(detail: "At least one role or direct permission is required", statusCode: 400, title: "Bad Request");
+                return this.BadRequestProblem("At least one role or direct permission is required");
             case ApproveAccessRequestOutcome.RoleGrantRefused:
                 var foreignRole = result.RoleGrant!.ErrorCode == RoleGrantValidation.ForeignRole;
                 return Problem(

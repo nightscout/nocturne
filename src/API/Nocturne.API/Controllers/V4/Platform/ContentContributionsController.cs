@@ -106,19 +106,19 @@ public class ContentContributionsController(
         // into a branch name, a commit message and a PR body.
         if (request.Path.Length > ContributionValidation.MaxPathLength
             || !GitHubContentService.AllowedPathPattern().IsMatch(request.Path))
-            return Problem(detail: "Path must be a portal blog or docs .svx file", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Path must be a portal blog or docs .svx file");
 
         if (string.IsNullOrWhiteSpace(request.Content)
             || System.Text.Encoding.UTF8.GetByteCount(request.Content) > MaxContentBytes)
-            return Problem(detail: "Content is required and must be under 512 KB", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Content is required and must be under 512 KB");
 
         if (string.IsNullOrWhiteSpace(request.Title)
             || request.Title.Length > MaxTitleLength
             || request.Title.Any(char.IsControl))
-            return Problem(detail: $"Title is required, must be under {MaxTitleLength} characters, and cannot contain control characters", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem($"Title is required, must be under {MaxTitleLength} characters, and cannot contain control characters");
 
         return ContributionValidation.ValidateContributor(request.Contributor, request.Note) is { } reason
-            ? Problem(detail: reason, statusCode: 400, title: "Bad Request")
+            ? this.BadRequestProblem(reason)
             : null;
     }
 }

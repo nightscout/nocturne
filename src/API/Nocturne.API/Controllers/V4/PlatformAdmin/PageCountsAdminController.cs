@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Services.Telemetry;
 using Nocturne.Core.Contracts.Telemetry;
 
@@ -35,7 +36,7 @@ public class PageCountsAdminController(IPageViewCountStore store, TimeProvider t
         var last = to ?? DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
         var first = from ?? last.AddDays(-(DefaultDays - 1));
         if (first > last)
-            return Problem(detail: "from must not be after to", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("from must not be after to");
 
         return Ok(await store.ReadAsync(first, last, ct));
     }

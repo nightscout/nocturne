@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.Core.Models.Authorization;
@@ -103,7 +104,7 @@ public class SetupAlertsController(AlertSetupService alerts) : ControllerBase
         }
         catch (ArgumentException e)
         {
-            return Problem(detail: e.Message, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(e.Message);
         }
         catch (InvalidOperationException e)
         {

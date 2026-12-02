@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Health.Oura;
 using Nocturne.Connectors.Oura.Export;
@@ -67,7 +68,7 @@ public class OuraController(OuraImportJobService imports, ITenantAccessor tenant
         }
         catch (OuraExportException ex)
         {
-            return Problem(statusCode: StatusCodes.Status400BadRequest, detail: ex.Code);
+            return this.BadRequestProblem(ex.Code);
         }
 
         try

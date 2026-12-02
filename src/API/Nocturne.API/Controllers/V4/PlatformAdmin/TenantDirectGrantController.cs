@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.Authentication;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
@@ -67,8 +68,7 @@ public class TenantDirectGrantController : ControllerBase
         if (!await _tenantMemberService.IsMemberAsync(request.SubjectId, tenantId, ct)
             || await _subjects.GetSignInStateAsync(request.SubjectId, ct) is not { IsActive: true })
         {
-            return Problem(
-                detail: "Subject is not a member of this tenant", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Subject is not a member of this tenant");
         }
 
         var result = await _directGrantService.CreateAsync(
@@ -82,7 +82,7 @@ public class TenantDirectGrantController : ControllerBase
 
         if (result.Error != null)
         {
-            return Problem(detail: result.Error, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(result.Error);
         }
 
         return Ok(result.Response);

@@ -241,6 +241,6 @@ public static class V4ReadLimits
 public static class V4Problems
 {
     /// <summary>The 400 problem a V4 action answers a refused request with.</summary>
-    public static ObjectResult BadRequestProblem(this ControllerBase controller, string detail) =>
+    public static ObjectResult BadRequestProblem(this ControllerBase controller, string? detail) =>
         controller.Problem(detail: detail, statusCode: 400, title: "Bad Request");
 }

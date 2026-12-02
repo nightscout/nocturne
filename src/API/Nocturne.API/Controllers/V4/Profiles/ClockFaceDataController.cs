@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Platform;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -87,7 +88,7 @@ public class ClockFaceDataController(
     public async Task<ActionResult<ClockFaceData>> PreviewClockFaceData([FromBody] ClockFaceConfig config)
     {
         if (config.Validate() is { } configError)
-            return Problem(detail: configError, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(configError);
 
         return Ok(await data.ReadAsync(config, PreviewScopes(), HttpContext.RequestAborted));
     }
@@ -109,7 +110,7 @@ public class ClockFaceDataController(
     public async Task<ActionResult<ClockFaceChart>> PreviewClockFaceChart([FromBody] ClockFaceConfig config)
     {
         if (config.Validate() is { } configError)
-            return Problem(detail: configError, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(configError);
 
         return Ok(await data.ReadChartAsync(config, PreviewScopes(), HttpContext.RequestAborted));
     }

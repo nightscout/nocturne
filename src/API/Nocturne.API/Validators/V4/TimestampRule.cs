@@ -1,5 +1,6 @@
 using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Controllers.V4.Base;
 
 namespace Nocturne.API.Validators.V4;
 
@@ -30,5 +31,5 @@ public static class TimestampRule
 
     /// <summary>A 400 whose detail is <see cref="Message"/>, for a check an action makes itself.</summary>
     public static ObjectResult TimestampRequiredProblem(this ControllerBase controller)
-        => controller.Problem(detail: Message, statusCode: 400, title: "Bad Request");
+        => controller.BadRequestProblem(Message);
 }

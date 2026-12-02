@@ -144,7 +144,7 @@ public class BolusController(
             [.. models.Select((m, i) => ((IDeviceAttributed)m, requests[i].PatientDeviceId))],
             patientDevices, deviceStamper, DeviceAttributionCategories.Bolus, batchSource: null, ct);
 
-        return error is null ? null : Problem(detail: error, statusCode: 400, title: "Bad Request");
+        return error is null ? null : this.BadRequestProblem(error);
     }
 
     /// <summary>
@@ -179,7 +179,7 @@ public class BolusController(
             model, requested, existing, patientDevices, deviceStamper,
             DeviceAttributionCategories.Bolus, ct);
 
-        return error is null ? null : Problem(detail: error, statusCode: 400, title: "Bad Request");
+        return error is null ? null : this.BadRequestProblem(error);
     }
 
     private async Task EnrichInsulinContextAsync(Bolus model, Guid? patientInsulinId, CancellationToken ct)

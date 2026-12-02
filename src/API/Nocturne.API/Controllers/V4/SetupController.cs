@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
+using Nocturne.API.Controllers.V4.Base;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.Core.Contracts;
@@ -109,11 +110,11 @@ public partial class SetupController : ControllerBase
             return SetupAlreadyComplete();
 
         if (string.IsNullOrWhiteSpace(request.Slug) || string.IsNullOrWhiteSpace(request.DisplayName))
-            return Problem(detail: "Slug and display name are required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Slug and display name are required");
 
         var validation = await _tenantService.ValidateSlugAsync(request.Slug, ct);
         if (!validation.IsValid)
-            return Problem(detail: validation.Message, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(validation.Message);
 
         var result = await _tenantService.CreateWithoutOwnerAsync(
             request.Slug, request.DisplayName, ct: ct);
@@ -178,11 +179,11 @@ public partial class SetupController : ControllerBase
             return error;
 
         if (string.IsNullOrWhiteSpace(request.Username) || string.IsNullOrWhiteSpace(request.DisplayName))
-            return Problem(detail: "Username and display name are required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Username and display name are required");
 
         var normalizedUsername = UsernameRules.Normalize(request.Username);
         if (UsernameRules.Refusal(normalizedUsername) is { } usernameRefusal)
-            return Problem(detail: usernameRefusal, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(usernameRefusal);
 
         var (subjectId, ownerRefusal) =
             await EnsureOwnerSubjectAsync(tenant!, request.DisplayName.Trim(), normalizedUsername, ct);
@@ -226,7 +227,7 @@ public partial class SetupController : ControllerBase
             return error;
 
         if (string.IsNullOrEmpty(request.ChallengeToken))
-            return Problem(detail: "Challenge token is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Challenge token is required");
 
         // The enrolling subject is looked up here rather than taken from the challenge token, and
         // the challenge must have been minted by OwnerOptions (PasskeyRegistrationFlow.SetupOwner).
@@ -306,14 +307,14 @@ public partial class SetupController : ControllerBase
             return error;
 
         if (string.IsNullOrWhiteSpace(request.Username) || string.IsNullOrWhiteSpace(request.DisplayName))
-            return Problem(detail: "Username and display name are required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Username and display name are required");
 
         var normalizedUsername = UsernameRules.Normalize(request.Username);
         if (UsernameRules.Refusal(normalizedUsername) is { } usernameRefusal)
-            return Problem(detail: usernameRefusal, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(usernameRefusal);
 
         if (request.ProviderId == Guid.Empty)
-            return Problem(detail: "Provider ID is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Provider ID is required");
 
         var (subjectId, ownerRefusal) =
             await EnsureOwnerSubjectAsync(tenant!, request.DisplayName.Trim(), normalizedUsername, ct);
@@ -335,9 +336,7 @@ public partial class SetupController : ControllerBase
         catch (InvalidOperationException ex)
         {
             _logger.LogWarning(ex, "Failed to generate setup OIDC authorization URL");
-            return Problem(
-                detail: "We couldn't reach that sign-in provider. Try another one, or check the provider settings.",
-                statusCode: 400);
+            return this.BadRequestProblem("We couldn't reach that sign-in provider. Try another one, or check the provider settings.");
         }
     }
 
@@ -630,10 +629,10 @@ public partial class SetupController : ControllerBase
         this.ProblemWithCode("owner_already_exists", "This tenant already has an owner.", StatusCodes.Status409Conflict, "Conflict");
 
     private ObjectResult StartSetupAgain() =>
-        Problem(detail: "Start setup again to create the owner account", statusCode: 400, title: "Bad Request");
+        this.BadRequestProblem("Start setup again to create the owner account");
 
     private ObjectResult UsernameTaken() =>
-        Problem(detail: "This username is already taken", statusCode: 400, title: "Bad Request");
+        this.BadRequestProblem("This username is already taken");
 
     private ObjectResult OwnerRoleMissing() =>
         Problem(

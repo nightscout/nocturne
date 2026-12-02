@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Microsoft.AspNetCore.RateLimiting;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Extensions;
 using Nocturne.API.Middleware.Handlers;
@@ -92,11 +93,11 @@ public class GuestLinkController : ControllerBase
         }
         catch (ArgumentException ex)
         {
-            return Problem(detail: ex.Message, statusCode: StatusCodes.Status400BadRequest, title: "Bad Request");
+            return this.BadRequestProblem(ex.Message);
         }
         catch (InvalidOperationException ex)
         {
-            return Problem(detail: ex.Message, statusCode: StatusCodes.Status400BadRequest, title: "Bad Request");
+            return this.BadRequestProblem(ex.Message);
         }
     }
 
@@ -204,10 +205,7 @@ public class GuestLinkController : ControllerBase
         var result = await _guestLinkService.ActivateAsync(request.Code, ip, userAgent, ct);
 
         if (!result.Success || result.Session is null)
-            return Problem(
-                detail: result.Error ?? "That code could not be redeemed.",
-                statusCode: StatusCodes.Status400BadRequest,
-                title: "Bad Request");
+            return this.BadRequestProblem(result.Error ?? "That code could not be redeemed.");
 
         _guestSessionHandler.SetGuestSessionCookie(
             HttpContext,

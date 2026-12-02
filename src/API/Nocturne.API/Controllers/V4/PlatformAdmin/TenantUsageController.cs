@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -58,9 +59,9 @@ public class TenantUsageController(ITenantUsageReader usage, TimeProvider time) 
             return Forbid();
 
         if (offset < 0)
-            return Problem(detail: "offset must not be negative.", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("offset must not be negative.");
         if (limit is < 1 or > MaxLimit)
-            return Problem(detail: $"limit must be from 1 to {MaxLimit}.", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem($"limit must be from 1 to {MaxLimit}.");
 
         var generatedAt = time.GetUtcNow().UtcDateTime;
         var tenants = await usage.ReadAsync(tenantId, offset, limit, StaleAfter, ct);

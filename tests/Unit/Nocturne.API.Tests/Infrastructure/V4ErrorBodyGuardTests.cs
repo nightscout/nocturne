@@ -13,6 +13,9 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// <remarks>
 /// A source scan, so a backstop and not a proof: it does not see <c>new ObjectResult(body) { StatusCode = 400 }</c>
 /// or <c>StatusCode(status, body)</c> with the status in a variable.
+/// The inline 400 problem scan reads only a <c>statusCode:</c> named argument or a <c>Status =</c> initializer
+/// with a literal 400, within a call nested at most two parentheses deep, so it does not see a status passed
+/// by position, held in a variable, or set in a <c>ProblemWithCode</c> call.
 /// </remarks>
 [Trait("Category", "Unit")]
 public class V4ErrorBodyGuardTests
@@ -35,6 +38,69 @@ public class V4ErrorBodyGuardTests
     [
         ($"{Folder}/Monitoring/AlertRulesController.cs", "new ReferencingRulesResponse("),
     ];
+
+    private static readonly Regex InlineBadRequestProblem = new(
+        @"\bProblem\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*?\bstatusCode:\s*(?:400|StatusCodes\.Status400BadRequest)\b"
+        + @"|\bStatus\s*=\s*(?:400|StatusCodes\.Status400BadRequest)\b");
+
+    /// <summary>
+    /// The 400 problems built inline because <c>BadRequestProblem</c> cannot say them, by the file and the
+    /// start of the call with its whitespace collapsed.
+    /// </summary>
+    private static readonly (string Path, string Call, string Reason)[] InlineBadRequestProblems =
+    [
+        ($"{Folder}/Base/V4ReadLimits.cs", "Problem(detail: detail, statusCode: 400", "the builder itself"),
+        ($"{Folder}/Connectors/ConfigurationController.cs", "Status = StatusCodes.Status400BadRequest", "a ValidationProblemDetails body"),
+        ($"{Folder}/Monitoring/AlertRulesController.cs", "Status = StatusCodes.Status400BadRequest", "a ValidationProblemDetails body"),
+        ($"{Folder}/PlatformAdmin/PlatformSettingsController.cs", "Status = StatusCodes.Status400BadRequest", "a ValidationProblemDetails body"),
+        ($"{Folder}/PlatformAdmin/TenantController.cs", "Problem( detail: result.ErrorDescription, statusCode: 400", "its title is the detail"),
+        ($"{Folder}/PlatformAdmin/TenantController.cs", "Problem( detail: \"This provider account is already linked", "carries an extension"),
+        ($"{Folder}/SetupController.cs", "Problem(detail: \"Passkey registration failed during setup\"", "its title is Registration Failed"),
+    ];
+
+    [Fact]
+    public void NoV4ControllerBuildsABadRequestProblemInline()
+    {
+        var sites = InlineBadRequestSites();
+
+        sites.Where(site => !InlineBadRequestProblems.Any(allowed => Excuses(allowed, site)))
+            .Select(site => $"{site.Path}: {site.Call}")
+            .Should().BeEmpty("a 400 problem goes through V4Problems.BadRequestProblem, so every refusal shares one title and body");
+        InlineBadRequestProblems.Where(allowed => !sites.Any(site => Excuses(allowed, site)))
+            .Select(allowed => $"{allowed.Path}: {allowed.Call}")
+            .Should().BeEmpty("an allowlist entry that no longer matches a call hides nothing and is stale");
+    }
+
+    [Theory]
+    [InlineData("return Problem(detail: \"no\", statusCode: 400, title: \"Bad Request\");")]
+    [InlineData("return Problem(\n    detail: \"no\",\n    statusCode: 400,\n    title: \"Bad Request\");")]
+    [InlineData("return Problem(detail: \"no\", statusCode: StatusCodes.Status400BadRequest);")]
+    [InlineData("return controller.Problem(statusCode: StatusCodes.Status400BadRequest, detail: ex.Code);")]
+    [InlineData("return Problem(detail: Describe(x, Format(y)), statusCode: 400);")]
+    [InlineData("return ValidationProblem(new ValidationProblemDetails(errors) { Status = StatusCodes.Status400BadRequest });")]
+    [InlineData("var problem = new ProblemDetails { Status = 400 };")]
+    public void TheGuardSeesAnInlineBadRequestProblem(string source) =>
+        InlineBadRequestProblem.IsMatch(source).Should().BeTrue();
+
+    [Theory]
+    [InlineData("return this.BadRequestProblem(\"x\");")]
+    [InlineData("return Problem(detail: \"gone\", statusCode: 404, title: \"Not Found\");")]
+    [InlineData("return Problem(\n    detail: Describe(x),\n    statusCode: StatusCodes.Status404NotFound);")]
+    [InlineData("return Problem(detail: \"no\", statusCode: 409);\nvar other = 400;")]
+    [InlineData("return this.ProblemWithCode(\"code\", \"no\", StatusCodes.Status400BadRequest);")]
+    [InlineData("var problem = new ProblemDetails { Status = StatusCodes.Status404NotFound };")]
+    public void TheGuardPassesAProblemThatIsNotAnInlineBadRequest(string source) =>
+        InlineBadRequestProblem.IsMatch(source).Should().BeFalse();
+
+    [Fact]
+    public void TheGuardReadsTheWholeOfAMultiLineCallAndNothingPastIt()
+    {
+        const string source = "return Problem(\n    detail: \"no\",\n    statusCode: 404);\nreturn Problem(detail: \"no\", statusCode: 400);";
+
+        var calls = InlineBadRequestProblem.Matches(source).Select(match => match.Value).ToList();
+
+        calls.Should().ContainSingle().Which.Should().StartWith("Problem(detail: \"no\"");
+    }
 
     [Fact]
     public void NoV4ControllerAnswersNotFoundWithABody() =>
@@ -103,14 +169,29 @@ public class V4ErrorBodyGuardTests
         PlainBodies(RefusalWithBody, alertRules, "return Conflict(new { message });").Should().ContainSingle();
     }
 
-    private static List<string> OffendersOf(Regex shape)
+    private static List<string> OffendersOf(Regex shape) =>
+        V4Sources()
+            .Where(file => !file.Path.StartsWith($"{Folder}/DevOnly/", StringComparison.Ordinal))
+            .Where(file => PlainBodies(shape, file.Path, file.Source).Any())
+            .Select(file => file.Path)
+            .ToList();
+
+    private static List<(string Path, string Call)> InlineBadRequestSites() =>
+        V4Sources()
+            .SelectMany(file => InlineBadRequestProblem.Matches(file.Source)
+                .Select(match => (file.Path, Call: string.Join(' ', match.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)))))
+            .ToList();
+
+    private static bool Excuses((string Path, string Call, string Reason) allowed, (string Path, string Call) site) =>
+        allowed.Path == site.Path && site.Call.StartsWith(allowed.Call, StringComparison.Ordinal);
+
+    private static List<(string Path, string Source)> V4Sources()
     {
         var root = RepositoryRoot();
         return Directory.EnumerateFiles(Path.Join(root, Folder), "*.cs", SearchOption.AllDirectories)
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
-            .Where(path => !path.StartsWith($"{Folder}/DevOnly/", StringComparison.Ordinal))
-            .Where(path => PlainBodies(shape, path, string.Join('\n', File.ReadLines(Path.Join(root, path))
-                .Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal)))).Any())
+            .Select(path => (path, string.Join('\n', File.ReadLines(Path.Join(root, path))
+                .Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal)))))
             .ToList();
     }
 

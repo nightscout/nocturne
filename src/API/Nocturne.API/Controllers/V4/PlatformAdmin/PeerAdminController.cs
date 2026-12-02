@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Models.Peers;
 using Nocturne.API.Services.Peers;
 using Nocturne.Core.Contracts.Auth;
@@ -138,10 +139,7 @@ public class PeerAdminController(
     {
         if (await rules.SetAsync(request.Address, request.Disposition, ct) is not { } rule)
         {
-            return Problem(
-                detail: "A server address is https, a host and an optional port, with no path.",
-                statusCode: StatusCodes.Status400BadRequest,
-                title: "Bad Request");
+            return this.BadRequestProblem("A server address is https, a host and an optional port, with no path.");
         }
 
         await audit.LogPeerChangeAsync(
