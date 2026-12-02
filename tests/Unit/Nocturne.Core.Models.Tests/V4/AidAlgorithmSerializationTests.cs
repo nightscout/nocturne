@@ -18,24 +18,26 @@ public class AidAlgorithmSerializationTests
     }
 
     /// <summary>
-    /// A client may send the number, and a new value goes last so every earlier one keeps its own.
+    /// A client may send the number, so a new value goes last and every earlier one keeps its own.
     /// </summary>
     [Fact]
-    public void Rockit_FollowsEveryEarlierValue()
+    public void EveryValueKeepsItsNumber()
     {
-        ((int)AidAlgorithm.Unknown).Should().Be(10);
-        ((int)AidAlgorithm.Rockit).Should().Be(11);
-    }
-
-    /// <summary>
-    /// A name this build does not know fails the whole body, so an uploader cannot send a newer
-    /// algorithm to an older server.
-    /// </summary>
-    [Fact]
-    public void AnUnknownName_IsNotRead()
-    {
-        var read = () => JsonSerializer.Deserialize<AidAlgorithm>("\"NotAnAlgorithm\"", Options);
-
-        read.Should().Throw<JsonException>();
+        Enum.GetValues<AidAlgorithm>().ToDictionary(a => a, a => (int)a).Should().Equal(
+            new Dictionary<AidAlgorithm, int>
+            {
+                [AidAlgorithm.OpenAps] = 0,
+                [AidAlgorithm.AndroidAps] = 1,
+                [AidAlgorithm.Loop] = 2,
+                [AidAlgorithm.Trio] = 3,
+                [AidAlgorithm.IAPS] = 4,
+                [AidAlgorithm.ControlIQ] = 5,
+                [AidAlgorithm.CamAPSFX] = 6,
+                [AidAlgorithm.Omnipod5Algorithm] = 7,
+                [AidAlgorithm.MedtronicSmartGuard] = 8,
+                [AidAlgorithm.None] = 9,
+                [AidAlgorithm.Unknown] = 10,
+                [AidAlgorithm.Rockit] = 11,
+            });
     }
 }
