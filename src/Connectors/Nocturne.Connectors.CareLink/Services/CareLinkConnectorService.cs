@@ -376,7 +376,7 @@ public class CareLinkConnectorService
 
         try
         {
-            var systemEvent = CareLinkSystemEventMapper.Map(data.LastAlarm, pumpOffsetMs, data.CurrentServerTime);
+            var systemEvent = CareLinkSystemEventMapper.Map(data.LastAlarm, pumpOffsetMs);
             if (systemEvent != null)
                 await PublishRecordTypeAsync(result, activeTypes,
                     [systemEvent], config, cancellationToken,

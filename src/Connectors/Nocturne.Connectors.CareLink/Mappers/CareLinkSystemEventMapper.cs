@@ -11,7 +11,7 @@ public static class CareLinkSystemEventMapper
 {
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<CareLinkConnectorConfiguration>();
 
-    public static SystemEvent? Map(CareLinkAlarm? alarm, double pumpOffsetMs, long serverTimeMs)
+    public static SystemEvent? Map(CareLinkAlarm? alarm, double pumpOffsetMs)
     {
         if (alarm == null || string.IsNullOrEmpty(alarm.Datetime))
             return null;
