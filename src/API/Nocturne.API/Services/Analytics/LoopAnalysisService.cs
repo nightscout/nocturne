@@ -316,7 +316,7 @@ internal sealed partial class LoopAnalysisService(
 
         return LoopAnalysisMask.OpenLoop(
             SpansOf(spans, StateSpanCategory.PumpMode, to)
-                .Where(s => s.Span.State is nameof(PumpModeState.Manual) or nameof(PumpModeState.Off))
+                .Where(s => PumpModeLines.ModeOf(s.Span.State) is PumpModeState.Manual or PumpModeState.Off)
                 .Select(s => s.Interval),
             pumps.Where(p => p.AidAlgorithm == AidAlgorithm.None).Select(Window),
             pumps.Where(p => p.AidAlgorithm != AidAlgorithm.None).Select(Window),

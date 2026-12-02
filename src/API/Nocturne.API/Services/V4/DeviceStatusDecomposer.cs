@@ -1279,7 +1279,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
 
         var transition = TransitionOf(snapshot);
         var state = mode.ToString();
-        bool LineMate(string? other) => other != state && PumpModeLines.OnOneLine(other, state);
+        bool LineMate(string? other) => PumpModeLines.ModeOf(other) != mode && PumpModeLines.OnOneLine(other, state);
         var pumpModes = spans[StateSpanCategory.PumpMode];
 
         // A span already keyed to this snapshot was opened by it; upserting it again would reopen it.
@@ -1294,7 +1294,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             : PumpModeSpanClock.OvertakenEnd(s, transition, openerOf(s));
         var line = PumpModeSpanClock.OpenAfterRelease(pumpModes, s => PumpModeLines.OnOneLine(s, state), EndOf);
         var touched = End(line, EndOf, spans);
-        if (folded || pumpModes.Any(s => s.State == state && s.EndTimestamp == null))
+        if (folded || pumpModes.Any(s => PumpModeLines.ModeOf(s.State) == mode && s.EndTimestamp == null))
             return touched;
 
         // The store ends a span where the next of its line starts, so this span would end a newer mode. One a
