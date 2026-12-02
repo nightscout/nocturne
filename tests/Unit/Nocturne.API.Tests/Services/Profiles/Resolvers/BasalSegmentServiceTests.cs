@@ -97,14 +97,14 @@ public sealed class BasalSegmentServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ANamedProfile_IsReadOverTheWholeWindow_UnderTheAdjustmentInForceAtItsStart()
+    public async Task ANamedProfile_IsReadOverTheWholeWindow_UnderTheAdjustmentInForceAtEachInstant()
     {
         _activeProfile
             .Setup(a => a.GetProfileSpansForRangeAsync(From, To, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new ProfileSpan("Default", From, From + Hour, null), new ProfileSpan("Default", From + Hour, To, new CircadianAdjustment(200, 0))]);
-        _activeProfile
-            .Setup(a => a.GetCircadianAdjustmentAsync(From, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CircadianAdjustment(50, 0));
+            .ReturnsAsync([
+                new ProfileSpan("Default", From, From + Hour, new CircadianAdjustment(50, 0)),
+                new ProfileSpan("Default", From + Hour, To, new CircadianAdjustment(200, 0)),
+            ]);
         _schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
             .ReturnsAsync([Version(From, 0.7)]);
         _schedules.Setup(r => r.GetByProfileNameAsync("Night", It.IsAny<CancellationToken>()))
@@ -112,9 +112,28 @@ public sealed class BasalSegmentServiceTests : IDisposable
 
         var segments = await Service().GetSegmentsAsync(From, To, "Night").ToListAsync();
 
-        segments.Should().NotBeEmpty().And.OnlyContain(s => s.ProfileName == "Night" && s.UnitsPerHour == 0.4);
+        segments.Should().OnlyContain(s => s.ProfileName == "Night");
+        segments.Where(s => s.StartMills < From + Hour)
+            .Should().NotBeEmpty().And.OnlyContain(s => s.UnitsPerHour == 0.4 && s.EndMills <= From + Hour);
+        segments.Where(s => s.StartMills >= From + Hour)
+            .Should().NotBeEmpty().And.OnlyContain(s => s.UnitsPerHour == 1.6);
         segments[0].StartMills.Should().Be(From);
         segments[^1].EndMills.Should().Be(To);
+    }
+
+    [Fact]
+    public async Task ANamedProfile_IsReadFromTheStore_NotFromTheActivationsOwnSchedules()
+    {
+        _activeProfile
+            .Setup(a => a.GetProfileSpansForRangeAsync(From, To, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ProfileSpan("Default", From, To, null,
+                new ProfileActivationSnapshot { Basal = [new ScheduleEntry { Time = "00:00", TimeAsSeconds = 0, Value = 2.0 }] })]);
+        _schedules.Setup(r => r.GetByProfileNameAsync("Night", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Version(From, 0.8, "Night")]);
+
+        var segments = await Service().GetSegmentsAsync(From, To, "Night").ToListAsync();
+
+        segments.Should().NotBeEmpty().And.OnlyContain(s => s.UnitsPerHour == 0.8);
     }
 
     [Fact]

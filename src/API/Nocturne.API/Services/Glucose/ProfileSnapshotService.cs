@@ -1,3 +1,4 @@
+using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -15,10 +16,10 @@ namespace Nocturne.API.Services.Glucose;
 /// <remarks>
 /// This mirrors <see cref="IPredictionService"/>'s per-instant oref profile
 /// (<c>PredictionService.GetProfileAsync</c>) but resolved across the whole window rather than
-/// at a single anchor. It reuses existing machinery only — <see cref="ITherapyTimelineResolver"/>
-/// for profile/CCP segmentation, the snapshot evaluators for schedule lookup,
-/// <see cref="IBasalSegmentService"/> for the scheduled basal, and <see cref="ITargetRangeResolver"/>
-/// for targets — and introduces no new resolution logic.
+/// at a single anchor. It adds no resolution logic of its own. <see cref="ITherapyTimelineResolver"/>
+/// cuts the window by profile and CCP, the snapshot evaluators look up the schedules,
+/// <see cref="IBasalSegmentService"/> gives the scheduled basal and <see cref="ITargetRangeResolver"/>
+/// gives the targets.
 /// </remarks>
 public interface IProfileSnapshotService
 {
@@ -80,24 +81,24 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
         var curve = bolus?.Curve ?? DefaultCurve;
 
         var response = new ProfileSnapshotResponse { FetchedAtMills = nowMills };
-        var basal = new ScheduledRates(await (profileId is null
+        var basalSegments = await (profileId is null
                 ? _basalSegments.GetSegmentsAsync(nowMills, windowEnd, ct)
                 : _basalSegments.GetSegmentsAsync(nowMills, windowEnd, profileId, ct))
-            .ToListAsync(ct));
+            .ToListAsync(ct);
+        var basal = new ScheduledBasal(basalSegments, []);
 
         if (!await _therapySettings.HasDataAsync(ct))
         {
             response.UsesDefaults = true;
             for (var start = nowMills; start < windowEnd;)
             {
-                var rate = basal.At(start);
-                var end = basal.NextChange(start, windowEnd);
+                var end = NextBasalChange(basalSegments, basal, start, windowEnd);
                 response.Segments.Add(new ProfileSnapshotSegment
                 {
                     StartMills = start,
                     EndMills = end,
                     Dia = bolus is { Dia: > 0 } ? bolus.Dia : TherapySnapshot.DefaultDia,
-                    Basal = rate,
+                    Basal = basal.At(start) ?? 0,
                     Sens = DefaultSens,
                     CarbRatio = DefaultCarbRatio,
                     MinBg = DefaultMinBg,
@@ -123,7 +124,7 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
             {
                 var scalars = await ScalarsAtAsync(snap, basal, t, profileId, targetCache, ct);
 
-                var stretchEnd = basal.NextChange(t, segment.EndMills);
+                var stretchEnd = NextBasalChange(basalSegments, basal, t, segment.EndMills);
                 var tNext = stretchEnd;
                 for (var c = t + StepMillis; c < stretchEnd; c += StepMillis)
                 {
@@ -160,12 +161,13 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
 
     private readonly record struct Targets(double Low, double High, bool IsDefault);
 
+    /// <summary>Basal is 0 where no schedule is in force, as the server's oref run takes it.</summary>
     private readonly record struct Scalars(
         double Sens, double CarbRatio, double Basal, double MinBg, double MaxBg, bool DefaultTargets);
 
     private async Task<Scalars> ScalarsAtAsync(
         TherapySnapshot snap,
-        ScheduledRates basal,
+        ScheduledBasal basal,
         long t,
         string? profileId,
         Dictionary<int, Targets> targetCache,
@@ -183,34 +185,23 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
         return new Scalars(
             snap.SensitivityAt(t),
             snap.CarbRatioAt(t),
-            basal.At(t),
+            basal.At(t) ?? 0,
             target.Low,
             target.High,
             target.IsDefault);
     }
 
-    /// <summary>The scheduled basal over the window; 0 where no schedule is in force, as the server's oref run takes it.</summary>
-    private sealed class ScheduledRates(IReadOnlyList<BasalSegment> segments)
+    /// <summary>
+    /// The first segment edge after <paramref name="t"/> where the basal sent changes, else <paramref name="limit"/>.
+    /// A 0 U/h entry and no schedule both send 0, so the edge between them is not a change.
+    /// </summary>
+    private static long NextBasalChange(IReadOnlyList<BasalSegment> segments, ScheduledBasal basal, long t, long limit)
     {
-        public double At(long t)
-        {
-            foreach (var segment in segments)
-            {
-                if (segment.StartMills <= t && t < segment.EndMills)
-                    return segment.UnitsPerHour;
-            }
-            return 0;
-        }
-
-        /// <summary>The first instant after <paramref name="t"/> with another rate, else <paramref name="limit"/>.</summary>
-        public long NextChange(long t, long limit)
-        {
-            var rate = At(t);
-            return segments.SelectMany(s => new[] { s.StartMills, s.EndMills })
-                .Where(edge => edge > t && At(edge) != rate)
-                .Append(limit)
-                .Min();
-        }
+        var rate = basal.At(t) ?? 0;
+        return segments.SelectMany(s => new[] { s.StartMills, s.EndMills })
+            .Where(edge => edge > t && (basal.At(edge) ?? 0) != rate)
+            .Append(limit)
+            .Min();
     }
 
     private static readonly Targets DefaultTargets =

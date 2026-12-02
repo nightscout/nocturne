@@ -99,11 +99,10 @@ internal sealed class BasalSegmentService : IBasalSegmentService
         string? specProfile,
         CancellationToken ct)
     {
+        var active = await _activeProfileResolver.GetProfileSpansForRangeAsync(window.StartMills, window.EndMills, ct);
         IReadOnlyList<ProfileSpan> spans = specProfile is null
-            ? await _activeProfileResolver.GetProfileSpansForRangeAsync(window.StartMills, window.EndMills, ct)
-            : [new ProfileSpan(
-                specProfile, window.StartMills, window.EndMills,
-                await _activeProfileResolver.GetCircadianAdjustmentAsync(window.StartMills, ct))];
+            ? active
+            : [.. active.Select(s => s with { ProfileName = specProfile, Schedules = null })];
 
         // For each profile name, load schedule and settings version history.
         var patientTimezone = (await _patientRecordRepo.GetAsync(ct))?.Timezone;

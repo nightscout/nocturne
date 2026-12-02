@@ -34,8 +34,7 @@ public interface IBasalSegmentService
     /// <summary>
     /// As <see cref="GetSegmentsAsync(long, long, CancellationToken)"/>, with <paramref name="specProfile"/>'s
     /// stored schedule read over the whole window in place of the active profile's, under the CCP in
-    /// force at <paramref name="fromMills"/>, as <see cref="IBasalRateResolver.GetBasalRateAsync"/>
-    /// reads a named profile.
+    /// force at each instant, as <see cref="IBasalRateResolver.GetBasalRateAsync"/> reads a named profile.
     /// </summary>
     IAsyncEnumerable<BasalSegment> GetSegmentsAsync(
         long fromMills,
