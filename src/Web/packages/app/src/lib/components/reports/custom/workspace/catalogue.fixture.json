@@ -1123,6 +1123,79 @@
    "defaultSeriesCount": null
   },
   {
+   "name": "aid_use",
+   "label": "AID use",
+   "description": "",
+   "requiredScope": "devices.read",
+   "permitted": true,
+   "parameters": {},
+   "fields": [
+    {
+     "name": "aidActivePercent",
+     "label": "AID active",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "aidRunningPercent",
+     "label": "AID running",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "aidCoveredPercent",
+     "label": "AID pump time",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    }
+   ],
+   "xKinds": [],
+   "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "aidActivePercent",
+      "aidRunningPercent",
+      "aidCoveredPercent"
+     ]
+    },
+    {
+     "name": "table",
+     "columns": [
+      "aidActivePercent",
+      "aidRunningPercent",
+      "aidCoveredPercent"
+     ]
+    }
+   ],
+   "marks": [],
+   "defaultRangeHours": 336,
+   "maxRangeHours": 2160,
+   "rangeLimit": "This data covers at most 90 days.",
+   "maxReadsPerReport": 16,
+   "seriesField": null,
+   "seriesParameter": null,
+   "defaultSeriesCount": null
+  },
+  {
    "name": "basal_delivery",
    "label": "Basal delivery",
    "description": "",
@@ -17621,7 +17694,8 @@
    "figures": [
     "glucose_statistics",
     "glucose_distribution",
-    "device_status"
+    "device_status",
+    "aid_use"
    ],
    "tables": [
     "treatments",

@@ -50,7 +50,7 @@ public class ReportCatalogueTests(AuthenticationTestFactory factory) : IClassFix
     /// <summary>Every dataset the running API serves. One a scan no longer finds, or finds anew, fails here.</summary>
     private static readonly string[] DatasetNames =
     [
-        "alert_excursions", "alert_instances", "basal_delivery", "body_weight", "compression_lows", "current_status",
+        "aid_use", "alert_excursions", "alert_instances", "basal_delivery", "body_weight", "compression_lows", "current_status",
         "daily_profile", "daily_summary", "device_events", "device_status", "dnd_windows", "event_occurrence",
         "event_outcome_spread", "event_outcomes", "event_response", "glucose_distribution", "glucose_distribution_by_hour",
         "glucose_episodes", "glucose_series", "glucose_statistics", "goals", "heart_rate", "lab_hba1c", "meter_glucose",

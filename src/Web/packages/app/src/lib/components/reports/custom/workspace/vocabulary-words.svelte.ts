@@ -990,6 +990,7 @@ export function sourceLabels(): Record<string, string> {
     glucose_statistics: "Glucose statistics",
     glucose_distribution: "Time in each glucose range",
     device_status: "Device status",
+    aid_use: "AID use",
     treatments: "Treatments",
     daily_summary: "Each day",
     event_response: "Each event",
