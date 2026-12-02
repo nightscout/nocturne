@@ -20,6 +20,7 @@ using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.Platform;
+using Nocturne.API.Services.Seeding;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Configuration;
@@ -100,6 +101,8 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     /// token without waiting out its lifetime.
     /// </summary>
     public OffsetClock JwtClock { get; } = new();
+
+    internal CleanupEvaluationGate AlertEvaluations { get; } = new();
 
     public string ApiBaseUrl { get; private set; } = string.Empty;
 
@@ -326,10 +329,13 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     /// </summary>
     public async Task CleanupDatabaseAsync()
     {
-        if (_database is null)
-            return;
+        if (_database is not null)
+            await AlertEvaluations.ExcludingAsync(() => EmptyDatabaseAsync(_database));
+    }
 
-        await using var conn = new NpgsqlConnection(_database.SuperuserConnectionString);
+    private async Task EmptyDatabaseAsync(TestDatabase database)
+    {
+        await using var conn = new NpgsqlConnection(database.SuperuserConnectionString);
         await conn.OpenAsync();
 
         // Refuse a stale list outright: a table dropped from the schema otherwise fails every
@@ -513,6 +519,8 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
                     JwtClock)));
                 ContextOpenLog.Register(services);
                 RemoveJobScheduler(services);
+                RemoveSampleDataLiveFeed(services);
+                AlertEvaluations.Install(services);
             });
         });
         factory.UseKestrel(options => options.ListenLocalhost(port));
@@ -531,6 +539,14 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     /// </remarks>
     internal static void RemoveJobScheduler(IServiceCollection services) =>
         services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(JobScheduler)));
+
+    /// <summary>
+    /// Takes <see cref="SampleDataLiveFeedService"/> out of a test host. Once a minute it writes the record tables for
+    /// every seeded demo person, so its writes would race the cleanup's TRUNCATE as the scheduler's did
+    /// (<see cref="RemoveJobScheduler"/>). No integration test needs it.
+    /// </summary>
+    internal static void RemoveSampleDataLiveFeed(IServiceCollection services) =>
+        services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(SampleDataLiveFeedService)));
 
     private static int FreeLoopbackPort()
     {
