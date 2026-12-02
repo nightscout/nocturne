@@ -36,7 +36,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// identity through <see cref="OidcAuthService.CompleteSetupAsync"/>. Routing, the rate limiter and
 /// the middleware are not exercised.
 /// </remarks>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class SetupCompletesOnceIntegrationTests : ApiIntegrationTestBase
 {
@@ -115,7 +115,7 @@ public class SetupCompletesOnceIntegrationTests : ApiIntegrationTestBase
 
     /// <summary>What a completion that lost the claim is answered: what the setup-open check answers once setup has closed.</summary>
     private static string LoserAnswer(Way way) => way == Way.Passkey
-        ? """409 {"error":"owner_already_exists"}"""
+        ? "409 This tenant already has an owner."
         : "redirect /setup?error=setup_already_complete";
 
     [Theory]

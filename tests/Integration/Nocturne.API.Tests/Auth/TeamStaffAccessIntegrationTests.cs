@@ -28,7 +28,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// owner's stop of one person through every team does under every rule. While the team's staff reach only the
 /// people in their groups, a manager taking a staff member out of their only group shared with the site does too.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class TeamStaffAccessIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)

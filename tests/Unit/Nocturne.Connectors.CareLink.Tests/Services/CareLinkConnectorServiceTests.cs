@@ -11,11 +11,14 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Timezones;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.Connectors.CareLink.Tests.Services;
@@ -1054,6 +1057,204 @@ public class CareLinkConnectorServiceTests
         timeline.Verify(t => t.EnsureOriginAsync("Australia/Sydney", It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    private static string MonitorDataWithNoServerTime(string pumpTime) => $$"""
+        {
+          "sMedicalDeviceTime": "{{pumpTime}}",
+          "pumpCommunicationState": false,
+          "lastSG": { "sg": 120, "datetime": "{{pumpTime}}", "kind": "SG" },
+          "sgs": [{ "sg": 120, "datetime": "{{pumpTime}}", "kind": "SG" }],
+          "markers": [
+            {
+              "type": "INSULIN",
+              "dateTime": "{{pumpTime}}",
+              "id": 1,
+              "bolusType": "NORMAL",
+              "programmedFastAmount": 2.5,
+              "deliveredFastAmount": 2.5
+            }
+          ],
+          "lastAlarm": { "type": "PUMP_SUSPEND", "code": 816, "flash": true, "datetime": "{{pumpTime}}" },
+          "notificationHistory": {
+            "activeNotifications": [
+              {
+                "referenceGUID": "11111111-1111-1111-1111-111111111111",
+                "triggeredDateTime": "{{pumpTime}}",
+                "type": "ALERT",
+                "faultId": 105,
+                "messageId": "BC_SID_LOW_RESERVOIR"
+              }
+            ]
+          }
+        }
+        """;
+
+    private static CareLinkConnectorConfiguration AllTimedStepsConfiguration()
+    {
+        var config = GlucoseOnlyConfiguration();
+        config.SyncDeviceStatus = true;
+        config.SyncBoluses = true;
+        config.SyncDeviceEvents = true;
+        return config;
+    }
+
+    private static readonly SyncRequest AllTimedStepsRequest = new()
+    {
+        DataTypes = [SyncDataType.Glucose, SyncDataType.DeviceStatus, SyncDataType.Boluses, SyncDataType.DeviceEvents],
+    };
+
+    private static TimezoneTimeline SydneyTimeline() =>
+        new([new TimezoneTimelineEntry { EffectiveFrom = DateTime.MinValue, Timezone = "Australia/Sydney" }]);
+
+    private static Mock<ITimezoneTimelineService> TimelineService(TimezoneTimeline timeline)
+    {
+        var service = new Mock<ITimezoneTimelineService>();
+        service
+            .Setup(t => t.GetResolverAsync(It.IsAny<double?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(timeline);
+        return service;
+    }
+
+    [Theory]
+    [InlineData("2026-01-15T14:30:00", "2026-01-15T03:30:00Z")]
+    [InlineData("2026-07-15T14:30:00", "2026-07-15T04:30:00Z")]
+    public async Task SyncDataAsync_WithNoServerTime_PlacesRecordsByTheTenantZone(string pumpTime, string expectedUtc)
+    {
+        var fixture = new ServiceFixture(
+            new CareLinkFakeHandler { MonitorDataJson = MonitorDataWithNoServerTime(pumpTime) },
+            AllTimedStepsConfiguration(), withPublisher: true,
+            timezoneTimeline: TimelineService(SydneyTimeline()).Object);
+
+        var result = await fixture.Service.SyncDataAsync(AllTimedStepsRequest, fixture.Config, CancellationToken.None);
+
+        var expected = DateTime.Parse(
+            expectedUtc, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AdjustToUniversal);
+        result.Success.Should().BeTrue();
+        fixture.PublishedGlucose.Should().ContainSingle().Which.Timestamp.Should().Be(expected);
+        fixture.PublishedBoluses.Should().ContainSingle().Which.Timestamp.Should().Be(expected);
+        fixture.PublishedSystemEvents.Should().NotBeEmpty().And.OnlyContain(e => e.Mills == new DateTimeOffset(expected).ToUnixTimeMilliseconds());
+        var status = fixture.PublishedDeviceStatuses.Should().ContainSingle().Subject;
+        status.Mills.Should().Be(new DateTimeOffset(expected).ToUnixTimeMilliseconds());
+        DateTimeOffset.Parse(status.Pump!.Clock!, System.Globalization.CultureInfo.InvariantCulture)
+            .ToUnixTimeMilliseconds().Should().Be(status.Mills);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WithNoServerTimeAndNoTimeline_ReadsTheProfileZone()
+    {
+        var therapySettings = new Mock<ITherapySettingsResolver>();
+        therapySettings
+            .Setup(t => t.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("Australia/Sydney");
+        var fixture = new ServiceFixture(
+            new CareLinkFakeHandler { MonitorDataJson = MonitorDataWithNoServerTime("2026-07-15T14:30:00") },
+            GlucoseOnlyConfiguration(), withPublisher: true,
+            timezoneTimeline: TimelineService(new TimezoneTimeline([])).Object,
+            therapySettings: therapySettings.Object);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        fixture.PublishedGlucose.Should().ContainSingle()
+            .Which.Timestamp.Should().Be(new DateTime(2026, 7, 15, 4, 30, 0, DateTimeKind.Utc));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SyncDataAsync_WithNoServerTimeAndNoTenantZone_FailsTheRunStoringNothingAndWarnsOnce(
+        bool withTimelineService)
+    {
+        var logger = new ListLogger<CareLinkConnectorService>();
+        var fixture = new ServiceFixture(
+            new CareLinkFakeHandler { MonitorDataJson = MonitorDataWithNoServerTime("2026-07-15T14:30:00") },
+            AllTimedStepsConfiguration(), withPublisher: true, logger: logger,
+            timezoneTimeline: withTimelineService ? TimelineService(new TimezoneTimeline([])).Object : null);
+
+        var result = await fixture.Service.SyncDataAsync(AllTimedStepsRequest, fixture.Config, CancellationToken.None);
+
+        AssertNothingStored(fixture);
+        result.Success.Should().BeFalse("a sync that stored none of the timed records is not a healthy one");
+        result.Errors.Should().ContainSingle().Which.Should().Contain("tenant has no time zone");
+        logger.Warnings.Should().ContainSingle(w => w.Contains("tenant has no time zone"));
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WithNoServerTimeAndATimelineReadThatFails_CountsAsNoZone()
+    {
+        var timeline = new Mock<ITimezoneTimelineService>();
+        timeline
+            .Setup(t => t.GetResolverAsync(It.IsAny<double?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("The timeline is unreadable."));
+        var logger = new ListLogger<CareLinkConnectorService>();
+        var fixture = new ServiceFixture(
+            new CareLinkFakeHandler { MonitorDataJson = MonitorDataWithNoServerTime("2026-07-15T14:30:00") },
+            AllTimedStepsConfiguration(), withPublisher: true, logger: logger, timezoneTimeline: timeline.Object);
+
+        var result = await fixture.Service.SyncDataAsync(AllTimedStepsRequest, fixture.Config, CancellationToken.None);
+
+        AssertNothingStored(fixture);
+        result.Success.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should().Contain("the tenant's time zone could not be read");
+        logger.Warnings.Should().Contain(w => w.Contains("Failed to read the tenant time zone"));
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WithNoServerTimeAndAnUnreadablePumpTime_NamesThePumpTimeAsTheCause()
+    {
+        var logger = new ListLogger<CareLinkConnectorService>();
+        var fixture = new ServiceFixture(
+            new CareLinkFakeHandler { MonitorDataJson = MonitorDataWithNoServerTime("not a time") },
+            AllTimedStepsConfiguration(), withPublisher: true, logger: logger,
+            timezoneTimeline: TimelineService(SydneyTimeline()).Object);
+
+        var result = await fixture.Service.SyncDataAsync(AllTimedStepsRequest, fixture.Config, CancellationToken.None);
+
+        AssertNothingStored(fixture);
+        result.Success.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should().Contain("pump time does not read");
+        logger.Warnings.Should().ContainSingle(w => w.Contains("pump time does not read"));
+    }
+
+    private static void AssertNothingStored(ServiceFixture fixture)
+    {
+        fixture.PublishedGlucose.Should().BeEmpty();
+        fixture.PublishedDeviceStatuses.Should().BeEmpty();
+        fixture.PublishedBoluses.Should().BeEmpty();
+        fixture.PublishedSystemEvents.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WithServerTime_LogsTheRoundingResidualAndPumpCommunicationState()
+    {
+        var logger = new ListLogger<CareLinkConnectorService>();
+        var fixture = new ServiceFixture(
+            new CareLinkFakeHandler
+            {
+                MonitorDataJson = """
+                    {
+                      "currentServerTime": 1767261600000,
+                      "sMedicalDeviceTime": "2026-01-01T20:09:00",
+                      "pumpCommunicationState": false,
+                      "lastSG": { "sg": 120, "datetime": "2026-01-01T20:00:00", "kind": "SG" }
+                    }
+                    """
+            },
+            GlucoseOnlyConfiguration(), withPublisher: true, logger: logger);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        var entries = logger.Entries.Zip(logger.Properties)
+            .Where(e => e.First.Level == LogLevel.Debug && e.Second.ContainsKey("ResidualMinutes"))
+            .ToList();
+        entries.Should().ContainSingle();
+        entries[0].Second["OffsetMinutes"].Should().Be(615.0);
+        entries[0].Second["ResidualMinutes"].Should().Be(-6.0);
+        entries[0].Second["PumpCommunicationState"].Should().Be(false);
+    }
+
     /// <summary>Wires the connector service and a real token provider onto one fake handler.</summary>
     private sealed class ServiceFixture
     {
@@ -1063,13 +1264,17 @@ public class CareLinkConnectorServiceTests
         internal Mock<IConnectorConfigurationService> ConfigService { get; } = new();
         internal List<SensorGlucose> PublishedGlucose { get; } = [];
         internal List<Nocturne.Core.Models.DeviceStatus> PublishedDeviceStatuses { get; } = [];
+        internal List<Bolus> PublishedBoluses { get; } = [];
+        internal List<SystemEvent> PublishedSystemEvents { get; } = [];
 
         internal ServiceFixture(
             CareLinkFakeHandler handler,
             CareLinkConnectorConfiguration? config = null,
             bool withPublisher = false,
             ITimezoneTimelineService? timezoneTimeline = null,
-            IConnectorPublisher? store = null)
+            IConnectorPublisher? store = null,
+            ILogger<CareLinkConnectorService>? logger = null,
+            ITherapySettingsResolver? therapySettings = null)
         {
             Config = config ?? new CareLinkConnectorConfiguration
             {
@@ -1122,12 +1327,30 @@ public class CareLinkConnectorServiceTests
                         (batch, _, _, _) => PublishedDeviceStatuses.AddRange(batch))
                     .ReturnsAsync(true);
 
+                var treatments = new Mock<ITreatmentPublisher>();
+                treatments
+                    .Setup(p => p.PublishBolusesAsync(
+                        It.IsAny<IEnumerable<Bolus>>(), It.IsAny<string>(),
+                        It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                    .Callback<IEnumerable<Bolus>, string, WriteOrigin, CancellationToken>(
+                        (batch, _, _, _) => PublishedBoluses.AddRange(batch))
+                    .ReturnsAsync(true);
+
+                var metadata = new Mock<IMetadataPublisher>();
+                metadata
+                    .Setup(p => p.PublishSystemEventsAsync(
+                        It.IsAny<IEnumerable<SystemEvent>>(), It.IsAny<string>(),
+                        It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                    .Callback<IEnumerable<SystemEvent>, string, WriteOrigin, CancellationToken>(
+                        (batch, _, _, _) => PublishedSystemEvents.AddRange(batch))
+                    .ReturnsAsync(true);
+
                 var mock = new Mock<IConnectorPublisher>();
                 mock.Setup(p => p.IsAvailable).Returns(true);
                 mock.Setup(p => p.Glucose).Returns(glucose.Object);
                 mock.Setup(p => p.Device).Returns(device.Object);
-                mock.Setup(p => p.Treatments).Returns(Mock.Of<ITreatmentPublisher>());
-                mock.Setup(p => p.Metadata).Returns(Mock.Of<IMetadataPublisher>());
+                mock.Setup(p => p.Treatments).Returns(treatments.Object);
+                mock.Setup(p => p.Metadata).Returns(metadata.Object);
                 publisher = mock.Object;
             }
 
@@ -1136,10 +1359,11 @@ public class CareLinkConnectorServiceTests
                 serverResolver,
                 TokenProvider,
                 configService.Object,
-                NullLogger<CareLinkConnectorService>.Instance,
+                logger ?? NullLogger<CareLinkConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
                 publisher,
-                timezoneTimeline);
+                timezoneTimeline,
+                therapySettings: therapySettings);
         }
     }
 

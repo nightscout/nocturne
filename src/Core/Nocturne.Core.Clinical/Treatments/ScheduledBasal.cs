@@ -14,7 +14,8 @@ public readonly record struct ScaleFactorInterval(long Start, long End, double F
 /// (<see cref="NetInsulinAboveSchedule"/>) and net basal IOB alike. Under a temp basal that carries a
 /// <see cref="TempBasal.ScheduledRate"/> it is that rate, which is what the device measured the temp
 /// against. Elsewhere it is the profile's rate, scaled by the override with an insulin-needs scale
-/// factor in force; where overrides overlap, the one that started last is in force.
+/// factor in force; where overrides overlap, the one that started last is in force. Outside the
+/// profile there is no scheduled rate (<see cref="Nocturne.Core.Contracts.Profiles.Resolvers.IBasalSegmentService"/>).
 /// </summary>
 public sealed class ScheduledBasal
 {
@@ -29,20 +30,16 @@ public sealed class ScheduledBasal
             overrides.Select(o => new Step<double>(o.Start, o.End, o.Factor)));
     }
 
-    /// <summary>The rate under <paramref name="temp"/> at <paramref name="mills"/>.</summary>
-    public double Under(TempBasal temp, long mills) => temp.ScheduledRate ?? At(mills);
+    /// <summary>The rate under <paramref name="temp"/> at <paramref name="mills"/>, or null where there is none.</summary>
+    public double? Under(TempBasal temp, long mills) => temp.ScheduledRate ?? At(mills);
 
-    /// <summary>
-    /// The rate at <paramref name="mills"/> where no temp basal reports one. Outside the profile it is
-    /// <see cref="TherapySnapshot.DefaultBasalRate"/>, as the profile resolvers fall back to.
-    /// </summary>
-    public double At(long mills)
+    /// <summary>The rate at <paramref name="mills"/> where no temp basal reports one, or null outside the profile.</summary>
+    public double? At(long mills)
     {
         var i = SortedSearch.FirstEndingAfter(_profile, mills, static s => s.EndMills);
-        var rate = i < _profile.Length && _profile[i].StartMills <= mills
-            ? _profile[i].UnitsPerHour
-            : TherapySnapshot.DefaultBasalRate;
-        return rate * (_factors.TryAt(mills, out var factor) ? factor : 1);
+        if (i >= _profile.Length || _profile[i].StartMills > mills)
+            return null;
+        return _profile[i].UnitsPerHour * (_factors.TryAt(mills, out var factor) ? factor : 1);
     }
 
     /// <summary>

@@ -18,7 +18,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// the direct reason, so the list then shows the team's alone. A caller who holds only a team's reason is
 /// refused what they would give anyone with 409 <c>caller_access_from_team</c>, a code of its own.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class MemberAccessFromTeamIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)

@@ -6,29 +6,22 @@ import { page as pageState } from "$app/state";
 import { makePerson } from "./people-fixtures.js";
 import { overviewFeed as feed, overviewSockets as clients } from "./people-socket-fixture.svelte.js";
 import { OVERVIEW_PING_DEBOUNCE_MS, OVERVIEW_PING_MAX_WAIT_MS } from "./live-overview.svelte.js";
+import { handlers } from "./people-overview-mock.js";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const refreshes = vi.hoisted(() => ({ count: 0 }));
 
 vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
 
-vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
-  getPersonReview: () => ({ current: undefined, error: undefined, loading: true, refresh: async () => {} }),
-  getGroups: () => ({ current: [], error: undefined, loading: false, refresh: async () => {} }),
-  getOverview: () => ({
-    current: { tenants: [makePerson({ slug: "amy" })] },
-    error: undefined,
-    loading: false,
-    refresh: async () => {
-      refreshes.count++;
-    },
-  }),
-  getReview: () => {
-    throw new Error("The Now lens reads no statistics");
-  },
-  getPerson: () => {
-    throw new Error("No person is open");
-  },
-}));
+vi.mock(
+  "#lib/api/generated/myTenants.generated.remote.js",
+  () => import("./people-overview-mock.js")
+);
+
+handlers.overview = () => {
+  const current = { tenants: [makePerson({ slug: "amy" })] };
+  return remoteQuery(() => current, { refresh: () => void refreshes.count++ });
+};
 
 import PeoplePage from "./PeoplePage.svelte";
 

@@ -21,7 +21,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// and is not driven here. Its refusal of a challenge whose subject holds a way to sign in is pinned
 /// by <c>SubjectRepositoryTests</c> and <c>PasskeyControllerTests</c>.
 /// </remarks>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class InviteEnrolmentIntegrationTests : ApiIntegrationTestBase
 {

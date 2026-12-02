@@ -1,29 +1,22 @@
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
-using Nocturne.Core.Clinical.Treatments;
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Moq;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Configuration;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Engines;
-using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Mocks;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Alerts;
 
@@ -93,6 +86,7 @@ public class AlertReplayServiceLeafLogTests
             new Mock<Nocturne.API.Services.Devices.IReservoirEstimationService>().Object,
             Mock.Of<Nocturne.Core.Contracts.V4.Repositories.ISensorStateReportRepository>(),
             Mock.Of<Nocturne.Core.Contracts.Glucose.ICanonicalGlucoseService>(),
+            Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(),
             Options.Create(new AlertEvaluationOptions()));
         var enricher = new SensorContextEnricher(
             enricherDeps,

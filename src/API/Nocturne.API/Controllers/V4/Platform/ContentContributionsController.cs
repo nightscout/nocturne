@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services;
 using Nocturne.Core.Contracts.Content;
@@ -29,7 +30,6 @@ public class ContentContributionsController(
     [EnableRateLimiting(ServiceRegistrationExtensions.ContributionsRateLimitPolicy)]
     [ProducesResponseType(typeof(ContentContributionResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType(StatusCodes.Status502BadGateway)]
     public async Task<ActionResult<ContentContributionResponse>> SubmitContribution(
         [FromBody] ContentContributionRequest request, CancellationToken ct)
@@ -80,7 +80,7 @@ public class ContentContributionsController(
         }
         catch (ContributionRejectedException ex)
         {
-            return Problem(detail: ex.Message, statusCode: 422, title: "Unprocessable Entity");
+            return this.BadRequestProblem(ex.Message);
         }
         // Same policy as the translation ingresses: a caller that went away is not
         // an upstream failure, and the guard reads the token rather than the type

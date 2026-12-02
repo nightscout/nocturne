@@ -13,7 +13,7 @@ namespace Nocturne.API.Tests.Integration;
 /// A carb uploaded through v1 with a <c>foodType</c> shows the same label on the v4 carb reads.
 /// Each test anchors at its own year so the rows one test writes sit outside every window another reads.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class CarbFoodTypeIntegrationTests : ApiIntegrationTestBase
 {

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Authorization;
+using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 
@@ -43,11 +44,11 @@ public class SubjectAdminController : ControllerBase
             var adminCount = await _subjects.CountPlatformAdminsAsync(HttpContext.RequestAborted);
             if (adminCount <= 1 && subject.IsPlatformAdmin)
             {
-                return Conflict(new
-                {
-                    error = "last_platform_admin",
-                    message = "Cannot demote the last platform admin. Promote another user first."
-                });
+                return this.ProblemWithCode(
+                    "last_platform_admin",
+                    "Cannot demote the last platform admin. Promote another user first.",
+                    StatusCodes.Status409Conflict,
+                    "Conflict");
             }
         }
 

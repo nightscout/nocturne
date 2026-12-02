@@ -179,6 +179,18 @@ public static class AuthAuditEventType
     public const string PlatformAdminGrantRevoked = "platform_admin_grant_revoked";
 
     /// <summary>
+    /// Event type when a platform administrator arms the capture of a tenant's connector's upstream
+    /// responses. The details name the connector, the count of responses and the deadline.
+    /// </summary>
+    public const string ConnectorCaptureArmed = "connector_capture_armed";
+
+    /// <summary>
+    /// Event type when a platform administrator downloads one captured upstream response of a
+    /// tenant's connector. The details name the connector and the capture.
+    /// </summary>
+    public const string ConnectorCaptureDownloaded = "connector_capture_downloaded";
+
+    /// <summary>
     /// Event type when a platform administrator mints a single-use login code for a tenant member.
     /// </summary>
     public const string LoginCodeIssued = "login_code_issued";
@@ -354,6 +366,46 @@ public static class AuthAuditEventType
 
     /// <summary>Event type when a manager deletes a team's flag rule. The details hold the rule.</summary>
     public const string TeamFlagRuleDeleted = "team_flag_rule_deleted";
+
+    /// <summary>
+    /// Event type when a platform administrator lifts the suspension of another Nocturne server and
+    /// accepts the keys it shows now, or tries to. The details name the server and the keys.
+    /// </summary>
+    public const string PeerReinstated = "peer_reinstated";
+
+    /// <summary>
+    /// Event type when a platform administrator suspends another Nocturne server. The details
+    /// name the server.
+    /// </summary>
+    public const string PeerSuspended = "peer_suspended";
+
+    /// <summary>
+    /// Event type when a platform administrator has another Nocturne server's identity document
+    /// read again. The details name the server; the error is why nothing was applied, or how the
+    /// server stood afterwards when that is not in good standing.
+    /// </summary>
+    public const string PeerRefreshed = "peer_refreshed";
+
+    /// <summary>
+    /// Event type when a platform administrator changes which other Nocturne servers this one deals
+    /// with. The details carry the setting before and after.
+    /// </summary>
+    public const string PeerPolicyChanged = "peer_policy_changed";
+
+    /// <summary>
+    /// Event type when a platform administrator lists or blocks another server's address. The
+    /// details name the address and what was said of it.
+    /// </summary>
+    public const string PeerAddressRuleSet = "peer_address_rule_set";
+
+    /// <summary>Event type when a platform administrator removes what was said of another server's address.</summary>
+    public const string PeerAddressRuleRemoved = "peer_address_rule_removed";
+
+    /// <summary>Event type when a platform administrator blocks a server's signing key. The details carry the key's id.</summary>
+    public const string PeerKeyBlocked = "peer_key_blocked";
+
+    /// <summary>Event type when a platform administrator lifts the block on a signing key.</summary>
+    public const string PeerKeyUnblocked = "peer_key_unblocked";
 
     /// <summary>
     /// The event types the member history reads. The two partial indexes that serve it are filtered on this

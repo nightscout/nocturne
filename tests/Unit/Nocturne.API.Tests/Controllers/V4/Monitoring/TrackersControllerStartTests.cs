@@ -366,8 +366,22 @@ public class TrackersControllerStartTests
             TriggerEventTypes = ["Pump Suspend"],
         });
 
-        result.Result.Should().BeOfType<ObjectResult>()
-            .Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        _repository.Verify(r => r.CreateDefinitionAsync(
+            It.IsAny<TrackerDefinition>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateDefinition_RefusesANegativeThresholdWithNoLifespanAsAProblemCarryingItsStatus()
+    {
+        var result = await CreateController().CreateDefinition(new CreateTrackerDefinitionRequest
+        {
+            Name = "Sensor",
+            NotificationThresholds = [new CreateNotificationThresholdRequest { Hours = -5 }],
+        });
+
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest)
+            .Detail.Should().Be("Negative thresholds require a lifespan to be set");
         _repository.Verify(r => r.CreateDefinitionAsync(
             It.IsAny<TrackerDefinition>(), It.IsAny<CancellationToken>()), Times.Never);
     }

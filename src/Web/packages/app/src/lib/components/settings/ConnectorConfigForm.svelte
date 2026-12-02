@@ -63,6 +63,11 @@
      */
     storedConfiguration: Record<string, unknown>;
     /**
+     * What the API refused in the last save, as the messages for each field it
+     * names.
+     */
+    fieldErrors?: Record<string, string[]>;
+    /**
      * `setup` shows only what connecting needs (the General and Credentials categories and any
      * required field) as one flat list, for a form that sits inside a setup or migration step.
      */
@@ -80,6 +85,7 @@
     saveLabel,
     lockedKeys = [],
     storedConfiguration,
+    fieldErrors = {},
     variant = "settings",
     onSave,
   }: Props = $props();
@@ -372,6 +378,18 @@
   {/if}
 {/snippet}
 
+{#snippet fieldMessages(propName: string)}
+  {#each fieldErrors[propName] ?? [] as message (message)}
+    <p
+      class="text-sm text-destructive"
+      role="alert"
+      data-testid="field-error-{propName}"
+    >
+      {message}
+    </p>
+  {/each}
+{/snippet}
+
 {#snippet changeStatus(propName: string)}
   {#if !setup}
     {#if hasUnsavedChanges(propName)}
@@ -438,6 +456,7 @@
         </code>
       </p>
     {/if}
+    {@render fieldMessages(name)}
   </div>
 {/snippet}
 
@@ -608,6 +627,7 @@
       {/if}
       {@render envVarHint(propSchema["x-envVar"])}
     {/if}
+    {@render fieldMessages(propName)}
   </div>
 {/snippet}
 

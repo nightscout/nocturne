@@ -43,6 +43,10 @@
     <Compile Include="../../Unit/Nocturne.API.Tests/Services/V4/TreatmentDecomposerDoubles.Resolved.cs" Link="TestSupport/TreatmentDecomposerDoubles.Resolved.cs" />
   </ItemGroup>
   <ItemGroup>
+    <!-- maxParallelThreads: a CI runner holds five shard collections (CiRunners) on four
+         cores. A shard spends much of its time waiting on Postgres, Nightscout or a container, so
+         six threads keep every shard running rather than leave one to start when another ends. -->
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Migration\Fixtures\*.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

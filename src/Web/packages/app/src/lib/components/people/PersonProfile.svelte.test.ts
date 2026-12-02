@@ -10,6 +10,8 @@ import {
   makeVariedProfile,
 } from "./people-fixtures.js";
 import type { ReviewState } from "./review-lens.js";
+import { handlers } from "./people-overview-mock.js";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const own = $state<{ data: TenantReviewResponse | undefined; error: unknown }>({
   data: undefined,
@@ -21,22 +23,18 @@ const reads = vi.hoisted(() => ({
   refreshed: 0,
 }));
 
-vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
-  getPersonReview: (args: { tenantId: string; days: number }) => {
-    reads.asked.push(args);
-    return {
-      get current() {
-        return own.data;
-      },
-      get error() {
-        return own.error;
-      },
-      refresh: async () => {
-        reads.refreshed++;
-      },
-    };
-  },
-}));
+vi.mock(
+  "#lib/api/generated/myTenants.generated.remote.js",
+  () => import("./people-overview-mock.js")
+);
+
+handlers.personReview = (args) => {
+  reads.asked.push(args);
+  return remoteQuery(() => own.data, {
+    error: () => own.error,
+    refresh: () => void reads.refreshed++,
+  });
+};
 
 import PersonProfile from "./PersonProfile.svelte";
 

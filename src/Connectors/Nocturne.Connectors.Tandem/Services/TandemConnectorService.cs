@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.EventParser;
 using Nocturne.Connectors.Tandem.Mappers;
@@ -11,7 +12,6 @@ using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Timezones;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
-using Nocturne.Core.Models.Timezones;
 
 namespace Nocturne.Connectors.Tandem.Services;
 
@@ -133,18 +133,12 @@ public class TandemConnectorService
     private async Task<TandemTimeResolver> ResolveTimeAsync(
         TandemConnectorConfiguration config, CancellationToken cancellationToken)
     {
-        string? tenantZoneId = null;
-        TimezoneTimeline? tenantTimeline = null;
-        if (TandemTimeResolver.NeedsTenantZone(config.TimezoneOffset, config.TimeZoneId))
-        {
-            if (_timezoneTimeline is not null)
-                tenantTimeline = await _timezoneTimeline.GetResolverAsync(null, cancellationToken);
-            if (_therapySettings is not null)
-                tenantZoneId = await _therapySettings.GetTimezoneAsync(ct: cancellationToken);
-        }
+        var tenantZone = TandemTimeResolver.NeedsTenantZone(config.TimezoneOffset, config.TimeZoneId)
+            ? await TenantZone.ReadAsync(_timezoneTimeline, _therapySettings, cancellationToken)
+            : new TenantZone(null, null);
 
         var time = new TandemTimeResolver(
-            config.TimezoneOffset, config.TimeZoneId, tenantZoneId, tenantTimeline, Clock.GetUtcNow().UtcDateTime);
+            config.TimezoneOffset, config.TimeZoneId, tenantZone.ZoneId, tenantZone.Timeline, Clock.GetUtcNow().UtcDateTime);
 
         if (time.ReadsAsUtc)
             _logger.LogWarning(

@@ -21,7 +21,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// once, as they do from many client addresses, and a request waiting on a redemption's open claim
 /// holds nothing that redemption's recovery session needs.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class EmailedLinkThrottleIntegrationTests : ApiIntegrationTestBase
 {

@@ -1,5 +1,7 @@
+using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Basal;
@@ -15,7 +17,8 @@ namespace Nocturne.API.Services.Devices;
 /// <param name="IsLowerBound">True when the value only proves the reservoir holds at
 /// least this much (capped reading like "50+", or a bound overriding a lower estimate).</param>
 /// <param name="IsEstimated">True when the value was projected from an older reading
-/// rather than taken directly from the newest snapshot.</param>
+/// rather than taken directly from the newest snapshot, or when no basal schedule covers part of the
+/// time since that reading, so basal delivered then is not counted.</param>
 public sealed record ReservoirEstimate(decimal Units, bool IsLowerBound, bool IsEstimated);
 
 /// <summary>
@@ -35,22 +38,33 @@ public interface IReservoirEstimationService
 /// Anchors on the newest exact reservoir reading (an uploaded level or a manual
 /// reservoir report) and subtracts insulin delivered since: boluses plus temp-basal
 /// segments (clipped per <see cref="StatisticsService.ClipOverlappingTempBasals"/>),
-/// falling back to scheduled basal segments when the window has no temp basals or
-/// algorithm boluses (non-AID pumps). A newer capped reading ("50+") acts as a floor:
+/// falling back to the scheduled basal, less the time the pump was suspended, when the window has no
+/// temp basals or algorithm boluses (non-AID pumps). A newer capped reading ("50+") acts as a floor:
 /// the true level is at least the bound, so a lower estimate is raised to it and
 /// flagged as a lower bound.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Pumps that report exact levels continuously (e.g. Omnipod Dash below 50 units)
 /// anchor on their newest snapshot with nothing delivered since, so estimation
 /// degrades to the raw reading. Anchors older than <see cref="MaxAnchorAge"/> are
 /// ignored — depletion drift over longer windows makes the projection meaningless.
+/// </para>
+/// <para>
+/// The fallback depletes nothing for time no basal schedule covers (<see cref="IBasalSegmentService"/>)
+/// and marks the estimate <see cref="ReservoirEstimate.IsEstimated"/>: it is an upper bound, the true
+/// level at most this.
+/// The alert engine reads only <see cref="ReservoirEstimate.Units"/> and
+/// <see cref="ReservoirEstimate.IsLowerBound"/>, so a reservoir rule does not yet see that bound.
+/// </para>
 /// </remarks>
 internal sealed class ReservoirEstimationService(
     IPumpSnapshotRepository pumpSnapshots,
     IBolusRepository boluses,
     ITempBasalRepository tempBasals,
+    IStateSpanRepository stateSpans,
     IBasalSegmentService basalSegments,
+    InsulinDeliveryReader insulinDelivery,
     TimeProvider timeProvider,
     ILogger<ReservoirEstimationService> logger) : IReservoirEstimationService
 {
@@ -102,7 +116,7 @@ internal sealed class ReservoirEstimationService(
                 : new ReservoirEstimate(newestBound.Reservoir!.Value.ToDecimal(), IsLowerBound: true, IsEstimated: false);
         }
 
-        var delivered = await GetInsulinDeliveredAsync(anchor.Timestamp, now, ct);
+        var (delivered, basalUncounted) = await GetInsulinDeliveredAsync(anchor.Timestamp, now, ct);
         var estimate = Math.Max(anchor.Reservoir!.Value - delivered, 0);
 
         // A capped reading newer than the anchor proves the level is still at least
@@ -113,10 +127,15 @@ internal sealed class ReservoirEstimationService(
         return new ReservoirEstimate(
             Math.Round(estimate.ToDecimal(), 1),
             IsLowerBound: false,
-            IsEstimated: delivered >= EstimationEpsilon);
+            IsEstimated: delivered >= EstimationEpsilon || basalUncounted);
     }
 
-    private async Task<double> GetInsulinDeliveredAsync(DateTime from, DateTime to, CancellationToken ct)
+    /// <returns>
+    /// The insulin delivered over the window, and whether the scheduled fallback left time with no
+    /// schedule uncounted.
+    /// </returns>
+    private async Task<(double Delivered, bool BasalUncounted)> GetInsulinDeliveredAsync(
+        DateTime from, DateTime to, CancellationToken ct)
     {
         // The anchor reading already reflects a bolus stamped at the same instant
         // (uploaders write device status after treatments), so the window opens
@@ -145,7 +164,6 @@ internal sealed class ReservoirEstimationService(
 
         var total = bolusRecords.Sum(b => b.Insulin);
 
-        var fromMs = from.ToMills();
         var toMs = to.ToMills();
 
         var anyTempBasalDelivery = false;
@@ -160,11 +178,16 @@ internal sealed class ReservoirEstimationService(
 
         // No temp basal delivery and no algorithm boluses means basal isn't recorded
         // as discrete deliveries (non-AID pump) — count the scheduled profile instead.
-        if (!anyTempBasalDelivery && !bolusRecords.Any(b => b.Kind == BolusKind.Algorithm))
-        {
-            total += await basalSegments.GetSegmentsAsync(fromMs, toMs, ct).SumUnitsAsync(ct);
-        }
+        if (anyTempBasalDelivery || bolusRecords.Any(b => b.Kind == BolusKind.Algorithm))
+            return (total, false);
 
-        return total;
+        var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(stateSpans, tempBasals, boluses, from, to, ct);
+        var schedule = await basalSegments.GetSegmentsAsync(from.ToMills(), toMs, ct).ToListAsync(ct);
+        foreach (var piece in await insulinDelivery.ScheduledBasalPiecesAsync(
+            from, to, suspensions, toMs, ct, schedule))
+            total += StatisticsService.GetTempBasalInsulin(piece) ?? 0;
+
+        var scheduledMs = schedule.Sum(s => s.EndMills - s.StartMills);
+        return (total, scheduledMs < toMs - from.ToMills());
     }
 }

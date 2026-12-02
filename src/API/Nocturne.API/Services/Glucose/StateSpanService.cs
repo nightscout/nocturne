@@ -86,10 +86,6 @@ public class StateSpanService : IStateSpanService
             categories, state, from, to, source, active, cancellationToken);
 
     /// <inheritdoc />
-    public Task<PumpModeState?> GetCurrentPumpModeAsync(CancellationToken cancellationToken = default)
-        => _repository.GetCurrentPumpModeAsync(cancellationToken);
-
-    /// <inheritdoc />
     public async Task<int> CountStateSpansAsync(
         StateSpanCategory? category = null,
         string? state = null,

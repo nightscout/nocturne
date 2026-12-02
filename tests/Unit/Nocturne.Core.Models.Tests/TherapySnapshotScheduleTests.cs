@@ -64,6 +64,32 @@ public class TherapySnapshotScheduleTests
     }
 
     [Fact]
+    public void NoBasalSchedule_HasNoRateAndNoSegments()
+    {
+        var snapshot = new TherapySnapshot(3, 30, null, 80, 0, null, null, null);
+
+        Assert.Null(snapshot.BasalRateAt(At(12)));
+        Assert.Empty(snapshot.BasalSegments(At(0), At(24)));
+    }
+
+    [Fact]
+    public void AnEmptyBasalSchedule_HasNoRateAndNoSegments()
+    {
+        var snapshot = new TherapySnapshot(3, 30, null, null, 0, null, null, []);
+
+        Assert.Null(snapshot.BasalRateAt(At(12)));
+        Assert.Empty(snapshot.BasalSegments(At(0), At(24)));
+    }
+
+    [Fact]
+    public void ABasalSchedule_ScalesItsRateByTheCircadianPercentage()
+    {
+        var snapshot = new TherapySnapshot(3, 30, null, 150, 0, null, null, WithSeconds(1.0, 0.8, 1.2));
+
+        Assert.Equal(1.2, snapshot.BasalRateAt(At(12))!.Value, 9);
+    }
+
+    [Fact]
     public void SnapshotsDifferingOnlyInTimeVersusTimeAsSeconds_FingerprintIdentically()
     {
         Assert.Equal(

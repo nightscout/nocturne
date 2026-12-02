@@ -1,8 +1,10 @@
 using System.Net;
 using System.Net.Http.Headers;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Http.Resilience;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Services.ResponseCapture;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Infrastructure.Outbound;
 using Polly;
@@ -91,6 +93,11 @@ public static class HttpClientExtensions
             // the database is covered too.
             builder.Services.AddTransient<LinkLocalGuardHandler>();
             builder.AddHttpMessageHandler<LinkLocalGuardHandler>();
+
+            builder.Services.TryAddSingleton(TimeProvider.System);
+            builder.Services.TryAddSingleton<ConnectorResponseCaptureStore>();
+            builder.Services.TryAddTransient<ResponseCaptureHandler>();
+            builder.AddHttpMessageHandler<ResponseCaptureHandler>();
 
             if (addResilience)
             {

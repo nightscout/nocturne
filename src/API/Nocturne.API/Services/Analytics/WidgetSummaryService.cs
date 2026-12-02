@@ -11,10 +11,8 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models.Widget;
 using Nocturne.Core.Contracts.Repositories;
-using Nocturne.Infrastructure.Data.Services;
 
 using Nocturne.API.Services.Glucose;
-using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Entries;
 
 namespace Nocturne.API.Services.Analytics;

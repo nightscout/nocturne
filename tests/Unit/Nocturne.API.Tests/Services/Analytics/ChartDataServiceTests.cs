@@ -1,17 +1,14 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.ChartData;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
-using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.Services.Analytics;
@@ -1701,20 +1698,15 @@ public class ChartDataServiceTests
                     It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync([running]);
 
-            var basalRate = new Mock<IBasalRateResolver>();
-            basalRate
-                .Setup(r => r.GetBasalRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(0.8);
             var segments = new Mock<IBasalSegmentService>();
             segments
                 .Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-                .Returns(AsyncEnumerable.Empty<BasalSegment>());
+                .Returns((long from, long to, CancellationToken _) =>
+                    new[] { new BasalSegment(from, to, 0.8, 0.8, "Default") }.ToAsyncEnumerable());
 
             var series = await Service(
                     repository.Object,
                     new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(now)),
-                    hasTherapySettings: true,
-                    basalRate.Object,
                     segments.Object)
                 .GetBasalSeriesAsync(Start, End);
 
@@ -1757,7 +1749,7 @@ public class ChartDataServiceTests
             using var cts = new CancellationTokenSource();
 
             var series = await Service(
-                    repository.Object, TimeProvider.System, hasTherapySettings: true,
+                    repository.Object, TimeProvider.System,
                     segments: segments.Object, stateSpans: stateSpans.Object)
                 .GetBasalSeriesAsync(Start, End, cts.Token);
 
@@ -1789,7 +1781,7 @@ public class ChartDataServiceTests
                 MockStateSpans.Suspension(Start + 10 * Minute, Start + 40 * Minute));
 
             var series = await Service(
-                    repository.Object, TimeProvider.System, hasTherapySettings: true,
+                    repository.Object, TimeProvider.System,
                     segments: segments.Object, stateSpans: stateSpans.Object)
                 .GetBasalSeriesAsync(Start, End);
 
@@ -1802,22 +1794,17 @@ public class ChartDataServiceTests
         private static ChartDataService Service(
             ITempBasalRepository repository,
             TimeProvider timeProvider,
-            bool hasTherapySettings = false,
-            IBasalRateResolver? basalRate = null,
             IBasalSegmentService? segments = null,
-            IStateSpanRepository? stateSpans = null)
+            IStateSpanRepository? stateSpans = null,
+            IBolusRepository? boluses = null)
         {
-            var settings = new Mock<ITherapySettingsResolver>();
-            settings.Setup(s => s.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(hasTherapySettings);
             return new ChartDataService(
                 [],
                 Mock.Of<IChartDataAssembler>(),
-                new BasalSeriesBuilder(
-                    settings.Object, segments ?? Mock.Of<IBasalSegmentService>(), NullLogger<BasalSeriesBuilder>.Instance),
+                new BasalSeriesBuilder(segments ?? MockBasalSegments.None().Object, NullLogger<BasalSeriesBuilder>.Instance),
                 repository,
+                boluses ?? Mock.Of<IBolusRepository>(),
                 stateSpans ?? NoOverrides(),
-                settings.Object,
-                basalRate ?? Mock.Of<IBasalRateResolver>(),
                 timeProvider,
                 NullLogger<ChartDataService>.Instance);
         }
@@ -1864,11 +1851,10 @@ public class ChartDataServiceTests
             var service = new ChartDataService(
                 [],
                 Mock.Of<IChartDataAssembler>(),
-                new BasalSeriesBuilder(Mock.Of<ITherapySettingsResolver>(), Mock.Of<IBasalSegmentService>(), NullLogger<BasalSeriesBuilder>.Instance),
+                new BasalSeriesBuilder(MockBasalSegments.None().Object, NullLogger<BasalSeriesBuilder>.Instance),
                 repository.Object,
+                Mock.Of<IBolusRepository>(),
                 NoOverrides(),
-                Mock.Of<ITherapySettingsResolver>(),
-                Mock.Of<IBasalRateResolver>(),
                 new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(End)),
                 NullLogger<ChartDataService>.Instance);
 

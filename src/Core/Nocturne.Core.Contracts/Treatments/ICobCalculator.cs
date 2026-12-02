@@ -7,6 +7,11 @@ public interface ICobCalculator
 {
     /// <param name="suspensions">As for <see cref="IIobCalculator.CalculateTotalAsync"/>.</param>
     /// <param name="live">As for <see cref="IIobCalculator.CalculateTotalAsync"/>.</param>
+    /// <param name="carbIntakes">Carb intakes that may still be absorbing at <paramref name="time"/>.</param>
+    /// <param name="boluses">Boluses that set the insulin activity behind the carb delay; null for none.</param>
+    /// <param name="tempBasals">Temp basals read beside the boluses; null for none.</param>
+    /// <param name="time">The instant COB is read at, in Unix milliseconds.</param>
+    /// <param name="ct">Cancels the calculation.</param>
     Task<CobResult> CalculateTotalAsync(
         List<CarbIntake> carbIntakes,
         List<Bolus>? boluses,
@@ -25,11 +30,15 @@ public interface ICobCalculator
     /// </summary>
     /// <param name="tempBasals">Pieces, as for <see cref="IIobCalculator.FromTempBasals"/>.</param>
     /// <param name="scheduledUnder">As for <see cref="IIobCalculator.FromTempBasals"/>.</param>
+    /// <param name="carbIntakes">Carb intakes that may still be absorbing at <paramref name="time"/>.</param>
+    /// <param name="boluses">Boluses that set the insulin activity behind the carb delay; null for none.</param>
+    /// <param name="snapshot">The therapy settings in force at <paramref name="time"/>.</param>
+    /// <param name="time">The instant COB is read at, in Unix milliseconds.</param>
     CobResult FromCarbIntakes(
         List<CarbIntake> carbIntakes,
         List<Bolus>? boluses,
         List<TempBasal>? tempBasals,
         TherapySnapshot snapshot,
-        Func<TempBasal, long, double> scheduledUnder,
+        Func<TempBasal, long, double?> scheduledUnder,
         long time);
 }

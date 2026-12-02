@@ -75,7 +75,7 @@ internal static class ChartDataReadScopeGuard
             data.OverrideSpans = [];
             data.TempBasalSpans = [];
             data.BasalDeliverySpans = [];
-            data.DefaultBasalRate = 0;
+            data.DefaultBasalRate = null;
             data.MaxBasalRate = 0;
             data.MinIob = 0;
             data.MaxIob = 0;
@@ -298,11 +298,15 @@ internal static class CurrentTherapyStateReadScopeGuard
         Scope.TherapyRead,
     ];
 
+    /// <summary>Whether the caller may read the pump: its mode, reservoir and battery.</summary>
+    public static bool ReadsPumpState(IReadOnlySet<string> grantedScopes) =>
+        AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead);
+
     public static CurrentTherapyStateResponse Redact(
         CurrentTherapyStateResponse data,
         IReadOnlySet<string> grantedScopes)
     {
-        if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead))
+        if (!ReadsPumpState(grantedScopes))
         {
             data.CurrentPumpMode = null;
             data.Reservoir = null;

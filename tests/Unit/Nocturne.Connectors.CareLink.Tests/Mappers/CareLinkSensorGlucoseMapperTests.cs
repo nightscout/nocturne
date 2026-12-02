@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.CareLink.Mappers;
 using Nocturne.Connectors.CareLink.Models;
+using Nocturne.Connectors.CareLink.Utilities;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
@@ -31,7 +32,7 @@ public class CareLinkSensorGlucoseMapperTests
         var data = CreateTestData();
         data.Sgs!.Add(new CareLinkSensorGlucose { Sg = 0, Datetime = "2024-01-15T14:20:00", Kind = "SG" });
 
-        var result = _mapper.Map(data);
+        var result = MapSgs(data);
 
         result.Should().HaveCount(2);
         result.Should().OnlyContain(sg => sg.Mgdl > 0);
@@ -45,7 +46,7 @@ public class CareLinkSensorGlucoseMapperTests
         data.CurrentServerTime = new DateTimeOffset(2024, 1, 15, 13, 30, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
         data.Sgs = [new CareLinkSensorGlucose { Sg = 120, Datetime = "2024-01-15T22:55:00", Kind = "SG" }];
 
-        var result = _mapper.Map(data);
+        var result = MapSgs(data);
 
         result.Should().ContainSingle()
             .Which.Timestamp.Should().Be(new DateTime(2024, 1, 15, 13, 25, 0, DateTimeKind.Utc));
@@ -55,7 +56,7 @@ public class CareLinkSensorGlucoseMapperTests
     public void Map_AppliesTrendToMostRecentOnly()
     {
         var data = CreateTestData();
-        var result = _mapper.Map(data);
+        var result = MapSgs(data);
 
         result[0].Direction.Should().Be(GlucoseDirection.SingleUp);
         result[1].Direction.Should().Be(GlucoseDirection.None);
@@ -65,7 +66,7 @@ public class CareLinkSensorGlucoseMapperTests
     public void Map_SetsMgdlDirectly_WhenNoUnitsSpecified()
     {
         var data = CreateTestData(120);
-        var result = _mapper.Map(data);
+        var result = MapSgs(data);
         result[0].Mgdl.Should().Be(120);
     }
 
@@ -80,7 +81,7 @@ public class CareLinkSensorGlucoseMapperTests
         var data = CreateTestData(0, bgUnits);
         data.Sgs = [new CareLinkSensorGlucose { Sg = 126, Datetime = "2024-01-15T14:30:00", Kind = "SG" }];
 
-        var result = _mapper.Map(data);
+        var result = MapSgs(data);
 
         result.Should().NotBeEmpty();
         result[0].Mgdl.Should().Be(126);
@@ -90,7 +91,7 @@ public class CareLinkSensorGlucoseMapperTests
     public void Map_SetsDevice()
     {
         var data = CreateTestData();
-        var result = _mapper.Map(data);
+        var result = MapSgs(data);
 
         result[0].Device.Should().Be("CareLink BLE");
     }
@@ -99,7 +100,7 @@ public class CareLinkSensorGlucoseMapperTests
     public void Map_ReturnsEmpty_WhenSgsNull()
     {
         var data = new CareLinkData { Sgs = null };
-        _mapper.Map(data).Should().BeEmpty();
+        MapSgs(data).Should().BeEmpty();
     }
 
     [Fact]
@@ -108,7 +109,10 @@ public class CareLinkSensorGlucoseMapperTests
         var data = CreateTestData();
         data.Sgs!.Add(new CareLinkSensorGlucose { Sg = 100, Datetime = "2024-01-15T14:20:00", Kind = "Insulin" });
 
-        var result = _mapper.Map(data);
+        var result = MapSgs(data);
         result.Should().HaveCount(2);
     }
+
+    private List<SensorGlucose> MapSgs(CareLinkData data) =>
+        _mapper.Map(data, CareLinkPumpOffset.Resolve(data.MedicalDeviceTime, data.CurrentServerTime, null)?.Ms ?? 0);
 }

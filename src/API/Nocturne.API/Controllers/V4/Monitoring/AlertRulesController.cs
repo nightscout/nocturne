@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Models.Responses;
@@ -244,7 +245,7 @@ public class AlertRulesController : ControllerBase
             var rules = new AlertRuleRepository(unit, _time);
             await rules.LockRelationsAsync(token);
             if (await _referenceService.CheckSupersedesAsync(null, request.Supersedes ?? [], token) is { } badSupersedes)
-                return BadRequest(badSupersedes);
+                return this.BadRequestProblem(badSupersedes);
 
             var channels = await ToWritesAsync(request.Channels ?? [], db, token);
             ruleId = await rules.CreateAsync(
@@ -359,10 +360,10 @@ public class AlertRulesController : ControllerBase
             var rules = new AlertRuleRepository(unit, _time);
             await rules.LockRelationsAsync(token);
             if (await _referenceService.DetectCycleAsync(id, RuleTrees.AlertStateTargets(leaves).ToList(), token))
-                return BadRequest("Cyclical alert_state reference detected.");
+                return this.BadRequestProblem("Cyclical alert_state reference detected.");
             if (request.Supersedes is { } supersedes
                 && await _referenceService.CheckSupersedesAsync(id, supersedes, token) is { } badSupersedes)
-                return BadRequest(badSupersedes);
+                return this.BadRequestProblem(badSupersedes);
 
             if (!await rules.UpdateAsync(id, write, token))
                 return NotFound();
@@ -563,7 +564,7 @@ public class AlertRulesController : ControllerBase
     #region Helpers
 
     /// <inheritdoc cref="AlertRuleChannelWriter.ResolveAndValidateAsync"/>
-    /// <returns>A 400 <see cref="BadRequestObjectResult"/> on the first offender, or null when all are valid.</returns>
+    /// <returns>A 400 problem on the first offender, or null when all are valid.</returns>
     private async Task<ActionResult?> ResolveAndValidateChannelsAsync(
         List<CreateAlertRuleChannelRequest>? channels,
         IReadOnlySet<string> storedRecipients,
@@ -571,7 +572,7 @@ public class AlertRulesController : ControllerBase
         CancellationToken ct) =>
         await _channels.ResolveAndValidateAsync(
             channels, storedRecipients, db, _members, HttpContext?.GetSubjectId(), _time.GetUtcNow().UtcDateTime, ct) is { } message
-            ? BadRequest(new { message })
+            ? this.BadRequestProblem(message)
             : null;
 
     /// <inheritdoc cref="AlertRuleChannelWriter.ToWritesAsync"/>
@@ -767,21 +768,21 @@ public class AlertRulesController : ControllerBase
     /// Without this the rule saves fine but the engine fails closed on every reading and sweep
     /// pass, a rule that silently never fires. Returns null when the request is acceptable.
     /// </summary>
-    private static async Task<BadRequestObjectResult?> RejectInvalidTrackerAgeAsync(
+    private async Task<ObjectResult?> RejectInvalidTrackerAgeAsync(
         ITrackerRepository trackers, IReadOnlyList<ConditionLeaf> leaves, CancellationToken ct)
     {
         var definitionIds = new List<Guid>();
         foreach (var leaf in leaves.Where(leaf => leaf.Kind == AlertConditionType.TrackerAge))
         {
             if (leaf.GuidParam("tracker_definition_id") is not { } definitionId || definitionId == Guid.Empty)
-                return new BadRequestObjectResult("tracker_age requires a tracker_definition_id.");
+                return this.BadRequestProblem("tracker_age requires a tracker_definition_id.");
             definitionIds.Add(definitionId);
         }
 
         foreach (var definitionId in definitionIds)
         {
             if (await trackers.GetDefinitionByIdAsync(definitionId, ct) is null)
-                return new BadRequestObjectResult($"Unknown tracker definition '{definitionId}'.");
+                return this.BadRequestProblem($"Unknown tracker definition '{definitionId}'.");
         }
 
         return null;
@@ -804,14 +805,14 @@ public class AlertRulesController : ControllerBase
     /// of <paramref name="renotify"/>'s steps, which is 0 without steps; or when the rule has channels
     /// and none starts at level 0, which the first alert is sent at.
     /// </summary>
-    private BadRequestObjectResult? RejectChannelLevels(IEnumerable<int>? fromLevels, AlertRenotify? renotify)
+    private ObjectResult? RejectChannelLevels(IEnumerable<int>? fromLevels, AlertRenotify? renotify)
     {
         var levels = fromLevels?.ToList() ?? [];
         var highest = renotify?.HighestLevel ?? 0;
         if (levels.Where(l => l < 0 || l > highest).Select(l => (int?)l).FirstOrDefault() is { } level)
-            return BadRequest(new { message = $"A channel cannot start at level {level}: the rule's repeats reach level {highest} at most." });
+            return this.BadRequestProblem($"A channel cannot start at level {level}: the rule's repeats reach level {highest} at most.");
         return levels.Count > 0 && !levels.Contains(0)
-            ? BadRequest(new { message = "At least one channel must start at level 0, or the first alert reaches no channel." })
+            ? this.BadRequestProblem("At least one channel must start at level 0, or the first alert reaches no channel.")
             : null;
     }
 
@@ -870,7 +871,7 @@ public record ReferencingRulesResponse(IReadOnlyList<Guid> ReferencingRuleIds, s
     /// <summary>The reason, worded for the person who asked for the deletion.</summary>
     public string Message =>
         ManagedBy is not null
-            ? $"This rule is managed by '{ManagedBy}' — delete the tracker notification threshold instead."
+            ? $"This rule is managed by '{ManagedBy}'. Delete the tracker notification threshold instead."
             : ReferencingRuleIds.Count <= 1
                 ? "Another alert rule's condition refers to this one. Update that rule first."
                 : $"{ReferencingRuleIds.Count} other alert rules' conditions refer to this one. Update those rules first.";

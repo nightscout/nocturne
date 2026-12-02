@@ -45,7 +45,7 @@ public sealed class ProfileSnapshotSegment
     /// <summary>Duration of insulin action (hours).</summary>
     [JsonPropertyName("dia")] public double Dia { get; set; }
 
-    /// <summary>Scheduled basal rate (U/hr).</summary>
+    /// <summary>Scheduled basal rate (U/hr); 0 where no basal schedule is in force, as the server's oref run takes it.</summary>
     [JsonPropertyName("basal")] public double Basal { get; set; }
 
     /// <summary>Insulin sensitivity (mg/dL per U).</summary>

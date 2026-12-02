@@ -17,7 +17,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// recovery session. Every refusal leaves it unspent and answers as an unknown code does, and of several
 /// presentations of one code at once, one redeems it.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 public class RecoveryModeRedeemIntegrationTests : ApiIntegrationTestBase
 {
