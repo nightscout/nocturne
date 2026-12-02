@@ -10447,7 +10447,6 @@ msgstr "Enter the code shown on your device"
 msgid "Summary <0/>"
 msgstr "Summary <0/>"
 
-#. 0: formatNumber(days)
 #. 0: expiresInDays
 #. 0: days
 #. 0: minutes / 1440
@@ -10457,7 +10456,6 @@ msgstr "Summary <0/>"
 #. 0: dateInfo.dayCount
 #. 0: dayCount
 #. 0: dayCount
-#: src/lib/components/goals/GoalEditorForm.svelte
 #: src/lib/components/members/CreateInviteCard.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
@@ -26657,6 +26655,14 @@ msgstr "Time not used: {0}."
 
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 #: src/lib/components/alerts/wizard/templates.svelte.ts
+#: src/lib/components/goals/GoalEditorForm.svelte
+#: src/lib/components/goals/GoalEditorForm.svelte
+#: src/lib/components/goals/GoalEditorForm.svelte
+#: src/lib/components/goals/GoalsPage.svelte
+#: src/lib/components/goals/goal-editor-phrases.svelte.ts
+#: src/lib/components/goals/goal-phrases.svelte.ts
+#: src/lib/components/goals/goal-phrases.svelte.ts
+#: src/lib/components/goals/goal-phrases.svelte.ts
 #: src/lib/components/people/PeoplePage.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/people/PersonProfile.svelte
@@ -45661,7 +45667,6 @@ msgstr "Down less than 1 point from the previous {0} days"
 
 #: src/lib/components/goals/goal-phrases.svelte.ts
 #: src/lib/components/people/review-phrases.svelte.ts
-#: src/lib/components/people/review-phrases.svelte.ts
 msgid "# point"
 msgid_plural "# points"
 msgstr[0] "# point"
@@ -45682,36 +45687,20 @@ msgstr "Down {0} from the previous {1} days"
 msgid "No change from the previous {0} days"
 msgstr "No change from the previous {0} days"
 
-#. 0: days
-#: src/lib/components/people/review-phrases.svelte.ts
-msgid "Up less than 1 point from the previous {0} days."
-msgstr "Up less than 1 point from the previous {0} days."
+#~ msgid "Up less than 1 point from the previous {0} days."
+#~ msgstr "Up less than 1 point from the previous {0} days."
 
-#. 0: days
-#: src/lib/components/people/review-phrases.svelte.ts
-msgid "Down less than 1 point from the previous {0} days."
-msgstr "Down less than 1 point from the previous {0} days."
+#~ msgid "Down less than 1 point from the previous {0} days."
+#~ msgstr "Down less than 1 point from the previous {0} days."
 
-#. 0: size; 1: days
-#. 0: amount; 1: days
-#: src/lib/components/goals/goal-phrases.svelte.ts
-#: src/lib/components/people/review-phrases.svelte.ts
-msgid "Up {0} from the previous {1} days."
-msgstr "Up {0} from the previous {1} days."
+#~ msgid "Up {0} from the previous {1} days."
+#~ msgstr "Up {0} from the previous {1} days."
 
-#. 0: size; 1: days
-#. 0: amount; 1: days
-#: src/lib/components/goals/goal-phrases.svelte.ts
-#: src/lib/components/people/review-phrases.svelte.ts
-msgid "Down {0} from the previous {1} days."
-msgstr "Down {0} from the previous {1} days."
+#~ msgid "Down {0} from the previous {1} days."
+#~ msgstr "Down {0} from the previous {1} days."
 
-#. 0: days
-#. 0: days
-#: src/lib/components/goals/goal-phrases.svelte.ts
-#: src/lib/components/people/review-phrases.svelte.ts
-msgid "No change from the previous {0} days."
-msgstr "No change from the previous {0} days."
+#~ msgid "No change from the previous {0} days."
+#~ msgstr "No change from the previous {0} days."
 
 #: src/lib/components/people/PeopleRoster.svelte
 #: src/lib/components/people/ReviewRow.svelte
@@ -54539,10 +54528,8 @@ msgstr "<0/>Past goals ({0})"
 msgid "Could not get the goals. Try again."
 msgstr "Could not get the goals. Try again."
 
-#. 0: selectedGoal.label; 1: formatNumber(selectedGoal.days)
-#: src/lib/components/goals/GoalsPage.svelte
-msgid "{0}, last {1} days, each week"
-msgstr "{0}, last {1} days, each week"
+#~ msgid "{0}, last {1} days, each week"
+#~ msgstr "{0}, last {1} days, each week"
 
 #: src/lib/components/goals/GoalsPage.svelte
 msgid "The filled mark shows the date a step was reached."
@@ -54596,20 +54583,14 @@ msgstr "{0}, {1} at the widest limits"
 msgid "Due {0}. "
 msgstr "Due {0}. "
 
-#. 0: overdue; 1: days
-#: src/lib/components/goals/goal-phrases.svelte.ts
-msgid "{0}No data in the last {1} days."
-msgstr "{0}No data in the last {1} days."
+#~ msgid "{0}No data in the last {1} days."
+#~ msgstr "{0}No data in the last {1} days."
 
-#. 0: overdue; 1: days
-#: src/lib/components/goals/goal-phrases.svelte.ts
-msgid "{0}Too little data in the last {1} days."
-msgstr "{0}Too little data in the last {1} days."
+#~ msgid "{0}Too little data in the last {1} days."
+#~ msgstr "{0}Too little data in the last {1} days."
 
-#. 0: overdue; 1: written(progress.coverage, placesOf(progress.coverage)); 2: days
-#: src/lib/components/goals/goal-phrases.svelte.ts
-msgid "{0}Too little data. The sensor data covers {1}% of the last {2} days."
-msgstr "{0}Too little data. The sensor data covers {1}% of the last {2} days."
+#~ msgid "{0}Too little data. The sensor data covers {1}% of the last {2} days."
+#~ msgstr "{0}Too little data. The sensor data covers {1}% of the last {2} days."
 
 #. 0: overdue
 #: src/lib/components/goals/goal-phrases.svelte.ts
@@ -54630,10 +54611,8 @@ msgstr "{0} below the goal."
 msgid "{0} above the goal."
 msgstr "{0} above the goal."
 
-#. 0: days
-#: src/lib/components/goals/goal-phrases.svelte.ts
-msgid "The previous {0} days had too little data to compare."
-msgstr "The previous {0} days had too little data to compare."
+#~ msgid "The previous {0} days had too little data to compare."
+#~ msgstr "The previous {0} days had too little data to compare."
 
 #. 0: formatMediumDate(goal.reachedAt)
 #. 0: ruleInSentence({ ...goal, dueOn\\: undefined })
@@ -54846,12 +54825,8 @@ msgstr "Could not get the measures. Try again."
 msgid "Your access includes only the last 24 hours. This page cannot show the value now for a goal."
 msgstr "Your access includes only the last 24 hours. This page cannot show the value now for a goal."
 
-#. 0: presetRule(preset, listed.fact); 1: formatNumber(preset.days)
-#. 0: figure ? measureName(figure) \\: draft.measure.label; 1: formatNumber(draft.days)
-#: src/lib/components/goals/GoalEditorForm.svelte
-#: src/lib/components/goals/GoalEditorForm.svelte
-msgid "{0}, last {1} days"
-msgstr "{0}, last {1} days"
+#~ msgid "{0}, last {1} days"
+#~ msgstr "{0}, last {1} days"
 
 #: src/lib/components/goals/GoalEditorForm.svelte
 msgid "All measures"
@@ -54966,20 +54941,14 @@ msgstr "This measure has a goal in force. Set the next step from that goal."
 msgid "This measure has a goal in force. Propose the next step from that goal."
 msgstr "This measure has a goal in force. Propose the next step from that goal."
 
-#. 0: days
-#: src/lib/components/goals/goal-editor-phrases.svelte.ts
-msgid "No data in the last {0} days."
-msgstr "No data in the last {0} days."
+#~ msgid "No data in the last {0} days."
+#~ msgstr "No data in the last {0} days."
 
-#. 0: days
-#: src/lib/components/goals/goal-editor-phrases.svelte.ts
-msgid "Too little data in the last {0} days."
-msgstr "Too little data in the last {0} days."
+#~ msgid "Too little data in the last {0} days."
+#~ msgstr "Too little data in the last {0} days."
 
-#. 0: wholePercent(figure.coverage); 1: days
-#: src/lib/components/goals/goal-editor-phrases.svelte.ts
-msgid "Too little data. The sensor data covers {0} of the last {1} days."
-msgstr "Too little data. The sensor data covers {0} of the last {1} days."
+#~ msgid "Too little data. The sensor data covers {0} of the last {1} days."
+#~ msgstr "Too little data. The sensor data covers {0} of the last {1} days."
 
 #: src/lib/components/goals/goal-editor-phrases.svelte.ts
 msgid "The goal that this step follows is no longer in force."
@@ -55017,10 +54986,8 @@ msgstr "Only an owner of this site can accept a proposal."
 msgid "You are an owner of this site. To set goals, sign in to this site."
 msgstr "You are an owner of this site. To set goals, sign in to this site."
 
-#. 0: ruleInSentence(goal); 1: days; 2: on
-#: src/lib/components/goals/goal-phrases.svelte.ts
-msgid "{0}, for the last {1} days. Proposed {2}."
-msgstr "{0}, for the last {1} days. Proposed {2}."
+#~ msgid "{0}, for the last {1} days. Proposed {2}."
+#~ msgstr "{0}, for the last {1} days. Proposed {2}."
 
 #. 0: who; 1: measureName(goal); 2: followedTerms(goal); 3: terms
 #: src/lib/components/goals/goal-phrases.svelte.ts
@@ -55115,3 +55082,66 @@ msgstr "Each goal uses its own number of days, not the period of this list."
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 msgid "You cannot remove the last platform admin. Make another person a platform admin first."
 msgstr "You cannot remove the last platform admin. Make another person a platform admin first."
+
+#. 0: presetRule(preset, listed.fact); 1: plural(preset.days, ["# day", "# days"])
+#. 0: figure ? measureName(figure) \\: draft.measure.label; 1: plural( draft.days, ["# day", "# days"] )
+#: src/lib/components/goals/GoalEditorForm.svelte
+#: src/lib/components/goals/GoalEditorForm.svelte
+msgid "{0}, last {1}"
+msgstr "{0}, last {1}"
+
+#. 0: selectedGoal.label; 1: plural(selectedGoal.days, [ "# day", "# days", ])
+#: src/lib/components/goals/GoalsPage.svelte
+msgid "{0}, last {1}, each week"
+msgstr "{0}, last {1}, each week"
+
+#: src/lib/components/goals/goal-editor-phrases.svelte.ts
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "No data in the last # day."
+msgid_plural "No data in the last # days."
+msgstr[0] "No data in the last # day."
+msgstr[1] "No data in the last # days."
+
+#: src/lib/components/goals/goal-editor-phrases.svelte.ts
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Too little data in the last # day."
+msgid_plural "Too little data in the last # days."
+msgstr[0] "Too little data in the last # day."
+msgstr[1] "Too little data in the last # days."
+
+#. 0: wholePercent(figure.coverage); 1: plural(figure.days, ["# day", "# days"])
+#: src/lib/components/goals/goal-editor-phrases.svelte.ts
+msgid "Too little data. The sensor data covers {0} of the last {1}."
+msgstr "Too little data. The sensor data covers {0} of the last {1}."
+
+#. 0: overdue; 1: written(progress.coverage, placesOf(progress.coverage)); 2: plural(goal.days, ["# day", "# days"])
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "{0}Too little data. The sensor data covers {1}% of the last {2}."
+msgstr "{0}Too little data. The sensor data covers {1}% of the last {2}."
+
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "The previous # day had too little data to compare."
+msgid_plural "The previous # days had too little data to compare."
+msgstr[0] "The previous # day had too little data to compare."
+msgstr[1] "The previous # days had too little data to compare."
+
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "No change from the previous # day."
+msgid_plural "No change from the previous # days."
+msgstr[0] "No change from the previous # day."
+msgstr[1] "No change from the previous # days."
+
+#. 0: size; 1: period
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Up {0} from the previous {1}."
+msgstr "Up {0} from the previous {1}."
+
+#. 0: size; 1: period
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Down {0} from the previous {1}."
+msgstr "Down {0} from the previous {1}."
+
+#. 0: ruleInSentence(goal); 1: plural(goal.days, ["# day", "# days"]); 2: on
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "{0}, for the last {1}. Proposed {2}."
+msgstr "{0}, for the last {1}. Proposed {2}."
