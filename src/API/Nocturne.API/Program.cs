@@ -214,6 +214,7 @@ builder.Services.AddOpenApi("nocturne", options =>
 {
     options.ShouldInclude = ApiDocumentMembership.InNocturneDocument;
     options.AddOperationTransformer<SummaryToDescriptionOperationTransformer>();
+    options.AddOperationTransformer<RequiredQueryParameterOperationTransformer>();
     options.AddOperationTransformer<ControllerTagOperationTransformer>();
     options.AddOperationTransformer<SecurityRequirementOperationTransformer>();
     options.AddSchemaTransformer<NumericSchemaTransformer>();
@@ -227,6 +228,7 @@ builder.Services.AddOpenApi("nightscout", options =>
 {
     options.ShouldInclude = ApiDocumentMembership.InNightscoutDocument;
     options.AddOperationTransformer<SummaryToDescriptionOperationTransformer>();
+    options.AddOperationTransformer<RequiredQueryParameterOperationTransformer>();
     options.AddOperationTransformer<ControllerTagOperationTransformer>();
     options.AddOperationTransformer<SecurityRequirementOperationTransformer>();
     options.AddSchemaTransformer<NumericSchemaTransformer>();
