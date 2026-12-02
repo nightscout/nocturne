@@ -41,11 +41,13 @@ public class OwnSocketClientGuardTests
     {
         [Listeners + "ConnectorClientHandler.cs"] =
             "connects the socket it is given with an invoker over a named client's handler " +
-            "(NightscoutClientSpanTests, NocturneRemoteRealtimeListenerTests)",
+            "(NightscoutClientSpanTests, NightscoutRealtimeListenerTests, NocturneRemoteRealtimeListenerTests)",
         [Listeners + "ConnectorClientWebSocket.cs"] =
-            "connects its socket through ConnectorClientHandler (NightscoutClientSpanTests)",
+            "connects its socket through ConnectorClientHandler, over the handler it reads as a connector " +
+            "client's (NightscoutClientSpanTests, NightscoutRealtimeListenerTests)",
         [Listeners + "NightscoutConnectorBackgroundService.cs"] =
-            "gives its Socket.IO client the connector's HttpClient and ConnectorClientWebSocket (NightscoutClientSpanTests)",
+            "gives its Socket.IO client the connector's HttpClient, read as a connector client's, and " +
+            "ConnectorClientWebSocket (NightscoutClientSpanTests, NightscoutRealtimeListenerTests)",
         [Listeners + "NocturneRemoteConnectorBackgroundService.cs"] =
             "SendThroughConnectorClient takes over the hub connection's requests and its WebSocket " +
             "(NocturneRemoteRealtimeListenerTests)",

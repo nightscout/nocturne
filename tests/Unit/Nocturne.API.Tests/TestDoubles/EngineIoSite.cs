@@ -23,6 +23,9 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
 
     public int WebSocketRequests => Volatile.Read(ref _webSocketRequests);
 
+    /// <summary>The method and path of each request the site received, a WebSocket handshake included.</summary>
+    public ConcurrentQueue<string> Requests { get; } = new();
+
     /// <summary>The <c>User-Agent</c> of the last polling request, or null before one.</summary>
     public string? PollingUserAgent { get; private set; }
 
@@ -43,6 +46,8 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
 
     private async Task AnswerAsync(HttpContext context)
     {
+        Requests.Enqueue($"{context.Request.Method} {context.Request.Path}{context.Request.QueryString}");
+
         if (context.WebSockets.IsWebSocketRequest)
         {
             WebSocketUserAgent = context.Request.Headers.UserAgent;

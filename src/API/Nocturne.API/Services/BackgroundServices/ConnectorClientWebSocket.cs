@@ -29,7 +29,8 @@ internal sealed class ConnectorClientWebSocket : IWebSocketClient
     public WebSocketState State => _ws.State;
 
     public Task ConnectAsync(Uri uri, CancellationToken cancellationToken) =>
-        ConnectorClientHandler.ConnectAsync(_ws, uri, _handlers.CreateHandler(_clientName), cancellationToken);
+        ConnectorClientHandler.ConnectAsync(
+            _ws, uri, ConnectorClientHandler.Guarded(_handlers, _clientName), cancellationToken);
 
     public Task SendAsync(
         ArraySegment<byte> buffer,
