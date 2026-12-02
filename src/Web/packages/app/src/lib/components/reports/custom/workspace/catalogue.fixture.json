@@ -8756,6 +8756,30 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "overnightSleep",
+     "label": "Overnight sleep",
+     "kind": "number",
+     "unit": "h",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "sleepNightsPercent",
+     "label": "Nights with sleep",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
@@ -8764,6 +8788,13 @@
     "day"
    ],
    "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "overnightSleep",
+      "sleepNightsPercent"
+     ]
+    },
     {
      "name": "table",
      "columns": [
@@ -9812,12 +9843,43 @@
      "aggregate": "sum",
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "stepsPerDay",
+     "label": "Steps per day",
+     "kind": "number",
+     "unit": "steps",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "stepDaysPercent",
+     "label": "Days with steps",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
     "time"
    ],
    "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "stepsPerDay",
+      "stepDaysPercent"
+     ]
+    },
     {
      "name": "table",
      "columns": [
@@ -17695,7 +17757,9 @@
     "glucose_statistics",
     "glucose_distribution",
     "device_status",
-    "aid_use"
+    "aid_use",
+    "steps",
+    "sleep"
    ],
    "tables": [
     "treatments",
