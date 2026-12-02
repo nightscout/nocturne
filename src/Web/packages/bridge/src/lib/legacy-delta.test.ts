@@ -23,8 +23,8 @@ describe('ddataDocuments', () => {
     ]);
   });
 
-  it('orders documents that arrive newest first', () => {
-    expect(ddataDocuments('devicestatus', [{ _id: 'c', mills: 3 }, { _id: 'b', mills: 2 }, { _id: 'a', mills: 1 }])
+  it('orders documents that arrive out of order', () => {
+    expect(ddataDocuments('devicestatus', [{ _id: 'b', mills: 2 }, { _id: 'c', mills: 3 }, { _id: 'a', mills: 1 }])
       .map((doc) => doc._id)).toEqual(['a', 'b', 'c']);
   });
 });
