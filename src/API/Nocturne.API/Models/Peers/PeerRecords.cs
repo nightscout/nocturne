@@ -18,15 +18,16 @@ public enum PeerRefusal
     PolicyOff,
 
     /// <summary>
-    /// The operator blocked the address, a key this server holds for it, in use or retired, or a
-    /// key that announced one of those; or, for a server that is not a peer, a key its identity
-    /// document lists or one that announced such a key.
+    /// The operator blocked the address, a key this server has in use for it, or a key that
+    /// announced one of those; or, for a server that is not a peer, a key its identity document
+    /// lists or one that announced such a key.
     /// </summary>
     Blocked,
 
     /// <summary>
-    /// The peer is not blocked, and its identity document lists a key the operator blocked, or a
-    /// key a blocked key announced. Nothing of the document was applied and the peer is as it was.
+    /// The peer's identity document lists a key the operator blocked, or a key a blocked key
+    /// announced. Nothing of the document was applied: a refresh leaves the peer as it was, and a
+    /// reinstatement leaves it suspended.
     /// </summary>
     DocumentBlocked,
 
@@ -104,8 +105,8 @@ public sealed record PeerSummary(
 /// <param name="BlockedKeyIds">
 /// The keys the operator's key blocks reach, among those this server holds for the peer, in use or
 /// retired, and those the document lists: a key that is blocked itself, or that a blocked key
-/// announced, however far back. The peer is refused while a key held for it is one, and it is not
-/// reinstated while a listed key is one.
+/// announced, however far back. The peer is refused while a key in use for it is one, and it is
+/// not reinstated while a listed key is one.
 /// </param>
 public sealed record PeerIdentityReview(
     Guid Id,

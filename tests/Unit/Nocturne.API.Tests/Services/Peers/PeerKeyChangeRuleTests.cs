@@ -41,7 +41,7 @@ public class PeerKeyChangeRuleTests
         PeerDirectory.Unannounced(Address, pinned.Select(k => k.Public).ToList(), [], document, out admitted);
 
     [Fact]
-    public void TheKeysThatCountAreEveryKeyHeldTheKeysShownAndEveryKeyThatAnnouncedOne()
+    public void TheKeysThatCountAreTheKeysInUseTheKeysShownAndEveryKeyThatAnnouncedOne()
     {
         var first = Key.New();
         var second = Key.New();
@@ -70,11 +70,13 @@ public class PeerKeyChangeRuleTests
         };
 
         PeerDirectory.KeysThatCount(row, null, none).Should().BeEquivalentTo(
-            [third.Public.Kid, second.Public.Kid, first.Public.Kid, dropped.Public.Kid],
-            "a key the peer dropped counts though it announced nothing the peer uses");
+            [third.Public.Kid, second.Public.Kid, first.Public.Kid],
+            "a retired key counts as the ancestor of a key in use, and one the peer dropped leads to none");
+        PeerDirectory.KeysThatCount(row, Document([dropped]), none).Should().Contain(
+            dropped.Public.Kid, "a document that lists the dropped key presents it");
         PeerDirectory.KeysThatCount(null, Document([next]), none).Should().BeEquivalentTo([next.Public.Kid]);
         PeerDirectory.KeysThatCount(row, Document([next]), admitted).Should().BeEquivalentTo(
-            [third.Public.Kid, second.Public.Kid, first.Public.Kid, dropped.Public.Kid, next.Public.Kid, between.Public.Kid],
+            [third.Public.Kid, second.Public.Kid, first.Public.Kid, next.Public.Kid, between.Public.Kid],
             "a key the announcements admit counts where it led to a listed key, and one that led to none does not");
     }
 

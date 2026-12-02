@@ -43,8 +43,8 @@ public enum PeerStatus
     [JsonStringEnumMemberName("suspended")] Suspended,
 
     /// <summary>
-    /// The operator blocked its address, one of its keys, in use or retired, or a key that
-    /// announced one of them. A suspension underneath is kept.
+    /// The operator blocked its address, one of its keys in use, or a key that announced one of
+    /// them. A suspension underneath is kept.
     /// </summary>
     [JsonStringEnumMemberName("blocked")] Blocked,
 }
@@ -75,9 +75,6 @@ public enum PeerSuspensionReason
     /// </summary>
     [JsonStringEnumMemberName("key_limit_reached")] KeyLimitReached,
 
-    /// <summary>
-    /// The operator suspended it. It stands in place of the reason of a suspension the peer was
-    /// under already.
-    /// </summary>
+    /// <summary>The operator suspended it when it was not suspended.</summary>
     [JsonStringEnumMemberName("by_operator")] ByOperator,
 }

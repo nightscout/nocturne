@@ -15,9 +15,9 @@ namespace Nocturne.API.Services.Peers;
 /// <remarks>
 /// A server is blocked when its address is blocked, or when any key it is judged with is. Which
 /// keys those are is not this type's to choose: <see cref="PeerDirectory.KeysThatCount"/> is the
-/// one place that says, and it includes every key held for the peer, in use or retired, and every
-/// key that announced one, however long ago, so a key found to be compromised after the peer moved
-/// on from it still blocks the peer.
+/// one place that says, and it includes every key that announced a key the peer has in use,
+/// however long ago, so a key found to be compromised after the peer moved on from it still
+/// blocks the peer. What a key block reaches in all is on <see cref="PeerDirectory"/>.
 /// <para>
 /// Anything that writes what a peer is judged on, and anything that writes the operator's lists,
 /// first takes <see cref="HoldAsync"/> in its transaction. A block therefore lands either before a
@@ -106,11 +106,6 @@ public class PeerAdmission(INocturneDbContextFactory contexts, PeerIdentity iden
                 .ToDictionary(r => r.Subject, r => Enum.Parse<PeerAddressDisposition>(r.Disposition!)),
             rows.Where(r => r.Disposition is null).Select(r => r.Subject).ToHashSet());
     }
-
-    /// <summary>The blocked keys among <paramref name="keyIds"/>.</summary>
-    public async Task<IReadOnlySet<string>> BlockedAmongAsync(
-        NocturneDbContext db, IReadOnlyCollection<string> keyIds, CancellationToken ct) =>
-        (await RulingsAsync(db, [], keyIds, ct)).BlockedKeyIds;
 
     /// <summary>
     /// Holds, until the transaction on <paramref name="db"/> ends, the one lock that orders every

@@ -174,11 +174,12 @@ public class PeerAdminController(
 
     /// <summary>
     /// Blocks a signing key by its id, as <c>keyIds</c> of a peer lists it, under any address: a
-    /// block on an address alone is passed by the same server under another host name or port. A
-    /// peer is refused while the key is among the keys held for it, in use or retired, or among
-    /// the keys that announced those, however far back and whenever the block is made. A server
-    /// whose identity document lists the key, or a key it announced, is not pinned, and that
-    /// document is not applied to a peer.
+    /// block on an address alone is passed by the same server under another host name or port. It
+    /// reaches a server that shows the key, a peer whose keys in use include it or descend from
+    /// it, however far back and whenever the block is made, and any document that presents it or
+    /// a key that descends from it: such a server is not pinned, such a peer is refused, and such
+    /// a document is not applied. It does not refuse a peer for a key the peer dropped or
+    /// withdrew and none of its keys in use descends from.
     /// </summary>
     /// <remarks>
     /// When a peer's key is found to be stolen, in this order: block the key, which refuses the
