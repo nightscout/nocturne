@@ -21,8 +21,8 @@ public class PeerIdentity(
         PeerAddress.TryNormalize(baseDomain.Value.PublicOrigin, out var address) ? address : null;
 
     /// <summary>
-    /// The identity document, or null when this server has no address or the operator turned
-    /// <see cref="PeerPolicy.Off"/>.
+    /// The identity document, or null when this server has no address, the operator turned
+    /// <see cref="PeerPolicy.Off"/>, or it has no signing key in use.
     /// </summary>
     public async Task<PeerIdentityDocument?> GetDocumentAsync(CancellationToken ct)
     {
@@ -30,6 +30,9 @@ public class PeerIdentity(
             return null;
 
         var published = await keys.GetPublishedAsync(ct);
+        if (published.Keys.Count == 0)
+            return null;
+
         return new PeerIdentityDocument
         {
             Address = Address,

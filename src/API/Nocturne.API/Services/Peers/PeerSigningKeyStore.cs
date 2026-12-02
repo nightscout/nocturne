@@ -45,22 +45,32 @@ public class PeerSigningKeyStore(
 
     private readonly IDataProtector _protector = dataProtection.CreateProtector(Purpose);
 
-    /// <summary>The key this server signs with now.</summary>
+    /// <summary>The key this server signs with now. A server that has never had a key gets its first.</summary>
     /// <exception cref="System.Security.Cryptography.CryptographicException">
     /// The Data Protection key ring no longer reads the stored key.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// Every key this server has had is retired. A key made now would be one nothing announced, and
+    /// every peer would take this server for a changed identity, so none is made.
     /// </exception>
     public async Task<PeerSigningKey> GetSigningKeyAsync(CancellationToken ct)
     {
         await using var db = await contexts.CreatePlatformAsync(ct);
-        var row = await SigningRowAsync(db, ct) ?? await AddAsync(db, announcedBy: null, ct);
+        var row = await SigningRowAsync(db, ct)
+            ?? (await db.PeerSigningKeys.AnyAsync(ct)
+                ? throw new InvalidOperationException("Every peer signing key of this server is retired.")
+                : await AddAsync(db, announcedBy: null, ct));
         return new PeerSigningKey(Parse(row.PublicJwk), _protector.Unprotect(row.ProtectedPrivateKey));
     }
 
-    /// <summary>What the identity document states about this server's keys.</summary>
+    /// <summary>
+    /// What the identity document states about this server's keys. No keys when every one is
+    /// retired; see <see cref="GetSigningKeyAsync"/>.
+    /// </summary>
     public async Task<PeerPublishedKeys> GetPublishedAsync(CancellationToken ct)
     {
         await using var db = await contexts.CreatePlatformAsync(ct);
-        if (await SigningRowAsync(db, ct) is null)
+        if (!await db.PeerSigningKeys.AnyAsync(ct))
             await AddAsync(db, announcedBy: null, ct);
 
         var rows = await db.PeerSigningKeys.AsNoTracking()

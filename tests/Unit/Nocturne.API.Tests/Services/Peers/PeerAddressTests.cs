@@ -14,6 +14,8 @@ public class PeerAddressTests
     [InlineData("https://nocturne.example:8443", "https://nocturne.example:8443")]
     [InlineData("https://bücher.example", "https://xn--bcher-kva.example")]
     [InlineData("https://[2001:DB8::1]:8443", "https://[2001:db8::1]:8443")]
+    [InlineData("https://nocturne.example.", "https://nocturne.example")]
+    [InlineData("https://Nocturne.Example.:8443/", "https://nocturne.example:8443")]
     public void AServerAddressHasOneForm(string written, string expected)
     {
         PeerAddress.TryNormalize(written, out var address).Should().BeTrue();
@@ -30,6 +32,8 @@ public class PeerAddressTests
     [InlineData("https://nocturne.example?x=1")]
     [InlineData("https://nocturne.example#top")]
     [InlineData("ftp://nocturne.example")]
+    [InlineData("https://nocturne.example..")]
+    [InlineData("https://.")]
     public void AnythingButABareHttpsOriginIsRefused(string? written)
     {
         PeerAddress.TryNormalize(written, out var address).Should().BeFalse();

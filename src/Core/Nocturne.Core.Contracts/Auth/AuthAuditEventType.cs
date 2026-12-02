@@ -356,6 +356,12 @@ public static class AuthAuditEventType
     public const string TeamFlagRuleDeleted = "team_flag_rule_deleted";
 
     /// <summary>
+    /// Event type when a platform administrator lifts the suspension of another Nocturne server and
+    /// accepts the keys it shows now, or tries to. The details name the server and the keys.
+    /// </summary>
+    public const string PeerReinstated = "peer_reinstated";
+
+    /// <summary>
     /// The event types the member history reads. The two partial indexes that serve it are filtered on this
     /// list, so the read must send it as constants for the planner to use them. Adding a type changes both
     /// filters: its migration drops and rebuilds both through <c>ConcurrentIndexBuilder.Drop</c> and

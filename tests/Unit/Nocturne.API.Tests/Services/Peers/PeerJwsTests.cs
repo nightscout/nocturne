@@ -131,6 +131,53 @@ public class PeerJwsTests
         PeerJws.IsValid(Named(key with { Y = other.Y })).Should().BeFalse("the point is not on the curve");
     }
 
+    [Fact]
+    public void AKeyOrASignatureWrittenAnotherWayThanItsBytesEncodeToIsRefused()
+    {
+        const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        var (privateKey, key) = PeerJws.GenerateKey();
+        var parts = PeerJws.Sign(privateKey, key.Kid, Type, new Note { Text = "hello" }).Split('.');
+        // 32 bytes end on a character that carries four bits; the two bits left over are zero.
+        var strayBits = key.X[..^1] + alphabet[alphabet.IndexOf(key.X[^1]) | 1];
+
+        PeerJws.IsValid(Named(key with { X = key.X + "=" })).Should().BeFalse("padding makes a second way to write the key");
+        PeerJws.IsValid(Named(key with { X = " " + key.X })).Should().BeFalse();
+        PeerJws.IsValid(Named(key with { X = strayBits })).Should().BeFalse("one key would have two thumbprints");
+        PeerJws.IsValid(Named(key with { Y = key.Y + "=" })).Should().BeFalse();
+        PeerJws.IsValid(key with { X = null! }).Should().BeFalse();
+
+        PeerJws.TryRead<Note>($"{parts[0]}.{parts[1]}.{parts[2]}==", Type, out _).Should().BeFalse();
+        PeerJws.TryRead<Note>($"{parts[0]}.{parts[1]}.{parts[2]}", Type, out _).Should().BeTrue();
+    }
+
+    [Fact]
+    public void AMemberNamedTwiceOrAHeaderMemberThatIsNotOursIsNotRead()
+    {
+        var (privateKey, key) = PeerJws.GenerateKey();
+        var header = $$"""{"alg":"ES256","kid":"{{key.Kid}}","typ":"test+jwt"}""";
+
+        PeerJws.TryRead<Note>(Compact(privateKey, header, """{"text":"hello"}"""), Type, out var parsed).Should().BeTrue();
+        PeerJws.Verify(key, parsed!).Should().BeTrue();
+
+        PeerJws.TryRead<Note>(Compact(privateKey, header, """{"text":"hello","text":"goodbye"}"""), Type, out _)
+            .Should().BeFalse("two readers could each take a different one");
+        PeerJws.TryRead<Note>(Compact(privateKey, header.Insert(1, "\"alg\":\"ES256\","), """{"text":"hello"}"""), Type, out _)
+            .Should().BeFalse();
+        PeerJws.TryRead<Note>(Compact(privateKey, header.Replace("}", ",\"crit\":[\"exp\"]}"), """{"text":"hello"}"""), Type, out _)
+            .Should().BeFalse("a header that asks for more than this reads is not read as if it had not");
+        PeerJws.TryRead<Note>(Compact(privateKey, header, """{"text":"hello","more":1}"""), Type, out _)
+            .Should().BeTrue("what a payload does with a member it does not have is the payload's to say");
+    }
+
+    /// <summary>A correctly signed compact JWS over exactly this header and payload text.</summary>
+    private static string Compact(byte[] privateKey, string header, string payload)
+    {
+        var input = $"{Base64Url.EncodeToString(Encoding.UTF8.GetBytes(header))}.{Base64Url.EncodeToString(Encoding.UTF8.GetBytes(payload))}";
+        using var ecdsa = ECDsa.Create();
+        ecdsa.ImportPkcs8PrivateKey(privateKey, out _);
+        return $"{input}.{Base64Url.EncodeToString(ecdsa.SignData(Encoding.ASCII.GetBytes(input), HashAlgorithmName.SHA256))}";
+    }
+
     /// <summary>The key under the id its own coordinates give, so only the coordinates are at fault.</summary>
     private static PeerJwk Named(PeerJwk key) => key with
     {

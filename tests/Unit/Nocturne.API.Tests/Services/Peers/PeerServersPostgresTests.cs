@@ -1,17 +1,22 @@
 using System.Buffers.Text;
 using System.Net;
-using System.Security.Cryptography;
+using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
+using Moq;
 using Nocturne.API.Controllers.V4.PlatformAdmin;
 using Nocturne.API.Models.Peers;
 using Nocturne.API.Services.Peers;
 using Nocturne.API.Services.Platform.InstanceKey;
+using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Peers;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -30,6 +35,8 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
     : IClassFixture<PeerServersPostgresTests.Databases>, IAsyncLifetime
 {
     private const string Path = "/api/v4/peer/people?since=2026-12-01T00%3A00%3A00Z";
+
+    private const string Json = "application/json";
 
     private static readonly byte[] Body = "{\"people\":[1,2,3]}"u8.ToArray();
 
@@ -83,19 +90,42 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
     }
 
     private PeerTestServer Server(
-        TestDatabase database, string host, string instanceKey = PeerTestServer.FirstInstanceKey, FakeTimeProvider? clock = null)
+        TestDatabase database,
+        string host,
+        string instanceKey = PeerTestServer.FirstInstanceKey,
+        bool onTheWire = true,
+        Dictionary<string, string?>? settings = null)
     {
-        var server = new PeerTestServer(database, host, _network, clock ?? new FakeTimeProvider(Start), instanceKey);
+        var server = new PeerTestServer(
+            database, host, onTheWire ? _network : null, new FakeTimeProvider(Start), instanceKey, settings);
         _servers.Add(server);
         return server;
     }
 
+    private static PeerOutboundRequest Outbound(string? site = null, string? actingAccount = null) =>
+        new("POST", Path, Body, Json, site, actingAccount);
+
+    private static PeerInboundRequest Inbound(
+        string? token, string method = "POST", string path = Path, byte[]? body = null, string? contentType = Json) =>
+        new(token, method, path, body ?? Body, contentType);
+
     /// <summary>The person's server signs a request to the home server, which both have linked with.</summary>
-    private async Task<string> SignedByPersonAsync()
+    private async Task<string> SignedByPersonAsync(string? site = null, string? actingAccount = null)
     {
         await _home.LinkToAsync(_person);
         var home = await _person.LinkToAsync(_home);
-        return await _person.SignAsync(home, "POST", Path, Body);
+        return await _person.SignAsync(home, Outbound(site, actingAccount));
+    }
+
+    /// <summary>The claims of a request the person's server signed, as the JSON they travel in.</summary>
+    private static string ClaimsOf(string token) =>
+        Encoding.UTF8.GetString(Base64Url.DecodeFromChars(token.Split('.')[1]));
+
+    /// <summary>The same token with other claims under the signature it had.</summary>
+    private static string WithClaims(string token, string claims)
+    {
+        var parts = token.Split('.');
+        return $"{parts[0]}.{Base64Url.EncodeToString(Encoding.UTF8.GetBytes(claims))}.{parts[2]}";
     }
 
     [Fact]
@@ -107,20 +137,23 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         document.ProtocolVersions.Should().Equal(PeerProtocol.SupportedVersions);
         document.Keys.Should().ContainSingle().Which.Should().Match<PeerJwk>(k => PeerJws.IsValid(k));
         document.KeyAnnouncements.Should().BeEmpty();
-        _network.ClientNames.Should().Equal(PeerHttpClient.Name);
-        _network.Requests.Should().Equal(new Uri("https://person.example/.well-known/nocturne-peer"));
 
-        var pinned = await _home.PinAsync(_person.Address, document);
+        var pinned = await _home.PinAsync(_person.Address);
+
         pinned.Peer!.Keys.Should().Equal(document.Keys);
         pinned.Peer.ProtocolVersion.Should().Be(1);
+        _network.ClientNames.Should().NotBeEmpty().And.OnlyContain(name => name == PeerHttpClient.Name);
+        _network.Requests.Should().OnlyContain(uri => uri == new Uri("https://person.example/.well-known/nocturne-peer"));
 
         var home = await _person.LinkToAsync(_home);
-        var token = await _person.SignAsync(home, "POST", Path, Body);
+        var token = await _person.SignAsync(home, Outbound());
 
-        var verified = await _home.VerifyAsync(token, "POST", Path, Body);
+        var verified = await _home.VerifyAsync(Inbound(token));
 
         verified.Refusal.Should().BeNull();
         verified.Peer.Should().BeEquivalentTo(pinned.Peer);
+        verified.Site.Should().BeNull();
+        verified.ActingAccount.Should().BeNull();
     }
 
     [Fact]
@@ -130,12 +163,12 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         var home = await _person.LinkToAsync(_home);
         using var message = new HttpRequestMessage(HttpMethod.Post, _home.Address + Path)
         {
-            Content = new ByteArrayContent(Body),
+            Content = new ByteArrayContent(Body) { Headers = { ContentType = new MediaTypeHeaderValue(Json) } },
         };
 
         await _person.InScopeAsync(async s =>
         {
-            await s.GetRequiredService<PeerRequestSigner>().SignAsync(message, home, default);
+            await s.GetRequiredService<PeerRequestSigner>().SignAsync(message, home, site: "rhys", actingAccount: "account-7");
             return true;
         });
 
@@ -143,20 +176,24 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         var verified = await _home.InScopeAsync(s =>
             s.GetRequiredService<PeerRequestVerifier>().VerifyAsync(arrived, default));
 
+        verified.Should().BeEquivalentTo(new { Refusal = (PeerRequestRefusal?)null, Site = "rhys", ActingAccount = "account-7" });
         verified.Peer!.Address.Should().Be(_person.Address);
         arrived.Body.Position.Should().Be(0, "the endpoint behind the check still reads the body");
     }
 
-    [Fact]
-    public async Task ARequestIsSignedOnlyForThePeerItIsAddressedTo()
+    [Theory]
+    [InlineData("https://elsewhere.example/api")]
+    [InlineData("https://rhys.home.example/api")]
+    [InlineData("https://home.example:8443/api")]
+    public async Task ARequestIsSignedOnlyForThePeersOwnAddress(string url)
     {
         await _home.LinkToAsync(_person);
         var home = await _person.LinkToAsync(_home);
-        using var elsewhere = new HttpRequestMessage(HttpMethod.Get, "https://elsewhere.example/api");
+        using var elsewhere = new HttpRequestMessage(HttpMethod.Get, url);
 
         var sign = () => _person.InScopeAsync(async s =>
         {
-            await s.GetRequiredService<PeerRequestSigner>().SignAsync(elsewhere, home, default);
+            await s.GetRequiredService<PeerRequestSigner>().SignAsync(elsewhere, home);
             return true;
         });
 
@@ -168,24 +205,53 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
     public async Task AnHttpRequestWithNoSignatureOrTooLargeABodyIsRefused()
     {
         var token = await SignedByPersonAsync();
+        Task<PeerRequestVerification> Verify(HttpRequest request) => _home.InScopeAsync(s =>
+            s.GetRequiredService<PeerRequestVerifier>().VerifyAsync(request, default));
 
-        var unsigned = await _home.InScopeAsync(s =>
-            s.GetRequiredService<PeerRequestVerifier>().VerifyAsync(Arrived([]), default));
-        var twice = await _home.InScopeAsync(s =>
-            s.GetRequiredService<PeerRequestVerifier>().VerifyAsync(Arrived([token, token]), default));
         var declaredLarge = Arrived([token]);
         declaredLarge.ContentLength = PeerRequestVerifier.MaxBodyBytes + 1;
-        var declared = await _home.InScopeAsync(s =>
-            s.GetRequiredService<PeerRequestVerifier>().VerifyAsync(declaredLarge, default));
         var large = Arrived([token]);
         large.Body = new MemoryStream(new byte[PeerRequestVerifier.MaxBodyBytes + 1]);
-        var streamed = await _home.InScopeAsync(s =>
-            s.GetRequiredService<PeerRequestVerifier>().VerifyAsync(large, default));
 
-        unsigned.Refusal.Should().Be(PeerRequestRefusal.Malformed);
-        twice.Refusal.Should().Be(PeerRequestRefusal.Malformed);
-        declared.Refusal.Should().Be(PeerRequestRefusal.BodyTooLarge);
-        streamed.Refusal.Should().Be(PeerRequestRefusal.BodyTooLarge);
+        (await Verify(Arrived([]))).Refusal.Should().Be(PeerRequestRefusal.Malformed);
+        (await Verify(Arrived([token, token]))).Refusal.Should().Be(PeerRequestRefusal.Malformed);
+        (await Verify(declaredLarge)).Refusal.Should().Be(PeerRequestRefusal.BodyTooLarge);
+        (await Verify(large)).Refusal.Should().Be(PeerRequestRefusal.BodyTooLarge);
+    }
+
+    [Fact]
+    public async Task TheBodyOfARequestThatIsNotAPeersIsNeverRead()
+    {
+        var token = await SignedByPersonAsync();
+        var forAnother = WithClaims(token, ClaimsOf(token).Replace("https://home.example", "https://other.example"));
+        Task<PeerRequestVerification> Verify(HttpRequest request) => _home.InScopeAsync(s =>
+            s.GetRequiredService<PeerRequestVerifier>().VerifyAsync(request, default));
+
+        foreach (var (signature, refusal) in new[]
+                 {
+                     ("not.a.token", PeerRequestRefusal.Malformed),
+                     (forAnother, PeerRequestRefusal.WrongAudience),
+                     (WithClaims(token, ClaimsOf(token).Replace("/people", "/secrets")), PeerRequestRefusal.BadSignature),
+                 })
+        {
+            var body = new UnreadStream();
+            var request = Arrived([signature]);
+            request.Body = body;
+
+            (await Verify(request)).Refusal.Should().Be(refusal);
+            body.WasRead.Should().BeFalse();
+        }
+    }
+
+    private sealed class UnreadStream : MemoryStream
+    {
+        public bool WasRead { get; private set; }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            WasRead = true;
+            return base.ReadAsync(buffer, cancellationToken);
+        }
     }
 
     private static HttpRequest Arrived(string[] signatures)
@@ -194,6 +260,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         request.Method = "POST";
         request.Path = "/api/v4/peer/people";
         request.QueryString = new QueryString("?since=2026-12-01T00%3A00%3A00Z");
+        request.ContentType = Json;
         request.Body = new MemoryStream(Body);
         if (signatures.Length > 0)
             request.Headers[PeerProtocol.RequestHeader] = signatures;
@@ -206,10 +273,10 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         var token = await SignedByPersonAsync();
         var anotherProcess = Server(databases.Home, "home.example");
 
-        (await _home.VerifyAsync(token, "POST", Path, Body)).Refusal.Should().BeNull();
+        (await _home.VerifyAsync(Inbound(token))).Refusal.Should().BeNull();
 
-        (await _home.VerifyAsync(token, "POST", Path, Body)).Refusal.Should().Be(PeerRequestRefusal.Replayed);
-        (await anotherProcess.VerifyAsync(token, "POST", Path, Body)).Refusal.Should().Be(PeerRequestRefusal.Replayed);
+        (await _home.VerifyAsync(Inbound(token))).Refusal.Should().Be(PeerRequestRefusal.Replayed);
+        (await anotherProcess.VerifyAsync(Inbound(token))).Refusal.Should().Be(PeerRequestRefusal.Replayed);
     }
 
     [Fact]
@@ -220,8 +287,8 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         await anotherProcess.FindAsync(_person.Address);
 
         var outcomes = await Task.WhenAll(
-            _home.VerifyAsync(token, "POST", Path, Body),
-            anotherProcess.VerifyAsync(token, "POST", Path, Body));
+            _home.VerifyAsync(Inbound(token)),
+            anotherProcess.VerifyAsync(Inbound(token)));
 
         outcomes.Select(o => o.Refusal).Should().BeEquivalentTo(
             new PeerRequestRefusal?[] { null, PeerRequestRefusal.Replayed });
@@ -234,7 +301,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
 
         _home.Clock.Advance(PeerProtocol.RequestLifetime + PeerProtocol.ClockSkew + TimeSpan.FromSeconds(1));
 
-        (await _home.VerifyAsync(token, "POST", Path, Body)).Refusal.Should().Be(PeerRequestRefusal.Expired);
+        (await _home.VerifyAsync(Inbound(token))).Refusal.Should().Be(PeerRequestRefusal.Expired);
     }
 
     [Fact]
@@ -242,16 +309,16 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
     {
         var late = await SignedByPersonAsync();
         _home.Clock.Advance(PeerProtocol.RequestLifetime + PeerProtocol.ClockSkew - TimeSpan.FromSeconds(1));
-        (await _home.VerifyAsync(late, "POST", Path, Body)).Refusal.Should().BeNull();
+        (await _home.VerifyAsync(Inbound(late))).Refusal.Should().BeNull();
 
         _person.Clock.Advance(PeerProtocol.RequestLifetime + 2 * PeerProtocol.ClockSkew - TimeSpan.FromSeconds(2));
         var home = (await _person.FindAsync(_home.Address)).Peer!;
-        var early = await _person.SignAsync(home, "POST", Path, Body);
-        (await _home.VerifyAsync(early, "POST", Path, Body)).Refusal.Should().BeNull();
+        var early = await _person.SignAsync(home, Outbound());
+        (await _home.VerifyAsync(Inbound(early))).Refusal.Should().BeNull();
 
         _person.Clock.Advance(TimeSpan.FromSeconds(2));
-        var tooEarly = await _person.SignAsync(home, "POST", Path, Body);
-        (await _home.VerifyAsync(tooEarly, "POST", Path, Body)).Refusal.Should().Be(PeerRequestRefusal.NotYetValid);
+        var tooEarly = await _person.SignAsync(home, Outbound());
+        (await _home.VerifyAsync(Inbound(tooEarly))).Refusal.Should().Be(PeerRequestRefusal.NotYetValid);
     }
 
     [Fact]
@@ -259,35 +326,68 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
     {
         await _home.LinkToAsync(_person);
         var (_, thirdKey) = PeerJws.GenerateKey();
-        var third = (await _person.PinAsync("https://third.example", new PeerIdentityDocument
+        _network.Serve("https://third.example", new PeerIdentityDocument
         {
             Address = "https://third.example", ProtocolVersions = [1], Keys = [thirdKey],
-        })).Peer!;
+        });
+        var third = (await _person.PinAsync("https://third.example")).Peer!;
 
-        var token = await _person.SignAsync(third, "POST", Path, Body);
+        var token = await _person.SignAsync(third, Outbound());
 
-        (await _home.VerifyAsync(token, "POST", Path, Body)).Refusal.Should().Be(PeerRequestRefusal.WrongAudience);
+        (await _home.VerifyAsync(Inbound(token))).Refusal.Should().Be(PeerRequestRefusal.WrongAudience);
     }
 
     [Fact]
     public async Task ATamperedRequestIsRefused()
     {
         var token = await SignedByPersonAsync();
-        var parts = token.Split('.');
-        var claims = Encoding.UTF8.GetString(Base64Url.DecodeFromChars(parts[1]));
-        var rewritten = Base64Url.EncodeToString(Encoding.UTF8.GetBytes(claims.Replace("/people", "/secrets")));
+        var elsewhere = Path.Replace("/people", "/secrets");
 
-        (await _home.VerifyAsync(token, "POST", Path, "{\"people\":[4]}"u8.ToArray()))
+        (await _home.VerifyAsync(Inbound(token, body: "{\"people\":[4]}"u8.ToArray())))
             .Refusal.Should().Be(PeerRequestRefusal.RequestMismatch);
-        (await _home.VerifyAsync(token, "POST", Path.Replace("/people", "/secrets"), Body))
+        (await _home.VerifyAsync(Inbound(token, path: elsewhere))).Refusal.Should().Be(PeerRequestRefusal.RequestMismatch);
+        (await _home.VerifyAsync(Inbound(token, method: "DELETE"))).Refusal.Should().Be(PeerRequestRefusal.RequestMismatch);
+        (await _home.VerifyAsync(Inbound(token, contentType: "application/x-www-form-urlencoded")))
             .Refusal.Should().Be(PeerRequestRefusal.RequestMismatch);
-        (await _home.VerifyAsync(token, "DELETE", Path, Body))
-            .Refusal.Should().Be(PeerRequestRefusal.RequestMismatch);
-        (await _home.VerifyAsync($"{parts[0]}.{rewritten}.{parts[2]}", "POST", Path.Replace("/people", "/secrets"), Body))
+        (await _home.VerifyAsync(Inbound(token, contentType: null))).Refusal.Should().Be(PeerRequestRefusal.RequestMismatch);
+        (await _home.VerifyAsync(Inbound(WithClaims(token, ClaimsOf(token).Replace("/people", "/secrets")), path: elsewhere)))
             .Refusal.Should().Be(PeerRequestRefusal.BadSignature);
 
-        (await _home.VerifyAsync(token, "POST", Path, Body)).Refusal.Should().BeNull(
-            "a refused request used nothing up");
+        (await _home.VerifyAsync(Inbound(token))).Refusal.Should().BeNull("a refused request used nothing up");
+    }
+
+    [Fact]
+    public async Task TheSiteAndTheActingAccountAreUnderTheSignature()
+    {
+        var token = await SignedByPersonAsync(site: "rhys", actingAccount: "account-7");
+        var claims = ClaimsOf(token);
+        claims.Should().Contain("\"site\":\"rhys\"").And.Contain("\"act\":\"account-7\"");
+
+        (await _home.VerifyAsync(Inbound(WithClaims(token, claims.Replace("\"rhys\"", "\"anna\"")))))
+            .Refusal.Should().Be(PeerRequestRefusal.BadSignature);
+        (await _home.VerifyAsync(Inbound(WithClaims(token, claims.Replace("account-7", "account-8")))))
+            .Refusal.Should().Be(PeerRequestRefusal.BadSignature);
+        (await _home.VerifyAsync(Inbound(WithClaims(token, claims.Replace(",\"site\":\"rhys\"", "")))))
+            .Refusal.Should().Be(PeerRequestRefusal.BadSignature);
+
+        (await _home.VerifyAsync(Inbound(token))).Should().BeEquivalentTo(
+            new { Refusal = (PeerRequestRefusal?)null, Site = "rhys", ActingAccount = "account-7" });
+    }
+
+    [Fact]
+    public async Task ARequestThatArrivesOnASitesHostIsRefused()
+    {
+        var token = await SignedByPersonAsync(site: "rhys");
+
+        var onASitesHost = await _home.InScopeAsync(s =>
+        {
+            s.GetRequiredService<ITenantAccessor>().SetTenant(
+                new TenantContext(Guid.CreateVersion7(), "anna", "Anna", IsActive: true, IsDemo: false));
+            return s.GetRequiredService<PeerRequestVerifier>().VerifyAsync(Inbound(token), default);
+        });
+
+        onASitesHost.Refusal.Should().Be(PeerRequestRefusal.NotAtApex);
+        (await _home.VerifyAsync(Inbound(token))).Site.Should().Be("rhys", "the refusal used nothing up");
     }
 
     [Fact]
@@ -300,14 +400,14 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         var claims = new PeerRequestClaims
         {
             Iss = _person.Address, Aud = _home.Address, Iat = now.ToUnixTimeSeconds(), Exp = now.ToUnixTimeSeconds() + 60,
-            Jti = "forged", Ver = 1, Method = "POST", Path = Path, BodySha256 = PeerRequestClaims.Hash(Body),
+            Jti = "forged", Ver = 1, Method = "POST", Path = Path, BodySha256 = PeerRequestClaims.Hash(Body), ContentType = Json,
         };
 
         var underItsOwnName = PeerJws.Sign(strangerPrivate, strangerPublic.Kid, PeerProtocol.RequestTokenType, claims);
         var underThePinnedName = PeerJws.Sign(strangerPrivate, pinned.Kid, PeerProtocol.RequestTokenType, claims);
 
-        (await _home.VerifyAsync(underItsOwnName, "POST", Path, Body)).Refusal.Should().Be(PeerRequestRefusal.UnknownKey);
-        (await _home.VerifyAsync(underThePinnedName, "POST", Path, Body)).Refusal.Should().Be(PeerRequestRefusal.BadSignature);
+        (await _home.VerifyAsync(Inbound(underItsOwnName))).Refusal.Should().Be(PeerRequestRefusal.UnknownKey);
+        (await _home.VerifyAsync(Inbound(underThePinnedName))).Refusal.Should().Be(PeerRequestRefusal.BadSignature);
 
         (await _home.ListAsync()).Should().ContainSingle()
             .Which.Should().Match<PeerSummary>(p => p.Status == PeerStatus.Active && p.SuspendedAt == null);
@@ -322,7 +422,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
     {
         await SignedByPersonAsync();
 
-        (await _home.VerifyAsync(token, "POST", Path, Body)).Refusal.Should().Be(PeerRequestRefusal.Malformed);
+        (await _home.VerifyAsync(Inbound(token))).Refusal.Should().Be(PeerRequestRefusal.Malformed);
     }
 
     [Fact]
@@ -334,17 +434,20 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         var good = new PeerRequestClaims
         {
             Iss = _person.Address, Aud = _home.Address, Iat = now, Exp = now + 60, Jti = "one", Ver = 1,
-            Method = "POST", Path = Path, BodySha256 = PeerRequestClaims.Hash(Body),
+            Method = "POST", Path = Path, BodySha256 = PeerRequestClaims.Hash(Body), ContentType = Json,
         };
 
-        Task<PeerRequestVerification> Verify(PeerRequestClaims claims) => _home.VerifyAsync(
-            PeerJws.Sign(key.Pkcs8PrivateKey, key.KeyId, PeerProtocol.RequestTokenType, claims), "POST", Path, Body);
+        Task<PeerRequestVerification> Verify(PeerRequestClaims claims) => _home.VerifyAsync(Inbound(
+            PeerJws.Sign(key.Pkcs8PrivateKey, key.KeyId, PeerProtocol.RequestTokenType, claims)));
 
         (await Verify(good with { Ver = 2 })).Refusal.Should().Be(PeerRequestRefusal.UnsupportedVersion);
         (await Verify(good with { Exp = now + 3600 })).Refusal.Should().Be(PeerRequestRefusal.LifetimeTooLong);
         (await Verify(good with { Exp = now })).Refusal.Should().Be(PeerRequestRefusal.Malformed);
         (await Verify(good with { Jti = new string('j', 65) })).Refusal.Should().Be(PeerRequestRefusal.Malformed);
         (await Verify(good with { Path = "relative" })).Refusal.Should().Be(PeerRequestRefusal.Malformed);
+        (await Verify(good with { Site = "" })).Refusal.Should().Be(PeerRequestRefusal.Malformed);
+        (await Verify(good with { Act = "" })).Refusal.Should().Be(PeerRequestRefusal.Malformed);
+        (await Verify(good with { ContentType = "" })).Refusal.Should().Be(PeerRequestRefusal.Malformed);
         (await Verify(good with { Iat = long.MaxValue, Exp = long.MaxValue })).Refusal.Should().Be(PeerRequestRefusal.Malformed);
         (await Verify(good with { Iss = "https://stranger.example" })).Should().Be(
             new PeerRequestVerification(null, PeerRequestRefusal.PeerRefused, PeerRefusal.Unknown));
@@ -352,53 +455,64 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
     }
 
     [Fact]
+    public async Task ARequestThatCarriesAClaimThisReleaseDoesNotKnowIsRefused()
+    {
+        var token = await SignedByPersonAsync();
+        var key = await _person.Services.GetRequiredService<PeerSigningKeyStore>().GetSigningKeyAsync(default);
+        var claims = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(ClaimsOf(token))!;
+        claims["only_read"] = JsonSerializer.SerializeToElement(true);
+        var extended = PeerJws.Sign(key.Pkcs8PrivateKey, key.KeyId, PeerProtocol.RequestTokenType, claims);
+
+        (await _home.VerifyAsync(Inbound(extended))).Refusal.Should().Be(
+            PeerRequestRefusal.UnknownClaim, "a claim that narrows the request must not be dropped unread");
+        (await _home.VerifyAsync(Inbound(token))).Refusal.Should().BeNull();
+    }
+
+    [Fact]
     public async Task UnderOffTheServerServesNoDocumentAndRefusesEveryPeer()
     {
         var token = await SignedByPersonAsync();
-        var document = (await _person.DocumentAsync())!;
-        var requestsBefore = _network.Requests.Count;
 
         (await _home.SetPolicyAsync(PeerPolicy.Off)).PeerPolicy.Should().Be(PeerPolicy.Off);
 
         (await _home.DocumentAsync()).Should().BeNull();
         (await _person.FetchAsync(_home.Address)).Failure.Should().Be(PeerIdentityFetchFailure.NoDocument);
+        var sentBefore = _network.Requests.Count;
         (await _home.JudgeAsync(_person.Address)).Should().Be(PeerRefusal.PolicyOff);
         (await _home.FindAsync(_person.Address)).Should().Be(PeerLookup.Refused(PeerRefusal.PolicyOff));
-        (await _home.PinAsync(_person.Address, document)).Refusal.Should().Be(PeerRefusal.PolicyOff);
-        (await _home.ReconcileAsync(_person.Address, document)).Refusal.Should().Be(PeerRefusal.PolicyOff);
-        (await _home.VerifyAsync(token, "POST", Path, Body)).Should().Be(
+        (await _home.PinAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.PolicyOff);
+        (await _home.ReconcileAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.PolicyOff);
+        (await _home.VerifyAsync(Inbound(token))).Should().Be(
             new PeerRequestVerification(null, PeerRequestRefusal.PeerRefused, PeerRefusal.PolicyOff));
-
-        var requestsWhileOff = _network.Requests.Count;
         (await _home.FetchAsync(_person.Address)).Should().Be(
             new PeerIdentityFetch(null, PeerIdentityFetchFailure.Refused, PeerRefusal.PolicyOff));
-        _network.Requests.Should().HaveCount(requestsWhileOff, "a server that is off sends nothing to another");
-        requestsWhileOff.Should().Be(requestsBefore + 1, "only the person's server asked, and was told there is no document");
+        _network.Requests.Should().HaveCount(sentBefore, "a server that is off sends nothing to another");
 
         await _home.SetPolicyAsync(PeerPolicy.Open);
 
-        (await _home.VerifyAsync(token, "POST", Path, Body)).Refusal.Should().BeNull("the peer was kept while the policy was off");
+        (await _home.VerifyAsync(Inbound(token))).Refusal.Should().BeNull("the peer was kept while the policy was off");
     }
 
     [Fact]
     public async Task UnderListedOnlyAServerIsAdmittedOnceTheOperatorListsIt()
     {
         var token = await SignedByPersonAsync();
-        var document = (await _person.DocumentAsync())!;
         await _home.SetPolicyAsync(PeerPolicy.ListedOnly);
+        var sentBefore = _network.Requests.Count;
 
         (await _home.DocumentAsync()).Should().NotBeNull("listed servers still need the document");
         (await _home.JudgeAsync(_person.Address)).Should().Be(PeerRefusal.NotListed);
         (await _home.FindAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.NotListed);
         (await _home.FetchAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.NotListed);
-        (await _home.PinAsync(_person.Address, document)).Refusal.Should().Be(PeerRefusal.NotListed);
-        (await _home.VerifyAsync(token, "POST", Path, Body)).PeerRefusal.Should().Be(PeerRefusal.NotListed);
+        (await _home.PinAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.NotListed);
+        (await _home.VerifyAsync(Inbound(token))).PeerRefusal.Should().Be(PeerRefusal.NotListed);
+        _network.Requests.Should().HaveCount(sentBefore, "nothing is sent to a server that is not listed");
 
-        await _home.RuleAsync("https://PERSON.example/", PeerAddressDisposition.Listed);
+        await _home.RuleAsync("https://PERSON.example./", PeerAddressDisposition.Listed);
 
         (await _home.JudgeAsync(_person.Address)).Should().BeNull();
         (await _home.FetchAsync(_person.Address)).Document.Should().NotBeNull();
-        (await _home.VerifyAsync(token, "POST", Path, Body)).Refusal.Should().BeNull();
+        (await _home.VerifyAsync(Inbound(token))).Refusal.Should().BeNull();
     }
 
     [Theory]
@@ -410,27 +524,29 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         await _home.SetPolicyAsync(policy);
 
         var block = (await _home.RuleAsync(_person.Address, PeerAddressDisposition.Blocked))!;
+        var sentBefore = _network.Requests.Count;
 
         (await _home.JudgeAsync(_person.Address)).Should().Be(PeerRefusal.Blocked);
+        (await _home.JudgeAsync("https://person.example.")).Should().Be(PeerRefusal.Blocked, "a dot after the host is the same server");
         (await _home.FindAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.Blocked);
         (await _home.FetchAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.Blocked);
-        (await _home.VerifyAsync(token, "POST", Path, Body)).PeerRefusal.Should().Be(PeerRefusal.Blocked);
+        (await _home.ReconcileAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.Blocked);
+        (await _home.VerifyAsync(Inbound(token))).PeerRefusal.Should().Be(PeerRefusal.Blocked);
         (await _home.ListAsync()).Single().Status.Should().Be(PeerStatus.Blocked);
+        _network.Requests.Should().HaveCount(sentBefore, "nothing is sent to a blocked server");
 
         var listed = (await _home.RuleAsync(_person.Address, PeerAddressDisposition.Listed))!;
 
         listed.Id.Should().Be(block.Id, "an address has one rule");
         (await _home.ListAsync()).Single().Status.Should().Be(PeerStatus.Active);
-        (await _home.VerifyAsync(token, "POST", Path, Body)).Refusal.Should().BeNull();
+        (await _home.VerifyAsync(Inbound(token))).Refusal.Should().BeNull();
     }
 
     [Fact]
     public async Task ABlockLiftedFromASuspendedPeerLeavesItSuspended()
     {
         await _home.LinkToAsync(_person);
-        var (_, unannounced) = PeerJws.GenerateKey();
-        var document = (await _person.DocumentAsync())!;
-        await _home.ReconcileAsync(_person.Address, document with { Keys = [unannounced] });
+        await SuspendPersonAtHomeAsync();
         var block = (await _home.RuleAsync(_person.Address, PeerAddressDisposition.Blocked))!;
         (await _home.ListAsync()).Single().Status.Should().Be(PeerStatus.Blocked);
 
@@ -441,18 +557,29 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
             p.Status == PeerStatus.Suspended && p.SuspensionReason == PeerSuspensionReason.KeyChanged);
     }
 
+    /// <summary>
+    /// The person's server loses its key and starts over with one nothing announced, which the home
+    /// server finds when it reads the document again. Returns the document the person's server
+    /// serves from then on.
+    /// </summary>
+    private async Task<PeerIdentityDocument> SuspendPersonAtHomeAsync()
+    {
+        await TruncateSigningKeysAsync(databases.Person);
+        (await _home.ReconcileAsync(_person.Address)).Should().Be(PeerLookup.Refused(PeerRefusal.Suspended));
+        return (await _person.DocumentAsync())!;
+    }
+
     [Fact]
     public async Task AServerDoesNotDealWithItselfOrWithWhatIsNotAnAddress()
     {
-        var own = (await _home.DocumentAsync())!;
-
         (await _home.JudgeAsync(_home.Address)).Should().Be(PeerRefusal.Self);
-        (await _home.PinAsync("https://HOME.example", own)).Refusal.Should().Be(PeerRefusal.Self);
+        (await _home.PinAsync("https://HOME.example.")).Refusal.Should().Be(PeerRefusal.Self);
         (await _home.FindAsync("http://person.example")).Refusal.Should().Be(PeerRefusal.InvalidAddress);
         (await _home.FetchAsync("person.example/site")).Refusal.Should().Be(PeerRefusal.InvalidAddress);
         (await _home.FindAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.Unknown);
-        (await _home.ReconcileAsync(_person.Address, (await _person.DocumentAsync())!)).Refusal.Should().Be(PeerRefusal.Unknown);
+        (await _home.ReconcileAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.Unknown);
         (await _home.RuleAsync("person.example", PeerAddressDisposition.Blocked)).Should().BeNull();
+        _network.Requests.Should().BeEmpty("a server that is not a peer is not asked for its document again");
     }
 
     [Fact]
@@ -466,23 +593,30 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         (await unaddressed.JudgeAsync(_person.Address)).Should().Be(PeerRefusal.Unavailable);
         (await unaddressed.FindAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.Unavailable);
         (await unaddressed.FetchAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.Unavailable);
-        (await unaddressed.VerifyAsync(token, "POST", Path, Body)).Refusal.Should().Be(PeerRequestRefusal.Unavailable);
-        var sign = () => unaddressed.SignAsync(person, "POST", Path, Body);
+        (await unaddressed.VerifyAsync(Inbound(token))).Refusal.Should().Be(PeerRequestRefusal.Unavailable);
+        var sign = () => unaddressed.SignAsync(person, Outbound());
         await sign.Should().ThrowAsync<InvalidOperationException>();
     }
 
     [Fact]
-    public async Task OnlyADocumentForTheAddressInAVersionBothSpeakIsPinned()
+    public async Task OnlyAServerThatServesItsOwnDocumentInAVersionBothSpeakBecomesAPeer()
     {
         var document = (await _person.DocumentAsync())!;
 
-        (await _home.PinAsync("https://other.example", document)).Refusal.Should().Be(PeerRefusal.InvalidDocument);
-        (await _home.PinAsync(_person.Address, document with { Keys = [] })).Refusal.Should().Be(PeerRefusal.InvalidDocument);
-        (await _home.PinAsync(_person.Address, document with { ProtocolVersions = [2, 3] }))
-            .Refusal.Should().Be(PeerRefusal.IncompatibleProtocol);
+        _network.Serve(_person.Address, document with { Address = "https://other.example" });
+        (await _home.PinAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.InvalidDocument);
+        _network.Serve(_person.Address, document with { Keys = [] });
+        (await _home.PinAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.InvalidDocument);
+        _network.Serve(_person.Address, document with { ProtocolVersions = [2, 3] });
+        (await _home.PinAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.IncompatibleProtocol);
+        _network.Disconnect(_person.Address);
+        (await _home.PinAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.Unreachable);
+        _network.Serve(_person.Address, HttpStatusCode.NotFound, "");
+        (await _home.PinAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.NoDocument);
         (await _home.ListAsync()).Should().BeEmpty();
 
-        (await _home.PinAsync(_person.Address, document with { ProtocolVersions = [1, 2] })).Peer!.ProtocolVersion.Should().Be(1);
+        _network.Serve(_person.Address, document with { ProtocolVersions = [1, 2] });
+        (await _home.PinAsync(_person.Address)).Peer!.ProtocolVersion.Should().Be(1);
     }
 
     [Fact]
@@ -490,12 +624,29 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
     {
         await _home.LinkToAsync(_person);
         var document = (await _person.DocumentAsync())!;
+        _network.Serve(_person.Address, document with { ProtocolVersions = [2] });
 
-        var reconciled = await _home.ReconcileAsync(_person.Address, document with { ProtocolVersions = [2] });
+        (await _home.ReconcileAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.IncompatibleProtocol);
+        (await _home.PinAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.IncompatibleProtocol);
 
-        reconciled.Refusal.Should().Be(PeerRefusal.IncompatibleProtocol);
         (await _home.ListAsync()).Single().Status.Should().Be(PeerStatus.Active, "a newer release is not a changed identity");
-        (await _home.ReconcileAsync(_person.Address, document)).Peer.Should().NotBeNull();
+        _person.Reconnect();
+        (await _home.ReconcileAsync(_person.Address)).Peer.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task APeerThatDoesNotAnswerWithADocumentIsLeftAsItWas()
+    {
+        var pinned = await _home.LinkToAsync(_person);
+
+        _network.Disconnect(_person.Address);
+        (await _home.ReconcileAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.Unreachable);
+        _network.Serve(_person.Address, HttpStatusCode.NotFound, "");
+        (await _home.ReconcileAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.NoDocument);
+        _network.Serve(_person.Address, HttpStatusCode.OK, "<html>");
+        (await _home.ReconcileAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.InvalidDocument);
+
+        (await _home.FindAsync(_person.Address)).Peer.Should().BeEquivalentTo(pinned, "a broken answer is not a changed identity");
     }
 
     [Fact]
@@ -511,16 +662,16 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         document.Keys.Should().Equal(first, second);
         document.KeyAnnouncements.Should().ContainSingle();
 
-        var reconciled = await _home.ReconcileAsync(_person.Address, document);
+        var reconciled = await _home.ReconcileAsync(_person.Address);
 
         reconciled.Peer!.Keys.Should().BeEquivalentTo([first, second]);
         (await PinnedKeysAsync(databases.Home))
             .Should().BeEquivalentTo([(first.Kid, (string?)null, false), (second.Kid, first.Kid, false)]);
-        (await _home.VerifyAsync(token, "POST", Path, Body)).Refusal.Should().BeNull();
+        (await _home.VerifyAsync(Inbound(token))).Refusal.Should().BeNull();
         var home = (await _person.FindAsync(_home.Address)).Peer!;
-        var next = await _person.SignAsync(home, "POST", Path, Body);
+        var next = await _person.SignAsync(home, Outbound());
         next.Split('.')[0].Should().Be(token.Split('.')[0], "the older key signs until it is retired");
-        (await _home.VerifyAsync(next, "POST", Path, Body)).Refusal.Should().BeNull();
+        (await _home.VerifyAsync(Inbound(next))).Refusal.Should().BeNull();
     }
 
     [Fact]
@@ -536,58 +687,149 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         document.Keys.Should().Equal(second);
         document.KeyAnnouncements.Should().ContainSingle("the announcement outlives the key that signed it");
 
-        var reconciled = await _home.ReconcileAsync(_person.Address, document);
+        var reconciled = await _home.ReconcileAsync(_person.Address);
 
         reconciled.Peer!.Keys.Should().Equal(second);
-        (await _home.VerifyAsync(token, "POST", Path, Body)).Refusal.Should().Be(PeerRequestRefusal.UnknownKey);
+        (await _home.VerifyAsync(Inbound(token))).Refusal.Should().Be(PeerRequestRefusal.UnknownKey);
         var home = (await _person.FindAsync(_home.Address)).Peer!;
-        (await _home.VerifyAsync(await _person.SignAsync(home, "POST", Path, Body), "POST", Path, Body))
+        (await _home.VerifyAsync(Inbound(await _person.SignAsync(home, Outbound()))))
             .Refusal.Should().BeNull("the server signs with the announced key now");
     }
 
     [Fact]
-    public async Task AnUnannouncedKeySuspendsThePeerUntilAnOwnerApprovesAgain()
+    public async Task AServerWhoseEveryKeyIsRetiredMakesNoNewOne()
+    {
+        var home = await _person.LinkToAsync(_home);
+        var only = (await _person.DocumentAsync())!.Keys.Single();
+        await RetireSigningKeyAsync(databases.Person, only.Kid);
+
+        var sign = () => _person.SignAsync(home, Outbound());
+
+        await sign.Should().ThrowAsync<InvalidOperationException>("a key made now would be one nothing announced");
+        (await _person.DocumentAsync()).Should().BeNull();
+        (await _home.FetchAsync(_person.Address)).Failure.Should().Be(PeerIdentityFetchFailure.NoDocument);
+        (await SigningKeyCountAsync(databases.Person)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AnUnannouncedKeySuspendsThePeerUntilTheOperatorAcceptsTheKeysItShowsNow()
     {
         var token = await SignedByPersonAsync();
-        var lost = (await _home.FindAsync(_person.Address)).Peer!.Keys.Single();
-        await RetireSigningKeyAsync(databases.Person, lost.Kid);
-        var document = (await _person.DocumentAsync())!;
-        document.Keys.Should().ContainSingle().Which.Kid.Should().NotBe(lost.Kid);
+        var peer = (await _home.FindAsync(_person.Address)).Peer!;
+        var lost = peer.Keys.Single();
 
-        var reconciled = await _home.ReconcileAsync(_person.Address, document);
+        var document = await SuspendPersonAtHomeAsync();
 
-        reconciled.Should().Be(PeerLookup.Refused(PeerRefusal.Suspended));
+        var shown = document.Keys.Should().ContainSingle().Subject;
+        shown.Kid.Should().NotBe(lost.Kid);
         (await _home.ListAsync()).Single().Should().Match<PeerSummary>(p =>
             p.Status == PeerStatus.Suspended
             && p.SuspensionReason == PeerSuspensionReason.KeyChanged
             && p.SuspendedAt == Start.UtcDateTime
             && p.KeyIds.Single() == lost.Kid);
         (await _home.FindAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.Suspended);
-        (await _home.VerifyAsync(token, "POST", Path, Body)).PeerRefusal.Should().Be(PeerRefusal.Suspended);
-        (await _home.ReconcileAsync(_person.Address, document with { Keys = [lost] }))
-            .Refusal.Should().Be(PeerRefusal.Suspended, "only an approval ends a suspension");
+        (await _home.VerifyAsync(Inbound(token))).PeerRefusal.Should().Be(PeerRefusal.Suspended);
+        var sentBefore = _network.Requests.Count;
+        (await _home.ReconcileAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.Suspended);
+        _network.Requests.Should().HaveCount(sentBefore, "a refresh does not lift a suspension, so it does not ask");
 
-        var approved = await _home.PinAsync(_person.Address, document);
+        (await _home.ReviewAsync(peer.Id)).Review.Should().BeEquivalentTo(new PeerIdentityReview(
+            peer.Id, _person.Address, _person.Address, [shown.Kid], [lost.Kid], [shown.Kid]));
+        (await _home.ReinstateAsync(peer.Id, [lost.Kid])).Refusal.Should().Be(
+            PeerRefusal.DocumentChanged, "the operator accepts the keys the peer shows, and it does not show this one");
+        (await _home.ReinstateAsync(peer.Id, [shown.Kid, lost.Kid])).Refusal.Should().Be(PeerRefusal.DocumentChanged);
+        (await _home.ListAsync()).Single().Status.Should().Be(PeerStatus.Suspended);
 
-        approved.Peer!.Keys.Should().Equal(document.Keys);
+        var reinstated = await _home.ReinstateAsync(peer.Id, [shown.Kid]);
+
+        reinstated.Peer!.Keys.Should().Equal(shown);
         (await _home.ListAsync()).Single().Should().Match<PeerSummary>(p =>
             p.Status == PeerStatus.Active && p.SuspendedAt == null && p.SuspensionReason == null);
         (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo(
-            [(lost.Kid, (string?)null, true), (document.Keys[0].Kid, (string?)null, false)]);
+            [(lost.Kid, (string?)null, true), (shown.Kid, (string?)null, false)]);
+        (await _home.ReinstateAsync(peer.Id, [shown.Kid])).Refusal.Should().Be(PeerRefusal.NotSuspended);
+        var home = (await _person.FindAsync(_home.Address)).Peer!;
+        (await _home.VerifyAsync(Inbound(await _person.SignAsync(home, Outbound())))).Refusal.Should().BeNull();
     }
 
     [Fact]
-    public async Task AnApprovalDoesNotReplaceThePinsOfAPeerInGoodStanding()
+    public async Task AnApprovalOfASuspendedPeerIsRefusedAndChangesNothing()
+    {
+        await _home.LinkToAsync(_person);
+        var before = await PinnedKeysAsync(databases.Home);
+        await SuspendPersonAtHomeAsync();
+        var suspended = await _home.ListAsync();
+
+        (await _home.PinAsync(_person.Address)).Should().Be(
+            PeerLookup.Refused(PeerRefusal.Suspended), "the row is every site's, and one owner does not speak for them");
+
+        (await _home.ListAsync()).Should().BeEquivalentTo(suspended);
+        (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo(before);
+    }
+
+    [Fact]
+    public async Task ASuspensionIsLiftedOnlyForADocumentThePeerServesAsItsOwnInAVersionBothSpeak()
+    {
+        var peer = await _home.LinkToAsync(_person);
+        var document = await SuspendPersonAtHomeAsync();
+        string[] shown = [document.Keys.Single().Kid];
+
+        (await _home.ReinstateAsync(Guid.CreateVersion7(), shown)).Refusal.Should().Be(PeerRefusal.Unknown);
+        (await _home.ReviewAsync(Guid.CreateVersion7())).Refusal.Should().Be(PeerRefusal.Unknown);
+
+        _network.Disconnect(_person.Address);
+        (await _home.ReinstateAsync(peer.Id, shown)).Refusal.Should().Be(PeerRefusal.Unreachable);
+        (await _home.ReviewAsync(peer.Id)).Refusal.Should().Be(PeerRefusal.Unreachable);
+
+        _network.Serve(_person.Address, document with { Address = "https://moved.example" });
+        (await _home.ReinstateAsync(peer.Id, shown)).Refusal.Should().Be(PeerRefusal.InvalidDocument);
+        (await _home.ReviewAsync(peer.Id)).Review.Should().BeEquivalentTo(new PeerIdentityReview(
+            peer.Id, _person.Address, "https://moved.example", [], [peer.Keys.Single().Kid], []));
+
+        _network.Serve(_person.Address, document with { ProtocolVersions = [2] });
+        (await _home.ReinstateAsync(peer.Id, shown)).Refusal.Should().Be(PeerRefusal.IncompatibleProtocol);
+
+        await _home.RuleAsync(_person.Address, PeerAddressDisposition.Blocked);
+        (await _home.ReinstateAsync(peer.Id, shown)).Refusal.Should().Be(PeerRefusal.Blocked);
+
+        (await _home.ListAsync()).Single().Should().Match<PeerSummary>(p =>
+            p.SuspendedAt != null && p.KeyIds.Single() == peer.Keys.Single().Kid);
+    }
+
+    [Fact]
+    public async Task AnApprovalOfAPeerInGoodStandingIsARefreshAndPinsNothingAnApprovalAloneWould()
     {
         var pinned = (await _home.LinkToAsync(_person)).Keys;
-        var document = (await _person.DocumentAsync())!;
-        var (_, unannounced) = PeerJws.GenerateKey();
+        var rows = await PinnedKeysAsync(databases.Home);
 
-        (await _home.PinAsync(_person.Address, document)).Peer!.Keys.Should().Equal(pinned);
+        (await _home.PinAsync(_person.Address)).Peer!.Keys.Should().Equal(pinned);
+        (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo(rows);
 
-        (await _home.PinAsync(_person.Address, document with { Keys = [unannounced] }))
-            .Refusal.Should().Be(PeerRefusal.Suspended, "an approval is held to the rule a refresh is");
-        (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo([(pinned.Single().Kid, (string?)null, false)]);
+        var announced = await _person.Services.GetRequiredService<PeerSigningKeyStore>()
+            .AnnounceNewKeyAsync(_person.Address, default);
+        (await _home.PinAsync(_person.Address)).Peer!.Keys.Should().BeEquivalentTo([pinned.Single(), announced]);
+
+        await TruncateSigningKeysAsync(databases.Person);
+        (await _home.PinAsync(_person.Address)).Refusal.Should().Be(
+            PeerRefusal.Suspended, "what this server read from the peer shows a key nothing announced");
+        (await _home.ListAsync()).Single().SuspensionReason.Should().Be(PeerSuspensionReason.KeyChanged);
+    }
+
+    [Fact]
+    public async Task TwoApprovalsOfANewServerAtTheSameMomentPinItOnce()
+    {
+        var anotherProcess = Server(databases.Home, "home.example");
+        var key = (await _person.DocumentAsync())!.Keys.Single();
+
+        var outcomes = await Task.WhenAll(
+            _home.PinAsync(_person.Address),
+            anotherProcess.PinAsync(_person.Address),
+            _home.PinAsync(_person.Address),
+            anotherProcess.PinAsync(_person.Address));
+
+        outcomes.Should().AllSatisfy(o => o.Peer!.Keys.Should().Equal(key));
+        outcomes.Select(o => o.Peer!.Id).Distinct().Should().ContainSingle();
+        (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo([(key.Kid, (string?)null, false)]);
     }
 
     [Fact]
@@ -595,13 +837,9 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
     {
         await _home.LinkToAsync(_person);
         var document = (await _person.DocumentAsync())!;
+        _network.Serve(_person.Address, document with { Address = "https://moved.example" });
 
-        (await _home.ReconcileAsync(_person.Address, document with { KeyAnnouncements = null! }))
-            .Refusal.Should().Be(PeerRefusal.InvalidDocument);
-        (await _home.ListAsync()).Single().Status.Should().Be(PeerStatus.Active, "a broken document is not a changed identity");
-
-        (await _home.ReconcileAsync(_person.Address, document with { Address = "https://moved.example" }))
-            .Refusal.Should().Be(PeerRefusal.Suspended);
+        (await _home.ReconcileAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.Suspended);
 
         (await _home.ListAsync()).Single().SuspensionReason.Should().Be(PeerSuspensionReason.AddressChanged);
     }
@@ -621,11 +859,11 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         (await restarted.Services.GetRequiredService<InstanceKeyCheck>().FindChangeAsync(default))
             .State.Should().Be(InstanceKeyState.Changed, "the server did start on another instance key");
         (await restarted.DocumentAsync()).Should().BeEquivalentTo(before);
-        (await _home.ReconcileAsync(restarted.Address, (await restarted.DocumentAsync())!)).Peer.Should().NotBeNull();
+        (await _home.ReconcileAsync(restarted.Address)).Peer.Should().NotBeNull();
         var home = (await restarted.FindAsync(_home.Address)).Peer!;
-        var afterwards = await restarted.SignAsync(home, "POST", Path, Body);
+        var afterwards = await restarted.SignAsync(home, Outbound());
         afterwards.Split('.')[0].Should().Be(token.Split('.')[0], "the same key signs");
-        (await _home.VerifyAsync(afterwards, "POST", Path, Body)).Refusal.Should().BeNull();
+        (await _home.VerifyAsync(Inbound(afterwards))).Refusal.Should().BeNull();
         (await SigningKeyCountAsync(databases.Person)).Should().Be(1);
     }
 
@@ -664,15 +902,14 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
     }
 
     [Fact]
-    public async Task WhatAServerAnswersThatIsNotADocumentIsNotOne()
+    public async Task WhatAServerAnswersThatIsNotItsDocumentIsNotOne()
     {
+        var document = JsonSerializer.Serialize((await _person.DocumentAsync())!);
+
         _network.Disconnect(_person.Address);
         (await _home.FetchAsync(_person.Address)).Failure.Should().Be(PeerIdentityFetchFailure.Unreachable);
 
         _network.Serve(_person.Address, HttpStatusCode.NotFound, "");
-        (await _home.FetchAsync(_person.Address)).Failure.Should().Be(PeerIdentityFetchFailure.NoDocument);
-
-        _network.Serve(_person.Address, HttpStatusCode.Found, "");
         (await _home.FetchAsync(_person.Address)).Failure.Should().Be(PeerIdentityFetchFailure.NoDocument);
 
         _network.Serve(_person.Address, HttpStatusCode.OK, "<html>");
@@ -681,27 +918,87 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         _network.Serve(_person.Address, HttpStatusCode.OK, """{"address":"https://person.example","protocol_versions":[1],"keys":[]}""");
         (await _home.FetchAsync(_person.Address)).Failure.Should().Be(PeerIdentityFetchFailure.Invalid);
 
+        _network.Serve(_person.Address, HttpStatusCode.OK, document.Insert(1, "\"address\":\"https://other.example\","));
+        (await _home.FetchAsync(_person.Address)).Failure.Should().Be(
+            PeerIdentityFetchFailure.Invalid, "a member named twice reads differently to different readers");
+
         _network.Serve(_person.Address, HttpStatusCode.OK, new string(' ', PeerIdentityClient.MaxDocumentBytes + 1));
         (await _home.FetchAsync(_person.Address)).Failure.Should().Be(PeerIdentityFetchFailure.Invalid);
 
-        _network.Serve(_person.Address, _ => throw new TaskCanceledException("the client's timeout"));
+        _network.Serve(_person.Address, (_, _) => throw new TaskCanceledException("the client's timeout"));
         (await _home.FetchAsync(_person.Address)).Failure.Should().Be(PeerIdentityFetchFailure.Unreachable);
+
+        _network.Serve(_person.Address, HttpStatusCode.OK, document.Replace("\"keys\"", "\"later_member\":7,\"keys\""));
+        (await _home.FetchAsync(_person.Address)).Document.Should().NotBeNull("a later release may say more about itself");
     }
 
     [Fact]
-    public async Task ASitesHostAnswersWithItsServersDocumentWhichIsPinnedOnlyForTheServer()
+    public async Task ASitesHostIsNotAServersAddress()
     {
         var document = (await _person.DocumentAsync())!;
-        _network.Serve("https://rhys.person.example", _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        _network.Serve("https://rhys.person.example", document);
+
+        (await _home.FetchAsync("https://rhys.person.example")).Should().Be(new PeerIdentityFetch(
+            null, PeerIdentityFetchFailure.NamesAnotherAddress, StatedAddress: _person.Address));
+        (await _home.PinAsync("https://rhys.person.example")).Refusal.Should().Be(PeerRefusal.InvalidDocument);
+        (await _home.ListAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task APeerThatSendsHeadersAndThenTricklesTheBodyIsGivenUpOn()
+    {
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _network.Serve(_person.Address, (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         {
-            Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(document)),
+            Content = new StreamContent(new NeverEndingStream(reading)),
         }));
 
-        var fromTheSite = await _home.FetchAsync("https://rhys.person.example");
+        var fetch = _home.FetchAsync(_person.Address);
+        await reading.Task;
+        fetch.IsCompleted.Should().BeFalse();
+        _home.Clock.Advance(PeerHttpClient.Timeout);
 
-        fromTheSite.Document!.Address.Should().Be(_person.Address);
-        (await _home.PinAsync("https://rhys.person.example", fromTheSite.Document)).Refusal.Should().Be(PeerRefusal.InvalidDocument);
-        (await _home.PinAsync(fromTheSite.Document.Address, fromTheSite.Document)).Peer.Should().NotBeNull();
+        (await fetch).Failure.Should().Be(PeerIdentityFetchFailure.Unreachable);
+    }
+
+    /// <summary>A body that has begun and never arrives.</summary>
+    private sealed class NeverEndingStream(TaskCompletionSource reading) : MemoryStream
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            reading.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
+    }
+
+    /// <summary>
+    /// Through the client the API registers, not the test wire: a peer on a private address is not
+    /// connected to unless the operator allowed it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheRegisteredClientReachesOnlyWhatTheOperatorAllows(bool allowPrivateAddresses)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var address = $"https://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}";
+        var server = Server(
+            databases.Home,
+            "home.example",
+            onTheWire: false,
+            settings: new() { ["Peers:AllowPrivateAddresses"] = allowPrivateAddresses.ToString() });
+
+        var fetch = server.FetchAsync(address);
+        if (allowPrivateAddresses)
+        {
+            // Hangs up on the TLS handshake, which is as far as this needs the connection to get.
+            using var accepted = await listener.AcceptTcpClientAsync();
+        }
+
+        (await fetch).Failure.Should().Be(PeerIdentityFetchFailure.Unreachable);
+        listener.Pending().Should().BeFalse();
     }
 
     [Fact]
@@ -734,8 +1031,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
 
         await _home.InScopeAsync(async s =>
         {
-            var controller = new PeerAdminController(
-                s.GetRequiredService<PeerDirectory>(), s.GetRequiredService<PeerAddressRules>());
+            var controller = Controller(s, Mock.Of<IAuthAuditService>());
 
             (await controller.SetAddressRule(new UpsertPeerAddressRuleRequest("person.example", PeerAddressDisposition.Blocked), default))
                 .Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
@@ -761,6 +1057,68 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         });
     }
 
+    [Fact]
+    public async Task TheOperatorSeesWhatASuspendedPeerShowsAndLiftsTheSuspensionThroughTheAdminController()
+    {
+        var peer = await _home.LinkToAsync(_person);
+        var shown = (await SuspendPersonAtHomeAsync()).Keys.Single().Kid;
+        var audit = new Mock<IAuthAuditService>();
+
+        await _home.InScopeAsync(async s =>
+        {
+            var controller = Controller(s, audit.Object);
+
+            (await controller.ReviewIdentity(Guid.CreateVersion7(), default)).Should().BeOfType<NotFoundResult>();
+            (await controller.Reinstate(Guid.CreateVersion7(), new ReinstatePeerRequest([shown]), default))
+                .Should().BeOfType<NotFoundResult>();
+            audit.Invocations.Should().BeEmpty("nothing was tried on a peer that does not exist");
+
+            (await controller.ReviewIdentity(peer.Id, default)).Should().BeOfType<OkObjectResult>()
+                .Which.Value.Should().BeOfType<PeerIdentityReview>()
+                .Which.UnannouncedKeyIds.Should().Equal(shown);
+
+            var refused = await controller.Reinstate(peer.Id, new ReinstatePeerRequest([peer.Keys.Single().Kid]), default);
+            Conflict(refused).Should().Be("document_changed");
+            Audited(audit, success: false, error: "document_changed", peer.Id, peer.Keys.Single().Kid);
+
+            (await controller.Reinstate(peer.Id, new ReinstatePeerRequest([shown]), default)).Should().BeOfType<NoContentResult>();
+            Audited(audit, success: true, error: null, peer.Id, shown);
+
+            _network.Disconnect(_person.Address);
+            Conflict(await controller.ReviewIdentity(peer.Id, default)).Should().Be("unreachable");
+            return true;
+        });
+
+        (await _home.ListAsync()).Single().Should().Match<PeerSummary>(p =>
+            p.Status == PeerStatus.Active && p.KeyIds.Single() == shown);
+    }
+
+    private static PeerAdminController Controller(IServiceProvider services, IAuthAuditService audit) =>
+        new(services.GetRequiredService<PeerDirectory>(), services.GetRequiredService<PeerAddressRules>(), audit)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
+
+    private static object? Conflict(IActionResult result)
+    {
+        var problem = result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(StatusCodes.Status409Conflict);
+        return problem.Value.Should().BeOfType<ProblemDetails>().Subject.Extensions["reason"];
+    }
+
+    private static void Audited(Mock<IAuthAuditService> audit, bool success, string? error, Guid peerId, string keyId) =>
+        audit.Verify(a => a.LogAsync(
+            AuthAuditEventType.PeerReinstated,
+            null,
+            success,
+            It.IsAny<string?>(),
+            It.IsAny<string?>(),
+            error,
+            It.Is<string>(details => details.Contains(peerId.ToString()) && details.Contains(keyId) && details.Contains("\"kind\":\"global\"")),
+            null,
+            It.Is<AuthAuditActor>(actor => actor != null),
+            null), Times.Once);
+
     private static async Task<List<(string KeyId, string? AnnouncedUnder, bool Retired)>> PinnedKeysAsync(TestDatabase database)
     {
         await using var db = TestContexts.Context(database.AppConnectionString);
@@ -782,6 +1140,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
             .ExecuteUpdateAsync(s => s.SetProperty(k => k.RetiredAt, (DateTime?)Start.UtcDateTime))).Should().Be(1);
     }
 
+    /// <summary>A server that lost every key, as after a restore from before it had one.</summary>
     private static async Task TruncateSigningKeysAsync(TestDatabase database)
     {
         await using var db = TestContexts.Context(database.AppConnectionString);

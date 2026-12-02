@@ -27,7 +27,12 @@ public class PeerIdentityController(PeerIdentity identity) : ControllerBase
     /// The identity document. Not found when this server has no configured address, or when its
     /// operator turned dealing with other servers off.
     /// </summary>
+    /// <remarks>
+    /// Answered with <c>no-cache</c>: a peer acts on the keys it reads here, and a retired key or
+    /// an operator who turned peers off must not live on in a cache on the way.
+    /// </remarks>
     [HttpGet]
+    [ResponseCache(Location = ResponseCacheLocation.None, Duration = 0)]
     [ProducesResponseType(typeof(PeerIdentityDocument), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<PeerIdentityDocument>> GetIdentity(CancellationToken ct) =>

@@ -13,6 +13,9 @@ using Nocturne.API.Services.Peers;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Identity;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Peers;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
@@ -63,6 +66,8 @@ public class PeerIdentityIntegrationTests : ApiIntegrationTestBase
         using var response = await apex.GetAsync(PeerProtocol.IdentityDocumentPath);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Headers.CacheControl!.NoCache.Should().BeTrue("a retired key must not live on in a cache on the way");
+        response.Headers.CacheControl.Public.Should().BeFalse();
         var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
         document.GetProperty("address").GetString().Should().Be(Address);
         document.GetProperty("protocol_versions").EnumerateArray().Select(v => v.GetInt32()).Should().Equal(1);
@@ -169,25 +174,27 @@ public class PeerIdentityIntegrationTests : ApiIntegrationTestBase
         var body = "{\"people\":[]}"u8.ToArray();
         await using var second = await SecondServerAsync("second.example", new TlsEdge(Address, Fixture.ApiBaseUrl));
 
-        var fetched = await InScopeAsync(second, s => s.GetRequiredService<PeerIdentityClient>().FetchAsync(Address, default));
-        fetched.Failure.Should().BeNull();
-        var api = (await InScopeAsync(second, s =>
-            s.GetRequiredService<PeerDirectory>().PinAsync(Address, fetched.Document!, default))).Peer!;
+        var api = (await InScopeAsync(second, s => s.GetRequiredService<PeerDirectory>().PinAsync(Address, default))).Peer!;
         api.Address.Should().Be(Address);
 
+        // The API reaches no server from here, so its half of the link is written as a pin would write it.
         var secondDocument = (await InScopeAsync(second, s => s.GetRequiredService<PeerIdentity>().GetDocumentAsync(default)))!;
+        await SeedPeerAsync("https://second.example", secondDocument.Keys);
         var token = await InScopeAsync(Fixture.Services, async s =>
         {
-            var peer = (await s.GetRequiredService<PeerDirectory>().PinAsync("https://second.example", secondDocument, default)).Peer!;
-            return await s.GetRequiredService<PeerRequestSigner>().CreateTokenAsync(peer, "POST", "/api/v4/peer/people", body, default);
+            var peer = (await s.GetRequiredService<PeerDirectory>().FindAsync("https://second.example", default)).Peer!;
+            return await s.GetRequiredService<PeerRequestSigner>().CreateTokenAsync(
+                peer, new PeerOutboundRequest("POST", "/api/v4/peer/people", body, "application/json", Site: "integration"), default);
         });
 
         Task<PeerRequestVerification> VerifyAsync(byte[] received) => InScopeAsync(second, s =>
-            s.GetRequiredService<PeerRequestVerifier>()
-                .VerifyAsync(new PeerInboundRequest(token, "POST", "/api/v4/peer/people", received), default));
+            s.GetRequiredService<PeerRequestVerifier>().VerifyAsync(
+                new PeerInboundRequest(token, "POST", "/api/v4/peer/people", received, "application/json"), default));
 
         (await VerifyAsync("{\"people\":[7]}"u8.ToArray())).Refusal.Should().Be(PeerRequestRefusal.RequestMismatch);
-        (await VerifyAsync(body)).Peer.Should().BeEquivalentTo(api);
+        var verified = await VerifyAsync(body);
+        verified.Peer.Should().BeEquivalentTo(api);
+        verified.Site.Should().Be("integration");
         (await VerifyAsync(body)).Refusal.Should().Be(PeerRequestRefusal.Replayed);
 
         using var admin = InstanceKeyClient();
@@ -196,6 +203,110 @@ public class PeerIdentityIntegrationTests : ApiIntegrationTestBase
         listed.GetProperty("address").GetString().Should().Be("https://second.example");
         listed.GetProperty("status").GetString().Should().Be("active");
         listed.GetProperty("keyIds").EnumerateArray().Select(k => k.GetString()).Should().Equal(secondDocument.Keys.Select(k => k.Kid));
+    }
+
+    [Fact]
+    public async Task OnlyAPlatformAdminLiftsASuspensionAndEachAttemptIsAudited()
+    {
+        var (_, key) = PeerJws.GenerateKey();
+        var peerId = await SeedPeerAsync("https://peer.invalid", [key], suspended: true);
+        var accepted = new { keyIds = new[] { key.Kid } };
+        using var anonymous = Fixture.CreateApexClient();
+        using var admin = InstanceKeyClient();
+
+        using (var refused = await anonymous.PostAsJsonAsync($"{AdminRoute}/{peerId}/reinstate", accepted))
+            refused.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        using (var owner = await AuthenticatedClient.PostAsJsonAsync($"{AdminRoute}/{peerId}/reinstate", accepted))
+            owner.StatusCode.Should().Be(HttpStatusCode.Forbidden, "a site's owner does not speak for every site on the server");
+        using (var owner = await AuthenticatedClient.GetAsync($"{AdminRoute}/{peerId}/identity"))
+            owner.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await AuditedAttemptsAsync()).Should().BeEmpty("neither of them got as far as trying");
+
+        using (var unknown = await admin.PostAsJsonAsync($"{AdminRoute}/{Guid.CreateVersion7()}/reinstate", accepted))
+            unknown.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        using (var none = await admin.PostAsJsonAsync($"{AdminRoute}/{peerId}/reinstate", new { keyIds = Array.Empty<string>() }))
+            none.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Nothing answers at a .invalid name, so the operator cannot be shown its document or accept it.
+        using var review = await admin.GetAsync($"{AdminRoute}/{peerId}/identity");
+        review.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await review.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString().Should().Be("unreachable");
+        using var attempt = await admin.PostAsJsonAsync($"{AdminRoute}/{peerId}/reinstate", accepted);
+        attempt.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await attempt.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString().Should().Be("unreachable");
+
+        var audited = (await AuditedAttemptsAsync()).Should().ContainSingle().Subject;
+        audited.Success.Should().BeFalse();
+        audited.Error.Should().Be("unreachable");
+        audited.ActorCredential.Should().StartWith("InstanceKey", "the row names who tried");
+        audited.Details.Should().Contain(peerId.ToString()).And.Contain(key.Kid);
+        var peers = await admin.GetFromJsonAsync<JsonElement>(AdminRoute);
+        peers.EnumerateArray().Should().ContainSingle().Which.GetProperty("status").GetString().Should().Be("suspended");
+    }
+
+    [Fact]
+    public async Task ANumberThatIsNoMemberOfAnEnumIsRefused()
+    {
+        using var admin = InstanceKeyClient();
+
+        using (var policy = await admin.PutAsJsonAsync(PolicyRoute, new { peerPolicy = 7 }))
+            policy.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using (var rule = await admin.PutAsJsonAsync(
+                   $"{AdminRoute}/address-rules", new { address = "https://person.example", disposition = 7 }))
+            rule.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        (await admin.GetFromJsonAsync<JsonElement>(PolicyRoute)).GetProperty("peerPolicy").GetString().Should().Be("open");
+        (await admin.GetFromJsonAsync<JsonElement>($"{AdminRoute}/address-rules")).GetArrayLength().Should().Be(0);
+    }
+
+    private sealed record AuditedAttempt(bool Success, string? Error, string? ActorCredential, string? Details);
+
+    private async Task<List<AuditedAttempt>> AuditedAttemptsAsync()
+    {
+        await using var connection = await OpenPostgresAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT success, error_message, actor_credential, details::text
+            FROM auth_audit_log WHERE event_type = 'peer_reinstated' AND tenant_id IS NULL
+            """;
+        var rows = new List<AuditedAttempt>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            rows.Add(new AuditedAttempt(
+                reader.GetBoolean(0),
+                reader.IsDBNull(1) ? null : reader.GetString(1),
+                reader.IsDBNull(2) ? null : reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3)));
+        }
+
+        return rows;
+    }
+
+    /// <summary>A peer of the API as <see cref="PeerDirectory.PinAsync"/> leaves one, and its id.</summary>
+    private async Task<Guid> SeedPeerAsync(string address, IReadOnlyList<PeerJwk> keys, bool suspended = false)
+    {
+        var now = DateTime.UtcNow;
+        var peer = new PeerEntity
+        {
+            Id = Guid.CreateVersion7(),
+            Address = address,
+            FirstLinkedAt = now,
+            ProtocolVersions = [1],
+            SuspendedAt = suspended ? now : null,
+            SuspensionReason = suspended ? PeerSuspensionReason.KeyChanged : null,
+            Keys = keys
+                .Select(k => new PeerKeyEntity
+                {
+                    Id = Guid.CreateVersion7(), KeyId = k.Kid, Algorithm = k.Alg, PublicJwk = JsonSerializer.Serialize(k), PinnedAt = now,
+                })
+                .ToList(),
+        };
+
+        await using var db = await Fixture.Services.GetRequiredService<INocturneDbContextFactory>().CreatePlatformAsync();
+        db.Peers.Add(peer);
+        await db.SaveChangesAsync();
+        return peer.Id;
     }
 
     private static async Task<T> InScopeAsync<T>(IServiceProvider services, Func<IServiceProvider, Task<T>> work)
@@ -216,6 +327,7 @@ public class PeerIdentityIntegrationTests : ApiIntegrationTestBase
         {
             services.AddDataProtection().SetApplicationName("Nocturne").PersistKeysToNocturneDb();
             services.AddTransient<IPlatformPolicyRepository, PlatformPolicyRepository>();
+            services.AddScoped<ITenantAccessor>(_ => new SettableTenantAccessor());
             services.Configure<BaseDomainOptions>(options => options.BaseDomain = host);
             services.AddPeers(configuration);
             services.AddSingleton(network);

@@ -4,7 +4,9 @@ namespace Nocturne.API.Services.Peers;
 
 /// <summary>
 /// A server's address in the one form it is stored, compared and signed in: <c>https://host</c>, or
-/// <c>https://host:port</c> for a port other than 443. The host is lower-case and punycoded.
+/// <c>https://host:port</c> for a port other than 443. The host is lower-case and punycoded, with
+/// no dot after it: <c>example.com.</c> is the same server as <c>example.com</c>, and the block list,
+/// the self check and the pins all compare these strings.
 /// </summary>
 public static class PeerAddress
 {
@@ -31,6 +33,11 @@ public static class PeerAddress
         }
 
         var host = uri.HostNameType == UriHostNameType.IPv6 ? uri.Host : uri.IdnHost.ToLowerInvariant();
+        if (host.EndsWith('.'))
+            host = host[..^1];
+        if (host.Length == 0 || host.EndsWith('.'))
+            return false;
+
         var normalized = uri.IsDefaultPort ? $"https://{host}" : $"https://{host}:{uri.Port}";
         if (normalized.Length > MaxLength)
             return false;

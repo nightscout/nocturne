@@ -37,8 +37,20 @@ public enum PeerRefusal
     /// <summary>The two servers share no version of the protocol between them.</summary>
     IncompatibleProtocol,
 
-    /// <summary>The identity document offered for the server is not one.</summary>
+    /// <summary>What the server serves as its identity document is not one, or names another server.</summary>
     InvalidDocument,
+
+    /// <summary>The server did not answer, or is at an address this server may not reach.</summary>
+    Unreachable,
+
+    /// <summary>The server answered that it has no identity document.</summary>
+    NoDocument,
+
+    /// <summary>The server's identity document is not the one the operator accepted.</summary>
+    DocumentChanged,
+
+    /// <summary>There is no suspension to lift.</summary>
+    NotSuspended,
 }
 
 /// <summary>A peer, or why there is none. Exactly one of the two is set.</summary>
@@ -57,6 +69,22 @@ public sealed record PeerSummary(
     DateTime? SuspendedAt,
     PeerSuspensionReason? SuspensionReason,
     IReadOnlyList<string> KeyIds);
+
+/// <summary>
+/// What a peer's identity document shows now, beside what is pinned for it, for an operator who
+/// decides whether to lift its suspension.
+/// </summary>
+/// <param name="StatedAddress">The address the document names, which is not the peer's when the two differ.</param>
+/// <param name="KeyIds">The keys the document lists. Empty when it names another address.</param>
+/// <param name="PinnedKeyIds">The pinned keys still in use.</param>
+/// <param name="UnannouncedKeyIds">The listed keys that are not pinned and that no pinned key announced.</param>
+public sealed record PeerIdentityReview(
+    Guid Id,
+    string Address,
+    string StatedAddress,
+    IReadOnlyList<string> KeyIds,
+    IReadOnlyList<string> PinnedKeyIds,
+    IReadOnlyList<string> UnannouncedKeyIds);
 
 /// <summary>The operator's word on one server's address.</summary>
 public sealed record PeerAddressRule(Guid Id, string Address, PeerAddressDisposition Disposition, DateTime CreatedAt);

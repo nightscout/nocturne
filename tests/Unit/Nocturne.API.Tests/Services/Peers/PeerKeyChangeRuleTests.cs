@@ -1,14 +1,13 @@
 using FluentAssertions;
 using Nocturne.API.Models.Peers;
 using Nocturne.API.Services.Peers;
-using Nocturne.Core.Models.Peers;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Peers;
 
 /// <summary>
 /// The rule a peer's keys change by: a key is taken only when a pinned key announced it, and a
-/// document nothing pinned accounts for is a reason to suspend.
+/// key nothing pinned accounts for is a reason to suspend.
 /// </summary>
 public class PeerKeyChangeRuleTests
 {
@@ -36,16 +35,17 @@ public class PeerKeyChangeRuleTests
         KeyAnnouncements = announcements,
     };
 
-    private static PeerSuspensionReason? Judge(
+    /// <summary>The keys of <paramref name="document"/> that nothing in <paramref name="pinned"/> accounts for.</summary>
+    private static IReadOnlyList<string> Unannounced(
         PeerIdentityDocument document, out IReadOnlyDictionary<string, PeerKeyAnnouncements.Admitted> admitted, params Key[] pinned) =>
-        PeerDirectory.UnannouncedChange(Address, pinned.Select(k => k.Public).ToList(), document, out admitted);
+        PeerDirectory.Unannounced(Address, pinned.Select(k => k.Public).ToList(), document, out admitted);
 
     [Fact]
     public void TheSameKeysAreNoChange()
     {
         var key = Key.New();
 
-        Judge(Document([key]), out var admitted, key).Should().BeNull();
+        Unannounced(Document([key]), out var admitted, key).Should().BeEmpty();
         admitted.Should().BeEmpty();
     }
 
@@ -55,7 +55,7 @@ public class PeerKeyChangeRuleTests
         var first = Key.New();
         var second = Key.New();
 
-        Judge(Document([first, second], first.Announce(second)), out var admitted, first).Should().BeNull();
+        Unannounced(Document([first, second], first.Announce(second)), out var admitted, first).Should().BeEmpty();
 
         admitted.Should().ContainKey(second.Public.Kid)
             .WhoseValue.Should().Be(new PeerKeyAnnouncements.Admitted(second.Public, first.Public.Kid));
@@ -67,8 +67,8 @@ public class PeerKeyChangeRuleTests
         var first = Key.New();
         var second = Key.New();
 
-        Judge(Document([first, second]), out _, first).Should().Be(PeerSuspensionReason.KeyChanged);
-        Judge(Document([second]), out _, first).Should().Be(PeerSuspensionReason.KeyChanged);
+        Unannounced(Document([first, second]), out _, first).Should().Equal(second.Public.Kid);
+        Unannounced(Document([second]), out _, first).Should().Equal(second.Public.Kid);
     }
 
     [Fact]
@@ -78,8 +78,8 @@ public class PeerKeyChangeRuleTests
         var stranger = Key.New();
         var next = Key.New();
 
-        Judge(Document([pinned, next], stranger.Announce(next)), out var admitted, pinned)
-            .Should().Be(PeerSuspensionReason.KeyChanged);
+        Unannounced(Document([pinned, next], stranger.Announce(next)), out var admitted, pinned)
+            .Should().Equal(next.Public.Kid);
         admitted.Should().BeEmpty();
     }
 
@@ -91,7 +91,7 @@ public class PeerKeyChangeRuleTests
         var next = Key.New();
         var forged = PeerKeyAnnouncements.Sign(stranger.Private, pinned.Public.Kid, Address, next.Public, At);
 
-        Judge(Document([pinned, next], forged), out _, pinned).Should().Be(PeerSuspensionReason.KeyChanged);
+        Unannounced(Document([pinned, next], forged), out _, pinned).Should().Equal(next.Public.Kid);
     }
 
     [Fact]
@@ -100,8 +100,8 @@ public class PeerKeyChangeRuleTests
         var first = Key.New();
         var second = Key.New();
 
-        Judge(Document([first, second], first.Announce(second, "https://elsewhere.example")), out _, first)
-            .Should().Be(PeerSuspensionReason.KeyChanged);
+        Unannounced(Document([first, second], first.Announce(second, "https://elsewhere.example")), out _, first)
+            .Should().Equal(second.Public.Kid);
     }
 
     [Fact]
@@ -112,8 +112,8 @@ public class PeerKeyChangeRuleTests
         var third = Key.New();
 
         // Listed out of order: the chain is found whatever order the document gives it in.
-        Judge(Document([third], second.Announce(third), first.Announce(second)), out var admitted, first)
-            .Should().BeNull();
+        Unannounced(Document([third], second.Announce(third), first.Announce(second)), out var admitted, first)
+            .Should().BeEmpty();
 
         admitted[third.Public.Kid].UnderKeyId.Should().Be(second.Public.Kid);
     }
@@ -125,21 +125,10 @@ public class PeerKeyChangeRuleTests
         var second = Key.New();
         var requestToken = PeerJws.Sign(first.Private, first.Public.Kid, PeerProtocol.RequestTokenType, new { });
 
-        Judge(Document([first, second], "not a token", requestToken, first.Announce(second)), out _, first)
-            .Should().BeNull();
-        Judge(Document([first, second], "not a token", requestToken), out _, first)
-            .Should().Be(PeerSuspensionReason.KeyChanged);
-    }
-
-    [Fact]
-    public void ADocumentThatNamesAnotherAddressSuspends()
-    {
-        var key = Key.New();
-
-        Judge(Document([key]) with { Address = "https://moved.example" }, out _, key)
-            .Should().Be(PeerSuspensionReason.AddressChanged);
-        Judge(Document([key]) with { Address = "not an address" }, out _, key)
-            .Should().Be(PeerSuspensionReason.AddressChanged);
+        Unannounced(Document([first, second], "not a token", requestToken, first.Announce(second)), out _, first)
+            .Should().BeEmpty();
+        Unannounced(Document([first, second], "not a token", requestToken), out _, first)
+            .Should().Equal(second.Public.Kid);
     }
 
     [Fact]

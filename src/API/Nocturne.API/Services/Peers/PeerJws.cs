@@ -31,6 +31,19 @@ public static class PeerJws
     /// <summary>Writes <c>+</c> and <c>/</c> as themselves, as other JOSE implementations do.</summary>
     private static readonly JsonSerializerOptions Wire = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
+    /// <summary>
+    /// How anything another server wrote is read: a member named twice is refused, since two
+    /// readers could each take a different one.
+    /// </summary>
+    public static readonly JsonSerializerOptions Reading = new() { AllowDuplicateProperties = false };
+
+    /// <summary><see cref="Reading"/>, and a member the type does not have is refused.</summary>
+    public static readonly JsonSerializerOptions ReadingClosed = new()
+    {
+        AllowDuplicateProperties = false,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    };
+
     /// <summary>Longer input is refused unread.</summary>
     public const int MaxCompactLength = 8 * 1024;
 
@@ -63,17 +76,20 @@ public static class PeerJws
     /// Whether <paramref name="key"/> is a P-256 signing key whose id is its own thumbprint. A key
     /// that fails is never stored and never verifies anything.
     /// </summary>
+    /// <remarks>
+    /// The coordinates must be in the one base64url form their bytes encode to, so a key has one
+    /// thumbprint and so one id, whoever wrote it down.
+    /// </remarks>
     public static bool IsValid([NotNullWhen(true)] PeerJwk? key)
     {
         if (key is not { Kty: KeyType, Crv: Curve, Alg: Algorithm }
-            || key.Kid != Thumbprint(key.X, key.Y)
             || !TryImport(key, out var ecdsa))
         {
             return false;
         }
 
         ecdsa.Dispose();
-        return true;
+        return key.Kid == Thumbprint(key.X, key.Y);
     }
 
     /// <summary>The RFC 7638 thumbprint: SHA-256 over the required members in lexical order.</summary>
@@ -109,13 +125,12 @@ public static class PeerJws
 
         try
         {
-            var header = JsonSerializer.Deserialize<Header>(Base64Url.DecodeFromChars(parts[0]));
+            var header = JsonSerializer.Deserialize<Header>(Base64Url.DecodeFromChars(parts[0]), ReadingClosed);
             if (header is not { Alg: Algorithm } || string.IsNullOrEmpty(header.Kid) || header.Typ != type)
                 return false;
 
-            var payload = JsonSerializer.Deserialize<TPayload>(Base64Url.DecodeFromChars(parts[1]));
-            var signature = Base64Url.DecodeFromChars(parts[2]);
-            if (payload is null || signature.Length != SignatureLength)
+            var payload = JsonSerializer.Deserialize<TPayload>(Base64Url.DecodeFromChars(parts[1]), Reading);
+            if (payload is null || !TryDecodeCanonical(parts[2], out var signature) || signature.Length != SignatureLength)
                 return false;
 
             parsed = new Parsed<TPayload>(
@@ -146,10 +161,11 @@ public static class PeerJws
         ecdsa = null;
         try
         {
-            var x = Base64Url.DecodeFromChars(key.X);
-            var y = Base64Url.DecodeFromChars(key.Y);
-            if (x.Length != CoordinateLength || y.Length != CoordinateLength)
+            if (!TryDecodeCanonical(key.X, out var x) || x.Length != CoordinateLength
+                || !TryDecodeCanonical(key.Y, out var y) || y.Length != CoordinateLength)
+            {
                 return false;
+            }
 
             // Refuses a point that is not on the curve.
             ecdsa = ECDsa.Create(new ECParameters
@@ -159,10 +175,6 @@ public static class PeerJws
             });
             return true;
         }
-        catch (FormatException)
-        {
-            return false;
-        }
         catch (CryptographicException)
         {
             return false;
@@ -170,6 +182,32 @@ public static class PeerJws
         catch (PlatformNotSupportedException)
         {
             // What Windows throws for a point that is not on the curve.
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Decodes base64url that is written the one way its bytes encode to. The decoder alone also
+    /// takes padding, white space and stray bits in the last character, which would let one value
+    /// be written many ways.
+    /// </summary>
+    private static bool TryDecodeCanonical(string? text, [NotNullWhen(true)] out byte[]? bytes)
+    {
+        bytes = null;
+        if (text is null)
+            return false;
+
+        try
+        {
+            var decoded = Base64Url.DecodeFromChars(text);
+            if (Base64Url.EncodeToString(decoded) != text)
+                return false;
+
+            bytes = decoded;
+            return true;
+        }
+        catch (FormatException)
+        {
             return false;
         }
     }

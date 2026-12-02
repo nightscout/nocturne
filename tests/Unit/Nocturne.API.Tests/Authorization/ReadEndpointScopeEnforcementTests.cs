@@ -169,6 +169,7 @@ public class ReadEndpointScopeEnforcementTests
             ["PlatformPolicyController.GetPolicy"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["PeerAdminController.GetPeers"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["PeerAdminController.GetAddressRules"] = V4ScopeGuardExemptions.PlatformAdminRole,
+            ["PeerAdminController.ReviewIdentity"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["TenantUsageController.Get"] = V4ScopeGuardExemptions.PlatformAdminRole,
 
             ["WebhookSettingsController.GetWebhookSettings"] = V4Reason.NotStored,

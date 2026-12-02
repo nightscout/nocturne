@@ -23,6 +23,7 @@ public static class PeerServiceRegistration
         services.AddSingleton<PeerRequestNonces>();
         services.AddScoped<PeerIdentity>();
         services.AddScoped<PeerAddressRules>();
+        services.AddScoped<PeerAdmission>();
         services.AddScoped<PeerDirectory>();
         services.AddScoped<PeerIdentityClient>();
         services.AddScoped<PeerRequestSigner>();

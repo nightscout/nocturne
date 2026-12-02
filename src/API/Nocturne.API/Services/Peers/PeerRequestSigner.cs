@@ -1,5 +1,6 @@
 using System.Buffers.Text;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Nocturne.API.Models.Peers;
 
@@ -9,6 +10,13 @@ namespace Nocturne.API.Services.Peers;
 /// What a signed request between servers states. Signed as a compact JWS and sent in
 /// <see cref="PeerProtocol.RequestHeader"/>.
 /// </summary>
+/// <remarks>
+/// The claims of a protocol version are a closed set: a receiver refuses a request that carries one
+/// it does not know (<see cref="Unknown"/>), so a claim that narrows what a request may do is never
+/// dropped unread by an older server. A new claim therefore comes with a new protocol version. The
+/// sender writes <see cref="Ver"/> as the newest version both servers state in their identity
+/// documents, and writes only that version's claims.
+/// </remarks>
 public sealed record PeerRequestClaims
 {
     /// <summary>The sending server's address.</summary>
@@ -44,23 +52,62 @@ public sealed record PeerRequestClaims
     [JsonPropertyName("body_sha256")]
     public string BodySha256 { get; init; } = string.Empty;
 
+    /// <summary>The request's <c>Content-Type</c> header as sent, absent when it has none.</summary>
+    [JsonPropertyName("content_type")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ContentType { get; init; }
+
+    /// <summary>
+    /// The site on the receiving server the request acts on, absent when it acts on none. Requests
+    /// between servers go to the receiving server's address, never to a site's host, so this claim
+    /// and not the host is what says which site.
+    /// </summary>
+    [JsonPropertyName("site")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Site { get; init; }
+
+    /// <summary>The account on the sending server the request acts as, absent when it acts as none.</summary>
+    [JsonPropertyName("act")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Act { get; init; }
+
+    /// <summary>The claims that are none of the above.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Unknown { get; init; }
+
     public static string Hash(ReadOnlySpan<byte> body) => Base64Url.EncodeToString(SHA256.HashData(body));
 }
+
+/// <summary>A request this server is about to send to a peer, as it will be signed.</summary>
+/// <param name="PathAndQuery">Percent-encoded as it will be sent.</param>
+/// <param name="ContentType">The <c>Content-Type</c> header as it will be sent, or null for none.</param>
+/// <param name="Site">The site on the peer the request acts on, or null for none.</param>
+/// <param name="ActingAccount">The account on this server the request acts as, or null for none.</param>
+public sealed record PeerOutboundRequest(
+    string Method,
+    string PathAndQuery,
+    ReadOnlyMemory<byte> Body = default,
+    string? ContentType = null,
+    string? Site = null,
+    string? ActingAccount = null);
 
 /// <summary>Signs a request this server sends to a peer.</summary>
 public class PeerRequestSigner(PeerIdentity identity, PeerSigningKeyStore keys, TimeProvider time)
 {
     /// <summary>
     /// Adds the signature header to <paramref name="request"/>, which must be addressed to
-    /// <paramref name="peer"/>. Sign last: any later change to the method, the URL or the body
-    /// makes the peer refuse it.
+    /// <paramref name="peer"/>'s address and to no other host. Sign last: any later change to the
+    /// method, the URL, the content type or the body makes the peer refuse it.
     /// </summary>
     /// <param name="peer">
     /// From <see cref="PeerDirectory.FindAsync"/>, which is where the operator's policy is enforced.
     /// </param>
+    /// <param name="site">The site on the peer the request acts on, or null for none.</param>
+    /// <param name="actingAccount">The account on this server the request acts as, or null for none.</param>
     /// <exception cref="InvalidOperationException">This server has no address.</exception>
     /// <exception cref="ArgumentException">The request is not addressed to the peer.</exception>
-    public async Task SignAsync(HttpRequestMessage request, Peer peer, CancellationToken ct)
+    public async Task SignAsync(
+        HttpRequestMessage request, Peer peer, string? site = null, string? actingAccount = null, CancellationToken ct = default)
     {
         if (request.RequestUri is not { IsAbsoluteUri: true } uri
             || !PeerAddress.TryNormalize(uri.GetLeftPart(UriPartial.Authority), out var target)
@@ -70,15 +117,23 @@ public class PeerRequestSigner(PeerIdentity identity, PeerSigningKeyStore keys, 
         }
 
         var body = request.Content is null ? [] : await request.Content.ReadAsByteArrayAsync(ct);
-        var token = await CreateTokenAsync(peer, request.Method.Method, uri.PathAndQuery, body, ct);
+        var token = await CreateTokenAsync(
+            peer,
+            new PeerOutboundRequest(
+                request.Method.Method,
+                uri.PathAndQuery,
+                body,
+                request.Content?.Headers.ContentType?.ToString(),
+                site,
+                actingAccount),
+            ct);
 
         request.Headers.Remove(PeerProtocol.RequestHeader);
         request.Headers.Add(PeerProtocol.RequestHeader, token);
     }
 
     /// <inheritdoc cref="SignAsync"/>
-    public async Task<string> CreateTokenAsync(
-        Peer peer, string method, string pathAndQuery, ReadOnlyMemory<byte> body, CancellationToken ct)
+    public async Task<string> CreateTokenAsync(Peer peer, PeerOutboundRequest request, CancellationToken ct)
     {
         var address = identity.Address
             ?? throw new InvalidOperationException("This server has no address, so it cannot sign a request to a peer.");
@@ -93,9 +148,12 @@ public class PeerRequestSigner(PeerIdentity identity, PeerSigningKeyStore keys, 
             Exp = (now + PeerProtocol.RequestLifetime).ToUnixTimeSeconds(),
             Jti = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)),
             Ver = peer.ProtocolVersion,
-            Method = method.ToUpperInvariant(),
-            Path = pathAndQuery,
-            BodySha256 = PeerRequestClaims.Hash(body.Span),
+            Method = request.Method.ToUpperInvariant(),
+            Path = request.PathAndQuery,
+            BodySha256 = PeerRequestClaims.Hash(request.Body.Span),
+            ContentType = string.IsNullOrEmpty(request.ContentType) ? null : request.ContentType,
+            Site = request.Site,
+            Act = request.ActingAccount,
         });
     }
 }

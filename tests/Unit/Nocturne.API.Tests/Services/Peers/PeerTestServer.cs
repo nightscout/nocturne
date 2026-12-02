@@ -14,6 +14,7 @@ using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.Peers;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -25,25 +26,31 @@ namespace Nocturne.API.Tests.Services.Peers;
 
 /// <summary>
 /// The wire between <see cref="PeerTestServer"/>s: an <see cref="IHttpClientFactory"/> whose clients
-/// reach a server by its address and get what its identity controller answers.
+/// reach a server by its address and get what its identity controller answers. It stands in for
+/// the registered client's handler, so it says nothing about that handler; see
+/// <c>OutboundSinkGuardTests</c> and <c>TheRegisteredClientReachesOnlyWhatTheOperatorAllows</c>.
 /// </summary>
 internal sealed class PeerTestNetwork : IHttpClientFactory
 {
-    private readonly Dictionary<string, Func<HttpRequestMessage, Task<HttpResponseMessage>>> _hosts = [];
+    private readonly Dictionary<string, Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>> _hosts = [];
 
     /// <summary>The client name asked for on every call that reached the wire.</summary>
     public List<string> ClientNames { get; } = [];
 
     public List<Uri> Requests { get; } = [];
 
-    public void Serve(string address, Func<HttpRequestMessage, Task<HttpResponseMessage>> answer) =>
+    public void Serve(string address, Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> answer) =>
         _hosts[address] = answer;
 
     public void Serve(string address, HttpStatusCode status, string body) =>
-        Serve(address, _ => Task.FromResult(new HttpResponseMessage(status)
+        Serve(address, (_, _) => Task.FromResult(new HttpResponseMessage(status)
         {
             Content = new StringContent(body, Encoding.UTF8, "application/json"),
         }));
+
+    /// <summary>What the server at <paramref name="address"/> serves as its identity document from now on.</summary>
+    public void Serve(string address, PeerIdentityDocument document) =>
+        Serve(address, HttpStatusCode.OK, JsonSerializer.Serialize(document));
 
     public void Disconnect(string address) => _hosts.Remove(address);
 
@@ -59,7 +66,7 @@ internal sealed class PeerTestNetwork : IHttpClientFactory
         {
             network.Requests.Add(request.RequestUri!);
             return network._hosts.TryGetValue(request.RequestUri!.GetLeftPart(UriPartial.Authority), out var answer)
-                ? answer(request)
+                ? answer(request, ct)
                 : throw new HttpRequestException($"Nothing answers at {request.RequestUri.Host}.");
         }
     }
@@ -75,19 +82,27 @@ internal sealed class PeerTestServer : IAsyncDisposable
     public const string FirstInstanceKey = "the-instance-key-this-server-started-with";
 
     private readonly ServiceProvider _provider;
+    private readonly PeerTestNetwork? _network;
 
+    /// <param name="network">The wire, or null to keep the HTTP client the API registers.</param>
+    /// <param name="settings">Configuration beside the instance key.</param>
     public PeerTestServer(
         TestDatabase database,
         string host,
-        PeerTestNetwork network,
+        PeerTestNetwork? network,
         FakeTimeProvider clock,
-        string instanceKey = FirstInstanceKey)
+        string instanceKey = FirstInstanceKey,
+        Dictionary<string, string?>? settings = null)
     {
         Address = host.Length == 0 ? string.Empty : $"https://{host}";
         Clock = clock;
+        _network = network;
 
         var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { [ServiceNames.ConfigKeys.InstanceKey] = instanceKey })
+            .AddInMemoryCollection(new Dictionary<string, string?>(settings ?? new Dictionary<string, string?>())
+            {
+                [ServiceNames.ConfigKeys.InstanceKey] = instanceKey,
+            })
             .Build();
 
         _provider = TestContexts.BuildProvider(database.AppConnectionString, configure: services =>
@@ -97,14 +112,15 @@ internal sealed class PeerTestServer : IAsyncDisposable
             services.AddSingleton<InstanceKeyCheck>();
             services.AddDataProtection().SetApplicationName("Nocturne").PersistKeysToNocturneDb();
             services.AddTransient<IPlatformPolicyRepository, PlatformPolicyRepository>();
+            services.AddScoped<ITenantAccessor>(_ => new SettableTenantAccessor());
             services.AddSingleton<TimeProvider>(clock);
             services.Configure<BaseDomainOptions>(options => options.BaseDomain = host);
             services.AddPeers(configuration);
-            services.AddSingleton<IHttpClientFactory>(network);
+            if (network is not null)
+                services.AddSingleton<IHttpClientFactory>(network);
         });
 
-        if (Address.Length > 0)
-            network.Serve(Address, AnswerAsync);
+        Reconnect();
     }
 
     public string Address { get; }
@@ -112,6 +128,13 @@ internal sealed class PeerTestServer : IAsyncDisposable
     public FakeTimeProvider Clock { get; }
 
     public IServiceProvider Services => _provider;
+
+    /// <summary>Puts the server's own answer back on the wire at its address.</summary>
+    public void Reconnect()
+    {
+        if (Address.Length > 0)
+            _network?.Serve(Address, (request, _) => AnswerAsync(request));
+    }
 
     public async Task<T> InScopeAsync<T>(Func<IServiceProvider, Task<T>> work)
     {
@@ -126,16 +149,22 @@ internal sealed class PeerTestServer : IAsyncDisposable
         InScopeAsync(s => s.GetRequiredService<PeerIdentityClient>().FetchAsync(address, default));
 
     public Task<PeerRefusal?> JudgeAsync(string address) =>
-        InScopeAsync(s => s.GetRequiredService<PeerDirectory>().JudgeAsync(address, default));
+        InScopeAsync(s => s.GetRequiredService<PeerAdmission>().JudgeAsync(address, default));
 
     public Task<PeerLookup> FindAsync(string address) =>
         InScopeAsync(s => s.GetRequiredService<PeerDirectory>().FindAsync(address, default));
 
-    public Task<PeerLookup> PinAsync(string address, PeerIdentityDocument document) =>
-        InScopeAsync(s => s.GetRequiredService<PeerDirectory>().PinAsync(address, document, default));
+    public Task<PeerLookup> PinAsync(string address) =>
+        InScopeAsync(s => s.GetRequiredService<PeerDirectory>().PinAsync(address, default));
 
-    public Task<PeerLookup> ReconcileAsync(string address, PeerIdentityDocument document) =>
-        InScopeAsync(s => s.GetRequiredService<PeerDirectory>().ReconcileAsync(address, document, default));
+    public Task<PeerLookup> ReconcileAsync(string address) =>
+        InScopeAsync(s => s.GetRequiredService<PeerDirectory>().ReconcileAsync(address, default));
+
+    public Task<(PeerIdentityReview? Review, PeerRefusal? Refusal)> ReviewAsync(Guid id) =>
+        InScopeAsync(s => s.GetRequiredService<PeerDirectory>().ReviewAsync(id, default));
+
+    public Task<PeerLookup> ReinstateAsync(Guid id, IReadOnlyCollection<string> keyIds) =>
+        InScopeAsync(s => s.GetRequiredService<PeerDirectory>().ReinstateAsync(id, keyIds, default));
 
     public Task<IReadOnlyList<PeerSummary>> ListAsync() =>
         InScopeAsync(s => s.GetRequiredService<PeerDirectory>().ListAsync(default));
@@ -147,19 +176,16 @@ internal sealed class PeerTestServer : IAsyncDisposable
         InScopeAsync(s => s.GetRequiredService<IPlatformPolicyRepository>()
             .UpdateAsync(new PlatformPolicyUpdate(PeerPolicy: policy), default));
 
-    public Task<string> SignAsync(Peer peer, string method, string pathAndQuery, byte[] body) =>
-        InScopeAsync(s => s.GetRequiredService<PeerRequestSigner>()
-            .CreateTokenAsync(peer, method, pathAndQuery, body, default));
+    public Task<string> SignAsync(Peer peer, PeerOutboundRequest request) =>
+        InScopeAsync(s => s.GetRequiredService<PeerRequestSigner>().CreateTokenAsync(peer, request, default));
 
-    public Task<PeerRequestVerification> VerifyAsync(string? token, string method, string pathAndQuery, byte[] body) =>
-        InScopeAsync(s => s.GetRequiredService<PeerRequestVerifier>()
-            .VerifyAsync(new PeerInboundRequest(token, method, pathAndQuery, body), default));
+    public Task<PeerRequestVerification> VerifyAsync(PeerInboundRequest request) =>
+        InScopeAsync(s => s.GetRequiredService<PeerRequestVerifier>().VerifyAsync(request, default));
 
-    /// <summary>Reads the other server's document and pins it, as an owner's approval of a link will.</summary>
+    /// <summary>Makes the other server a peer, as an owner's approval of a link will.</summary>
     public async Task<Peer> LinkToAsync(PeerTestServer other)
     {
-        var fetched = await FetchAsync(other.Address);
-        var pinned = await PinAsync(other.Address, fetched.Document!);
+        var pinned = await PinAsync(other.Address);
         return pinned.Peer ?? throw new InvalidOperationException($"{Address} refused {other.Address}: {pinned.Refusal}");
     }
 

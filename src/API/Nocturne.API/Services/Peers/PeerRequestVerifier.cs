@@ -1,11 +1,14 @@
 using Microsoft.AspNetCore.Http.Extensions;
 using Nocturne.API.Models.Peers;
+using Nocturne.Core.Contracts.Multitenancy;
 
 namespace Nocturne.API.Services.Peers;
 
 /// <param name="Token">The value of <see cref="PeerProtocol.RequestHeader"/>, or null when it was not sent.</param>
 /// <param name="PathAndQuery">The path and query as received, percent-encoded.</param>
-public sealed record PeerInboundRequest(string? Token, string Method, string PathAndQuery, ReadOnlyMemory<byte> Body);
+/// <param name="ContentType">The <c>Content-Type</c> header as received, or null for none.</param>
+public sealed record PeerInboundRequest(
+    string? Token, string Method, string PathAndQuery, ReadOnlyMemory<byte> Body, string? ContentType = null);
 
 /// <summary>Why a request that claims to come from a peer is refused.</summary>
 public enum PeerRequestRefusal
@@ -13,8 +16,17 @@ public enum PeerRequestRefusal
     /// <summary>This server has no address, so nothing can be addressed to it.</summary>
     Unavailable,
 
+    /// <summary>
+    /// It arrived on a site's host. Requests between servers are served at this server's address
+    /// only; see <see cref="PeerRequestVerifier"/>.
+    /// </summary>
+    NotAtApex,
+
     /// <summary>No signature, or one that is not a request signature.</summary>
     Malformed,
+
+    /// <summary>It carries a claim this release does not know; see <see cref="PeerRequestClaims"/>.</summary>
+    UnknownClaim,
 
     UnsupportedVersion,
 
@@ -36,7 +48,7 @@ public enum PeerRequestRefusal
 
     BadSignature,
 
-    /// <summary>The method, path or body is not the one that was signed.</summary>
+    /// <summary>The method, path, content type or body is not the one that was signed.</summary>
     RequestMismatch,
 
     BodyTooLarge,
@@ -47,7 +59,17 @@ public enum PeerRequestRefusal
 
 /// <summary>The peer that sent a request, or why the request is refused.</summary>
 /// <param name="PeerRefusal">Set with <see cref="PeerRequestRefusal.PeerRefused"/>.</param>
-public sealed record PeerRequestVerification(Peer? Peer, PeerRequestRefusal? Refusal, PeerRefusal? PeerRefusal = null)
+/// <param name="Site">
+/// The site on this server the peer signed the request for, or null when it named none. The caller
+/// acts on this site and on no other, whatever host the request arrived on.
+/// </param>
+/// <param name="ActingAccount">The account on the peer the request acts as, or null when it named none.</param>
+public sealed record PeerRequestVerification(
+    Peer? Peer,
+    PeerRequestRefusal? Refusal,
+    PeerRefusal? PeerRefusal = null,
+    string? Site = null,
+    string? ActingAccount = null)
 {
     public static PeerRequestVerification Refused(PeerRequestRefusal refusal) => new(null, refusal);
 }
@@ -57,14 +79,29 @@ public sealed record PeerRequestVerification(Peer? Peer, PeerRequestRefusal? Ref
 /// server deals with sent it, to this server, just now, unchanged, and for the first time.
 /// </summary>
 /// <remarks>
-/// A refusal changes nothing about the peer; why is on <see cref="PeerDirectory"/>.
+/// Requests between servers are served at this server's address, on a path
+/// <c>TenantResolutionMiddleware</c> admits with no tenant and does not serve as the sole tenant.
+/// One that arrives where a tenant was resolved from the host is refused: the host is not signed,
+/// so the site a request acts on is the one its signature names
+/// (<see cref="PeerRequestVerification.Site"/>) and never the one its host points at.
+/// <para>
+/// The token is judged before the body is read, so a sender that is not a peer costs this server no
+/// buffering. A refusal changes nothing about the peer; why is on <see cref="PeerDirectory"/>.
+/// </para>
 /// </remarks>
 public class PeerRequestVerifier(
-    PeerIdentity identity, PeerDirectory directory, PeerRequestNonces nonces, TimeProvider time)
+    PeerIdentity identity,
+    PeerDirectory directory,
+    PeerRequestNonces nonces,
+    ITenantAccessor tenant,
+    TimeProvider time)
 {
     public const int MaxBodyBytes = 1024 * 1024;
 
     private const int MaxRequestIdLength = 64;
+
+    /// <summary>The year 9999, past which <see cref="DateTimeOffset"/> cannot represent a time.</summary>
+    private const long MaxUnixSeconds = 253_402_300_799;
 
     /// <summary>
     /// Verifies <paramref name="request"/> and leaves its body readable from the start.
@@ -73,6 +110,10 @@ public class PeerRequestVerifier(
     {
         if (request.Headers[PeerProtocol.RequestHeader] is not { Count: 1 } header)
             return PeerRequestVerification.Refused(PeerRequestRefusal.Malformed);
+
+        var (sender, refusal) = await AuthenticateAsync(header[0], ct);
+        if (sender is null)
+            return refusal!;
         if (request.ContentLength > MaxBodyBytes)
             return PeerRequestVerification.Refused(PeerRequestRefusal.BodyTooLarge);
 
@@ -89,67 +130,94 @@ public class PeerRequestVerifier(
 
         request.Body.Position = 0;
 
-        return await VerifyAsync(
-            new PeerInboundRequest(header[0], request.Method, request.GetEncodedPathAndQuery(), body.ToArray()), ct);
+        return await AcceptAsync(
+            sender, request.Method, request.GetEncodedPathAndQuery(), request.ContentType, body.GetBuffer().AsMemory(0, (int)body.Length), ct);
     }
 
     public async Task<PeerRequestVerification> VerifyAsync(PeerInboundRequest request, CancellationToken ct)
     {
-        if (identity.Address is not { } address)
-            return PeerRequestVerification.Refused(PeerRequestRefusal.Unavailable);
+        var (sender, refusal) = await AuthenticateAsync(request.Token, ct);
+        return sender is null
+            ? refusal!
+            : await AcceptAsync(sender, request.Method, request.PathAndQuery, request.ContentType, request.Body, ct);
+    }
 
-        if (!PeerJws.TryRead<PeerRequestClaims>(request.Token, PeerProtocol.RequestTokenType, out var token)
+    /// <summary>Everything that can be judged from the token alone: who signed it, for whom, and when.</summary>
+    private async Task<(Sender? Sender, PeerRequestVerification? Refusal)> AuthenticateAsync(string? compact, CancellationToken ct)
+    {
+        if (identity.Address is not { } address)
+            return Refuse(PeerRequestRefusal.Unavailable);
+        if (tenant.IsResolved)
+            return Refuse(PeerRequestRefusal.NotAtApex);
+
+        if (!PeerJws.TryRead<PeerRequestClaims>(compact, PeerProtocol.RequestTokenType, out var token)
             || !IsWellFormed(token.Payload))
         {
-            return PeerRequestVerification.Refused(PeerRequestRefusal.Malformed);
+            return Refuse(PeerRequestRefusal.Malformed);
         }
 
         var claims = token.Payload;
+        if (claims.Unknown is { Count: > 0 })
+            return Refuse(PeerRequestRefusal.UnknownClaim);
         if (!PeerProtocol.SupportedVersions.Contains(claims.Ver))
-            return PeerRequestVerification.Refused(PeerRequestRefusal.UnsupportedVersion);
+            return Refuse(PeerRequestRefusal.UnsupportedVersion);
         if (claims.Aud != address)
-            return PeerRequestVerification.Refused(PeerRequestRefusal.WrongAudience);
+            return Refuse(PeerRequestRefusal.WrongAudience);
 
         var now = time.GetUtcNow();
         var issued = DateTimeOffset.FromUnixTimeSeconds(claims.Iat);
         var expires = DateTimeOffset.FromUnixTimeSeconds(claims.Exp);
         if (expires - issued > PeerProtocol.MaxRequestLifetime)
-            return PeerRequestVerification.Refused(PeerRequestRefusal.LifetimeTooLong);
+            return Refuse(PeerRequestRefusal.LifetimeTooLong);
         if (now < issued - PeerProtocol.ClockSkew)
-            return PeerRequestVerification.Refused(PeerRequestRefusal.NotYetValid);
+            return Refuse(PeerRequestRefusal.NotYetValid);
         if (now > expires + PeerProtocol.ClockSkew)
-            return PeerRequestVerification.Refused(PeerRequestRefusal.Expired);
+            return Refuse(PeerRequestRefusal.Expired);
 
         var lookup = await directory.FindAsync(claims.Iss, ct);
         if (lookup.Peer is not { } peer)
-            return new PeerRequestVerification(null, PeerRequestRefusal.PeerRefused, lookup.Refusal);
+            return (null, new PeerRequestVerification(null, PeerRequestRefusal.PeerRefused, lookup.Refusal));
 
         if (peer.Keys.FirstOrDefault(k => k.Kid == token.KeyId) is not { } key)
-            return PeerRequestVerification.Refused(PeerRequestRefusal.UnknownKey);
+            return Refuse(PeerRequestRefusal.UnknownKey);
         if (!PeerJws.Verify(key, token))
-            return PeerRequestVerification.Refused(PeerRequestRefusal.BadSignature);
+            return Refuse(PeerRequestRefusal.BadSignature);
 
-        if (!string.Equals(claims.Method, request.Method, StringComparison.OrdinalIgnoreCase)
-            || claims.Path != request.PathAndQuery
-            || claims.BodySha256 != PeerRequestClaims.Hash(request.Body.Span))
+        return (new Sender(peer, claims, (expires + PeerProtocol.ClockSkew).UtcDateTime), null);
+    }
+
+    /// <summary>That the request is the one <paramref name="sender"/> signed, and its first use.</summary>
+    private async Task<PeerRequestVerification> AcceptAsync(
+        Sender sender, string method, string pathAndQuery, string? contentType, ReadOnlyMemory<byte> body, CancellationToken ct)
+    {
+        var claims = sender.Claims;
+        if (!string.Equals(claims.Method, method, StringComparison.OrdinalIgnoreCase)
+            || claims.Path != pathAndQuery
+            || claims.ContentType != (string.IsNullOrEmpty(contentType) ? null : contentType)
+            || claims.BodySha256 != PeerRequestClaims.Hash(body.Span))
         {
             return PeerRequestVerification.Refused(PeerRequestRefusal.RequestMismatch);
         }
 
-        var kept = (expires + PeerProtocol.ClockSkew).UtcDateTime;
-        return await nonces.TryConsumeAsync(peer.Id, claims.Jti, kept, ct)
-            ? new PeerRequestVerification(peer, null)
+        return await nonces.TryConsumeAsync(sender.Peer.Id, claims.Jti, sender.KeptUntil, ct)
+            ? new PeerRequestVerification(sender.Peer, null, Site: claims.Site, ActingAccount: claims.Act)
             : PeerRequestVerification.Refused(PeerRequestRefusal.Replayed);
     }
+
+    private static (Sender?, PeerRequestVerification?) Refuse(PeerRequestRefusal refusal) =>
+        (null, PeerRequestVerification.Refused(refusal));
 
     private static bool IsWellFormed(PeerRequestClaims claims) =>
         claims is { Iss.Length: > 0, Aud.Length: > 0, Method.Length: > 0, BodySha256.Length: > 0 }
         && claims.Jti is { Length: > 0 and <= MaxRequestIdLength }
         && claims.Path is { Length: > 0 } path && path[0] == '/'
+        && claims.ContentType is not ""
+        && claims.Site is not ""
+        && claims.Act is not ""
         && claims.Iat is > 0 and < MaxUnixSeconds
         && claims.Exp is > 0 and < MaxUnixSeconds
         && claims.Exp > claims.Iat;
 
-    /// <summary>The year 9999, past which <see cref="DateTimeOffset"/> cannot represent a time.</summary>
-    private const long MaxUnixSeconds = 253_402_300_799;
+    /// <param name="KeptUntil">When the request stops being accepted, which is how long its id is remembered.</param>
+    private sealed record Sender(Peer Peer, PeerRequestClaims Claims, DateTime KeptUntil);
 }
