@@ -7,7 +7,6 @@ using Moq;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Seeding;
 using Nocturne.Core.Contracts.Audit;
-using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Glucose;
@@ -68,11 +67,6 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
             .Setup(e => e.CreateEntriesAsync(It.IsAny<IEnumerable<Entry>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Entry> batch, WriteOrigin _, CancellationToken _) => new BulkWrite<Entry>(batch.ToList(), 0));
 
-        var statuses = new Mock<IDeviceStatusService>();
-        statuses
-            .Setup(d => d.ImportDeviceStatusesAsync(It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new DecompositionResult());
-
         var sleep = new Mock<ISleepService>();
         sleep
             .Setup(s => s.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()))
@@ -102,7 +96,7 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
             new AlertRuleRepository(contexts, time),
             Mock.Of<IRuleScopeClassifier>(),
             Mock.Of<IProfileWriteService>(),
-            statuses.Object,
+            new RecordingHistoryWriter(treatments.Object),
             Mock.Of<ICompressionLowDetectionService>(),
             Mock.Of<ICompressionLowService>(),
             Mock.Of<ICompressionLowRepository>(),

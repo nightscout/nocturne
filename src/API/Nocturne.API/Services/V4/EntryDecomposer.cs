@@ -72,6 +72,34 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         IReadOnlyList<Entry> entries, WriteOrigin origin, CancellationToken ct = default)
         => DecomposeBatchAsync(entries, origin, edit: false, ct);
 
+    /// <inheritdoc />
+    public async Task<UnstoredEntries> MapUnstoredAsync(IReadOnlyList<Entry> entries, CancellationToken ct = default)
+    {
+        var mapped = new UnstoredEntries();
+        foreach (var entry in entries)
+        {
+            switch (entry.Type?.ToLowerInvariant())
+            {
+                case "sgv":
+                    mapped.SensorGlucose.Add(await BuildSensorGlucoseAsync(entry, Guid.CreateVersion7(), ct));
+                    break;
+                case "mbg":
+                    mapped.MeterGlucose.Add(MapToMeterGlucose(entry, Guid.CreateVersion7()));
+                    break;
+                case "cal":
+                    mapped.Calibrations.Add(MapToCalibration(entry, Guid.CreateVersion7()));
+                    break;
+                default:
+                    mapped.Unsupported++;
+                    break;
+            }
+        }
+
+        await AttributeAsync(mapped.SensorGlucose, DeviceAttributionCategories.SensorGlucose, ct);
+        await AttributeAsync(mapped.MeterGlucose, DeviceAttributionCategories.MeterGlucose, ct);
+        return mapped;
+    }
+
     /// <summary>
     /// Four phases with a fixed set of queries whatever the batch's size: the correlation ids its
     /// legacy ids are stored under and the rows its served-shaped ids name are read, one query per

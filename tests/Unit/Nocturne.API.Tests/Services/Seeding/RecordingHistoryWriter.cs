@@ -1,0 +1,30 @@
+using Nocturne.API.Services.Seeding;
+using Nocturne.Core.Contracts.Treatments;
+
+namespace Nocturne.API.Tests.Services.Seeding;
+
+/// <summary>
+/// Keeps every chunk a seed writes, in order. Treatments are passed on to <paramref name="treatments"/>, when given,
+/// since the steps after the history read what their decomposition stored.
+/// </summary>
+internal sealed class RecordingHistoryWriter(ITreatmentService? treatments = null) : ISampleDataHistoryWriter
+{
+    public List<SampleDataChunk> Chunks { get; } = [];
+
+    public int Completions { get; private set; }
+
+    public async Task WriteAsync(SampleDataChunk chunk, string dataSource, CancellationToken ct)
+    {
+        if (Completions > 0)
+            throw new InvalidOperationException("A chunk was written after the history was completed.");
+        Chunks.Add(chunk);
+        if (treatments is not null && chunk.Treatments.Count > 0)
+            await treatments.ImportTreatmentsAsync(chunk.Treatments, ct);
+    }
+
+    public Task CompleteAsync(CancellationToken ct)
+    {
+        Completions++;
+        return Task.CompletedTask;
+    }
+}

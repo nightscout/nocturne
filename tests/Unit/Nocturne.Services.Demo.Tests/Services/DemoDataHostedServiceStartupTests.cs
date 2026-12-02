@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -9,6 +10,7 @@ using Nocturne.Core.Models.Demo;
 using Nocturne.Services.Demo.Configuration;
 using Nocturne.Services.Demo.Services;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.Services.Demo.Tests.Services;
@@ -17,24 +19,28 @@ public class DemoDataHostedServiceStartupTests
 {
     private static readonly DateTime Now = new(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
 
+    /// <summary>The days the service is configured to seed, which <see cref="FakeDemoApi"/>'s seed writes.</summary>
+    private const int SeedDays = 90;
+
     private static DemoModeConfiguration Config(
         int resetIntervalMinutes = 0,
         bool clearOnStartup = false,
         bool regenerateOnStartup = false,
         int visitorResetIntervalMinutes = 0) => new()
-    {
-        IntervalMinutes = 5,
-        ResetIntervalMinutes = resetIntervalMinutes,
-        VisitorResetIntervalMinutes = visitorResetIntervalMinutes,
-        ClearOnStartup = clearOnStartup,
-        RegenerateOnStartup = regenerateOnStartup,
-    };
+        {
+            IntervalMinutes = 5,
+            BackfillDays = SeedDays,
+            ResetIntervalMinutes = resetIntervalMinutes,
+            VisitorResetIntervalMinutes = visitorResetIntervalMinutes,
+            ClearOnStartup = clearOnStartup,
+            RegenerateOnStartup = regenerateOnStartup,
+        };
 
     private static GlucoseHistory History(DateTime oldest, DateTime newest) =>
         new(new GlucoseReading(110, oldest), new GlucoseReading(120, newest));
 
     private static GlucoseHistory SeededHistory(DateTime lastReset, DateTime newest) =>
-        History(lastReset.AddDays(-90), newest);
+        History(lastReset.AddDays(-SeedDays), newest);
 
     [Fact]
     public void The_defaults_do_not_force_regeneration()
@@ -327,24 +333,191 @@ public class DemoDataHostedServiceStartupTests
         api.Calls.Should().ContainInOrder(FakeDemoApi.Reset, FakeDemoApi.Seed);
     }
 
-    private static async Task RunStartupAsync(
-        DemoModeConfiguration config, FakeDemoApi api, Func<bool>? until = null, TimeSpan? step = null)
+    [Fact]
+    public void Regenerates_a_history_holding_only_the_newest_day_of_its_seed()
     {
-        var clock = new FakeTimeProvider(new DateTimeOffset(Now));
-        api.Clock = clock;
-        api.FirstTick = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var options = Options.Create(config);
-        var service = new DemoDataHostedService(
-            new DemoApiClient(new FakeHttpClientFactory(api), NullLogger<DemoApiClient>.Instance),
-            options,
-            new DemoDataGenerator(
-                options,
-                new DemoClock(clock, TimeZoneInfo.Utc),
-                NullLogger<DemoDataGenerator>.Instance,
-                NullLoggerFactory.Instance),
-            new DemoServiceHealthCheck(NullLogger<DemoServiceHealthCheck>.Instance),
-            clock,
-            NullLogger<DemoDataHostedService>.Instance);
+        var lastReset = Now.AddHours(-2);
+
+        DemoDataHostedService
+            .ShouldRegenerateOnStartup(Config(), Now, lastReset, History(lastReset.AddDays(-1), Now.AddMinutes(-2)))
+            .Should().BeTrue("a seed writes its newest day first, so one cut short holds little more");
+    }
+
+    [Fact]
+    public void Keeps_a_history_reaching_back_all_but_a_day_of_its_seed()
+    {
+        var lastReset = Now.AddHours(-2);
+
+        DemoDataHostedService
+            .ShouldRegenerateOnStartup(
+                Config(), Now, lastReset, History(lastReset.AddDays(-(SeedDays - 1)), Now.AddMinutes(-2)))
+            .Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_start_during_a_seed_still_running_waits_for_it_rather_than_regenerating()
+    {
+        var lastReset = Now.AddHours(-1);
+        var api = new FakeDemoApi
+        {
+            LastResetAt = lastReset,
+            PendingPolls = 3,
+            SeedFinishes = a => a.Readings(lastReset.AddDays(-SeedDays), Now.AddMinutes(1)),
+        };
+        api.Readings(lastReset.AddDays(-1), Now.AddMinutes(-1));
+
+        await RunStartupAsync(Config(), api);
+
+        api.Calls.Should().NotContain([FakeDemoApi.Reset, FakeDemoApi.Seed]);
+        api.Calls.Where(c => c == FakeDemoApi.SeedStatus).Should().HaveCount(4, "it reads the status until the seed is done");
+    }
+
+    [Fact]
+    public async Task A_regeneration_waits_for_the_host_seed_to_finish_before_its_first_tick()
+    {
+        var api = new FakeDemoApi { PollsPerSeed = 3 };
+
+        await RunStartupAsync(Config(), api);
+
+        api.Calls.Should().ContainInOrder(
+            FakeDemoApi.Reset, FakeDemoApi.Seed,
+            FakeDemoApi.SeedStatus, FakeDemoApi.SeedStatus, FakeDemoApi.SeedStatus,
+            FakeDemoApi.Tick);
+    }
+
+    [Fact]
+    public async Task A_seed_whose_job_keeps_failing_is_not_recorded_as_a_reset()
+    {
+        var api = new FakeDemoApi { PollsPerSeed = 10, SeedAttempts = DemoApiClient.SeedAttempts };
+
+        await RunStartupAsync(Config(resetIntervalMinutes: 60), api);
+
+        api.Calls.Should().ContainInOrder(FakeDemoApi.Reset, FakeDemoApi.Seed);
+        api.Calls.Should().NotContain(FakeDemoApi.StatusUpdate);
+    }
+
+    [Fact]
+    public async Task A_seed_whose_status_reads_fail_for_a_while_is_still_followed_to_its_end()
+    {
+        var api = new FakeDemoApi { PollsPerSeed = 2, StatusReadFailures = DemoApiClient.SeedPollFailures - 1 };
+
+        await RunStartupAsync(Config(resetIntervalMinutes: 60), api);
+
+        api.FailedStatusReads.Should().Be(DemoApiClient.SeedPollFailures - 1);
+        api.Calls.Should().ContainInOrder(FakeDemoApi.Reset, FakeDemoApi.Seed, FakeDemoApi.StatusUpdate);
+    }
+
+    [Fact]
+    public async Task A_seed_whose_status_cannot_be_read_is_given_up_after_its_failed_reads()
+    {
+        var api = new FakeDemoApi { PollsPerSeed = 2, StatusReadFailures = int.MaxValue };
+
+        await RunStartupAsync(Config(resetIntervalMinutes: 60), api);
+
+        api.FailedStatusReads.Should().Be(DemoApiClient.SeedPollFailures);
+        api.Calls.Should().NotContain(FakeDemoApi.StatusUpdate);
+    }
+
+    [Fact]
+    public async Task A_start_that_cannot_read_a_running_seed_warns_and_goes_on()
+    {
+        var api = new FakeDemoApi { PendingPolls = 1, StatusReadFailures = 1 };
+        var logger = new ListLogger<DemoDataHostedService>();
+
+        await RunStartupAsync(Config(), api, logger: logger);
+
+        logger.Messages.Should().Contain("Failed to follow the demo seed still running");
+        api.Calls.Should().Contain(FakeDemoApi.Tick);
+    }
+
+    [Fact]
+    public async Task The_regeneration_is_logged_once_every_person_is_seeded()
+    {
+        var api = new FakeDemoApi { PersonSeedTakes = TimeSpan.FromMinutes(1) };
+        var logger = new ListLogger<DemoDataHostedService>();
+
+        await RunStartupAsync(Config(), api, logger: logger);
+
+        var logged = logger.Entries.Zip(logger.Properties)
+            .Where(e => e.First.Message.StartsWith("Completed demo data regeneration", StringComparison.Ordinal))
+            .Select(e => (TimeSpan)e.Second["Duration"]!)
+            .ToList();
+        logged.Should().ContainSingle().Which.Should().BeGreaterThanOrEqualTo(
+            TimeSpan.FromMinutes(DemoClinic.People.Count), "the time covers every person's seed");
+    }
+
+    [Fact]
+    public async Task A_seed_being_waited_for_is_read_once_a_poll_interval()
+    {
+        var api = new FakeDemoApi { PollsPerSeed = 3 };
+
+        await RunStartupAsync(Config(), api);
+
+        var reads = api.StatusReads.Skip(1).Select(r => r.At).ToList();
+        reads.Should().HaveCountGreaterThanOrEqualTo(3);
+        reads.Zip(reads.Skip(1)).Should().OnlyContain(
+            pair => pair.Second - pair.First >= DemoApiClient.SeedPollInterval, "the client waits between reads");
+    }
+
+    [Fact]
+    public async Task A_persons_seed_is_followed_by_that_persons_status()
+    {
+        var api = new FakeDemoApi { LastResetAt = Now.AddDays(-1), PollsPerPersonSeed = 1 };
+        api.Readings(Now.AddDays(-SeedDays - 1), Now.AddMinutes(-2));
+
+        await RunStartupAsync(Config(), api, until: () =>
+        {
+            lock (api.StatusReads)
+                return api.StatusReads.Select(r => r.Query).Distinct().Count() > DemoClinic.People.Count;
+        });
+
+        api.StatusReads.Skip(1).Select(r => r.Query).Distinct().Should().Equal(
+            DemoClinic.People.Select(p => $"?person={p.Key}"), "the start reads the host's, then each person's");
+    }
+
+    [Fact]
+    public async Task A_regeneration_on_request_seeds_the_people_and_logs_once_they_are_seeded()
+    {
+        var api = new FakeDemoApi();
+        var logger = new ListLogger<DemoDataHostedService>();
+        var (service, _) = CreateService(Config(), api, logger);
+
+        (await service.RegenerateDataAsync(CancellationToken.None)).Should().Be(DemoRegeneration.Regenerated);
+
+        api.PersonSeeds.Select(s => s.Person).Should().Equal(DemoClinic.People.Select(p => p.Key));
+        RegenerationLogs(logger).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_regeneration_on_request_whose_reset_fails_seeds_no_one()
+    {
+        var api = new FakeDemoApi { ResetFails = true };
+        var logger = new ListLogger<DemoDataHostedService>();
+        var (service, _) = CreateService(Config(), api, logger);
+
+        (await service.RegenerateDataAsync(CancellationToken.None)).Should().Be(DemoRegeneration.ResetFailed);
+
+        api.Calls.Should().NotContain(c => c.StartsWith(FakeDemoApi.Seed, StringComparison.Ordinal));
+        RegenerationLogs(logger).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_start_whose_reset_fails_seeds_the_people_without_logging_a_regeneration()
+    {
+        var api = new FakeDemoApi { ResetFails = true };
+        var logger = new ListLogger<DemoDataHostedService>();
+
+        await RunStartupAsync(Config(), api, logger: logger);
+
+        api.PersonSeeds.Should().HaveCount(DemoClinic.People.Count);
+        RegenerationLogs(logger).Should().Be(0);
+    }
+
+    private static async Task RunStartupAsync(
+        DemoModeConfiguration config, FakeDemoApi api, Func<bool>? until = null, TimeSpan? step = null,
+        ListLogger<DemoDataHostedService>? logger = null)
+    {
+        var (service, clock) = CreateService(config, api, logger);
 
         await service.StartAsync(CancellationToken.None);
         try
@@ -369,6 +542,30 @@ public class DemoDataHostedServiceStartupTests
         }
     }
 
+    private static (DemoDataHostedService Service, FakeTimeProvider Clock) CreateService(
+        DemoModeConfiguration config, FakeDemoApi api, ListLogger<DemoDataHostedService>? logger = null)
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(Now));
+        api.Clock = clock;
+        api.FirstTick = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var options = Options.Create(config);
+        var service = new DemoDataHostedService(
+            new DemoApiClient(new FakeHttpClientFactory(api), clock, NullLogger<DemoApiClient>.Instance),
+            options,
+            new DemoDataGenerator(
+                options,
+                new DemoClock(clock, TimeZoneInfo.Utc),
+                NullLogger<DemoDataGenerator>.Instance,
+                NullLoggerFactory.Instance),
+            new DemoServiceHealthCheck(NullLogger<DemoServiceHealthCheck>.Instance),
+            clock,
+            (ILogger<DemoDataHostedService>?)logger ?? NullLogger<DemoDataHostedService>.Instance);
+        return (service, clock);
+    }
+
+    private static int RegenerationLogs(ListLogger<DemoDataHostedService> logger) =>
+        logger.Messages.Count(m => m.StartsWith("Completed demo data regeneration", StringComparison.Ordinal));
+
     private sealed record StatusPatch(DateTime? NextResetAt, DateTime? LastResetAt, DateTime? NextVisitorResetAt);
 
     private sealed record SeedRequest(int Days, string? Person);
@@ -391,6 +588,7 @@ public class DemoDataHostedServiceStartupTests
         public static string SeedOf(string person) => $"{Seed} {person}";
 
         public const string StatusUpdate = "PATCH /api/v4/admin/demo/status";
+        public const string SeedStatus = "GET /api/v4/admin/demo/seed-status";
         public const string Tick = "POST /api/v4/glucose/sensor/bulk";
         public const string VisitorReset = "POST /api/v4/admin/demo/visitor-reset";
 
@@ -408,6 +606,34 @@ public class DemoDataHostedServiceStartupTests
         public DateTime? VisitorResetFinishedAt { get; private set; }
         public int FailedReads { get; set; }
         public bool SeedFails { get; set; }
+
+        /// <summary>The status reads the seed running now stays running for; set it to start with a seed running.</summary>
+        public int PendingPolls { get; set; }
+
+        /// <summary>The status reads a seed the service requests stays running for.</summary>
+        public int PollsPerSeed { get; set; }
+
+        /// <summary>The status reads a person's seed stays running for.</summary>
+        public int PollsPerPersonSeed { get; set; }
+
+        public bool ResetFails { get; set; }
+
+        /// <summary>The reads of a running seed's status that fail before any succeeds.</summary>
+        public int StatusReadFailures { get; set; }
+
+        public int FailedStatusReads { get; private set; }
+
+        /// <summary>The query and time of each seed status read.</summary>
+        public List<(string Query, DateTime At)> StatusReads { get; } = [];
+
+        /// <summary>How long each person's seed takes on the clock.</summary>
+        public TimeSpan PersonSeedTakes { get; set; }
+
+        /// <summary>The failed runs in a row a seed reports.</summary>
+        public int SeedAttempts { get; set; }
+
+        /// <summary>What the tenant holds once a seed running at the start finishes.</summary>
+        public Action<FakeDemoApi>? SeedFinishes { get; set; }
         public string? PersonSeedFails { get; set; }
         public List<(string Person, int Days)> PersonSeeds { get; } = [];
         public List<string> Calls { get; } = [];
@@ -449,22 +675,40 @@ public class DemoDataHostedServiceStartupTests
                     var edge = request.RequestUri.Query.Contains("timestamp_asc") ? _oldest : _newest;
                     return Ok(new { data = edge is { } at ? new object[] { new { mgdl = 120.0, timestamp = at } } : Array.Empty<object>() });
 
+                case Reset when ResetFails:
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+
                 case Reset:
                     LastResetAt = now;
                     (_oldest, _newest) = (null, null);
                     return Ok(new { tenantId = "demo" });
 
                 case var seeding when seeding.StartsWith(Seed + " ", StringComparison.Ordinal):
+                    Clock.Advance(PersonSeedTakes);
+                    PendingPolls = PollsPerPersonSeed;
                     return person!.Person == PersonSeedFails
                         ? new HttpResponseMessage(HttpStatusCode.InternalServerError)
-                        : Ok(new { });
+                        : Ok(new { pending = PendingPolls > 0 });
 
                 case Seed when SeedFails:
                     return new HttpResponseMessage(HttpStatusCode.InternalServerError);
 
                 case Seed:
-                    (_oldest, _newest) = (now.AddDays(-90), now);
-                    return Ok(new { });
+                    (_oldest, _newest) = (now.AddDays(-SeedDays), now);
+                    PendingPolls = PollsPerSeed;
+                    return Ok(new { pending = PendingPolls > 0, attempts = SeedAttempts });
+
+                case SeedStatus when PendingPolls > 0 && FailedStatusReads < StatusReadFailures:
+                    FailedStatusReads++;
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+
+                case SeedStatus:
+                    lock (StatusReads)
+                        StatusReads.Add((request.RequestUri.Query, now));
+                    var pending = PendingPolls > 0;
+                    if (pending && --PendingPolls == 0)
+                        SeedFinishes?.Invoke(this);
+                    return Ok(new { pending, attempts = SeedAttempts });
 
                 case VisitorReset:
                     VisitorResetCalledAt = now;

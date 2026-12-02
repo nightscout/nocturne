@@ -97,7 +97,8 @@ public sealed record DemoConfigEdit(
     DateTime? LastResetAt = null,
     string? Kind = null,
     Guid? ClinicTeamId = null,
-    DateTime? NextVisitorResetAt = null);
+    DateTime? NextVisitorResetAt = null,
+    int? BackfillDays = null);
 
 /// <summary>The public share token's three columns, written together; all null switches the link off.</summary>
 public sealed record ShareTokenState(string? Hash, string? Encrypted, DateTime? SetAt)

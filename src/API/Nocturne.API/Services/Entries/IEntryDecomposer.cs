@@ -70,4 +70,24 @@ internal interface IEntryDecomposer
     /// </returns>
     Task<InvalidatingDecomposition<Entry>> DecomposeBatchAsync(
         IReadOnlyList<Entry> entries, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// The rows <paramref name="entries"/> decompose into when none of them is stored yet, mapped and
+    /// attributed to devices as <see cref="DecomposeBatchAsync"/> does, each under a fresh correlation
+    /// id. Nothing is written: the caller inserts them.
+    /// </summary>
+    Task<UnstoredEntries> MapUnstoredAsync(IReadOnlyList<Entry> entries, CancellationToken ct = default);
+}
+
+/// <summary>The rows of <see cref="IEntryDecomposer.MapUnstoredAsync"/>, by table.</summary>
+internal sealed class UnstoredEntries
+{
+    public List<SensorGlucose> SensorGlucose { get; } = [];
+
+    public List<MeterGlucose> MeterGlucose { get; } = [];
+
+    public List<Calibration> Calibrations { get; } = [];
+
+    /// <summary>Entries of a type Nocturne does not store.</summary>
+    public int Unsupported { get; set; }
 }

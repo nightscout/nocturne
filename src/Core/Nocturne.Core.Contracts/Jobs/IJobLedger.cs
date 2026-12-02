@@ -111,6 +111,9 @@ public interface IJobLedger
     /// that is still to run: due, leased or waiting, rather than finished. A job with no row is not pending.
     /// </summary>
     Task<bool> IsPendingAsync(string job, Guid? tenantId, CancellationToken ct);
+
+    /// <summary>The row of <paramref name="job"/> for <paramref name="tenantId"/> (null for the platform row), or null when it has none.</summary>
+    Task<JobLedgerEntry?> FindAsync(string job, Guid? tenantId, CancellationToken ct);
 }
 
 /// <summary>A row <see cref="IJobLedger.ClaimDueAsync"/> leased.</summary>

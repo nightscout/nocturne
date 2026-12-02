@@ -50,6 +50,26 @@ internal interface IDeviceStatusDecomposer
         IReadOnlyList<DeviceStatus> statuses, string? source, WriteOrigin origin, CancellationToken ct = default,
         DeviceStatusDecomposition? into = null);
 
+    /// <summary>
+    /// The snapshots, extras and sensor state reports <paramref name="statuses"/> decompose into when none
+    /// of them is stored yet, built and attributed to devices as <see cref="DecomposeBatchAsync"/> builds
+    /// them, each status under a fresh correlation id. Nothing is written but the devices' seen windows:
+    /// the caller inserts the rows, then folds their pump modes (<see cref="FoldInsertedPumpModesAsync"/>).
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    /// A status carries an override or was sent with <c>isValid: false</c>, which settle against stored rows.
+    /// </exception>
+    Task<UnstoredStatuses> MapUnstoredAsync(
+        IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken ct = default);
+
+    /// <summary>
+    /// Folds pump snapshots the caller inserted itself into the pump-mode and suspension spans, as
+    /// <see cref="DecomposeBatchAsync"/> folds those it stores: each against the newest stored snapshot
+    /// dated before it. Folding in time order, as a stream of uploads arrives, gives the spans the uploads
+    /// would have.
+    /// </summary>
+    Task FoldInsertedPumpModesAsync(IReadOnlyList<PumpSnapshot> inserted, CancellationToken ct = default);
+
     /// <inheritdoc cref="Nocturne.Core.Contracts.DeviceStatuses.IDeviceStatusService.PumpSuspensionWindowStartAsync"/>
     Task<DateTime> PumpSuspensionWindowStartAsync(DateTime from, DateTime through, CancellationToken ct = default);
 
@@ -81,4 +101,18 @@ internal interface IDeviceStatusDecomposer
     /// <param name="ct">Cancels the operation.</param>
     /// <returns>Total number of v4 records deleted; 0 when nothing is stored under the id.</returns>
     Task<int> DeleteStoredAsync(string storedId, WriteOrigin origin, CancellationToken ct = default);
+}
+
+/// <summary>The rows of <see cref="IDeviceStatusDecomposer.MapUnstoredAsync"/>, by table.</summary>
+internal sealed class UnstoredStatuses
+{
+    public List<ApsSnapshot> Aps { get; } = [];
+
+    public List<PumpSnapshot> Pumps { get; } = [];
+
+    public List<UploaderSnapshot> Uploaders { get; } = [];
+
+    public List<DeviceStatusExtras> Extras { get; } = [];
+
+    public List<SensorStateReport> SensorStates { get; } = [];
 }

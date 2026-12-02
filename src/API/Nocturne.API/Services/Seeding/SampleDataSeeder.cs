@@ -27,7 +27,6 @@ using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Services.Demo.Configuration;
 using Nocturne.Services.Demo.Services;
 using Nocturne.Infrastructure.Data.Services;
-using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
 
 namespace Nocturne.API.Services.Seeding;
@@ -65,15 +64,16 @@ public sealed record SampleDataSeedResult(
 /// state spans (pump mode, overrides, exercise, illness, travel), the food
 /// library with per-meal attribution, patient record and devices, body weight,
 /// the timezone timeline, a clock face, and a DND-window example. Everything
-/// writes through the normal ingestion services and decomposers so device
-/// attribution, the v4 canonical streams, and RLS tenant context are handled
-/// exactly like production writes.
+/// writes through the decomposers and repositories production writes go through,
+/// so device attribution, the v4 canonical streams, and RLS tenant context are
+/// handled exactly like production writes; the glucose history goes through
+/// <see cref="ISampleDataHistoryWriter"/>.
 ///
 /// Two callers: the dev-only admin endpoints (Development, dataSource
-/// "dev-sample") and the demo admin endpoint the demo container invokes after
-/// each regenerate (dataSource "demo-service").
+/// "dev-sample") and <see cref="Demo.DemoSampleSeedJob"/>, which the demo admin
+/// endpoint requests after each regenerate (dataSource "demo-service").
 /// </summary>
-public class SampleDataSeeder
+internal sealed class SampleDataSeeder
 {
     private const string AuditEndpoint = "service:sample-data-seeder";
 
@@ -89,7 +89,7 @@ public class SampleDataSeeder
     private readonly IAlertRuleRepository _alertRules;
     private readonly IRuleScopeClassifier _scopeClassifier;
     private readonly IProfileWriteService _profileWriteService;
-    private readonly IDeviceStatusService _deviceStatuses;
+    private readonly ISampleDataHistoryWriter _history;
     private readonly ICompressionLowDetectionService _compressionLowDetectionService;
     private readonly ICompressionLowService _compressionLowService;
     private readonly ICompressionLowRepository _compressionLowRepository;
@@ -105,6 +105,9 @@ public class SampleDataSeeder
 
     private const int BatchSize = 500;
     private const int MaxDays = 365;
+
+    /// <summary>The newest history, written before the rest so a seeded tenant reads as current at once.</summary>
+    internal static readonly TimeSpan NewestFirst = TimeSpan.FromDays(1);
 
     /// <summary>A fixed seed, so seeding the same range again writes the same history.</summary>
     private const int RandomSeed = 1;
@@ -138,7 +141,7 @@ public class SampleDataSeeder
         IAlertRuleRepository alertRules,
         IRuleScopeClassifier scopeClassifier,
         IProfileWriteService profileWriteService,
-        IDeviceStatusService deviceStatuses,
+        ISampleDataHistoryWriter history,
         ICompressionLowDetectionService compressionLowDetectionService,
         ICompressionLowService compressionLowService,
         ICompressionLowRepository compressionLowRepository,
@@ -164,7 +167,7 @@ public class SampleDataSeeder
         _alertRules = alertRules;
         _scopeClassifier = scopeClassifier;
         _profileWriteService = profileWriteService;
-        _deviceStatuses = deviceStatuses;
+        _history = history;
         _compressionLowDetectionService = compressionLowDetectionService;
         _compressionLowService = compressionLowService;
         _compressionLowRepository = compressionLowRepository;
@@ -282,83 +285,48 @@ public class SampleDataSeeder
 
         if (includeGlucose)
         {
-            var generator = new DemoDataGenerator(
-                Options.Create(config),
-                clock.Demo,
-                _loggerFactory.CreateLogger<DemoDataGenerator>(),
-                _loggerFactory);
-
-            var entryBatch = new List<Entry>(BatchSize);
-            var treatmentBatch = new List<Treatment>(BatchSize);
-            var statusBatch = new List<DeviceStatus>(BatchSize);
-
-            async Task FlushEntriesAsync()
-            {
-                if (entryBatch.Count == 0) return;
-                // Backfill origin: a 90-day seed must not broadcast tens of
-                // thousands of records over SignalR from one request.
-                var created = await _entryService.CreateEntriesAsync(
-                    entryBatch, WriteOrigin.Backfill, ct);
-                entryCount += created.Count();
-                entryBatch.Clear();
-            }
-
-            async Task FlushTreatmentsAsync()
-            {
-                if (treatmentBatch.Count == 0) return;
-                var decomposed = await _treatmentService.ImportTreatmentsAsync(treatmentBatch, ct);
-                // Every shape the demo generator emits is one Nocturne stores, so a skip is a
-                // generator/decomposer mismatch that would leave the tenant without that history.
-                if (decomposed.SkippedUnsupported > 0)
-                {
-                    throw new InvalidOperationException(
-                        $"Sample-data seeding skipped {decomposed.SkippedUnsupported} generated "
-                        + "treatments whose event type the decomposer does not store.");
-                }
-                treatmentCount += treatmentBatch.Count;
-                treatmentBatch.Clear();
-            }
-
-            // One batch per flush, as a migration backfills device statuses: decomposed one at a
-            // time, each status is several round trips with a duplicate check per snapshot, and
-            // a week of them outlasts a client's request timeout.
-            async Task FlushStatusesAsync()
-            {
-                if (statusBatch.Count == 0) return;
-                await _deviceStatuses.ImportDeviceStatusesAsync(
-                    statusBatch, dataSource, ct);
-                deviceStatusCount += statusBatch.Count;
-                statusBatch.Clear();
-            }
-
-            foreach (var step in generator.GenerateHistoricalTimeline(seedEnd))
+            // The simulation only runs forward, so the newest day is written from a first run over the
+            // whole window and the rest from a second, which repeats it step for step.
+            var newestFrom = seedEnd - NewestFirst;
+            var newest = new SampleDataChunk();
+            foreach (var step in Generator(config, clock).GenerateHistoricalTimeline(seedEnd))
             {
                 ct.ThrowIfCancellationRequested();
 
                 var records = RecordsOf(step, clock, config, dataSource);
-                entryBatch.AddRange(records.Entries);
                 if (records.HasCgmReading)
-                    episodeTracker.Observe(
-                        step.Entry.Mills.ToUtcDateTime(), step.Entry.Sgv);
-
+                    episodeTracker.Observe(step.Entry.Mills.ToUtcDateTime(), step.Entry.Sgv);
                 foreach (var treatment in records.Treatments)
                 {
-                    treatmentBatch.Add(treatment);
                     if (treatment.EventType == TreatmentTypes.Carbs && treatment.FoodType is { Length: > 0 })
                         mealCarbLinks.Add((treatment.Mills.ToUtcDateTime(), treatment.FoodType));
                 }
 
-                if (records.Status is { } status)
-                    statusBatch.Add(status);
-
-                if (entryBatch.Count >= BatchSize) await FlushEntriesAsync();
-                if (treatmentBatch.Count >= BatchSize) await FlushTreatmentsAsync();
-                if (statusBatch.Count >= BatchSize) await FlushStatusesAsync();
+                entryCount += records.Entries.Count;
+                treatmentCount += records.Treatments.Count;
+                deviceStatusCount += records.Status is null ? 0 : 1;
+                if (step.Utc >= newestFrom)
+                    newest.Add(records);
             }
 
-            await FlushEntriesAsync();
-            await FlushTreatmentsAsync();
-            await FlushStatusesAsync();
+            await _history.WriteAsync(newest, dataSource, ct);
+
+            var older = new SampleDataChunk();
+            foreach (var step in Generator(config, clock).GenerateHistoricalTimeline(seedEnd).TakeWhile(s => s.Utc < newestFrom))
+            {
+                ct.ThrowIfCancellationRequested();
+
+                older.Add(RecordsOf(step, clock, config, dataSource));
+                if (older.Entries.Count >= SampleDataHistoryWriter.ChunkSize)
+                {
+                    await _history.WriteAsync(older, dataSource, ct);
+                    older = new SampleDataChunk();
+                }
+            }
+
+            if (!older.IsEmpty)
+                await _history.WriteAsync(older, dataSource, ct);
+            await _history.CompleteAsync(ct);
 
             await StampTempBasalScheduledRatesAsync(clock, dataSource, config.BasalRate, ct);
         }
@@ -480,6 +448,12 @@ public class SampleDataSeeder
         "cal" => 3,
         _ => 4,
     };
+
+    private DemoDataGenerator Generator(DemoModeConfiguration config, SeedingClock clock) => new(
+        Options.Create(config),
+        clock.Demo,
+        _loggerFactory.CreateLogger<DemoDataGenerator>(),
+        _loggerFactory);
 
     internal sealed record StepRecords(
         IReadOnlyList<Entry> Entries,

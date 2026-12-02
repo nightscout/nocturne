@@ -26,6 +26,9 @@ public class DemoDataHostedServiceTimeoutTests
     private const string StatusUpdate = "PATCH /api/v4/admin/demo/status";
     private const string PersonSeed = "POST /api/v4/admin/demo/seed-extras (person)";
 
+    /// <summary>The days of history <see cref="TimeoutApi"/>'s tenant holds, which the service is configured to seed.</summary>
+    private const int HeldDays = 90;
+
     [Fact]
     public async Task A_realtime_post_that_times_out_is_logged_and_the_next_tick_runs()
     {
@@ -244,12 +247,13 @@ public class DemoDataHostedServiceTimeoutTests
     private static async Task<Run> RunAsync(TimeoutApi api, DemoModeConfiguration config)
     {
         config.VisitorResetIntervalMinutes = 0;
+        config.BackfillDays = HeldDays;
         var clock = new FakeTimeProvider(new DateTimeOffset(Now));
         api.Clock = clock;
         var logger = new ListLogger<DemoDataHostedService>();
         var options = Options.Create(config);
         var service = new DemoDataHostedService(
-            new DemoApiClient(new FakeHttpClientFactory(api), NullLogger<DemoApiClient>.Instance),
+            new DemoApiClient(new FakeHttpClientFactory(api), clock, NullLogger<DemoApiClient>.Instance),
             options,
             new DemoDataGenerator(
                 options,
@@ -380,7 +384,7 @@ public class DemoDataHostedServiceTimeoutTests
                         {
                             mgdl = 120.0,
                             timestamp = request.RequestUri.Query.Contains("timestamp_asc")
-                                ? now.AddDays(-91)
+                                ? now.AddDays(-HeldDays - 1)
                                 : now.AddMinutes(-2),
                         },
                     },

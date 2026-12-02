@@ -469,6 +469,39 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         return writing.Count == 0 ? result : await DecomposeAsync(writing, source, group: null, origin, result, ct);
     }
 
+    /// <inheritdoc />
+    public async Task<UnstoredStatuses> MapUnstoredAsync(
+        IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken ct = default)
+    {
+        var mapped = new UnstoredStatuses();
+        if (statuses.Count == 0)
+            return mapped;
+
+        if (statuses.Any(s => s.Override is { Active: not null } || s.IsValid == false))
+            throw new ArgumentException(
+                "A status with an override, or sent invalid, settles against stored rows.", nameof(statuses));
+
+        foreach (var ds in statuses)
+            NormalizeMills(ds);
+        var batch = statuses
+            .Select(ds => new BatchStatus(ds, ds.Id, Guid.CreateVersion7(), ResolveTimestamp(ds)))
+            .ToList();
+        var devices = await ResolveDevicesAsync(batch, ct);
+        var links = await _deviceService.GetPatientDeviceLinksAsync(devices.Select(d => d.Pump), ct);
+
+        foreach (var (status, i) in batch.Select((status, i) => (status, i)))
+        {
+            var models = BuildModels(status, source, devices[i].Pump, devices[i].Uploader, links, group: null);
+            if (models.Aps is { } aps) mapped.Aps.Add(aps);
+            if (models.Pump is { } pump) mapped.Pumps.Add(pump);
+            if (models.Uploader is { } uploader) mapped.Uploaders.Add(uploader);
+            if (models.Extras is { } extras) mapped.Extras.Add(extras);
+            if (models.SensorState is { } sensorState) mapped.SensorStates.Add(sensorState);
+        }
+
+        return mapped;
+    }
+
     /// <summary>
     /// Settles the statuses of <paramref name="batch"/> sent with <c>isValid: false</c> by
     /// <see cref="InvalidUploads{TUpload}"/>: a status whose id holds a live group deletes it, and one
@@ -638,6 +671,18 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     public Task<IReadOnlyList<StoredArrival>> GetPumpSuspensionInputsAsync(
         DateTime from, DateTime? storedAfter, int count, CancellationToken ct = default) =>
         _pumpRepo.GetArrivalsAsync(from, storedAfter, count, ct);
+
+    /// <inheritdoc />
+    public async Task FoldInsertedPumpModesAsync(IReadOnlyList<V4Models.PumpSnapshot> inserted, CancellationToken ct = default)
+    {
+        if (inserted.Count == 0)
+            return;
+
+        var result = new DeviceStatusDecomposition();
+        var spans = new SpanState(await PumpModeSpansAroundAsync(inserted, ct));
+        await FoldPumpModesAsync(inserted, spans, result.SpanOwners, ct);
+        await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, ct);
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
