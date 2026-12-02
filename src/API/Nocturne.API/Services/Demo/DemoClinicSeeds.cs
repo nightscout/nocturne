@@ -93,7 +93,7 @@ internal static class DemoClinicSeeds
     /// <remarks>
     /// Katie's 1-day mean glucose goal is never met, at any time of day the seed falls. She keeps in range
     /// (<see cref="Nocturne.Services.Demo.Services.DemoBehaviour.InRange"/>), so every step pulls a reading under her floor
-    /// back up (<see cref="Nocturne.Services.Demo.Services.DemoArchetype.Settle"/>), and a day's mean stays above 80 mg/dL.
+    /// back up (<see cref="Nocturne.Services.Demo.Services.DemoArchetype.Settle"/>), and the mean of a day with enough readings to judge stays above 80 mg/dL.
     /// Her sensor goes quiet <see cref="Nocturne.Services.Demo.Services.DemoArchetype.SignalLostLag"/> before the seed, so
     /// the day holds less than <see cref="DataSufficiencyAssessment.MinimumCompleteness"/> percent of its readings from a
     /// fixed time after the seed, and the goal is judged on too little data from then until her last reading leaves the
