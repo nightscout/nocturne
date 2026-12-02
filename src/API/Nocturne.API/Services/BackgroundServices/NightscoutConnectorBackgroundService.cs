@@ -295,6 +295,8 @@ public class NightscoutConnectorBackgroundService
     /// the site's path out of telemetry, in place of the <see cref="HttpClient"/> the library would
     /// build itself. Each WebSocket it opens, on the upgrade and on every reconnect after it, goes
     /// through that client's handlers with its default headers (<see cref="ConnectorClientWebSocket"/>).
+    /// It connects only through a connector client (<see cref="ConnectorClientHandler.Guarded"/>):
+    /// with any other under that name, the connect fails before a request leaves.
     /// Without <paramref name="upgrade"/> it stays on polling.
     /// </summary>
     internal static SocketIO NewClient(
@@ -319,7 +321,8 @@ public class NightscoutConnectorBackgroundService
             options,
             services =>
             {
-                services.AddSingleton(_ => clients.CreateClient(NightscoutConnectorInstaller.RealtimeHttpClientName));
+                services.AddSingleton(_ => ConnectorClientHandler.GuardedClient(
+                    clients, handlers, NightscoutConnectorInstaller.RealtimeHttpClientName));
                 services.AddScoped<IWebSocketClient>(provider => new ConnectorClientWebSocket(
                     handlers,
                     NightscoutConnectorInstaller.RealtimeHttpClientName,

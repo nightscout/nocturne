@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.Http.Connections.Client;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.Configuration;
@@ -314,6 +315,86 @@ public class NocturneRemoteRealtimeListenerTests
 
         await start.Should().ThrowAsync<WebSocketException>()
             .WithInnerException(typeof(OutboundRefusedException));
+    }
+
+    /// <summary>
+    /// The SignalR client builds its <see cref="HttpClient"/> when it makes a connection, whichever
+    /// transport it is told to use, so a connection that dials a WebSocket first also reads the
+    /// realtime client's handler before it sends.
+    /// </summary>
+    [Fact]
+    public async Task SendThroughConnectorClient_WebSocketOpenedWithoutNegotiation_RealtimeClientNotRegistered_SendsNothing()
+    {
+        var seen = new ConcurrentQueue<SeenRequest>();
+        await using var remote = await StartRemoteAsync(seen);
+        using var db = TestDbContextFactory.CreateSqlite();
+        var sent = new ConcurrentQueue<string>();
+        var serviceProvider = BuildServiceProvider(db, sent: sent, connectorClient: false);
+
+        await using var connection = new HubConnectionBuilder()
+            .WithUrl($"{remote.Urls.Single()}/hubs/data", options =>
+            {
+                NocturneRemoteConnectorBackgroundService.SendThroughConnectorClient(
+                    options,
+                    serviceProvider.GetRequiredService<IHttpClientFactory>(),
+                    serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>(),
+                    StoredToken(options.Url!));
+                options.SkipNegotiation = true;
+                options.Transports = HttpTransportType.WebSockets;
+            })
+            .Build();
+
+        var start = () => connection.StartAsync();
+
+        await start.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"*{NocturneRemoteConnectorInstaller.RealtimeHttpClientName}*");
+        seen.Should().BeEmpty();
+        sent.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The listener opens each WebSocket itself, and reads the realtime client's handler before it
+    /// builds the socket: with no connector client under that name it sends no handshake, and asks
+    /// for no access token. It reads the stored token for a header only after a provider that gives
+    /// none, as this one does for an address on the configured origin, so it has not read that
+    /// either. The factory is called as the SignalR client calls it, since a connection reads the
+    /// same handler for its <see cref="HttpClient"/> first.
+    /// </summary>
+    [Fact]
+    public async Task SendThroughConnectorClient_WebSocketFactory_RealtimeClientNotRegistered_SendsNoHandshake()
+    {
+        var seen = new ConcurrentQueue<SeenRequest>();
+        await using var remote = await StartRemoteAsync(seen);
+        using var db = TestDbContextFactory.CreateSqlite();
+        var sent = new ConcurrentQueue<string>();
+        var serviceProvider = BuildServiceProvider(db, sent: sent, connectorClient: false);
+        var accessTokensAsked = 0;
+        var options = new HttpConnectionOptions
+        {
+            AccessTokenProvider = () =>
+            {
+                Interlocked.Increment(ref accessTokensAsked);
+                return Task.FromResult<string?>(null);
+            },
+        };
+        NocturneRemoteConnectorBackgroundService.SendThroughConnectorClient(
+            options,
+            serviceProvider.GetRequiredService<IHttpClientFactory>(),
+            serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>(),
+            StoredToken(new Uri(remote.Urls.Single())));
+        var address = new UriBuilder(remote.Urls.Single()) { Scheme = "ws", Path = "/hubs/data" }.Uri;
+
+        var open = async () =>
+        {
+            using var socket = await options.WebSocketFactory!(
+                new WebSocketConnectionContext(address, options), CancellationToken.None);
+        };
+
+        await open.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"*{NocturneRemoteConnectorInstaller.RealtimeHttpClientName}*");
+        accessTokensAsked.Should().Be(0);
+        seen.Should().BeEmpty();
+        sent.Should().BeEmpty();
     }
 
     /// <summary>

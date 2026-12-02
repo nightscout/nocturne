@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Connectors.Nightscout;
 using Nocturne.Connectors.NocturneRemote;
 using Nocturne.Core.Constants;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -62,12 +63,17 @@ public class ServiceProviderValidationTests(ServiceProviderValidationTests.Datab
         var handlers = factory.Services.GetRequiredService<IHttpMessageHandlerFactory>();
         var realtimeClient = () => ConnectorClientHandler.Guarded(
             handlers, NocturneRemoteConnectorInstaller.RealtimeHttpClientName);
+        var nightscoutRealtimeClient = () => ConnectorClientHandler.Guarded(
+            handlers, NightscoutConnectorInstaller.RealtimeHttpClientName);
         var unregisteredClient = () => ConnectorClientHandler.Guarded(handlers, "a-name-nobody-registered");
 
         validated.Should().BeTrue("the registrations were captured from the real program");
         validation.Should().BeNull();
         realtimeClient.Should().NotThrow(
             "the NocturneRemote live listener opens only through a handler it can read as a connector " +
+            "client's, so one the real registrations wrap out of reach would leave every site on polling");
+        nightscoutRealtimeClient.Should().NotThrow(
+            "the Nightscout live listener connects only through a handler it can read as a connector " +
             "client's, so one the real registrations wrap out of reach would leave every site on polling");
         unregisteredClient.Should().Throw<InvalidOperationException>(
             "the real registrations give every client name handlers of their own, and a name nobody " +
