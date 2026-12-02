@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -71,6 +72,39 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
             ("pump-suspended-tx:ahead", Ahead, (DateTime?)Ahead),
             ("pump-suspended-tx:suspend", Now, (DateTime?)Now.AddHours(1)),
         ]);
+    }
+
+    [Theory]
+    [InlineData("suspended")]
+    [InlineData("SUSPENDED")]
+    public async Task AResume_EndsASuspensionStoredInAnotherCase(string state)
+    {
+        await DecomposeAsync(PumpEvent("suspend", "Pump Suspend", Now));
+        await StoreStateAsync("pump-suspended-tx:suspend", state);
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddHours(1)));
+        await DecomposeAsync(PumpEvent("resume", "Pump Resume", Now.AddHours(1)));
+
+        (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode))
+            .Select(s => (s.OriginalId, s.State, s.StartTimestamp, s.EndTimestamp))
+            .Should().Equal([("pump-suspended-tx:suspend", state, Now, (DateTime?)Now.AddHours(1))]);
+    }
+
+    [Theory]
+    [InlineData(PumpFoldSpans.Suspensions)]
+    [InlineData(PumpFoldSpans.SuspensionsAndLoopModes)]
+    public async Task ASuspensionStoredInAnotherCase_StillOpen_DrawsTheRefoldWindowBackToItsStart(PumpFoldSpans spans)
+    {
+        await DecomposeAsync(PumpEvent("suspend", "Pump Suspend", Now));
+        await StoreStateAsync("pump-suspended-tx:suspend", "suspended");
+
+        (await _spans.GetPumpModeWindowStartAsync(Now.AddHours(1), spans)).Should().Be(Now);
+    }
+
+    private async Task StoreStateAsync(string originalId, string state)
+    {
+        await _context.StateSpans.Where(s => s.LegacyId == originalId)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.State, state));
+        _context.ChangeTracker.Clear();
     }
 
     /// <summary>

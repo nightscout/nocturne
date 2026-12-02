@@ -917,8 +917,8 @@ public partial class StatisticsControllerTests
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
                 It.IsAny<BolusKind?>(),
                 It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int _, int _, bool _, BolusKind? _, DateTime? _, Guid? _, CancellationToken _) =>
-                at >= from && at <= to ? [new Bolus { Timestamp = at, Insulin = 1 }] : []);
+            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int _, int _, bool _, BolusKind? kind, DateTime? _, Guid? _, CancellationToken _) =>
+                at >= from && at <= to && kind is null or BolusKind.Manual ? [new Bolus { Timestamp = at, Insulin = 1 }] : []);
 
     [Fact]
     public async Task GetBasalAnalysis_OverAPumpSuspensionLeftOpenAtTheStartOfATwoDayWindow_CountsTheScheduleFromALaterBolus()
@@ -1736,7 +1736,7 @@ public partial class StatisticsControllerTests
             .GetBasalAnalysis(DenseDay, DenseDay.AddDays(4), cts.Token);
 
         result.Result.Should().BeOfType<OkObjectResult>();
-        _repositoryTokens.Should().HaveCount(2).And.OnlyContain(t => t == cts.Token);
+        _repositoryTokens.Should().HaveCount(3).And.OnlyContain(t => t == cts.Token);
         _therapySettingsResolverMock.Verify(r => r.GetTimezoneAsync(null, cts.Token), Times.Once);
     }
 
@@ -1887,7 +1887,7 @@ public partial class StatisticsControllerTests
     }
 
     [Fact]
-    public async Task GetMultiPeriodStatistics_WithAlgorithmBolusesAndNoTempBasals_CountsTheProfileAsBasalAndTheBolusesAsBolus()
+    public async Task GetMultiPeriodStatistics_WithAlgorithmBolusesAndNoTempBasals_CountsTheProfileFromTheFirstAsBasalAndTheBolusesAsBolus()
     {
         var start = DefaultNow.UtcDateTime.AddDays(-1);
         SetupMultiPeriodWithProfile(
@@ -1900,8 +1900,8 @@ public partial class StatisticsControllerTests
 
         var delivery = await MultiPeriodLastDayDelivery();
 
-        delivery.TotalBasal.Should().Be(24);
-        delivery.ScheduledBasal.Should().Be(24);
+        delivery.TotalBasal.Should().Be(22);
+        delivery.ScheduledBasal.Should().Be(22);
         delivery.AdditionalBasal.Should().Be(0);
         delivery.AutomaticBolus.Should().Be(0.35);
         delivery.TotalBolus.Should().Be(0.35);
@@ -1990,6 +1990,67 @@ public partial class StatisticsControllerTests
         delivery.ScheduledBasal.Should().BeNull();
         delivery.AdditionalBasal.Should().BeNull();
         delivery.ScheduledBasalPerDay.Should().BeNull();
+    }
+
+    /// <summary>A loop whose first temp is ten days into the month: the schedule stands in only from it on.</summary>
+    [Fact]
+    public async Task GetMultiPeriodStatistics_ALoopsFirstTempTenDaysIntoTheMonth_CountsNoScheduleBeforeIt()
+    {
+        var now = DefaultNow.UtcDateTime;
+        SetupMultiPeriodWithProfile(
+            [new BasalSegment(Mills(now.AddDays(-90)), Mills(now), 1.0, 1.0, "Default")]);
+        SetupTempBasals(new TempBasal
+        {
+            StartTimestamp = now.AddDays(-20),
+            EndTimestamp = now.AddDays(-20).AddHours(1),
+            Rate = 2.0,
+            ScheduledRate = 1.0,
+            Origin = TempBasalOrigin.Algorithm,
+        });
+
+        var result = await CreateController(statisticsService: new StatisticsService(TimeProvider.System))
+            .GetMultiPeriodStatistics();
+
+        var month = result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<MultiPeriodStatistics>().Subject.LastMonth!.InsulinDelivery!;
+        month.TotalBasal.Should().Be(20 * 24 + 1);
+        month.ScheduledBasal.Should().Be(20 * 24);
+        month.AdditionalBasal.Should().Be(1);
+    }
+
+    /// <summary>
+    /// A 30-day window with a 1 U/hr schedule throughout. A pump with no temp is filled over every day; a
+    /// loop only from its first temp, ten days in, however long its uploads then stop.
+    /// </summary>
+    [Theory]
+    [InlineData(new int[0], 30)]
+    [InlineData(new[] { 10 }, 20)]
+    [InlineData(new[] { 10, 25 }, 20)]
+    public async Task GetHourlyInsulinDelivery_CountsTheDaysTheScheduleStandsIn(int[] tempDays, int expectedDays)
+    {
+        var start = new DateTime(2029, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+        SetupEmptyTreatments();
+        _therapySettingsResolverMock
+            .Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _basalSegmentsMock
+            .Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Returns(() => AsAsync([new BasalSegment(Mills(start), Mills(start.AddDays(30)), 1.0, 1.0, "Default")]));
+        SetupTempBasals([.. tempDays.Select(day => new TempBasal
+        {
+            StartTimestamp = start.AddDays(day),
+            EndTimestamp = start.AddDays(day).AddHours(1),
+            Rate = 2.0,
+            ScheduledRate = 1.0,
+            Origin = TempBasalOrigin.Algorithm,
+        })]);
+
+        var result = await CreateController(statisticsService: new StatisticsService(TimeProvider.System))
+            .GetHourlyInsulinDelivery(start, start.AddDays(30));
+
+        result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<HourlyInsulinDeliveryResponse>().Subject
+            .DaysWithData.Should().Be(expectedDays);
     }
 
     private static TempBasal TempWithNoScheduledRate(DateTime start) => new()

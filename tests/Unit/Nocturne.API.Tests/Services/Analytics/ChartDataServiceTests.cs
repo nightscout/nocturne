@@ -1231,6 +1231,17 @@ public class ChartDataServiceTests
             ChartColorMapper.FromPumpMode(state).Should().Be(expected);
         }
 
+        [Theory]
+        [InlineData("suspended", ChartColor.PumpModeSuspended)]
+        [InlineData("SUSPENDED", ChartColor.PumpModeSuspended)]
+        [InlineData("automatic", ChartColor.PumpModeAutomatic)]
+        [InlineData("8", ChartColor.PumpModeManual)]
+        [InlineData(" Suspended", ChartColor.PumpModeManual)]
+        public void FromPumpMode_ReadsTheStateAsThePumpModeLinesDo(string state, ChartColor expected)
+        {
+            ChartColorMapper.FromPumpMode(state).Should().Be(expected);
+        }
+
         [Fact]
         public void FromPumpMode_UnknownState_DefaultsToManual()
         {

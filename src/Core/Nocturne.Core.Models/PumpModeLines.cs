@@ -41,7 +41,21 @@ public static class PumpModeLines
     private static readonly Func<string?, bool> Suspends = OnSuspension.Compile();
 
     /// <summary>The line <paramref name="state"/> is on.</summary>
-    public static PumpModeLine Of(string? state) => Suspends(state) ? PumpModeLine.Suspension : PumpModeLine.Loop;
+    public static PumpModeLine Of(string? state) => IsSuspension(state) ? PumpModeLine.Suspension : PumpModeLine.Loop;
+
+    /// <summary>Whether <paramref name="state"/> is on <see cref="PumpModeLine.Suspension"/>.</summary>
+    public static bool IsSuspension(string? state) => Suspends(state);
+
+    /// <summary>
+    /// The mode <paramref name="state"/> names: <see cref="PumpModeState.Suspended"/> when it is on
+    /// <see cref="PumpModeLine.Suspension"/>, otherwise the member it names in any case
+    /// (<see cref="EnumNames.TryParseDefined{TEnum}"/>), or null. Every reader that decides from a stored
+    /// pump-mode state reads it here, so none sees a mode another reads as no mode or as another line.
+    /// </summary>
+    public static PumpModeState? ModeOf(string? state) =>
+        IsSuspension(state) ? PumpModeState.Suspended
+        : EnumNames.TryParseDefined<PumpModeState>(state, out var mode) ? mode
+        : null;
 
     /// <summary>Whether <paramref name="state"/> and <paramref name="other"/> are on one line.</summary>
     public static bool OnOneLine(string? state, string? other) => Of(state) == Of(other);

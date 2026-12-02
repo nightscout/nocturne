@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -99,6 +100,25 @@ public class PumpModeLineSuccessionTests : IAsyncLifetime
             stored.Should().BeEquivalentTo(
                 Enumerable.Range(0, states.Length).Where(i => PumpModeLines.Of(states[i]) == line).Select(i => $"span-{i}"));
         }
+    }
+
+    /// <summary>
+    /// The suspension folds' own queries read a suspension in any case: one cut short by a suspension dated a
+    /// day ahead is found, and the refold window reaches back to its start.
+    /// </summary>
+    [Fact]
+    public async Task TheSuspensionFoldsQueries_ReadASuspensionInAnotherCase()
+    {
+        var now = new DateTime(DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond * TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
+        await UpsertAsync(Mode(PumpSuspensionSpanKeys.TreatmentPrefix + "real", "suspended", now.AddHours(-1), null));
+        await UpsertAsync(Mode(PumpSuspensionSpanKeys.TreatmentPrefix + "ahead", "SUSPENDED", now.AddDays(1), null));
+        await using var scope = _provider.CreateAsyncScope();
+        var repository = Repository(scope);
+
+        var cutShort = await repository.GetFirstCutShortPumpSuspensionAsync(TimeSpan.FromHours(1));
+
+        cutShort!.Id.Should().Be((await ReadAsync(PumpSuspensionSpanKeys.TreatmentPrefix + "real")).Id);
+        (await repository.GetPumpModeWindowStartAsync(now, PumpFoldSpans.SuspensionsAndLoopModes)).Should().Be(now.AddHours(-1));
     }
 
     /// <summary>

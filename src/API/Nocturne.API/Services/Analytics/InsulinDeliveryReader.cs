@@ -165,6 +165,13 @@ public sealed class InsulinDeliveryReader(
         new(profile, overrides ?? await ScheduledBasal.OverridesAsync(stateSpans, from, to, ct));
 
     /// <summary>
+    /// The <see cref="TempBasal.Device"/> of every <see cref="ScheduledBasalFillAsync"/> piece. PostgreSQL text
+    /// cannot hold a NUL, so no stored record carries it, and
+    /// <see cref="StatisticsService.ClipOverlappingTempBasals"/> never ranks the fill into a real stream.
+    /// </summary>
+    public const string ScheduledBasalFillDevice = " scheduled-basal-fill";
+
+    /// <summary>
     /// One <see cref="TempBasalOrigin.Scheduled"/> temp basal per step of <see cref="ScheduledBasal"/> over
     /// <c>[startUtc, endUtc]</c>, for the time no piece <see cref="StatisticsService.DeliveredWithin"/> reads
     /// from <paramref name="tempBasals"/> and <paramref name="suspensions"/> covers: a pump runs its schedule
@@ -174,8 +181,15 @@ public sealed class InsulinDeliveryReader(
     /// <paramref name="profileSegments"/>, under the override scale factors, which the caller may pass as
     /// <paramref name="overrides"/>.
     /// </summary>
+    /// <remarks>
+    /// When the window holds a temp basal or one of <paramref name="algorithmBoluses"/>, the pump is a
+    /// closed loop, and the time before its first one is neither filled nor
+    /// <see cref="ScheduledBasalFill.Uncounted"/>: it may predate the loop's uploads, and a schedule over it
+    /// would be history no record shows.
+    /// </remarks>
     public async Task<ScheduledBasalFill> ScheduledBasalFillAsync(
         IEnumerable<TempBasal> tempBasals,
+        IEnumerable<Bolus> algorithmBoluses,
         PumpSuspensions suspensions,
         DateTime startUtc,
         DateTime endUtc,
@@ -192,8 +206,14 @@ public sealed class InsulinDeliveryReader(
             endMills,
             ct,
             overrides);
+        var firstLoopRecord = StatisticsService.DeliveredWithin(tempBasals, PumpSuspensions.None, startUtc, untilMills)
+            .Select(p => p.StartMills)
+            .Concat(algorithmBoluses.Select(b => b.Mills))
+            .DefaultIfEmpty(startMills)
+            .Min();
         var covered = IntervalSet.Of(StatisticsService.DeliveredWithin(tempBasals, suspensions, startUtc, untilMills)
-            .Select(p => new MillsInterval(p.StartMills, p.EndMills!.Value)));
+            .Select(p => new MillsInterval(p.StartMills, p.EndMills!.Value)))
+            .Union(IntervalSet.Of(startMills, firstLoopRecord));
         var pieces = new List<TempBasal>();
         var steps = new List<MillsInterval>();
         foreach (var step in scheduled.Segments([]))
@@ -205,6 +225,7 @@ public sealed class InsulinDeliveryReader(
                 EndTimestamp = end.ToUtcDateTime(),
                 Rate = step.Rate,
                 Origin = TempBasalOrigin.Scheduled,
+                Device = ScheduledBasalFillDevice,
             }));
         }
 
@@ -301,6 +322,10 @@ public sealed class InsulinDeliveryReader(
         return new InsulinDeliveryRecords(insulin, (await treatments.Carbs).ToList());
     }
 
+    /// <summary>The algorithm boluses of the window, uncapped.</summary>
+    public Task<IEnumerable<Bolus>> ReadAlgorithmBolusesAsync(DateTime from, DateTime to, CancellationToken ct) =>
+        bolusRepository.GetAsync(from, to, null, null, int.MaxValue, descending: false, kind: BolusKind.Algorithm, ct: ct);
+
     private Task<IEnumerable<Bolus>> ReadManualBolusesAsync(DateTime from, DateTime to, CancellationToken ct) =>
         bolusRepository.GetAsync(from, to, null, null, int.MaxValue, descending: false, kind: BolusKind.Manual, ct: ct);
 
@@ -315,7 +340,7 @@ public sealed class InsulinDeliveryReader(
         CancellationToken ct,
         params Task[] alongside)
     {
-        var algorithmTask = bolusRepository.GetAsync(from, to, null, null, int.MaxValue, descending: false, kind: BolusKind.Algorithm, ct: ct);
+        var algorithmTask = ReadAlgorithmBolusesAsync(from, to, ct);
         var tempBasalTask = ReadTempBasalsAsync(from, to, ct);
         var suspensionTask = ReadPumpSuspensionsAsync(from, to, ct);
 

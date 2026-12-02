@@ -1,6 +1,5 @@
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.Statistics;
-using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -48,9 +47,8 @@ public interface IReservoirEstimationService
 /// ignored — depletion drift over longer windows makes the projection meaningless.
 /// </para>
 /// <para>
-/// Time that neither a temp basal, a suspension nor a basal schedule (<see cref="IBasalSegmentService"/>)
-/// covers depletes nothing and marks the estimate <see cref="ReservoirEstimate.IsEstimated"/>: it is an
-/// upper bound, the true level at most this.
+/// Time the fill leaves <see cref="ScheduledBasalFill.Uncounted"/> depletes nothing and marks the estimate
+/// <see cref="ReservoirEstimate.IsEstimated"/>: it is an upper bound, the true level at most this.
 /// The alert engine reads only <see cref="ReservoirEstimate.Units"/> and
 /// <see cref="ReservoirEstimate.IsLowerBound"/>, so a reservoir rule does not yet see that bound.
 /// </para>
@@ -159,7 +157,8 @@ internal sealed class ReservoirEstimationService(
 
         var toMs = to.ToMills();
         var suspensions = await insulinDelivery.ReadPumpSuspensionsAsync(from, to, ct);
-        var schedule = await insulinDelivery.ScheduledBasalFillAsync(tempBasalRecords, suspensions, from, to, toMs, ct);
+        var schedule = await insulinDelivery.ScheduledBasalFillAsync(
+            tempBasalRecords, bolusRecords.Where(b => b.Kind == BolusKind.Algorithm), suspensions, from, to, toMs, ct);
         var basal = StatisticsService.DeliveredWithin(tempBasalRecords, suspensions, from, toMs)
             .Concat(schedule.Pieces)
             .Sum(tb => StatisticsService.GetTempBasalInsulin(tb) ?? 0);

@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
@@ -829,9 +830,9 @@ public class StateSpanRepository : IStateSpanRepository
         CancellationToken cancellationToken = default)
     {
         const string category = nameof(StateSpanCategory.PumpMode);
-        const string suspended = nameof(PumpModeState.Suspended);
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        var spans = db.StateSpans.AsNoTracking().Where(s => s.Category == category && s.State == suspended);
+        var spans = db.StateSpans.AsNoTracking().Where(s => s.Category == category)
+            .Where(StateSpanSuccession.OnLine(PumpModeLine.Suspension));
         return await spans
             .Join(spans, s => s.SupersededById, by => (Guid?)by.Id, (s, by) => new { Span = s, By = by })
             .Where(p => (p.Span.LegacyId!.StartsWith(PumpSuspensionSpanKeys.StatusPrefix)
@@ -988,11 +989,25 @@ public class StateSpanRepository : IStateSpanRepository
     private static IQueryable<StateSpanEntity> PumpSuspensions(IQueryable<StateSpanEntity> spans)
     {
         const string category = nameof(StateSpanCategory.PumpMode);
-        const string suspended = nameof(PumpModeState.Suspended);
-        return spans.Where(s => s.Category == category && s.State == suspended
-            && (s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.StatusPrefix)
-                || s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix)));
+        return spans.Where(s => s.Category == category).Where(FoldedSuspension);
     }
+
+    private static readonly Expression<Func<StateSpanEntity, bool>> FoldedSuspension = Joined(
+        Expression.AndAlso,
+        StateSpanSuccession.OnLine(PumpModeLine.Suspension),
+        s => s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.StatusPrefix)
+            || s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix));
+
+    private static readonly Expression<Func<StateSpanEntity, bool>> FoldedSuspensionOrMode = Joined(
+        Expression.OrElse, FoldedSuspension, s => s.LegacyId!.StartsWith(PumpModeSpanKeys.Prefix));
+
+    private static Expression<Func<StateSpanEntity, bool>> Joined(
+        Func<Expression, Expression, BinaryExpression> join,
+        Expression<Func<StateSpanEntity, bool>> left,
+        Expression<Func<StateSpanEntity, bool>> right) =>
+        Expression.Lambda<Func<StateSpanEntity, bool>>(
+            join(left.Body, ReplacingExpressionVisitor.Replace(right.Parameters[0], left.Parameters[0], right.Body)),
+            left.Parameters);
 
     /// <summary>
     /// The live <see cref="PumpSuspensions"/>, with the live spans the loop-mode fold opened
@@ -1004,12 +1019,7 @@ public class StateSpanRepository : IStateSpanRepository
             return PumpSuspensions(spans);
 
         const string category = nameof(StateSpanCategory.PumpMode);
-        const string suspended = nameof(PumpModeState.Suspended);
-        return spans.Where(s => s.Category == category
-            && ((s.State == suspended
-                    && (s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.StatusPrefix)
-                        || s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix)))
-                || s.LegacyId!.StartsWith(PumpModeSpanKeys.Prefix)));
+        return spans.Where(s => s.Category == category).Where(FoldedSuspensionOrMode);
     }
 
     /// <summary>

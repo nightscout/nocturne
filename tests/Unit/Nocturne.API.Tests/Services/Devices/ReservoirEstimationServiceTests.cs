@@ -245,6 +245,31 @@ public class ReservoirEstimationServiceTests
     }
 
     [Fact]
+    public async Task AidPump_CountsNoScheduleBeforeItsFirstTemp()
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-4) });
+        // Nothing for the hour before the temp, 2 U over it, then 1 U/hr for the last two hours
+        SetupTempBasals(MakeTempBasal(rate: 2.0, start: Now.AddHours(-3), end: Now.AddHours(-2)));
+        SetupSegments(new BasalSegment(Mills(Now.AddHours(-4)), Mills(Now), 1.0, 1.0, "Default"));
+
+        var estimate = await _sut.GetEstimateAsync(null);
+
+        estimate!.Units.Should().Be(96m);
+    }
+
+    [Fact]
+    public async Task NonAidPump_AManualBolus_CountsTheScheduleBeforeIt()
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-4) });
+        SetupBoluses(new Bolus { Insulin = 2, Kind = BolusKind.Manual, Timestamp = Now.AddHours(-2) });
+        SetupSegments(new BasalSegment(Mills(Now.AddHours(-4)), Mills(Now), 1.0, 1.0, "Default"));
+
+        var estimate = await _sut.GetEstimateAsync(null);
+
+        estimate!.Units.Should().Be(94m);
+    }
+
+    [Fact]
     public async Task AidPump_ASuspensionBetweenTemps_CountsNoScheduleForIt()
     {
         SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-4) });

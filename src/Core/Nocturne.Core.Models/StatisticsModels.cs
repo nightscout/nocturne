@@ -1727,7 +1727,8 @@ public class InsulinDeliveryStatistics
     public double TotalBolusPerDay { get; set; }
 
     /// <summary>
-    /// Units per day of <see cref="ScheduledBasal"/>, over <see cref="WindowDays"/>; null when it is
+    /// Units per day of <see cref="ScheduledBasal"/>, over <see cref="WindowDays"/>; null when
+    /// <see cref="ScheduledBasal"/> is null.
     /// </summary>
     public double? ScheduledBasalPerDay { get; set; }
 

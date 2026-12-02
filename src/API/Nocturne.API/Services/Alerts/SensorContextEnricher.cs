@@ -785,21 +785,22 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     private sealed record PumpModeSpans(IReadOnlyList<StateSpan> Sent, SpansRead? Read);
 
     /// <summary>
-    /// Every span <see cref="ReadPumpModeSpansAsync"/> sent, its state as written. Spans of different modes
+    /// Every span <see cref="ReadPumpModeSpansAsync"/> sent, its state as the name of the mode it names
+    /// (<see cref="PumpModeLines.ModeOf"/>), or as written when it names none. Spans of different modes
     /// overlap (a Suspended span runs on top of an Automatic or Manual one), so none is chosen over another; the
     /// engine reads the entry for the mode each leaf names.
     /// </summary>
     private static IReadOnlyList<PumpModeSnapshot> ActivePumpModes(IReadOnlyList<StateSpan> spans) =>
         spans
             .Where(s => s.State is { Length: > 0 })
-            .OrderBy(s => s.StartTimestamp)
-            .ThenBy(s => s.State, StringComparer.Ordinal)
-            .Select(s => new PumpModeSnapshot(s.State!, s.StartTimestamp))
+            .Select(s => new PumpModeSnapshot(PumpModeLines.ModeOf(s.State)?.ToString() ?? s.State!, s.StartTimestamp))
+            .OrderBy(m => m.StartedAt)
+            .ThenBy(m => m.Mode, StringComparer.Ordinal)
             .ToList();
 
     private static StateSpan? OpenSuspension(IReadOnlyList<StateSpan> spans) =>
         spans
-            .Where(s => string.Equals(s.State, nameof(PumpModeState.Suspended), StringComparison.Ordinal))
+            .Where(s => PumpModeLines.IsSuspension(s.State))
             .MaxBy(s => s.StartTimestamp);
 
     /// <summary>

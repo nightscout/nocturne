@@ -133,7 +133,7 @@ public sealed class PumpSuspensions
     }
 
     private static bool IsSuspension(StateSpan span) =>
-        span.Category == StateSpanCategory.PumpMode && PumpModeLines.Of(span.State) == PumpModeLine.Suspension;
+        span.Category == StateSpanCategory.PumpMode && PumpModeLines.IsSuspension(span.State);
 
     private static Guid IdOf(StateSpan span) => Guid.TryParse(span.Id, out var id) ? id : Guid.Empty;
 }

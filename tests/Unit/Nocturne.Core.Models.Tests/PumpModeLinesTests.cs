@@ -47,4 +47,34 @@ public class PumpModeLinesTests
         states.Where(s => onLoop(s)).Should().Equal(states.Where(s => !suspended.Contains(s)));
         states.Should().OnlyContain(s => onLoop(s) == (PumpModeLines.Of(s) == PumpModeLine.Loop));
     }
+
+    [Theory]
+    [InlineData("Suspended", PumpModeState.Suspended)]
+    [InlineData("suspended", PumpModeState.Suspended)]
+    [InlineData("SUSPENDED", PumpModeState.Suspended)]
+    [InlineData("Automatic", PumpModeState.Automatic)]
+    [InlineData("easeoff", PumpModeState.EaseOff)]
+    [InlineData("OFF", PumpModeState.Off)]
+    [InlineData("0", null)]
+    [InlineData("8", null)]
+    [InlineData(" Suspended", null)]
+    [InlineData("Manual ", null)]
+    [InlineData("Automatic,Manual", null)]
+    [InlineData("Turbo", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void ModeOf_ReadsAMembersNameInAnyCase_AndNothingElse(string? state, PumpModeState? expected)
+    {
+        PumpModeLines.ModeOf(state).Should().Be(expected);
+    }
+
+    /// <summary>A state is the Suspended mode exactly when it is on the suspension line.</summary>
+    [Fact]
+    public void ModeOf_IsSuspendedExactlyForTheStatesOnTheSuspensionLine()
+    {
+        string?[] states = [.. Enum.GetNames<PumpModeState>(), "suspended", "SuSpEnDeD", " Suspended", "8", "", null];
+
+        states.Should().OnlyContain(s =>
+            (PumpModeLines.ModeOf(s) == PumpModeState.Suspended) == (PumpModeLines.Of(s) == PumpModeLine.Suspension));
+    }
 }

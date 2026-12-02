@@ -380,12 +380,28 @@ public class CurrentTherapyStateControllerTests
         (await CurrentPumpMode()).Should().Be(expected);
     }
 
-    [Fact]
-    public async Task CurrentPumpMode_TheSuspendedMembersNumber_IsNoSuspension()
+    [Theory]
+    [InlineData("0")]
+    [InlineData("2")]
+    [InlineData("8")]
+    public async Task CurrentPumpMode_AStateOfOnlyDigits_IsNoMode(string state)
     {
         var numbered = PumpMode(PumpModeState.Automatic, TimeSpan.FromMinutes(30));
-        numbered.State = ((int)PumpModeState.Suspended).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        numbered.State = state;
         OpenSpans(PumpMode(PumpModeState.Automatic, TimeSpan.FromHours(3)), numbered);
+
+        (await CurrentPumpMode()).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(" Suspended")]
+    [InlineData("Suspended ")]
+    [InlineData(" Manual")]
+    public async Task CurrentPumpMode_APaddedState_IsNoMode(string state)
+    {
+        var padded = PumpMode(PumpModeState.Automatic, TimeSpan.FromMinutes(30));
+        padded.State = state;
+        OpenSpans(PumpMode(PumpModeState.Automatic, TimeSpan.FromHours(3)), padded);
 
         (await CurrentPumpMode()).Should().BeNull();
     }
