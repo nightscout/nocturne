@@ -11,9 +11,9 @@ namespace Nocturne.API.Services.Peers;
 
 /// <summary>
 /// The servers this one has linked with (<c>peers</c>, <c>peer_keys</c>), and the only place one is
-/// looked up, pinned, refreshed or reinstated. Each of those asks <see cref="PeerAdmission"/> with
-/// every key in play before it answers or writes, so nothing that holds a <see cref="Peer"/> got it
-/// past the operator's policy.
+/// looked up, pinned, refreshed, reviewed or reinstated. Each of those judges the peer through
+/// <see cref="PeerAdmission"/> on the keys <see cref="KeysThatCount"/> gives, so nothing that holds
+/// a <see cref="Peer"/> got it past the operator's policy.
 /// </summary>
 /// <remarks>
 /// A peer is its address and the keys pinned for it, one row for every site on this server. What
@@ -27,21 +27,29 @@ namespace Nocturne.API.Services.Peers;
 /// refresh and nothing more.</item>
 /// <item><see cref="ReconcileAsync"/>, the refresh: a new key is pinned only if a key pinned and in
 /// use announced it (<see cref="PeerKeyAnnouncements"/>), and a pinned key the document no longer
-/// lists is retired, for good.</item>
+/// lists is retired. Every key on the way is kept, retired, with the key that announced it, so a
+/// peer's keys can always be traced back to the ones an owner or the operator accepted.</item>
 /// <item><see cref="ReinstateAsync"/>, when the operator has looked at what a suspended peer's
-/// document shows now and accepts those keys. Only this ends a suspension. A site owner's
-/// approval does not: the row is the whole server's, and after a peer's address is taken over one
-/// owner could otherwise make every site trust the new key. Accepting a peer's changed key for one
-/// site's link alone is the link's to model (#4845) and is not built here.</item>
+/// document shows now and accepts those keys. Only this ends a suspension, and only this brings a
+/// retired key back into use. A site owner's approval does neither: the row is the whole server's,
+/// and after a peer's address is taken over one owner could otherwise make every site trust the
+/// new key. Accepting a peer's changed key for one site's link alone is the link's to model
+/// (#4845) and is not built here.</item>
 /// </list>
 /// <para>
-/// Two things suspend a peer, and only on a refresh: its document names another address, or lists a
-/// key this server has never pinned and no key in use announced. A key this server pinned once and
-/// has since retired suspends nothing. A document that lists one is an old document, from a cache
-/// or from a refresh that was overtaken, and nothing in it is applied. Nor is a document that was
-/// asked for before the peer's row last changed (<see cref="Held.Revision"/>): the row already
-/// holds a newer answer. A request that fails verification suspends nothing either: anyone can
-/// send one in a peer's name, and it would let them cut any link.
+/// A refresh suspends a peer for one of three things in the document it read, each with its own
+/// <see cref="PeerSuspensionReason"/>: it names another address; it lists a key this server never
+/// pinned and no key in use announced; it lists a key this server pinned and has since retired.
+/// Nothing else suspends. A document asked for before the peer's row last changed
+/// (<see cref="Held.Revision"/>) is not applied at all: the row already holds a newer answer. A
+/// request that fails verification suspends nothing: anyone can send one in a peer's name, and it
+/// would let them cut any link.
+/// </para>
+/// <para>
+/// Pin, refresh and reinstate judge and write in one transaction, with the peer's row locked and
+/// under <see cref="PeerAdmission.HoldAsync"/>. A lookup takes no lock, since every request a peer
+/// sends is one; it judges what is stored at that moment, which is why the keys that announced a
+/// peer's keys are stored and not only checked on the way in.
 /// </para>
 /// </remarks>
 public class PeerDirectory(
@@ -54,7 +62,27 @@ public class PeerDirectory(
             return PeerLookup.Refused(PeerRefusal.InvalidAddress);
 
         await using var db = await contexts.CreatePlatformAsync(ct);
-        return await LookupAsync(db, normalized, (await LoadAsync(db, normalized, forUpdate: false, ct))?.Peer, ct);
+        var row = await db.Peers.AsNoTracking().Include(p => p.Keys).SingleOrDefaultAsync(p => p.Address == normalized, ct);
+        return await LookupAsync(db, normalized, row, ct);
+    }
+
+    /// <summary>
+    /// The key with id <paramref name="keyId"/> pinned and in use for the server at
+    /// <paramref name="address"/>, or null. One query, and no judgment: a caller checks a signature
+    /// with it and then asks <see cref="FindAsync"/>, so that what costs more is spent only on a
+    /// request that some pinned key did sign.
+    /// </summary>
+    public async Task<PeerJwk?> FindKeyInUseAsync(string address, string keyId, CancellationToken ct)
+    {
+        if (!PeerAddress.TryNormalize(address, out var normalized))
+            return null;
+
+        await using var db = await contexts.CreatePlatformAsync(ct);
+        var jwk = await db.PeerKeys.AsNoTracking()
+            .Where(k => k.Peer!.Address == normalized && k.KeyId == keyId && k.RetiredAt == null)
+            .Select(k => k.PublicJwk)
+            .SingleOrDefaultAsync(ct);
+        return jwk is null ? null : Parse(jwk);
     }
 
     /// <summary>
@@ -82,8 +110,8 @@ public class PeerDirectory(
         await using var db = await contexts.CreatePlatformAsync(ct);
         return await db.ExecuteInTransactionAsync(async token =>
         {
-            var refused = await admission.JudgeAsync(
-                db, normalized, document?.Keys.Select(k => k.Kid).ToList() ?? [], token);
+            await admission.HoldAsync(db, token);
+            var refused = await admission.JudgeAsync(db, normalized, KeysThatCount(null, document, NoneAdmitted), token);
 
             // The insert waits out another transaction that is making the same peer, so exactly one
             // approval pins it and every other one finds the row.
@@ -96,7 +124,7 @@ public class PeerDirectory(
                 """,
                 token) == 1;
             if (made)
-                await PinKeysAsync(db, id, document!.Keys, underKeyId: _ => null, now, token);
+                await PinAcceptedAsync(db, id, document!, Claimed(document), now, token);
 
             return await LoadAsync(db, normalized, forUpdate: !made, token) switch
             {
@@ -136,20 +164,23 @@ public class PeerDirectory(
 
         await using var db = await contexts.CreatePlatformAsync(ct);
         return await db.ExecuteInTransactionAsync(async token =>
-            await LoadAsync(db, normalized, forUpdate: true, token) is { } held
+        {
+            await admission.HoldAsync(db, token);
+            return await LoadAsync(db, normalized, forUpdate: true, token) is { } held
                 ? await RefreshLockedAsync(db, held, seen, fetch, now, token)
-                : PeerLookup.Refused(PeerRefusal.Unknown), ct: ct);
+                : PeerLookup.Refused(PeerRefusal.Unknown);
+        }, ct: ct);
     }
 
     /// <summary>
     /// What the identity document of peer <paramref name="id"/> shows now, beside what is pinned
-    /// for it, or why that cannot be read.
+    /// for it and what the operator blocked, or why that cannot be read.
     /// </summary>
     public async Task<(PeerIdentityReview? Review, PeerRefusal? Refusal)> ReviewAsync(Guid id, CancellationToken ct)
     {
         PeerEntity? row;
-        await using (var db = await contexts.CreatePlatformAsync(ct))
-            row = await db.Peers.AsNoTracking().Include(p => p.Keys).SingleOrDefaultAsync(p => p.Id == id, ct);
+        await using (var before = await contexts.CreatePlatformAsync(ct))
+            row = await before.Peers.AsNoTracking().Include(p => p.Keys).SingleOrDefaultAsync(p => p.Id == id, ct);
         if (row is null)
             return (null, PeerRefusal.Unknown);
 
@@ -158,15 +189,25 @@ public class PeerDirectory(
             return (null, refusal);
 
         var pins = new Pins(row);
-        return fetch.Document is { } document
-            ? (new PeerIdentityReview(
-                row.Id,
-                row.Address,
-                row.Address,
-                document.Keys.Select(k => k.Kid).ToList(),
-                pins.InUseIds,
-                Unannounced(row.Address, pins.InUse, pins.RetiredIds, document, out _)), null)
-            : (new PeerIdentityReview(row.Id, row.Address, fetch.StatedAddress!, [], pins.InUseIds, []), null);
+        var document = fetch.Document;
+        var presented = document is null
+            ? NoneAdmitted
+            : PeerKeyAnnouncements.Follow(row.Address, pins.Known, document.KeyAnnouncements);
+        var served = document?.Keys.Select(k => k.Kid).ToList() ?? [];
+
+        await using var db = await contexts.CreatePlatformAsync(ct);
+        var rulings = await admission.RulingsAsync(db, [row.Address], KeysThatCount(row, document, presented), ct);
+        return (new PeerIdentityReview(
+            row.Id,
+            row.Address,
+            document is null ? fetch.StatedAddress! : row.Address,
+            served,
+            pins.InUseIds,
+            document is null ? [] : Unannounced(row.Address, pins, document, out _),
+            served.Where(pins.RetiredIds.Contains).ToList(),
+            pins.InUseIds.Union(served)
+                .Where(keyId => Lineage([keyId], row, presented, document).Overlaps(rulings.BlockedKeyIds))
+                .ToList()), null);
     }
 
     /// <summary>
@@ -177,10 +218,14 @@ public class PeerDirectory(
     public async Task<PeerLookup> ReinstateAsync(Guid id, IReadOnlyCollection<string> acceptedKeyIds, CancellationToken ct)
     {
         string? address;
-        await using (var lookup = await contexts.CreatePlatformAsync(ct))
-            address = await lookup.Peers.Where(p => p.Id == id).Select(p => p.Address).SingleOrDefaultAsync(ct);
-        if (address is null)
-            return PeerLookup.Refused(PeerRefusal.Unknown);
+        string? seen;
+        await using (var before = await contexts.CreatePlatformAsync(ct))
+        {
+            address = await before.Peers.Where(p => p.Id == id).Select(p => p.Address).SingleOrDefaultAsync(ct);
+            if (address is null)
+                return PeerLookup.Refused(PeerRefusal.Unknown);
+            seen = (await LoadAsync(before, address, forUpdate: false, ct))?.Revision;
+        }
 
         var fetch = await client.FetchAsync(address, ct);
         if (Unusable(fetch) is { } refusal)
@@ -198,17 +243,23 @@ public class PeerDirectory(
         var versions = document.ProtocolVersions.ToArray();
 
         await using var db = await contexts.CreatePlatformAsync(ct);
-        return await db.ExecuteInTransactionAsync(
+        return await db.ExecuteInTransactionJudgedByCommitAsync(
             async token =>
             {
+                await admission.HoldAsync(db, token);
                 if (await LoadAsync(db, address, forUpdate: true, token) is not { } held)
                     return PeerLookup.Refused(PeerRefusal.Unknown);
 
+                // The operator accepts the keys; the announcements still say where each came from,
+                // and a key any known key of this peer announced keeps that as its lineage.
                 var pins = new Pins(held.Peer);
-                if (await admission.JudgeAsync(db, address, [.. pins.InUseIds, .. shown], token) is { } refused)
+                var presented = PeerKeyAnnouncements.Follow(address, pins.Known, document.KeyAnnouncements);
+                if (await admission.JudgeAsync(db, address, KeysThatCount(held.Peer, document, presented), token) is { } refused)
                     return PeerLookup.Refused(refused);
                 if (held.Peer.SuspendedAt is null)
                     return PeerLookup.Refused(PeerRefusal.NotSuspended);
+                if (held.Revision != seen)
+                    return PeerLookup.Refused(PeerRefusal.ChangedMeanwhile);
 
                 await db.Peers
                     .Where(p => p.Id == id)
@@ -218,15 +269,18 @@ public class PeerDirectory(
                         .SetProperty(p => p.ProtocolVersions, versions)
                         .SetProperty(p => p.SysUpdatedAt, now), token);
                 await RetireKeysNotInAsync(db, id, shown, now, token);
-                await PinKeysAsync(db, id, document.Keys, underKeyId: _ => null, now, token);
+                await db.PeerKeys
+                    .Where(k => k.PeerId == id && k.RetiredAt != null && shown.Contains(k.KeyId))
+                    .ExecuteUpdateAsync(s => s.SetProperty(k => k.RetiredAt, (DateTime?)null).SetProperty(k => k.PinnedAt, now), token);
+                var lineage = Claimed(document).ToDictionary();
+                foreach (var (keyId, admitted) in presented)
+                    lineage[keyId] = admitted;
+                await PinAcceptedAsync(db, id, document, lineage, now, token);
 
                 return await LookupAsync(db, address, (await LoadAsync(db, address, forUpdate: false, token))?.Peer, token);
             },
-            // A retry after a commit that landed would find the peer reinstated and answer that
-            // there was nothing to lift, and the audit row would say the operator failed.
-            verifySucceeded: async (result, token) => result.Peer is null || await db.Peers.AnyAsync(
-                p => p.Id == id && p.SuspendedAt == null && p.SysUpdatedAt == now, token),
-            ct: ct);
+            standsWithoutCheck: result => result.Peer is null,
+            ct);
     }
 
     /// <summary>Every server this one has linked with, for the operator.</summary>
@@ -237,31 +291,82 @@ public class PeerDirectory(
             .Include(p => p.Keys)
             .OrderBy(p => p.Address)
             .ToListAsync(ct);
+        var counted = rows.ToDictionary(r => r.Id, r => KeysThatCount(r, null, NoneAdmitted));
+        var rulings = await admission.RulingsAsync(
+            db, rows.Select(r => r.Address).ToList(), counted.Values.SelectMany(keys => keys).ToHashSet(), ct);
 
-        var peers = new List<PeerSummary>();
-        foreach (var row in rows)
-        {
-            var keyIds = row.Keys.Where(k => k.RetiredAt == null).OrderBy(k => k.PinnedAt).Select(k => k.KeyId).ToList();
-            peers.Add(new PeerSummary(
+        return rows
+            .Select(row => new PeerSummary(
                 row.Id,
                 row.Address,
-                await admission.IsBlockedAsync(db, row.Address, keyIds, ct) ? PeerStatus.Blocked
+                rulings.Block(row.Address, counted[row.Id]) ? PeerStatus.Blocked
                     : row.SuspendedAt is not null ? PeerStatus.Suspended
                     : PeerStatus.Active,
                 row.FirstLinkedAt,
                 row.SuspendedAt,
                 row.SuspensionReason,
-                keyIds));
-        }
-
-        return peers;
+                new Pins(row).InUseIds))
+            .ToList();
     }
 
     /// <summary>
-    /// The ids of the keys <paramref name="document"/> lists that this server has never pinned
-    /// (they are in neither <paramref name="inUse"/> nor <paramref name="retiredIds"/>) and that no
-    /// key in use reaches through <paramref name="admitted"/>. Any such key is a change nothing
-    /// announced.
+    /// The keys that count for a peer when the operator's blocks are judged, and the only place
+    /// that says which they are: the keys pinned for it and in use, the keys
+    /// <paramref name="document"/> lists, the keys <paramref name="admitted"/> reaches, and for
+    /// each of those every key that announced it, back to a key nothing announced. What announced
+    /// what is read from the lineage stored with the peer's keys, from <paramref name="admitted"/>,
+    /// and from what the document's own announcements say
+    /// (<see cref="PeerKeyAnnouncements.Claimed"/>).
+    /// </summary>
+    /// <param name="row">The peer's row with all its keys, or null for a server that is not a peer.</param>
+    /// <param name="document">The document being judged, or null when the peer is only looked up.</param>
+    /// <param name="admitted">The keys the document's announcements admit, or none.</param>
+    internal static IReadOnlySet<string> KeysThatCount(
+        PeerEntity? row,
+        PeerIdentityDocument? document,
+        IReadOnlyDictionary<string, PeerKeyAnnouncements.Admitted> admitted) =>
+        Lineage(
+            [
+                .. row?.Keys.Where(k => k.RetiredAt == null).Select(k => k.KeyId) ?? [],
+                .. document?.Keys.Select(k => k.Kid) ?? [],
+                .. admitted.Keys,
+            ],
+            row,
+            admitted,
+            document);
+
+    /// <summary>
+    /// <paramref name="keyIds"/> and every key that announced one of them. The lineage stored with
+    /// the peer's keys says so first, then <paramref name="admitted"/>, then what
+    /// <paramref name="document"/> claims.
+    /// </summary>
+    private static HashSet<string> Lineage(
+        IEnumerable<string> keyIds,
+        PeerEntity? row,
+        IReadOnlyDictionary<string, PeerKeyAnnouncements.Admitted> admitted,
+        PeerIdentityDocument? document)
+    {
+        var announcedUnder = Claimed(document).ToDictionary(a => a.Key, a => a.Value.UnderKeyId);
+        foreach (var (keyId, key) in admitted)
+            announcedUnder[keyId] = key.UnderKeyId;
+        foreach (var key in row?.Keys.Where(k => k.AnnouncedUnderKeyId is not null) ?? [])
+            announcedUnder[key.KeyId] = key.AnnouncedUnderKeyId!;
+
+        var lineage = new HashSet<string>(keyIds);
+        var pending = new Queue<string>(lineage);
+        while (pending.TryDequeue(out var keyId))
+        {
+            if (announcedUnder.TryGetValue(keyId, out var parent) && lineage.Add(parent))
+                pending.Enqueue(parent);
+        }
+
+        return lineage;
+    }
+
+    /// <summary>
+    /// The ids of the keys <paramref name="document"/> lists that this server has never pinned and
+    /// that no key in use reaches through <paramref name="admitted"/>. Any such key is a change
+    /// nothing announced.
     /// </summary>
     internal static IReadOnlyList<string> Unannounced(
         string address,
@@ -277,6 +382,41 @@ public class PeerDirectory(
             .Select(k => k.Kid)
             .Where(id => !known.Contains(id) && !followed.ContainsKey(id))
             .ToList();
+    }
+
+    private static IReadOnlyList<string> Unannounced(
+        string address,
+        Pins pins,
+        PeerIdentityDocument document,
+        out IReadOnlyDictionary<string, PeerKeyAnnouncements.Admitted> admitted) =>
+        Unannounced(address, pins.InUse, pins.RetiredIds, document, out admitted);
+
+    private static readonly IReadOnlyDictionary<string, PeerKeyAnnouncements.Admitted> NoneAdmitted =
+        new Dictionary<string, PeerKeyAnnouncements.Admitted>();
+
+    private static IReadOnlyDictionary<string, PeerKeyAnnouncements.Admitted> Claimed(PeerIdentityDocument? document) =>
+        document is not null && PeerAddress.TryNormalize(document.Address, out var address)
+            ? PeerKeyAnnouncements.Claimed(address, document.KeyAnnouncements)
+            : NoneAdmitted;
+
+    /// <summary>
+    /// Stores the keys of a document that an owner or the operator accepted and that the peer has
+    /// no row for, each under the key the document says announced it, and with them the keys the
+    /// document says led there, retired. So a block made later on any of those reaches the peer.
+    /// </summary>
+    private static async Task PinAcceptedAsync(
+        NocturneDbContext db,
+        Guid peerId,
+        PeerIdentityDocument document,
+        IReadOnlyDictionary<string, PeerKeyAnnouncements.Admitted> lineage,
+        DateTime now,
+        CancellationToken ct)
+    {
+        var listed = document.Keys.Select(k => k.Kid).ToHashSet();
+        foreach (var key in document.Keys)
+            await PinKeyAsync(db, peerId, key, lineage.GetValueOrDefault(key.Kid)?.UnderKeyId, retired: false, now, ct);
+        foreach (var (keyId, key) in lineage.Where(a => !listed.Contains(a.Key)))
+            await PinKeyAsync(db, peerId, key.Key, key.UnderKeyId, retired: true, now, ct);
     }
 
     /// <summary>The refusal a fetch that produced nothing to judge amounts to, or null.</summary>
@@ -299,15 +439,10 @@ public class PeerDirectory(
         var row = held.Peer;
         var pins = new Pins(row);
         var document = fetch.Document;
-        IReadOnlyDictionary<string, PeerKeyAnnouncements.Admitted> admitted =
-            new Dictionary<string, PeerKeyAnnouncements.Admitted>();
-        var unannounced = document is null
-            ? []
-            : Unannounced(row.Address, pins.InUse, pins.RetiredIds, document, out admitted);
+        var admitted = NoneAdmitted;
+        var unannounced = document is null ? [] : Unannounced(row.Address, pins, document, out admitted);
 
-        // Every key in play, so a blocked key neither stays pinned nor announces another.
-        string[] inPlay = [.. pins.InUseIds, .. document?.Keys.Select(k => k.Kid) ?? [], .. admitted.Keys];
-        if (await admission.JudgeAsync(db, row.Address, inPlay, ct) is { } refused)
+        if (await admission.JudgeAsync(db, row.Address, KeysThatCount(row, document, admitted), ct) is { } refused)
             return PeerLookup.Refused(refused);
         if (row.SuspendedAt is not null)
             return PeerLookup.Refused(PeerRefusal.Suspended);
@@ -319,11 +454,12 @@ public class PeerDirectory(
         if (unannounced.Count > 0)
             return await SuspendAsync(db, row.Id, PeerSuspensionReason.KeyChanged, now, ct);
         if (document.Keys.Any(k => pins.RetiredIds.Contains(k.Kid)))
-            return await LookupAsync(db, row.Address, row, ct);
+            return await SuspendAsync(db, row.Id, PeerSuspensionReason.RetiredKeyReturned, now, ct);
 
-        await RetireKeysNotInAsync(db, row.Id, document.Keys.Select(k => k.Kid).ToList(), now, ct);
-        await PinKeysAsync(
-            db, row.Id, document.Keys.Where(k => admitted.ContainsKey(k.Kid)), k => admitted[k.Kid].UnderKeyId, now, ct);
+        var listed = document.Keys.Select(k => k.Kid).ToList();
+        await RetireKeysNotInAsync(db, row.Id, listed, now, ct);
+        foreach (var (keyId, key) in admitted.Where(a => !pins.KnownIds.Contains(a.Key)))
+            await PinKeyAsync(db, row.Id, key.Key, key.UnderKeyId, retired: !listed.Contains(keyId), now, ct);
 
         var versions = document.ProtocolVersions.ToArray();
         await db.Peers
@@ -347,26 +483,22 @@ public class PeerDirectory(
         return PeerLookup.Refused(PeerRefusal.Suspended);
     }
 
-    /// <summary>Pins each key, or brings back one that was retired, under the key that announced it.</summary>
-    private static async Task PinKeysAsync(
-        NocturneDbContext db,
-        Guid peerId,
-        IEnumerable<PeerJwk> keys,
-        Func<PeerJwk, string?> underKeyId,
-        DateTime now,
-        CancellationToken ct)
+    /// <summary>
+    /// Stores a key the peer has no row for, under the key that announced it.
+    /// <paramref name="retired"/> is for a key that only led to another: it is kept for the lineage
+    /// and never verifies anything.
+    /// </summary>
+    private static Task PinKeyAsync(
+        NocturneDbContext db, Guid peerId, PeerJwk key, string? underKeyId, bool retired, DateTime now, CancellationToken ct)
     {
-        foreach (var key in keys)
-        {
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $"""
-                INSERT INTO peer_keys (id, peer_id, key_id, algorithm, public_jwk, pinned_at, announced_under_key_id, sys_created_at)
-                VALUES ({Guid.CreateVersion7()}, {peerId}, {key.Kid}, {key.Alg}, {JsonSerializer.Serialize(key)}, {now}, {underKeyId(key)}, {now})
-                ON CONFLICT (peer_id, key_id) DO UPDATE
-                SET retired_at = NULL, announced_under_key_id = EXCLUDED.announced_under_key_id, pinned_at = EXCLUDED.pinned_at
-                """,
-                ct);
-        }
+        DateTime? retiredAt = retired ? now : null;
+        return db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO peer_keys (id, peer_id, key_id, algorithm, public_jwk, pinned_at, announced_under_key_id, retired_at, sys_created_at)
+            VALUES ({Guid.CreateVersion7()}, {peerId}, {key.Kid}, {key.Alg}, {JsonSerializer.Serialize(key)}, {now}, {underKeyId}, {retiredAt}, {now})
+            ON CONFLICT (peer_id, key_id) DO NOTHING
+            """,
+            ct);
     }
 
     private static Task RetireKeysNotInAsync(
@@ -381,8 +513,7 @@ public class PeerDirectory(
     /// </summary>
     private async Task<PeerLookup> LookupAsync(NocturneDbContext db, string address, PeerEntity? row, CancellationToken ct)
     {
-        var pins = row is null ? null : new Pins(row);
-        if (await admission.JudgeAsync(db, address, pins?.InUseIds ?? [], ct) is { } refused)
+        if (await admission.JudgeAsync(db, address, KeysThatCount(row, null, NoneAdmitted), ct) is { } refused)
             return PeerLookup.Refused(refused);
         if (row is null)
             return PeerLookup.Refused(PeerRefusal.Unknown);
@@ -391,7 +522,7 @@ public class PeerDirectory(
         if (PeerProtocol.Negotiate(row.ProtocolVersions) is not { } version)
             return PeerLookup.Refused(PeerRefusal.IncompatibleProtocol);
 
-        return new PeerLookup(new Peer(row.Id, row.Address, version, pins!.InUse), null);
+        return new PeerLookup(new Peer(row.Id, row.Address, version, new Pins(row).InUse), null);
     }
 
     /// <summary>
@@ -425,7 +556,7 @@ public class PeerDirectory(
     /// </param>
     private sealed record Held(PeerEntity Peer, string Revision);
 
-    /// <summary>The keys pinned for a peer: those in use, and the ids of those since retired.</summary>
+    /// <summary>The keys stored for a peer: those in use, and those retired.</summary>
     private sealed class Pins(PeerEntity row)
     {
         public IReadOnlyList<PeerJwk> InUse { get; } =
@@ -435,6 +566,11 @@ public class PeerDirectory(
 
         public IReadOnlySet<string> RetiredIds { get; } =
             row.Keys.Where(k => k.RetiredAt != null).Select(k => k.KeyId).ToHashSet();
+
+        /// <summary>Every key the peer has a row for, in use or retired.</summary>
+        public IReadOnlyList<PeerJwk> Known { get; } = row.Keys.Select(k => Parse(k.PublicJwk)).ToList();
+
+        public IReadOnlySet<string> KnownIds { get; } = row.Keys.Select(k => k.KeyId).ToHashSet();
     }
 }
 

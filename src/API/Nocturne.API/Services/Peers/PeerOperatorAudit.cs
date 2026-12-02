@@ -7,7 +7,7 @@ namespace Nocturne.API.Services.Peers;
 /// <summary>
 /// The audit row for an operator's change to which servers this one deals with. Every such change
 /// decides for every site on the server, so each leaves one, in <c>auth_audit_log</c> with no
-/// tenant, under whoever made it.
+/// tenant whichever host the operator called, under whoever made it.
 /// </summary>
 public static class PeerOperatorAudit
 {
@@ -22,9 +22,8 @@ public static class PeerOperatorAudit
         string eventType,
         Dictionary<string, object?> details,
         string? error = null) =>
-        audit.LogAsync(
+        audit.LogInstanceWideAsync(
             eventType,
-            targetSubjectId: null,
             success: error is null,
             ipAddress: http.GetClientAddress(),
             userAgent: http.Request.Headers.UserAgent.ToString(),

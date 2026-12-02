@@ -95,6 +95,31 @@ public class PlatformPolicyRepositoryPostgresTests(PlatformPolicyRepositoryPostg
     }
 
     [Fact]
+    public async Task Two_changes_at_once_each_report_the_policy_they_replaced()
+    {
+        try
+        {
+            for (var round = 0; round < 20; round++)
+            {
+                await Policies().UpdateAsync(new PlatformPolicyUpdate(PeerPolicy: PeerPolicy.Open), default);
+
+                var changes = await Task.WhenAll(
+                    Policies().ChangeAsync(new PlatformPolicyUpdate(PeerPolicy: PeerPolicy.ListedOnly), default),
+                    Policies().ChangeAsync(new PlatformPolicyUpdate(PeerPolicy: PeerPolicy.Off), default));
+
+                var first = changes.Single(c => c.Before.PeerPolicy == PeerPolicy.Open);
+                var second = changes.Single(c => c != first);
+                second.Before.Should().Be(first.After, "the second change replaced what the first one wrote");
+                (await Policies().GetAsync(default)).Should().Be(second.After);
+            }
+        }
+        finally
+        {
+            await Policies().UpdateAsync(new PlatformPolicyUpdate(PeerPolicy: PeerPolicy.Open), default);
+        }
+    }
+
+    [Fact]
     public async Task A_policy_saved_without_a_peer_policy_is_open()
     {
         await using (var db = Context())

@@ -4,7 +4,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 namespace Nocturne.API.Services.Peers;
 
 /// <param name="Token">The value of <see cref="PeerProtocol.RequestHeader"/>, or null when it was not sent.</param>
-/// <param name="Path">The path as received, percent-encoded or as the server decoded it.</param>
+/// <param name="Path">The path as the server decoded it, <c>PathBase</c> and <c>Path</c> together.</param>
 /// <param name="Query">The query as received, with its question mark, or null for none.</param>
 /// <param name="ContentType">The <c>Content-Type</c> header as received, or null for none.</param>
 public sealed record PeerInboundRequest(
@@ -22,7 +22,10 @@ public enum PeerRequestRefusal
     /// </summary>
     NotAtApex,
 
-    /// <summary>No signature, or one that is not a request signature.</summary>
+    /// <summary>
+    /// No signature, one that is not a request signature, or a path that still holds a percent
+    /// sign after decoding (<see cref="PeerRequestTarget"/>).
+    /// </summary>
     Malformed,
 
     /// <summary>It carries a claim this release does not know; see <see cref="PeerRequestClaims"/>.</summary>
@@ -40,10 +43,16 @@ public enum PeerRequestRefusal
     /// <summary>Signed to last longer than <see cref="PeerProtocol.MaxRequestLifetime"/>.</summary>
     LifetimeTooLong,
 
-    /// <summary>The sender is not a peer this server deals with; <see cref="PeerRequestVerification.PeerRefusal"/> says why.</summary>
+    /// <summary>
+    /// A peer signed it, and this server does not deal with that peer now;
+    /// <see cref="PeerRequestVerification.PeerRefusal"/> says why.
+    /// </summary>
     PeerRefused,
 
-    /// <summary>Signed by a key that is not pinned for the peer.</summary>
+    /// <summary>
+    /// Signed by a key that is not pinned and in use for the server it names, which is also the
+    /// answer when that server is no peer at all.
+    /// </summary>
     UnknownKey,
 
     BadSignature,
@@ -62,7 +71,8 @@ public enum PeerRequestRefusal
 /// <param name="Site">
 /// The id of the site on this server the peer signed the request for, or null when it named none.
 /// The caller acts on this site and on no other, whatever host the request arrived on, and still
-/// has to find that the site exists and is linked to this peer.
+/// has to find that the site exists and is linked to this peer. It must answer "no such site" and
+/// "not linked to you" in exactly the same way, or a linked peer could find out which sites exist.
 /// </param>
 /// <param name="ActingAccount">The peer's id of the account the request acts as, or null when it named none.</param>
 public sealed record PeerRequestVerification(
@@ -115,7 +125,8 @@ public class PeerRequestVerifier(
         if (request.Headers[PeerProtocol.RequestHeader] is not { Count: 1 } header)
             return PeerRequestVerification.Refused(PeerRequestRefusal.Malformed);
 
-        var (sender, refusal) = await AuthenticateAsync(header[0], ct);
+        var path = request.PathBase.Value + request.Path.Value;
+        var (sender, refusal) = await AuthenticateAsync(header[0], path, ct);
         if (sender is null)
             return refusal!;
         if (request.ContentLength > MaxBodyBytes)
@@ -137,7 +148,7 @@ public class PeerRequestVerifier(
         return await AcceptAsync(
             sender,
             request.Method,
-            PeerRequestTarget.Canonical(request.PathBase.Value + request.Path.Value, request.QueryString.Value),
+            PeerRequestTarget.Canonical(path, request.QueryString.Value),
             request.ContentType,
             body.GetBuffer().AsMemory(0, (int)body.Length),
             ct);
@@ -145,7 +156,7 @@ public class PeerRequestVerifier(
 
     public async Task<PeerRequestVerification> VerifyAsync(PeerInboundRequest request, CancellationToken ct)
     {
-        var (sender, refusal) = await AuthenticateAsync(request.Token, ct);
+        var (sender, refusal) = await AuthenticateAsync(request.Token, request.Path, ct);
         return sender is null
             ? refusal!
             : await AcceptAsync(
@@ -157,13 +168,20 @@ public class PeerRequestVerifier(
                 ct);
     }
 
-    /// <summary>Everything that can be judged from the token alone: who signed it, for whom, and when.</summary>
-    private async Task<(Sender? Sender, PeerRequestVerification? Refusal)> AuthenticateAsync(string? compact, CancellationToken ct)
+    /// <summary>
+    /// Everything that can be judged without the body: where it arrived, who signed it, for whom,
+    /// and when. What costs nothing comes first, then one query for the key the token names, and
+    /// the rest only for a token that key did sign.
+    /// </summary>
+    private async Task<(Sender? Sender, PeerRequestVerification? Refusal)> AuthenticateAsync(
+        string? compact, string path, CancellationToken ct)
     {
         if (identity.Address is not { } address)
             return Refuse(PeerRequestRefusal.Unavailable);
         if (tenant.IsResolved)
             return Refuse(PeerRequestRefusal.NotAtApex);
+        if (!PeerRequestTarget.IsDecoded(path))
+            return Refuse(PeerRequestRefusal.Malformed);
 
         if (!PeerJws.TryRead<PeerRequestClaims>(compact, PeerProtocol.RequestTokenType, out var token)
             || !IsWellFormed(token.Payload))
@@ -189,14 +207,16 @@ public class PeerRequestVerifier(
         if (now > expires + PeerProtocol.ClockSkew)
             return Refuse(PeerRequestRefusal.Expired);
 
-        var lookup = await directory.FindAsync(claims.Iss, ct);
-        if (lookup.Peer is not { } peer)
-            return (null, new PeerRequestVerification(null, PeerRequestRefusal.PeerRefused, lookup.Refusal));
-
-        if (peer.Keys.FirstOrDefault(k => k.Kid == token.KeyId) is not { } key)
+        if (await directory.FindKeyInUseAsync(claims.Iss, token.KeyId, ct) is not { } key)
             return Refuse(PeerRequestRefusal.UnknownKey);
         if (!PeerJws.Verify(key, token))
             return Refuse(PeerRequestRefusal.BadSignature);
+
+        var lookup = await directory.FindAsync(claims.Iss, ct);
+        if (lookup.Peer is not { } peer)
+            return (null, new PeerRequestVerification(null, PeerRequestRefusal.PeerRefused, lookup.Refusal));
+        if (peer.Keys.All(k => k.Kid != token.KeyId))
+            return Refuse(PeerRequestRefusal.UnknownKey);
 
         return (new Sender(peer, claims, (expires + PeerProtocol.ClockSkew).UtcDateTime), null);
     }

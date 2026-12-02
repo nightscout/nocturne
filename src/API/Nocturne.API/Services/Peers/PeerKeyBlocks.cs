@@ -1,14 +1,15 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Models.Peers;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Peers;
 
 /// <summary>
-/// The signing keys the operator blocked (<c>peer_key_blocks</c>). What a block does is
-/// <see cref="PeerAdmission"/>'s to say.
+/// The signing keys the operator blocked (<c>peer_key_blocks</c>). What a block does is for
+/// <see cref="PeerAdmission"/> to say.
 /// </summary>
-public class PeerKeyBlocks(INocturneDbContextFactory contexts)
+public class PeerKeyBlocks(INocturneDbContextFactory contexts, PeerAdmission admission)
 {
     public async Task<IReadOnlyList<PeerKeyBlock>> ListAsync(CancellationToken ct)
     {
@@ -23,29 +24,37 @@ public class PeerKeyBlocks(INocturneDbContextFactory contexts)
     public async Task<PeerKeyBlock> BlockAsync(string keyId, CancellationToken ct)
     {
         await using var db = await contexts.CreatePlatformAsync(ct);
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            INSERT INTO peer_key_blocks (id, key_id) VALUES ({Guid.CreateVersion7()}, {keyId})
-            ON CONFLICT (key_id) DO NOTHING
-            """,
-            ct);
+        return await db.ExecuteInTransactionAsync(async token =>
+        {
+            await admission.HoldAsync(db, token);
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                INSERT INTO peer_key_blocks (id, key_id) VALUES ({Guid.CreateVersion7()}, {keyId})
+                ON CONFLICT (key_id) DO NOTHING
+                """,
+                token);
 
-        return await db.PeerKeyBlocks.AsNoTracking()
-            .Where(b => b.KeyId == keyId)
-            .Select(b => new PeerKeyBlock(b.Id, b.KeyId, b.SysCreatedAt))
-            .SingleAsync(ct);
+            return await db.PeerKeyBlocks.AsNoTracking()
+                .Where(b => b.KeyId == keyId)
+                .Select(b => new PeerKeyBlock(b.Id, b.KeyId, b.SysCreatedAt))
+                .SingleAsync(token);
+        }, ct: ct);
     }
 
     /// <summary>The block removed, or null when there was none with that id.</summary>
     public async Task<PeerKeyBlock?> RemoveAsync(Guid id, CancellationToken ct)
     {
         await using var db = await contexts.CreatePlatformAsync(ct);
-        var block = await db.PeerKeyBlocks.AsNoTracking()
-            .Where(b => b.Id == id)
-            .Select(b => new PeerKeyBlock(b.Id, b.KeyId, b.SysCreatedAt))
-            .SingleOrDefaultAsync(ct);
-        return block is not null && await db.PeerKeyBlocks.Where(b => b.Id == id).ExecuteDeleteAsync(ct) > 0
-            ? block
-            : null;
+        return await db.ExecuteInTransactionAsync(async token =>
+        {
+            await admission.HoldAsync(db, token);
+            var block = await db.PeerKeyBlocks.AsNoTracking()
+                .Where(b => b.Id == id)
+                .Select(b => new PeerKeyBlock(b.Id, b.KeyId, b.SysCreatedAt))
+                .SingleOrDefaultAsync(token);
+            return block is not null && await db.PeerKeyBlocks.Where(b => b.Id == id).ExecuteDeleteAsync(token) > 0
+                ? block
+                : null;
+        }, ct: ct);
     }
 }

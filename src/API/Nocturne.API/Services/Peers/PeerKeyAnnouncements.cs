@@ -34,12 +34,7 @@ public static class PeerKeyAnnouncements
     {
         var known = trusted.DistinctBy(k => k.Kid).ToDictionary(k => k.Kid);
         var admitted = new Dictionary<string, Admitted>();
-        var pending = announcements
-            .Take(MaxPerDocument)
-            .Select(a => PeerJws.TryRead<Claims>(a, PeerProtocol.KeyAnnouncementType, out var parsed) ? parsed : null)
-            .OfType<PeerJws.Parsed<Claims>>()
-            .Where(a => a.Payload.Iss == address && PeerJws.IsValid(a.Payload.Jwk) && a.Payload.Sub == a.Payload.Jwk.Kid)
-            .ToList();
+        var pending = Read(address, announcements);
 
         var progressed = true;
         while (progressed)
@@ -65,8 +60,31 @@ public static class PeerKeyAnnouncements
         return admitted;
     }
 
+    /// <summary>
+    /// What <paramref name="announcements"/> say announced what, with no signature checked: for
+    /// each announced key, the key its announcement names as the signer. Keyed by key id.
+    /// </summary>
+    /// <remarks>
+    /// Never a reason to trust a key. It is read where a block is judged: a server whose own
+    /// document says a blocked key announced the key it shows is taken at its word, whether or not
+    /// this server ever saw the blocked key and could check.
+    /// </remarks>
+    public static IReadOnlyDictionary<string, Admitted> Claimed(string address, IEnumerable<string> announcements) =>
+        Read(address, announcements)
+            .GroupBy(a => a.Payload.Sub)
+            .ToDictionary(g => g.Key, g => new Admitted(g.First().Payload.Jwk!, g.First().KeyId));
+
+    /// <summary>The announcements that are ones, for this server, each for the key it carries.</summary>
+    private static List<PeerJws.Parsed<Claims>> Read(string address, IEnumerable<string> announcements) =>
+        announcements
+            .Take(MaxPerDocument)
+            .Select(a => PeerJws.TryRead<Claims>(a, PeerProtocol.KeyAnnouncementType, out var parsed) ? parsed : null)
+            .OfType<PeerJws.Parsed<Claims>>()
+            .Where(a => a.Payload.Iss == address && PeerJws.IsValid(a.Payload.Jwk) && a.Payload.Sub == a.Payload.Jwk.Kid)
+            .ToList();
+
     /// <param name="Key">The announced key.</param>
-    /// <param name="UnderKeyId">The key that signed its announcement.</param>
+    /// <param name="UnderKeyId">The key that signed its announcement, or that it says did.</param>
     public sealed record Admitted(PeerJwk Key, string UnderKeyId);
 
     internal sealed record Claims

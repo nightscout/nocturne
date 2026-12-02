@@ -78,16 +78,15 @@ public class PlatformPolicyController(IPlatformPolicyRepository policies, IAuthA
     [ProducesResponseType(typeof(PlatformPolicy), StatusCodes.Status200OK)]
     public async Task<IActionResult> SetPolicy([FromBody] PlatformPolicyUpdate policy, CancellationToken ct)
     {
-        var before = policy.PeerPolicy is null ? null : await policies.GetAsync(ct);
-        var saved = await policies.UpdateAsync(policy, ct);
-        if (before is not null)
+        var change = await policies.ChangeAsync(policy, ct);
+        if (policy.PeerPolicy is not null)
         {
             await audit.LogPeerChangeAsync(
                 HttpContext,
                 AuthAuditEventType.PeerPolicyChanged,
-                new() { ["from"] = before.PeerPolicy, ["to"] = saved.PeerPolicy });
+                new() { ["from"] = change.Before.PeerPolicy, ["to"] = change.After.PeerPolicy });
         }
 
-        return Ok(saved);
+        return Ok(change.After);
     }
 }

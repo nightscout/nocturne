@@ -139,9 +139,10 @@ public class PeerAdminController(
     /// passed by the same server under another host name or port.
     /// </summary>
     /// <remarks>
-    /// A key block holds for a server already pinned here: it cannot leave the key behind, because
-    /// a blocked key announces nothing. A server new to this one escapes it by showing a fresh key,
-    /// so block its address too.
+    /// A key block holds for a server already pinned here, whenever the key is blocked: a peer
+    /// stays blocked through every key that key announced, directly or further on, including keys
+    /// it moved to before the block was made. A server new to this one escapes it by showing a
+    /// fresh key, so block its address too.
     /// </remarks>
     [HttpPut("key-blocks")]
     [RemoteCommand(Invalidates = ["GetKeyBlocks", "GetPeers"])]

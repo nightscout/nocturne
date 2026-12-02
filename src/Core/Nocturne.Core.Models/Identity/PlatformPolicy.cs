@@ -16,6 +16,9 @@ public sealed record PlatformPolicy(
     bool RestrictTeamCreationToAdmins = false,
     PeerPolicy PeerPolicy = PeerPolicy.Open);
 
+/// <summary>The policy on either side of one update.</summary>
+public sealed record PlatformPolicyChange(PlatformPolicy Before, PlatformPolicy After);
+
 /// <summary>A change to <see cref="PlatformPolicy"/>. A switch left null keeps its saved value.</summary>
 public sealed record PlatformPolicyUpdate(
     bool? AllowOwnerSlugChange = null,

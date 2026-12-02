@@ -280,6 +280,29 @@ public class PeerIdentityIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task AnOperatorsChangeMadeOnASitesHostIsAuditedForTheInstance()
+    {
+        using var onASitesHost = InstanceKeyClient();
+        onASitesHost.DefaultRequestHeaders.Host = Fixture.TenantHost;
+        var keyId = PeerJws.GenerateKey().PublicKey.Kid;
+
+        using (var blocked = await onASitesHost.PutAsJsonAsync($"{AdminRoute}/key-blocks", new { keyId }))
+            blocked.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var listedOnly = await onASitesHost.PutAsJsonAsync(PolicyRoute, new { peerPolicy = "listed_only" }))
+            listedOnly.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var open = await onASitesHost.PutAsJsonAsync(PolicyRoute, new { peerPolicy = "open" }))
+            open.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await AuditedAsync("peer_key_blocked")).Should().ContainSingle(
+            "the block is the whole server's, whichever site's host the operator was on");
+        (await AuditedAsync("peer_policy_changed")).Should().HaveCount(2);
+        await using var connection = await OpenPostgresAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT count(*) FROM auth_audit_log WHERE event_type LIKE 'peer_%' AND tenant_id IS NOT NULL";
+        (await command.ExecuteScalarAsync()).Should().Be(0L);
+    }
+
+    [Fact]
     public async Task ANumberThatIsNoMemberOfAnEnumIsRefused()
     {
         using var admin = InstanceKeyClient();

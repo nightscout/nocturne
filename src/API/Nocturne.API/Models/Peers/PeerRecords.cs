@@ -17,7 +17,10 @@ public enum PeerRefusal
     /// <summary>The operator turned dealing with other servers off.</summary>
     PolicyOff,
 
-    /// <summary>The operator blocked the address, or a key the server shows or is pinned to.</summary>
+    /// <summary>
+    /// The operator blocked the address, a key the server shows or is pinned to, or a key that
+    /// announced one of those.
+    /// </summary>
     Blocked,
 
     /// <summary>Only listed servers are admitted and the address is not listed.</summary>
@@ -51,6 +54,9 @@ public enum PeerRefusal
 
     /// <summary>There is no suspension to lift.</summary>
     NotSuspended,
+
+    /// <summary>The peer's record changed while this was being decided. Look again.</summary>
+    ChangedMeanwhile,
 }
 
 /// <summary>A peer, or why there is none. Exactly one of the two is set.</summary>
@@ -77,14 +83,21 @@ public sealed record PeerSummary(
 /// <param name="StatedAddress">The address the document names, which is not the peer's when the two differ.</param>
 /// <param name="KeyIds">The keys the document lists. Empty when it names another address.</param>
 /// <param name="PinnedKeyIds">The pinned keys still in use.</param>
-/// <param name="UnannouncedKeyIds">The listed keys that are not pinned and that no pinned key announced.</param>
+/// <param name="UnannouncedKeyIds">The listed keys that were never pinned and that no key in use announced.</param>
+/// <param name="RetiredKeyIds">The listed keys that were pinned and have since been retired.</param>
+/// <param name="BlockedKeyIds">
+/// The pinned and the listed keys the operator's key blocks reach: a key that is blocked itself, or
+/// that a blocked key announced, however far back. The peer is refused while there is one.
+/// </param>
 public sealed record PeerIdentityReview(
     Guid Id,
     string Address,
     string StatedAddress,
     IReadOnlyList<string> KeyIds,
     IReadOnlyList<string> PinnedKeyIds,
-    IReadOnlyList<string> UnannouncedKeyIds);
+    IReadOnlyList<string> UnannouncedKeyIds,
+    IReadOnlyList<string> RetiredKeyIds,
+    IReadOnlyList<string> BlockedKeyIds);
 
 /// <summary>A signing key the operator blocked, by its id.</summary>
 public sealed record PeerKeyBlock(Guid Id, string KeyId, DateTime CreatedAt);

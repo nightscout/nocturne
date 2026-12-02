@@ -26,29 +26,29 @@ public class PlatformPolicyControllerTests
     public async Task SettingThePeerPolicyLeavesARowThatSaysWhatItWasAndWhatItIs()
     {
         var update = new PlatformPolicyUpdate(PeerPolicy: PeerPolicy.ListedOnly);
-        _policies.Setup(p => p.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new PlatformPolicy());
-        _policies.Setup(p => p.UpdateAsync(update, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PlatformPolicy(PeerPolicy: PeerPolicy.ListedOnly));
+        _policies.Setup(p => p.ChangeAsync(update, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PlatformPolicyChange(new PlatformPolicy(), new PlatformPolicy(PeerPolicy: PeerPolicy.ListedOnly)));
 
         var result = await Controller().SetPolicy(update, CancellationToken.None);
 
         result.Should().BeOfType<OkObjectResult>().Which.Value.Should().Be(new PlatformPolicy(PeerPolicy: PeerPolicy.ListedOnly));
-        _audit.Verify(a => a.LogAsync(
-            AuthAuditEventType.PeerPolicyChanged, null, true, It.IsAny<string?>(), It.IsAny<string?>(), null,
+        _audit.Verify(a => a.LogInstanceWideAsync(
+            AuthAuditEventType.PeerPolicyChanged, true, It.IsAny<string?>(), It.IsAny<string?>(), null,
             It.Is<string>(json => json.Contains("\"from\":\"open\"") && json.Contains("\"to\":\"listed_only\"")
                 && json.Contains("\"kind\":\"global\"")),
-            null, It.Is<AuthAuditActor>(actor => actor != null), null), Times.Once);
+            It.Is<AuthAuditActor>(actor => actor != null)), Times.Once);
     }
 
     [Fact]
     public async Task AnUpdateThatDoesNotNameThePeerPolicyLeavesNoPeerRow()
     {
         var update = new PlatformPolicyUpdate(AllowOwnerSlugChange: true);
-        _policies.Setup(p => p.UpdateAsync(update, It.IsAny<CancellationToken>())).ReturnsAsync(new PlatformPolicy(true));
+        _policies.Setup(p => p.ChangeAsync(update, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PlatformPolicyChange(new PlatformPolicy(), new PlatformPolicy(true)));
 
-        await Controller().SetPolicy(update, CancellationToken.None);
+        var result = await Controller().SetPolicy(update, CancellationToken.None);
 
+        result.Should().BeOfType<OkObjectResult>().Which.Value.Should().Be(new PlatformPolicy(true));
         _audit.Invocations.Should().BeEmpty();
-        _policies.Verify(p => p.GetAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 }

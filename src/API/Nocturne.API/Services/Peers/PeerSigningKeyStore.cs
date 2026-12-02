@@ -56,10 +56,16 @@ public class PeerSigningKeyStore(
     public async Task<PeerSigningKey> GetSigningKeyAsync(CancellationToken ct)
     {
         await using var db = await contexts.CreatePlatformAsync(ct);
-        var row = await SigningRowAsync(db, ct)
-            ?? (await db.PeerSigningKeys.AnyAsync(ct)
-                ? throw new InvalidOperationException("Every peer signing key of this server is retired.")
-                : await AddAsync(db, announcedBy: null, ct));
+        var row = await SigningRowAsync(db, ct);
+        if (row is null)
+        {
+            // Read again after the attempt, whatever it did: another process may have made the
+            // first key between the read above and the insert.
+            await TryAddAsync(db, announcedBy: null, ct);
+            row = await SigningRowAsync(db, ct)
+                ?? throw new InvalidOperationException("Every peer signing key of this server is retired.");
+        }
+
         return new PeerSigningKey(Parse(row.PublicJwk), _protector.Unprotect(row.ProtectedPrivateKey));
     }
 
@@ -70,8 +76,8 @@ public class PeerSigningKeyStore(
     public async Task<PeerPublishedKeys> GetPublishedAsync(CancellationToken ct)
     {
         await using var db = await contexts.CreatePlatformAsync(ct);
-        if (!await db.PeerSigningKeys.AnyAsync(ct))
-            await AddAsync(db, announcedBy: null, ct);
+        if (await SigningRowAsync(db, ct) is null)
+            await TryAddAsync(db, announcedBy: null, ct);
 
         var rows = await db.PeerSigningKeys.AsNoTracking()
             .OrderBy(k => k.Sequence)
@@ -92,16 +98,26 @@ public class PeerSigningKeyStore(
     /// </summary>
     /// <exception cref="InvalidOperationException">
     /// As many keys are in use as an identity document may list. One more and no server would read
-    /// the document, so an older key is retired first.
+    /// the document. Nothing in this release retires a key, so nothing announces this many.
     /// </exception>
     public async Task<PeerJwk> AnnounceNewKeyAsync(string address, CancellationToken ct)
     {
         var signer = await GetSigningKeyAsync(ct);
         await using var db = await contexts.CreatePlatformAsync(ct);
-        if (await db.PeerSigningKeys.CountAsync(k => k.RetiredAt == null, ct) >= PeerIdentityDocumentCheck.MaxKeys)
-            throw new InvalidOperationException("Retire a peer signing key before announcing another.");
+        if (await TryAddAsync(db, (signer, address), ct) is { } added)
+            return added;
 
-        return Parse((await AddAsync(db, (signer, address), ct)).PublicJwk);
+        // Nothing was added: the limit was reached, or another process announced a key at the same
+        // moment, under the same signing key, and that key is the one announced.
+        var rows = await db.PeerSigningKeys.AsNoTracking()
+            .Where(k => k.RetiredAt == null)
+            .OrderBy(k => k.Sequence)
+            .Select(k => k.PublicJwk)
+            .ToListAsync(ct);
+        return rows.Count >= PeerIdentityDocumentCheck.MaxKeys
+            ? throw new InvalidOperationException(
+                "This server has as many peer signing keys in use as an identity document may list.")
+            : Parse(rows[^1]);
     }
 
     private static Task<PeerSigningKeyEntity?> SigningRowAsync(NocturneDbContext db, CancellationToken ct) =>
@@ -111,27 +127,42 @@ public class PeerSigningKeyStore(
             .FirstOrDefaultAsync(ct);
 
     /// <summary>
-    /// Two processes that add a key at the same moment both take the next
-    /// <see cref="PeerSigningKeyEntity.Sequence"/>; one insert lands and both read that row.
+    /// Adds a key, or adds nothing and returns null. The first key (<paramref name="announcedBy"/>
+    /// null) is added only to a server that has none at all, an announced one only while fewer keys
+    /// are in use than a document may list. One statement reads the condition and the next
+    /// <see cref="PeerSigningKeyEntity.Sequence"/> together, and two processes that take the same
+    /// sequence keep one row, so neither a second first key nor a key past the limit is made.
     /// </summary>
-    private async Task<PeerSigningKeyEntity> AddAsync(
+    private async Task<PeerJwk?> TryAddAsync(
         NocturneDbContext db, (PeerSigningKey Signer, string Address)? announcedBy, CancellationToken ct)
     {
-        var sequence = (await db.PeerSigningKeys.MaxAsync(k => (int?)k.Sequence, ct) ?? 0) + 1;
         var (privateKey, publicKey) = PeerJws.GenerateKey();
-        var announcement = announcedBy is { } by
-            ? PeerKeyAnnouncements.Sign(by.Signer.Pkcs8PrivateKey, by.Signer.KeyId, by.Address, publicKey, time.GetUtcNow())
-            : null;
+        var id = Guid.CreateVersion7();
+        var jwk = JsonSerializer.Serialize(publicKey);
+        var sealedKey = _protector.Protect(privateKey);
 
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            INSERT INTO peer_signing_keys (id, sequence, key_id, algorithm, public_jwk, protected_private_key, announcement)
-            VALUES ({Guid.CreateVersion7()}, {sequence}, {publicKey.Kid}, {publicKey.Alg}, {JsonSerializer.Serialize(publicKey)}, {_protector.Protect(privateKey)}, {announcement})
-            ON CONFLICT (sequence) DO NOTHING
-            """,
-            ct);
+        var added = announcedBy is { } by
+            ? await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                INSERT INTO peer_signing_keys (id, sequence, key_id, algorithm, public_jwk, protected_private_key, announcement)
+                SELECT {id}, max(sequence) + 1, {publicKey.Kid}, {publicKey.Alg}, {jwk}, {sealedKey},
+                       {PeerKeyAnnouncements.Sign(by.Signer.Pkcs8PrivateKey, by.Signer.KeyId, by.Address, publicKey, time.GetUtcNow())}
+                FROM peer_signing_keys
+                HAVING count(*) FILTER (WHERE retired_at IS NULL) BETWEEN 1 AND {PeerIdentityDocumentCheck.MaxKeys - 1}
+                ON CONFLICT (sequence) DO NOTHING
+                """,
+                ct)
+            : await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                INSERT INTO peer_signing_keys (id, sequence, key_id, algorithm, public_jwk, protected_private_key)
+                SELECT {id}, 1, {publicKey.Kid}, {publicKey.Alg}, {jwk}, {sealedKey}
+                FROM peer_signing_keys
+                HAVING count(*) = 0
+                ON CONFLICT (sequence) DO NOTHING
+                """,
+                ct);
 
-        return await db.PeerSigningKeys.AsNoTracking().SingleAsync(k => k.Sequence == sequence, ct);
+        return added == 1 ? publicKey : null;
     }
 
     private static PeerJwk Parse(string json) =>

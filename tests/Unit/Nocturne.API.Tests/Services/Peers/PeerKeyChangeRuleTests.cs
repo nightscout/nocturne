@@ -41,6 +41,71 @@ public class PeerKeyChangeRuleTests
         PeerDirectory.Unannounced(Address, pinned.Select(k => k.Public).ToList(), [], document, out admitted);
 
     [Fact]
+    public void TheKeysThatCountAreTheKeysInUseTheKeysShownAndEveryKeyThatAnnouncedOne()
+    {
+        var first = Key.New();
+        var second = Key.New();
+        var third = Key.New();
+        var unrelated = Key.New();
+        var next = Key.New();
+        var row = new Nocturne.Infrastructure.Data.Entities.PeerEntity
+        {
+            Address = Address,
+            Keys =
+            [
+                Row(first, under: null, retired: true),
+                Row(second, under: first, retired: true),
+                Row(third, under: second, retired: false),
+                Row(unrelated, under: null, retired: true),
+            ],
+        };
+        var none = new Dictionary<string, PeerKeyAnnouncements.Admitted>();
+
+        PeerDirectory.KeysThatCount(row, null, none).Should().BeEquivalentTo(
+            [third.Public.Kid, second.Public.Kid, first.Public.Kid],
+            "a retired key counts only as the ancestor of a key in use");
+        PeerDirectory.KeysThatCount(null, Document([next]), none).Should().BeEquivalentTo([next.Public.Kid]);
+        PeerDirectory.KeysThatCount(
+                row,
+                Document([unrelated]),
+                new Dictionary<string, PeerKeyAnnouncements.Admitted>
+                {
+                    [next.Public.Kid] = new(next.Public, unrelated.Public.Kid),
+                })
+            .Should().BeEquivalentTo(
+                [third.Public.Kid, second.Public.Kid, first.Public.Kid, unrelated.Public.Kid, next.Public.Kid],
+                "what the document lists and what its announcements reach count while it is judged");
+    }
+
+    [Fact]
+    public void WhatADocumentSaysAnnouncedItsKeysCountsWithNoSignatureChecked()
+    {
+        var blocked = Key.New();
+        var stranger = Key.New();
+        var between = Key.New();
+        var shown = Key.New();
+        var forged = PeerKeyAnnouncements.Sign(stranger.Private, blocked.Public.Kid, Address, between.Public, At);
+        var document = Document([shown], between.Announce(shown), forged);
+        var none = new Dictionary<string, PeerKeyAnnouncements.Admitted>();
+
+        PeerKeyAnnouncements.Follow(Address, [blocked.Public], document.KeyAnnouncements).Should().BeEmpty(
+            "nothing is trusted on a claim");
+        PeerDirectory.KeysThatCount(null, document, none).Should().BeEquivalentTo(
+            [shown.Public.Kid, between.Public.Kid, blocked.Public.Kid],
+            "a server that says a key led to its own is judged with that key");
+        PeerDirectory.KeysThatCount(null, document with { Address = "not an address" }, none)
+            .Should().BeEquivalentTo([shown.Public.Kid]);
+    }
+
+    private static Nocturne.Infrastructure.Data.Entities.PeerKeyEntity Row(Key key, Key? under, bool retired) => new()
+    {
+        KeyId = key.Public.Kid,
+        PublicJwk = System.Text.Json.JsonSerializer.Serialize(key.Public),
+        AnnouncedUnderKeyId = under?.Public.Kid,
+        RetiredAt = retired ? At.UtcDateTime : null,
+    };
+
+    [Fact]
     public void AKeyThatWasPinnedAndRetiredIsNoChangeAndAnnouncesNothing()
     {
         var retired = Key.New();
