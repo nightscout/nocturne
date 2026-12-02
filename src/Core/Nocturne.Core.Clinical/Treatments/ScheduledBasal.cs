@@ -23,6 +23,7 @@ public sealed class ScheduledBasal
     private readonly StepTimeline<double> _factors;
 
     /// <param name="profile">The profile's scheduled rate, non-overlapping.</param>
+    /// <param name="overrides">The scale factor each override applies while it is in force.</param>
     public ScheduledBasal(IEnumerable<BasalSegment> profile, IEnumerable<ScaleFactorInterval> overrides)
     {
         _profile = [.. profile.Where(s => s.EndMills > s.StartMills).OrderBy(s => s.StartMills)];

@@ -15,17 +15,11 @@ namespace Nocturne.Core.Contracts.Repositories;
 public interface IStateSpanRepository
 {
     /// <summary>
-    /// Queries state spans with optional filtering by category, state, time range, source, and active status.
+    /// The state spans that overlap [<paramref name="from"/>, <paramref name="to"/>] (both bounds inclusive, a
+    /// <c>null</c> bound being none), filtered by each non-null filter. <paramref name="active"/> <c>true</c>
+    /// keeps open spans and <c>false</c> ended ones. Newest start first unless <paramref name="descending"/> is
+    /// <c>false</c>, paged by <paramref name="count"/> and <paramref name="skip"/>.
     /// </summary>
-    /// <param name="category">Optional <see cref="StateSpanCategory"/> filter.</param>
-    /// <param name="state">Optional state string filter.</param>
-    /// <param name="from">Optional start of the time range (inclusive).</param>
-    /// <param name="to">Optional end of the time range (inclusive).</param>
-    /// <param name="source">Optional data source filter.</param>
-    /// <param name="active">When set, filters to only active or only ended spans.</param>
-    /// <param name="count">Maximum number of records to return.</param>
-    /// <param name="skip">Number of records to skip for pagination.</param>
-    /// <returns>A collection of matching <see cref="StateSpan"/> records.</returns>
     Task<IEnumerable<StateSpan>> GetStateSpansAsync(
         StateSpanCategory? category = null,
         string? state = null,
@@ -67,15 +61,8 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Counts state spans matching the specified filters.
+    /// The number of spans <see cref="GetStateSpansAsync"/> returns for the same filters, before paging.
     /// </summary>
-    /// <param name="category">Optional <see cref="StateSpanCategory"/> filter.</param>
-    /// <param name="state">Optional state string filter.</param>
-    /// <param name="from">Optional start of the time range (inclusive).</param>
-    /// <param name="to">Optional end of the time range (inclusive).</param>
-    /// <param name="source">Optional data source filter.</param>
-    /// <param name="active">When set, filters to only active or only ended spans.</param>
-    /// <returns>The total number of matching records.</returns>
     Task<int> CountStateSpansAsync(
         StateSpanCategory? category = null,
         string? state = null,
@@ -93,7 +80,6 @@ public interface IStateSpanRepository
     /// <summary>
     /// Creates or updates a state span, matched by its identifier or original ID.
     /// </summary>
-    /// <param name="stateSpan">The <see cref="StateSpan"/> to upsert.</param>
     /// <returns>The persisted <see cref="StateSpan"/>.</returns>
     Task<StateSpan> UpsertStateSpanAsync(
         StateSpan stateSpan,
@@ -157,7 +143,6 @@ public interface IStateSpanRepository
         IReadOnlyCollection<DateTime> endingAt,
         CancellationToken cancellationToken = default);
 
-    /// <param name="stateSpan">The updated <see cref="StateSpan"/> data.</param>
     /// <returns>The updated <see cref="StateSpan"/>, or <c>null</c> if not found.</returns>
     Task<StateSpan?> UpdateStateSpanAsync(
         string id,
@@ -179,8 +164,6 @@ public interface IStateSpanRepository
     /// sharing an original id, the latest deleted is the one named. An id naming no deleted span is
     /// left out.
     /// </summary>
-    /// <param name="ids">The identifiers to look up.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
     Task<IReadOnlyDictionary<Guid, DeletedStateSpan>> ResolveDeletedAsync(
         IReadOnlyCollection<string> ids,
         CancellationToken cancellationToken = default);
@@ -214,8 +197,6 @@ public interface IStateSpanRepository
     /// With <see cref="PumpFoldSpans.SuspensionsAndLoopModes"/>, the loop-mode spans opened for a pump snapshot
     /// dated from <paramref name="from"/> on as well.
     /// </summary>
-    /// <param name="from">The window's start.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The number of spans deleted.</returns>
     Task<int> ResetPumpModeSpansAsync(
         DateTime from, PumpFoldSpans spans = PumpFoldSpans.Suspensions, CancellationToken cancellationToken = default);
@@ -275,7 +256,6 @@ public interface IStateSpanRepository
     /// <summary>
     /// Deletes all state spans originating from the specified data source.
     /// </summary>
-    /// <param name="source">The data source identifier (e.g., "demo-service").</param>
     /// <returns>The number of records deleted.</returns>
     Task<long> DeleteBySourceAsync(
         string source,
@@ -297,13 +277,10 @@ public interface IStateSpanRepository
     /// <summary>
     /// Returns the <see cref="StateSpan"/> of <paramref name="category"/> that contains
     /// <paramref name="at"/> (<c>StartTimestamp &lt;= at &lt; EndTimestamp</c>),
-    /// optionally filtered by <paramref name="state"/>. When multiple spans overlap the
-    /// instant, the one with the most recent <c>StartTimestamp</c> wins. Returns
-    /// <c>null</c> if no span is active.
+    /// filtered by <paramref name="state"/> unless it is <c>null</c>, which matches any state. When
+    /// multiple spans overlap the instant, the one with the most recent <c>StartTimestamp</c> wins.
+    /// Returns <c>null</c> if no span is active.
     /// </summary>
-    /// <param name="category">The category to filter by.</param>
-    /// <param name="state">Optional <c>State</c> filter; <c>null</c> matches any state.</param>
-    /// <param name="at">The instant to evaluate.</param>
     Task<StateSpan?> GetActiveAtAsync(
         StateSpanCategory category,
         string? state,
@@ -322,10 +299,9 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Returns every state span in the category overlapping the range, newest start first. Not capped.
+    /// Returns every state span in <paramref name="category"/> overlapping [<paramref name="from"/>,
+    /// <paramref name="to"/>], newest start first. Not capped.
     /// </summary>
-    /// <param name="from">Start of the range (inclusive).</param>
-    /// <param name="to">End of the range (inclusive).</param>
     Task<IEnumerable<StateSpan>> GetByCategory(
         StateSpanCategory category,
         DateTime from,
@@ -333,14 +309,12 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Returns state spans grouped by category for multiple categories within an optional time range.
+    /// Returns state spans grouped by category for multiple categories within the time range
+    /// [<paramref name="from"/>, <paramref name="to"/>], either bound optional.
     /// Open spans that started before <paramref name="from"/> are limited per category. An exclusive
     /// category returns its newest span from before <paramref name="from"/> only if that span is open,
     /// per state for PumpMode. Other categories return at most 10.
     /// </summary>
-    /// <param name="categories">The set of <see cref="StateSpanCategory"/> values to query.</param>
-    /// <param name="from">Optional start of the time range (inclusive).</param>
-    /// <param name="to">Optional end of the time range (inclusive).</param>
     /// <returns>A dictionary mapping each category to its matching <see cref="StateSpan"/> records.</returns>
     Task<Dictionary<StateSpanCategory, List<StateSpan>>> GetByCategories(
         IEnumerable<StateSpanCategory> categories,
@@ -351,13 +325,10 @@ public interface IStateSpanRepository
     // Activity Compatibility Methods
 
     /// <summary>
-    /// Returns activity-category state spans with pagination.
+    /// Returns activity-category state spans with pagination, those starting within
+    /// [<paramref name="from"/>, <paramref name="to"/>], a <c>null</c> bound being none.
     /// Compatibility layer for the legacy Activity API.
     /// </summary>
-    /// <param name="count">Maximum number of records to return.</param>
-    /// <param name="skip">Number of records to skip for pagination.</param>
-    /// <param name="from">Inclusive lower bound on the span's start, or <c>null</c> for none.</param>
-    /// <param name="to">Inclusive upper bound on the span's start, or <c>null</c> for none.</param>
     /// <returns>A collection of activity <see cref="StateSpan"/> records, newest start first.</returns>
     Task<IEnumerable<StateSpan>> GetActivityStateSpansAsync(
         int count = 10,
@@ -371,7 +342,6 @@ public interface IStateSpanRepository
     /// <paramref name="source"/> (a connector's resume watermark), or <c>null</c> when that source
     /// has written no activity span.
     /// </summary>
-    /// <param name="source">The data source to scope to.</param>
     Task<DateTime?> GetLatestActivityTimestampAsync(
         string source,
         CancellationToken cancellationToken = default);
@@ -382,7 +352,6 @@ public interface IStateSpanRepository
     /// has written none. Activity spans are left out because they carry their own watermark
     /// (<see cref="GetLatestActivityTimestampAsync"/>) and would otherwise advance this one.
     /// </summary>
-    /// <param name="source">The data source to scope to.</param>
     Task<DateTime?> GetLatestNonActivityTimestampAsync(
         string source,
         CancellationToken cancellationToken = default);
@@ -400,7 +369,6 @@ public interface IStateSpanRepository
         IEnumerable<StateSpan> stateSpans,
         CancellationToken cancellationToken = default);
 
-    /// <param name="stateSpan">The updated <see cref="StateSpan"/> data.</param>
     /// <returns>The updated <see cref="StateSpan"/>, or <c>null</c> if not found.</returns>
     Task<StateSpan?> UpdateActivityStateSpanAsync(
         string id,

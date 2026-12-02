@@ -21,14 +21,7 @@ namespace Nocturne.Core.Contracts.Glucose;
 /// <seealso cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository"/>
 public interface IStateSpanService
 {
-    /// <param name="category">Optional category filter</param>
-    /// <param name="state">Optional state filter</param>
-    /// <param name="from">Optional start time in milliseconds since Unix epoch</param>
-    /// <param name="to">Optional end time in milliseconds since Unix epoch</param>
-    /// <param name="source">Optional source filter</param>
-    /// <param name="active">Optional active status filter</param>
-    /// <param name="count">Maximum number of state spans to return</param>
-    /// <param name="skip">Number of state spans to skip for pagination</param>
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetStateSpansAsync"/>
     Task<IEnumerable<StateSpan>> GetStateSpansAsync(
         StateSpanCategory? category = null,
         string? state = null,
@@ -64,16 +57,7 @@ public interface IStateSpanService
         bool? active,
         CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Count state spans matching the specified filters
-    /// </summary>
-    /// <param name="category">Optional category filter</param>
-    /// <param name="state">Optional state filter</param>
-    /// <param name="from">Optional start time filter</param>
-    /// <param name="to">Optional end time filter</param>
-    /// <param name="source">Optional source filter</param>
-    /// <param name="active">Optional active status filter</param>
-    /// <returns>Total count of matching state spans</returns>
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.CountStateSpansAsync"/>
     Task<int> CountStateSpansAsync(
         StateSpanCategory? category = null,
         string? state = null,
@@ -91,7 +75,6 @@ public interface IStateSpanService
     /// <summary>
     /// Create or update a state span (upsert by originalId)
     /// </summary>
-    /// <param name="stateSpan">State span to create or update</param>
     /// <returns>Created or updated state span</returns>
     Task<StateSpan> UpsertStateSpanAsync(
         StateSpan stateSpan,
@@ -149,7 +132,6 @@ public interface IStateSpanService
         IEnumerable<Guid> ids,
         CancellationToken cancellationToken = default);
 
-    /// <param name="stateSpan">Updated state span data</param>
     /// <returns>Updated state span if successful, null otherwise</returns>
     Task<StateSpan?> UpdateStateSpanAsync(
         string id,
@@ -159,12 +141,9 @@ public interface IStateSpanService
     /// <summary>
     /// Returns the <see cref="StateSpan"/> of <paramref name="category"/> that contains
     /// <paramref name="at"/> (<c>StartTimestamp &lt;= at &lt; EndTimestamp</c>),
-    /// optionally filtered by <paramref name="state"/>. Latest <c>StartTimestamp</c> wins
-    /// on overlap; returns <c>null</c> if no span is active.
+    /// filtered by <paramref name="state"/> unless it is <c>null</c>, which matches any state.
+    /// Latest <c>StartTimestamp</c> wins on overlap; returns <c>null</c> if no span is active.
     /// </summary>
-    /// <param name="category">The category to filter by.</param>
-    /// <param name="state">Optional <c>State</c> filter; <c>null</c> matches any state.</param>
-    /// <param name="at">The instant to evaluate.</param>
     Task<StateSpan?> GetActiveAtAsync(
         StateSpanCategory category,
         string? state,
@@ -179,12 +158,9 @@ public interface IStateSpanService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Get activities stored as StateSpans for v1 API compatibility
+    /// Get activities stored as StateSpans for v1 API compatibility, those starting within
+    /// [<paramref name="from"/>, <paramref name="to"/>], a <c>null</c> bound being none
     /// </summary>
-    /// <param name="count">Maximum number of activities to return</param>
-    /// <param name="skip">Number of activities to skip for pagination</param>
-    /// <param name="from">Inclusive lower bound on the activity's start, or <c>null</c> for none</param>
-    /// <param name="to">Inclusive upper bound on the activity's start, or <c>null</c> for none</param>
     /// <returns>Collection of activities, newest first</returns>
     Task<IEnumerable<Activity>> GetActivitiesAsync(
         int count = 10,
@@ -197,7 +173,6 @@ public interface IStateSpanService
     /// Returns the latest start timestamp across activity-category state spans written by
     /// <paramref name="source"/>, or <c>null</c> when it has written none.
     /// </summary>
-    /// <param name="source">The data source to scope to.</param>
     Task<DateTime?> GetLatestActivityTimestampAsync(
         string source,
         CancellationToken cancellationToken = default);
@@ -207,7 +182,6 @@ public interface IStateSpanService
     /// <paramref name="source"/> outside the activity categories, or <c>null</c> when it has
     /// written none.
     /// </summary>
-    /// <param name="source">The data source to scope to.</param>
     Task<DateTime?> GetLatestNonActivityTimestampAsync(
         string source,
         CancellationToken cancellationToken = default);
@@ -217,6 +191,10 @@ public interface IStateSpanService
         string id,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Stores each activity as a <see cref="StateSpan"/> and returns the activities as stored. An activity whose
+    /// original id the user deleted is neither written nor returned.
+    /// </summary>
     Task<IEnumerable<Activity>> CreateActivitiesAsync(
         IEnumerable<Activity> activities,
         CancellationToken cancellationToken = default);
@@ -224,7 +202,6 @@ public interface IStateSpanService
     /// <summary>
     /// Update an existing activity (stored as StateSpan)
     /// </summary>
-    /// <param name="activity">Updated activity data</param>
     /// <returns>Updated activity if successful, null otherwise</returns>
     Task<Activity?> UpdateActivityAsync(
         string id,

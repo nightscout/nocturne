@@ -271,6 +271,10 @@ internal static class DemoClinicSeeds
 }
 
 /// <summary>One seeded goal of a demo clinic person (<see cref="DemoClinicSeeds.Goals"/>), on a glucose statistics fact.</summary>
+/// <param name="Field">The glucose statistics fact the goal measures.</param>
+/// <param name="Days">The days of readings the fact is measured over.</param>
+/// <param name="Comparison">Whether the fact has to be at least or at most <paramref name="Value"/>.</param>
+/// <param name="Value">The figure the fact is compared with.</param>
 /// <param name="SetDaysAgo">The days before the seed the goal was set or proposed.</param>
 internal sealed record DemoGoal(string Field, int Days, GoalComparison Comparison, double Value, int SetDaysAgo)
 {

@@ -1,10 +1,7 @@
 using System.Text.Json;
-using FluentAssertions;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.LoopAnalysis;
-using Xunit;
 
 namespace Nocturne.API.Tests.Reports;
 
