@@ -40,6 +40,7 @@ function admittedSocket() {
     id: 'sock1',
     connected: true,
     data: { pendingTenantSlug: 'rhys' } as Record<string, unknown>,
+    emit: vi.fn(),
     join: vi.fn(),
     leave: vi.fn(),
     disconnect: vi.fn(),
@@ -63,8 +64,9 @@ describe('SocketIOServer re-admission of a socket admitted on its own credential
     fetchMock.mockResolvedValue(refused);
     await vi.advanceTimersByTimeAsync(ADMISSION_RECHECK_INTERVAL_MS);
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[1][1].headers['api-secret']).toBe('sha1hash');
+    const probes = fetchMock.mock.calls.filter(([url]) => String(url).includes('/realtime-admission'));
+    expect(probes).toHaveLength(2);
+    expect(probes[1][1].headers['api-secret']).toBe('sha1hash');
     expect(socket.disconnect).toHaveBeenCalledWith(true);
   });
 

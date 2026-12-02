@@ -13,7 +13,7 @@ import {
   type RealtimeGrant,
 } from './handshake-ticket.js';
 import { isRecord, stringField, type Payload } from './payload.js';
-import { LegacyDeltaBuffer, legacyFamilies, type LegacyFamily } from './legacy-delta.js';
+import { LegacyDeltaBuffer, legacyFamilies, ddataDocuments, type LegacyFamily } from './legacy-delta.js';
 
 /** What a socket carries from its handshake to its handlers. */
 interface BridgeSocketData {
@@ -61,6 +61,17 @@ interface BridgeSocketData {
 }
 
 /**
+ * A client's own credential, as it presented it. The bridge replays it against the API so the API
+ * applies its own policy to the client; it never stands in the bridge's instance key, which would
+ * authenticate any caller as a service.
+ */
+interface ClientCredential {
+  apiSecret?: string;
+  token?: string;
+  accessToken?: string;
+}
+
+/**
  * How an admitted socket proves its admission again, so a credential that is
  * revoked, expires or narrows stops reaching the socket's rooms. A browser holds
  * no credential the bridge can replay, so it is asked for a fresh ticket; every
@@ -98,6 +109,15 @@ export const SHARE_REALTIME_UNSUPPORTED = 'share_realtime_unsupported';
 /** A probe the API did not answer: unreachable, timed out, or failing itself. */
 const UNANSWERED = 'unanswered';
 type Unanswered = typeof UNANSWERED;
+
+/** How far back `loadRetro` reads device status, the window upstream's data loader holds. */
+export const RETRO_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The count `loadRetro` asks for. Upstream returns every device status in its window; the API caps a
+ * legacy read below this anyway.
+ */
+const RETRO_DEVICESTATUS_COUNT = 10_000;
 
 /**
  * Whether a probe's status is the API's answer about the credential. A 5xx,
@@ -538,6 +558,10 @@ class SocketIOServer {
         void this.handleAuthorize(socket, payload, callback);
       });
 
+      socket.on('loadRetro', (_opts: unknown, callback?: (result: unknown) => void) => {
+        void this.handleLoadRetro(socket, callback);
+      });
+
       // Handle client disconnection
       socket.on('disconnect', (reason: string) => {
         clearTimeout(socket.data.readmissionTimer);
@@ -800,7 +824,112 @@ class SocketIOServer {
     this.scheduleReadmission(socket, ADMISSION_RECHECK_INTERVAL_MS);
     logger.info(`Client ${socket.id} authorized via legacy credentials for tenant: ${tenantSlug}`);
     this.announceConnected(socket);
+    await this.sendFullDataUpdate(socket, tenantSlug, credential, isRecord(payload) && Boolean(payload.status));
     callback?.({ read: true, write: false, write_treatment: false });
+  }
+
+  /**
+   * Sends a classic socket that has just authorized the full, non-delta `dataUpdate` upstream sends
+   * then: its `dataWithRecentStatuses`, which the API serves as `/api/v2/ddata`, with `status` when
+   * the client asked for it. Read with the socket's own credential, so the API's read policy and
+   * history clamp apply. Nothing is sent when the API does not serve it, as upstream sends nothing
+   * before its first load; a status it cannot read is left out.
+   */
+  private async sendFullDataUpdate(
+    socket: BridgeSocket,
+    tenantSlug: string,
+    credential: ClientCredential,
+    withStatus: boolean,
+  ): Promise<void> {
+    const data = await this.readAsClient(tenantSlug, credential, '/api/v2/ddata');
+    if (!isRecord(data)) return;
+    if (withStatus) {
+      const status = await this.readAsClient(tenantSlug, credential, '/api/v1/status');
+      if (isRecord(status)) data.status = status;
+    }
+    if (socket.connected) socket.emit('dataUpdate', data);
+  }
+
+  /**
+   * Handles the classic `loadRetro` request: acks `{ result: 'success' }` and sends the socket a
+   * `retroUpdate` carrying the last {@link RETRO_WINDOW_MS} of device status, oldest first, or acks
+   * `{ result: 'Not permitted' }` when its credential may not read device status. A socket that has
+   * not authorized reads as an anonymous caller, as upstream resolves its default permissions. The
+   * read uses the socket's own credential, so the API's history clamp narrows it. When the API gives
+   * no answer the `retroUpdate` carries no device status, as upstream's does before its first load.
+   * Exposed for unit testing.
+   */
+  async handleLoadRetro(socket: BridgeSocket, callback?: (result: unknown) => void): Promise<void> {
+    const tenantSlug = socket.data.tenantSlug ?? socket.data.pendingTenantSlug;
+    const { readmission } = socket.data;
+    const credential: ClientCredential = readmission?.kind === 'credential' ? readmission : {};
+
+    const devicestatus = tenantSlug && this.apiBaseUrl
+      ? await this.readAsClient(tenantSlug, credential, '/api/v1/devicestatus', {
+          'find[created_at][$gte]': new Date(Date.now() - RETRO_WINDOW_MS).toISOString(),
+          count: String(RETRO_DEVICESTATUS_COUNT),
+        })
+      : null;
+    if (devicestatus === null) {
+      logger.debug(`loadRetro from ${socket.id} not permitted`);
+      callback?.({ result: 'Not permitted' });
+      return;
+    }
+
+    callback?.({ result: 'success' });
+    socket.emit(
+      'retroUpdate',
+      Array.isArray(devicestatus) ? { devicestatus: ddataDocuments('devicestatus', devicestatus) } : {},
+    );
+  }
+
+  /**
+   * Reads `path` from the API as the client, scoped to the connection's tenant. Resolves to the
+   * parsed body, null when the API refused the credential, or `unanswered` when it gave no answer.
+   */
+  private async readAsClient(
+    tenantSlug: string,
+    credential: ClientCredential,
+    path: string,
+    query: Record<string, string> = {},
+  ): Promise<unknown> {
+    try {
+      const response = await this.fetchAsClient(tenantSlug, credential, path, query);
+      if (!response.ok) return isAnswer(response.status) ? null : UNANSWERED;
+      return await response.json();
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      logger.warn(`Reading ${path} as a client failed: ${reason}`);
+      return UNANSWERED;
+    }
+  }
+
+  /**
+   * A GET of the API as the client: `path` on the connection's own tenant (X-Forwarded-Host),
+   * carrying the client's credential and nothing else (see {@link ClientCredential}).
+   */
+  private fetchAsClient(
+    tenantSlug: string,
+    credential: ClientCredential,
+    path: string,
+    query: Record<string, string> = {},
+  ): Promise<Response> {
+    const url = new URL(`${this.apiBaseUrl}${path}`);
+    for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
+    if (credential.token) url.searchParams.set('token', credential.token);
+
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'X-Forwarded-Host': `${tenantSlug}.${this.baseDomain}`,
+      // The API's response cache runs before auth and keys on the internal
+      // Host, so a cached authenticated 200 could otherwise answer an
+      // unauthenticated read.
+      'Cache-Control': 'no-cache, no-store',
+    };
+    if (credential.apiSecret) headers['api-secret'] = credential.apiSecret;
+    if (credential.accessToken) headers['Authorization'] = `Bearer ${credential.accessToken}`;
+
+    return fetch(url, { method: 'GET', headers, signal: AbortSignal.timeout(5000) });
   }
 
   /**
@@ -848,40 +977,15 @@ class SocketIOServer {
    *  instance key would authenticate any anonymous caller as a service. */
   private async probeRealtimeAdmission(
     tenantSlug: string,
-    credential: { apiSecret?: string; token?: string; accessToken?: string },
+    credential: ClientCredential,
   ): Promise<RealtimeGrant | null | Unanswered> {
     if (!this.apiBaseUrl) {
       logger.warn('Realtime admission probe has no API base URL configured');
       return null;
     }
 
-    try {
-      const url = new URL(`${this.apiBaseUrl}${REALTIME_ADMISSION_PATH}`);
-      if (credential.token) url.searchParams.set('token', credential.token);
-
-      const headers: Record<string, string> = {
-        'X-Forwarded-Host': `${tenantSlug}.${this.baseDomain}`,
-        // The API's response cache runs before auth and keys on the internal
-        // Host, so a cached authenticated 200 could otherwise authorize an
-        // unauthenticated probe.
-        'Cache-Control': 'no-cache, no-store',
-      };
-      if (credential.apiSecret) headers['api-secret'] = credential.apiSecret;
-      if (credential.accessToken) headers['Authorization'] = `Bearer ${credential.accessToken}`;
-
-      const probe = await fetch(url, {
-        method: 'GET',
-        headers,
-        signal: AbortSignal.timeout(5000),
-      });
-
-      if (!probe.ok) return isAnswer(probe.status) ? null : UNANSWERED;
-      return readRealtimeGrant(await probe.json());
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      logger.warn(`Realtime admission probe failed: ${reason}`);
-      return UNANSWERED;
-    }
+    const admission = await this.readAsClient(tenantSlug, credential, REALTIME_ADMISSION_PATH);
+    return admission === null || admission === UNANSWERED ? admission : readRealtimeGrant(admission);
   }
 
   /** Return the Socket.IO emit target for a tenant room.
@@ -1165,22 +1269,9 @@ class SocketIOServer {
       return false;
     }
     try {
-      const url = new URL(`${this.apiBaseUrl}${endpointPath}`);
       // v3 reads any parameter but its own (`limit`, `sort`, ...) as a field filter, which the
       // API matches over up to the tenant's whole history.
-      url.searchParams.set('limit', '1');
-      const probe = await fetch(url, {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'X-Forwarded-Host': `${tenantSlug}.${this.baseDomain}`,
-          // The API's response cache runs before auth and keys on the internal
-          // Host, so a cached authenticated 200 could authorize an
-          // unauthenticated probe.
-          'Cache-Control': 'no-cache, no-store',
-        },
-        signal: AbortSignal.timeout(5000),
-      });
+      const probe = await this.fetchAsClient(tenantSlug, { accessToken }, endpointPath, { limit: '1' });
       return probe.ok || (isAnswer(probe.status) ? false : UNANSWERED);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
