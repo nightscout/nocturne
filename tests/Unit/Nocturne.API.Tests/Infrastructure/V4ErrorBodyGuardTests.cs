@@ -36,21 +36,6 @@ public class V4ErrorBodyGuardTests
         ($"{Folder}/Monitoring/AlertRulesController.cs", "new ReferencingRulesResponse("),
     ];
 
-    /// <summary>
-    /// The controllers whose refusals move in the credentials, sign-in and setup change, which lands
-    /// after this one. The 404 guard still reads them.
-    /// </summary>
-    private static readonly HashSet<string> RefusalsNotYetConverted =
-    [
-        $"{Folder}/Connectors/CareLinkConnectController.cs",
-        $"{Folder}/Connectors/ConfigurationController.cs",
-        $"{Folder}/Identity/MembershipRequestController.cs",
-        $"{Folder}/PlatformAdmin/PlatformSettingsController.cs",
-        $"{Folder}/SetupController.cs",
-        $"{Folder}/TenantAdmin/OidcProviderAdminController.cs",
-        $"{Folder}/TenantAdmin/SubjectAdminController.cs",
-    ];
-
     [Fact]
     public void NoV4ControllerAnswersNotFoundWithABody() =>
         OffendersOf(NotFoundWithBody).Should().BeEmpty(
@@ -124,7 +109,6 @@ public class V4ErrorBodyGuardTests
         return Directory.EnumerateFiles(Path.Join(root, Folder), "*.cs", SearchOption.AllDirectories)
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
             .Where(path => !path.StartsWith($"{Folder}/DevOnly/", StringComparison.Ordinal))
-            .Where(path => shape == NotFoundWithBody || !RefusalsNotYetConverted.Contains(path))
             .Where(path => PlainBodies(shape, path, string.Join('\n', File.ReadLines(Path.Join(root, path))
                 .Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal)))).Any())
             .ToList();

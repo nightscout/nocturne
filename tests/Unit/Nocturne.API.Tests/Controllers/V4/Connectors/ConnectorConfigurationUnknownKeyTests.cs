@@ -86,12 +86,32 @@ public class ConnectorConfigurationUnknownKeyTests : IDisposable
     }
 
     [Fact]
+    public async Task Save_RefusesWithAValidationProblemKeyedByTheRefusedField()
+    {
+        var result = await SaveAsync("""{"username":"u","isActive":false,"serverr":"US"}""");
+
+        var problem = result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest)
+            .Should().BeOfType<ValidationProblemDetails>().Subject;
+        problem.Errors.Keys.Should().BeEquivalentTo(["isActive", "serverr"]);
+        problem.Errors["isActive"].Should().ContainSingle().Which.Should().Contain("isActive");
+    }
+
+    [Fact]
     public async Task Save_NamesEveryUnknownKey()
     {
         var result = await SaveAsync("""{"username":"u","isActive":false,"serverr":"US"}""");
 
         var body = JsonSerializer.Serialize(result.Result.Should().BeOfType<BadRequestObjectResult>().Subject.Value);
         body.Should().Contain("isActive").And.Contain("serverr");
+    }
+
+    [Fact]
+    public async Task SaveSecrets_WithoutEncryptionConfigured_ThrowsTheDedicatedException()
+    {
+        var save = () => _service.SaveSecretsAsync(
+            ConnectorName, new Dictionary<string, string> { ["password"] = "p" }, "tester", null, CancellationToken.None);
+
+        await save.Should().ThrowAsync<SecretEncryptionNotConfiguredException>();
     }
 
     [Fact]

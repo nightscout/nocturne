@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Connectors.Core.Utilities;
@@ -258,8 +259,8 @@ public class ConfigurationController : ControllerBase
         if (validationErrors.Count > 0)
         {
             _logger.LogWarning("Configuration validation failed for connector {ConnectorName}: {Errors}",
-                connectorName, string.Join(", ", validationErrors));
-            return BadRequest(new { message = "Configuration validation failed", errors = validationErrors });
+                connectorName, string.Join(", ", validationErrors.Select(error => error.Message)));
+            return ValidationRefusal(validationErrors);
         }
 
         if (IsGuarded()
@@ -328,24 +329,33 @@ public class ConfigurationController : ControllerBase
             && current.GetDouble() == value;
     }
 
+    private ActionResult ValidationRefusal(IEnumerable<(string Field, string Message)> errors) =>
+        ValidationProblem(new ValidationProblemDetails(errors
+            .GroupBy(error => error.Field)
+            .ToDictionary(group => group.Key, group => group.Select(error => error.Message).ToArray()))
+        {
+            Title = "Configuration validation failed",
+            Status = StatusCodes.Status400BadRequest,
+        });
+
     /// <summary>
-    /// Validates the configuration against the connector's schema.
+    /// Validates the configuration against the connector's schema, as each refused field and why.
     /// </summary>
-    private async Task<List<string>> ValidateConfigurationAsync(
+    private async Task<List<(string Field, string Message)>> ValidateConfigurationAsync(
         string connectorName,
         JsonDocument configuration,
         CancellationToken ct)
     {
-        var errors = new List<string>();
+        var errors = new List<(string Field, string Message)>();
 
         var known = await _configService.GetBoundKeysAsync(connectorName, ct);
         if (known is not null && configuration.RootElement.ValueKind == JsonValueKind.Object)
         {
             errors.AddRange(configuration.RootElement.EnumerateObject()
                 .Where(property => IsUnknownKey(property.Name, known))
-                .Select(property => $"Unknown field '{property.Name}'"));
+                .Select(property => (property.Name, $"Unknown field '{property.Name}'")));
             errors.AddRange(ConnectorConfigurationBinder.UnbindableKeys(known, configuration.RootElement)
-                .Select(key => UnbindableMessage(key, known[key], configuration.RootElement)));
+                .Select(key => (key, UnbindableMessage(key, known[key], configuration.RootElement))));
         }
 
         // Get the schema for this connector
@@ -380,7 +390,7 @@ public class ConfigurationController : ControllerBase
         {
             if (!secretFields.Contains(fieldName) && !configRoot.TryGetProperty(fieldName, out _))
             {
-                errors.Add($"Required field '{fieldName}' is missing");
+                errors.Add((fieldName, $"Required field '{fieldName}' is missing"));
             }
         }
 
@@ -402,7 +412,7 @@ public class ConfigurationController : ControllerBase
                 var actualValue = configProp.Value.GetDouble();
                 if (actualValue < minValue)
                 {
-                    errors.Add($"Field '{configProp.Name}' value {actualValue} is less than minimum {minValue}");
+                    errors.Add((configProp.Name, $"Field '{configProp.Name}' value {actualValue} is less than minimum {minValue}"));
                 }
             }
 
@@ -412,7 +422,7 @@ public class ConfigurationController : ControllerBase
                 var actualValue = configProp.Value.GetDouble();
                 if (actualValue > maxValue)
                 {
-                    errors.Add($"Field '{configProp.Name}' value {actualValue} is greater than maximum {maxValue}");
+                    errors.Add((configProp.Name, $"Field '{configProp.Name}' value {actualValue} is greater than maximum {maxValue}"));
                 }
             }
 
@@ -426,7 +436,7 @@ public class ConfigurationController : ControllerBase
                     .ToHashSet();
                 if (validValues.Count > 0 && !validValues.Contains(actualValue))
                 {
-                    errors.Add($"Field '{configProp.Name}' value '{actualValue}' is not one of: {string.Join(", ", validValues)}");
+                    errors.Add((configProp.Name, $"Field '{configProp.Name}' value '{actualValue}' is not one of: {string.Join(", ", validValues)}"));
                 }
             }
 
@@ -440,7 +450,7 @@ public class ConfigurationController : ControllerBase
                 if (validValues.Count > 0 && !validValues.Contains(actualValue)
                     && !await IsStoredNumberAsync(connectorName, configProp.Name, actualValue, ct))
                 {
-                    errors.Add($"Field '{configProp.Name}' value {actualValue} is not one of: {string.Join(", ", validValues)}");
+                    errors.Add((configProp.Name, $"Field '{configProp.Name}' value {actualValue} is not one of: {string.Join(", ", validValues)}"));
                 }
             }
 
@@ -458,9 +468,10 @@ public class ConfigurationController : ControllerBase
                 var clearsOptional = string.IsNullOrWhiteSpace(candidate) && !required.Contains(configProp.Name);
                 if (!clearsOptional && !IsAcceptableUri(candidate))
                 {
-                    errors.Add(
+                    errors.Add((
+                        configProp.Name,
                         $"Field '{configProp.Name}' must be an http or https URL " +
-                        "with no embedded credentials");
+                        "with no embedded credentials"));
                 }
             }
         }
@@ -554,10 +565,10 @@ public class ConfigurationController : ControllerBase
                 : null;
             return Ok(await _configService.SaveSecretsAsync(connectorName, secrets, modifiedBy, saver, ct));
         }
-        catch (InvalidOperationException ex)
+        catch (SecretEncryptionNotConfiguredException ex)
         {
             _logger.LogWarning(ex, "Failed to save secrets - encryption not configured");
-            return BadRequest(new { message = ex.Message });
+            return this.BadRequestProblem("Secrets cannot be saved until secret encryption is configured.");
         }
     }
 
@@ -603,7 +614,7 @@ public class ConfigurationController : ControllerBase
         {
             var validationErrors = await ValidateConfigurationAsync(connectorName, submitted, ct);
             if (validationErrors.Count > 0)
-                return BadRequest(new { message = "Configuration validation failed", errors = validationErrors });
+                return ValidationRefusal(validationErrors);
         }
 
         try
@@ -617,7 +628,7 @@ public class ConfigurationController : ControllerBase
         }
         catch (InvalidVerificationRequestException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return this.BadRequestProblem(ex.Message);
         }
     }
 

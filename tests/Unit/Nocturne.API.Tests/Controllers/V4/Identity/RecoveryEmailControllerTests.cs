@@ -114,13 +114,6 @@ public class RecoveryEmailControllerTests : IDisposable
         (await controller.GetRecoveryEmail(default)).Result.Should().BeOfType<OkObjectResult>().Subject.Value
             .Should().BeOfType<RecoveryEmailResponse>().Subject;
 
-    private static void ShouldBeProblem(IActionResult result, int status, string code)
-    {
-        var problem = result.Should().BeOfType<ObjectResult>().Subject;
-        problem.StatusCode.Should().Be(status);
-        ((ProblemDetails)problem.Value!).Extensions["code"].Should().Be(code);
-    }
-
     private static SetRecoveryEmailResponse Outcome(IActionResult result) =>
         result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<SetRecoveryEmailResponse>().Subject;
 
@@ -259,8 +252,7 @@ public class RecoveryEmailControllerTests : IDisposable
         var id = await SeedMemberAsync(Address);
         Outcome(await Controller(id).SetRecoveryEmail(Request(Address), default)).Sent.Should().BeTrue();
 
-        ShouldBeProblem(
-            await Controller(id).SetRecoveryEmail(Request(Address), default), 429, AccountLinkProblemCodes.Throttled);
+        (await Controller(id).SetRecoveryEmail(Request(Address), default)).ShouldBeProblem(429, AccountLinkProblemCodes.Throttled);
 
         _delivery.Sent.Should().ContainSingle();
         (await StoredAsync(id)).Email.Should().Be(Address);
@@ -297,9 +289,7 @@ public class RecoveryEmailControllerTests : IDisposable
     {
         var id = await SeedMemberAsync();
 
-        ShouldBeProblem(
-            await Controller(id, deliveryConfigured: false).SetRecoveryEmail(Request(Address), default),
-            404, AccountLinkProblemCodes.Unavailable);
+        (await Controller(id, deliveryConfigured: false).SetRecoveryEmail(Request(Address), default)).ShouldBeProblem(404, AccountLinkProblemCodes.Unavailable);
 
         (await StoredAsync(id)).Email.Should().BeNull();
         _delivery.Sent.Should().BeEmpty();
@@ -311,8 +301,7 @@ public class RecoveryEmailControllerTests : IDisposable
         var id = await SeedMemberAsync();
         _delivery.Succeeds = false;
 
-        ShouldBeProblem(
-            await Controller(id).SetRecoveryEmail(Request(Address), default), 502, AccountLinkProblemCodes.DeliveryFailed);
+        (await Controller(id).SetRecoveryEmail(Request(Address), default)).ShouldBeProblem(502, AccountLinkProblemCodes.DeliveryFailed);
 
         (await StoredAsync(id)).Email.Should().Be(Address);
     }

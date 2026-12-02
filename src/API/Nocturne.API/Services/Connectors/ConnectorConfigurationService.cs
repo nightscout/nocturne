@@ -268,7 +268,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService
 
         if (!_encryptionService.IsConfigured)
         {
-            throw new InvalidOperationException(
+            throw new SecretEncryptionNotConfiguredException(
                 "Secret encryption is not configured. Ensure api-secret is set in configuration.");
         }
 
