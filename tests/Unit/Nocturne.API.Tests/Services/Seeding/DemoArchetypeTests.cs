@@ -595,7 +595,7 @@ public class DemoArchetypeTests
     /// Each goal a person is seeded with that is judged now (<see cref="DemoClinicSeeds.Goals"/>), their active goals and
     /// Rory's proposal, judged by the engine as the daily judging judges it, at every hour of each run: met or not as its
     /// seed intends, never on too little data. Katie's goal is pinned by
-    /// <see cref="Katie_Staledata_meets_her_sensor_wear_goal_at_no_look_and_has_no_data_from_a_day_after_her_last_reading"/>.
+    /// <see cref="Katie_Staledata_is_not_met_then_on_too_little_data_then_without_data_and_never_met"/>.
     /// </summary>
     [Theory]
     [InlineData("sam", "timeInRangePercent", true)]
@@ -634,12 +634,13 @@ public class DemoArchetypeTests
     }
 
     /// <summary>
-    /// Katie's sensor wear over the last day (<see cref="DemoClinicSeeds.Goals"/>), judged by the engine at every look: not
-    /// met, then no data once her last reading, 150 minutes before the seed, leaves the day (21.5 hours after the seed),
-    /// and never met. Sensor wear is its own coverage, so the engine never judges it on too little data.
+    /// Katie's mean glucose over the last day (<see cref="DemoClinicSeeds.Goals"/>), judged by the engine at every look:
+    /// not met until the day holds under 70% of its readings (4.75 hours after the seed), on too little data until her
+    /// last reading, 150 minutes before the seed, leaves the day (21.5 hours after the seed), and without data from then
+    /// on. It is never met, so the daily judging never records it reached.
     /// </summary>
     [Fact]
-    public async Task Katie_Staledata_meets_her_sensor_wear_goal_at_no_look_and_has_no_data_from_a_day_after_her_last_reading()
+    public async Task Katie_Staledata_is_not_met_then_on_too_little_data_then_without_data_and_never_met()
     {
         var goal = DemoClinicSeeds.Goals["katie"].Single();
 
@@ -649,14 +650,19 @@ public class DemoArchetypeTests
             foreach (var now in LookTimes(run, TimeSpan.FromMinutes(5)))
             {
                 var judged = await JudgedAsync(run, now, goal);
-                if (now <= run.SeedEnd.AddHours(21))
-                    judged.Outcome.Should().Be(FlagOutcome.NotMatched, $"she wore it {judged.Value}% at {now:u}");
-                else if (now >= run.SeedEnd.AddHours(22))
-                    judged.Outcome.Should().Be(FlagOutcome.NoData, $"at {now:u}");
+                var hours = (now - run.SeedEnd).TotalHours;
+                var expected = hours switch
+                {
+                    < 4.75 => FlagOutcome.NotMatched,
+                    < 21.5 => FlagOutcome.TooLittleData,
+                    _ => FlagOutcome.NoData,
+                };
+                judged.Outcome.Should().Be(expected, $"her mean is {judged.Value} at {now:u}, {hours:0.00} hours after the seed");
                 outcomes.Add(judged.Outcome);
             }
 
-            outcomes.SkipWhile(o => o == FlagOutcome.NotMatched).Should().OnlyContain(o => o == FlagOutcome.NoData, "no data stays");
+            outcomes.Should().NotContain(FlagOutcome.Matched);
+            outcomes.Distinct().Should().Equal(FlagOutcome.NotMatched, FlagOutcome.TooLittleData, FlagOutcome.NoData);
         }
     }
 
