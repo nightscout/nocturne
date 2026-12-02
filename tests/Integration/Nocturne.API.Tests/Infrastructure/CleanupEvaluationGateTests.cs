@@ -5,6 +5,8 @@ namespace Nocturne.API.Tests.Integration.Infrastructure;
 
 public class CleanupEvaluationGateTests
 {
+    private static readonly TimeSpan Bounded = TimeSpan.FromSeconds(5);
+
     [Fact]
     public async Task A_cleanup_runs_only_after_the_evaluations_running_have_ended()
     {
@@ -22,10 +24,36 @@ public class CleanupEvaluationGateTests
         cleaned.Should().BeFalse("an evaluation is still running");
         gate.Closed.Should().BeTrue();
         release.SetResult(true);
-        (await evaluation).Should().BeTrue();
-        await cleanup;
+        (await evaluation.WaitAsync(Bounded)).Should().BeTrue();
+        await cleanup.WaitAsync(Bounded);
         cleaned.Should().BeTrue();
         gate.Closed.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_cleanup_waits_for_the_last_of_two_evaluations_running()
+    {
+        var gate = new CleanupEvaluationGate();
+        var releaseFirst = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSecond = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = gate.RunAsync(() => releaseFirst.Task);
+        var second = gate.RunAsync(() => releaseSecond.Task);
+        var cleaned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cleanup = gate.ExcludingAsync(() =>
+        {
+            cleaned.SetResult();
+            return Task.CompletedTask;
+        });
+
+        releaseFirst.SetResult(true);
+        await first.WaitAsync(Bounded);
+        await Task.WhenAny(cleaned.Task, Task.Delay(TimeSpan.FromMilliseconds(250)));
+
+        cleaned.Task.IsCompleted.Should().BeFalse("the second evaluation is still running");
+        releaseSecond.SetResult(true);
+        await second.WaitAsync(Bounded);
+        await cleanup.WaitAsync(Bounded);
+        cleaned.Task.IsCompleted.Should().BeTrue();
     }
 
     [Fact]
@@ -45,8 +73,8 @@ public class CleanupEvaluationGateTests
         evaluated.Should().BeFalse("the cleanup still holds the gate");
         evaluation.IsCompleted.Should().BeFalse();
         release.SetResult();
-        await cleanup;
-        (await evaluation).Should().BeTrue();
+        await cleanup.WaitAsync(Bounded);
+        (await evaluation.WaitAsync(Bounded)).Should().BeTrue();
         evaluated.Should().BeTrue();
     }
 
@@ -78,7 +106,7 @@ public class CleanupEvaluationGateTests
 
         await second.Should().ThrowAsync<InvalidOperationException>();
         release.SetResult();
-        await first;
+        await first.WaitAsync(Bounded);
         gate.Closed.Should().BeFalse();
     }
 }
