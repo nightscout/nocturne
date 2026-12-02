@@ -541,8 +541,11 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     return { server, port: (http.address() as AddressInfo).port };
   }
 
-  /** Connects the way LoopFollow does: its token in the query, then an `authorize` carrying no credential. */
-  async function loopFollow(port: number, token: string) {
+  /**
+   * Connects the way LoopFollow does: its token in the query, then an `authorize` carrying no
+   * credential. `initialUpdates` holds the `dataUpdate`s that arrived before the ack, `updates` the rest.
+   */
+  async function loopFollow(port: number, token: string, authorize: Record<string, unknown> = {}) {
     const client = connectClient(`http://127.0.0.1:${port}`, {
       transports: ['websocket'],
       reconnection: false,
@@ -550,23 +553,40 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
       query: { token },
     });
     clients.push(client);
+    const initialUpdates: unknown[] = [];
     const updates: unknown[] = [];
+    let received = initialUpdates;
     const events: string[] = [];
-    client.on('dataUpdate', (payload: unknown) => updates.push(payload));
+    client.on('dataUpdate', (payload: unknown) => received.push(payload));
     client.onAny((event: string) => events.push(event));
     const disconnected = new Promise<void>((resolve) => client.once('disconnect', () => resolve()));
     await new Promise<void>((resolve) => client.once('connect_ack', () => resolve()));
-    const authorized: unknown = await client.emitWithAck('authorize', { client: 'LoopFollow', history: 1 });
-    return { client, updates, events, authorized, disconnected };
+    const authorized: unknown = await client.emitWithAck('authorize', { client: 'LoopFollow', history: 1, ...authorize });
+    events.push('ack');
+    received = updates;
+    return { client, initialUpdates, updates, events, authorized, disconnected };
   }
 
   const settle = (ms = 50) => new Promise((resolve) => setTimeout(resolve, ms));
   const pastDeltaWindow = () => settle(LEGACY_DELTA_WINDOW_MS + 150);
 
-  function admitting(grant: Record<string, unknown>) {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve(grant) });
+  const DDATA = { sgvs: [{ _id: 'e1', sgv: 120, mills: 1000 }], treatments: [], devicestatus: [], food: [] };
+
+  /** Answers the admission with `grant`, and each other API path from `reads` (a status alone for a refusal). */
+  function admitting(grant: Record<string, unknown>, reads: Record<string, unknown> = { '/api/v2/ddata': DDATA }) {
+    const fetchMock = vi.fn((url: URL) => {
+      const body = url.pathname === '/api/v4/me/realtime-admission' ? grant : reads[url.pathname];
+      if (typeof body === 'number') return Promise.resolve({ ok: false, status: body });
+      if (body === undefined) return Promise.resolve({ ok: false, status: 404 });
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(structuredClone(body)) });
+    });
     vi.stubGlobal('fetch', fetchMock);
     return fetchMock;
+  }
+
+  function readOf(fetchMock: ReturnType<typeof admitting>, pathname: string) {
+    const call = fetchMock.mock.calls.find(([url]) => url.pathname === pathname);
+    return call && { url: call[0], init: (call as unknown as [URL, RequestInit])[1] };
   }
 
   const FULL_GRANT = {
@@ -721,6 +741,282 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     expect(updates).toEqual([]);
     await server.stop();
   });
+
+  it('is sent connected, then the full data upstream sends, then the ack', async () => {
+    const fetchMock = admitting(FULL_GRANT);
+    const { server, port } = await listening();
+    server.setRelayState('rhys', true);
+
+    const { events, initialUpdates } = await loopFollow(port, TOKEN);
+
+    expect(initialUpdates).toEqual([DDATA]);
+    expect(events.filter((event) => ['connected', 'dataUpdate', 'ack'].includes(event)))
+      .toEqual(['connected', 'dataUpdate', 'ack']);
+    expect(readOf(fetchMock, '/api/v2/ddata')?.url.searchParams.get('token')).toBe(TOKEN);
+    expect(readOf(fetchMock, '/api/v1/status')).toBeUndefined();
+    await server.stop();
+  });
+
+  it('adds the status to the full data when authorize asks for it, without the REST status block for a token', async () => {
+    const status = { status: 'ok', name: 'Nocturne' };
+    const fetchMock = admitting(FULL_GRANT, {
+      '/api/v2/ddata': DDATA,
+      '/api/v1/status': { ...status, authorized: { token: 'minted.jwt' } },
+    });
+    const { server, port } = await listening();
+
+    const { initialUpdates } = await loopFollow(port, TOKEN, { status: true });
+
+    expect(initialUpdates).toEqual([{ ...DDATA, status }]);
+    expect(readOf(fetchMock, '/api/v1/status')?.init.headers).toEqual(
+      expect.objectContaining({ Accept: 'application/json' }),
+    );
+    await server.stop();
+  });
+
+  it('sends the full data without a status it cannot read', async () => {
+    admitting(FULL_GRANT, { '/api/v2/ddata': DDATA, '/api/v1/status': 503 });
+    const { server, port } = await listening();
+
+    const { initialUpdates } = await loopFollow(port, TOKEN, { status: true });
+
+    expect(initialUpdates).toEqual([DDATA]);
+    await server.stop();
+  });
+
+  it('sends a history-clamped credential the full data its own read returns', async () => {
+    admitting({ ...FULL_GRANT, historyClamped: true });
+    const { server, port } = await listening();
+
+    const { initialUpdates } = await loopFollow(port, TOKEN);
+
+    expect(initialUpdates).toEqual([DDATA]);
+    await server.stop();
+  });
+
+  it.each([403, 503])('authorizes without full data when the API answers its read with %i', async (status) => {
+    admitting(FULL_GRANT, { '/api/v2/ddata': status });
+    const { server, port } = await listening();
+
+    const { initialUpdates, authorized } = await loopFollow(port, TOKEN);
+
+    expect(authorized).toEqual(expect.objectContaining({ read: true }));
+    expect(initialUpdates).toEqual([]);
+    await server.stop();
+  });
+
+  it('receives food changes as a delta merged by id', async () => {
+    admitting({ ...FULL_GRANT, categories: ['entries', 'food'] });
+    const { server, port } = await listening();
+    server.setRelayState('rhys', true);
+    const relay = new MessageTranslator(server, 'rhys');
+
+    const { updates } = await loopFollow(port, TOKEN);
+    relay.handleStorageCreate({ colName: 'food', doc: { _id: 'f1', name: 'Toast', carbs: 15 } });
+    relay.handleStorageUpdate({ colName: 'food', doc: { _id: 'f2', name: 'Rice', carbs: 40 } });
+    relay.handleStorageDelete({ colName: 'food', identifier: 'f3', doc: { _id: 'f3' } });
+    await pastDeltaWindow();
+
+    expect(updates).toEqual([
+      {
+        delta: true,
+        food: [
+          { _id: 'f1', name: 'Toast', carbs: 15 },
+          { _id: 'f2', name: 'Rice', carbs: 40, action: 'update' },
+          { _id: 'f3', action: 'remove' },
+        ],
+      },
+    ]);
+    await server.stop();
+  });
+
+  it('receives no food delta without food read', async () => {
+    admitting({ ...FULL_GRANT, categories: ['entries'] });
+    const { server, port } = await listening();
+    server.setRelayState('rhys', true);
+
+    const { updates } = await loopFollow(port, TOKEN);
+    new MessageTranslator(server, 'rhys').handleStorageCreate({ colName: 'food', doc: { _id: 'f1' } });
+    await pastDeltaWindow();
+
+    expect(updates).toEqual([]);
+    await server.stop();
+  });
+});
+
+describe('SocketIOServer loadRetro', () => {
+  const clients: ClientSocket[] = [];
+  const TOKEN = 'nsclient-a1b2c3d4e5f60718';
+  const GRANT = { tenantRelay: true, categories: ['entries', 'devicestatus'], historyClamped: false };
+  const NOW = Date.UTC(2026, 11, 3, 12);
+
+  afterEach(() => {
+    for (const client of clients.splice(0)) client.disconnect();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  /** Answers the admission with `GRANT` and device status with `devicestatus` (a status alone for a refusal). */
+  function api(devicestatus: unknown) {
+    const fetchMock = vi.fn((url: URL) => {
+      const body = url.pathname === '/api/v4/me/realtime-admission' ? GRANT
+        : url.pathname === '/api/v1/devicestatus' ? devicestatus
+        : 404;
+      if (typeof body === 'number') return Promise.resolve({ ok: false, status: body });
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  function devicestatusRead(fetchMock: ReturnType<typeof api>) {
+    const call = fetchMock.mock.calls.find(([url]) => url.pathname === '/api/v1/devicestatus');
+    return call && { url: call[0], init: (call as unknown as [URL, RequestInit])[1] };
+  }
+
+  async function connected(authorize?: Record<string, unknown>, apiBaseUrl: string | null = 'http://api.internal') {
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+    const http = createServer();
+    const server = servingTenant(new SocketIOServer(http, {}, 'nocturne.run', null, SECRET, apiBaseUrl));
+    await server.start();
+    await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+    const client = connectClient(`http://127.0.0.1:${(http.address() as AddressInfo).port}`, {
+      transports: ['websocket'],
+      reconnection: false,
+      extraHeaders: { 'X-Forwarded-Host': 'rhys.nocturne.run' },
+    });
+    clients.push(client);
+    const retro: unknown[] = [];
+    client.on('retroUpdate', (payload: unknown) => retro.push(payload));
+    await new Promise<void>((resolve) => client.once('connect_ack', () => resolve()));
+    if (authorize) await client.emitWithAck('authorize', authorize);
+    return { server, client, retro };
+  }
+
+  it('acks success and sends the last 24 hours of device status, oldest first, read with its credential', async () => {
+    const fetchMock = api([
+      { _id: 'd2', created_at: '2026-12-03T11:55:00Z', mills: Date.UTC(2026, 11, 3, 11, 55) },
+      { _id: 'd1', created_at: '2026-12-03T11:50:00Z', mills: Date.UTC(2026, 11, 3, 11, 50) },
+    ]);
+    const { server, client, retro } = await connected({ client: 'AndroidAPS', token: TOKEN });
+
+    const ack = await client.emitWithAck('loadRetro', { loadedMills: NOW });
+    await vi.waitFor(() => expect(retro).toHaveLength(1));
+
+    expect(ack).toEqual({ result: 'success' });
+    expect(retro).toEqual([{
+      devicestatus: [
+        { _id: 'd1', created_at: '2026-12-03T11:50:00Z', mills: Date.UTC(2026, 11, 3, 11, 50) },
+        { _id: 'd2', created_at: '2026-12-03T11:55:00Z', mills: Date.UTC(2026, 11, 3, 11, 55) },
+      ],
+    }]);
+    const read = devicestatusRead(fetchMock)!;
+    expect(read.url.searchParams.get('find[created_at][$gte]')).toBe('2026-12-02T12:00:00.000Z');
+    expect(read.url.searchParams.get('token')).toBe(TOKEN);
+    expect(read.init).toEqual(expect.objectContaining({ method: 'GET' }));
+    expect(read.init.headers).toEqual(expect.objectContaining({
+      'X-Forwarded-Host': 'rhys.nocturne.run',
+      'Cache-Control': 'no-cache, no-store',
+    }));
+    await server.stop();
+  });
+
+  it('presents an api secret the socket authorized with', async () => {
+    const fetchMock = api([]);
+    const { server, client } = await connected({ client: 'AndroidAPS', secret: 'sha1hash' });
+
+    await client.emitWithAck('loadRetro', {});
+
+    expect(devicestatusRead(fetchMock)!.init.headers).toEqual(expect.objectContaining({ 'api-secret': 'sha1hash' }));
+    await server.stop();
+  });
+
+  it('acks Not permitted and sends nothing when the credential may not read device status', async () => {
+    api(403);
+    const { server, client, retro } = await connected({ client: 'AndroidAPS', token: TOKEN });
+
+    const ack = await client.emitWithAck('loadRetro', {});
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(ack).toEqual({ result: 'Not permitted' });
+    expect(retro).toEqual([]);
+    await server.stop();
+  });
+
+  it('reads as an anonymous caller for a socket that has not authorized', async () => {
+    const fetchMock = api(401);
+    const { server, client } = await connected();
+
+    const ack = await client.emitWithAck('loadRetro', {});
+
+    expect(ack).toEqual({ result: 'Not permitted' });
+    const read = devicestatusRead(fetchMock)!;
+    expect(read.url.searchParams.has('token')).toBe(false);
+    expect(read.init.headers).not.toHaveProperty('api-secret');
+    expect(read.init.headers).not.toHaveProperty('Authorization');
+    await server.stop();
+  });
+
+  it('acks Not permitted on a bridge with no API to read from', async () => {
+    const fetchMock = api([]);
+    const { server, client } = await connected(undefined, null);
+
+    expect(await client.emitWithAck('loadRetro', {})).toEqual({ result: 'Not permitted' });
+    expect(devicestatusRead(fetchMock)).toBeUndefined();
+    await server.stop();
+  });
+
+  it.each([
+    ['no ack', []],
+    ['a last argument that is not a function', [1]],
+  ])('sends the device status to a client that sends %s', async (_case, rest) => {
+    api([{ _id: 'd1', mills: NOW - 60_000 }]);
+    const { server, client, retro } = await connected({ client: 'AndroidAPS', token: TOKEN });
+
+    client.emit('loadRetro', {}, ...rest);
+    await vi.waitFor(() => expect(retro).toEqual([{ devicestatus: [{ _id: 'd1', mills: NOW - 60_000 }] }]));
+    await server.stop();
+  });
+
+  it('refuses a client whose last argument is not a function without an unhandled error', async () => {
+    api(403);
+    const { server, client } = await connected({ client: 'AndroidAPS', token: TOKEN });
+
+    client.emit('loadRetro', {}, 1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(client.connected).toBe(true);
+    await server.stop();
+  });
+
+  it('reads as an anonymous caller for a socket a ticket admitted', async () => {
+    const fetchMock = api(401);
+    const server = servingTenant(new SocketIOServer(createServer(), {}, 'nocturne.run', null, SECRET, 'http://api.internal'));
+    const callback = vi.fn();
+
+    await server.handleLoadRetro(
+      { id: 'sock1', data: { tenantSlug: 'rhys', readmission: { kind: 'ticket' } }, emit: vi.fn() } as never,
+      callback,
+    );
+
+    expect(callback).toHaveBeenCalledWith({ result: 'Not permitted' });
+    const read = devicestatusRead(fetchMock)!;
+    expect(read.url.searchParams.has('token')).toBe(false);
+    expect(read.init.headers).not.toHaveProperty('api-secret');
+    expect(read.init.headers).not.toHaveProperty('Authorization');
+  });
+
+  it('acks success with no device status when the API gives no answer', async () => {
+    api(503);
+    const { server, client, retro } = await connected({ client: 'AndroidAPS', token: TOKEN });
+
+    const ack = await client.emitWithAck('loadRetro', {});
+    await vi.waitFor(() => expect(retro).toHaveLength(1));
+
+    expect(ack).toEqual({ result: 'success' });
+    expect(retro).toEqual([{}]);
+    await server.stop();
+  });
 });
 
 describe('SocketIOServer.handleAuthorize', () => {
@@ -751,6 +1047,19 @@ describe('SocketIOServer.handleAuthorize', () => {
   function admission(body: unknown) {
     return { ok: true, status: 200, json: () => Promise.resolve(body) };
   }
+
+  it('sends no full data to a socket that disconnected while it was read', async () => {
+    const socket = { ...pendingSocket('rhys'), connected: true, emit: vi.fn() };
+    vi.stubGlobal('fetch', vi.fn((url: URL) => {
+      if (url.pathname !== '/api/v2/ddata') return Promise.resolve(admission({ tenantRelay: true, categories: ['entries'] }));
+      socket.connected = false;
+      return Promise.resolve(admission({ sgvs: [] }));
+    }));
+
+    await makeApiServer().handleAuthorize(socket as never, { secret: 'sha1hash' }, vi.fn());
+
+    expect(socket.emit).not.toHaveBeenCalledWith('dataUpdate', expect.anything());
+  });
 
   it('joins the tenant room when the API admits the credential to it', async () => {
     const fetchMock = vi.fn().mockResolvedValue(admission({ tenantRelay: true }));
@@ -982,8 +1291,9 @@ describe('SocketIOServer.handleAuthorize', () => {
 
     await server.handleAuthorize(socket as never, { secret: 'loopfollow-a1b2c3d4e5f60718' }, callback);
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    const [url, init] = fetchMock.mock.calls[1];
+    const probes = fetchMock.mock.calls.filter(([url]) => String(url).includes('/realtime-admission'));
+    expect(probes).toHaveLength(2);
+    const [url, init] = probes[1];
     expect(new URL(String(url)).searchParams.get('token')).toBe('loopfollow-a1b2c3d4e5f60718');
     expect(init.headers['api-secret']).toBeUndefined();
     expect(socket.join).toHaveBeenCalledWith('tenant:rhys');
@@ -1000,8 +1310,9 @@ describe('SocketIOServer.handleAuthorize', () => {
 
     await server.handleAuthorize(socket as never, { secret: 'sha1hash' });
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(new URL(String(fetchMock.mock.calls[0][0])).searchParams.has('token')).toBe(false);
+    const probes = fetchMock.mock.calls.filter(([url]) => String(url).includes('/realtime-admission'));
+    expect(probes).toHaveLength(1);
+    expect(new URL(String(probes[0][0])).searchParams.has('token')).toBe(false);
   });
 
   it('does not present a secret again while the API gives no answer', async () => {
@@ -2149,6 +2460,36 @@ describe('SocketIOServer v3 /alarm broadcast fan-out', () => {
     );
     expectRooms();
     server.getIO()!.close();
+  });
+});
+
+describe('a v3 subscribe whose last argument is not a function', () => {
+  const clients: ClientSocket[] = [];
+
+  afterEach(() => {
+    for (const client of clients.splice(0)) client.disconnect();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(['/storage', '/alarm'])('is refused on %s without an unhandled error', async (namespace) => {
+    vi.stubGlobal('fetch', vi.fn());
+    const http = createServer();
+    const server = servingTenant(new SocketIOServer(http, {}, 'nocturne.run', null, SECRET, 'http://api.internal'));
+    await server.start();
+    await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+    const client = connectClient(`http://127.0.0.1:${(http.address() as AddressInfo).port}${namespace}`, {
+      transports: ['websocket'],
+      reconnection: false,
+      extraHeaders: { 'X-Forwarded-Host': 'rhys.nocturne.run' },
+    });
+    clients.push(client);
+    await new Promise<void>((resolve) => client.once('connect', () => resolve()));
+    const disconnected = new Promise<string>((resolve) => client.once('disconnect', resolve));
+
+    client.emit('subscribe', {}, 1);
+
+    expect(await disconnected).toBe('io server disconnect');
+    await server.stop();
   });
 });
 
