@@ -115,7 +115,7 @@ public class SetupCompletesOnceIntegrationTests : ApiIntegrationTestBase
 
     /// <summary>What a completion that lost the claim is answered: what the setup-open check answers once setup has closed.</summary>
     private static string LoserAnswer(Way way) => way == Way.Passkey
-        ? """409 {"error":"owner_already_exists"}"""
+        ? "409 This tenant already has an owner."
         : "redirect /setup?error=setup_already_complete";
 
     [Theory]

@@ -21,7 +21,7 @@
   import { getMyPermissions } from "#lib/api/generated/myPermissions.generated.remote.js";
   import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
   import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { describeSubmitError, errorFields } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
   import {
@@ -285,11 +285,14 @@
     // Reactive queries auto-fetch when activeId changes
   }
 
+  let fieldErrors = $state<Record<string, string[]>>({});
+
   // --- Configuration save ---
   async function handleSave(config: Record<string, unknown>, newSecrets: Record<string, string>) {
     if (!connectorInfo?.id) return;
 
     saveMessage = null;
+    fieldErrors = {};
 
     try {
       await saveConfiguration({
@@ -323,6 +326,7 @@
       if (primaryAction === "save-and-finish") onComplete?.();
     } catch (e) {
       confirmIdentity.askAfterRefusal(e);
+      fieldErrors = errorFields(e) ?? {};
       saveMessage = {
         type: "error",
         text: describeSubmitError(e, "Failed to save configuration"),
@@ -515,6 +519,7 @@
             {saveLabel}
             lockedKeys={existingConfig?.lockedKeys ?? []}
             {storedConfiguration}
+            {fieldErrors}
             {variant}
             onSave={handleSave}
           />

@@ -101,8 +101,21 @@ public sealed class OidcProviderAdminLockoutTests : IDisposable
     {
         SeedSubject(providers: _google);
 
-        (await _controller.Disable(_google)).Should().BeOfType<ConflictObjectResult>();
+        (await _controller.Disable(_google)).ShouldBeProblem(StatusCodes.Status409Conflict, "would_lock_out_users");
         _providers.Verify(p => p.DisableProviderAsync(It.IsAny<Guid>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task The_refusal_counts_every_account_the_provider_would_strand()
+    {
+        SeedSubject(providers: _google);
+        SeedSubject(providers: _google);
+        SeedSubject(passkey: true, _google);
+
+        var problem = (await _controller.Disable(_google)).ShouldBeProblem(StatusCodes.Status409Conflict, "would_lock_out_users");
+
+        problem.Extensions.Should().Contain("affectedUserCount", 2);
+        problem.Detail.Should().Contain("2 user(s)");
     }
 
     [Fact]
@@ -110,7 +123,7 @@ public sealed class OidcProviderAdminLockoutTests : IDisposable
     {
         SeedSubject(providers: _google);
 
-        (await _controller.Update(_google, Disabling())).Should().BeOfType<ConflictObjectResult>();
+        (await _controller.Update(_google, Disabling())).ShouldBeProblem(StatusCodes.Status409Conflict, "would_lock_out_users");
         _providers.Verify(p => p.UpdateProviderAsync(It.IsAny<OidcProvider>()), Times.Never);
     }
 
@@ -119,7 +132,7 @@ public sealed class OidcProviderAdminLockoutTests : IDisposable
     {
         SeedSubject(providers: _google);
 
-        (await _controller.Delete(_google)).Should().BeOfType<ConflictObjectResult>();
+        (await _controller.Delete(_google)).ShouldBeProblem(StatusCodes.Status409Conflict, "would_lock_out_users");
         _providers.Verify(p => p.DeleteProviderAsync(It.IsAny<Guid>()), Times.Never);
     }
 

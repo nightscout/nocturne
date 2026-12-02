@@ -87,7 +87,7 @@ public class AccessRequestCeremonyTenantIsolationTests : ApiIntegrationTestBase
         var approvedByB = await ownerB.PostAsJsonAsync(
             $"/api/v4/membership-requests/{request.Id}/approve", new { roleIds = new[] { _roleB } });
         approvedByB.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await approvedByB.Content.ReadFromJsonAsync<DecideMembershipRequestResult>())!.Error.Should().Be("Request not found.");
+        (await approvedByB.Content.ReadFromJsonAsync<ProblemDetails>())!.Detail.Should().Be("Request not found.");
 
         (await ownerA.GetFromJsonAsync<List<MembershipRequestDto>>("/api/v4/membership-requests"))
             .Should().ContainSingle(r => r.Id == request.Id, "the owner of B decided nothing");
