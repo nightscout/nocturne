@@ -85,6 +85,8 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
     private sealed class Harness
     {
         private int _glucoseReads;
+        private int _requestGlucoseReads;
+        private readonly AsyncLocal<bool> _onRequest = new();
         private int _pumpReads;
         private int _latestReads;
         private int _scheduleReads;
@@ -102,6 +104,15 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
         public ReportSpecValidator Validator { get; }
 
         public int GlucoseReads => _glucoseReads;
+
+        /// <summary>The glucose reads made on the call path of a pass that <see cref="CountReadsAsRequest"/> marks.</summary>
+        public int RequestGlucoseReads => _requestGlucoseReads;
+
+        /// <summary>
+        /// Marks the calling pass as a request. The background reads it starts carry none of its async locals
+        /// (<see cref="Nocturne.API.Helpers.ExecutionFlow.WithoutFlow{T}"/>), so they are not counted however soon they land.
+        /// </summary>
+        public void CountReadsAsRequest() => _onRequest.Value = true;
 
         /// <summary>Reads of pump snapshots over a range, as the device status dataset reads them.</summary>
         public int PumpReads => _pumpReads;
@@ -271,6 +282,8 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
                 .Returns((DateTime? from, DateTime? to, string? _, string? _, int _, int _, bool _, DateTime? _, Guid? _, CancellationToken _, Guid? _, GlucoseStreams _) =>
                 {
                     Interlocked.Increment(ref _glucoseReads);
+                    if (_onRequest.Value)
+                        Interlocked.Increment(ref _requestGlucoseReads);
                     Interlocked.Increment(ref _roundTrips);
                     Data.TryGetValue(tenant, out var person);
                     if (person?.Defect is { } defect)
