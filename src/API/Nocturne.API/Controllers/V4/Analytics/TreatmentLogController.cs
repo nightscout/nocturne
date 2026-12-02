@@ -5,10 +5,8 @@ using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Contracts.Analytics;
-using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
-using Nocturne.Core.Models.V4;
 using OpenApi.Remote.Attributes;
 
 namespace Nocturne.API.Controllers.V4.Analytics;
@@ -20,9 +18,10 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 /// Every response is an aggregate (record counts and a treatment summary), so the controller sits
 /// behind <see cref="Scope.ReportsRead"/> like <see cref="DataOverviewController"/>. The counts and
 /// the search still expose the records themselves, so each kind is read only when the caller also
-/// holds the category scope its list route requires; share RLS does not cover signed-in members.
+/// holds the category scope its list route requires (<see cref="TreatmentRecordsReader.ScopeOf"/>).
 /// </remarks>
 /// <seealso cref="TreatmentLogFilter"/>
+/// <seealso cref="TreatmentRecordsReader"/>
 [ApiController]
 [Tags("Analytics")]
 [Route("api/v4/treatment-log")]
@@ -30,19 +29,18 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 [RequireScope(Scope.ReportsRead)]
 [ClientPropertyName("treatmentLog")]
 public class TreatmentLogController(
-    IBolusRepository bolusRepository,
-    ICarbIntakeRepository carbIntakeRepository,
-    IBGCheckRepository bgCheckRepository,
-    INoteRepository noteRepository,
-    IDeviceEventRepository deviceEventRepository,
-    IBasalInjectionRepository basalInjectionRepository,
+    TreatmentRecordsReader reader,
     IStatisticsService statisticsService) : ControllerBase
 {
-    /// <summary>
-    /// Records read per kind. Matches what the log's table asks each list route for, so the
-    /// figures cover the same records the table shows.
-    /// </summary>
-    public const int RecordLimit = 10_000;
+    /// <summary>Records read per kind: <see cref="TreatmentRecordsReader.RecordLimit"/>.</summary>
+    public const int RecordLimit = TreatmentRecordsReader.RecordLimit;
+
+    /// <summary>The kinds the log lists.</summary>
+    private static readonly TreatmentRecordKind[] LogKinds =
+    [
+        TreatmentRecordKind.Bolus, TreatmentRecordKind.Carbs, TreatmentRecordKind.BgCheck, TreatmentRecordKind.Note,
+        TreatmentRecordKind.DeviceEvent, TreatmentRecordKind.BasalInjection,
+    ];
 
     /// <summary>
     /// Record counts per kind and the treatment summary over the records the log's filter keeps.
@@ -78,8 +76,10 @@ public class TreatmentLogController(
         if (dayCount < 1)
             return this.BadRequestProblem("dayCount must be at least 1.");
 
+        var read = await reader.ReadAsync(LogKinds, HttpContext.GetGrantedScopes(), from, to, ct);
         var records = TreatmentLogFilter.Apply(
-            await FetchAsync(from, to, HttpContext.GetGrantedScopes(), ct), category, search);
+            new TreatmentLogRecords(read.Boluses, read.CarbIntakes, read.BgChecks, read.Notes, read.DeviceEvents, read.BasalInjections),
+            category, search);
 
         return Ok(new TreatmentLogStats
         {
@@ -88,42 +88,5 @@ public class TreatmentLogController(
                 ? statisticsService.CalculateTreatmentSummary(records.Boluses, records.CarbIntakes, dayCount: dayCount)
                 : null,
         });
-    }
-
-    private async Task<TreatmentLogRecords> FetchAsync(
-        DateTime from, DateTime to, IReadOnlySet<string> granted, CancellationToken ct)
-    {
-        var treatments = AnalyticsReadScopes.Allows(granted, Scope.TreatmentsRead);
-        var devices = AnalyticsReadScopes.Allows(granted, Scope.DevicesRead);
-        var glucose = AnalyticsReadScopes.Allows(granted, Scope.GlucoseRead);
-
-        var boluses = treatments
-            ? bolusRepository.GetAsync(from, to, null, null, RecordLimit, ct: ct)
-            : Task.FromResult(Enumerable.Empty<Bolus>());
-        var carbIntakes = treatments
-            ? carbIntakeRepository.GetAsync(from, to, null, null, RecordLimit, ct: ct)
-            : Task.FromResult(Enumerable.Empty<CarbIntake>());
-        var bgChecks = glucose
-            ? bgCheckRepository.GetAsync(from, to, null, null, RecordLimit, ct: ct)
-            : Task.FromResult(Enumerable.Empty<BGCheck>());
-        var notes = treatments
-            ? noteRepository.GetAsync(from, to, null, null, RecordLimit, ct: ct)
-            : Task.FromResult(Enumerable.Empty<Note>());
-        var deviceEvents = devices
-            ? deviceEventRepository.GetAsync(from, to, null, null, RecordLimit, ct: ct)
-            : Task.FromResult(Enumerable.Empty<DeviceEvent>());
-        var basalInjections = treatments
-            ? basalInjectionRepository.GetAsync(from, to, null, null, RecordLimit, 0, descending: true, ct)
-            : Task.FromResult(Enumerable.Empty<BasalInjection>());
-
-        await Task.WhenAll(boluses, carbIntakes, bgChecks, notes, deviceEvents, basalInjections);
-
-        return new TreatmentLogRecords(
-            [.. await boluses],
-            [.. await carbIntakes],
-            [.. await bgChecks],
-            [.. await notes],
-            [.. await deviceEvents],
-            [.. await basalInjections]);
     }
 }

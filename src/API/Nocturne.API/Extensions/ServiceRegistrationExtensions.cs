@@ -1105,6 +1105,7 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<IAidDetectionStrategy, NoAidStrategy>();
         services.AddScoped<IAidMetricsService, AidMetricsService>();
         services.AddScoped<AidSystemMetricsReader>();
+        services.AddScoped<TreatmentRecordsReader>();
         services.AddScoped<InsulinDeliveryReader>();
         services.AddScoped<RangeAnalyticsReader>();
         services.AddScoped<PunchCardReader>();
