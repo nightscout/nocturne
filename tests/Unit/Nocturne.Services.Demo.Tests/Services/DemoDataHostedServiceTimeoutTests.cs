@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
-using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -151,45 +150,30 @@ public class DemoDataHostedServiceTimeoutTests
     }
 
     [Fact]
-    public async Task A_regenerate_whose_reset_fails_answers_a_problem_naming_the_reset()
+    public async Task A_requested_regeneration_whose_reset_fails_seeds_nothing()
     {
         var api = new TimeoutApi(Now) { RefuseOn = (call, _) => call == Reset };
 
         await using var run = await RunAsync(api, new DemoModeConfiguration());
-        var outcome = await run.Service.RegenerateDataAsync(CancellationToken.None);
+        run.Service.RequestRegeneration();
+        await run.AdvanceUntilAsync(
+            "the requested reset to fail",
+            () => run.Logger.Warnings.Any(w => w.StartsWith("Failed to reset the demo tenant", StringComparison.Ordinal)));
 
-        outcome.Should().Be(DemoRegeneration.ResetFailed);
-        var problem = DemoRegenerationResults.For(outcome, () => new { }).Should().BeOfType<ProblemHttpResult>().Subject;
-        problem.StatusCode.Should().Be(502);
-        problem.ProblemDetails.Detail.Should().Contain("reset failed");
         api.CountOf(Seed).Should().Be(0);
     }
 
     [Fact]
-    public async Task A_reconfigure_whose_seed_fails_answers_a_problem_naming_the_seed_and_still_resumes()
+    public async Task A_reconfigure_whose_seed_fails_still_resumes()
     {
         var api = new TimeoutApi(Now) { RefuseOn = (call, _) => call == Seed };
 
         await using var run = await RunAsync(api, new DemoModeConfiguration());
-        var outcome = await run.Service.ReconfigureAsync(CancellationToken.None);
+        run.Service.Reconfigure();
+        await run.AdvanceUntilAsync(
+            "the refused seed and the resume", () => api.CountOf(Seed) >= 1 && run.Service.State == DemoServiceState.Running);
 
-        outcome.Should().Be(DemoRegeneration.SeedFailed);
-        var problem = DemoRegenerationResults.For(outcome, () => new { }).Should().BeOfType<ProblemHttpResult>().Subject;
-        problem.StatusCode.Should().Be(502);
-        problem.ProblemDetails.Detail.Should().Contain("seeding");
-        run.Service.State.Should().Be(DemoServiceState.Running);
-    }
-
-    [Fact]
-    public async Task A_reconfigure_that_regenerates_answers_ok()
-    {
-        var api = new TimeoutApi(Now);
-
-        await using var run = await RunAsync(api, new DemoModeConfiguration());
-        var outcome = await run.Service.ReconfigureAsync(CancellationToken.None);
-
-        outcome.Should().Be(DemoRegeneration.Regenerated);
-        DemoRegenerationResults.For(outcome, () => new { }).Should().BeOfType<Ok<object>>();
+        run.Logger.Errors.Should().Contain("Failed to seed the demo sample set");
     }
 
     [Fact]
@@ -390,6 +374,8 @@ public class DemoDataHostedServiceTimeoutTests
                     },
                 }),
                 Reset => ResetOk(),
+                "POST /api/v4/admin/demo/seed-extras" or PersonSeed or "GET /api/v4/admin/demo/seed-status" =>
+                    Ok(new { lastCompletedAt = Clock.GetUtcNow() }),
                 _ => Ok(new { }),
             };
 

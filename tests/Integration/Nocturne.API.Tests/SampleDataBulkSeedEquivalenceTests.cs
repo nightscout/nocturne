@@ -28,8 +28,8 @@ namespace Nocturne.API.Tests;
 /// generated history went through the upload services in time order, 500 records a batch, as seeds wrote it before.
 /// </summary>
 /// <remarks>
-/// Row ids, correlation ids, device ids and write times are minted per write and so left out; the devices
-/// themselves are compared by what they are.
+/// Row ids, correlation ids and write times are minted per write and so left out. A device id is minted per tenant,
+/// so a row's device is compared by what it names: its category, manufacturer, model and serial.
 /// </remarks>
 [Collection(ApiIntegrationShards.Five)]
 public sealed class SampleDataBulkSeedEquivalenceTests(
@@ -40,9 +40,11 @@ public sealed class SampleDataBulkSeedEquivalenceTests(
     private const string Actor = "test:seed-equivalence";
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-10-30T12:02:00Z", CultureInfo.InvariantCulture);
 
+    private static readonly HashSet<string> DeviceKeys = new(StringComparer.OrdinalIgnoreCase) { "deviceId", "patientDeviceId" };
+
     private static readonly HashSet<string> Unrepeatable = new(StringComparer.OrdinalIgnoreCase)
     {
-        "id", "_id", "identifier", "correlationId", "correlation_id", "deviceId", "patientDeviceId",
+        "id", "_id", "identifier", "correlationId", "correlation_id",
         "srvCreated", "srvModified", "srv_created", "srv_modified", "sysCreatedAt", "sysUpdatedAt",
         "createdAt", "updatedAt", "modifiedAt", "openedArrival", "timeOfAnalysis",
     };
@@ -95,18 +97,22 @@ public sealed class SampleDataBulkSeedEquivalenceTests(
         var services = scope.ServiceProvider;
         var from = Now.UtcDateTime.AddDays(-Days - 1);
         var to = Now.UtcDateTime;
-        var reads = new Dictionary<string, List<string>>();
+        var reads = new Dictionary<string, List<JsonNode?>>();
 
-        reads["sensor glucose, every stream"] = Rows(await services.GetRequiredService<ISensorGlucoseRepository>()
+        reads["sensor glucose, every stream"] = Nodes(await services.GetRequiredService<ISensorGlucoseRepository>()
             .GetAsync(from, to, device: null, source: null, limit: 10_000, offset: 0, descending: false));
-        reads["entries"] = Rows(await services.GetRequiredService<IEntryService>().GetEntriesAsync(find: null, count: 10_000, skip: 0));
-        reads["treatments"] = Rows(await services.GetRequiredService<ITreatmentService>().GetTreatmentsAsync(find: null, count: 10_000, skip: 0));
-        reads["device statuses"] = Rows(await services.GetRequiredService<IDeviceStatusService>()
+        reads["entries"] = Nodes(await services.GetRequiredService<IEntryService>().GetEntriesAsync(find: null, count: 10_000, skip: 0));
+        reads["treatments"] = Nodes(await services.GetRequiredService<ITreatmentService>().GetTreatmentsAsync(find: null, count: 10_000, skip: 0));
+        reads["device statuses"] = Nodes(await services.GetRequiredService<IDeviceStatusService>()
             .GetDeviceStatusesAsync(FindQuery.Empty, 10_000, 0, CancellationToken.None));
-        reads["state spans"] = Rows(await services.GetRequiredService<IStateSpanService>()
+        reads["aps snapshots"] = Nodes(await services.GetRequiredService<IApsSnapshotRepository>()
+            .GetAsync(from, to, device: null, source: null, limit: 10_000, offset: 0, descending: false));
+        reads["pump snapshots"] = Nodes(await services.GetRequiredService<IPumpSnapshotRepository>()
+            .GetAsync(from, to, device: null, source: null, limit: 10_000, offset: 0, descending: false));
+        reads["state spans"] = Nodes(await services.GetRequiredService<IStateSpanService>()
             .GetStateSpansAsync(from: from, to: to.AddDays(1), count: 10_000));
-        reads["devices"] = Rows((await services.GetRequiredService<IPatientDeviceRepository>().GetAllAsync())
-            .Select(d => new { d.DeviceCategory, d.Manufacturer, d.Model, d.SerialNumber }));
+        var patientDevices = (await services.GetRequiredService<IPatientDeviceRepository>().GetAllAsync()).ToList();
+        reads["devices"] = Nodes(patientDevices.Select(d => new { d.DeviceCategory, d.Manufacturer, d.Model, d.SerialNumber }));
 
         var iob = services.GetRequiredService<IIobCobReader>();
         var totals = new List<object>();
@@ -115,11 +121,24 @@ public sealed class SampleDataBulkSeedEquivalenceTests(
             var reading = await iob.ReadTotalAsync(at.ToUnixTimeMilliseconds(), live: false);
             totals.Add(new { at, reading.Iob, reading.Cob });
         }
-        reads["iob and cob, hourly"] = Rows(totals);
+        reads["iob and cob, hourly"] = Nodes(totals);
 
-        reads["range analytics"] = Rows([await services.GetRequiredService<RangeAnalyticsReader>()
+        reads["range analytics"] = Nodes([await services.GetRequiredService<RangeAnalyticsReader>()
             .ReadAsync(Now.UtcDateTime.AddDays(-Days), to, DiabetesPopulation.Type1Adult, null, CancellationToken.None)]);
-        return reads;
+
+        var named = patientDevices.ToDictionary(
+            d => d.Id.ToString(), d => $"patient device {d.DeviceCategory} {d.Manufacturer} {d.Model} {d.SerialNumber}");
+        var deviceRepository = services.GetRequiredService<IDeviceRepository>();
+        foreach (var id in reads.Values.SelectMany(rows => rows).SelectMany(DeviceIds).Distinct().Where(id => !named.ContainsKey(id)))
+        {
+            named[id] = await deviceRepository.GetByIdAsync(Guid.Parse(id)) is { } device
+                ? $"device {device.Category} {device.Type} {device.Serial}"
+                : $"no stored device";
+        }
+
+        return reads.ToDictionary(
+            read => read.Key,
+            read => read.Value.Select(row => Scrubbed(row, named)?.ToJsonString() ?? "null").Order(StringComparer.Ordinal).ToList());
     }
 
     private static string? Difference(string read, List<string> bulk, List<string> reference)
@@ -133,10 +152,21 @@ public sealed class SampleDataBulkSeedEquivalenceTests(
             + $"First only reference: {onlyReference.FirstOrDefault()}";
     }
 
-    private static List<string> Rows<T>(IEnumerable<T> rows) =>
-        [.. rows.Select(row => Scrubbed(JsonSerializer.SerializeToNode(row))?.ToJsonString() ?? "null").Order(StringComparer.Ordinal)];
+    private static List<JsonNode?> Nodes<T>(IEnumerable<T> rows) => [.. rows.Select(row => JsonSerializer.SerializeToNode(row))];
 
-    private static JsonNode? Scrubbed(JsonNode? node)
+    private static IEnumerable<string> DeviceIds(JsonNode? node) => node switch
+    {
+        JsonObject obj => obj.SelectMany(p => DeviceKeys.Contains(p.Key) && p.Value is JsonValue value
+            && value.TryGetValue<string>(out var id) ? [id] : DeviceIds(p.Value)),
+        JsonArray array => array.SelectMany(DeviceIds),
+        _ => [],
+    };
+
+    /// <summary>
+    /// <paramref name="node"/> without its unrepeatable fields, each device id replaced by what
+    /// <paramref name="named"/> names it.
+    /// </summary>
+    private static JsonNode? Scrubbed(JsonNode? node, IReadOnlyDictionary<string, string> named)
     {
         switch (node)
         {
@@ -145,13 +175,15 @@ public sealed class SampleDataBulkSeedEquivalenceTests(
                 {
                     if (Unrepeatable.Contains(key))
                         obj.Remove(key);
+                    else if (DeviceKeys.Contains(key) && obj[key] is JsonValue value && value.TryGetValue<string>(out var id))
+                        obj[key] = named[id];
                     else
-                        Scrubbed(obj[key]);
+                        Scrubbed(obj[key], named);
                 }
                 break;
             case JsonArray array:
                 foreach (var item in array)
-                    Scrubbed(item);
+                    Scrubbed(item, named);
                 break;
         }
 

@@ -673,18 +673,6 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         _pumpRepo.GetArrivalsAsync(from, storedAfter, count, ct);
 
     /// <inheritdoc />
-    public async Task FoldInsertedPumpModesAsync(IReadOnlyList<V4Models.PumpSnapshot> inserted, CancellationToken ct = default)
-    {
-        if (inserted.Count == 0)
-            return;
-
-        var result = new DeviceStatusDecomposition();
-        var spans = new SpanState(await PumpModeSpansAroundAsync(inserted, ct));
-        await FoldPumpModesAsync(inserted, spans, result.SpanOwners, ct);
-        await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, ct);
-    }
-
-    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
         IReadOnlyCollection<Guid> snapshotIds, CancellationToken ct = default)
     {

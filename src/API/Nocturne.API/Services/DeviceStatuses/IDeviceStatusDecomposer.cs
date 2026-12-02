@@ -54,21 +54,13 @@ internal interface IDeviceStatusDecomposer
     /// The snapshots, extras and sensor state reports <paramref name="statuses"/> decompose into when none
     /// of them is stored yet, built and attributed to devices as <see cref="DecomposeBatchAsync"/> builds
     /// them, each status under a fresh correlation id. Nothing is written but the devices' seen windows:
-    /// the caller inserts the rows, then folds their pump modes (<see cref="FoldInsertedPumpModesAsync"/>).
+    /// the caller inserts the rows, then folds their pump modes (<see cref="ReplayPumpModesAsync"/>).
     /// </summary>
     /// <exception cref="ArgumentException">
     /// A status carries an override or was sent with <c>isValid: false</c>, which settle against stored rows.
     /// </exception>
     Task<UnstoredStatuses> MapUnstoredAsync(
         IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken ct = default);
-
-    /// <summary>
-    /// Folds pump snapshots the caller inserted itself into the pump-mode and suspension spans, as
-    /// <see cref="DecomposeBatchAsync"/> folds those it stores: each against the newest stored snapshot
-    /// dated before it. Folding in time order, as a stream of uploads arrives, gives the spans the uploads
-    /// would have.
-    /// </summary>
-    Task FoldInsertedPumpModesAsync(IReadOnlyList<PumpSnapshot> inserted, CancellationToken ct = default);
 
     /// <inheritdoc cref="Nocturne.Core.Contracts.DeviceStatuses.IDeviceStatusService.PumpSuspensionWindowStartAsync"/>
     Task<DateTime> PumpSuspensionWindowStartAsync(DateTime from, DateTime through, CancellationToken ct = default);

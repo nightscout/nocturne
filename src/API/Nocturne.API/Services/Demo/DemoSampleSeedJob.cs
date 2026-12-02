@@ -16,7 +16,9 @@ namespace Nocturne.API.Services.Demo;
 /// <remarks>
 /// A run that failed or whose process died left part of a history behind. On the host, which is seeded only after a
 /// reset has emptied it, any demo row a run finds is such a part and is purged before the seed; a person's seed
-/// purges its own when the tenant holds no sample timeline yet.
+/// purges its own when the tenant holds no sample timeline yet. A seed that failed <see cref="DemoClinic.SeedAttempts"/>
+/// runs is given up rather than purged and rewritten again, since a failure that repeats would otherwise wipe the
+/// realtime readings the demo service posted since, every few minutes and for good.
 /// </remarks>
 internal sealed class DemoSampleSeedJob(ILogger<DemoSampleSeedJob> logger) : IScheduledJob
 {
@@ -31,6 +33,13 @@ internal sealed class DemoSampleSeedJob(ILogger<DemoSampleSeedJob> logger) : ISc
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
+        if (run.Attempts >= DemoClinic.SeedAttempts)
+        {
+            logger.LogError(
+                "The demo seed of tenant {TenantId} failed {Attempts} times; giving it up", run.Tenant!.TenantId, run.Attempts);
+            return JobOutcome.Done;
+        }
+
         var tenants = run.Services.GetRequiredService<ITenantRepository>();
         if (await tenants.GetAsync(run.Tenant!.TenantId, ct) is not { IsDemo: true, DemoConfig: { } demo } tenant)
         {

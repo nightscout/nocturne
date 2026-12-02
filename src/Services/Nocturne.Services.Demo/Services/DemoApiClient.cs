@@ -27,11 +27,17 @@ public sealed class DemoApiClient
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
+    /// <summary>The named client <see cref="ResetAsync"/> goes through, with a timeout of its own.</summary>
+    internal const string ResetClient = "DemoReset";
+
+    /// <summary>
+    /// How long a reset may take. It deletes the host's whole history in one transaction: 3.8 s locally for a 365-day
+    /// host, about a minute at the fifteen times slower production runs, so ten minutes leaves room for a larger one.
+    /// </summary>
+    internal static readonly TimeSpan ResetTimeout = TimeSpan.FromMinutes(10);
+
     /// <summary>How often a seed is polled while it runs.</summary>
     internal static readonly TimeSpan SeedPollInterval = TimeSpan.FromSeconds(5);
-
-    /// <summary>The failed runs in a row after which a seed is reported failed. The API's job keeps trying it.</summary>
-    internal const int SeedAttempts = 3;
 
     /// <summary>The failed status reads in a row after which a seed being followed is given up.</summary>
     internal const int SeedPollFailures = 12;
@@ -288,7 +294,7 @@ public sealed class DemoApiClient
     /// </summary>
     public async Task ResetAsync(CancellationToken ct)
     {
-        var client = _httpClientFactory.CreateClient("DemoAdmin");
+        var client = _httpClientFactory.CreateClient(ResetClient);
         var response = await client.PostAsync("api/v4/admin/demo/reset", null, ct);
         response.EnsureSuccessStatusCode();
         _logger.LogInformation("Reset demo tenant (data + configuration) via API");
@@ -323,22 +329,26 @@ public sealed class DemoApiClient
     }
 
     /// <summary>
-    /// Seeds the full sample set server-side through the admin endpoint (glucose, treatments, device status, therapy
-    /// profile, and every lifestyle type), returning once the API's seed job has finished.
+    /// Requests the seed of the host's full sample set server-side through the admin endpoint (glucose, treatments,
+    /// device status, therapy profile, and every lifestyle type). The API's seed job runs it, newest day first;
+    /// <see cref="WaitForNewestDayAsync"/> and <see cref="WaitForSeedAsync"/> follow it.
     /// </summary>
-    /// <exception cref="DemoSeedFailedException">The job failed <see cref="SeedAttempts"/> runs in a row.</exception>
-    public Task SeedAsync(int days, CancellationToken ct) => RequestSeedAsync(new { days }, person: null, ct);
+    /// <returns>Where the seed stands once requested.</returns>
+    public Task<DemoSeedStatus> RequestSeedAsync(int days, CancellationToken ct) => RequestAsync(new { days }, ct);
 
     /// <summary>
-    /// Seeds one person of the demo clinic from their archetype, as <see cref="SeedAsync"/> seeds the host. The API
-    /// leaves a person who is already seeded as they are.
+    /// Seeds one person of the demo clinic from their archetype, returning once the API's seed job has finished. The
+    /// API leaves a person who is already seeded as they are.
     /// </summary>
-    /// <param name="person">The <see cref="Nocturne.Core.Models.Demo.DemoClinicPerson.Key"/> of the person.</param>
+    /// <param name="person">The <see cref="DemoClinicPerson.Key"/> of the person.</param>
     /// <param name="days">The days of history to seed.</param>
     /// <param name="ct">Cancels the request and the wait, not the seed.</param>
-    /// <inheritdoc cref="SeedAsync" path="/exception"/>
-    public Task SeedPersonAsync(string person, int days, CancellationToken ct) =>
-        RequestSeedAsync(new { days, person }, person, ct);
+    /// <exception cref="DemoSeedFailedException">The job failed <see cref="DemoClinic.SeedAttempts"/> runs in a row.</exception>
+    public async Task SeedPersonAsync(string person, int days, CancellationToken ct)
+    {
+        await WaitForSeedAsync(person, await RequestAsync(new { days, person }, ct), ct);
+        _logger.LogInformation("Seeded demo clinic person {Person} via API", person);
+    }
 
     /// <summary>Where the seed of the host, or of the clinic person <paramref name="person"/> names, stands.</summary>
     public async Task<DemoSeedStatus> GetSeedStatusAsync(string? person, CancellationToken ct)
@@ -350,17 +360,34 @@ public sealed class DemoApiClient
     }
 
     /// <summary>
-    /// Returns once the seed <paramref name="status"/> describes has finished, reading it again every
-    /// <see cref="SeedPollInterval"/>. A read that fails is tried again at the next poll, up to
-    /// <see cref="SeedPollFailures"/> in a row.
+    /// Returns once the seed <paramref name="status"/> describes has finished (<see cref="DemoSeedStatus.Finished"/>).
+    /// A status with no row behind it, as when a reset deleted the row, has not: it is read again until a row
+    /// finishes, or until <paramref name="ct"/> stops the wait.
     /// </summary>
-    /// <inheritdoc cref="SeedAsync" path="/exception"/>
-    public async Task WaitForSeedAsync(string? person, DemoSeedStatus status, CancellationToken ct)
+    /// <inheritdoc cref="SeedPersonAsync" path="/exception"/>
+    public Task WaitForSeedAsync(string? person, DemoSeedStatus status, CancellationToken ct) =>
+        WaitAsync(person, status, s => Task.FromResult(s.Finished), ct);
+
+    /// <summary>
+    /// Returns once the host holds a reading, which its seed writes in its first, newest day, or once the seed
+    /// <paramref name="status"/> describes is no longer running, so a reset that deleted its row never holds the
+    /// caller.
+    /// </summary>
+    /// <inheritdoc cref="SeedPersonAsync" path="/exception"/>
+    public Task WaitForNewestDayAsync(DemoSeedStatus status, CancellationToken ct) =>
+        WaitAsync(person: null, status, async s => !s.Pending || await HoldsReadingsAsync(ct), ct);
+
+    /// <summary>
+    /// Reads the seed's status again every <see cref="SeedPollInterval"/> until <paramref name="done"/>. A read that
+    /// fails is tried again at the next poll, up to <see cref="SeedPollFailures"/> in a row.
+    /// </summary>
+    private async Task WaitAsync(
+        string? person, DemoSeedStatus status, Func<DemoSeedStatus, Task<bool>> done, CancellationToken ct)
     {
         var failedPolls = 0;
-        while (status.Pending)
+        while (!await done(status))
         {
-            if (status.Attempts >= SeedAttempts)
+            if (status.Attempts >= DemoClinic.SeedAttempts)
                 throw new DemoSeedFailedException(person, status);
 
             await Task.Delay(SeedPollInterval, _time, ct);
@@ -376,15 +403,26 @@ public sealed class DemoApiClient
         }
     }
 
-    private async Task RequestSeedAsync(object request, string? person, CancellationToken ct)
+    private async Task<bool> HoldsReadingsAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await GetEdgeReadingAsync("timestamp_desc", ct) is not null;
+        }
+        catch (HttpRequestException ex)
+        {
+            _logger.LogWarning(ex, "Failed to read the demo glucose history while waiting on its seed");
+            return false;
+        }
+    }
+
+    private async Task<DemoSeedStatus> RequestAsync(object request, CancellationToken ct)
     {
         var client = _httpClientFactory.CreateClient("DemoAdmin");
         var response = await client.PostAsJsonAsync("api/v4/admin/demo/seed-extras", request, SerializerOptions, ct);
         response.EnsureSuccessStatusCode();
-        var status = await response.Content.ReadFromJsonAsync<DemoSeedStatus>(SerializerOptions, ct)
+        return await response.Content.ReadFromJsonAsync<DemoSeedStatus>(SerializerOptions, ct)
             ?? throw new HttpRequestException("The seed request came back without its status.");
-        await WaitForSeedAsync(person, status, ct);
-        _logger.LogInformation("Seeded the demo sample set of {Tenant} via API", person ?? "the host");
     }
 
     private static string? Serialize<T>(T? value) =>
@@ -407,10 +445,14 @@ internal sealed class SensorGlucoseItem
 /// <param name="Pending">Whether the seed is still to run or running.</param>
 /// <param name="Attempts">How many runs in a row have failed.</param>
 /// <param name="LastError">The last failed run's error.</param>
-/// <param name="LastCompletedAt">When a seed last finished.</param>
-public sealed record DemoSeedStatus(bool Pending, int Attempts, string? LastError, DateTimeOffset? LastCompletedAt);
+/// <param name="LastCompletedAt">When a seed last finished; null while the tenant has no seed row.</param>
+public sealed record DemoSeedStatus(bool Pending, int Attempts, string? LastError, DateTimeOffset? LastCompletedAt)
+{
+    /// <summary>Whether a seed finished. A tenant with no seed row is neither running one nor finished.</summary>
+    public bool Finished => !Pending && LastCompletedAt is not null;
+}
 
-/// <summary>The API's seed job failed <see cref="DemoApiClient.SeedAttempts"/> runs in a row; it keeps trying.</summary>
+/// <summary>The API's seed job failed <see cref="DemoClinic.SeedAttempts"/> runs in a row, after which it gives up.</summary>
 public sealed class DemoSeedFailedException(string? person, DemoSeedStatus status)
     : Exception($"The demo seed of {person ?? "the host"} failed {status.Attempts} times: {status.LastError}");
 

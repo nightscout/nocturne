@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Demo;
+using Nocturne.API.Services.Seeding;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -224,8 +225,8 @@ public class DemoAdminController : ControllerBase
         if (await FindSeededTenantAsync(request?.Person, ct) is not { } tenant)
             return NotFound();
 
-        await _tenants.UpdateAsync(
-            tenant.Id, new TenantEdit(DemoConfig: new DemoConfigEdit(BackfillDays: request?.Days ?? 7)), ct);
+        var days = Math.Clamp(request?.Days ?? 7, 1, SampleDataSeeder.MaxDays);
+        await _tenants.UpdateAsync(tenant.Id, new TenantEdit(DemoConfig: new DemoConfigEdit(BackfillDays: days)), ct);
         await ledger.RequestAsync(DemoSampleSeedJob.JobName, tenant.Id, ct);
         return Accepted(StatusOf(await ledger.FindAsync(DemoSampleSeedJob.JobName, tenant.Id, ct)));
     }
@@ -302,13 +303,16 @@ public record DemoDeleteResultDto(long DeletedCount);
 
 public record DemoResetResultDto(Guid TenantId);
 
-/// <param name="Days">The days of history to seed.</param>
+/// <param name="Days">The days of history to seed, held to 1 through 365.</param>
 /// <param name="Person">The <see cref="DemoClinicPerson.Key"/> of the demo clinic person to seed; null for the demo host.</param>
 public record DemoSeedExtrasDto(int Days = 7, string? Person = null);
 
 /// <summary>Where a demo tenant's seed (<see cref="DemoSampleSeedJob"/>) stands.</summary>
-/// <param name="Pending">Whether a seed is still to run or running; false once it finished, and before any was requested.</param>
+/// <param name="Pending">
+/// Whether a seed is still to run or running; false once it finished, and when none was requested or a reset deleted
+/// its row, which <paramref name="LastCompletedAt"/> tells apart.
+/// </param>
 /// <param name="Attempts">How many runs in a row have failed; the job tries again after each.</param>
 /// <param name="LastError">The last failed run's error.</param>
-/// <param name="LastCompletedAt">When a seed last finished.</param>
+/// <param name="LastCompletedAt">When a seed last finished; null while the tenant has no seed row.</param>
 public record DemoSeedStatusDto(bool Pending, int Attempts, string? LastError, DateTimeOffset? LastCompletedAt);

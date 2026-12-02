@@ -63,6 +63,21 @@ public class DemoAdminSeedTests
         _ledger.Verify(l => l.RequestAsync(DemoSampleSeedJob.JobName, HostId, It.IsAny<CancellationToken>()));
     }
 
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(-5, 1)]
+    [InlineData(366, 365)]
+    [InlineData(10_000, 365)]
+    public async Task A_seed_stores_its_days_held_to_what_the_seeder_writes(int requested, int stored)
+    {
+        RowIs(HostId, Row(HostId, DateTimeOffset.UtcNow));
+
+        await Controller().SeedExtras(new DemoSeedExtrasDto(Days: requested), _ledger.Object, CancellationToken.None);
+
+        _tenants.Verify(t => t.UpdateAsync(
+            HostId, It.Is<TenantEdit>(e => e.DemoConfig!.BackfillDays == stored), It.IsAny<CancellationToken>()));
+    }
+
     [Fact]
     public async Task A_person_seed_requests_the_job_for_that_persons_tenant()
     {

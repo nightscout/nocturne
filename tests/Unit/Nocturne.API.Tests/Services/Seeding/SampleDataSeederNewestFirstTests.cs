@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Seeding;
 using Nocturne.Core.Contracts.Multitenancy;
 
@@ -13,8 +14,9 @@ public class SampleDataSeederNewestFirstTests : IDisposable
 
     public void Dispose() => _harness.Dispose();
 
-    private Task<SampleDataSeedResult> SeedAsync() => _harness.CreateSeeder().SeedAsync(
-        new TenantContext(SampleDataSeederHarness.TenantId, "test", "Test", true, false), Days, ownerSubjectId: null);
+    private static readonly TenantContext Tenant = new(SampleDataSeederHarness.TenantId, "test", "Test", true, false);
+
+    private Task<SampleDataSeedResult> SeedAsync() => _harness.CreateSeeder().SeedAsync(Tenant, Days, ownerSubjectId: null);
 
     [Fact]
     public async Task The_first_chunk_is_the_newest_day()
@@ -59,5 +61,53 @@ public class SampleDataSeederNewestFirstTests : IDisposable
         ids.Should().OnlyHaveUniqueItems();
         _harness.History.Chunks.SelectMany(c => c.Statuses).Select(s => s.Id).Should().OnlyHaveUniqueItems();
         _harness.History.Completions.Should().Be(1, "the pump modes are folded once, after the last chunk");
+    }
+
+    [Fact]
+    public async Task A_seed_cancelled_while_it_writes_the_older_days_writes_no_further_chunk()
+    {
+        using var cancel = new CancellationTokenSource();
+        var seeder = _harness.CreateSeeder();
+        _harness.History.BeforeChunk = (index, _) =>
+        {
+            if (index == 1)
+                cancel.Cancel();
+            return Task.CompletedTask;
+        };
+
+        var seeding = () => seeder.SeedAsync(Tenant, Days, ownerSubjectId: null, ct: cancel.Token);
+
+        await seeding.Should().ThrowAsync<OperationCanceledException>();
+        _harness.History.Chunks.Should().HaveCount(2, "the older chunk being written when the seed was cancelled is the last");
+    }
+
+    [Fact]
+    public async Task The_alarm_history_follows_the_generated_glucose()
+    {
+        var result = await SeedAsync();
+
+        result.AlertExcursions.Should().BePositive("two weeks of the generated glucose cross the alarm thresholds");
+    }
+
+    [Fact]
+    public async Task The_newest_days_meals_list_their_foods_before_the_older_history_and_every_meal_after_it()
+    {
+        int? linkedBeforeOlderHistory = null;
+        var seeder = _harness.CreateSeeder();
+        _harness.History.BeforeChunk = async (index, ct) =>
+        {
+            if (index != 1)
+                return;
+            await using var db = _harness.Db.CreateContext();
+            linkedBeforeOlderHistory = await db.TreatmentFoods.CountAsync(ct);
+        };
+
+        await seeder.SeedAsync(Tenant, Days, ownerSubjectId: null);
+
+        linkedBeforeOlderHistory.Should().BePositive("the newest day's meals list their foods before the older history");
+        var newestDay = _harness.History.Chunks[0].Entries.Min(e => e.Mills).ToUtcDateTime();
+        await using var read = _harness.Db.CreateContext();
+        var linkedMeals = await read.TreatmentFoods.Select(f => f.CarbIntake!.Timestamp).ToListAsync();
+        linkedMeals.Should().Contain(at => at < newestDay, "an older meal lists its foods once its intake is stored");
     }
 }

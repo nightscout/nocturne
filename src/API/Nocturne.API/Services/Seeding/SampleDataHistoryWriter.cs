@@ -5,7 +5,6 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
-using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Seeding;
 
@@ -45,8 +44,9 @@ internal interface ISampleDataHistoryWriter
 /// (<see cref="IEntryDecomposer.MapUnstoredAsync"/>, <see cref="IDeviceStatusDecomposer.MapUnstoredAsync"/>)
 /// and inserted with one bulk create per table, which runs each table's own derivations: stream flags in
 /// its transaction, duplicate links and the change report after it. Treatments are imported through
-/// <see cref="ITreatmentService"/>. The pump-mode spans are folded once every chunk is in, oldest first,
-/// so a chunk written ahead of older ones folds as the stream of uploads would have.
+/// <see cref="ITreatmentService"/>. The pump-mode spans are folded once every chunk is in, oldest first, by the
+/// replay a refold runs (<see cref="IDeviceStatusDecomposer.ReplayPumpModesAsync"/>), so a chunk written ahead of
+/// older ones folds as the stream of uploads would have.
 /// </summary>
 /// <remarks>
 /// A record whose legacy id a stored row carries is skipped by the bulk create, so a range written again
@@ -68,7 +68,7 @@ internal sealed class SampleDataHistoryWriter(
 {
     internal const int ChunkSize = 5_000;
 
-    private readonly List<PumpSnapshot> _insertedPumps = [];
+    private readonly List<(DateTime At, Guid Id)> _insertedPumps = [];
 
     public async Task WriteAsync(SampleDataChunk chunk, string dataSource, CancellationToken ct)
     {
@@ -94,8 +94,8 @@ internal sealed class SampleDataHistoryWriter(
 
     public async Task CompleteAsync(CancellationToken ct)
     {
-        foreach (var batch in _insertedPumps.OrderBy(p => p.Timestamp).Chunk(ChunkSize))
-            await statuses.FoldInsertedPumpModesAsync(batch, ct);
+        foreach (var batch in _insertedPumps.OrderBy(p => p.At).Chunk(ChunkSize))
+            await statuses.ReplayPumpModesAsync([.. batch.Select(p => p.Id)], ct);
         _insertedPumps.Clear();
     }
 
@@ -120,7 +120,7 @@ internal sealed class SampleDataHistoryWriter(
         var aps = (await apsSnapshots.BulkCreateAsync(mapped.Aps, WriteOrigin.Backfill, ct)).ToList();
         var pumps = (await pumpSnapshots.BulkCreateAsync(mapped.Pumps, WriteOrigin.Backfill, ct)).ToList();
         var uploaders = (await uploaderSnapshots.BulkCreateAsync(mapped.Uploaders, WriteOrigin.Backfill, ct)).ToList();
-        _insertedPumps.AddRange(pumps);
+        _insertedPumps.AddRange(pumps.Select(p => (p.Timestamp, p.Id)));
         await closedLoop.AfterSnapshotsWrittenAsync(aps, ct);
 
         var groups = aps.Select(a => a.CorrelationId)
