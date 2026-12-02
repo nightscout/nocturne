@@ -2,7 +2,6 @@ using Nocturne.Connectors.CareLink.Configurations;
 using Nocturne.Connectors.CareLink.Models;
 using Nocturne.Connectors.CareLink.Utilities;
 using Nocturne.Connectors.Core.Utilities;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using BolusType = Nocturne.Core.Models.V4.BolusType;
@@ -16,7 +15,7 @@ namespace Nocturne.Connectors.CareLink.Mappers;
 /// </summary>
 /// <remarks>
 /// Pure functions. The caller computes <c>pumpOffsetMs</c> once per sync via
-/// <see cref="CareLinkTimestampParser.CalculatePumpOffsetMs"/> and every marker timestamp is parsed
+/// <see cref="CareLinkPumpOffset.Resolve"/> and every marker timestamp is parsed
 /// against it, mirroring <see cref="CareLinkSensorGlucoseMapper"/>. Dedup keys are built from stable
 /// fields only (never the array <c>index</c>, which is position-dependent and reshuffles per sync).
 /// </remarks>

@@ -23,7 +23,7 @@ public class CareLinkLegacyIdTests
             MedicalDeviceFamily = "BLE",
         };
 
-        new CareLinkSensorGlucoseMapper(NullLogger.Instance).Map(data)
+        new CareLinkSensorGlucoseMapper(NullLogger.Instance).Map(data, TimeSpan.FromHours(1).TotalMilliseconds)
             .Single().LegacyId.Should().Be("carelink_1705325400000");
     }
 

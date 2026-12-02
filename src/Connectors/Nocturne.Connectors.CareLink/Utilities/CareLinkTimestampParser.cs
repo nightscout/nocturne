@@ -4,26 +4,8 @@ namespace Nocturne.Connectors.CareLink.Utilities;
 
 public static class CareLinkTimestampParser
 {
-    private const double QuarterHourMs = 900_000;
-
     /// <summary>The largest offset a <see cref="DateTimeOffset"/> holds.</summary>
     private static readonly TimeSpan MaxUtcOffset = TimeSpan.FromHours(14);
-
-    /// <remarks>
-    /// The server advances <paramref name="pumpTimeString"/> to its own time even while the pump is not
-    /// uploading, so its difference from <paramref name="serverTimeMs"/> is the zone offset plus a few
-    /// minutes of clock drift, and no upload lag.
-    /// </remarks>
-    public static double CalculatePumpOffsetMs(string pumpTimeString, long serverTimeMs)
-    {
-        if (!UploaderTimestamp.TryParse(pumpTimeString, out var pumpLocal))
-            return 0;
-
-        var pumpAsUtcMs = pumpLocal.ToUnixTimeMilliseconds();
-        var diffMs = pumpAsUtcMs - serverTimeMs;
-
-        return Math.Round(diffMs / QuarterHourMs) * QuarterHourMs;
-    }
 
     public static DateTime? ParseSgTimestamp(string? datetime, double pumpOffsetMs)
     {
@@ -49,8 +31,7 @@ public static class CareLinkTimestampParser
     /// stands is off by the pump's offset. A device status's pump clock and IOB time are read as
     /// instants downstream (the pump mode and suspend spans start at the clock), so they carry this
     /// form instead.</para>
-    /// <para><see cref="CalculatePumpOffsetMs"/> gives a wider offset for a pump whose date is wrong, or with
-    /// no server time to compare it to. The instant is still the one the status is dated.</para>
+    /// <para><see cref="CareLinkPumpOffset"/> gives a wider offset for a pump whose date is wrong. The instant is still the one the status is dated.</para>
     /// </remarks>
     public static string? ToPumpTime(string? datetime, double pumpOffsetMs)
     {
