@@ -54,11 +54,23 @@ export function updatedBy(command: unknown): unknown[][] {
   return (command as RemoteCommandStub<unknown>).updated;
 }
 
+/**
+ * What a test reads live off a settled query, in place of the snapshot it
+ * holds: `error` and `loading` are read on every access, and `refresh` runs in
+ * place of reading the source again. `ready` and `then` still follow the read.
+ */
+export interface LiveQueryState {
+  error?: () => unknown;
+  loading?: () => boolean;
+  refresh?: () => void | Promise<void>;
+}
+
 const overrideReleases = new WeakSet<() => void>();
 
 class QueryResource<T> implements RemoteQueryStub<T> {
   #run: () => Promise<T>;
   #source: (() => T) | null;
+  #live: LiveQueryState;
   #read: (() => T) | null = null;
   #promise: Promise<void> | null = null;
   #loading = false;
@@ -72,9 +84,14 @@ class QueryResource<T> implements RemoteQueryStub<T> {
     };
   });
 
-  constructor(run: () => Promise<T>, source: (() => T) | null = null) {
+  constructor(
+    run: () => Promise<T>,
+    source: (() => T) | null = null,
+    live: LiveQueryState = {}
+  ) {
     this.#run = run;
     this.#source = source;
+    this.#live = live;
   }
 
   #start(): Promise<void> {
@@ -131,12 +148,12 @@ class QueryResource<T> implements RemoteQueryStub<T> {
 
   get error(): unknown {
     void this.#start();
-    return this.#error;
+    return this.#live.error ? this.#live.error() : this.#error;
   }
 
   get loading(): boolean {
     void this.#start();
-    return this.#loading;
+    return this.#live.loading ? this.#live.loading() : this.#loading;
   }
 
   get ready(): boolean {
@@ -182,6 +199,7 @@ class QueryResource<T> implements RemoteQueryStub<T> {
   }
 
   refresh(): Promise<void> {
+    if (this.#live.refresh) return Promise.resolve(this.#live.refresh());
     this.#promise = null;
     return this.#start();
   }
@@ -210,12 +228,24 @@ export function createQueryResource<T>(
 /**
  * A query resource that is already settled, for tests standing in for a remote
  * module. `read` is called on every access, so a test can move the value the
- * component sees between renders.
+ * component sees between renders. `live` does the same for `error` and
+ * `loading`, and names what `refresh()` does.
  */
-export function remoteQuery<T>(read: () => T): RemoteQueryStub<T> {
-  const resource = new QueryResource<T>(async () => read(), read);
+export function remoteQuery<T>(
+  read: () => T,
+  live: LiveQueryState = {}
+): RemoteQueryStub<T> {
+  const resource = new QueryResource<T>(async () => read(), read, live);
   resource.settle(read);
   return resource;
+}
+
+/**
+ * A query resource that never answers, for a test standing in for a read the
+ * page starts and does not wait on. Its `refresh()` never settles either.
+ */
+export function pendingQuery<T = never>(): RemoteQueryStub<T> {
+  return createQueryResource<T>(() => new Promise<T>(() => {}));
 }
 
 /**
