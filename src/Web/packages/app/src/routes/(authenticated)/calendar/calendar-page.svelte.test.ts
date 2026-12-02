@@ -89,6 +89,9 @@ describe("calendar page", () => {
         await page.viewport(800, 300);
         render(CalendarPage, {});
         await expect.element(page.getByText("Avg TIR")).toBeVisible();
+        await expect
+          .element(page.getByRole("radio", { name: viewMode === "tir" ? "TIR" : "Profile" }))
+          .toHaveAttribute("aria-checked", "true");
         const dayNumber = page
           .getByText("1", { exact: true })
           .first()
