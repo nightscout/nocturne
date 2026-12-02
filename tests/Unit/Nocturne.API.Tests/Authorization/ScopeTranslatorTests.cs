@@ -278,6 +278,34 @@ public class ScopeTranslatorTests
         Assert.False(Scope.Satisfies(ScopeTranslator.FromPermissions([permission]), Scope.SettingsAdmin));
     }
 
+    [Theory]
+    [InlineData("api:settings:read", Scope.TherapyRead)]
+    [InlineData("api:settings:create", Scope.TherapyReadWrite)]
+    [InlineData("api:settings:update", Scope.TherapyReadWrite)]
+    [InlineData("api:settings:delete", Scope.TherapyReadWrite)]
+    public void FromPermissions_SettingsVerb_MapsToItsTherapyScopeOnly(string permission, string expected)
+    {
+        Assert.Equal(new[] { expected }, ScopeTranslator.FromPermissions([permission]));
+    }
+
+    [Fact]
+    public void FromPermissions_SettingsWildcard_WritesTherapyAndListsSettings()
+    {
+        Assert.Equal(
+            new[] { Scope.SettingsAdmin, Scope.TherapyReadWrite }.Order(StringComparer.Ordinal),
+            ScopeTranslator.FromPermissions(["api:settings:*"]).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void ToPermissions_TherapyRead_CarriesTheSettingsReadVerb()
+    {
+        var permissions = ScopeTranslator.ToPermissions([Scope.TherapyRead]);
+
+        Assert.Contains("api:settings:read", permissions);
+        Assert.Contains("api:profile:read", permissions);
+        Assert.DoesNotContain("api:settings:admin", permissions);
+    }
+
     [Fact]
     public void ToPermissions_SettingsAdmin_IsTheAdminVerb()
     {

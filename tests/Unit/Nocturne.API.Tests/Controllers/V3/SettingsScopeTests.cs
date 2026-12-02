@@ -38,6 +38,8 @@ public class SettingsScopeTests
         ["* token"] = NightscoutToken("*"),
         ["api:settings:admin token"] = NightscoutToken("api:settings:admin"),
         ["api:settings:* token"] = NightscoutToken("api:settings:*"),
+        ["api:settings:read token"] = NightscoutToken("api:settings:read"),
+        ["api:settings:create token"] = NightscoutToken("api:settings:create"),
         ["therapy.read grant"] = Scope.Normalize([Scope.TherapyRead]),
         ["therapy.readwrite grant"] = Scope.Normalize([Scope.TherapyReadWrite]),
         ["settings.admin grant"] = Scope.Normalize([Scope.SettingsAdmin]),
@@ -49,11 +51,12 @@ public class SettingsScopeTests
     private static readonly string[] Readers =
     [
         "owner", "admin", "caretaker", "clinician", "readable token", "*:*:read token", "api:*:read token",
-        "admin token", "* token", "therapy.read grant", "therapy.readwrite grant",
+        "admin token", "* token", "api:settings:* token", "api:settings:read token", "api:settings:create token",
+        "therapy.read grant", "therapy.readwrite grant",
     ];
 
     private static readonly string[] Writers =
-        ["owner", "admin", "admin token", "* token", "therapy.readwrite grant"];
+        ["owner", "admin", "admin token", "* token", "api:settings:* token", "api:settings:create token", "therapy.readwrite grant"];
 
     private static readonly string[] Writes =
     [

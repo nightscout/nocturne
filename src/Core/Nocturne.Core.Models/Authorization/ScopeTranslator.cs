@@ -81,8 +81,10 @@ public static class ScopeTranslator
         new("sharing", [], [Scope.SharingReadWrite]),
         new("connectors", [Scope.ConnectorsRead], [Scope.ConnectorsReadWrite]),
 
-        // Nightscout lists the settings collection (search, history) only under its admin verb.
-        new("settings", [], []) { Admin = [Scope.SettingsAdmin] },
+        // Nightscout lists the settings collection (search, history) only under its admin verb. Its
+        // read and write verbs share the therapy scopes with profile, which the v3 settings read by
+        // identifier and writes already require, so "api:settings:read" also reads profiles.
+        new("settings", [Scope.TherapyRead], [Scope.TherapyReadWrite]) { Admin = [Scope.SettingsAdmin] },
 
         // The legacy activity collection is the merged read plane over four Nocturne storages, so
         // it carries all three dedicated categories, and a grant holds it only when it holds all
