@@ -211,6 +211,9 @@ jobs:
       - name: Fix file permissions
         run: sudo chown -R "$USER:$USER" sdk/typescript/out
 
+      - name: Add the license text
+        run: cp sdk/LICENSE sdk/typescript/out/LICENSE
+
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:
@@ -396,6 +399,7 @@ jobs:
           cp -r sdk/swift/out/Package.swift /tmp/nocturne-swift/
           cp -r sdk/swift/out/Sources /tmp/nocturne-swift/
           cp -r sdk/swift/out/README.md /tmp/nocturne-swift/
+          cp sdk/LICENSE /tmp/nocturne-swift/LICENSE
 
           # Commit and tag
           cd /tmp/nocturne-swift
@@ -459,6 +463,9 @@ jobs:
 
       - name: Fix package name
         run: sed -i 's/^name = "nocturne_sdk"/name = "nocturne-py"/' sdk/python/out/pyproject.toml
+
+      - name: Add the license text
+        run: cp sdk/LICENSE sdk/python/out/LICENSE
 
       - name: Setup Python
         uses: actions/setup-python@v6
@@ -618,9 +625,8 @@ jobs:
 
       - name: Fix crate metadata
         run: |
-          sed -i 's/^license = .*/license = "AGPL-3.0-only"/' sdk/rust/out/Cargo.toml
           sed -i 's/^authors = .*/authors = ["Nightscout Foundation"]/' sdk/rust/out/Cargo.toml
-          sed -i '/^license = /a repository = "https://github.com/nightscout/nocturne"' sdk/rust/out/Cargo.toml
+          cp sdk/LICENSE sdk/rust/out/LICENSE
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable

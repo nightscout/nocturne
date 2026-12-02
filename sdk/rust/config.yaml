@@ -8,3 +8,6 @@ additionalProperties:
   library: reqwest
   supportAsync: true
   useSingleRequestParameter: false
+  # Cargo.toml's license comes from licenseInfo only; without it the generator writes Unlicense.
+  licenseInfo: AGPL-3.0-or-later
+  repositoryUrl: https://github.com/nightscout/nocturne
