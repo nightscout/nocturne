@@ -90,6 +90,7 @@
     [UploaderPlatform.IOS]: "iOS",
     [UploaderPlatform.Desktop]: "Desktop",
     [UploaderPlatform.Web]: "Web",
+    [UploaderPlatform.Mobile]: "Android and iOS",
   };
 
   const term = $derived(search.trim().toLowerCase());

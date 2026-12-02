@@ -25,10 +25,17 @@
 
 <div class="container mx-auto max-w-3xl space-y-6 p-4 md:p-6">
   <div class="space-y-2">
-    <Button variant="ghost" size="sm" href={resolve("/(authenticated)/people")}>
-      <ArrowLeft class="size-4" aria-hidden="true" />
-      People
-    </Button>
+    {#if page.data.tenantless}
+      <Button variant="ghost" size="sm" href={resolve("/(authenticated)/settings/teams")}>
+        <ArrowLeft class="size-4" aria-hidden="true" />
+        Teams
+      </Button>
+    {:else}
+      <Button variant="ghost" size="sm" href={resolve("/(authenticated)/people")}>
+        <ArrowLeft class="size-4" aria-hidden="true" />
+        People
+      </Button>
+    {/if}
     <div class="flex items-center gap-3">
       <div class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary/10">
         <Flag class="size-6 text-primary" aria-hidden="true" />

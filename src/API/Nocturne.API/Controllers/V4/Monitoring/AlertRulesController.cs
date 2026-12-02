@@ -480,10 +480,10 @@ public class AlertRulesController : ControllerBase
         var states = await AlertChannelStates.LoadAsync(
             [channel], _tenantAccessor.TenantId, _time.GetUtcNow().UtcDateTime, _members, _contextFactory, ct);
         if (!states.Of(channel).TypedIn)
-            return Problem(detail: KeepMemberChannelDetail, statusCode: StatusCodes.Status400BadRequest);
+            return this.BadRequestProblem(KeepMemberChannelDetail);
 
         if (HttpContext?.GetSubjectId() is not { } subjectId)
-            return Problem(detail: KeepWithoutMemberDetail, statusCode: StatusCodes.Status400BadRequest);
+            return this.BadRequestProblem(KeepWithoutMemberDetail);
 
         if (!await _rules.RestampChannelAsync(ruleId, channelId, subjectId, HttpContext.CallerAccessEndsAt(), ct))
             return NotFound();

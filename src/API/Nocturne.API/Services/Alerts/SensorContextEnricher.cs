@@ -749,13 +749,13 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         var newestStored = (await _deps.StateSpans.GetStateSpansAsync(
                 StateSpanCategory.PumpMode, from: now, count: 1, cancellationToken: ct))
             .ToList();
-        var covered = current.Select(s => s.State).ToHashSet(StringComparer.Ordinal);
+        var covered = current.Select(ModeKey).ToHashSet(StringComparer.Ordinal);
         var sent = (IReadOnlyList<StateSpan>)
         [
             .. current,
             .. StartingAhead(ahead, now)
-                .Where(s => !covered.Contains(s.State))
-                .GroupBy(s => s.State, StringComparer.Ordinal)
+                .Where(s => !covered.Contains(ModeKey(s)))
+                .GroupBy(ModeKey, StringComparer.Ordinal)
                 .Select(g => g.MinBy(s => s.StartTimestamp)!),
         ];
         var newest = newestStored.FirstOrDefault()?.StartTimestamp;
@@ -777,6 +777,12 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                 .Where(s => s.Metadata.IsFromDeviceStatus() && (s.EndTimestamp is null || s.EndTimestamp > s.StartTimestamp)),
         ];
 
+    /// <summary>
+    /// The name of the mode a span's state names (<see cref="PumpModeLines.ModeOf"/>), or the state as written
+    /// when it names none: the key <see cref="ActivePumpModes"/> lists a span under.
+    /// </summary>
+    private static string? ModeKey(StateSpan span) => PumpModeLines.ModeOf(span.State)?.ToString() ?? span.State;
+
     private static IEnumerable<StateSpan> StartingAhead(IEnumerable<StateSpan> spans, DateTime now) =>
         spans.Where(s => s.StartTimestamp > now && s.StartTimestamp <= AlertReadings.Bound(now));
 
@@ -793,7 +799,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     private static IReadOnlyList<PumpModeSnapshot> ActivePumpModes(IReadOnlyList<StateSpan> spans) =>
         spans
             .Where(s => s.State is { Length: > 0 })
-            .Select(s => new PumpModeSnapshot(PumpModeLines.ModeOf(s.State)?.ToString() ?? s.State!, s.StartTimestamp))
+            .Select(s => new PumpModeSnapshot(ModeKey(s)!, s.StartTimestamp))
             .OrderBy(m => m.StartedAt)
             .ThenBy(m => m.Mode, StringComparer.Ordinal)
             .ToList();

@@ -60,13 +60,12 @@ public partial class TeamRepository
         }, ct);
 
     /// <summary>
-    /// Puts the site <paramref name="tenantId"/> in the team's group, when <paramref name="add"/>, or takes it
-    /// out, as <paramref name="callerSubjectId"/>, on <paramref name="unit"/>, which must not be pinned to a
-    /// tenant, and saves it. Putting in needs a site the team follows with access that has not ended at
-    /// <paramref name="now"/>; a site already there, or one not there to take out, changes nothing.
+    /// Takes the site <paramref name="tenantId"/> out of the team's group, as <paramref name="callerSubjectId"/>,
+    /// on <paramref name="unit"/>, which must not be pinned to a tenant, and saves it. A site not there changes
+    /// nothing.
     /// </summary>
-    public static async Task<(TeamGroupChange Change, TeamReasonChanges? Changes)?> LockGroupPersonAsync(
-        DbUnitOfWork unit, Guid teamId, Guid callerSubjectId, Guid groupId, Guid tenantId, bool add, DateTime now,
+    public static async Task<(TeamGroupChange Change, TeamReasonChanges? Changes)?> LockGroupPersonRemovalAsync(
+        DbUnitOfWork unit, Guid teamId, Guid callerSubjectId, Guid groupId, Guid tenantId, DateTime now,
         CancellationToken ct)
     {
         var db = unit.Context;
@@ -75,27 +74,17 @@ public partial class TeamRepository
         if (locked is not { Team: { } team, Group: not null })
             return (TeamGroupChange.NotFound, null);
 
-        var access = await db.TeamTenantAccess.AsNoTracking()
-            .Where(a => a.TeamId == teamId && a.TenantId == tenantId)
-            .Select(a => new { a.AccessEndsAt })
-            .FirstOrDefaultAsync(ct);
-        if (add && (access is null || MembershipLiveness.HasEnded(access.AccessEndsAt, now)))
-            return (TeamGroupChange.NotFound, null);
-
         var place = await db.TeamGroupPeople.FirstOrDefaultAsync(p => p.TeamGroupId == groupId && p.TenantId == tenantId, ct);
-        if ((place is not null) == add)
+        if (place is null)
             return (TeamGroupChange.Changed, null);
 
         await db.LockTeamAccessAsync(tenantId, ct);
-        if (add)
-            StageGroupPerson(db, groupId, tenantId);
-        else
-            db.TeamGroupPeople.Remove(place!);
+        db.TeamGroupPeople.Remove(place);
 
-        var changesAccess = team.StaffReach != TeamStaffReach.EveryPerson && access is not null;
+        var followed = await db.TeamTenantAccess.AnyAsync(a => a.TeamId == teamId && a.TenantId == tenantId, ct);
+        var changesAccess = team.StaffReach != TeamStaffReach.EveryPerson && followed;
         TeamAudit.StageGroupPerson(
-            db, add ? AuthAuditEventType.TeamGroupPersonAdded : AuthAuditEventType.TeamGroupPersonRemoved,
-            teamId, team.Name, groupId, tenantId, atSite: changesAccess);
+            db, AuthAuditEventType.TeamGroupPersonRemoved, teamId, team.Name, groupId, tenantId, atSite: changesAccess);
         await db.SaveChangesAsync(ct);
         return (TeamGroupChange.Changed, changesAccess
             ? await SyncGroupAsync(unit, teamId, [tenantId], locked.Staff, now, ct)
@@ -103,14 +92,12 @@ public partial class TeamRepository
     }
 
     /// <summary>
-    /// Puts the staff member <paramref name="staffSubjectId"/> in the team's group, when <paramref name="add"/>,
-    /// or takes them out, as <paramref name="callerSubjectId"/>, on <paramref name="unit"/>, which must not be
-    /// pinned to a tenant, and saves it. Putting in needs current staff of the team, whose end has not passed
-    /// at <paramref name="now"/>; taking out needs staff of the team. One already there, or not there to take
-    /// out, changes nothing.
+    /// Takes the staff member <paramref name="staffSubjectId"/> out of the team's group, as
+    /// <paramref name="callerSubjectId"/>, on <paramref name="unit"/>, which must not be pinned to a tenant, and
+    /// saves it. Needs staff of the team; one not there changes nothing.
     /// </summary>
-    public static async Task<(TeamGroupChange Change, TeamReasonChanges? Changes)?> LockGroupStaffAsync(
-        DbUnitOfWork unit, Guid teamId, Guid callerSubjectId, Guid groupId, Guid staffSubjectId, bool add, DateTime now,
+    public static async Task<(TeamGroupChange Change, TeamReasonChanges? Changes)?> LockGroupStaffRemovalAsync(
+        DbUnitOfWork unit, Guid teamId, Guid callerSubjectId, Guid groupId, Guid staffSubjectId, DateTime now,
         CancellationToken ct)
     {
         var db = unit.Context;
@@ -122,31 +109,113 @@ public partial class TeamRepository
         var team = await db.Teams.AsNoTracking().Where(t => t.Id == teamId).Select(t => new { t.Name, t.StaffReach }).FirstAsync(ct);
         var member = await StaffMemberAsync(db, teamId, staffSubjectId, ct);
         if (!await db.TeamGroups.AnyAsync(g => g.Id == groupId && g.TeamId == teamId, ct)
-            || member is null
-            || (add && MembershipLiveness.HasEnded(member.EndsAt, now)))
+            || member is null)
             return (TeamGroupChange.NotFound, null);
 
         var place = await db.TeamGroupStaff.FirstOrDefaultAsync(s => s.TeamGroupId == groupId && s.TeamMemberId == member.Id, ct);
-        if ((place is not null) == add)
+        if (place is null)
             return (TeamGroupChange.Changed, null);
 
         var sites = await SitesOfGroupAsync(db, teamId, groupId, ct);
         foreach (var site in sites)
             await db.LockTeamAccessAsync(site, ct);
 
-        if (add)
-            StageGroupStaff(db, teamId, groupId, member.Id);
-        else
-            db.TeamGroupStaff.Remove(place!);
+        db.TeamGroupStaff.Remove(place);
 
         var narrows = team.StaffReach != TeamStaffReach.EveryPerson;
         TeamAudit.StageGroupStaff(
-            db, add ? AuthAuditEventType.TeamGroupStaffAdded : AuthAuditEventType.TeamGroupStaffRemoved,
-            teamId, team.Name, groupId, staffSubjectId, narrows ? sites : []);
+            db, AuthAuditEventType.TeamGroupStaffRemoved, teamId, team.Name, groupId, staffSubjectId, narrows ? sites : []);
         await db.SaveChangesAsync(ct);
         return (TeamGroupChange.Changed, narrows
             ? await SyncGroupAsync(unit, teamId, sites, [staffSubjectId], now, ct)
             : null);
+    }
+
+    /// <summary>
+    /// Puts the sites <paramref name="tenantIds"/> and the staff members <paramref name="staffSubjectIds"/> in the
+    /// team's group in one commit, as <paramref name="callerSubjectId"/>, on <paramref name="unit"/>, which must not
+    /// be pinned to a tenant, and saves it. Each site needs access from the team that has not ended at
+    /// <paramref name="now"/>, and each staff member must be current staff of the team whose end has not passed,
+    /// or nothing is written and the outcome is <see cref="TeamGroupChange.NotFound"/>. One already there changes
+    /// nothing.
+    /// </summary>
+    /// <remarks>
+    /// Null, writing nothing, when a staff member was put in the group between the first read and the locks: the
+    /// caller runs it again.
+    /// </remarks>
+    public static async Task<(TeamGroupChange Change, TeamReasonChanges? Changes)?> LockGroupAdditionsAsync(
+        DbUnitOfWork unit, Guid teamId, Guid callerSubjectId, Guid groupId, IReadOnlyCollection<Guid> tenantIds,
+        IReadOnlyCollection<Guid> staffSubjectIds, DateTime now, CancellationToken ct)
+    {
+        var db = unit.Context;
+        var locked = (await StaffOfGroupAsync(db, groupId, ct)).Concat(staffSubjectIds).ToHashSet();
+        await db.LockSubjectRowsSharedAsync(locked, ct);
+        await db.LockTeamManagersAsync(teamId, ct);
+        if (!await IsManagerAsync(db, teamId, callerSubjectId, ct))
+            return (TeamGroupChange.NotFound, null);
+
+        var team = await db.Teams.AsNoTracking().FirstAsync(t => t.Id == teamId, ct);
+        if (!await db.TeamGroups.AnyAsync(g => g.Id == groupId && g.TeamId == teamId, ct))
+            return (TeamGroupChange.NotFound, null);
+        var groupStaff = await StaffOfGroupAsync(db, groupId, ct);
+        if (!locked.IsSupersetOf(groupStaff))
+            return null;
+
+        var people = tenantIds.Distinct().ToList();
+        var live = await db.TeamTenantAccess.AsNoTracking()
+            .Where(a => a.TeamId == teamId && people.Contains(a.TenantId))
+            .Select(a => new { a.TenantId, a.AccessEndsAt })
+            .ToListAsync(ct);
+        if (live.Count(a => !MembershipLiveness.HasEnded(a.AccessEndsAt, now)) != people.Count)
+            return (TeamGroupChange.NotFound, null);
+
+        var staff = staffSubjectIds.Distinct().ToList();
+        var members = await db.TeamMembers.AsNoTracking()
+            .Where(m => m.TeamId == teamId && m.Kind == TeamMemberKind.Staff && staff.Contains(m.SubjectId))
+            .Select(m => new { m.Id, m.SubjectId, m.EndsAt })
+            .ToListAsync(ct);
+        if (members.Count(m => !MembershipLiveness.HasEnded(m.EndsAt, now)) != staff.Count)
+            return (TeamGroupChange.NotFound, null);
+
+        var placedPeople = await db.TeamGroupPeople.AsNoTracking()
+            .Where(p => p.TeamGroupId == groupId && people.Contains(p.TenantId))
+            .Select(p => p.TenantId)
+            .ToListAsync(ct);
+        var placedStaff = await db.TeamGroupStaff.AsNoTracking()
+            .Where(s => s.TeamGroupId == groupId && staff.Contains(s.TeamMember!.SubjectId))
+            .Select(s => s.TeamMember!.SubjectId)
+            .ToListAsync(ct);
+        var newPeople = people.Except(placedPeople).Order().ToList();
+        var newStaff = members.Where(m => !placedStaff.Contains(m.SubjectId)).ToList();
+        if (newPeople.Count == 0 && newStaff.Count == 0)
+            return (TeamGroupChange.Changed, null);
+
+        var sites = (await SitesOfGroupAsync(db, teamId, groupId, ct)).Union(newPeople).Order().ToList();
+        foreach (var site in sites)
+            await db.LockTeamAccessAsync(site, ct);
+
+        var narrows = team.StaffReach != TeamStaffReach.EveryPerson;
+        foreach (var tenantId in newPeople)
+        {
+            StageGroupPerson(db, groupId, tenantId);
+            TeamAudit.StageGroupPerson(
+                db, AuthAuditEventType.TeamGroupPersonAdded, teamId, team.Name, groupId, tenantId, atSite: narrows);
+        }
+        foreach (var member in newStaff)
+        {
+            StageGroupStaff(db, teamId, groupId, member.Id);
+            TeamAudit.StageGroupStaff(
+                db, AuthAuditEventType.TeamGroupStaffAdded, teamId, team.Name, groupId, member.SubjectId, narrows ? sites : []);
+        }
+        await db.SaveChangesAsync(ct);
+        if (!narrows)
+            return (TeamGroupChange.Changed, null);
+
+        var addedStaff = newStaff.Select(m => m.SubjectId).ToList();
+        var pairs = newPeople.SelectMany(site => groupStaff.Concat(addedStaff).Select(subject => (site, subject)))
+            .Concat(sites.Except(newPeople).SelectMany(site => addedStaff.Select(subject => (site, subject))));
+        return (TeamGroupChange.Changed, (await TeamReasonChanges.SyncAsync(unit, pairs, now, ct))
+            .WithRecounts(sites.Select(site => new TeamSiteKey(site, teamId))));
     }
 
     /// <summary>

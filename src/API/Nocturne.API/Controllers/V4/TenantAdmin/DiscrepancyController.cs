@@ -131,12 +131,12 @@ public class DiscrepancyController : ControllerBase
         // Validate parameters
         if (count <= 0)
         {
-            return Problem(detail: "Count must be positive", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Count must be positive");
         }
 
         if (skip < 0)
         {
-            return Problem(detail: "Skip must be non-negative", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Skip must be non-negative");
         }
 
         count = V4ReadLimits.ClampLimit(count);
@@ -350,7 +350,7 @@ public class DiscrepancyController : ControllerBase
 
         if (request == null || request.Analysis == null)
         {
-            return Problem(detail: "Invalid request body", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Invalid request body");
         }
 
         var sourceId = request.SourceId;

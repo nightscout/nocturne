@@ -179,7 +179,7 @@ public class FoodsController : ControllerBase, IWriteScopedController
     }
 
     private ActionResult NameRequired(FoodNameRequiredException ex) =>
-        Problem(detail: ex.Message, statusCode: 400, title: "Bad Request");
+        this.BadRequestProblem(ex.Message);
 
     #endregion
 

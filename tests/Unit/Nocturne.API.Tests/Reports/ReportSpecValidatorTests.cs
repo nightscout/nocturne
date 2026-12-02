@@ -20,7 +20,7 @@ public class ReportSpecValidatorTests
         new SleepBiometricsDataset(), new LabHbA1cDataset(), new BodyWeightDataset(), new AlertExcursionsDataset(),
         new AlertInstancesDataset(), new DndWindowsDataset(), new SensorDetailDataset(), new MeterGlucoseDataset(),
         new CompressionLowsDataset(), new GlucoseEpisodesDataset(), new CurrentStatusDataset(), new GoalsDataset(),
-        new RollingFiguresDataset(),
+        new RollingFiguresDataset(), new AidUseDataset(),
     ]);
 
     private static readonly ReportSpecValidator Validator = new(Registry, TimeProvider.System);

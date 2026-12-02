@@ -214,7 +214,9 @@ public class ConfigurationController : ControllerBase
     /// <summary>
     /// Saves or updates runtime configuration for a connector.
     /// Only properties marked with [RuntimeConfigurable] are accepted.
-    /// Validates the configuration against the connector's schema before saving. An address the
+    /// Validates the configuration against the connector's schema before saving. A value the
+    /// connector sends in a request header is saved without the whitespace around it, and refused
+    /// when no header carries what remains (<see cref="ConnectorHeaderValue"/>). An address the
     /// configuration leaves out keeps its stored value (<see cref="ConnectorAddresses"/>), and the
     /// saved configuration is returned with each address in its shown form.
     /// Refused for Google Health, whose options are saved by the Google Health endpoint. A delegated
@@ -254,6 +256,8 @@ public class ConfigurationController : ControllerBase
         var addresses = await AddressesAsync(connectorName, ct);
         configuration = addresses.WithStored(
             configuration, (await _configService.GetConfigurationAsync(connectorName, ct))?.Configuration);
+        if (ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName) is { } configType)
+            configuration = ConnectorConfigurationBinder.WithHeaderValuesTrimmed(configType, configuration);
 
         var validationErrors = await ValidateConfigurationAsync(connectorName, configuration, ct);
         if (validationErrors.Count > 0)
@@ -298,22 +302,13 @@ public class ConfigurationController : ControllerBase
             .Any(property => ConnectorEnabledKey.Matches(property.Name));
 
     private ObjectResult RefuseGrantDrivenEnabled() =>
-        Problem(
-            detail: "Google Health is enabled while it holds a Google sign-in. Disconnect it to stop syncing.",
-            statusCode: 400,
-            title: "Bad Request");
+        this.BadRequestProblem("Google Health is enabled while it holds a Google sign-in. Disconnect it to stop syncing.");
 
     private ObjectResult RefuseGrantDrivenConfiguration() =>
-        Problem(
-            detail: "Google Health options are saved at PUT /api/v4/google-health/options, which validates them.",
-            statusCode: 400,
-            title: "Bad Request");
+        this.BadRequestProblem("Google Health options are saved at PUT /api/v4/google-health/options, which validates them.");
 
     private ObjectResult RefuseGrantDrivenGrant() =>
-        Problem(
-            detail: "Google Health holds a Google sign-in. Connect and disconnect it at /api/v4/google-health.",
-            statusCode: 400,
-            title: "Bad Request");
+        this.BadRequestProblem("Google Health holds a Google sign-in. Connect and disconnect it at /api/v4/google-health.");
 
     /// <summary>
     /// Whether <paramref name="value"/> is what the connector already stores under
@@ -327,6 +322,24 @@ public class ConfigurationController : ControllerBase
             && root.TryGetProperty(field, out var current)
             && current.ValueKind == JsonValueKind.Number
             && current.GetDouble() == value;
+    }
+
+    /// <summary>
+    /// Each of <paramref name="values"/> the connector sends in a request header
+    /// (<see cref="ConnectorConfigurationBinder.HeaderKeyNames"/>) whose value is outside
+    /// <see cref="ConnectorHeaderValue"/>, as a refused field.
+    /// </summary>
+    private static List<(string Field, string Message)> HeaderRefusals(
+        string connectorName, IEnumerable<KeyValuePair<string, string>> values)
+    {
+        if (ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName) is not { } configType)
+            return [];
+
+        var sent = ConnectorConfigurationBinder.HeaderKeyNames(configType);
+        return values
+            .Where(value => sent.Contains(value.Key) && !ConnectorHeaderValue.Carries(value.Value))
+            .Select(value => (value.Key, ConnectorHeaderValue.SaveRefusal))
+            .ToList();
     }
 
     private ActionResult ValidationRefusal(IEnumerable<(string Field, string Message)> errors) =>
@@ -356,6 +369,9 @@ public class ConfigurationController : ControllerBase
                 .Select(property => (property.Name, $"Unknown field '{property.Name}'")));
             errors.AddRange(ConnectorConfigurationBinder.UnbindableKeys(known, configuration.RootElement)
                 .Select(key => (key, UnbindableMessage(key, known[key], configuration.RootElement))));
+            errors.AddRange(HeaderRefusals(connectorName, configuration.RootElement.EnumerateObject()
+                .Where(property => property.Value.ValueKind == JsonValueKind.String)
+                .Select(property => KeyValuePair.Create(property.Name, property.Value.GetString()!))));
         }
 
         // Get the schema for this connector
@@ -516,7 +532,9 @@ public class ConfigurationController : ControllerBase
 
     /// <summary>
     /// Saves encrypted secrets for a connector.
-    /// Secrets are encrypted using AES-256-GCM before storage.
+    /// Secrets are encrypted using AES-256-GCM before storage. A secret the connector sends in a
+    /// request header is saved without the whitespace around it, and refused when no header carries
+    /// what remains (<see cref="ConnectorHeaderValue"/>).
     /// </summary>
     /// <param name="connectorName">The connector name</param>
     /// <param name="secrets">Dictionary of secret property names to plaintext values</param>
@@ -551,6 +569,16 @@ public class ConfigurationController : ControllerBase
             return RequireInteractiveSessionAttribute.IsHandedOff(HttpContext)
                 ? RequireInteractiveSessionAttribute.SignInRequired(HttpContext)
                 : Forbid();
+        }
+
+        if (ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName) is { } configType)
+            secrets = ConnectorConfigurationBinder.WithHeaderValuesTrimmed(configType, secrets);
+
+        if (HeaderRefusals(connectorName, secrets) is [_, ..] refused)
+        {
+            _logger.LogWarning("Refused secrets for connector {ConnectorName}: {Errors}",
+                connectorName, string.Join(", ", refused.Select(error => error.Message)));
+            return ValidationRefusal(refused);
         }
 
         var modifiedBy = User.Identity?.Name ?? "api";

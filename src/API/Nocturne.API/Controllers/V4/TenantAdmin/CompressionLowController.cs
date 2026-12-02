@@ -137,7 +137,7 @@ public class CompressionLowController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         if (request.Action is not { } action || !Enum.IsDefined(action))
-            return Problem(detail: "Action must be Accept, Dismiss or Delete", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Action must be Accept, Dismiss or Delete");
 
         if (this.ValidateBulkSize(request.Items, "Suggestion", "suggestions", MaxBatchItems) is { } invalid)
             return invalid;
@@ -150,7 +150,7 @@ public class CompressionLowController : ControllerBase
         }
         catch (InvalidOperationException)
         {
-            return Problem(detail: SuggestionUnavailable, statusCode: 400);
+            return this.BadRequestProblem(SuggestionUnavailable);
         }
     }
 
@@ -176,7 +176,7 @@ public class CompressionLowController : ControllerBase
         if (!string.IsNullOrEmpty(request.NightOf))
         {
             if (!DateOnly.TryParse(request.NightOf, CultureInfo.InvariantCulture, DateTimeStyles.None, out var nightOf))
-                return Problem(detail: "Invalid date format. Use yyyy-MM-dd", statusCode: 400, title: "Bad Request");
+                return this.BadRequestProblem("Invalid date format. Use yyyy-MM-dd");
 
             var count = await _detectionService.DetectForNightAsync(nightOf, cancellationToken);
             return Ok(new DetectionResult
@@ -189,16 +189,16 @@ public class CompressionLowController : ControllerBase
 
         // Date range mode
         if (string.IsNullOrEmpty(request.StartDate) || string.IsNullOrEmpty(request.EndDate))
-            return Problem(detail: "Provide either 'nightOf' for a single night or 'startDate' and 'endDate' for a range", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Provide either 'nightOf' for a single night or 'startDate' and 'endDate' for a range");
 
         if (!DateOnly.TryParse(request.StartDate, CultureInfo.InvariantCulture, DateTimeStyles.None, out var startDate))
-            return Problem(detail: "Invalid startDate format. Use yyyy-MM-dd", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Invalid startDate format. Use yyyy-MM-dd");
 
         if (!DateOnly.TryParse(request.EndDate, CultureInfo.InvariantCulture, DateTimeStyles.None, out var endDate))
-            return Problem(detail: "Invalid endDate format. Use yyyy-MM-dd", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Invalid endDate format. Use yyyy-MM-dd");
 
         if (endDate < startDate)
-            return Problem(detail: "endDate must be >= startDate", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("endDate must be >= startDate");
 
         var dayCount = endDate.DayNumber - startDate.DayNumber + 1;
         var results = new List<NightDetectionResult>();

@@ -257,28 +257,28 @@ public class CompatibilityController : ControllerBase
     {
         if (string.IsNullOrWhiteSpace(request.NightscoutUrl))
         {
-            return Problem(detail: "NightscoutUrl is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("NightscoutUrl is required");
         }
 
         if (string.IsNullOrWhiteSpace(request.QueryPath))
         {
-            return Problem(detail: "QueryPath is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("QueryPath is required");
         }
 
         if (!NightscoutAddress.TryResolve(request.NightscoutUrl, out var address))
         {
-            return Problem(detail: NightscoutAddress.InvalidUrlMessage, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(NightscoutAddress.InvalidUrlMessage);
         }
 
         var queryPath = request.QueryPath.StartsWith("/") ? request.QueryPath : "/" + request.QueryPath;
         if (credentialRoutes.CarriesCredentialRoute(queryPath))
         {
-            return Problem(detail: CredentialPathRedactor.CredentialRouteMessage, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(CredentialPathRedactor.CredentialRouteMessage);
         }
 
         if (!address.TryFor(queryPath, out var nightscoutUrl))
         {
-            return Problem(detail: NightscoutAddress.OutsideBaseMessage, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(NightscoutAddress.OutsideBaseMessage);
         }
 
         var result = new ManualTestResult

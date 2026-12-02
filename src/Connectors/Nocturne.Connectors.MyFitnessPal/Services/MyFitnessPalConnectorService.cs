@@ -163,23 +163,38 @@ public class MyFitnessPalConnectorService
         _userId = metadata?.GetValueOrDefault(MyFitnessPalAuthTokenProvider.UserIdMetadataKey)
                   ?? config.UserId;
 
-        if (string.IsNullOrEmpty(_userId))
-        {
-            TrackFailedAuthentication(
-                "MyFitnessPal accepted the sign-in but did not say which account it belongs to. "
-                + "The next sync will try again.");
-            return false;
-        }
-
-        config.UserId = _userId;
         var refreshToken = metadata?.GetValueOrDefault(MyFitnessPalAuthTokenProvider.RefreshTokenMetadataKey);
         if (!string.IsNullOrEmpty(refreshToken))
             config.RefreshToken = refreshToken;
 
-        // Persist here rather than at the end of the sync. MyFitnessPal invalidates the old
-        // refresh token as soon as it issues a new one, so letting a later failure skip the write
-        // would leave an account configured without a password unable to authenticate again.
+        // The token answer names no account on a refresh, and the provider then gives the stored ID.
+        var refusal = string.IsNullOrEmpty(_userId)
+            ? "MyFitnessPal accepted the sign-in but did not say which account it belongs to. "
+              + "The next sync will try again."
+            : ConnectorHeaderValue.Carries(_userId)
+                ? null
+                : _userId == config.UserId
+                    ? "MyFitnessPal accepted the sign-in, but the saved account ID has a character that "
+                      + "Nocturne cannot send. Delete the configuration of this connector and set it up again."
+                    : "MyFitnessPal accepted the sign-in but gave an account ID that Nocturne cannot send. "
+                      + "The next sync will try again.";
+
+        if (refusal is null)
+            config.UserId = _userId;
+
+        // Persist here rather than at the end of the sync, and before a refused account ends it.
+        // MyFitnessPal invalidates the old refresh token as soon as it issues a new one, so skipping
+        // the write would leave an account configured without a password unable to authenticate
+        // again. A refused ID is left out: config.UserId still holds the stored one.
         await PersistSecretsIfChangedAsync(config, cancellationToken);
+
+        if (refusal is not null)
+        {
+            // The cached session holds the refused ID, so the next sync signs in again.
+            TokenProvider.InvalidateToken();
+            TrackFailedAuthentication(refusal);
+            return false;
+        }
 
         TrackSuccessfulRequest();
         return true;

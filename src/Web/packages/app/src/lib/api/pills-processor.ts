@@ -191,6 +191,7 @@ function aidAlgorithmLabel(snapshot: ApsSnapshot): string {
 		case 'AndroidAps': return 'AAPS';
 		case 'IAPS': return 'iAPS';
 		case 'OpenAps': return 'OpenAPS';
+		case 'Rockit': return 'Rockit';
 		default: return 'APS';
 	}
 }

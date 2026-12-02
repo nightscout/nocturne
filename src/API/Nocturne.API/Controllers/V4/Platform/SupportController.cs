@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Configuration;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Services;
 using Nocturne.Core.Models.Authorization;
 using OpenApi.Remote.Attributes;
@@ -212,7 +213,7 @@ public class SupportController(
     }
 
     private ObjectResult Invalid(string detail) =>
-        Problem(detail: detail, statusCode: 400, title: "Bad Request");
+        this.BadRequestProblem(detail);
 
     private async Task<CreateIssueResponse> CreateLocallyAsync(
         CreateIssueRequest request, IReadOnlyList<IFormFile> images, CancellationToken ct)

@@ -638,8 +638,7 @@ public class NocturneRemoteRealtimeListenerTests
 
     /// <summary>
     /// A header carries visible ASCII and spaces. The listener opens no connection with a stored token
-    /// that holds anything else: it says so, naming the tenant and not the token, and the tenant's
-    /// reads go on by polling.
+    /// that holds anything else: it says so, naming the tenant and not the token.
     /// </summary>
     [Theory]
     [InlineData("test\r\ntoken")]
@@ -760,6 +759,39 @@ public class NocturneRemoteRealtimeListenerTests
 
         registered.Should().NotThrow();
         unregistered.Should().Throw<InvalidOperationException>();
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Guarded_AcceptsAClientOnlyWithTheHeaderValueGuardBeneathTheLinkLocalGuard(
+        bool headerGuard, bool headerGuardAbove)
+    {
+        const string name = "pinned-client";
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddTransient<Nocturne.Connectors.Core.Services.LinkLocalGuardHandler>();
+        var client = services.AddHttpClient(name);
+        if (headerGuard && headerGuardAbove)
+            client.AddHttpMessageHandler(() => new Nocturne.Connectors.Core.Services.HeaderValueGuardHandler());
+        client.AddHttpMessageHandler<Nocturne.Connectors.Core.Services.LinkLocalGuardHandler>();
+        if (headerGuard && !headerGuardAbove)
+            client.AddHttpMessageHandler(() => new Nocturne.Connectors.Core.Services.HeaderValueGuardHandler());
+        client.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            ConnectCallback = new PinnedConnector(OutboundAddressPolicy.NotLinkLocal).ConnectAsync,
+        });
+        using var provider = services.BuildServiceProvider();
+
+        var guarded = () => ConnectorClientHandler.Guarded(
+            provider.GetRequiredService<IHttpMessageHandlerFactory>(), name);
+
+        if (headerGuard && !headerGuardAbove)
+            guarded.Should().NotThrow();
+        else
+            guarded.Should().Throw<InvalidOperationException>();
     }
 
     /// <summary>

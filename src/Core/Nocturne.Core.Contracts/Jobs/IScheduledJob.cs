@@ -9,7 +9,8 @@ namespace Nocturne.Core.Contracts.Jobs;
 /// <remarks>
 /// A job is a singleton and holds no state between runs: what it needs to resume is in
 /// <see cref="JobRun.Cursor"/>, and what it needs to run it resolves from <see cref="JobRun.Services"/>.
-/// A run that throws keeps its cursor and is retried after a backoff; it is never skipped.
+/// A run that throws keeps its cursor and is retried after a backoff; it is never skipped, unless the job gives
+/// its row up after <see cref="MaxAttempts"/> failures.
 /// </remarks>
 public interface IScheduledJob
 {
@@ -36,6 +37,14 @@ public interface IScheduledJob
 
     /// <summary>The longest wait between failed attempts; capped at <see cref="DefaultMaxBackoff"/>.</summary>
     TimeSpan MaxBackoff => DefaultMaxBackoff;
+
+    /// <summary>
+    /// The failed runs in a row after which the job gives its row up: the last failure is recorded with no due time,
+    /// so the row keeps its attempts and error and runs again only when requested. A request leaves the attempts as they
+    /// are, so a row given up and then requested is given up again at its next failure. Null, the default, retries
+    /// without end.
+    /// </summary>
+    int? MaxAttempts => null;
 
     /// <summary>
     /// The window a per-tenant job's rows are first due across when they are enrolled, each at its

@@ -31,6 +31,7 @@ public class LoopAnalysisServiceReadTests
     private readonly List<TempBasal> _seriesTemps = [];
     private readonly List<ScaleFactorInterval> _seriesOverrides = [];
     private readonly List<StateSpan> _overrideSpans = [];
+    private readonly List<StateSpan> _pumpModeSpans = [];
     private readonly List<long> _timelineStarts = [];
     private readonly Mock<ISleepSessionRepository> _sleep = new();
 
@@ -72,6 +73,7 @@ public class LoopAnalysisServiceReadTests
             .ReturnsAsync(() => new Dictionary<StateSpanCategory, List<StateSpan>>
             {
                 [StateSpanCategory.Override] = [.. _overrideSpans],
+                [StateSpanCategory.PumpMode] = [.. _pumpModeSpans],
             });
         var glucose = new Mock<ISensorGlucoseRepository>();
         glucose
@@ -86,7 +88,7 @@ public class LoopAnalysisServiceReadTests
             .ReturnsAsync(new TherapyTimeline([
                 new TherapySegment(0, long.MaxValue,
                     new TherapySnapshot(5.0, TherapySnapshot.DefaultCarbsPerHour,
-                        null, null, 0, null, null, null)),
+                        null, null, 0, null, null)),
             ]));
 
         return new LoopAnalysisService(
@@ -260,6 +262,33 @@ public class LoopAnalysisServiceReadTests
 
         report.Primary.Predictions.Should().Be(counted,
             "a Loop snapshot with dosing off is open loop, and one with dosing on or unknown is closed, whatever the pump is registered as");
+    }
+
+    [Theory]
+    [InlineData("Manual", 0)]
+    [InlineData("manual", 0)]
+    [InlineData("Off", 0)]
+    [InlineData("OFF", 0)]
+    [InlineData("Automatic", 1)]
+    [InlineData("automatic", 1)]
+    public async Task Predictions_AreOpenLoop_UnderAManualOrOffPumpModeSpan_InAnyCase(string state, int counted)
+    {
+        var start = From.AddHours(10);
+        _pumpModeSpans.Add(new StateSpan
+        {
+            Category = StateSpanCategory.PumpMode,
+            State = state,
+            StartTimestamp = start.AddHours(-1),
+            EndTimestamp = start.AddHours(1),
+        });
+        _snapshots
+            .Setup(r => r.GetPredictionsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ApsPredictionPoint(start, "loop://iPhone", true, AidAlgorithm.Loop, "[120,120,120,120,120,120,120]", null, null, null, null)]);
+
+        var report = await Service().GetPredictionAccuracyAsync(new LoopAnalysisFilter { From = From, To = To, Now = To.AddDays(1) }, Utc);
+
+        report.Primary.Predictions.Should().Be(counted,
+            "a pump mode of Manual or Off is open loop, and any other is not, whatever case it is stored in");
     }
 
     [Theory]

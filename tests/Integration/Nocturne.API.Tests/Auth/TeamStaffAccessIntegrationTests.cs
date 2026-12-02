@@ -425,12 +425,12 @@ public class TeamStaffAccessIntegrationTests(ApiIntegrationTestFixture fixture, 
         unknown.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await unknown.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString().Should().Be("team_staff_reach_invalid");
         using (var staffAtApex = await SessionAtApexAsync(staff))
-            (await staffAtApex.PostAsync($"/api/v4/me/teams/{teamId}/groups/{groupId}/staff/{staff}", null))
+            (await staffAtApex.PostAsJsonAsync($"/api/v4/me/teams/{teamId}/groups/{groupId}/members", new { staffSubjectIds = new[] { staff } }))
                 .StatusCode.Should().Be(HttpStatusCode.NotFound);
 
-        (await managerClient.PostAsync($"/api/v4/me/teams/{teamId}/groups/{groupId}/people/{tenantId}", null))
+        (await managerClient.PostAsJsonAsync($"/api/v4/me/teams/{teamId}/groups/{groupId}/members", new { tenantIds = new[] { tenantId } }))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
-        (await managerClient.PostAsync($"/api/v4/me/teams/{teamId}/groups/{groupId}/staff/{staff}", null))
+        (await managerClient.PostAsJsonAsync($"/api/v4/me/teams/{teamId}/groups/{groupId}/members", new { staffSubjectIds = new[] { staff } }))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await managerClient.PutAsJsonAsync($"/api/v4/me/teams/{teamId}/staff-reach", new { staffReach = TeamStaffReach.TheirGroups }))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
@@ -450,7 +450,7 @@ public class TeamStaffAccessIntegrationTests(ApiIntegrationTestFixture fixture, 
         await Fixture.Services.GetRequiredService<HubConnectionRevalidator>().RevalidateAsync(CancellationToken.None);
         (await Task.WhenAny(closed, Task.Delay(Eventually.DefaultPatience))).Should().BeSameAs(closed, "no group of the team holds both");
 
-        (await managerClient.PostAsync($"/api/v4/me/teams/{teamId}/groups/{groupId}/staff/{staff}", null))
+        (await managerClient.PostAsJsonAsync($"/api/v4/me/teams/{teamId}/groups/{groupId}/members", new { staffSubjectIds = new[] { staff } }))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         (await staffOnSite.GetAsync("/api/v4/alerts/active")).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -468,7 +468,7 @@ public class TeamStaffAccessIntegrationTests(ApiIntegrationTestFixture fixture, 
         var created = await managerClient.PostAsJsonAsync($"/api/v4/me/teams/{teamId}/groups", new { name = "Ward" });
         created.StatusCode.Should().Be(HttpStatusCode.Created);
         var groupId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        (await managerClient.PostAsync($"/api/v4/me/teams/{teamId}/groups/{groupId}/staff/{staff}", null))
+        (await managerClient.PostAsJsonAsync($"/api/v4/me/teams/{teamId}/groups/{groupId}/members", new { staffSubjectIds = new[] { staff } }))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         var response = await staffAtApex.GetAsync("/api/v4/me/tenants/overview/groups");

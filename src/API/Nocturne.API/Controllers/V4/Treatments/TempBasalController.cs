@@ -136,7 +136,7 @@ public class TempBasalController(
         TempBasal model, CreateTempBasalRequest request, CancellationToken ct)
     {
         if (request.IsCancel)
-            return Problem(detail: "A cancel is written through the bulk endpoint", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("A cancel is written through the bulk endpoint");
 
         await StampDeviceAsync(model, ct);
         return null;

@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.Connectors.Glooko.Services;
 
@@ -204,6 +205,11 @@ public class GlookoConnectorService
                 {
                     // The session or the patient code in the URL is what failed; retrying the same
                     // request fails the same way. The caller re-authenticates and rebuilds URLs.
+                    throw;
+                }
+                catch (OutboundRefusedException ex) when (ex.IsFinal)
+                {
+                    TrackRefusedRequest(ex, "A Glooko request");
                     throw;
                 }
                 catch (HttpRequestException ex) when (ex.Message.Contains("422"))

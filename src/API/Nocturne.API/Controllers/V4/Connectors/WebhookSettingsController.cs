@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.Core.Models.Authorization;
@@ -90,13 +91,13 @@ public class WebhookSettingsController(
 
         if (urls == null || urls.Count == 0)
         {
-            return Problem(detail: "Webhook URLs are required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Webhook URLs are required");
         }
 
         var secret = request.Secret;
         if (string.IsNullOrWhiteSpace(secret))
         {
-            return Problem(detail: "Webhook secret is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Webhook secret is required");
         }
 
         // The test payload attributes the dispatch to the caller. A subject-less caller (the

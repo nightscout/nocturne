@@ -77,7 +77,8 @@ public static class LoopHealthCalculator
     private const int HoursPerDay = 24;
 
     public static bool IsOref(AidAlgorithm algorithm) =>
-        algorithm is AidAlgorithm.OpenAps or AidAlgorithm.AndroidAps or AidAlgorithm.Trio or AidAlgorithm.IAPS;
+        algorithm is AidAlgorithm.OpenAps or AidAlgorithm.AndroidAps or AidAlgorithm.Trio or AidAlgorithm.IAPS
+            or AidAlgorithm.Rockit;
 
     public static LoopHealthRange Calculate(LoopHealthInputs inputs, LoopAnalysisMask mask, long from, long to)
     {
@@ -112,7 +113,7 @@ public static class LoopHealthCalculator
 
     /// <summary>
     /// Why each figure left null is unknown, read off the cycles recorded in the range: none at all,
-    /// none of a system that reports it (iAPS is oref), none whose suggestion names it, or only in
+    /// none of a system that reports it (iAPS and Rockit are oref), none whose suggestion names it, or only in
     /// time the masks left out.
     /// </summary>
     private static LoopHealthUnknown Unknown(

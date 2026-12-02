@@ -27,6 +27,7 @@ function fakeSocket(host: string, auth: { token?: string } = {}) {
     connected: true,
     handshake: { headers: { 'x-forwarded-host': host }, auth },
     data: {} as Record<string, unknown>,
+    emit: vi.fn(),
     join: vi.fn(),
     leave: vi.fn(),
     disconnect: vi.fn(),

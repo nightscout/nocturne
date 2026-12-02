@@ -1,8 +1,7 @@
+import { redirect } from "@sveltejs/kit";
+import { resolve } from "$app/paths";
 import type { PageLoad } from "./$types";
-import { demoSubjectAccess } from "#lib/authorization/demo-subject.js";
-import { getTeam } from "#lib/api/generated/teams.generated.remote.js";
 
-export const load: PageLoad = async ({ params, parent }) => {
-  if (!demoSubjectAccess(await parent()).canReadTeams) return;
-  await getTeam(params.teamId);
+export const load: PageLoad = ({ params }) => {
+  redirect(308, resolve("/(authenticated)/people/teams/[teamId]", { teamId: params.teamId }));
 };

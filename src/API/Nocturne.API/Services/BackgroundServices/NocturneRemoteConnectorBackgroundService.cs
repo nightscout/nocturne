@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http.Connections.Client;
 using Microsoft.AspNetCore.SignalR.Client;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.NocturneRemote;
 using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Connectors.NocturneRemote.Services;
@@ -102,7 +103,7 @@ public class NocturneRemoteConnectorBackgroundService
                 if (ConfiguredOriginToken.For(new Uri(baseUrl), config.AccessToken) is not { } token)
                 {
                     Logger.LogWarning(
-                        "The NocturneRemote access token for tenant {TenantSlug} cannot be sent in a header, will rely on polling",
+                        "The NocturneRemote access token for tenant {TenantSlug} cannot be sent in a header, skipping real-time listener",
                         tenant.Slug);
                     continue;
                 }
@@ -270,10 +271,10 @@ public class NocturneRemoteConnectorBackgroundService
 
         /// <summary>
         /// The token for the origin of <paramref name="configured"/>, or null when
-        /// <paramref name="accessToken"/> is not one a header can carry (<see cref="HeaderCarries"/>).
+        /// <paramref name="accessToken"/> is not one a header can carry (<see cref="ConnectorHeaderValue"/>).
         /// </summary>
         public static ConfiguredOriginToken? For(Uri configured, string accessToken) =>
-            HeaderCarries(accessToken) ? new ConfiguredOriginToken(configured, accessToken) : null;
+            ConnectorHeaderValue.Carries(accessToken) ? new ConfiguredOriginToken(configured, accessToken) : null;
 
         /// <summary>The header of a request to <paramref name="address"/>, or null when that is another origin.</summary>
         public string? AuthorizationFor(Uri address) =>
@@ -286,13 +287,6 @@ public class NocturneRemoteConnectorBackgroundService
             address.IdnHost,
             address.Port);
     }
-
-    /// <summary>
-    /// True when <paramref name="value"/> is visible ASCII and spaces alone, the one range that a
-    /// request's headers and a WebSocket's options both send as written. A connection's stored token
-    /// and its cookies are held to it.
-    /// </summary>
-    private static bool HeaderCarries(ReadOnlySpan<char> value) => !value.ContainsAnyExceptInRange(' ', '~');
 
     /// <summary>
     /// Puts the stored token on each request <see cref="ConfiguredOriginToken"/> gives it to, unless
@@ -347,8 +341,8 @@ public class NocturneRemoteConnectorBackgroundService
     /// <summary>
     /// The <c>Cookie</c> header a connection sends to <paramref name="uri"/>, or null when it has none:
     /// the cookies its container holds for the address, each as the container writes it, less any a
-    /// header cannot carry (<see cref="HeaderCarries"/>). The container keeps a cookie with a control
-    /// character or a character outside ASCII. A WebSocket's options refuse a header that holds the
+    /// header cannot carry (<see cref="ConnectorHeaderValue"/>). The container keeps a cookie with a
+    /// control character or a character outside ASCII. A WebSocket's options refuse a header that holds the
     /// first, and the transport fails a request whose header holds the second, so one such cookie
     /// would cost the connection every other. The requests and the WebSocket send the same cookies.
     /// </summary>
@@ -356,7 +350,7 @@ public class NocturneRemoteConnectorBackgroundService
     {
         var carried = string.Join("; ", cookies.GetCookies(uri)
             .Select(cookie => cookie.ToString())
-            .Where(cookie => HeaderCarries(cookie)));
+            .Where(cookie => ConnectorHeaderValue.Carries(cookie)));
 
         return carried.Length > 0 ? carried : null;
     }

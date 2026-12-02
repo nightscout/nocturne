@@ -501,9 +501,9 @@ msgstr "Or enter this secret manually:"
 #: src/lib/components/account/TotpSetupDialog.svelte
 #: src/lib/components/alerts/ChannelsSection.svelte
 #: src/lib/components/members/CreateInviteCard.svelte
+#: src/lib/components/teams/InviteDialog.svelte
 #: src/routes/(authenticated)/settings/account/+page.svelte
 #: src/routes/(authenticated)/settings/admin/invites/+page.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
 msgid "Label (optional)"
 msgstr "Label (optional)"
 
@@ -558,7 +558,12 @@ msgstr "Verification code"
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
-#: src/lib/components/teams/TeamGroupsSection.svelte
+#: src/lib/components/teams/AddToGroupDialog.svelte
+#: src/lib/components/teams/InviteDialog.svelte
+#: src/lib/components/teams/InviteDialog.svelte
+#: src/lib/components/teams/StaffReachLine.svelte
+#: src/lib/components/teams/TeamGroupDetail.svelte
+#: src/lib/components/teams/TeamGroupsList.svelte
 #: src/lib/components/teams/TeamStaffSection.svelte
 #: src/lib/components/tenants/SiteAddressCard.svelte
 #: src/lib/components/trackers/CreateTrackersFromLegacyDialog.svelte
@@ -585,6 +590,7 @@ msgstr "Verification code"
 #: src/routes/(authenticated)/settings/account/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
+#: src/routes/(authenticated)/settings/teams/+page.svelte
 #: src/routes/(authenticated)/trackers/+page.svelte
 #: src/routes/(unauthenticated)/setup/hub/HubBasics.svelte
 msgid "Cancel"
@@ -748,6 +754,7 @@ msgstr "Enable"
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 #: src/lib/components/members/MemberCard.svelte
 #: src/lib/components/reports/ReportPageSwitcher.svelte
+#: src/lib/components/teams/TeamStaffSection.svelte
 #: src/routes/(authenticated)/clock/+page.svelte
 #: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
 msgid "Edit"
@@ -837,7 +844,6 @@ msgstr "Update role details and permissions."
 #: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
 #: src/routes/(authenticated)/reports/custom/+page.svelte
 #: src/routes/(authenticated)/reports/custom/[id]/+page.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
 msgid "Name"
 msgstr "Name"
 
@@ -1016,7 +1022,7 @@ msgstr "Connection test failed"
 #. 0: formatList((team.roles ?? []).flatMap((r) => r.name ?? []))
 #. 0: formatList(site.roleNames ?? [])
 #: src/lib/components/members/TeamAccessCard.svelte
-#: src/lib/components/teams/TeamSitesSection.svelte
+#: src/lib/components/teams/TeamSiteTerms.svelte
 msgid "Roles: {0}"
 msgstr "Roles: {0}"
 
@@ -1165,6 +1171,7 @@ msgstr "Previous"
 #: ../cms/src/translations/TranslationEditor.svelte
 #: src/lib/coach-marks/copy.svelte.ts
 #: src/lib/components/alerts/AlertHistoryCard.svelte
+#: src/lib/components/teams/InviteDialog.svelte
 #: src/routes/(authenticated)/alerts/history/+page.svelte
 #: src/routes/(unauthenticated)/start/+page@.svelte
 #: src/routes/(unauthenticated)/start/+page@.svelte
@@ -1349,7 +1356,7 @@ msgstr "Severity"
 #: src/lib/components/reports/custom/workspace/SaveControl.svelte
 #: src/lib/components/settings/ClientDevices.svelte
 #: src/lib/components/settings/ConnectorConfigForm.svelte
-#: src/lib/components/teams/TeamGroupsSection.svelte
+#: src/lib/components/teams/TeamGroupDetail.svelte
 #: src/lib/components/teams/TeamStaffSection.svelte
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 #: src/routes/(authenticated)/alerts/dnd/+page.svelte
@@ -1618,6 +1625,7 @@ msgstr "<0/> Continue with passkey"
 
 #: src/lib/coach-marks/copy.svelte.ts
 #: src/lib/components/auth/LoginForm.svelte
+#: src/lib/components/teams/InviteDialog.svelte
 msgid "Back"
 msgstr "Back"
 
@@ -2155,8 +2163,8 @@ msgstr "Height: {0}px"
 #: src/lib/components/reports/custom/workspace/ReportWorkspace.svelte
 #: src/lib/components/settings/RecoveryEmailSection.svelte
 #: src/lib/components/settings/TrustedDevices.svelte
+#: src/lib/components/teams/TeamManagersSection.svelte
 #: src/lib/components/teams/TeamStaffSection.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
 msgid "<0/> Remove"
 msgstr "<0/> Remove"
 
@@ -3065,6 +3073,7 @@ msgstr "Safe to run multiple times"
 #: src/lib/components/members/GuestLinksSection.svelte
 #: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
 #: src/lib/components/settings/ApiTokenCreateDialog.svelte
+#: src/lib/components/teams/InviteDialog.svelte
 #: src/lib/components/trackers/CreateTrackersFromLegacyDialog.svelte
 #: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
 #: src/routes/(authenticated)/settings/account/+page.svelte
@@ -4035,6 +4044,7 @@ msgstr "Boost"
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/scope-labels.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
@@ -4707,9 +4717,7 @@ msgstr "Accessed {0}{1}"
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
 #: src/lib/components/members/GuestLinksSection.svelte
 #: src/lib/components/settings/ClientDevices.svelte
-#: src/lib/components/teams/AccessLinksSection.svelte
-#: src/lib/components/teams/StaffInvitesSection.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/lib/components/teams/WaitingLinks.svelte
 msgid "<0/> Revoke"
 msgstr "<0/> Revoke"
 
@@ -5876,6 +5884,7 @@ msgstr "<0/> Try again"
 #: src/lib/components/people/PersonPanel.svelte
 #: src/lib/components/people/PersonProfile.svelte
 #: src/lib/components/reports/ResourceGuard.svelte
+#: src/lib/components/teams/PersonStaffPanel.svelte
 #: src/routes/(authenticated)/calendar/+page.svelte
 #: src/routes/(authenticated)/reports/+page.svelte
 #: src/routes/(authenticated)/settings/connectors/+page.svelte
@@ -11574,6 +11583,7 @@ msgstr "Daily step patterns with glucose overlay"
 #~ msgstr "<0/> Step Count Actogram"
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/wizard/WizardProgress.svelte
 #: src/lib/navigation/report-navigation.svelte.ts
 #: src/lib/utils/data-type-labels.svelte.ts
@@ -12666,7 +12676,6 @@ msgstr "Role deleted successfully."
 #: src/lib/components/members/RolesSection.svelte
 #: src/lib/components/reports/custom/workspace/ReportWorkspace.svelte
 #: src/lib/components/schedule/TargetRangeCard.svelte
-#: src/lib/components/teams/TeamStaffSection.svelte
 #: src/routes/(authenticated)/reports/custom/[id]/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(unauthenticated)/clock/[id]/+page@.svelte
@@ -14207,6 +14216,7 @@ msgstr "Severity: {0}"
 #: src/lib/components/people/PeopleFilters.svelte
 #: src/lib/components/people/PeoplePage.svelte
 #: src/lib/components/people/PersonPanel.svelte
+#: src/lib/components/teams/PersonStaffPanel.svelte
 #: src/lib/components/therapy-timeline/ChangeDetail.svelte
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/+page.svelte
 msgid "Loading…"
@@ -14487,7 +14497,6 @@ msgstr "Group actions"
 #~ msgstr "Unwrap (when single child)"
 
 #: src/lib/components/alerts/RuleBuilderRow.svelte
-#: src/lib/components/teams/TeamGroupsSection.svelte
 msgid "<0/> Remove group"
 msgstr "<0/> Remove group"
 
@@ -14519,6 +14528,7 @@ msgstr "for at least"
 
 #: src/lib/components/alerts/RuleBuilderAddPicker.svelte
 #: src/lib/components/people/PeopleFilters.svelte
+#: src/routes/(authenticated)/people/teams/[teamId]/groups/[groupId]/+page.svelte
 msgid "Group"
 msgstr "Group"
 
@@ -14672,6 +14682,7 @@ msgid "Data exclusion"
 msgstr "Data exclusion"
 
 #: src/lib/components/alerts/alert-labels.svelte.ts
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 msgid "Temporary target"
@@ -16251,7 +16262,7 @@ msgstr "Limit public viewers to recent data only. Older history stays private."
 
 #: src/lib/components/members/PublicAccessCard.svelte
 #: src/lib/components/members/TeamAccessCard.svelte
-#: src/lib/components/teams/TeamSitesSection.svelte
+#: src/lib/components/teams/TeamSiteTerms.svelte
 msgid "All history"
 msgstr "All history"
 
@@ -16596,7 +16607,6 @@ msgid "Revoke this device? It will stop receiving alerts until it re-registers."
 msgstr "Revoke this device? It will stop receiving alerts until it re-registers."
 
 #: src/lib/components/settings/ClientDevices.svelte
-#: src/lib/components/teams/TeamGroupsSection.svelte
 #: src/routes/(authenticated)/reports/custom/[id]/+page.svelte
 msgid "<0/> Rename"
 msgstr "<0/> Rename"
@@ -18415,6 +18425,7 @@ msgstr "Oura"
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/navigation/settings-navigation.svelte.ts
+#: src/routes/(authenticated)/people/teams/[teamId]/+layout.svelte
 #: src/routes/(authenticated)/settings/admin/invites/+page.svelte
 #: src/routes/(authenticated)/settings/teams/+page.svelte
 msgid "Teams"
@@ -22176,16 +22187,16 @@ msgstr "Protein <0>optional</0>"
 #. 0: food.current?.name ?? 'food'
 #. 0: layer.name
 #. 0: signalPhrase(id)
-#. 0: member.displayName
 #. 0: manager.displayName
+#. 0: member.displayName
 #. 0: item.l
 #: ../portal/src/lib/components/docs/alert-simulator/AlertSimulator.svelte
 #: src/lib/components/admin/RoleDialog.svelte
 #: src/lib/components/reports/custom/workspace/FoodPicker.svelte
 #: src/lib/components/reports/custom/workspace/GivenChartAdvanced.svelte
 #: src/lib/components/reports/custom/workspace/SignalRail.svelte
+#: src/lib/components/teams/TeamManagersSection.svelte
 #: src/lib/components/teams/TeamStaffSection.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
 #: src/routes/(authenticated)/tools/packing/list/+page.svelte
 msgid "Remove {0}"
 msgstr "Remove {0}"
@@ -22342,6 +22353,7 @@ msgstr "Metric"
 
 #: src/lib/components/goals/GoalEditorForm.svelte
 #: src/lib/components/settings/RecoveryEmailSection.svelte
+#: src/lib/components/teams/StaffReachLine.svelte
 #: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/time-spans/+page.svelte
 #: src/routes/(unauthenticated)/setup/hub/HubBasics.svelte
@@ -23860,8 +23872,9 @@ msgid "any of"
 msgstr "any of"
 
 #: ../portal/src/lib/components/docs/alert-simulator/ConditionEditor.svelte
-#: src/lib/components/teams/TeamGroupsSection.svelte
-#: src/lib/components/teams/TeamGroupsSection.svelte
+#: src/lib/components/teams/TeamGroupDetail.svelte
+#: src/lib/components/teams/TeamGroupDetail.svelte
+#: src/lib/components/teams/TeamGroupDetail.svelte
 msgid "Remove group"
 msgstr "Remove group"
 
@@ -31354,7 +31367,7 @@ msgid "What you told us at the start. You can change these any time."
 msgstr "What you told us at the start. You can change these any time."
 
 #: src/lib/components/goals/goal-phrases.svelte.ts
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/lib/components/teams/TeamManagersSection.svelte
 #: src/routes/(unauthenticated)/setup/hub/HubBasics.svelte
 msgid "You"
 msgstr "You"
@@ -33903,7 +33916,6 @@ msgstr "<0/> Pending invites"
 
 #: src/lib/components/members/PendingInvitesList.svelte
 #: src/lib/components/members/PendingInvitesList.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
 msgid "Invite link"
 msgstr "Invite link"
 
@@ -38375,11 +38387,11 @@ msgstr "<0/> Status"
 msgid "Could not load the Nightscout status"
 msgstr "Could not load the Nightscout status"
 
+#: src/routes/(authenticated)/people/teams/[teamId]/+layout.svelte
 #: src/routes/(authenticated)/settings/admin/invites/+page.svelte
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 #: src/routes/(authenticated)/settings/site/+page.svelte
 #: src/routes/(authenticated)/settings/teams/+page.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
 msgid "Reload the page to try again."
 msgstr "Reload the page to try again."
 
@@ -39243,10 +39255,8 @@ msgstr "You cannot use this address."
 msgid "Could not save the setting. Try again."
 msgstr "Could not save the setting. Try again."
 
-#: src/lib/components/teams/AccessLinksSection.svelte
-#: src/lib/components/teams/StaffInvitesSection.svelte
+#: src/lib/components/teams/InviteDialog.svelte
 #: src/routes/(authenticated)/settings/admin/invites/+page.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
 msgid "Could not make the link. Try again."
 msgstr "Could not make the link. Try again."
 
@@ -39341,16 +39351,12 @@ msgstr "WARNING: Move your apps to the site address before you invite people"
 msgid "Make a link"
 msgstr "Make a link"
 
-#: src/lib/components/teams/AccessLinksSection.svelte
-#: src/lib/components/teams/StaffInvitesSection.svelte
 #: src/routes/(authenticated)/settings/admin/invites/+page.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
 msgid "We show the link one time only. Copy it before you leave this page."
 msgstr "We show the link one time only. Copy it before you leave this page."
 
-#: src/lib/components/teams/StaffInvitesSection.svelte
+#: src/lib/components/teams/InviteDialog.svelte
 #: src/routes/(authenticated)/settings/admin/invites/+page.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
 msgid "For example, the name of the person"
 msgstr "For example, the name of the person"
 
@@ -39378,10 +39384,8 @@ msgstr "Maximum number of sites (optional)"
 msgid "Who can use the link"
 msgstr "Who can use the link"
 
-#: src/lib/components/teams/AccessLinksSection.svelte
-#: src/lib/components/teams/StaffInvitesSection.svelte
+#: src/lib/components/teams/InviteDialog.svelte
 #: src/routes/(authenticated)/settings/admin/invites/+page.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
 msgid "The link stops working after"
 msgstr "The link stops working after"
 
@@ -39389,20 +39393,17 @@ msgstr "The link stops working after"
 msgid "I put <0/> into each app, watch face, and bookmark."
 msgstr "I put <0/> into each app, watch face, and bookmark."
 
+#: src/lib/components/teams/InviteDialog.svelte
 #: src/routes/(authenticated)/settings/admin/invites/+page.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
 msgid "<0/> Make link"
 msgstr "<0/> Make link"
 
 #: src/routes/(authenticated)/settings/admin/invites/+page.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
 msgid "Copy the invite link"
 msgstr "Copy the invite link"
 
-#: src/lib/components/teams/AccessLinksSection.svelte
-#: src/lib/components/teams/StaffInvitesSection.svelte
+#: src/lib/components/teams/InviteDialog.svelte
 #: src/routes/(authenticated)/settings/admin/invites/+page.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
 msgid "Your link is ready"
 msgstr "Your link is ready"
 
@@ -39419,10 +39420,8 @@ msgid "No links yet. Make a link to invite a person."
 msgstr "No links yet. Make a link to invite a person."
 
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
-#: src/lib/components/teams/AccessLinksSection.svelte
-#: src/lib/components/teams/StaffInvitesSection.svelte
+#: src/lib/components/teams/WaitingLinks.svelte
 #: src/routes/(authenticated)/settings/admin/invites/+page.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
 msgid "No label"
 msgstr "No label"
 
@@ -44252,6 +44251,7 @@ msgstr "Alerts raised"
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 msgid "Device alarms"
 msgstr "Device alarms"
 
@@ -45397,8 +45397,11 @@ msgid "Only members who can manage this site's settings can change glucose proce
 msgstr "Only members who can manage this site's settings can change glucose processing."
 
 #: src/lib/components/people/PeoplePage.svelte
-#: src/lib/components/teams/TeamGroupsSection.svelte
+#: src/lib/components/teams/TeamGroupDetail.svelte
+#: src/lib/components/teams/TeamPeopleList.svelte
+#: src/lib/components/teams/TeamTabs.svelte
 #: src/lib/navigation/app-navigation.svelte.ts
+#: src/routes/(authenticated)/people/teams/[teamId]/+layout.svelte
 msgid "People"
 msgstr "People"
 
@@ -47456,6 +47459,7 @@ msgid "Your access ends on {0}. This credential stops then."
 msgstr "Your access ends on {0}. This credential stops then."
 
 #: src/lib/components/alerts/AlertRuleRow.svelte
+#: src/lib/components/teams/WaitingLinks.svelte
 msgid "Waiting"
 msgstr "Waiting"
 
@@ -47659,9 +47663,8 @@ msgstr "{0}, clear margin {1}"
 msgid "Your sign-in, your display, your teams, and your linked chat accounts."
 msgstr "Your sign-in, your display, your teams, and your linked chat accounts."
 
-#: src/lib/navigation/settings-navigation.svelte.ts
-msgid "The teams that you are a member of, and their managers."
-msgstr "The teams that you are a member of, and their managers."
+#~ msgid "The teams that you are a member of, and their managers."
+#~ msgstr "The teams that you are a member of, and their managers."
 
 #: src/lib/teams/member-kind.svelte.ts
 msgid "Manager"
@@ -47729,6 +47732,7 @@ msgstr "Could not create the team. Try again."
 msgid "Teams - Settings - Nocturne"
 msgstr "Teams - Settings - Nocturne"
 
+#: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/teams/+page.svelte
 msgid "The teams that you are a member of."
 msgstr "The teams that you are a member of."
@@ -47741,9 +47745,8 @@ msgstr "Could not load your teams"
 msgid "Your teams"
 msgstr "Your teams"
 
-#: src/routes/(authenticated)/settings/teams/+page.svelte
-msgid "You are not a member of a team."
-msgstr "You are not a member of a team."
+#~ msgid "You are not a member of a team."
+#~ msgstr "You are not a member of a team."
 
 #: src/routes/(authenticated)/settings/teams/+page.svelte
 msgid "Create a team"
@@ -47753,11 +47756,14 @@ msgstr "Create a team"
 msgid "You are the first manager of a team that you create."
 msgstr "You are the first manager of a team that you create."
 
+#: src/lib/components/teams/TeamHeader.svelte
 #: src/routes/(authenticated)/settings/teams/+page.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/routes/(authenticated)/settings/teams/+page.svelte
 msgid "Team name"
 msgstr "Team name"
 
+#: src/routes/(authenticated)/settings/teams/+page.svelte
+#: src/routes/(authenticated)/settings/teams/+page.svelte
 #: src/routes/(authenticated)/settings/teams/+page.svelte
 msgid "<0/> Create team"
 msgstr "<0/> Create team"
@@ -47819,130 +47825,108 @@ msgstr "Only platform administrators can create a team"
 msgid "When this is on, other people cannot create a team. Their teams stay as they are."
 msgstr "When this is on, other people cannot create a team. Their teams stay as they are."
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/lib/components/teams/TeamHeader.svelte
 msgid "Could not rename the team. Try again."
 msgstr "Could not rename the team. Try again."
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/lib/components/teams/TeamHeader.svelte
 msgid "Could not leave the team. Try again."
 msgstr "Could not leave the team. Try again."
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/lib/components/teams/TeamManagersSection.svelte
 msgid "Could not remove the manager. Try again."
 msgstr "Could not remove the manager. Try again."
 
-#: src/lib/components/teams/AccessLinksSection.svelte
-#: src/lib/components/teams/StaffInvitesSection.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/lib/components/teams/WaitingLinks.svelte
 msgid "Could not revoke the link. Try again."
 msgstr "Could not revoke the link. Try again."
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/lib/components/teams/TeamHeader.svelte
 msgid "Could not delete the team. Try again."
 msgstr "Could not delete the team. Try again."
 
 #: src/lib/components/people/PeopleFilters.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/lib/components/teams/TeamTabs.svelte
 msgid "Team"
 msgstr "Team"
 
-#. 0: team?.name ?? "Team"
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
-msgid "{0} - Teams - Settings - Nocturne"
-msgstr "{0} - Teams - Settings - Nocturne"
+#~ msgid "{0} - Teams - Settings - Nocturne"
+#~ msgstr "{0} - Teams - Settings - Nocturne"
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/routes/(authenticated)/people/teams/[teamId]/+layout.svelte
 msgid "Could not load the team"
 msgstr "Could not load the team"
 
 #~ msgid "The managers of this team, and the links that add a manager."
 #~ msgstr "The managers of this team, and the links that add a manager."
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
-msgid "<0/> Rename team"
-msgstr "<0/> Rename team"
+#~ msgid "<0/> Rename team"
+#~ msgstr "<0/> Rename team"
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/lib/components/teams/TeamManagersSection.svelte
 msgid "Managers"
 msgstr "Managers"
 
 #~ msgid "A manager can rename the team, add and remove managers, and delete the team."
 #~ msgstr "A manager can rename the team, add and remove managers, and delete the team."
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/lib/components/teams/TeamHeader.svelte
+#: src/lib/components/teams/TeamHeader.svelte
 msgid "Leave team"
 msgstr "Leave team"
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
-msgid "<0/> Leave"
-msgstr "<0/> Leave"
+#~ msgid "<0/> Leave"
+#~ msgstr "<0/> Leave"
 
 #. 0: team.name
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/lib/components/teams/TeamHeader.svelte
 msgid "Leave {0}? You lose access to the team. A manager of the team must add you again."
 msgstr "Leave {0}? You lose access to the team. A manager of the team must add you again."
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/lib/components/teams/TeamHeader.svelte
 msgid "A team must keep one manager. Invite another manager before you leave."
 msgstr "A team must keep one manager. Invite another manager before you leave."
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/lib/components/teams/TeamManagersSection.svelte
+#: src/lib/components/teams/TeamManagersSection.svelte
 msgid "Remove manager"
 msgstr "Remove manager"
 
-#. 0: manager.displayName; 1: team.name
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#. 0: manager.displayName; 1: teamName
+#: src/lib/components/teams/TeamManagersSection.svelte
 msgid "Remove {0} as a manager of {1}? They lose access to the team. The links that they made stop working."
 msgstr "Remove {0} as a manager of {1}? They lose access to the team. The links that they made stop working."
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
-msgid "Invite a manager"
-msgstr "Invite a manager"
+#~ msgid "Invite a manager"
+#~ msgstr "Invite a manager"
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
-msgid "One person can use each link. A link stops working when the manager who made it leaves the team."
-msgstr "One person can use each link. A link stops working when the manager who made it leaves the team."
+#~ msgid "One person can use each link. A link stops working when the manager who made it leaves the team."
+#~ msgstr "One person can use each link. A link stops working when the manager who made it leaves the team."
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/lib/components/teams/WaitingLinks.svelte
 msgid "No link works now."
 msgstr "No link works now."
 
-#. 0: link.createdByName; 1: formatMediumDateTime(link.expiresAt)
-#. 0: invite.createdByName; 1: formatMediumDateTime(invite.expiresAt)
-#: src/lib/components/teams/AccessLinksSection.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
-msgid "Made by {0} · Stops working {1}"
-msgstr "Made by {0} · Stops working {1}"
+#~ msgid "Made by {0} · Stops working {1}"
+#~ msgstr "Made by {0} · Stops working {1}"
 
-#. 0: link.label ?? "with no label"
-#. 0: invite.label ?? "with no label"
-#: src/lib/components/teams/AccessLinksSection.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#. 0: row.link.label ?? "with no label"
+#: src/lib/components/teams/WaitingLinks.svelte
 msgid "Revoke the link {0}"
 msgstr "Revoke the link {0}"
 
-#: src/lib/components/teams/AccessLinksSection.svelte
-#: src/lib/components/teams/StaffInvitesSection.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
-msgid "Links that work now"
-msgstr "Links that work now"
+#~ msgid "Links that work now"
+#~ msgstr "Links that work now"
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/lib/components/teams/TeamHeader.svelte
+#: src/lib/components/teams/TeamHeader.svelte
 msgid "Delete team"
 msgstr "Delete team"
 
 #~ msgid "Every manager of the team loses it. You cannot undo this."
 #~ msgstr "Every manager of the team loses it. You cannot undo this."
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/lib/components/teams/TeamHeader.svelte
 msgid "<0/> Delete team"
 msgstr "<0/> Delete team"
 
@@ -47950,7 +47934,7 @@ msgstr "<0/> Delete team"
 #~ msgstr "Delete {0}? Every manager loses the team. You cannot undo this."
 
 #: src/lib/components/members/TeamAccessList.svelte
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/routes/(authenticated)/people/rules/+page.svelte
 msgid "<0/> Teams"
 msgstr "<0/> Teams"
 
@@ -48311,28 +48295,27 @@ msgstr "{0} gave a team that was deleted access with the roles {1}."
 
 #: src/lib/components/members/TeamAccessCard.svelte
 #: src/lib/components/members/TeamAccessTermsFields.svelte
-#: src/lib/components/teams/AccessLinksSection.svelte
-#: src/lib/components/teams/StaffNarrowingFields.svelte
-#: src/lib/components/teams/TeamSitesSection.svelte
+#: src/lib/components/teams/LimitTo24HoursField.svelte
+#: src/lib/components/teams/TeamSiteTerms.svelte
 msgid "Only the last 24 hours"
 msgstr "Only the last 24 hours"
 
 #: src/lib/components/members/TeamAccessCard.svelte
-#: src/lib/components/teams/TeamSitesSection.svelte
+#: src/lib/components/teams/TeamSiteTerms.svelte
 msgid "Access does not end"
 msgstr "Access does not end"
 
 #. 0: formatMediumDate(accessEndDate(team.accessEndsAt))
 #. 0: formatMediumDate(accessEndDate(site.accessEndsAt))
 #: src/lib/components/members/TeamAccessCard.svelte
-#: src/lib/components/teams/TeamSitesSection.svelte
+#: src/lib/components/teams/TeamSiteTerms.svelte
 msgid "Access ended {0}"
 msgstr "Access ended {0}"
 
 #. 0: formatMediumDate(accessEndDate(team.accessEndsAt))
 #. 0: formatMediumDate(accessEndDate(site.accessEndsAt))
 #: src/lib/components/members/TeamAccessCard.svelte
-#: src/lib/components/teams/TeamSitesSection.svelte
+#: src/lib/components/teams/TeamSiteTerms.svelte
 msgid "Access ends {0}"
 msgstr "Access ends {0}"
 
@@ -48404,7 +48387,6 @@ msgid "No role of this site fits this link and your own access, so the team cann
 msgstr "No role of this site fits this link and your own access, so the team cannot get access here."
 
 #: src/lib/components/members/TeamAccessTermsFields.svelte
-#: src/lib/components/teams/AccessLinksSection.svelte
 msgid "What the team can see and change with this role"
 msgstr "What the team can see and change with this role"
 
@@ -48417,7 +48399,7 @@ msgid "The link or your own access requires this limit."
 msgstr "The link or your own access requires this limit."
 
 #: src/lib/components/members/TeamAccessTermsFields.svelte
-#: src/lib/components/teams/AccessLinksSection.svelte
+#: src/lib/components/teams/InviteDialog.svelte
 msgid "The team can see only the most recent 24 hours of data."
 msgstr "The team can see only the most recent 24 hours of data."
 
@@ -48425,66 +48407,60 @@ msgstr "The team can see only the most recent 24 hours of data."
 msgid "Give the team access"
 msgstr "Give the team access"
 
-#: src/lib/components/teams/AccessLinksSection.svelte
-msgid "Request access"
-msgstr "Request access"
+#~ msgid "Request access"
+#~ msgstr "Request access"
 
-#: src/lib/components/teams/AccessLinksSection.svelte
-msgid "A person opens the link and chooses the site to give access to. A link stops working when the manager who made it leaves the team."
-msgstr "A person opens the link and chooses the site to give access to. A link stops working when the manager who made it leaves the team."
+#~ msgid "A person opens the link and chooses the site to give access to. A link stops working when the manager who made it leaves the team."
+#~ msgstr "A person opens the link and chooses the site to give access to. A link stops working when the manager who made it leaves the team."
 
-#: src/lib/components/teams/AccessLinksSection.svelte
+#: src/lib/components/teams/InviteDialog.svelte
 msgid "For example, the name of the person who owns the site"
 msgstr "For example, the name of the person who owns the site"
 
-#: src/lib/components/teams/AccessLinksSection.svelte
-msgid "Label of the access link (optional)"
-msgstr "Label of the access link (optional)"
+#~ msgid "Label of the access link (optional)"
+#~ msgstr "Label of the access link (optional)"
 
-#: src/lib/components/teams/AccessLinksSection.svelte
+#: src/lib/components/teams/InviteDialog.svelte
 msgid "Choose a role to make the link."
 msgstr "Choose a role to make the link."
 
-#: src/lib/components/teams/AccessLinksSection.svelte
+#: src/lib/components/teams/InviteDialog.svelte
 msgid "Role that the link suggests"
 msgstr "Role that the link suggests"
 
-#: src/lib/components/teams/AccessLinksSection.svelte
+#: src/lib/components/teams/InviteDialog.svelte
 msgid "Latest end of the access (optional)"
 msgstr "Latest end of the access (optional)"
 
-#: src/lib/components/teams/AccessLinksSection.svelte
-msgid "<0/> Make access link"
-msgstr "<0/> Make access link"
+#~ msgid "<0/> Make access link"
+#~ msgstr "<0/> Make access link"
 
-#: src/lib/components/teams/AccessLinksSection.svelte
+#: src/lib/components/teams/WaitingLinks.svelte
 msgid "Access link"
 msgstr "Access link"
 
-#: src/lib/components/teams/AccessLinksSection.svelte
-msgid "Copy the access link"
-msgstr "Copy the access link"
+#~ msgid "Copy the access link"
+#~ msgstr "Copy the access link"
 
-#: src/lib/components/teams/AccessLinksSection.svelte
-msgid "No access link works now."
-msgstr "No access link works now."
+#~ msgid "No access link works now."
+#~ msgstr "No access link works now."
 
-#. 0: roleName(link.suggestion?.roleSlug)
-#: src/lib/components/teams/AccessLinksSection.svelte
+#. 0: roleName(row.link.suggestion?.roleSlug)
+#: src/lib/components/teams/WaitingLinks.svelte
 msgid "Suggests the role {0}"
 msgstr "Suggests the role {0}"
 
-#: src/lib/components/teams/AccessLinksSection.svelte
+#: src/lib/components/teams/WaitingLinks.svelte
 msgid "Suggests a role that is no longer offered"
 msgstr "Suggests a role that is no longer offered"
 
-#: src/lib/components/teams/AccessLinksSection.svelte
 #: src/lib/components/teams/StaffNarrowing.svelte
+#: src/lib/components/teams/WaitingLinks.svelte
 msgid "· Only the last 24 hours"
 msgstr "· Only the last 24 hours"
 
-#. 0: formatMediumDate(accessEndDate(link.suggestion.accessEndsAt))
-#: src/lib/components/teams/AccessLinksSection.svelte
+#. 0: formatMediumDate(accessEndDate(row.link.suggestion.accessEndsAt))
+#: src/lib/components/teams/WaitingLinks.svelte
 msgid "· Access ends by {0}"
 msgstr "· Access ends by {0}"
 
@@ -48492,18 +48468,14 @@ msgstr "· Access ends by {0}"
 msgid "This role gives no permissions."
 msgstr "This role gives no permissions."
 
-#: src/lib/components/teams/TeamSitesSection.svelte
-msgid "Sites this team has access to"
-msgstr "Sites this team has access to"
+#~ msgid "Sites this team has access to"
+#~ msgstr "Sites this team has access to"
 
-#: src/lib/components/teams/TeamSitesSection.svelte
-msgid "No site has given this team access."
-msgstr "No site has given this team access."
+#~ msgid "No site has given this team access."
+#~ msgstr "No site has given this team access."
 
-#. 0: site.limitTo24Hours ? "Only the last 24 hours" \\: "All history"; 1: formatMediumDateTime(site.givenAt)
-#: src/lib/components/teams/TeamSitesSection.svelte
-msgid "{0} · <0/> · Given {1}"
-msgstr "{0} · <0/> · Given {1}"
+#~ msgid "{0} · <0/> · Given {1}"
+#~ msgstr "{0} · <0/> · Given {1}"
 
 #: src/routes/(authenticated)/settings/members/+page.svelte
 msgid "Access of the team stopped."
@@ -49019,7 +48991,9 @@ msgid "Last 24 hours only"
 msgstr "Last 24 hours only"
 
 #. 0: formatShortDate(accessEndDate(reason.accessEndsAt), true)
+#. 0: ended.length
 #: src/lib/components/members/MemberCard.svelte
+#: src/lib/components/teams/TeamPeopleList.svelte
 msgid "Ended {0}"
 msgstr "Ended {0}"
 
@@ -49053,9 +49027,11 @@ msgid "Nocturne did not add the passkey. To try again, select Add passkey."
 msgstr "Nocturne did not add the passkey. To try again, select Add passkey."
 
 #: src/lib/components/members/TeamStaffList.svelte
-#: src/lib/components/teams/TeamGroupsSection.svelte
+#: src/lib/components/teams/TeamGroupDetail.svelte
 #: src/lib/components/teams/TeamStaffSection.svelte
+#: src/lib/components/teams/TeamTabs.svelte
 #: src/lib/teams/member-kind.svelte.ts
+#: src/routes/(authenticated)/people/teams/[teamId]/+page.svelte
 msgid "Staff"
 msgstr "Staff"
 
@@ -49945,11 +49921,13 @@ msgstr "After this change, the team had access with the roles {0}."
 msgid "Staff cannot be limited to this role. Choose another role."
 msgstr "Staff cannot be limited to this role. Choose another role."
 
-#: src/lib/components/teams/AccessLinksSection.svelte
+#: src/lib/components/teams/InviteDialog.svelte
+#: src/lib/components/teams/TeamPeopleList.svelte
 msgid "Make an access link"
 msgstr "Make an access link"
 
 #: src/lib/components/teams/StaffNarrowing.svelte
+#: src/lib/components/teams/StaffNarrowingFields.svelte
 #: src/lib/components/teams/StaffNarrowingFields.svelte
 msgid "Everything the team has"
 msgstr "Everything the team has"
@@ -49968,96 +49946,78 @@ msgstr "No more than a role that is no longer offered"
 msgid "· Access ended {0}"
 msgstr "· Access ended {0}"
 
-#: src/lib/components/teams/StaffInvitesSection.svelte
-msgid "Invite staff"
-msgstr "Invite staff"
+#~ msgid "Invite staff"
+#~ msgstr "Invite staff"
 
-#: src/lib/components/teams/StaffInvitesSection.svelte
-msgid "A staff member works for the team and sees the sites that the team has access to and that let them in. A staff member cannot manage the team. A link stops working when the manager who made it leaves the team."
-msgstr "A staff member works for the team and sees the sites that the team has access to and that let them in. A staff member cannot manage the team. A link stops working when the manager who made it leaves the team."
+#~ msgid "A staff member works for the team and sees the sites that the team has access to and that let them in. A staff member cannot manage the team. A link stops working when the manager who made it leaves the team."
+#~ msgstr "A staff member works for the team and sees the sites that the team has access to and that let them in. A staff member cannot manage the team. A link stops working when the manager who made it leaves the team."
 
-#: src/lib/components/teams/StaffInvitesSection.svelte
+#: src/lib/components/teams/InviteDialog.svelte
 msgid "Make a staff link"
 msgstr "Make a staff link"
 
-#: src/lib/components/teams/StaffInvitesSection.svelte
-msgid "Label of the staff link (optional)"
-msgstr "Label of the staff link (optional)"
+#~ msgid "Label of the staff link (optional)"
+#~ msgstr "Label of the staff link (optional)"
 
-#: src/lib/components/teams/StaffInvitesSection.svelte
+#: src/lib/components/teams/InviteDialog.svelte
 msgid "1 person"
 msgstr "1 person"
 
-#: src/lib/components/teams/StaffInvitesSection.svelte
+#: src/lib/components/teams/InviteDialog.svelte
 msgid "10 people"
 msgstr "10 people"
 
-#: src/lib/components/teams/StaffInvitesSection.svelte
+#: src/lib/components/teams/InviteDialog.svelte
 msgid "50 people"
 msgstr "50 people"
 
-#: src/lib/components/teams/StaffInvitesSection.svelte
+#: src/lib/components/teams/InviteDialog.svelte
 msgid "Number of people who can use the link"
 msgstr "Number of people who can use the link"
 
-#: src/lib/components/teams/StaffInvitesSection.svelte
-msgid "<0/> Make staff link"
-msgstr "<0/> Make staff link"
+#~ msgid "<0/> Make staff link"
+#~ msgstr "<0/> Make staff link"
 
-#: src/lib/components/teams/StaffInvitesSection.svelte
+#: src/lib/components/teams/WaitingLinks.svelte
 msgid "Staff link"
 msgstr "Staff link"
 
-#: src/lib/components/teams/StaffInvitesSection.svelte
-msgid "Copy the staff link"
-msgstr "Copy the staff link"
+#~ msgid "Copy the staff link"
+#~ msgstr "Copy the staff link"
 
-#: src/lib/components/teams/StaffInvitesSection.svelte
-msgid "No staff link works now."
-msgstr "No staff link works now."
+#~ msgid "No staff link works now."
+#~ msgstr "No staff link works now."
 
-#. 0: invite.useCount ?? 0; 1: invite.maxUses
-#: src/lib/components/teams/StaffInvitesSection.svelte
-msgid "Uses: {0} of {1}"
-msgstr "Uses: {0} of {1}"
+#~ msgid "Uses: {0} of {1}"
+#~ msgstr "Uses: {0} of {1}"
 
-#. 0: invite.useCount ?? 0
-#: src/lib/components/teams/StaffInvitesSection.svelte
-msgid "Uses: {0}, no limit"
-msgstr "Uses: {0}, no limit"
+#~ msgid "Uses: {0}, no limit"
+#~ msgstr "Uses: {0}, no limit"
 
-#. 0: invite.createdByName; 1: formatMediumDateTime(invite.expiresAt)
-#: src/lib/components/teams/StaffInvitesSection.svelte
-msgid "<0/> · Made by {0} · Stops working {1}"
-msgstr "<0/> · Made by {0} · Stops working {1}"
+#~ msgid "<0/> · Made by {0} · Stops working {1}"
+#~ msgstr "<0/> · Made by {0} · Stops working {1}"
 
-#. 0: invite.label ?? "with no label"
-#: src/lib/components/teams/StaffInvitesSection.svelte
-msgid "Revoke the staff link {0}"
-msgstr "Revoke the staff link {0}"
+#~ msgid "Revoke the staff link {0}"
+#~ msgstr "Revoke the staff link {0}"
 
 #~ msgid "Each site decides if the team or the site approves the team's staff. Only an owner of the site can change this."
 #~ msgstr "Each site decides if the team or the site approves the team's staff. Only an owner of the site can change this."
 
-#: src/lib/components/teams/TeamSitesSection.svelte
-msgid "The team decides which of its staff can see this site. Staff that the site declined stay declined."
-msgstr "The team decides which of its staff can see this site. Staff that the site declined stay declined."
+#~ msgid "The team decides which of its staff can see this site. Staff that the site declined stay declined."
+#~ msgstr "The team decides which of its staff can see this site. Staff that the site declined stay declined."
 
-#: src/lib/components/teams/TeamSitesSection.svelte
-msgid "The team decides which of its staff can see this site."
-msgstr "The team decides which of its staff can see this site."
+#~ msgid "The team decides which of its staff can see this site."
+#~ msgstr "The team decides which of its staff can see this site."
 
-#: src/lib/components/teams/TeamSitesSection.svelte
-msgid "An owner of the site must approve each staff member."
-msgstr "An owner of the site must approve each staff member."
+#~ msgid "An owner of the site must approve each staff member."
+#~ msgstr "An owner of the site must approve each staff member."
 
-#: src/lib/components/teams/TeamSitesSection.svelte
-msgid "# staff member waits for the site's approval."
-msgid_plural "# staff members wait for the site's approval."
-msgstr[0] "# staff member waits for the site's approval."
-msgstr[1] "# staff members wait for the site's approval."
+#~ msgid "# staff member waits for the site's approval."
+#~ msgid_plural "# staff members wait for the site's approval."
+#~ msgstr[0] "# staff member waits for the site's approval."
+#~ msgstr[1] "# staff members wait for the site's approval."
 
-#: src/lib/components/teams/TeamSitesSection.svelte
+#: src/lib/components/teams/TeamPeopleList.svelte
 msgid "The site declined # staff member."
 msgid_plural "The site declined # staff members."
 msgstr[0] "The site declined # staff member."
@@ -50087,13 +50047,11 @@ msgstr "Could not save the change. Try again."
 msgid "Could not remove the staff member. Try again."
 msgstr "Could not remove the staff member. Try again."
 
-#: src/lib/components/teams/TeamStaffSection.svelte
-msgid "The people who work for the team. A staff member can see a site when the site lets them in."
-msgstr "The people who work for the team. A staff member can see a site when the site lets them in."
+#~ msgid "The people who work for the team. A staff member can see a site when the site lets them in."
+#~ msgstr "The people who work for the team. A staff member can see a site when the site lets them in."
 
-#: src/lib/components/teams/TeamStaffSection.svelte
-msgid "This team has no staff. Make a link in Invite staff to add a staff member."
-msgstr "This team has no staff. Make a link in Invite staff to add a staff member."
+#~ msgid "This team has no staff. Make a link in Invite staff to add a staff member."
+#~ msgstr "This team has no staff. Make a link in Invite staff to add a staff member."
 
 #: src/lib/components/teams/TeamStaffSection.svelte
 msgid "Approved at # site."
@@ -50158,51 +50116,44 @@ msgstr "Your access: <0/>"
 msgid "At some sites, an owner must approve you before you can see the site."
 msgstr "At some sites, an owner must approve you before you can see the site."
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
-msgid "The managers and staff of this team, the links that add them, and the sites that the team has access to."
-msgstr "The managers and staff of this team, the links that add them, and the sites that the team has access to."
+#~ msgid "The managers and staff of this team, the links that add them, and the sites that the team has access to."
+#~ msgstr "The managers and staff of this team, the links that add them, and the sites that the team has access to."
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
-msgid "You are staff of this team. These are its managers and your access."
-msgstr "You are staff of this team. These are its managers and your access."
+#~ msgid "You are staff of this team. These are its managers and your access."
+#~ msgstr "You are staff of this team. These are its managers and your access."
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
-msgid "The managers of this team."
-msgstr "The managers of this team."
+#~ msgid "The managers of this team."
+#~ msgstr "The managers of this team."
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
-msgid "A manager can rename the team, add and remove managers and staff, and delete the team."
-msgstr "A manager can rename the team, add and remove managers and staff, and delete the team."
+#~ msgid "A manager can rename the team, add and remove managers and staff, and delete the team."
+#~ msgstr "A manager can rename the team, add and remove managers and staff, and delete the team."
 
-#. 0: formatMediumDate(accessEndDate(ownEnd))
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
-msgid "Your access through this team ended on {0}. You cannot manage the team."
-msgstr "Your access through this team ended on {0}. You cannot manage the team."
+#~ msgid "Your access through this team ended on {0}. You cannot manage the team."
+#~ msgstr "Your access through this team ended on {0}. You cannot manage the team."
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
-msgid "You see the sites that the team has access to and that let you in. You cannot manage the team."
-msgstr "You see the sites that the team has access to and that let you in. You cannot manage the team."
+#~ msgid "You see the sites that the team has access to and that let you in. You cannot manage the team."
+#~ msgstr "You see the sites that the team has access to and that let you in. You cannot manage the team."
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/lib/components/teams/YourTeamAccess.svelte
+#: src/routes/(authenticated)/people/teams/[teamId]/+page.svelte
 msgid "Your access"
 msgstr "Your access"
 
 #. 0: team.name
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/lib/components/teams/TeamHeader.svelte
 msgid "Leave {0}? A manager of the team must invite you again."
 msgstr "Leave {0}? A manager of the team must invite you again."
 
 #. 0: team.name
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/lib/components/teams/TeamHeader.svelte
 msgid "Leave {0}? You stop seeing the sites that the team has access to and that let you in. A manager of the team must invite you again."
 msgstr "Leave {0}? You stop seeing the sites that the team has access to and that let you in. A manager of the team must invite you again."
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
-msgid "Every manager and staff member loses the team. You cannot undo this."
-msgstr "Every manager and staff member loses the team. You cannot undo this."
+#~ msgid "Every manager and staff member loses the team. You cannot undo this."
+#~ msgstr "Every manager and staff member loses the team. You cannot undo this."
 
 #. 0: team.name
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/lib/components/teams/TeamHeader.svelte
 msgid "Delete {0}? Every manager and staff member loses the team. You cannot undo this."
 msgstr "Delete {0}? Every manager and staff member loses the team. You cannot undo this."
 
@@ -50281,7 +50232,7 @@ msgid "Each new staff member now waits for an owner's approval."
 msgstr "Each new staff member now waits for an owner's approval."
 
 #: src/lib/components/members/TeamAccessCard.svelte
-#: src/lib/components/teams/TeamStaffReach.svelte
+#: src/lib/components/teams/StaffReachLine.svelte
 msgid "Could not change the setting. Try again."
 msgstr "Could not change the setting. Try again."
 
@@ -50302,6 +50253,7 @@ msgid "The roles of this site did not load, so you cannot change the access of t
 msgstr "The roles of this site did not load, so you cannot change the access of this team."
 
 #: src/lib/components/members/TeamStaffList.svelte
+#: src/lib/components/teams/PersonStaffPanel.svelte
 msgid "This team has no staff."
 msgstr "This team has no staff."
 
@@ -50575,7 +50527,6 @@ msgstr "Let the team decide?"
 
 #: src/lib/components/members/TeamStaffRule.svelte
 #: src/lib/components/members/TeamStaffRule.svelte
-#: src/lib/components/teams/TeamStaffReach.svelte
 msgid "Change setting"
 msgstr "Change setting"
 
@@ -50625,7 +50576,6 @@ msgstr[0] "# declined staff member loses access at once."
 msgstr[1] "# declined staff members lose access at once."
 
 #: src/lib/components/members/TeamStaffRule.svelte
-#: src/lib/components/teams/TeamStaffReach.svelte
 msgid "Keep the setting"
 msgstr "Keep the setting"
 
@@ -50633,9 +50583,8 @@ msgstr "Keep the setting"
 msgid "This site trusts the whole team. Every staff member can see this site."
 msgstr "This site trusts the whole team. Every staff member can see this site."
 
-#: src/lib/components/teams/TeamSitesSection.svelte
-msgid "Each site decides who approves the team's staff. Only an owner of the site can change this."
-msgstr "Each site decides who approves the team's staff. Only an owner of the site can change this."
+#~ msgid "Each site decides who approves the team's staff. Only an owner of the site can change this."
+#~ msgstr "Each site decides who approves the team's staff. Only an owner of the site can change this."
 
 #~ msgid "The site trusts the whole team. Every staff member can see this site."
 #~ msgstr "The site trusts the whole team. Every staff member can see this site."
@@ -50782,9 +50731,8 @@ msgstr "Every staff member of {0} that you did not stop can see this site. You g
 msgid "This site trusts the whole team. Every staff member that the site did not stop can see this site."
 msgstr "This site trusts the whole team. Every staff member that the site did not stop can see this site."
 
-#: src/lib/components/teams/TeamSitesSection.svelte
-msgid "The site trusts the whole team. Every staff member that the site did not stop can see this site."
-msgstr "The site trusts the whole team. Every staff member that the site did not stop can see this site."
+#~ msgid "The site trusts the whole team. Every staff member that the site did not stop can see this site."
+#~ msgstr "The site trusts the whole team. Every staff member that the site did not stop can see this site."
 
 #: src/lib/components/teams/TeamStaffSection.svelte
 msgid "Stopped by # site."
@@ -50792,7 +50740,7 @@ msgid_plural "Stopped by # sites."
 msgstr[0] "Stopped by # site."
 msgstr[1] "Stopped by # sites."
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/lib/components/teams/YourTeamAccess.svelte
 msgid "One site you would see through this team stopped your access."
 msgid_plural "# sites you would see through this team stopped your access."
 msgstr[0] "One site you would see through this team stopped your access."
@@ -50972,211 +50920,184 @@ msgstr "This site trusts the whole team. Every staff member that the site did no
 msgid "This site trusts the whole team. Every staff member that is in a group with this site can see this site."
 msgstr "This site trusts the whole team. Every staff member that is in a group with this site can see this site."
 
-#: src/lib/components/teams/StaffInvitesSection.svelte
-msgid "A staff member works for the team and sees the sites that the team has access to, that let them in and that have a group with them. A staff member cannot manage the team. A link stops working when the manager who made it leaves the team."
-msgstr "A staff member works for the team and sees the sites that the team has access to, that let them in and that have a group with them. A staff member cannot manage the team. A link stops working when the manager who made it leaves the team."
+#~ msgid "A staff member works for the team and sees the sites that the team has access to, that let them in and that have a group with them. A staff member cannot manage the team. A link stops working when the manager who made it leaves the team."
+#~ msgstr "A staff member works for the team and sees the sites that the team has access to, that let them in and that have a group with them. A staff member cannot manage the team. A link stops working when the manager who made it leaves the team."
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
+#: src/lib/components/teams/TeamGroupsList.svelte
 msgid "Could not add the group. Try again."
 msgstr "Could not add the group. Try again."
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
+#: src/lib/components/teams/TeamGroupDetail.svelte
 msgid "Could not rename the group. Try again."
 msgstr "Could not rename the group. Try again."
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
-#: src/lib/components/teams/TeamGroupsSection.svelte
+#: src/lib/components/teams/TeamGroupsList.svelte
+#: src/lib/components/teams/TeamTabs.svelte
 msgid "Groups"
 msgstr "Groups"
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
-msgid "Put the people that the team follows and its staff into groups, for example one group for each clinic."
-msgstr "Put the people that the team follows and its staff into groups, for example one group for each clinic."
+#~ msgid "Put the people that the team follows and its staff into groups, for example one group for each clinic."
+#~ msgstr "Put the people that the team follows and its staff into groups, for example one group for each clinic."
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
-msgid "Add a group"
-msgstr "Add a group"
+#~ msgid "Add a group"
+#~ msgstr "Add a group"
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
-#: src/lib/components/teams/TeamGroupsSection.svelte
+#: src/lib/components/teams/TeamGroupDetail.svelte
+#: src/lib/components/teams/TeamGroupsList.svelte
+#: src/lib/components/teams/TeamGroupsList.svelte
 msgid "Group name"
 msgstr "Group name"
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
+#: src/lib/components/teams/TeamGroupsList.svelte
 msgid "<0/> Add group"
 msgstr "<0/> Add group"
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
-msgid "This team has no groups."
-msgstr "This team has no groups."
+#~ msgid "This team has no groups."
+#~ msgstr "This team has no groups."
 
-#. 0: group.name
-#. 0: group.name
-#: src/lib/components/teams/TeamGroupsSection.svelte
-#: src/lib/components/teams/TeamGroupsSection.svelte
-msgid "Rename the group {0}"
-msgstr "Rename the group {0}"
+#~ msgid "Rename the group {0}"
+#~ msgstr "Rename the group {0}"
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
+#: src/lib/components/teams/TeamGroupDetail.svelte
 msgid "Could not remove the group. Try again."
 msgstr "Could not remove the group. Try again."
 
-#. 0: group.name
-#: src/lib/components/teams/TeamGroupsSection.svelte
-msgid "Remove the group {0}"
-msgstr "Remove the group {0}"
+#~ msgid "Remove the group {0}"
+#~ msgstr "Remove the group {0}"
 
 #. 0: group.name
-#: src/lib/components/teams/TeamGroupsSection.svelte
+#: src/lib/components/teams/TeamGroupDetail.svelte
 msgid "Remove the group {0}? Its staff stop seeing its people through the team, unless they are in another group together."
 msgstr "Remove the group {0}? Its staff stop seeing its people through the team, unless they are in another group together."
 
 #. 0: group.name
-#: src/lib/components/teams/TeamGroupsSection.svelte
+#: src/lib/components/teams/TeamGroupDetail.svelte
 msgid "Remove the group {0}? No access changes now, because staff see every person the team follows."
 msgstr "Remove the group {0}? No access changes now, because staff see every person the team follows."
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
-msgid "No one is in this group."
-msgstr "No one is in this group."
+#~ msgid "No one is in this group."
+#~ msgstr "No one is in this group."
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
+#: src/lib/components/teams/TeamGroupDetail.svelte
 msgid "No person or staff member in this group has current access. You can remove the group."
 msgstr "No person or staff member in this group has current access. You can remove the group."
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
+#: src/lib/components/teams/TeamGroupDetail.svelte
 msgid "No person is in this group."
 msgstr "No person is in this group."
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
-#: src/lib/components/teams/TeamGroupsSection.svelte
-msgid "· Access ended"
-msgstr "· Access ended"
+#~ msgid "· Access ended"
+#~ msgstr "· Access ended"
 
-#. 0: person.displayName; 1: group.name
-#. 0: member.displayName; 1: group.name
-#: src/lib/components/teams/TeamGroupsSection.svelte
-#: src/lib/components/teams/TeamGroupsSection.svelte
+#. 0: row.name; 1: group.name
+#: src/lib/components/teams/TeamGroupDetail.svelte
 msgid "Remove {0} from {1}"
 msgstr "Remove {0} from {1}"
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
+#: src/lib/components/teams/TeamGroupDetail.svelte
 msgid "Could not remove the person from the group. Try again."
 msgstr "Could not remove the person from the group. Try again."
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
+#: src/lib/components/teams/TeamGroupDetail.svelte
 msgid "The team has no current access to a person. A site must give the team access first."
 msgstr "The team has no current access to a person. A site must give the team access first."
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
+#: src/lib/components/teams/TeamGroupDetail.svelte
 msgid "Every person that the team follows is in this group."
 msgstr "Every person that the team follows is in this group."
 
-#. 0: group.name
-#: src/lib/components/teams/TeamGroupsSection.svelte
-msgid "Person to add to {0}"
-msgstr "Person to add to {0}"
+#~ msgid "Person to add to {0}"
+#~ msgstr "Person to add to {0}"
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
-msgid "Choose a person"
-msgstr "Choose a person"
+#~ msgid "Choose a person"
+#~ msgstr "Choose a person"
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
-msgid "Could not add the person to the group. Try again."
-msgstr "Could not add the person to the group. Try again."
+#~ msgid "Could not add the person to the group. Try again."
+#~ msgstr "Could not add the person to the group. Try again."
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
-msgid "Add person"
-msgstr "Add person"
+#~ msgid "Add person"
+#~ msgstr "Add person"
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
+#: src/lib/components/teams/TeamGroupDetail.svelte
 msgid "No staff member is in this group."
 msgstr "No staff member is in this group."
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
+#: src/lib/components/teams/TeamGroupDetail.svelte
 msgid "Could not remove the staff member from the group. Try again."
 msgstr "Could not remove the staff member from the group. Try again."
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
-msgid "The team has no current staff. Make a link in Invite staff to add a staff member."
-msgstr "The team has no current staff. Make a link in Invite staff to add a staff member."
+#~ msgid "The team has no current staff. Make a link in Invite staff to add a staff member."
+#~ msgstr "The team has no current staff. Make a link in Invite staff to add a staff member."
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
+#: src/lib/components/teams/TeamGroupDetail.svelte
 msgid "Every current staff member is in this group."
 msgstr "Every current staff member is in this group."
 
-#. 0: group.name
-#: src/lib/components/teams/TeamGroupsSection.svelte
-msgid "Staff member to add to {0}"
-msgstr "Staff member to add to {0}"
+#~ msgid "Staff member to add to {0}"
+#~ msgstr "Staff member to add to {0}"
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
-msgid "Choose a staff member"
-msgstr "Choose a staff member"
+#~ msgid "Choose a staff member"
+#~ msgstr "Choose a staff member"
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
-msgid "Could not add the staff member to the group. Try again."
-msgstr "Could not add the staff member to the group. Try again."
+#~ msgid "Could not add the staff member to the group. Try again."
+#~ msgstr "Could not add the staff member to the group. Try again."
 
-#: src/lib/components/teams/TeamGroupsSection.svelte
-msgid "Add staff member"
-msgstr "Add staff member"
+#~ msgid "Add staff member"
+#~ msgstr "Add staff member"
 
-#: src/lib/components/teams/TeamSitesSection.svelte
-msgid "The site trusts the whole team. Every staff member that the site did not stop and that is in a group with this site can see this site."
-msgstr "The site trusts the whole team. Every staff member that the site did not stop and that is in a group with this site can see this site."
+#~ msgid "The site trusts the whole team. Every staff member that the site did not stop and that is in a group with this site can see this site."
+#~ msgstr "The site trusts the whole team. Every staff member that the site did not stop and that is in a group with this site can see this site."
 
-#: src/lib/components/teams/TeamStaffReach.svelte
+#: src/lib/components/teams/StaffReachLine.svelte
 msgid "Staff see every person the team follows"
 msgstr "Staff see every person the team follows"
 
-#: src/lib/components/teams/TeamStaffReach.svelte
+#: src/lib/components/teams/StaffReachLine.svelte
 msgid "Groups do not change what the staff see."
 msgstr "Groups do not change what the staff see."
 
-#: src/lib/components/teams/TeamStaffReach.svelte
+#: src/lib/components/teams/StaffReachLine.svelte
 msgid "Staff see only the people in their groups"
 msgstr "Staff see only the people in their groups"
 
-#: src/lib/components/teams/TeamStaffReach.svelte
+#: src/lib/components/teams/StaffReachLine.svelte
 msgid "A staff member sees a person through the team only when they are both in one group."
 msgstr "A staff member sees a person through the team only when they are both in one group."
 
-#: src/lib/components/teams/TeamStaffReach.svelte
-msgid "Let staff see only the people in their groups?"
-msgstr "Let staff see only the people in their groups?"
+#~ msgid "Let staff see only the people in their groups?"
+#~ msgstr "Let staff see only the people in their groups?"
 
-#: src/lib/components/teams/TeamStaffReach.svelte
-msgid "Let staff see every person the team follows?"
-msgstr "Let staff see every person the team follows?"
+#~ msgid "Let staff see every person the team follows?"
+#~ msgstr "Let staff see every person the team follows?"
 
-#: src/lib/components/teams/TeamStaffReach.svelte
+#: src/lib/components/teams/StaffReachLine.svelte
 msgid "<0/> Change setting"
 msgstr "<0/> Change setting"
 
-#: src/lib/components/teams/TeamStaffReach.svelte
+#: src/lib/components/teams/StaffReachLine.svelte
 msgid "Staff lose # access through the team to a person that they are not in a group with."
 msgid_plural "Staff lose # accesses through the team to people that they are not in a group with."
 msgstr[0] "Staff lose # access through the team to a person that they are not in a group with."
 msgstr[1] "Staff lose # accesses through the team to people that they are not in a group with."
 
-#: src/lib/components/teams/TeamStaffReach.svelte
+#: src/lib/components/teams/StaffReachLine.svelte
 msgid "No staff member loses access through the team now."
 msgstr "No staff member loses access through the team now."
 
-#: src/lib/components/teams/TeamStaffReach.svelte
+#: src/lib/components/teams/InviteDialog.svelte
+#: src/lib/components/teams/StaffReachLine.svelte
 msgid "A new staff member sees no one through the team until you add them to a group."
 msgstr "A new staff member sees no one through the team until you add them to a group."
 
-#: src/lib/components/teams/TeamStaffReach.svelte
+#: src/lib/components/teams/StaffReachLine.svelte
 msgid "Staff see every person that the team follows again, as each site allows."
 msgstr "Staff see every person that the team follows again, as each site allows."
 
-#: src/lib/components/teams/TeamStaffReach.svelte
+#: src/lib/components/teams/StaffReachLine.svelte
 msgid "Which people the staff see"
 msgstr "Which people the staff see"
 
-#: src/lib/components/teams/TeamStaffReach.svelte
+#: src/lib/components/teams/StaffReachLine.svelte
 msgid "Each site still decides which staff of the team can see it."
 msgstr "Each site still decides which staff of the team can see it."
 
@@ -51192,9 +51113,8 @@ msgstr "New staff in a group with this site can see it at once. You get a notice
 msgid "Every staff member in a group with this site can see it. You get no notices about them, and you cannot decline one person."
 msgstr "Every staff member in a group with this site can see it. You get no notices about them, and you cannot decline one person."
 
-#: src/lib/components/teams/TeamStaffSection.svelte
-msgid "The people who work for the team. A staff member can see a site when the site lets them in and they are in a group with the site."
-msgstr "The people who work for the team. A staff member can see a site when the site lets them in and they are in a group with the site."
+#~ msgid "The people who work for the team. A staff member can see a site when the site lets them in and they are in a group with the site."
+#~ msgstr "The people who work for the team. A staff member can see a site when the site lets them in and they are in a group with the site."
 
 #: src/lib/components/teams/TeamStaffSection.svelte
 msgid "In no group. Sees no one through the team."
@@ -52169,7 +52089,9 @@ msgid "from the event to {0} after"
 msgstr "from the event to {0} after"
 
 #. 0: anchorPhrase(moment.what)
+#. 0: sites.length
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
+#: src/lib/components/teams/TeamPeopleList.svelte
 msgid "All {0}"
 msgstr "All {0}"
 
@@ -52285,16 +52207,13 @@ msgstr "Flagged by Nocturne's fixed rules and the rules of {0} teams: {1}."
 #~ msgid "{0}: {1} in the last {2} (team rule: above {3})"
 #~ msgstr "{0}: {1} in the last {2} (team rule: above {3})"
 
-#: src/lib/components/teams/TeamFlagRulesSection.svelte
-msgid "The staff of this team see a person who meets one of these rules in Flagged, on the People page and on the wall."
-msgstr "The staff of this team see a person who meets one of these rules in Flagged, on the People page and on the wall."
+#~ msgid "The staff of this team see a person who meets one of these rules in Flagged, on the People page and on the wall."
+#~ msgstr "The staff of this team see a person who meets one of these rules in Flagged, on the People page and on the wall."
 
-#: src/lib/components/teams/TeamFlagRulesSection.svelte
-msgid "You see a person who meets one of these rules in Flagged, on the People page and on the wall. Only a manager can change the rules."
-msgstr "You see a person who meets one of these rules in Flagged, on the People page and on the wall. Only a manager can change the rules."
+#~ msgid "You see a person who meets one of these rules in Flagged, on the People page and on the wall. Only a manager can change the rules."
+#~ msgstr "You see a person who meets one of these rules in Flagged, on the People page and on the wall. Only a manager can change the rules."
 
 #: src/lib/components/people/PeopleRuleStrip.svelte
-#: src/lib/components/teams/TeamFlagRulesSection.svelte
 #: src/routes/(authenticated)/people/rules/+page.svelte
 msgid "Flag rules"
 msgstr "Flag rules"
@@ -53387,7 +53306,7 @@ msgstr "You cannot save views in the demo."
 msgid "You cannot change flag rules in the demo."
 msgstr "You cannot change flag rules in the demo."
 
-#: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
+#: src/lib/components/teams/TeamHeader.svelte
 msgid "You cannot leave a team in the demo."
 msgstr "You cannot leave a team in the demo."
 
@@ -53640,6 +53559,7 @@ msgid "Your rule"
 msgstr "Your rule"
 
 #: src/lib/components/people/PeoplePage.svelte
+#: src/lib/components/teams/TeamHeader.svelte
 msgid "<0/> Flag rules"
 msgstr "<0/> Flag rules"
 
@@ -53862,6 +53782,9 @@ msgid "Level: {0}"
 msgstr "Level: {0}"
 
 #: src/lib/components/people/flag-rule-text.svelte.ts
+#: src/lib/components/teams/TeamGroupDetail.svelte
+#: src/lib/components/teams/TeamGroupsList.svelte
+#: src/lib/components/teams/TeamHeader.svelte
 msgid "# person"
 msgid_plural "# people"
 msgstr[0] "# person"
@@ -55149,3 +55072,475 @@ msgstr "{0}, for the last {1}. Proposed {2}."
 #: src/lib/components/reports/InsulinDonutChart.svelte
 msgid "Part of this time has no basal schedule. Scheduled and additional basal are not known."
 msgstr "Part of this time has no basal schedule. Scheduled and additional basal are not known."
+
+#: src/lib/teams/person-staff.svelte.ts
+msgid "Not in a group with this person"
+msgstr "Not in a group with this person"
+
+#: src/lib/teams/person-staff.svelte.ts
+msgid "Their time on the team ended"
+msgstr "Their time on the team ended"
+
+#: src/lib/components/people/PeopleTeamsLink.svelte
+msgid "<0/> Teams <1/>"
+msgstr "<0/> Teams <1/>"
+
+#: src/lib/components/teams/AddToGroupDialog.svelte
+msgid "No one matches."
+msgstr "No one matches."
+
+#. 0: MAX_CHOSEN; 1: chosen.length - MAX_CHOSEN
+#: src/lib/components/teams/AddToGroupDialog.svelte
+msgid "You can add no more than {0} at a time. Clear {1} of your choices."
+msgstr "You can add no more than {0} at a time. Clear {1} of your choices."
+
+#: src/lib/components/teams/InviteDialog.svelte
+msgid "A staff member"
+msgstr "A staff member"
+
+#: src/lib/components/teams/InviteDialog.svelte
+msgid "Works for the team. Sees the people who let them in."
+msgstr "Works for the team. Sees the people who let them in."
+
+#: src/lib/components/teams/InviteDialog.svelte
+msgid "A manager"
+msgstr "A manager"
+
+#: src/lib/components/teams/InviteDialog.svelte
+msgid "Runs the team: invites people and changes groups. Sees no one's data."
+msgstr "Runs the team: invites people and changes groups. Sees no one's data."
+
+#: src/lib/components/teams/InviteDialog.svelte
+msgid "A person who gives the team access"
+msgstr "A person who gives the team access"
+
+#: src/lib/components/teams/InviteDialog.svelte
+msgid "Opens the link and chooses a site to give the team access to, for example the parents of a child."
+msgstr "Opens the link and chooses a site to give the team access to, for example the parents of a child."
+
+#: src/lib/components/teams/InviteDialog.svelte
+msgid "Make a manager link"
+msgstr "Make a manager link"
+
+#: src/lib/components/teams/InviteDialog.svelte
+msgid "Invite"
+msgstr "Invite"
+
+#: src/lib/components/teams/InviteDialog.svelte
+msgid "Each link is for one kind of person."
+msgstr "Each link is for one kind of person."
+
+#: src/lib/components/teams/InviteDialog.svelte
+msgid "Who the link is for"
+msgstr "Who the link is for"
+
+#: src/lib/components/teams/InviteDialog.svelte
+msgid "One person can use the link."
+msgstr "One person can use the link."
+
+#: src/lib/components/teams/InviteDialog.svelte
+msgid "The person opens the link and chooses the site to give the team access to."
+msgstr "The person opens the link and chooses the site to give the team access to."
+
+#: src/lib/components/teams/InviteDialog.svelte
+msgid "A new staff member sees each person whose site lets them in."
+msgstr "A new staff member sees each person whose site lets them in."
+
+#: src/lib/components/teams/InviteDialog.svelte
+msgid "<0/> A link stops working when the manager who made it leaves the team."
+msgstr "<0/> A link stops working when the manager who made it leaves the team."
+
+#: src/lib/components/teams/InviteDialog.svelte
+msgid "Choose a role"
+msgstr "Choose a role"
+
+#: src/lib/components/teams/InviteDialog.svelte
+msgid "What the team can see and change with this role <0/>"
+msgstr "What the team can see and change with this role <0/>"
+
+#: src/lib/components/teams/InviteDialog.svelte
+msgid "We show this link one time only. Copy it now, then send it to the person."
+msgstr "We show this link one time only. Copy it now, then send it to the person."
+
+#: src/lib/components/teams/InviteDialog.svelte
+msgid "Copy the link"
+msgstr "Copy the link"
+
+#: src/lib/components/teams/InviteDialog.svelte
+msgid "The link"
+msgstr "The link"
+
+#: src/lib/components/teams/InviteDialog.svelte
+msgid "Go back"
+msgstr "Go back"
+
+#: src/lib/components/teams/InviteDialog.svelte
+msgid "Close without the link"
+msgstr "Close without the link"
+
+#: src/lib/components/teams/InviteDialog.svelte
+msgid "You did not copy the link. If you close this window, you cannot see the link again."
+msgstr "You did not copy the link. If you close this window, you cannot see the link again."
+
+#: src/lib/components/teams/ManagersOnly.svelte
+msgid "Only a manager of the team can see this page. <0>Go to your access</0>"
+msgstr "Only a manager of the team can see this page. <0>Go to your access</0>"
+
+#: src/lib/components/teams/PersonStaffPanel.svelte
+msgid "The team's access to this person ended. No staff member sees them through the team."
+msgstr "The team's access to this person ended. No staff member sees them through the team."
+
+#: src/lib/components/teams/PersonStaffPanel.svelte
+msgid "The staff of this person did not load."
+msgstr "The staff of this person did not load."
+
+#: src/lib/components/teams/PersonStaffPanel.svelte
+msgid "# staff member can see this person"
+msgid_plural "# staff members can see this person"
+msgstr[0] "# staff member can see this person"
+msgstr[1] "# staff members can see this person"
+
+#: src/lib/components/teams/PersonStaffPanel.svelte
+msgid "# waits for the site's approval"
+msgid_plural "# wait for the site's approval"
+msgstr[0] "# waits for the site's approval"
+msgstr[1] "# wait for the site's approval"
+
+#: src/lib/components/teams/PersonStaffPanel.svelte
+msgid "# cannot see this person"
+msgid_plural "# cannot see this person"
+msgstr[0] "# cannot see this person"
+msgstr[1] "# cannot see this person"
+
+#: src/lib/components/teams/PersonStaffPanel.svelte
+msgid "A reason shows only when the team caused it."
+msgstr "A reason shows only when the team caused it."
+
+#: src/lib/components/teams/StaffNarrowingFields.svelte
+msgid "A role that is no longer offered"
+msgstr "A role that is no longer offered"
+
+#: src/lib/components/teams/StaffReachLine.svelte
+msgid "Staff see only the people in their groups."
+msgstr "Staff see only the people in their groups."
+
+#: src/lib/components/teams/StaffReachLine.svelte
+msgid "Staff see every person the team follows."
+msgstr "Staff see every person the team follows."
+
+#: src/lib/components/teams/StaffReachLine.svelte
+msgid "Each site still decides which staff can see it."
+msgstr "Each site still decides which staff can see it."
+
+#: src/lib/components/teams/TeamGroupDetail.svelte
+msgid "Rename the group"
+msgstr "Rename the group"
+
+#: src/lib/components/teams/TeamGroupDetail.svelte
+msgid "Rename"
+msgstr "Rename"
+
+#: src/lib/components/teams/TeamGroupDetail.svelte
+#: src/lib/components/teams/TeamGroupDetail.svelte
+msgid "Add people"
+msgstr "Add people"
+
+#: src/lib/components/teams/TeamGroupDetail.svelte
+#: src/lib/components/teams/TeamGroupsList.svelte
+#: src/lib/components/teams/TeamHeader.svelte
+msgid "# staff member"
+msgid_plural "# staff members"
+msgstr[0] "# staff member"
+msgstr[1] "# staff members"
+
+#: src/lib/components/teams/TeamGroupDetail.svelte
+#: src/lib/components/teams/TeamGroupDetail.svelte
+msgid "Add staff"
+msgstr "Add staff"
+
+#: src/lib/components/teams/TeamGroupDetail.svelte
+msgid "The team has no current staff."
+msgstr "The team has no current staff."
+
+#: src/lib/components/teams/TeamGroupDetail.svelte
+msgid "<0/> All groups"
+msgstr "<0/> All groups"
+
+#: src/lib/components/teams/TeamGroupDetail.svelte
+#: src/lib/components/teams/TeamPeopleList.svelte
+#: src/lib/components/teams/TeamSiteTerms.svelte
+#: src/lib/components/teams/TeamStaffSection.svelte
+msgid "Access ended"
+msgstr "Access ended"
+
+#. 0: group.name
+#: src/lib/components/teams/TeamGroupDetail.svelte
+msgid "Add people to {0}"
+msgstr "Add people to {0}"
+
+#: src/lib/components/teams/TeamGroupDetail.svelte
+#: src/lib/components/teams/TeamPeopleList.svelte
+#: src/lib/components/teams/TeamPeopleList.svelte
+msgid "Search people"
+msgstr "Search people"
+
+#: src/lib/components/teams/TeamGroupDetail.svelte
+msgid "Add # person"
+msgid_plural "Add # people"
+msgstr[0] "Add # person"
+msgstr[1] "Add # people"
+
+#: src/lib/components/teams/TeamGroupDetail.svelte
+msgid "Could not add the people. No one was added. Try again."
+msgstr "Could not add the people. No one was added. Try again."
+
+#. 0: group.name
+#: src/lib/components/teams/TeamGroupDetail.svelte
+msgid "Add staff to {0}"
+msgstr "Add staff to {0}"
+
+#: src/lib/components/teams/TeamGroupDetail.svelte
+#: src/lib/components/teams/TeamStaffSection.svelte
+#: src/lib/components/teams/TeamStaffSection.svelte
+msgid "Search staff"
+msgstr "Search staff"
+
+#: src/lib/components/teams/TeamGroupDetail.svelte
+msgid "Add # staff member"
+msgid_plural "Add # staff members"
+msgstr[0] "Add # staff member"
+msgstr[1] "Add # staff members"
+
+#: src/lib/components/teams/TeamGroupDetail.svelte
+msgid "Could not add the staff. No one was added. Try again."
+msgstr "Could not add the staff. No one was added. Try again."
+
+#: src/lib/components/teams/TeamGroupsList.svelte
+#: src/lib/components/teams/TeamGroupsList.svelte
+msgid "<0/> New group"
+msgstr "<0/> New group"
+
+#: src/lib/components/teams/TeamGroupsList.svelte
+msgid "New group"
+msgstr "New group"
+
+#: src/lib/components/teams/TeamGroupsList.svelte
+msgid "This team has no groups"
+msgstr "This team has no groups"
+
+#: src/lib/components/teams/TeamGroupsList.svelte
+msgid "Without groups, each staff member sees every person whose site lets them in."
+msgstr "Without groups, each staff member sees every person whose site lets them in."
+
+#: src/lib/components/teams/TeamGroupsList.svelte
+msgid "· No one in it has current access"
+msgstr "· No one in it has current access"
+
+#: src/lib/components/teams/TeamGroupsList.svelte
+msgid "A group puts staff together with the people they look after, for example one group for each cabin or clinic."
+msgstr "A group puts staff together with the people they look after, for example one group for each cabin or clinic."
+
+#: src/lib/components/teams/TeamHeader.svelte
+msgid "# manager"
+msgid_plural "# managers"
+msgstr[0] "# manager"
+msgstr[1] "# managers"
+
+#: src/lib/components/teams/TeamHeader.svelte
+msgid "# link waits"
+msgid_plural "# links wait"
+msgstr[0] "# link waits"
+msgstr[1] "# links wait"
+
+#. 0: formatMediumDate(accessEndDate(ownEnd))
+#. 0: formatMediumDate(accessEndDate(ownEnd))
+#: src/lib/components/teams/TeamHeader.svelte
+#: src/lib/components/teams/YourTeamAccess.svelte
+msgid "Your access through this team ended on {0}."
+msgstr "Your access through this team ended on {0}."
+
+#: src/lib/components/teams/TeamHeader.svelte
+msgid "You are staff of this team."
+msgstr "You are staff of this team."
+
+#: src/lib/components/teams/TeamHeader.svelte
+msgid "<0/> Invite"
+msgstr "<0/> Invite"
+
+#: src/lib/components/teams/TeamHeader.svelte
+msgid "More actions for the team"
+msgstr "More actions for the team"
+
+#: src/lib/components/teams/TeamHeader.svelte
+msgid "Leave team <0/>"
+msgstr "Leave team <0/>"
+
+#: src/lib/components/teams/TeamManagersSection.svelte
+msgid "A manager runs the team: invites managers and staff, changes groups and can delete the team. A manager sees no one's data."
+msgstr "A manager runs the team: invites managers and staff, changes groups and can delete the team. A manager sees no one's data."
+
+#: src/lib/components/teams/TeamPeopleList.svelte
+msgid "Which people to show"
+msgstr "Which people to show"
+
+#. 0: waiting.length
+#: src/lib/components/teams/TeamPeopleList.svelte
+msgid "Waiting {0}"
+msgstr "Waiting {0}"
+
+#: src/lib/components/teams/TeamPeopleList.svelte
+msgid "No person has given this team access"
+msgstr "No person has given this team access"
+
+#: src/lib/components/teams/TeamPeopleList.svelte
+msgid "Send an access link to the person who owns a site, for example the parents of a child."
+msgstr "Send an access link to the person who owns a site, for example the parents of a child."
+
+#: src/lib/components/teams/TeamPeopleList.svelte
+msgid "No person matches."
+msgstr "No person matches."
+
+#: src/lib/components/teams/TeamPeopleList.svelte
+msgid "An owner approves each staff member."
+msgstr "An owner approves each staff member."
+
+#: src/lib/components/teams/TeamPeopleList.svelte
+msgid "Trusts the whole team."
+msgstr "Trusts the whole team."
+
+#: src/lib/components/teams/TeamPeopleList.svelte
+msgid "The team decides which staff can see this person."
+msgstr "The team decides which staff can see this person."
+
+#: src/lib/components/teams/TeamPeopleList.svelte
+msgid "# staff member waits for approval."
+msgid_plural "# staff members wait for approval."
+msgstr[0] "# staff member waits for approval."
+msgstr[1] "# staff members wait for approval."
+
+#: src/lib/components/teams/TeamPeopleList.svelte
+msgid "Each person's site gave the team access, and decides which of its staff can see them."
+msgstr "Each person's site gave the team access, and decides which of its staff can see them."
+
+#: src/lib/components/teams/TeamStaffSection.svelte
+msgid "This team has no staff"
+msgstr "This team has no staff"
+
+#: src/lib/components/teams/TeamStaffSection.svelte
+msgid "A staff member joins with a link that you send them."
+msgstr "A staff member joins with a link that you send them."
+
+#: src/lib/components/teams/TeamStaffSection.svelte
+msgid "Invite a staff member"
+msgstr "Invite a staff member"
+
+#: src/lib/components/teams/TeamStaffSection.svelte
+msgid "No staff member matches the search."
+msgstr "No staff member matches the search."
+
+#. 0: member.displayName
+#: src/lib/components/teams/TeamStaffSection.svelte
+msgid "Groups of {0}"
+msgstr "Groups of {0}"
+
+#: src/lib/components/teams/WaitingLinks.svelte
+msgid "Manager link"
+msgstr "Manager link"
+
+#: src/lib/components/teams/WaitingLinks.svelte
+msgid "Link revoked."
+msgstr "Link revoked."
+
+#. 0: row.link.useCount ?? 0; 1: row.link.maxUses
+#: src/lib/components/teams/WaitingLinks.svelte
+msgid "Used {0} of {1}"
+msgstr "Used {0} of {1}"
+
+#. 0: row.link.useCount ?? 0
+#: src/lib/components/teams/WaitingLinks.svelte
+msgid "Used {0}, no limit"
+msgstr "Used {0}, no limit"
+
+#. 0: row.link.createdByName; 1.0: relativeTime(row.link.expiresAt, { now\\: now.current })
+#: src/lib/components/teams/WaitingLinks.svelte
+msgid "<0/> · Made by {0} · <1>Stops working {0}</1>"
+msgstr "<0/> · Made by {0} · <1>Stops working {0}</1>"
+
+#: src/lib/components/teams/WaitingLinks.svelte
+#: src/lib/components/teams/WaitingLinks.svelte
+msgid "Revoke link"
+msgstr "Revoke link"
+
+#. 0: confirming?.link.label ?? "with no label"
+#: src/lib/components/teams/WaitingLinks.svelte
+msgid "Revoke the link {0}? No one else can use it. People who already used it keep their place."
+msgstr "Revoke the link {0}? No one else can use it. People who already used it keep their place."
+
+#: src/lib/components/teams/WaitingLinks.svelte
+msgid "# more person can use it."
+msgid_plural "# more people can use it."
+msgstr[0] "# more person can use it."
+msgstr[1] "# more people can use it."
+
+#. 0: confirming?.link.label ?? "with no label"; 1: plural(left, [ "# more person can use it.", "# more people can use it.", ])
+#: src/lib/components/teams/WaitingLinks.svelte
+msgid "Revoke the link {0}? {1} People who already used it keep their place."
+msgstr "Revoke the link {0}? {1} People who already used it keep their place."
+
+#: src/lib/components/teams/YourTeamAccess.svelte
+msgid "You see the people whose site gave the team access and lets you in. You cannot manage the team."
+msgstr "You see the people whose site gave the team access and lets you in. You cannot manage the team."
+
+#: src/routes/(authenticated)/settings/teams/+page.svelte
+msgid "Loading your teams"
+msgstr "Loading your teams"
+
+#: src/routes/(authenticated)/settings/teams/+page.svelte
+msgid "You are not a member of a team"
+msgstr "You are not a member of a team"
+
+#: src/routes/(authenticated)/settings/teams/+page.svelte
+msgid "A team lets staff, such as camp or clinic staff, see the people who give the team access."
+msgstr "A team lets staff, such as camp or clinic staff, see the people who give the team access."
+
+#. 0: ctx.isManager ? "Staff" \\: "Your access"; 1: team.name
+#. 0: group?.name ?? "Group"; 1: team.name
+#: src/routes/(authenticated)/people/teams/[teamId]/+page.svelte
+#: src/routes/(authenticated)/people/teams/[teamId]/groups/[groupId]/+page.svelte
+msgid "{0} - {1} - Nocturne"
+msgstr "{0} - {1} - Nocturne"
+
+#: src/routes/(authenticated)/people/teams/[teamId]/+layout.svelte
+msgid "Leaving the team"
+msgstr "Leaving the team"
+
+#: src/routes/(authenticated)/people/teams/[teamId]/+layout.svelte
+msgid "Loading the team"
+msgstr "Loading the team"
+
+#. 0: team.name
+#: src/routes/(authenticated)/people/teams/[teamId]/groups/+page.svelte
+msgid "Groups - {0} - Nocturne"
+msgstr "Groups - {0} - Nocturne"
+
+#. 0: team.name
+#: src/routes/(authenticated)/people/teams/[teamId]/people/+page.svelte
+msgid "People - {0} - Nocturne"
+msgstr "People - {0} - Nocturne"
+
+#: src/routes/(authenticated)/people/teams/[teamId]/groups/[groupId]/+page.svelte
+msgid "This team has no such group. <0>See all groups</0>"
+msgstr "This team has no such group. <0>See all groups</0>"
+
+#: src/lib/components/connectors/AddConnectionDialog.svelte
+#: src/lib/components/connectors/DataSourceSelectionView.svelte
+msgid "Android and iOS"
+msgstr "Android and iOS"
+
+#: src/lib/components/connectors/UploaderSetupDialog.svelte
+msgid "In Rockit, open Uploads, select Add an upload, then select Nocturne. Enter the Nocturne URL below in Your Nocturne's address. Rockit opens your browser. Sign in there and allow Rockit."
+msgstr "In Rockit, open Uploads, select Add an upload, then select Nocturne. Enter the Nocturne URL below in Your Nocturne's address. Rockit opens your browser. Sign in there and allow Rockit."
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "AID use"
+msgstr "AID use"

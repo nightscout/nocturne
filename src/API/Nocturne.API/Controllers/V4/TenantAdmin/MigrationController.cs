@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Migration;
@@ -92,18 +93,18 @@ public class MigrationController : ControllerBase
             }
             if (!NightscoutAddress.TryResolve(request.NightscoutUrl, out _))
             {
-                return Problem(detail: NightscoutAddress.InvalidUrlMessage, statusCode: 400, title: "Bad Request");
+                return this.BadRequestProblem(NightscoutAddress.InvalidUrlMessage);
             }
         }
         else
         {
             if (string.IsNullOrEmpty(request.MongoConnectionString))
             {
-                return Problem(detail: "MongoDB connection string is required for MongoDB mode", statusCode: 400, title: "Bad Request");
+                return this.BadRequestProblem("MongoDB connection string is required for MongoDB mode");
             }
             if (string.IsNullOrEmpty(request.MongoDatabaseName))
             {
-                return Problem(detail: "MongoDB database name is required for MongoDB mode", statusCode: 400, title: "Bad Request");
+                return this.BadRequestProblem("MongoDB database name is required for MongoDB mode");
             }
         }
 
@@ -132,7 +133,7 @@ public class MigrationController : ControllerBase
             : requested;
 
     private ObjectResult NightscoutUrlRequired() =>
-        Problem(detail: "Nightscout URL is required for API mode", statusCode: 400, title: "Bad Request");
+        this.BadRequestProblem("Nightscout URL is required for API mode");
 
     /// <summary>
     /// Start a migration using saved connector credentials (e.g., after Nightscout connector setup),
@@ -152,19 +153,19 @@ public class MigrationController : ControllerBase
         var source = await NightscoutConnectorSource.ReadAsync(_connectorConfigService, connectorName, ct);
         if (source is null)
         {
-            return Problem(detail: $"No saved configuration found for connector '{connectorName}'", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem($"No saved configuration found for connector '{connectorName}'");
         }
 
         var (url, apiSecret, _) = source;
 
         if (string.IsNullOrEmpty(url))
         {
-            return Problem(detail: "Nightscout URL not found in connector configuration", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Nightscout URL not found in connector configuration");
         }
 
         if (!NightscoutAddress.TryResolve(url, out _))
         {
-            return Problem(detail: NightscoutAddress.InvalidUrlMessage, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(NightscoutAddress.InvalidUrlMessage);
         }
 
         var request = new StartMigrationRequest

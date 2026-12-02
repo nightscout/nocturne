@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Services.ResponseCapture;
@@ -70,10 +71,8 @@ public class ConnectorCaptureAdminController(
         }
         catch (ArgumentOutOfRangeException)
         {
-            return Problem(
-                detail: $"MaxResponses must be between 1 and {ConnectorResponseCaptureStore.MaxResponsesPerArm}, " +
-                    "and Until in the next 24 hours.",
-                statusCode: StatusCodes.Status400BadRequest, title: "Bad Request");
+            return this.BadRequestProblem($"MaxResponses must be between 1 and {ConnectorResponseCaptureStore.MaxResponsesPerArm}, " +
+                    "and Until in the next 24 hours.");
         }
 
         await authAudit.LogAsync(

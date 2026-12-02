@@ -57,11 +57,11 @@ public class TeamsControllerTests
     [Fact]
     public void Every_action_is_one_of_the_twenty_eight_team_routes() =>
         Actions.Select(m => m.Name).Should().BeEquivalentTo(
-            "GetMyTeams", "CreateTeam", "GetTeam", "RenameTeam", "RemoveManager", "CreateManagerInvite",
+            "GetMyTeams", "CreateTeam", "GetTeam", "GetTeamPersonStaff", "RenameTeam", "RemoveManager", "CreateManagerInvite",
             "RevokeManagerInvite", "GetInviteInfo", "AcceptInvite", "DeleteTeam",
             "CreateStaffInvite", "RevokeStaffInvite", "GetStaffInviteInfo", "AcceptStaffInvite", "UpdateStaff", "RemoveStaff",
             "CreateAccessLink", "RevokeAccessLink", "GetAccessLinkInfo", "ApproveAccessLink",
-            "CreateGroup", "RenameGroup", "DeleteGroup", "AddGroupPerson", "RemoveGroupPerson", "AddGroupStaff",
+            "CreateGroup", "RenameGroup", "DeleteGroup", "RemoveGroupPerson", "AddGroupMembers",
             "RemoveGroupStaff", "SetStaffReach");
 
     [Theory]
@@ -200,6 +200,35 @@ public class TeamsControllerTests
         ];
 
         results.Should().AllBeOfType<NotFoundResult>("a 403 would tell a stranger the team exists");
+    }
+
+    [Fact]
+    public async Task The_staff_of_a_person_answer_not_found_when_the_repository_finds_nothing()
+    {
+        var site = Guid.CreateVersion7();
+        _teams.Setup(t => t.GetPersonStaffAsync(TeamId, Caller, site, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((TeamPersonStaffList?)null);
+
+        var result = await Controller(Session()).GetTeamPersonStaff(TeamId, site, default);
+
+        result.Should().BeOfType<NotFoundResult>();
+    }
+
+    [Fact]
+    public async Task The_staff_of_a_person_are_returned_as_the_repository_reads_them()
+    {
+        var site = Guid.CreateVersion7();
+        var list = new TeamPersonStaffList(site, "Sam",
+        [
+            new TeamPersonStaff(Guid.CreateVersion7(), "Ada", TeamPersonStaffState.Sees, null),
+            new TeamPersonStaff(Guid.CreateVersion7(), "Bea", TeamPersonStaffState.Cannot, TeamPersonStaffReason.Ended),
+        ]);
+        _teams.Setup(t => t.GetPersonStaffAsync(TeamId, Caller, site, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(list);
+
+        var result = await Controller(Session()).GetTeamPersonStaff(TeamId, site, default);
+
+        result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(list);
     }
 
     [Fact]

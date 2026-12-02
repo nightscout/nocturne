@@ -138,6 +138,53 @@ public class SignalDatasetTests
         log.Datasets.Should().BeEmpty();
     }
 
+    private static ReportDatasetRequest Tiles(IServiceProvider services, ReportReadLog log, TimeSpan span) =>
+        new(new SystemEventsParameters(), ReportPanelKind.StatTiles, To - span, To, false, new HashSet<string>(), services, log, Zone: TimeZoneInfo.Utc);
+
+    private static IServiceProvider SystemEvents(params SystemEventType[] types)
+    {
+        var system = new Mock<ISystemEventRepository>();
+        system.Setup(s => s.GetInRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. types.Select((t, i) => new SystemEvent { EventType = t, Mills = Ms(To) - (i + 1) * 3_600_000L })]);
+        return new ServiceCollection().AddSingleton(system.Object).BuildServiceProvider();
+    }
+
+    [Fact]
+    public async Task Alarms_and_hazards_per_day_and_warnings_per_day_are_counted_over_the_days_of_the_range()
+    {
+        var log = new ReportReadLog();
+
+        var output = await new SystemEventsDataset().RunAsync(Tiles(SystemEvents(
+            SystemEventType.Alarm, SystemEventType.Hazard, SystemEventType.Alarm, SystemEventType.Warning, SystemEventType.Info), log, TimeSpan.FromDays(2)),
+            CancellationToken.None);
+
+        output.Rows.Should().ContainSingle();
+        output.Rows[0]["alarmsPerDay"].Should().Be(1.5);
+        output.Rows[0]["warningsPerDay"].Should().Be(0.5);
+        output.Sentence.Should().Be("Device alarms: 1.5 a day, 3 alarms and 1 warning in 2 days.");
+        log.Datasets.Should().Equal(ReportReadCategory.SystemEvents);
+    }
+
+    [Fact]
+    public async Task A_period_with_no_device_event_of_any_kind_gives_no_alarm_rate()
+    {
+        var output = await new SystemEventsDataset().RunAsync(Tiles(SystemEvents(), new ReportReadLog(), TimeSpan.FromDays(7)), CancellationToken.None);
+
+        output.Rows[0]["alarmsPerDay"].Should().BeNull("nothing shows a device reports its alarms");
+        output.Rows[0]["warningsPerDay"].Should().BeNull();
+        output.Sentence.Should().Be("No device reported an event in this period.");
+    }
+
+    [Fact]
+    public void Alarms_and_warnings_per_day_are_period_facts_of_the_stat_tiles_only()
+    {
+        var dataset = new SystemEventsDataset();
+
+        FlagFacts.Of(dataset).Select(f => f.Name).Should().Equal("alarmsPerDay", "warningsPerDay");
+        dataset.FieldsFor(ReportPanelKind.Table).Select(f => f.Name).Should().Equal("kind", "label", "start", "end", "color");
+        dataset.PanelKinds.Should().Equal(ReportPanelKind.StatTiles, ReportPanelKind.Table);
+    }
+
     [Fact]
     public void A_device_alarm_is_named_by_its_type_and_what_the_device_said_in_the_lane_of_its_device()
     {

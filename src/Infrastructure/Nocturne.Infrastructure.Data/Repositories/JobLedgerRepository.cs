@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Npgsql;
 using NpgsqlTypes;
@@ -79,7 +80,7 @@ public class JobLedgerRepository : IJobLedger
         SET attempts = attempts + 1, last_error = @error,
             next_due_at = CASE
                 WHEN next_due_at IS DISTINCT FROM @claimed_due
-                     AND (next_due_at > @failed OR next_due_at < @retry) THEN next_due_at
+                     AND (next_due_at > @failed OR @retry IS NULL OR next_due_at < @retry) THEN next_due_at
                 ELSE @retry END,
             lease_holder = NULL, lease_until = NULL
         WHERE id = @id AND lease_holder = @holder
@@ -219,7 +220,7 @@ public class JobLedgerRepository : IJobLedger
             Text("cursor", cursor is null ? null : JsonSerializer.Serialize(cursor, CursorJson)));
 
     /// <inheritdoc/>
-    public Task FailAsync(JobLease lease, string error, DateTimeOffset retryAt, CancellationToken ct) =>
+    public Task FailAsync(JobLease lease, string error, DateTimeOffset? retryAt, CancellationToken ct) =>
         ExecuteAsync(
             FailSql,
             ct,
@@ -280,19 +281,7 @@ public class JobLedgerRepository : IJobLedger
             .OrderByDescending(j => j.Attempts > 0).ThenBy(j => j.Job).ThenBy(j => j.TenantId)
             .Take(limit + 1)
             .ToListAsync(ct);
-        return new JobLedgerListing(rows.Take(limit).Select(j => new JobLedgerEntry(
-                j.Id,
-                j.Job,
-                j.TenantId,
-                Utc(j.LastStartedAt),
-                Utc(j.LastCompletedAt),
-                Utc(j.NextDueAt),
-                j.LeaseHolder,
-                Utc(j.LeaseUntil),
-                j.Attempts,
-                j.LastError))
-            .ToList(),
-            rows.Count > limit);
+        return new JobLedgerListing(rows.Take(limit).Select(EntryOf).ToList(), rows.Count > limit);
     }
 
     /// <inheritdoc/>
@@ -310,6 +299,26 @@ public class JobLedgerRepository : IJobLedger
         await using var db = await _contexts.CreatePlatformAsync(ct);
         return await db.JobLedger.AnyAsync(j => j.Job == job && j.TenantId == tenantId && j.NextDueAt != null, ct);
     }
+
+    /// <inheritdoc/>
+    public async Task<JobLedgerEntry?> FindAsync(string job, Guid? tenantId, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreatePlatformAsync(ct);
+        var row = await db.JobLedger.AsNoTracking().FirstOrDefaultAsync(j => j.Job == job && j.TenantId == tenantId, ct);
+        return row is null ? null : EntryOf(row);
+    }
+
+    private static JobLedgerEntry EntryOf(JobLedgerEntity j) => new(
+        j.Id,
+        j.Job,
+        j.TenantId,
+        Utc(j.LastStartedAt),
+        Utc(j.LastCompletedAt),
+        Utc(j.NextDueAt),
+        j.LeaseHolder,
+        Utc(j.LeaseUntil),
+        j.Attempts,
+        j.LastError);
 
     private static DateTimeOffset? Utc(DateTime? at) =>
         at is { } value ? new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Utc)) : null;

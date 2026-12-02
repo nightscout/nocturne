@@ -161,10 +161,10 @@ public class BasalInjectionController(
     private ObjectResult? ValidateUnitsAndFutureTolerance(double units, DateTimeOffset timestamp)
     {
         if (units <= 0 || units > UnitsHardCeiling)
-            return Problem(detail: "Units must be > 0 and <= 500.", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Units must be > 0 and <= 500.");
 
         if (timestamp > DateTimeOffset.UtcNow.AddMinutes(FutureToleranceMinutes))
-            return Problem(detail: "Timestamp cannot be more than 5 minutes in the future.", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Timestamp cannot be more than 5 minutes in the future.");
 
         return null;
     }
@@ -191,18 +191,16 @@ public class BasalInjectionController(
 
         var insulin = await insulinRepo.GetByIdAsync(insulinId, ct);
         if (insulin is null)
-            return Problem(detail: "PatientInsulin not found.", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("PatientInsulin not found.");
 
         if (insulin.Role != InsulinRole.Basal && insulin.Role != InsulinRole.Both)
-            return Problem(detail: "Referenced insulin is not a basal insulin.", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Referenced insulin is not a basal insulin.");
 
         var injectionDate = DateOnly.FromDateTime(timestamp.UtcDateTime);
         if ((insulin.StartDate is { } start && start > injectionDate)
             || (insulin.EndDate is { } end && end < injectionDate))
         {
-            return Problem(
-                detail: "Referenced insulin was not active at injection time.",
-                statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Referenced insulin was not active at injection time.");
         }
 
         model.InsulinContext = new TreatmentInsulinContext

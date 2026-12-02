@@ -87,7 +87,7 @@ public class CobCalculatorTests
     #region TherapySnapshot overload (async-free chart hot path)
 
     // Snapshot whose in-memory lookups equal the mocked resolvers (sens 50, carb ratio 18,
-    // carb absorption 30, DIA 3, basal 1.0). With no device snapshots present, the snapshot
+    // carb absorption 30, DIA 3). With no device snapshots present, the snapshot
     // overload must reproduce the async path's COB exactly.
     private static TherapySnapshot MatchingSnapshot() => new(
         dia: DefaultDIA,
@@ -96,8 +96,7 @@ public class CobCalculatorTests
         ccpPercentage: null,
         ccpTimeshiftMs: 0,
         sensitivityEntries: new[] { new ScheduleEntry { TimeAsSeconds = 0, Value = DefaultSensitivity } },
-        carbRatioEntries: new[] { new ScheduleEntry { TimeAsSeconds = 0, Value = DefaultCarbRatio } },
-        basalEntries: new[] { new ScheduleEntry { TimeAsSeconds = 0, Value = DefaultBasalRate } });
+        carbRatioEntries: new[] { new ScheduleEntry { TimeAsSeconds = 0, Value = DefaultCarbRatio } });
 
     [Fact]
     public async Task FromCarbIntakes_SnapshotOverload_MatchesAsyncPath_WhenNoDeviceSnapshots()

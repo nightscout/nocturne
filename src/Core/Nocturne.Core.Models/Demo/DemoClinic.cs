@@ -22,6 +22,12 @@ public static class DemoClinic
     /// <summary>The days of history each synthetic person is seeded with.</summary>
     public const int PersonBackfillDays = 30;
 
+    /// <summary>
+    /// The failed runs of a demo tenant's seed after which it is given up: the demo service stops waiting on it, and
+    /// the API's seed job stops purging and rewriting the tenant.
+    /// </summary>
+    public const int SeedAttempts = 3;
+
     /// <summary>The groups the demo host's own person is in.</summary>
     public static readonly IReadOnlyList<string> HostGroups = [MyList];
 

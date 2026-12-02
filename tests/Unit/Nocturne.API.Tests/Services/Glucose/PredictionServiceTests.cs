@@ -47,16 +47,18 @@ public class PredictionServiceTests
 
     public static TheoryData<bool, double?, double, double?[]> ScheduledBasalCases => new()
     {
-        // The bolus alone: no settings, or settings without a basal schedule.
-        { false, 0.8, 0, [null] },
+        // The bolus alone: no basal schedule, with or without settings.
+        { false, null, 0, [null] },
         { true, null, 0, [null] },
-        // The bolus, then the temps whose rate is known; the percent temp of unknown rate stays out.
+        // The bolus, then the temps whose rate is known, with or without settings; the percent temp of
+        // unknown rate stays out.
+        { false, 0.8, 0.8, [null, 2.0, 1.2] },
         { true, 0.8, 0.8, [null, 2.0, 1.2] },
     };
 
     [Theory]
     [MemberData(nameof(ScheduledBasalCases))]
-    public async Task OrefIsGivenTempBasalsAndACurrentBasal_OnlyWhenABasalScheduleIsInForce(
+    public async Task OrefIsGivenTempBasalsAndACurrentBasal_WhenABasalScheduleIsInForce_WhateverTheSettings(
         bool hasSettings, double? scheduledRate, double currentBasal, double?[] rates)
     {
         SeedCurrentEntry();
@@ -146,7 +148,7 @@ public class PredictionServiceTests
             Status = status,
         };
 
-    private sealed class TestablePredictionService(
+    internal sealed class TestablePredictionService(
         IEntryService entries,
         ITreatmentService treatments,
         IBasalRateResolver basalRate,
@@ -180,5 +182,5 @@ public class PredictionServiceTests
     }
 
     /// <summary>Ends the run at the IOB call, past which only the native library works.</summary>
-    private sealed class StopAtIob : Exception;
+    internal sealed class StopAtIob : Exception;
 }

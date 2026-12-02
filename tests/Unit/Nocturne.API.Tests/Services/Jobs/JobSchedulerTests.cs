@@ -313,6 +313,32 @@ public class JobSchedulerTests
     }
 
     [Fact]
+    public async Task A_failure_with_attempts_left_backs_off()
+    {
+        var scheduler = Scheduler(new ProbeJob("probe") { Throw = new InvalidOperationException("boom"), MaxAttempts = 3 });
+        var lease = Lease("probe", attempts: 1);
+        Claims(lease);
+
+        await scheduler.PollAsync(default);
+        await scheduler.DrainAsync();
+
+        _ledger.Verify(l => l.FailAsync(lease, "InvalidOperationException: boom", Now.AddMinutes(2), It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
+    public async Task The_failure_that_reaches_a_jobs_most_attempts_gives_its_row_up_with_its_error()
+    {
+        var scheduler = Scheduler(new ProbeJob("probe") { Throw = new InvalidOperationException("boom"), MaxAttempts = 3 });
+        var lease = Lease("probe", attempts: 2);
+        Claims(lease);
+
+        await scheduler.PollAsync(default);
+        await scheduler.DrainAsync();
+
+        _ledger.Verify(l => l.FailAsync(lease, "InvalidOperationException: boom", null, It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
     public async Task A_job_that_throws_its_own_cancellation_is_failed_not_released()
     {
         var scheduler = Scheduler(new ProbeJob("probe") { Throw = new OperationCanceledException("gave up") });
@@ -342,7 +368,7 @@ public class JobSchedulerTests
         await scheduler.DrainAsync();
 
         _ledger.Verify(l => l.ReleaseAsync(lease, It.IsAny<CancellationToken>()));
-        _ledger.Verify(l => l.FailAsync(It.IsAny<JobLease>(), It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ledger.Verify(l => l.FailAsync(It.IsAny<JobLease>(), It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -359,7 +385,7 @@ public class JobSchedulerTests
         await scheduler.DrainAsync();
 
         _ledger.Verify(l => l.ReleaseAsync(lease, It.IsAny<CancellationToken>()));
-        _ledger.Verify(l => l.FailAsync(It.IsAny<JobLease>(), It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ledger.Verify(l => l.FailAsync(It.IsAny<JobLease>(), It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Theory]
@@ -414,7 +440,7 @@ public class JobSchedulerTests
 
         job.Gate.Task.IsCompleted.Should().BeFalse("the run ended because its lease was lost, not because it finished");
         _ledger.Verify(l => l.CompleteAsync(It.IsAny<JobLease>(), It.IsAny<DateTimeOffset>(), It.IsAny<JobCursor?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
-        _ledger.Verify(l => l.FailAsync(It.IsAny<JobLease>(), It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ledger.Verify(l => l.FailAsync(It.IsAny<JobLease>(), It.IsAny<string>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
         _ledger.Verify(l => l.ReleaseAsync(It.IsAny<JobLease>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -544,6 +570,8 @@ public class JobSchedulerTests
         public JobEnrolment Enrolment { get; init; } = JobEnrolment.PerTenant;
 
         public TimeSpan Spread { get; init; }
+
+        public int? MaxAttempts { get; init; }
 
         public int MaxConcurrency { get; init; } = int.MaxValue;
 

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Profiles;
@@ -321,7 +322,7 @@ public class UISettingsController : ControllerBase, IWriteScopedController
         }
         catch (ArgumentException ex)
         {
-            return Problem(detail: $"Invalid {section} patch: {ex.Message}", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem($"Invalid {section} patch: {ex.Message}");
         }
     }
 

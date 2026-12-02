@@ -110,8 +110,9 @@ public static class DemoCommandExtensions
                 return CommandResults.Failure($"{response.StatusCode}: {error}");
             }
 
-            logger.LogInformation("Demo service {Command} completed successfully", command);
-            return CommandResults.Success($"Demo service: {command} completed", "");
+            var outcome = response.StatusCode == System.Net.HttpStatusCode.Accepted ? "requested" : "completed";
+            logger.LogInformation("Demo service {Command} {Outcome}", command, outcome);
+            return CommandResults.Success($"Demo service: {command} {outcome}", "");
         }
         catch (Exception ex)
         {

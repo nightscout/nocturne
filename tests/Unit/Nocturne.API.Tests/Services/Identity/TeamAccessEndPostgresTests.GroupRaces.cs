@@ -33,7 +33,7 @@ public partial class TeamAccessEndPostgresTests
         TeamGroupChange? put = null;
         TeamInviteAcceptance? joined = null;
 
-        Func<Task> putSite = async () => put = await Managing(team).AddGroupPersonAsync(team.Id, team.Manager, group, site.Tenant, Ct);
+        Func<Task> putSite = async () => put = await Managing(team).AddToGroupAsync(team.Id, team.Manager, group, [site.Tenant], [], Ct);
         Func<Task> join = async () => joined = await Service(Guid.Empty, joiner).JoinStaffAsync(token, joiner, Ct);
         await RaceAsync(site, holder => holder.LockTeamManagersAsync(team.Id, Ct), putFirst ? putSite : join, putFirst ? join : putSite);
 
@@ -61,7 +61,7 @@ public partial class TeamAccessEndPostgresTests
         TeamGroupChange? put = null;
         OwnerDecision? blocked = null;
 
-        Func<Task> putStaff = async () => put = await Managing(team).AddGroupStaffAsync(team.Id, team.Manager, group, staff, Ct);
+        Func<Task> putStaff = async () => put = await Managing(team).AddToGroupAsync(team.Id, team.Manager, group, [], [staff], Ct);
         Func<Task> block = async () => blocked = await BlockAsync(site, site.Owner, staff);
         await RaceAsync(site, holder => holder.LockTeamAccessAsync(site.Tenant, Ct), putFirst ? putStaff : block, putFirst ? block : putStaff);
 
@@ -116,8 +116,8 @@ public partial class TeamAccessEndPostgresTests
         TeamGroupChange? staffPut = null;
         TeamGroupChange? sitePut = null;
 
-        Func<Task> putStaff = async () => staffPut = await Managing(team).AddGroupStaffAsync(team.Id, team.Manager, group, staff, Ct);
-        Func<Task> putSite = async () => sitePut = await Managing(team).AddGroupPersonAsync(team.Id, team.Manager, group, site.Tenant, Ct);
+        Func<Task> putStaff = async () => staffPut = await Managing(team).AddToGroupAsync(team.Id, team.Manager, group, [], [staff], Ct);
+        Func<Task> putSite = async () => sitePut = await Managing(team).AddToGroupAsync(team.Id, team.Manager, group, [site.Tenant], [], Ct);
         await RaceAsync(site, holder => holder.LockTeamManagersAsync(team.Id, Ct), staffFirst ? putStaff : putSite, staffFirst ? putSite : putStaff);
 
         staffPut.Should().Be(TeamGroupChange.Changed);
@@ -152,7 +152,7 @@ public partial class TeamAccessEndPostgresTests
         Func<Task> joinAndPut = async () =>
         {
             joined = await Service(Guid.Empty, joiner).JoinStaffAsync(token, joiner, Ct);
-            put = await Managing(team).AddGroupStaffAsync(team.Id, team.Manager, group, joiner, Ct);
+            put = await Managing(team).AddToGroupAsync(team.Id, team.Manager, group, [], [joiner], Ct);
         };
         await RaceAsync(site, holder => holder.LockTeamManagersAsync(team.Id, Ct), switchFirst ? reach : joinAndPut, switchFirst ? joinAndPut : reach);
 

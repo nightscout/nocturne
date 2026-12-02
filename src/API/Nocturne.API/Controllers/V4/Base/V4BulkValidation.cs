@@ -41,10 +41,10 @@ public static class V4BulkValidation
         int maxItems = MaxItems)
     {
         if (requests is not { Count: > 0 })
-            return controller.Problem(detail: $"{subject} data is required", statusCode: 400, title: "Bad Request");
+            return controller.BadRequestProblem($"{subject} data is required");
 
         if (requests.Count > maxItems)
-            return controller.Problem(detail: $"Bulk operations are limited to {maxItems} {plural} per request", statusCode: 400, title: "Bad Request");
+            return controller.BadRequestProblem($"Bulk operations are limited to {maxItems} {plural} per request");
 
         return null;
     }
@@ -105,10 +105,7 @@ public static class V4BulkValidation
                 continue;
 
             var failure = result.Errors[0];
-            return controller.Problem(
-                detail: $"{subject} at index {index} is invalid: {failure.PropertyName}: {failure.ErrorMessage}",
-                statusCode: 400,
-                title: "Bad Request");
+            return controller.BadRequestProblem($"{subject} at index {index} is invalid: {failure.PropertyName}: {failure.ErrorMessage}");
         }
 
         return null;

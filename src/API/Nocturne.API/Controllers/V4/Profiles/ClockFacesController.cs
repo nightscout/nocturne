@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Platform;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -233,12 +234,12 @@ public class ClockFacesController : ControllerBase
 
         if (string.IsNullOrWhiteSpace(request.Name))
         {
-            return Problem(detail: "Name is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Name is required");
         }
 
         if (request.Config?.Validate() is { } configError)
         {
-            return Problem(detail: configError, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(configError);
         }
 
         if (ReadsWithoutScope(request.Config) is { } refused)
@@ -277,7 +278,7 @@ public class ClockFacesController : ControllerBase
 
         if (request.Config?.Validate() is { } configError)
         {
-            return Problem(detail: configError, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(configError);
         }
 
         // Owner first, so a refusal never tells a caller which parts another member's face has.
