@@ -75,16 +75,23 @@ public class RemoteAccountSignInTests
 
     /// <summary>A subject whose row is not found is not read as an account of this server.</summary>
     [Fact]
-    public async Task ASubjectWithNoRow_IsRefusedAsARemoteAccount()
+    public async Task ASubjectWithNoRow_IsRefusedAsNotFound()
     {
         var missing = Guid.CreateVersion7();
+        string? details = null;
+        _audit.Setup(a => a.LogAsync(
+                AuthAuditEventType.FailedAuth, missing, false, It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<AuthAuditActor?>(), It.IsAny<Guid?>()))
+            .Callback((string _, Guid? _, bool _, string? _, string? _, string? _, string? json, Guid? _, AuthAuditActor? _, Guid? _) => details = json)
+            .Returns(Task.CompletedTask);
         var completion = new SignInCompletion(_totp.Object, _members.Object, _sessions.Object, _subjects.Object, _audit.Object);
 
         var outcome = await completion.CompleteAsync(new SignInAttempt(
             missing, SignInMethod.Passkey, new SignInAdmission.Account(), new SecondFactorProof.Primary(TrustedDeviceToken: null),
             new SessionContext(DeviceDescription: "Browser")));
 
-        outcome.Should().Be(new SignInOutcome.Refused(SignInRefusal.RemoteAccount));
+        outcome.Should().Be(new SignInOutcome.Refused(SignInRefusal.SubjectNotFound));
+        JsonDocument.Parse(details!).RootElement.GetProperty("reason").GetString().Should().Be("subject_not_found");
         _subjects.Verify(s => s.UpdateLastLoginAsync(It.IsAny<Guid>()), Times.Never);
     }
 

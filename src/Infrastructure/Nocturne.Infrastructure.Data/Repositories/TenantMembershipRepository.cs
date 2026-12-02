@@ -1107,9 +1107,11 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     /// more. A null <paramref name="editorSubjectId"/> is the system, which is no owner.
     /// </para>
     /// <para>
-    /// It locks the rows of the staff it may sync, then the site's owners lock and team access lock
-    /// (<see cref="MembershipLock"/>), so an approval, a join or an owner change racing it is either seen or
-    /// waits. Null, writing nothing, when a staff member joined between the two: the caller runs it again.
+    /// It locks the rows of the staff it may sync, then the site's owners lock and team access lock, then
+    /// those staff's membership locks (<see cref="MembershipLock"/>), and, for an edit that is not data only,
+    /// the role's row, in the order <see cref="MembershipReasons.RefuseRemoteHoldersAsync"/> states, so an
+    /// approval, a join, an owner change or a grant to a remote account racing it is either seen or waits.
+    /// Null, writing nothing, when a staff member joined between the two reads: the caller runs it again.
     /// </para>
     /// </remarks>
     public static async Task<(TenantRoleUpdate Update, TeamReasonChanges? Changes)?> LockRoleEditAsync(

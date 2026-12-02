@@ -15,8 +15,8 @@ namespace Nocturne.API.Services.Auth;
 /// <remarks>
 /// Admission runs before the gate so a non-member is never minted a step-up token, and is answered
 /// as a non-member whatever factors they hold. A remote account (<see cref="SubjectKind.Remote"/>)
-/// is refused before either: it signs in on its home server, and no method here is one of its own. A
-/// subject whose row is not found is refused as one.
+/// is refused before either: it signs in on its home server, and no method here is one of its own. So is
+/// a subject whose row is not found.
 /// <para>
 /// Every step after the session can fail and nothing here catches it: the caller gets no outcome,
 /// so no cookie is written, and the refresh token the session stored is never delivered.
@@ -34,7 +34,9 @@ public sealed class SignInCompletion(
         // Built before any step so a method or enrolment with no row name throws before any write.
         var details = MethodDetails(attempt);
 
-        if (await subjects.GetSubjectByIdAsync(attempt.SubjectId) is not { } subject || !AccountOfThisServer.Is(subject.Kind))
+        if (await subjects.GetSubjectByIdAsync(attempt.SubjectId) is not { } subject)
+            return await RefuseAsync(attempt, SignInRefusal.SubjectNotFound, details);
+        if (!AccountOfThisServer.Is(subject.Kind))
             return await RefuseAsync(attempt, SignInRefusal.RemoteAccount, details);
 
         if (!await IsAdmittedAsync(attempt.Admission, attempt.SubjectId, ct))
@@ -109,6 +111,7 @@ public sealed class SignInCompletion(
     {
         SignInRefusal.NotAMember => "not_a_member",
         SignInRefusal.RemoteAccount => "remote_account",
+        SignInRefusal.SubjectNotFound => "subject_not_found",
         _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, null),
     };
 
@@ -257,6 +260,9 @@ public enum SignInRefusal
 
     /// <summary>The subject's account is on another server, which is where it signs in.</summary>
     RemoteAccount,
+
+    /// <summary>No subject row has the id the method proved.</summary>
+    SubjectNotFound,
 }
 
 /// <summary>How a sign-in ended.</summary>

@@ -272,7 +272,7 @@ internal static class MembershipReasons
     /// It judges what is being given, so taking access away is never refused. Widening a role such an
     /// account already holds is refused by <see cref="RefuseRemoteHoldersAsync"/>, and every read
     /// counts what the row holds by <see cref="MemberPermissions.Effective"/>. For such an account it
-    /// takes the membership's lock and reads the given roles <c>FOR SHARE</c>, in the order
+    /// takes the membership's lock and reads the given roles <c>FOR SHARE</c>, in the lock order
     /// <see cref="RefuseRemoteHoldersAsync"/> states.
     /// </remarks>
     /// <exception cref="RemoteAccountAccessException">The subject is not of this server and the grant is not data only.</exception>
@@ -293,7 +293,7 @@ internal static class MembershipReasons
         if (given.Count == 0)
             return;
 
-        // The membership lock first, held already by most callers, so the roles' rows come after it.
+        // In the lock order RefuseRemoteHoldersAsync states.
         await db.LockMembershipAsync(tenantId, subjectId, ct);
         if (db.Database.IsNpgsql())
         {
@@ -322,15 +322,28 @@ internal static class MembershipReasons
     /// first to commit and then sees it: the grant reads the widened role, or this reads the new holder.
     /// <c>NO KEY UPDATE</c> is what the edit's own <c>UPDATE</c> takes, and conflicts only with
     /// <c>SHARE</c> or stronger, so a grant to an account of this server, which reads no role and takes only
-    /// the foreign key's <c>KEY SHARE</c>, neither waits for an edit nor makes one wait.
+    /// the foreign key's <c>KEY SHARE</c>, neither waits for an edit nor makes one wait, unless the edit
+    /// changes the slug: the unique <c>(tenant_id, slug)</c> index makes the slug a key, so that
+    /// <c>UPDATE</c> takes <c>FOR UPDATE</c>, which conflicts with <c>KEY SHARE</c>.
     /// </para>
     /// <para>
-    /// The role's row comes after every advisory lock (<see cref="Extensions.MembershipLock"/>): the edit
-    /// takes the staff's subject rows, the owners lock, the team access lock and the membership locks of the
-    /// staff it may sync, then the role's row; a grant takes the subject's row, any owners or team access
-    /// lock its caller takes, and the membership lock (<see cref="RefuseRemoteAdministrationAsync"/> takes it
-    /// when its caller has not yet), then the roles' rows, in id order. After a role's row neither takes an
-    /// advisory lock its session does not already hold, so the two cannot each hold what the other waits for.
+    /// Every path that gives such an account a role today already holds the owners and team access locks the
+    /// edit takes, which order the two by themselves. The role's row orders the writers that take no owners
+    /// lock: <see cref="Repositories.TenantMembershipRepository.AddMemberAsync"/> and
+    /// <see cref="Repositories.TenantMembershipRepository.AddDirectMemberAsync"/> without a unit, and
+    /// <see cref="Repositories.TenantMembershipRepository.ReplaceRolesAsync"/> on its own.
+    /// </para>
+    /// <para>
+    /// The lock order, stated here only. The role's row comes after every advisory lock
+    /// (<see cref="Extensions.MembershipLock"/>): the edit takes the staff's subject rows, the owners lock,
+    /// the team access lock and the membership locks of the staff it may sync, then the role's row; a grant
+    /// takes the subject's row, any owners or team access lock its caller takes, and the membership lock
+    /// (<see cref="RefuseRemoteAdministrationAsync"/> takes it when its caller has not yet), then the roles'
+    /// rows. One statement takes its roles in id order; across calls in one transaction the <c>SHARE</c>
+    /// locks come in any order, which is safe because two <c>SHARE</c> locks never conflict and every
+    /// <c>UPDATE</c> or <c>DELETE</c> of <c>tenant_roles</c> runs under the owners lock on one row. After a
+    /// role's row neither takes an advisory lock its session does not already hold, so the two cannot each
+    /// hold what the other waits for.
     /// </para>
     /// </remarks>
     /// <exception cref="RemoteAccountAccessException">A holder is not of this server and the role would not be data only.</exception>
