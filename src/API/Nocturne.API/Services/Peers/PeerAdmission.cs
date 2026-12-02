@@ -46,8 +46,23 @@ public class PeerAdmission(INocturneDbContextFactory contexts, PeerIdentity iden
     /// <paramref name="keyIds"/> count, or null when the policy admits it. Read on
     /// <paramref name="db"/>, so inside the caller's transaction.
     /// </summary>
+    public Task<PeerRefusal?> JudgeAsync(
+        NocturneDbContext db, string address, IReadOnlyCollection<string> keyIds, CancellationToken ct) =>
+        JudgeAsync(db, address, keyIds, [], ct);
+
+    /// <summary>
+    /// As <see cref="JudgeAsync(NocturneDbContext, string, IReadOnlyCollection{string}, CancellationToken)"/>,
+    /// for a peer and a document it serves: <see cref="PeerRefusal.Blocked"/> when the address or one
+    /// of <paramref name="held"/>, the keys that count for the peer as it stands, is blocked, and
+    /// <see cref="PeerRefusal.DocumentBlocked"/> when only one of <paramref name="shown"/>, the keys
+    /// that count for the document, is.
+    /// </summary>
     public async Task<PeerRefusal?> JudgeAsync(
-        NocturneDbContext db, string address, IReadOnlyCollection<string> keyIds, CancellationToken ct)
+        NocturneDbContext db,
+        string address,
+        IReadOnlyCollection<string> held,
+        IReadOnlyCollection<string> shown,
+        CancellationToken ct)
     {
         if (NotAPeerAddress(address, out var normalized) is { } refusal)
             return refusal;
@@ -58,9 +73,11 @@ public class PeerAdmission(INocturneDbContextFactory contexts, PeerIdentity iden
         if (policy == PeerPolicy.Off)
             return PeerRefusal.PolicyOff;
 
-        var rulings = await RulingsAsync(db, [normalized!], keyIds, ct);
-        if (rulings.Block(normalized!, keyIds))
+        var rulings = await RulingsAsync(db, [normalized!], [.. held, .. shown], ct);
+        if (rulings.Block(normalized!, held))
             return PeerRefusal.Blocked;
+        if (shown.Any(rulings.BlockedKeyIds.Contains))
+            return PeerRefusal.DocumentBlocked;
 
         return policy == PeerPolicy.ListedOnly && !rulings.List(normalized!) ? PeerRefusal.NotListed : null;
     }
@@ -89,6 +106,11 @@ public class PeerAdmission(INocturneDbContextFactory contexts, PeerIdentity iden
                 .ToDictionary(r => r.Subject, r => Enum.Parse<PeerAddressDisposition>(r.Disposition!)),
             rows.Where(r => r.Disposition is null).Select(r => r.Subject).ToHashSet());
     }
+
+    /// <summary>The blocked keys among <paramref name="keyIds"/>.</summary>
+    public async Task<IReadOnlySet<string>> BlockedAmongAsync(
+        NocturneDbContext db, IReadOnlyCollection<string> keyIds, CancellationToken ct) =>
+        (await RulingsAsync(db, [], keyIds, ct)).BlockedKeyIds;
 
     /// <summary>
     /// Holds, until the transaction on <paramref name="db"/> ends, the one lock that orders every

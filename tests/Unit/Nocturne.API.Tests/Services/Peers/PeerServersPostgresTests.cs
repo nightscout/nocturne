@@ -706,7 +706,8 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         await RetireSigningKeyAsync(databases.Person, between.Kid);
         await _home.InScopeAsync(s => s.GetRequiredService<PeerKeyBlocks>().BlockAsync(between.Kid, default));
 
-        (await _home.ReconcileAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.Blocked);
+        (await _home.ReconcileAsync(_person.Address)).Refusal.Should().Be(
+            PeerRefusal.DocumentBlocked, "the block is on what the document shows, not on the peer as it is held");
 
         (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo([(first.Kid, (string?)null, false)]);
         (await _home.ListAsync()).Single().SuspendedAt.Should().BeNull("a blocked server is refused, not suspended");
@@ -806,7 +807,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         await _home.InScopeAsync(s => s.GetRequiredService<PeerKeyBlocks>().BlockAsync(second.Kid, default));
         answer.SetResult();
 
-        (await refresh).Should().Be(PeerLookup.Refused(PeerRefusal.Blocked));
+        (await refresh).Should().Be(PeerLookup.Refused(PeerRefusal.DocumentBlocked));
         (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo([(first.Kid, (string?)null, false)]);
     }
 
@@ -917,7 +918,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         var shown = (await SuspendPersonAtHomeAsync()).Keys.Single().Kid;
         await _home.InScopeAsync(s => s.GetRequiredService<PeerKeyBlocks>().BlockAsync(shown, default));
 
-        (await _home.ReinstateAsync(peer.Id, [shown])).Refusal.Should().Be(PeerRefusal.Blocked);
+        (await _home.ReinstateAsync(peer.Id, [shown])).Refusal.Should().Be(PeerRefusal.DocumentBlocked);
 
         (await _home.ListAsync()).Single().Should().Match<PeerSummary>(p =>
             p.Status == PeerStatus.Suspended && p.KeyIds.Single() == peer.Keys.Single().Kid);
@@ -1311,7 +1312,8 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         (await _home.ReinstateAsync(peer.Id, [first.Kid, third.Kid])).Peer!.Keys.Should().BeEquivalentTo([first, third]);
 
         (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo(
-            [(first.Kid, (string?)null, false), (third.Kid, first.Kid, false)]);
+            [(first.Kid, (string?)null, false), (second.Kid, first.Kid, true), (third.Kid, first.Kid, false)],
+            "an accepted key announced the second, and the document does not list it: the peer withdrew it");
     }
 
     [Fact]
@@ -1356,8 +1358,8 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         (await anotherProcess.ReconcileAsync(_person.Address)).Peer!.Keys.Should().BeEquivalentTo([first, second]);
         answer.SetResult();
 
-        (await slow).Peer!.Keys.Should().BeEquivalentTo(
-            [first, second], "the answer it waited for is older than what the row already holds");
+        (await slow).Should().Be(
+            PeerLookup.Refused(PeerRefusal.ChangedMeanwhile), "the answer it waited for is older than what the row already holds");
         (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo(
             [(first.Kid, (string?)null, false), (second.Kid, first.Kid, false)],
             "applied, the older document would have retired the key it does not list");
@@ -1786,8 +1788,6 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
             (await controller.Suspend(peer.Id, default)).Should().BeOfType<NoContentResult>();
             Logged(AuthAuditEventType.PeerSuspended, null);
 
-            Conflict(await controller.Suspend(peer.Id, default)).Should().Be("already_suspended");
-            Logged(AuthAuditEventType.PeerSuspended, "already_suspended");
             Conflict(await controller.Refresh(peer.Id, default)).Should().Be("suspended");
             Logged(AuthAuditEventType.PeerRefreshed, "suspended");
             return true;
@@ -1804,17 +1804,17 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         var peer = (await _home.FindAsync(_person.Address)).Peer!;
         var rows = await PinnedKeysAsync(databases.Home);
 
-        (await _home.SuspendAsync(Guid.CreateVersion7())).Should().Be(PeerRefusal.Unknown);
+        (await _home.SuspendAsync(Guid.CreateVersion7())).Should().BeFalse();
         (await _home.RefreshAsync(Guid.CreateVersion7())).Refusal.Should().Be(PeerRefusal.Unknown);
         (await _home.RefreshAsync(peer.Id)).Peer.Should().BeEquivalentTo(peer);
 
-        (await _home.SuspendAsync(peer.Id)).Should().BeNull();
+        (await _home.SuspendAsync(peer.Id)).Should().BeTrue();
 
         (await _home.ListAsync()).Single().Should().Match<PeerSummary>(p =>
             p.Status == PeerStatus.Suspended
             && p.SuspensionReason == PeerSuspensionReason.ByOperator
             && p.SuspendedAt == Start.UtcDateTime);
-        (await _home.SuspendAsync(peer.Id)).Should().Be(PeerRefusal.AlreadySuspended);
+        (await _home.SuspendAsync(peer.Id)).Should().BeTrue("an operator's suspension always takes effect");
         (await _home.VerifyAsync(Inbound(token))).PeerRefusal.Should().Be(PeerRefusal.Suspended);
         var sentBefore = _network.Requests.Count;
         (await _home.RefreshAsync(peer.Id)).Refusal.Should().Be(PeerRefusal.Suspended);
@@ -1845,12 +1845,13 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
 
         var refresh = _home.ReconcileAsync(_person.Address);
         await asked.Task;
-        (await _home.SuspendAsync(peer.Id)).Should().BeNull();
+        (await _home.SuspendAsync(peer.Id)).Should().BeTrue();
         answer.SetResult();
 
-        (await refresh).Should().Be(PeerLookup.Refused(PeerRefusal.Suspended));
+        (await refresh).Should().Be(PeerLookup.Refused(PeerRefusal.ChangedMeanwhile));
         (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo(
             [(peer.Keys.Single().Kid, (string?)null, false)], "the announced key was read for a row the operator has since changed");
+        (await _home.ListAsync()).Single().SuspensionReason.Should().Be(PeerSuspensionReason.ByOperator);
     }
 
     [Fact]
@@ -1891,7 +1892,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         (await _home.ReinstateAsync(peer.Id, [fresh.Kid])).Refusal.Should().Be(
             PeerRefusal.NotSuspended, "the fresh key is not blocked, and there is no suspension to lift yet");
 
-        (await _home.SuspendAsync(peer.Id)).Should().BeNull();
+        (await _home.SuspendAsync(peer.Id)).Should().BeTrue();
 
         (await _home.ListAsync()).Single().Should().Match<PeerSummary>(p =>
             p.Status == PeerStatus.Blocked && p.SuspensionReason == PeerSuspensionReason.ByOperator && p.SuspendedAt == Start.UtcDateTime);
@@ -1911,7 +1912,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         // Whoever stole the key takes the address again.
         _network.Serve(_person.Address, takenOver);
         (await _home.ReconcileAsync(_person.Address)).Refusal.Should().Be(
-            PeerRefusal.Blocked, "the document says the blocked key announced the key it lists");
+            PeerRefusal.DocumentBlocked, "the document says the blocked key announced the key it lists");
         (await _home.FindAsync(_person.Address)).Peer!.Keys.Should().Equal([fresh], "and nothing of a refused document is taken");
 
         _network.Serve(_person.Address, takenOver with { KeyAnnouncements = [] });
@@ -1929,7 +1930,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         var (strangersPrivate, _) = PeerJws.GenerateKey();
         var (_, next) = PeerJws.GenerateKey();
         await _home.InScopeAsync(s => s.GetRequiredService<PeerKeyBlocks>().BlockAsync(blocked.KeyId, default));
-        (await _home.SuspendAsync(peer.Id)).Should().BeNull();
+        (await _home.SuspendAsync(peer.Id)).Should().BeTrue();
         var descends = new PeerIdentityDocument
         {
             Address = _person.Address,
@@ -1940,7 +1941,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
 
         _network.Serve(_person.Address, descends);
         (await _home.ReinstateAsync(peer.Id, [next.Kid])).Refusal.Should().Be(
-            PeerRefusal.Blocked, "whoever holds the blocked key could have announced this one");
+            PeerRefusal.DocumentBlocked, "whoever holds the blocked key could have announced this one");
         (await _home.ReviewAsync(peer.Id)).Review!.BlockedKeyIds.Should().BeEquivalentTo([blocked.KeyId, next.Kid]);
 
         _network.Serve(_person.Address, descends with
@@ -1948,7 +1949,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
             KeyAnnouncements = [PeerKeyAnnouncements.Sign(strangersPrivate, blocked.KeyId, _person.Address, next, Start)],
         });
         (await _home.ReinstateAsync(peer.Id, [next.Kid])).Refusal.Should().Be(
-            PeerRefusal.Blocked, "what the document says announced its key counts, whoever signed the announcement");
+            PeerRefusal.DocumentBlocked, "what the document says announced its key counts, whoever signed the announcement");
         (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo([(blocked.KeyId, (string?)null, false)]);
 
         _network.Serve(_person.Address, descends with { KeyAnnouncements = [] });
@@ -1977,7 +1978,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
         (await _home.ReconcileAsync(_person.Address)).Refusal.Should().Be(PeerRefusal.Blocked);
         (await _home.ReviewAsync(peer.Id)).Review!.BlockedKeyIds.Should().Equal(first.Kid);
 
-        (await _home.SuspendAsync(peer.Id)).Should().BeNull();
+        (await _home.SuspendAsync(peer.Id)).Should().BeTrue();
         (await _home.ReinstateAsync(peer.Id, [second.Kid])).Peer!.Keys.Should().Equal(
             [second], "the operator accepts the key the dropped one never announced");
         (await blocks.ListAsync(default)).Should().Equal(block);
@@ -1997,7 +1998,7 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
 
         (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo(
             [(key.Kid, (string?)null, false)], "the signer's id is longer than the column a key id is stored in");
-        (await _home.SuspendAsync(peer.Id)).Should().BeNull();
+        (await _home.SuspendAsync(peer.Id)).Should().BeTrue();
         (await _home.ReinstateAsync(peer.Id, [key.Kid])).Peer.Should().BeEquivalentTo(peer);
         (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo([(key.Kid, (string?)null, false)]);
     }
@@ -2018,13 +2019,14 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
             KeyAnnouncements = [PeerKeyAnnouncements.Sign(strangersPrivate, strangers.Kid, _person.Address, key, Start)],
         });
 
-        (await _home.ReconcileAsync(_person.Address)).Should().Be(PeerLookup.Refused(PeerRefusal.Blocked), "the document is refused");
+        (await _home.ReconcileAsync(_person.Address)).Should().Be(
+            PeerLookup.Refused(PeerRefusal.DocumentBlocked), "the document is refused: the key has no parent stored, so the claim is read");
         (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo(
             [(key.Kid, (string?)null, false)], "a claim nothing verifies does not rewrite where a pinned key came from");
         (await _home.FindAsync(_person.Address)).Peer.Should().BeEquivalentTo(peer, "so the peer stands as it did");
 
         await blocks.RemoveAsync(block.Id, default);
-        (await _home.SuspendAsync(peer.Id)).Should().BeNull();
+        (await _home.SuspendAsync(peer.Id)).Should().BeTrue();
         (await _home.ReinstateAsync(peer.Id, [key.Kid])).Peer.Should().BeEquivalentTo(peer);
 
         (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo(
@@ -2063,73 +2065,391 @@ public class PeerServersPostgresTests(PeerServersPostgresTests.Databases databas
     }
 
     [Fact]
-    public async Task AKeyThePeerAnnouncedAndDoesNotListIsNotHeldUntilADocumentListsIt()
+    public async Task AKeyThePeerAnnouncedAndDoesNotListIsHeldAsWithdrawnAndSuspendsThePeerWhenADocumentListsIt()
     {
         await _home.LinkToAsync(_person);
         var first = await _person.Services.GetRequiredService<PeerSigningKeyStore>().GetSigningKeyAsync(default);
-        var (_, aside) = PeerJws.GenerateKey();
-        var blocks = _home.Services.CreateScope().ServiceProvider.GetRequiredService<PeerKeyBlocks>();
+        var (_, withdrawn) = PeerJws.GenerateKey();
         var announcing = (await _person.DocumentAsync())! with
         {
-            KeyAnnouncements = [PeerKeyAnnouncements.Sign(first.Pkcs8PrivateKey, first.KeyId, _person.Address, aside, Start)],
+            KeyAnnouncements = [PeerKeyAnnouncements.Sign(first.Pkcs8PrivateKey, first.KeyId, _person.Address, withdrawn, Start)],
         };
         _network.Serve(_person.Address, announcing);
 
         (await _home.ReconcileAsync(_person.Address)).Peer!.Keys.Should().Equal(first.PublicKey);
-        (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo(
-            [(first.KeyId, (string?)null, false)], "an announced key that led to no listed key adds nothing to what is held");
+        var held = await PinnedKeysAsync(databases.Home);
+        held.Should().BeEquivalentTo(
+            [(first.KeyId, (string?)null, false), (withdrawn.Kid, first.KeyId, true)],
+            "a server goes on publishing the announcement of a key it withdrew, so a reader that passed over it would take the key later");
 
-        var block = await blocks.BlockAsync(aside.Kid, default);
-        (await _home.ReconcileAsync(_person.Address)).Peer.Should().NotBeNull("nor does a block on it reach the peer");
+        // Whoever holds the withdrawn key answers at the peer's address and lists it, under the announcement that is still good.
+        _network.Serve(_person.Address, announcing with { Keys = [first.PublicKey, withdrawn] });
+
+        (await _home.ReconcileAsync(_person.Address)).Should().Be(PeerLookup.Refused(PeerRefusal.Suspended));
+        (await _home.ListAsync()).Single().Should().Match<PeerSummary>(p =>
+            p.SuspensionReason == PeerSuspensionReason.RetiredKeyReturned && p.KeyIds.Single() == first.KeyId);
+        (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo(held, "the withdrawn key is not pinned");
+    }
+
+    [Fact]
+    public async Task ABlockOnAWithdrawnKeyBlocksThePeerUntilTheOperatorReinstatesItPastThatKey()
+    {
+        var peer = await _home.LinkToAsync(_person);
+        var first = await _person.Services.GetRequiredService<PeerSigningKeyStore>().GetSigningKeyAsync(default);
+        var (_, withdrawn) = PeerJws.GenerateKey();
+        var blocks = _home.Services.CreateScope().ServiceProvider.GetRequiredService<PeerKeyBlocks>();
+        var announcing = (await _person.DocumentAsync())! with
+        {
+            KeyAnnouncements = [PeerKeyAnnouncements.Sign(first.Pkcs8PrivateKey, first.KeyId, _person.Address, withdrawn, Start)],
+        };
+        _network.Serve(_person.Address, announcing);
+        (await _home.ReconcileAsync(_person.Address)).Peer.Should().NotBeNull();
+
+        var block = await blocks.BlockAsync(withdrawn.Kid, default);
+
+        (await _home.FindAsync(_person.Address)).Should().Be(
+            PeerLookup.Refused(PeerRefusal.Blocked), "a withdrawn key is a key held for the peer like any other");
+        (await _home.SuspendAsync(peer.Id)).Should().BeTrue();
+        (await _home.ReinstateAsync(peer.Id, [first.KeyId])).Peer!.Keys.Should().Equal(first.PublicKey);
+
+        (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo(
+            [(first.KeyId, (string?)null, false)], "a withdrawn key the block reaches is not recorded again");
+        (await _home.ReconcileAsync(_person.Address)).Peer.Should().NotBeNull(
+            "nor by the next refresh, though the document still carries its announcement");
+        (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo([(first.KeyId, (string?)null, false)]);
+        (await blocks.ListAsync(default)).Should().Equal(block);
+
+        _network.Serve(_person.Address, announcing with { Keys = [first.PublicKey, withdrawn] });
+        (await _home.ReconcileAsync(_person.Address)).Refusal.Should().Be(
+            PeerRefusal.DocumentBlocked, "unrecorded, the key still cannot come back while the block stands");
+        (await _home.FindAsync(_person.Address)).Peer!.Keys.Should().Equal(first.PublicKey);
+
+        _network.Serve(_person.Address, announcing);
         await blocks.RemoveAsync(block.Id, default);
-
-        _network.Serve(_person.Address, announcing with { Keys = [first.PublicKey, aside] });
-        (await _home.ReconcileAsync(_person.Address)).Peer!.Keys.Should().BeEquivalentTo([first.PublicKey, aside]);
+        (await _home.ReconcileAsync(_person.Address)).Peer.Should().NotBeNull();
         (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo(
-            [(first.KeyId, (string?)null, false), (aside.Kid, first.KeyId, false)]);
+            [(first.KeyId, (string?)null, false), (withdrawn.Kid, first.KeyId, true)],
+            "with the block lifted it is recorded like any other withdrawn key");
+    }
+
+    [Fact]
+    public async Task AWithdrawnKeyIsRecordedAtAFirstPinAndKeptByAReinstatementAndOnlyForAnAnnouncementThatVerifies()
+    {
+        var (firstPrivate, first) = PeerJws.GenerateKey();
+        var (strangersPrivate, _) = PeerJws.GenerateKey();
+        var (_, withdrawn) = PeerJws.GenerateKey();
+        var (_, claimed) = PeerJws.GenerateKey();
+        _network.Serve(_person.Address, new PeerIdentityDocument
+        {
+            Address = _person.Address,
+            ProtocolVersions = [1],
+            Keys = [first],
+            KeyAnnouncements =
+            [
+                PeerKeyAnnouncements.Sign(firstPrivate, first.Kid, _person.Address, withdrawn, Start),
+                PeerKeyAnnouncements.Sign(strangersPrivate, first.Kid, _person.Address, claimed, Start),
+            ],
+        });
+
+        var peer = await _home.LinkToAsync(_person);
+
+        var held = await PinnedKeysAsync(databases.Home);
+        held.Should().BeEquivalentTo(
+            [(first.Kid, (string?)null, false), (withdrawn.Kid, first.Kid, true)],
+            "the listed key signed one announcement; the other only names it, and a claim records no key");
+        (await _home.SuspendAsync(peer.Id)).Should().BeTrue();
+        (await _home.ReinstateAsync(peer.Id, [first.Kid])).Peer.Should().BeEquivalentTo(peer);
+        (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo(held);
+    }
+
+    [Fact]
+    public async Task AnOperatorsSuspensionOfASuspendedPeerStopsAReinstatementBegunBeforeIt()
+    {
+        var peer = await _home.LinkToAsync(_person);
+        var document = await SuspendPersonAtHomeAsync();
+        var (asked, answer) = AnswerWhenToldWith(document);
+
+        var reinstating = _home.ReinstateAsync(peer.Id, [document.Keys.Single().Kid]);
+        await asked.Task;
+        (await _home.SuspendAsync(peer.Id)).Should().BeTrue();
+        answer.SetResult();
+
+        (await reinstating).Should().Be(
+            PeerLookup.Refused(PeerRefusal.ChangedMeanwhile), "the second operator was told the peer is suspended, and it is");
+        (await _home.ListAsync()).Single().Should().Match<PeerSummary>(p =>
+            p.Status == PeerStatus.Suspended && p.SuspensionReason == PeerSuspensionReason.ByOperator);
+    }
+
+    [Fact]
+    public async Task ABlockMadeWhileAReinstatementReadsTheDocumentIsJudgedBeforeTheSuspensionIsLifted()
+    {
+        var peer = await _home.LinkToAsync(_person);
+        var document = await SuspendPersonAtHomeAsync();
+        var shown = document.Keys.Single().Kid;
+        var (asked, answer) = AnswerWhenToldWith(document);
+
+        var reinstating = _home.ReinstateAsync(peer.Id, [shown]);
+        await asked.Task;
+        await _home.InScopeAsync(s => s.GetRequiredService<PeerKeyBlocks>().BlockAsync(shown, default));
+        answer.SetResult();
+
+        (await reinstating).Should().Be(PeerLookup.Refused(PeerRefusal.DocumentBlocked));
+        (await _home.ListAsync()).Single().Should().Match<PeerSummary>(p =>
+            p.Status == PeerStatus.Suspended && p.KeyIds.Single() == peer.Keys.Single().Kid);
+    }
+
+    [Fact]
+    public async Task TwoReinstatementsAtTheSameMomentLiftTheSuspensionOnce()
+    {
+        var peer = await _home.LinkToAsync(_person);
+        var shown = (await SuspendPersonAtHomeAsync()).Keys.Single().Kid;
+        var anotherProcess = Server(databases.Home, "home.example");
+
+        var outcomes = await Task.WhenAll(
+            _home.ReinstateAsync(peer.Id, [shown]),
+            anotherProcess.ReinstateAsync(peer.Id, [shown]),
+            _home.ReinstateAsync(peer.Id, [shown]),
+            anotherProcess.ReinstateAsync(peer.Id, [shown]));
+
+        outcomes.Where(o => o.Peer is not null).Should().ContainSingle()
+            .Which.Peer!.Keys.Select(k => k.Kid).Should().Equal(shown);
+        outcomes.Where(o => o.Peer is null).Select(o => o.Refusal).Should().OnlyContain(
+            refusal => refusal == PeerRefusal.ChangedMeanwhile || refusal == PeerRefusal.NotSuspended);
+        (await PinnedKeysAsync(databases.Home)).Should().BeEquivalentTo([(shown, (string?)null, false)]);
+        (await _home.ListAsync()).Single().Status.Should().Be(PeerStatus.Active);
+    }
+
+    [Fact]
+    public async Task AnApprovalOfAPeerThatIsBlockedOrSuspendedAsksItForNothing()
+    {
+        var peer = await _home.LinkToAsync(_person);
+        var blocks = _home.Services.CreateScope().ServiceProvider.GetRequiredService<PeerKeyBlocks>();
+        var block = await blocks.BlockAsync(peer.Keys.Single().Kid, default);
+        var sentBefore = _network.Requests.Count;
+
+        (await _home.PinAsync(_person.Address)).Should().Be(PeerLookup.Refused(PeerRefusal.Blocked));
+        _network.Requests.Should().HaveCount(sentBefore, "a peer blocked by its key is not asked for its document");
+
+        await blocks.RemoveAsync(block.Id, default);
+        (await _home.SuspendAsync(peer.Id)).Should().BeTrue();
+
+        (await _home.PinAsync(_person.Address)).Should().Be(PeerLookup.Refused(PeerRefusal.Suspended));
+        _network.Requests.Should().HaveCount(sentBefore, "nor is a suspended one");
+    }
+
+    [Fact]
+    public async Task ARefreshThatFoundThePeerChangedIsAnsweredAndAuditedAsHavingAppliedNothing()
+    {
+        var peer = await _home.LinkToAsync(_person);
+        var audit = new Mock<IAuthAuditService>();
+        var (asked, answer) = AnswerWhenToldWith((await _person.DocumentAsync())!);
+
+        var refreshing = _home.InScopeAsync(s => Controller(s, audit.Object).Refresh(peer.Id, default));
+        await asked.Task;
+        (await _home.SuspendAsync(peer.Id)).Should().BeTrue();
+        answer.SetResult();
+
+        Conflict(await refreshing).Should().Be("changed_meanwhile");
+        audit.Verify(a => a.LogInstanceWideAsync(
+            AuthAuditEventType.PeerRefreshed,
+            false,
+            It.IsAny<string?>(),
+            It.IsAny<string?>(),
+            "changed_meanwhile",
+            It.Is<string>(details => details.Contains(peer.Id.ToString())),
+            It.Is<AuthAuditActor>(actor => actor != null)), Times.Once);
+    }
+
+    /// <summary>
+    /// PeerKeyWritersGuardTests names the members that write <c>peer_keys</c>. Each is reached here,
+    /// on every path that leads to it, and each time the peer's keys change so does the revision of
+    /// its row, which is all a refresh or a reinstatement decided earlier is compared with.
+    /// </summary>
+    [Fact]
+    public async Task EveryPathThatChangesAPeersKeysChangesTheRevisionOfItsRow()
+    {
+        var peer = await _home.LinkToAsync(_person);
+        var keys = _person.Services.GetRequiredService<PeerSigningKeyStore>();
+        var first = await keys.GetSigningKeyAsync(default);
+
+        async Task<(string Revision, string Keys)> StateAsync()
+        {
+            await using var db = TestContexts.Context(databases.Home.AppConnectionString);
+            var revision = await db.Database.SqlQuery<string>($"""SELECT xmin::text AS "Value" FROM peers""").SingleAsync();
+            var rows = await db.PeerKeys.AsNoTracking()
+                .OrderBy(k => k.KeyId)
+                .Select(k => k.KeyId + "<" + k.AnnouncedUnderKeyId + (k.RetiredAt == null ? " in use" : " retired"))
+                .ToListAsync();
+            return (revision, string.Join(", ", rows));
+        }
+
+        async Task ChangesBothAsync(string path, Func<Task> act)
+        {
+            var before = await StateAsync();
+            await act();
+            var after = await StateAsync();
+            after.Keys.Should().NotBe(before.Keys, $"{path} is here because it writes the peer's keys");
+            after.Revision.Should().NotBe(before.Revision, $"{path} changed the peer's keys");
+        }
+
+        await ChangesBothAsync("a refresh that pins an announced key", async () =>
+        {
+            await keys.AnnounceNewKeyAsync(_person.Address, default);
+            (await _home.ReconcileAsync(_person.Address)).Peer.Should().NotBeNull();
+        });
+        await ChangesBothAsync("a refresh that retires a key", async () =>
+        {
+            await RetireSigningKeyAsync(databases.Person, first.KeyId);
+            (await _home.ReconcileAsync(_person.Address)).Peer.Should().NotBeNull();
+        });
+        await ChangesBothAsync("a refresh that records a withdrawn key", async () =>
+        {
+            var inUse = await keys.GetSigningKeyAsync(default);
+            var document = (await _person.DocumentAsync())!;
+            _network.Serve(_person.Address, document with
+            {
+                KeyAnnouncements =
+                [
+                    .. document.KeyAnnouncements,
+                    PeerKeyAnnouncements.Sign(inUse.Pkcs8PrivateKey, inUse.KeyId, _person.Address, PeerJws.GenerateKey().PublicKey, Start),
+                ],
+            });
+            (await _home.ReconcileAsync(_person.Address)).Peer.Should().NotBeNull();
+        });
+        await ChangesBothAsync("a reinstatement", async () =>
+        {
+            await TruncateSigningKeysAsync(databases.Person);
+            _person.Reconnect();
+            var fresh = (await _person.DocumentAsync())!.Keys.Single().Kid;
+            (await _home.SuspendAsync(peer.Id)).Should().BeTrue();
+            (await _home.ReinstateAsync(peer.Id, [fresh])).Peer.Should().NotBeNull();
+        });
+    }
+
+    /// <summary>
+    /// Serves <paramref name="document"/> at the person's address, but not before the second task
+    /// is completed; the first completes when the document is asked for.
+    /// </summary>
+    private (TaskCompletionSource Asked, TaskCompletionSource Answer) AnswerWhenToldWith(PeerIdentityDocument document)
+    {
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _network.Serve(_person.Address, async (_, _) =>
+        {
+            asked.TrySetResult();
+            await answer.Task;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(document)) };
+        });
+        return (asked, answer);
+    }
+
+    /// <summary>A key with the private half that signs with it.</summary>
+    private sealed record KeyPair(byte[] Private, PeerJwk Public);
+
+    /// <summary>
+    /// A document of the person's server that lists one key, with the announcements that lead to it
+    /// from <paramref name="from"/> through <paramref name="keyChanges"/> new keys, and that key.
+    /// </summary>
+    private (PeerIdentityDocument Document, KeyPair Newest) After(KeyPair from, int keyChanges)
+    {
+        var announcements = new List<string>();
+        for (var change = 0; change < keyChanges; change++)
+        {
+            var (privateKey, publicKey) = PeerJws.GenerateKey();
+            announcements.Add(PeerKeyAnnouncements.Sign(from.Private, from.Public.Kid, _person.Address, publicKey, Start));
+            from = new KeyPair(privateKey, publicKey);
+        }
+
+        return (
+            new PeerIdentityDocument
+            {
+                Address = _person.Address, ProtocolVersions = [1], Keys = [from.Public], KeyAnnouncements = announcements,
+            },
+            from);
+    }
+
+    /// <summary>
+    /// Makes the person's server a peer of the home server and has it change keys until the home
+    /// server holds <paramref name="rows"/> keys for it. Returns the peer and the key in use.
+    /// </summary>
+    private async Task<(Peer Peer, KeyPair InUse)> PeerWithKeysHeldAsync(int rows)
+    {
+        var peer = await _home.LinkToAsync(_person);
+        var first = await _person.Services.GetRequiredService<PeerSigningKeyStore>().GetSigningKeyAsync(default);
+        var inUse = new KeyPair(first.Pkcs8PrivateKey, first.PublicKey);
+        for (var held = 1; held < rows;)
+        {
+            var keyChanges = Math.Min(PeerKeyAnnouncements.MaxPerDocument, rows - held);
+            (var document, inUse) = After(inUse, keyChanges);
+            _network.Serve(_person.Address, document);
+            (await _home.ReconcileAsync(_person.Address)).Peer!.Keys.Should().Equal(inUse.Public);
+            held += keyChanges;
+        }
+
+        (await PinnedKeysAsync(databases.Home)).Should().HaveCount(rows);
+        return (peer, inUse);
+    }
+
+    [Fact]
+    public async Task AKeyOnlyClaimedToHaveLedToAnAcceptedOneAndAWithdrawnKeyCountTowardWhatOnePeerMayHave()
+    {
+        var (peer, inUse) = await PeerWithKeysHeldAsync(PeerDirectory.MaxKeysPerPeer - 1);
+        var (parentsPrivate, parent) = PeerJws.GenerateKey();
+        var (grandparentsPrivate, grandparent) = PeerJws.GenerateKey();
+        var (_, extra) = PeerJws.GenerateKey();
+        var (_, withdrawn) = PeerJws.GenerateKey();
+        var document = new PeerIdentityDocument
+        {
+            Address = _person.Address,
+            ProtocolVersions = [1],
+            Keys = [inUse.Public, extra],
+            KeyAnnouncements = [PeerKeyAnnouncements.Sign(parentsPrivate, parent.Kid, _person.Address, extra, Start)],
+        };
+        string[] accepted = [inUse.Public.Kid, extra.Kid];
+        (await _home.SuspendAsync(peer.Id)).Should().BeTrue();
+
+        // With its own announcement in the document, the key said to have announced the new one is known and would be a row.
+        _network.Serve(_person.Address, document with
+        {
+            KeyAnnouncements =
+            [
+                .. document.KeyAnnouncements,
+                PeerKeyAnnouncements.Sign(grandparentsPrivate, grandparent.Kid, _person.Address, parent, Start),
+            ],
+        });
+        (await _home.ReinstateAsync(peer.Id, accepted)).Refusal.Should().Be(
+            PeerRefusal.TooManyKeys, "no key this server holds signed that announcement, and the key it carries is held all the same");
+        (await PinnedKeysAsync(databases.Home)).Should().HaveCount(PeerDirectory.MaxKeysPerPeer - 1);
+
+        _network.Serve(_person.Address, document);
+        (await _home.ReinstateAsync(peer.Id, accepted)).Peer!.Keys.Should().BeEquivalentTo([inUse.Public, extra]);
+        (await PinnedKeysAsync(databases.Home)).Should().HaveCount(PeerDirectory.MaxKeysPerPeer);
+
+        _network.Serve(_person.Address, document with
+        {
+            KeyAnnouncements =
+            [
+                .. document.KeyAnnouncements,
+                PeerKeyAnnouncements.Sign(inUse.Private, inUse.Public.Kid, _person.Address, withdrawn, Start),
+            ],
+        });
+        (await _home.ReconcileAsync(_person.Address)).Should().Be(PeerLookup.Refused(PeerRefusal.Suspended));
+        (await _home.ListAsync()).Single().SuspensionReason.Should().Be(
+            PeerSuspensionReason.KeyLimitReached, "a withdrawn key is a row like any other");
+        (await PinnedKeysAsync(databases.Home)).Should().HaveCount(PeerDirectory.MaxKeysPerPeer);
     }
 
     [Fact]
     public async Task APeerThatLeadsThroughMoreKeysThanOnePeerMayHaveIsSuspendedAndComesBackOnlyOnFewer()
     {
-        var peer = await _home.LinkToAsync(_person);
-        var first = await _person.Services.GetRequiredService<PeerSigningKeyStore>().GetSigningKeyAsync(default);
-        var newest = (Private: first.Pkcs8PrivateKey, Public: first.PublicKey);
+        var (peer, atTheLimit) = await PeerWithKeysHeldAsync(PeerDirectory.MaxKeysPerPeer);
 
-        // A document that lists one key, with the announcements that lead to it from the newest key before.
-        PeerIdentityDocument After(int keyChanges)
-        {
-            var announcements = new List<string>();
-            for (var change = 0; change < keyChanges; change++)
-            {
-                var (privateKey, publicKey) = PeerJws.GenerateKey();
-                announcements.Add(PeerKeyAnnouncements.Sign(newest.Private, newest.Public.Kid, _person.Address, publicKey, Start));
-                newest = (privateKey, publicKey);
-            }
-
-            return new PeerIdentityDocument
-            {
-                Address = _person.Address, ProtocolVersions = [1], Keys = [newest.Public], KeyAnnouncements = announcements,
-            };
-        }
-
-        var held = 1;
-        while (held < PeerDirectory.MaxKeysPerPeer)
-        {
-            var keyChanges = Math.Min(PeerKeyAnnouncements.MaxPerDocument, PeerDirectory.MaxKeysPerPeer - held);
-            _network.Serve(_person.Address, After(keyChanges));
-            (await _home.ReconcileAsync(_person.Address)).Peer!.Keys.Should().Equal(newest.Public);
-            held += keyChanges;
-        }
-
-        var atTheLimit = newest.Public;
-        (await PinnedKeysAsync(databases.Home)).Should().HaveCount(PeerDirectory.MaxKeysPerPeer);
-
-        _network.Serve(_person.Address, After(1));
+        var (onePast, newest) = After(atTheLimit, 1);
+        _network.Serve(_person.Address, onePast);
         (await _home.ReconcileAsync(_person.Address)).Should().Be(PeerLookup.Refused(PeerRefusal.Suspended));
 
         (await _home.ListAsync()).Single().Should().Match<PeerSummary>(p =>
-            p.SuspensionReason == PeerSuspensionReason.KeyLimitReached && p.KeyIds.Single() == atTheLimit.Kid);
+            p.SuspensionReason == PeerSuspensionReason.KeyLimitReached && p.KeyIds.Single() == atTheLimit.Public.Kid);
         (await PinnedKeysAsync(databases.Home)).Should().HaveCount(PeerDirectory.MaxKeysPerPeer, "nothing was added past the limit");
         (await _home.ReinstateAsync(peer.Id, [newest.Public.Kid])).Refusal.Should().Be(
             PeerRefusal.TooManyKeys, "every key held led to this one, and none of them can be let go without a block losing its reach");

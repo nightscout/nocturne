@@ -35,17 +35,20 @@ public sealed record PeerIdentityDocument
     /// <list type="bullet">
     /// <item>A key is the server's from the document that lists it. A reader takes a listed key it
     /// does not hold only when the announcements lead to it from a key the reader holds in use.</item>
-    /// <item>A key the server has stopped listing is retired for good: a key the reader held in
-    /// use that a later document does not list, and a key the announcements lead through to a
-    /// listed key without its being listed itself. A document that lists such a key again shows a
-    /// changed identity, not a planned key change
+    /// <item>A key that is not listed is retired for good, once a reader has seen it so: a key
+    /// the reader held in use that a later document does not list, and a key that an announcement
+    /// names, signed through a key the reader holds in use, and that the document does not list.
+    /// Such a key either led to a listed key or was withdrawn. A document that lists it again
+    /// shows a changed identity, not a planned key change
     /// (<see cref="Nocturne.Core.Models.Peers.PeerSuspensionReason.RetiredKeyReturned"/>), and an
     /// announcement it signed admits no key a reader does not already hold.</item>
-    /// <item>An announced key that is not listed and leads to no listed key is nothing to a reader
-    /// until a document lists it.</item>
     /// </list>
-    /// So a server never lists a key again after dropping it, and never announces a key under one
-    /// it has dropped, or under one it has not listed yet, which readers take for a retired key.
+    /// So a server lists a key in the document that first announces it, never lists a key again
+    /// after dropping it, and never announces a key under one it has dropped. A server goes on
+    /// publishing the announcement of a key it withdrew, as it must for the keys that led to its
+    /// current ones, and an announcement stays valid for as long as its signer is in use. A reader
+    /// that passed over an announced key that is not listed would therefore take that key later
+    /// from whoever holds it and can answer at the server's address.
     /// </remarks>
     [JsonPropertyName("key_announcements")]
     public IReadOnlyList<string> KeyAnnouncements { get; init; } = [];

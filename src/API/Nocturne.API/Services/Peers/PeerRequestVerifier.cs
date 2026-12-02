@@ -23,8 +23,9 @@ public enum PeerRequestRefusal
     NotAtApex,
 
     /// <summary>
-    /// No signature, one that is not a request signature, or a path that still holds a percent
-    /// sign after decoding (<see cref="PeerRequestTarget"/>).
+    /// No signature, one that is not a request signature, one that names its key by what is not a
+    /// key id (<see cref="PeerJws.IsKeyId"/>), or a path that still holds a percent sign after
+    /// decoding (<see cref="PeerRequestTarget"/>).
     /// </summary>
     Malformed,
 

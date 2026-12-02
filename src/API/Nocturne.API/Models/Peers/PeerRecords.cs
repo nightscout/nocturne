@@ -18,10 +18,17 @@ public enum PeerRefusal
     PolicyOff,
 
     /// <summary>
-    /// The operator blocked the address, a key the server shows, a key this server holds for it,
-    /// in use or retired, or a key that announced one of those.
+    /// The operator blocked the address, a key this server holds for it, in use or retired, or a
+    /// key that announced one of those; or, for a server that is not a peer, a key its identity
+    /// document lists or one that announced such a key.
     /// </summary>
     Blocked,
+
+    /// <summary>
+    /// The peer is not blocked, and its identity document lists a key the operator blocked, or a
+    /// key a blocked key announced. Nothing of the document was applied and the peer is as it was.
+    /// </summary>
+    DocumentBlocked,
 
     /// <summary>Only listed servers are admitted and the address is not listed.</summary>
     NotListed,
@@ -55,11 +62,11 @@ public enum PeerRefusal
     /// <summary>There is no suspension to lift.</summary>
     NotSuspended,
 
-    /// <summary>The peer's record changed while this was being decided. Look again.</summary>
+    /// <summary>
+    /// The peer's record changed while this was being decided, or while its document was being
+    /// read, and nothing was applied. Look again.
+    /// </summary>
     ChangedMeanwhile,
-
-    /// <summary>The peer is suspended already, and keeps the reason it was suspended for.</summary>
-    AlreadySuspended,
 
     /// <summary>
     /// The keys the server shows and the keys that led to them are more than this server keeps

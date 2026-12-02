@@ -166,7 +166,7 @@ internal sealed class PeerTestServer : IAsyncDisposable
     public Task<PeerLookup> RefreshAsync(Guid id) =>
         InScopeAsync(s => s.GetRequiredService<PeerDirectory>().RefreshAsync(id, default));
 
-    public Task<PeerRefusal?> SuspendAsync(Guid id) =>
+    public Task<bool> SuspendAsync(Guid id) =>
         InScopeAsync(s => s.GetRequiredService<PeerDirectory>().SuspendAsync(id, default));
 
     public Task<PeerLookup> ReinstateAsync(Guid id, IReadOnlyCollection<string> keyIds) =>

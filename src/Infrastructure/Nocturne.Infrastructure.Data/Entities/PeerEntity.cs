@@ -47,7 +47,8 @@ public class PeerEntity : ISystemTimestamped
 
 /// <summary>
 /// A public key held for a peer: one pinned and in use, or one held retired because it was in use
-/// once or because the peer's announcements say it led to a key that was.
+/// once, because the peer's announcements say it led to a key that was, or because a key in use
+/// announced it and the peer never listed it.
 /// </summary>
 [Table("peer_keys")]
 public class PeerKeyEntity : ISystemCreated

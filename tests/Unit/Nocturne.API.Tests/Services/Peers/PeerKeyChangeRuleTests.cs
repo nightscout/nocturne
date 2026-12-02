@@ -110,6 +110,32 @@ public class PeerKeyChangeRuleTests
     }
 
     [Fact]
+    public void WhatAnnouncedAKeyIsReadFromItsStoredRowThenAVerifiedAnnouncementThenAClaim()
+    {
+        var stored = Key.New();
+        var verified = Key.New();
+        var claimed = Key.New();
+        var key = Key.New();
+        var document = Document([key], claimed.Announce(key));
+        var none = new Dictionary<string, PeerKeyAnnouncements.Admitted>();
+        var admitted = new Dictionary<string, PeerKeyAnnouncements.Admitted>
+        {
+            [key.Public.Kid] = new(key.Public, verified.Public.Kid),
+        };
+        Nocturne.Infrastructure.Data.Entities.PeerEntity Held(Key? under) => new()
+        {
+            Address = Address, Keys = [Row(key, under, retired: false)],
+        };
+
+        PeerDirectory.KeysThatCount(Held(stored), document, admitted).Should().BeEquivalentTo(
+            [key.Public.Kid, stored.Public.Kid], "a parent stored with the key stands over what any document says");
+        PeerDirectory.KeysThatCount(Held(null), document, admitted).Should().BeEquivalentTo(
+            [key.Public.Kid, verified.Public.Kid], "an announcement a held key signed stands over one that only names its signer");
+        PeerDirectory.KeysThatCount(Held(null), document, none).Should().BeEquivalentTo(
+            [key.Public.Kid, claimed.Public.Kid], "with nothing better, the document is taken at its word");
+    }
+
+    [Fact]
     public void AKeyHeldAsRetiredIsNotAdmittedAgainAndAnnouncesNothing()
     {
         var inUse = Key.New();

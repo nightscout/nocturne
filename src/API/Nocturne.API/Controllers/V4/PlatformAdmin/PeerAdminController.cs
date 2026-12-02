@@ -48,29 +48,26 @@ public class PeerAdminController(
     }
 
     /// <inheritdoc cref="PeerDirectory.SuspendAsync"/>
-    /// <remarks>
-    /// A conflict carries the <c>reason</c> <c>already_suspended</c> for a peer that is, which
-    /// keeps the reason it was suspended for.
-    /// </remarks>
     [HttpPost("{id:guid}/suspend")]
     [RemoteCommand(Invalidates = ["GetPeers", "ReviewIdentity"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> Suspend(Guid id, CancellationToken ct)
-    {
-        var refusal = await directory.SuspendAsync(id, ct);
-        return await AnsweredAsync(AuthAuditEventType.PeerSuspended, new() { ["peer_id"] = id }, refusal);
-    }
+    public async Task<IActionResult> Suspend(Guid id, CancellationToken ct) =>
+        await AnsweredAsync(
+            AuthAuditEventType.PeerSuspended,
+            new() { ["peer_id"] = id },
+            await directory.SuspendAsync(id, ct) ? null : PeerRefusal.Unknown);
 
     /// <inheritdoc cref="PeerDirectory.RefreshAsync"/>
     /// <remarks>
     /// Nothing else reads a peer's document again until a site owner approves another link with
     /// it. No content when the peer is in good standing afterwards. A conflict carries a
     /// <c>reason</c>: <c>suspended</c> when the document suspended the peer or it already was;
-    /// <c>blocked</c> when the operator's blocks refuse the peer, which is then not asked, or
-    /// refuse what its document shows, which is then not applied; <c>unreachable</c> and the like
-    /// when no document was read. In the last two cases the peer is as it was.
+    /// <c>blocked</c> when the operator's blocks refuse the peer, which is then not asked;
+    /// <c>document_blocked</c> when they refuse only what its document shows;
+    /// <c>changed_meanwhile</c> when the peer's record changed while the document was being read;
+    /// <c>unreachable</c> and the like when no document was read. In the last three cases nothing
+    /// was applied and the peer is as it was.
     /// </remarks>
     [HttpPost("{id:guid}/refresh")]
     [RemoteCommand(Invalidates = ["GetPeers", "ReviewIdentity"])]
@@ -88,7 +85,8 @@ public class PeerAdminController(
     /// The one way a suspension ends. A site owner cannot end one, since it would end it for every
     /// site on this server. A conflict carries a <c>reason</c>: <c>document_changed</c> when the
     /// peer no longer shows the keys named, <c>not_suspended</c> when there is nothing to lift,
-    /// <c>blocked</c> when a key named, or a key that announced one, is blocked.
+    /// <c>document_blocked</c> when a key named, or a key that announced one, is blocked,
+    /// <c>blocked</c> when the peer's address is.
     /// </remarks>
     [HttpPost("{id:guid}/reinstate")]
     [RemoteCommand(Invalidates = ["GetPeers", "ReviewIdentity"])]
@@ -184,12 +182,15 @@ public class PeerAdminController(
     /// </summary>
     /// <remarks>
     /// When a peer's key is found to be stolen, in this order: block the key, which refuses the
-    /// peer at once; suspend the peer (<see cref="Suspend"/>); and when the peer serves a key the
-    /// stolen one did not announce, look at it (<see cref="ReviewIdentity"/>) and reinstate the
-    /// peer for it (<see cref="Reinstate"/>), which removes the stolen key and the keys it
-    /// announced from the peer. Do not lift the block to let the peer back: that puts it back on
-    /// every key the stolen one announced. A server new to this one escapes a key block by showing
-    /// a fresh key, so block its address too.
+    /// peer at once; suspend the peer (<see cref="Suspend"/>); when the peer serves a key the
+    /// stolen one did not announce, look at it (<see cref="ReviewIdentity"/>) and confirm that
+    /// key's id with the peer's operator by a channel other than the peer's address, since the
+    /// review shows what answers at that address and cannot tell the peer's fresh key from one
+    /// served by whoever holds the address; then reinstate the peer for it
+    /// (<see cref="Reinstate"/>), which removes the stolen key and the keys it announced from the
+    /// peer. Do not lift the block to let the peer back: that puts it back on every key the stolen
+    /// one announced. A server new to this one escapes a key block by showing a fresh key, so
+    /// block its address too.
     /// </remarks>
     [HttpPut("key-blocks")]
     [RemoteCommand(Invalidates = ["GetKeyBlocks", "GetPeers"])]

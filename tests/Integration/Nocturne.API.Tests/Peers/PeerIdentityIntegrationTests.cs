@@ -312,14 +312,14 @@ public class PeerIdentityIntegrationTests : ApiIntegrationTestBase
         using (var suspended = await admin.PostAsync($"{AdminRoute}/{peerId}/suspend", null))
             suspended.StatusCode.Should().Be(HttpStatusCode.NoContent);
         using (var again = await admin.PostAsync($"{AdminRoute}/{peerId}/suspend", null))
-            (await ReasonAsync(again)).Should().Be("already_suspended");
+            again.StatusCode.Should().Be(HttpStatusCode.NoContent, "an operator's suspension always takes effect");
         using (var notAsked = await admin.PostAsync($"{AdminRoute}/{peerId}/refresh", null))
             (await ReasonAsync(notAsked)).Should().Be("suspended");
 
         (await AuditedAsync("peer_suspended")).Should().SatisfyRespectively(
             made => made.Should().Match<AuditedAttempt>(row =>
                 row.Success && row.Error == null && row.ActorCredential!.StartsWith("InstanceKey") && row.Details!.Contains(peerId.ToString())),
-            refused => refused.Should().Match<AuditedAttempt>(row => !row.Success && row.Error == "already_suspended"));
+            again => again.Should().Match<AuditedAttempt>(row => row.Success && row.Error == null));
         (await AuditedAsync("peer_refreshed")).Should().SatisfyRespectively(
             unread => unread.Should().Match<AuditedAttempt>(row =>
                 !row.Success && row.Error == "unreachable" && row.ActorCredential!.StartsWith("InstanceKey") && row.Details!.Contains(peerId.ToString())),

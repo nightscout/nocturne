@@ -61,9 +61,10 @@ public enum PeerSuspensionReason
 
     /// <summary>
     /// Its identity document lists a key this server holds for it as retired: one that was in use
-    /// here until a document stopped listing it, or one that the server's announcements say led
-    /// to a key in use here and that no document listed to this server. The server went back to
-    /// an older key, or was restored from before it changed keys.
+    /// here until a document stopped listing it, one that the server's announcements say led to a
+    /// key in use here, or one a key in use here announced and the server withdrew. No document
+    /// listed the last two to this server. The server went back to an older key, or was restored
+    /// from before it changed keys.
     /// </summary>
     [JsonStringEnumMemberName("retired_key_returned")] RetiredKeyReturned,
 
@@ -74,6 +75,9 @@ public enum PeerSuspensionReason
     /// </summary>
     [JsonStringEnumMemberName("key_limit_reached")] KeyLimitReached,
 
-    /// <summary>The operator suspended it. Nothing in its identity document did.</summary>
+    /// <summary>
+    /// The operator suspended it. It stands in place of the reason of a suspension the peer was
+    /// under already.
+    /// </summary>
     [JsonStringEnumMemberName("by_operator")] ByOperator,
 }
