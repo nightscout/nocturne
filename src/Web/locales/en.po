@@ -55544,3 +55544,11 @@ msgstr "In Rockit, open Uploads, select Add an upload, then select Nocturne. Ent
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 msgid "AID use"
 msgstr "AID use"
+
+#: src/lib/components/reports/custom/workspace/BlockEditors.svelte
+msgid "More figures"
+msgstr "More figures"
+
+#: src/lib/components/reports/custom/workspace/BlockEditors.svelte
+msgid "More columns"
+msgstr "More columns"
