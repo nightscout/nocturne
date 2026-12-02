@@ -113,7 +113,7 @@ public static class LoopHealthCalculator
 
     /// <summary>
     /// Why each figure left null is unknown, read off the cycles recorded in the range: none at all,
-    /// none of a system that reports it (iAPS is oref), none whose suggestion names it, or only in
+    /// none of a system that reports it (iAPS and Rockit are oref), none whose suggestion names it, or only in
     /// time the masks left out.
     /// </summary>
     private static LoopHealthUnknown Unknown(
