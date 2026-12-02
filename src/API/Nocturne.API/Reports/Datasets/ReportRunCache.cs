@@ -11,7 +11,7 @@ namespace Nocturne.API.Reports.Datasets;
 
 /// <summary>
 /// What one report run has read, so a query is read once however many panels, layers and derived
-/// sources name it: a dataset query by its key, and below that the
+/// sources name it: a dataset query by its key (<see cref="ReportSpecValidator.ReadKey"/>), and below that the
 /// readings and their analysis (<see cref="RangeAnalyticsReader.Analyse"/>) and the dashboard chart payload by range,
 /// which several datasets share. The audit counts each read once. One per run (<see cref="ReportRunContext.Cache"/>);
 /// the layers run in turn, so it is not locked.

@@ -9,10 +9,10 @@ namespace Nocturne.Core.Clinical.Treatments;
 /// <param name="BolusIob">The bolus part of a calculated <paramref name="Iob"/>; null on a device's.</param>
 /// <param name="BasalIob">The net basal part of a calculated <paramref name="Iob"/>; null on a device's.</param>
 /// <param name="Mills">The tick, in Unix milliseconds.</param>
-/// <param name="Iob">Insulin on board in units.</param>
-/// <param name="IobSource">Where <paramref name="Iob"/> came from.</param>
-/// <param name="Cob">Carbs on board in grams.</param>
-/// <param name="CobSource">Where <paramref name="Cob"/> came from.</param>
+/// <param name="Iob">Units.</param>
+/// <param name="IobSource">Device or calculated.</param>
+/// <param name="Cob">Grams.</param>
+/// <param name="CobSource">Device or calculated.</param>
 public readonly record struct IobCobTick(
     long Mills,
     double Iob,
@@ -55,8 +55,8 @@ public static class IobCobSeries
     /// <param name="deviceReadings">The APS and pump snapshots from <see cref="DeviceReportedValues.RecencyThresholdMs"/> before <paramref name="startTime"/>; null for none.</param>
     /// <param name="nowMills">The present. A temp basal or suspension still running stops at it or at <paramref name="endTime"/>; see <see cref="StatisticsService.ClipOverlappingTempBasals"/>.</param>
     /// <returns>One tick at <paramref name="startTime"/> and every <paramref name="intervalMs"/> after it, up to and including <paramref name="endTime"/>.</returns>
-    /// <param name="iobCalculator">Calculates the IOB of a tick no device reported.</param>
-    /// <param name="cobCalculator">Calculates the COB of a tick no device reported.</param>
+    /// <param name="iobCalculator">Used for a tick no device reported.</param>
+    /// <param name="cobCalculator">Used for a tick no device reported.</param>
     /// <param name="boluses">Boluses in any order; one of no units is ignored.</param>
     /// <param name="carbIntakes">Carb intakes in any order.</param>
     /// <param name="tempBasals">Temp basals as read, before clipping; null for none.</param>
