@@ -93,6 +93,12 @@ public class WellKnownController : ControllerBase
 
         public static readonly string[] CodeChallengeMethods = ["S256"];
 
+        /// <summary>
+        /// Authorize returns the code in the query of the redirect URI. Stated because an absent
+        /// member reads as <c>query</c> and <c>fragment</c> (RFC 8414 section 2).
+        /// </summary>
+        public static readonly string[] ResponseModes = ["query"];
+
         public static readonly OAuthScope[] Scopes = Enum.GetValues<OAuthScope>();
 
         /// <summary><see cref="Scopes"/> as they go on the wire.</summary>
@@ -127,7 +133,7 @@ public class WellKnownController : ControllerBase
                 JwksUri = $"{baseUrl}{EndpointPaths.KeySet}",
                 ScopesSupported = Supported.ScopeNames,
                 ResponseTypesSupported = Supported.ResponseTypes,
-                ResponseModesSupported = new[] { "query" },
+                ResponseModesSupported = Supported.ResponseModes,
                 GrantTypesSupported = Supported.GrantTypes,
                 SubjectTypesSupported = new[] { "public" },
                 IdTokenSigningAlgValuesSupported = new[] { "HS256" },
@@ -194,6 +200,7 @@ public class WellKnownController : ControllerBase
                 RegistrationEndpoint = $"{baseUrl}{EndpointPaths.Registration}",
                 JwksUri = $"{baseUrl}{EndpointPaths.KeySet}",
                 ResponseTypesSupported = Supported.ResponseTypes,
+                ResponseModesSupported = Supported.ResponseModes,
                 GrantTypesSupported = Supported.GrantTypes,
                 TokenEndpointAuthMethodsSupported = Supported.TokenEndpointAuthMethods,
                 RevocationEndpointAuthMethodsSupported = Supported.RevocationEndpointAuthMethods,
@@ -370,6 +377,9 @@ public class OAuthAuthorizationServerMetadata
 
     [JsonPropertyName("response_types_supported")]
     public string[] ResponseTypesSupported { get; set; } = Array.Empty<string>();
+
+    [JsonPropertyName("response_modes_supported")]
+    public string[] ResponseModesSupported { get; set; } = Array.Empty<string>();
 
     [JsonPropertyName("grant_types_supported")]
     public string[] GrantTypesSupported { get; set; } = Array.Empty<string>();
