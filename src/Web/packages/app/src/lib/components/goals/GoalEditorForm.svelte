@@ -222,12 +222,7 @@
                 {
                   rule: `${presetRule(preset, listed.fact)}, last ${plural(preset.days, ["# day", "# days"])}`,
                 },
-                () =>
-                  (draft = draftOfPreset(
-                    preset,
-                    listed.fact,
-                    glucoseUnits.current
-                  )),
+                () => (draft = draftOfPreset(preset, listed.fact, glucoseUnits.current)),
                 "goal-preset"
               )}
             {/each}
