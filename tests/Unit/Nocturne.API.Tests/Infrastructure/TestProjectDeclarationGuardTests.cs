@@ -4,9 +4,8 @@ namespace Nocturne.API.Tests.Infrastructure;
 
 /// <summary>
 /// Every project under <c>tests</c> that references the test SDK sets <c>IsTestProject</c> to true
-/// itself. The SDK's props set it in a local build, but CI's unit job runs <c>dotnet test --no-build</c>
-/// on a solution of prebuilt test assemblies and skipped a project that did not state it, so its tests
-/// never ran.
+/// itself. The SDK's props set it in a local build, but CI's unit job, which runs <c>dotnet test --no-build</c>
+/// on a solution of prebuilt test assemblies, skips a project that does not state it.
 /// </summary>
 [Trait("Category", "Unit")]
 public class TestProjectDeclarationGuardTests
