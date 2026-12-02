@@ -2,8 +2,18 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Configuration;
 using Nocturne.API.Controllers;
+using Nocturne.API.Multitenancy;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Security;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers;
@@ -11,8 +21,77 @@ namespace Nocturne.API.Tests.Controllers;
 /// <summary>
 /// Covers the OIDC discovery documents and the key set they point relying parties at.
 /// </summary>
-public sealed class WellKnownControllerTests : IClassFixture<AuthenticationTestFactory>
+public sealed class WellKnownControllerTests
+    : IClassFixture<AuthenticationTestFactory>,
+        IClassFixture<WellKnownControllerTests.SingleSiteFactory>,
+        IClassFixture<WellKnownControllerTests.MultiSiteFactory>
 {
+    private const string BaseDomain = "nocturne.test";
+    private const string SiteSlug = "default";
+    private const string OtherSiteSlug = "second";
+    private const string ShareToken = "sharedlink";
+    private const string ForeignHost = "attacker.example";
+
+    /// <summary>The seeded site, alone on a deployment with a base domain.</summary>
+    public class SingleSiteFactory : AuthenticationTestFactory
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.ConfigureAppConfiguration(
+                (_, config) =>
+                    config.AddInMemoryCollection(
+                        new Dictionary<string, string?>
+                        {
+                            [BaseDomainOptions.ConfigKey] = BaseDomain,
+                        }
+                    )
+            );
+        }
+
+        public HttpClient CreateClientOn(string host) =>
+            CreateClient(
+                new WebApplicationFactoryClientOptions { BaseAddress = new Uri($"http://{host}") }
+            );
+    }
+
+    /// <summary>
+    /// The seeded site with a public share link, beside a second site, so the apex resolves
+    /// neither.
+    /// </summary>
+    public sealed class MultiSiteFactory : SingleSiteFactory
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.ConfigureServices(_ =>
+            {
+                using var db = new NocturneDbContext(
+                    SqliteNpgsqlCompat
+                        .Apply(
+                            new DbContextOptionsBuilder<NocturneDbContext>()
+                                .UseSqlite(Connection)
+                                .ConfigureWarnings(w =>
+                                    w.Ignore(RelationalEventId.PendingModelChangesWarning)
+                                )
+                        )
+                        .Options
+                );
+                db.Tenants.Single().ShareToken = CredentialHash.ShareToken(ShareToken);
+                db.Tenants.Add(
+                    new TenantEntity
+                    {
+                        Id = Guid.CreateVersion7(),
+                        Slug = OtherSiteSlug,
+                        DisplayName = "Second",
+                        IsActive = true,
+                    }
+                );
+                db.SaveChanges();
+            });
+        }
+    }
+
     private static readonly JsonSerializerOptions CaseInsensitive =
         new() { PropertyNameCaseInsensitive = true };
 
@@ -35,10 +114,149 @@ public sealed class WellKnownControllerTests : IClassFixture<AuthenticationTestF
     ];
 
     private readonly HttpClient _client;
+    private readonly SingleSiteFactory _singleSite;
+    private readonly MultiSiteFactory _multiSite;
 
-    public WellKnownControllerTests(AuthenticationTestFactory factory)
+    public WellKnownControllerTests(
+        AuthenticationTestFactory factory,
+        SingleSiteFactory singleSite,
+        MultiSiteFactory multiSite
+    )
     {
         _client = factory.CreateClient();
+        _singleSite = singleSite;
+        _multiSite = multiSite;
+    }
+
+    [Theory]
+    [InlineData("/.well-known/openid-configuration")]
+    [InlineData("/.well-known/oauth-authorization-server")]
+    public async Task Site_host_among_several_sites_advertises_endpoints_that_site_serves(
+        string discoveryPath
+    )
+    {
+        using var client = _multiSite.CreateClientOn($"{SiteSlug}.{BaseDomain}");
+        using var discovery = await GetDiscoveryDocumentAsync(client, discoveryPath);
+
+        AdvertisedOriginsOf(discovery)
+            .Should()
+            .OnlyContain(endpoint => endpoint.Value == $"https://{SiteSlug}.{BaseDomain}");
+
+        var authorization = await client.GetAsync(
+            discovery.RootElement.GetProperty("authorization_endpoint").GetString()
+        );
+        authorization
+            .StatusCode.Should()
+            .NotBe(HttpStatusCode.NotFound, "the apex of several sites resolves none of them");
+    }
+
+    [Theory]
+    [InlineData("/.well-known/openid-configuration")]
+    [InlineData("/.well-known/oauth-authorization-server")]
+    public async Task Apex_of_a_single_site_install_advertises_the_apex(string discoveryPath)
+    {
+        using var client = _singleSite.CreateClientOn(BaseDomain);
+        using var discovery = await GetDiscoveryDocumentAsync(client, discoveryPath);
+
+        AdvertisedOriginsOf(discovery)
+            .Should()
+            .OnlyContain(
+                endpoint => endpoint.Value == $"https://{BaseDomain}",
+                "a single-site install may serve no subdomain"
+            );
+    }
+
+    [Theory]
+    [InlineData("/.well-known/openid-configuration")]
+    [InlineData("/.well-known/oauth-authorization-server")]
+    public async Task Share_host_advertises_the_origin_of_the_site_it_shares(string discoveryPath)
+    {
+        using var client = _multiSite.CreateClientOn($"{ShareToken}.share.{BaseDomain}");
+        using var discovery = await GetDiscoveryDocumentAsync(client, discoveryPath);
+
+        AdvertisedOriginsOf(discovery)
+            .Should()
+            .OnlyContain(
+                endpoint => endpoint.Value == $"https://{SiteSlug}.{BaseDomain}",
+                "a share host honours no credential, so no authorization completes on it"
+            );
+    }
+
+    /// <summary>
+    /// The API applies <c>X-Forwarded-Host</c> from any caller
+    /// (<see cref="Nocturne.API.Extensions.NocturneForwardedHeadersExtensions"/>), so the host a
+    /// document is requested on is the caller's to write. Sent on the site's own host: had the
+    /// header been ignored, that host's origin would be the one advertised.
+    /// </summary>
+    [Theory]
+    [InlineData("/.well-known/openid-configuration")]
+    [InlineData("/.well-known/oauth-authorization-server")]
+    public async Task Forwarded_host_outside_the_base_domain_advertises_the_configured_apex(
+        string discoveryPath
+    )
+    {
+        using var client = _singleSite.CreateClientOn($"{SiteSlug}.{BaseDomain}");
+        using var discovery = await GetDiscoveryDocumentAsync(client, discoveryPath, ForeignHost);
+
+        AdvertisedOriginsOf(discovery)
+            .Should()
+            .OnlyContain(
+                endpoint => endpoint.Value == $"https://{BaseDomain}",
+                "a host outside the base domain reads as the apex, which serves the sole site"
+            );
+        discovery.RootElement.GetRawText().Should().NotContain(ForeignHost);
+    }
+
+    [Theory]
+    [InlineData("/.well-known/openid-configuration")]
+    [InlineData("/.well-known/oauth-authorization-server")]
+    public async Task Forwarded_host_of_another_site_advertises_that_sites_configured_origin(
+        string discoveryPath
+    )
+    {
+        using var client = _multiSite.CreateClientOn($"{SiteSlug}.{BaseDomain}");
+        using var discovery = await GetDiscoveryDocumentAsync(
+            client,
+            discoveryPath,
+            forwardedHost: $"{OtherSiteSlug}.{BaseDomain}:8443"
+        );
+
+        AdvertisedOriginsOf(discovery)
+            .Should()
+            .OnlyContain(
+                endpoint => endpoint.Value == $"https://{OtherSiteSlug}.{BaseDomain}",
+                "the forwarded host selects the site, and its port and scheme select nothing"
+            );
+    }
+
+    [Theory]
+    [InlineData("/.well-known/openid-configuration")]
+    [InlineData("/.well-known/oauth-authorization-server")]
+    public async Task Forwarded_host_outside_the_base_domain_is_answered_for_no_site_among_several(
+        string discoveryPath
+    )
+    {
+        using var client = _multiSite.CreateClientOn($"{SiteSlug}.{BaseDomain}");
+        using var response = await GetAsync(client, discoveryPath, ForeignHost);
+
+        response
+            .StatusCode.Should()
+            .Be(
+                HttpStatusCode.NotFound,
+                "a host outside the base domain reads as the apex, which resolves none of several sites"
+            );
+    }
+
+    [Theory]
+    [InlineData("/.well-known/openid-configuration")]
+    [InlineData("/.well-known/oauth-authorization-server")]
+    public async Task Without_a_base_domain_the_request_host_is_advertised(string discoveryPath)
+    {
+        using var discovery = await GetDiscoveryDocumentAsync(discoveryPath);
+
+        AdvertisedOriginsOf(discovery)
+            .Should()
+            .OnlyContain(endpoint => endpoint.Value == "http://localhost");
     }
 
     [Theory]
@@ -201,11 +419,47 @@ public sealed class WellKnownControllerTests : IClassFixture<AuthenticationTestF
         return MemberNamesOf(document);
     }
 
-    private async Task<JsonDocument> GetDiscoveryDocumentAsync(string discoveryPath)
+    /// <summary>The origin of every endpoint the document advertises, by member name.</summary>
+    private static Dictionary<string, string> AdvertisedOriginsOf(JsonDocument discovery)
     {
-        var response = await _client.GetAsync(discoveryPath);
+        var origins = discovery
+            .RootElement.EnumerateObject()
+            .Where(member => member.Name.EndsWith("_endpoint") || member.Name == "jwks_uri")
+            .ToDictionary(
+                member => member.Name,
+                member => new Uri(member.Value.GetString()!).GetLeftPart(UriPartial.Authority)
+            );
+
+        origins.Should().ContainKeys("authorization_endpoint", "token_endpoint", "jwks_uri");
+
+        return origins;
+    }
+
+    private Task<JsonDocument> GetDiscoveryDocumentAsync(string discoveryPath) =>
+        GetDiscoveryDocumentAsync(_client, discoveryPath);
+
+    private static async Task<JsonDocument> GetDiscoveryDocumentAsync(
+        HttpClient client,
+        string discoveryPath,
+        string? forwardedHost = null
+    )
+    {
+        using var response = await GetAsync(client, discoveryPath, forwardedHost);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
 
         return JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+    }
+
+    private static async Task<HttpResponseMessage> GetAsync(
+        HttpClient client,
+        string path,
+        string? forwardedHost
+    )
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        if (forwardedHost is not null)
+            request.Headers.Add("X-Forwarded-Host", forwardedHost);
+
+        return await client.SendAsync(request);
     }
 }
