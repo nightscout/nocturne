@@ -143,21 +143,33 @@
     }
   }
 
-  /** Step-after path over scheduledRate, held until the next point (last held to windowEnd). */
+  /**
+   * Step-after path over scheduledRate, held until the next point (last held to
+   * windowEnd). A point with no scheduled rate has no schedule covering it, so
+   * it breaks the path.
+   */
   function buildScheduledPath(xScale: (d: Date) => number): string {
     let d = "";
+    let inRun = false;
     for (let i = 0; i < basalPoints.length; i++) {
       const p = basalPoints[i];
+      if (p.scheduledRate == null) {
+        inRun = false;
+        continue;
+      }
       const x1 = xScale(new Date(p.timestamp ?? 0));
       const x2 =
         i < basalPoints.length - 1 ? xScale(new Date(basalPoints[i + 1].timestamp ?? 0)) : xScale(windowEnd);
-      const y = basalLaneY(p.scheduledRate ?? 0);
-      d += `${i === 0 ? "M" : "L"} ${x1} ${y} L ${x2} ${y} `;
+      const y = basalLaneY(p.scheduledRate);
+      d += `${inRun ? "L" : "M"} ${x1} ${y} L ${x2} ${y} `;
+      inRun = true;
     }
     return d.trim();
   }
 
-  const hasScheduledBasal = $derived(basalPoints.some((p) => (p.scheduledRate ?? 0) > 0));
+  const hasScheduledBasal = $derived(
+    basalPoints.some((p) => p.scheduledRate != null)
+  );
 
   // Glucose overlay spans the stage-lane region.
   const glucoseScale = $derived(scaleLinear([0, glucoseYMax], [stagesHeight, 0]));

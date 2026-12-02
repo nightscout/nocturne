@@ -365,12 +365,20 @@ export function createChartDataView(
   const minIOB = $derived(serverChartData?.minIob ?? 0);
   const maxBasalRate = $derived(serverChartData?.maxBasalRate ?? 3.0);
 
-  const scheduledBasalData = $derived(
-    basalData.map((d) => ({
-      timestamp: d.timestamp,
-      rate: d.scheduledRate,
-    }))
-  );
+  // A run that ends where no schedule covers the next point gets a closing point at
+  // that time, as BasalTrack does for its delivery runs: curveStepAfter draws a step
+  // only towards a following point in the same defined run.
+  const scheduledBasalData = $derived.by(() => {
+    const points: ScheduledBasalPoint[] = [];
+    for (const d of basalData) {
+      const previous = points[points.length - 1];
+      if (d.scheduledRate == null && previous?.rate != null) {
+        points.push({ timestamp: d.timestamp, rate: previous.rate });
+      }
+      points.push({ timestamp: d.timestamp, rate: d.scheduledRate });
+    }
+    return points;
+  });
   const hasScheduledBasal = $derived(scheduledBasalData.some((d) => d.rate != null));
 
   // ---- Thresholds ----

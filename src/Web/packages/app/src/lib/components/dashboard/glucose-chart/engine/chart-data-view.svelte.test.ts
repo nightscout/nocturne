@@ -137,12 +137,31 @@ describe("createStaticChartView", () => {
       ],
     });
 
-    expect(engine.scheduledBasalData.map((p) => p.rate)).toEqual([
-      0.8,
-      undefined,
-      1.2,
+    expect(engine.scheduledBasalData).toEqual([
+      { timestamp: at(0), rate: 0.8 },
+      { timestamp: at(30), rate: 0.8 },
+      { timestamp: at(30), rate: undefined },
+      { timestamp: at(60), rate: 1.2 },
     ]);
     expect(engine.hasScheduledBasal).toBe(true);
+  });
+
+  // curveStepAfter draws a step only towards a following point in the same run, so
+  // a run of one scheduled point needs the closing point to draw at all.
+  it("closes a one-point scheduled run where the schedule ends", () => {
+    const engine = engineFor({
+      basalSeries: [
+        { timestamp: at(0), rate: 2.0 },
+        { timestamp: at(30), rate: 0.8, scheduledRate: 0.8 },
+        { timestamp: at(60), rate: 2.0 },
+      ],
+    });
+
+    const run = engine.scheduledBasalData.filter((p) => p.rate != null);
+    expect(run).toEqual([
+      { timestamp: at(30), rate: 0.8 },
+      { timestamp: at(60), rate: 0.8 },
+    ]);
   });
 
   it("has no scheduled basal line when no point has a schedule", () => {
