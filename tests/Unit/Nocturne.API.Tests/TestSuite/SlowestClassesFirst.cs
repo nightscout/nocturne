@@ -7,7 +7,7 @@ using Nocturne.API.Tests.Validators.V4;
 using Xunit.Abstractions;
 using Xunit.Sdk;
 
-// TEMP A/B [assembly: TestCollectionOrderer("Nocturne.API.Tests.TestSuite.SlowestClassesFirst", "Nocturne.API.Tests")]
+[assembly: TestCollectionOrderer("Nocturne.API.Tests.TestSuite.SlowestClassesFirst", "Nocturne.API.Tests")]
 
 namespace Nocturne.API.Tests.TestSuite;
 
