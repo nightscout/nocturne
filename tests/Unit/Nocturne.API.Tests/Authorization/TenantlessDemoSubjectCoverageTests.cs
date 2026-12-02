@@ -132,6 +132,8 @@ public class TenantlessDemoSubjectCoverageTests
             ["DevAuthController.Login"] = DevOnly,
             ["DevAuthController.LoginJson"] = DevOnly,
 
+            ["PeerIdentityController.GetIdentity"] = "serves the server's identity document to other servers, from configuration and its public signing keys; reads no session",
+
             ["OidcController.GetProviders"] = "lists the deployment's enabled identity providers so the sign-in page can render its buttons; reads no session",
             ["OidcController.Login"] = "starts the identity-provider sign-in and redirects to the provider; reads no session",
             ["OidcController.Callback"] = "mints the session; the subject comes from the provider's token response, not from any session on the request",
