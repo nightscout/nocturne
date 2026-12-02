@@ -103,7 +103,7 @@ public sealed class RequiredQueryParameterOperationProcessorTests : IAsyncLifeti
         var parameters = await ProbeParametersAsync();
 
         parameters.Where(parameter => !parameter.Value).Select(parameter => parameter.Key)
-            .Should().BeEquivalentTo(["nullableString", "stringWithDefault", "intWithDefault", "nullableInt", "collection", "requiredCollection"]);
+            .Should().BeEquivalentTo(["nullableString", "stringWithDefault", "intWithDefault", "nullableInt", "collection", "requiredCollection", "ModelString"]);
     }
 
     [Fact]
@@ -166,7 +166,14 @@ public sealed class QueryProbeController : ControllerBase
         [FromQuery] int? nullableInt,
         [FromQuery] string[] collection,
         [FromQuery, Required] string[] requiredCollection,
+        [FromQuery(Name = "renamed")] string renamedRequiredString,
+        [FromQuery] QueryProbeModel model,
         [FromQuery] string stringWithDefault = "a",
         [FromQuery] int intWithDefault = 1) =>
         Ok();
+}
+
+public sealed class QueryProbeModel
+{
+    public string ModelString { get; set; } = "";
 }

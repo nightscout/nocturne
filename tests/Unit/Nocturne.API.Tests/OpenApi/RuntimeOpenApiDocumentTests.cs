@@ -69,7 +69,7 @@ public sealed class RuntimeOpenApiDocumentTests : IClassFixture<AuthenticationTe
                 parameter => parameter.TryGetProperty("required", out var required) && required.GetBoolean());
 
     [Fact]
-    public async Task A_query_parameter_MVC_requires_is_required_and_an_optional_one_beside_it_is_not()
+    public async Task Preview_flag_rule_keeps_its_strings_required_and_its_optional_parameters_optional()
     {
         (await QueryParametersAsync("nocturne", "/api/v4/me/flag-rules/preview")).Should().BeEquivalentTo(
             new Dictionary<string, bool>
