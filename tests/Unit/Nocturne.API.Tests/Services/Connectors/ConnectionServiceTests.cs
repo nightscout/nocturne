@@ -176,6 +176,22 @@ public class ConnectionServiceTests
     }
 
     [Fact]
+    public async Task ARockitStreamWithNoDeviceIsNamedByItsDataSource()
+    {
+        var app = Grant(OAuthGrantTypes.App, client: new OAuthGrantClient("c1", "Rockit", null, null, "app.rockit.aid"));
+        _grantRecords.Add(app);
+        _buckets.Add(Bucket(SourceDataTypes.TempBasals, app.Id, DataSources.Rockit, null, 40));
+
+        var overview = await ListAsync();
+
+        var stream = overview.Connections.Should().ContainSingle().Subject.Streams.Should().ContainSingle().Subject;
+        stream.Key.Should().Be(DataSources.Rockit);
+        stream.Name.Should().Be("Rockit");
+        stream.SourceType.Should().Be("rockit");
+        stream.Icon.Should().Be("device");
+    }
+
+    [Fact]
     public async Task GrantsOfOneSoftwareIdAreOneConnectionAcrossClientRegistrations()
     {
         var revoked = Grant(
