@@ -287,11 +287,11 @@ public class CurrentTherapyStateControllerTests
     }
 
     [Fact]
-    public async Task CurrentPumpMode_ASuspensionDatedAMinuteAheadOfTheClock_IsSuspended()
+    public async Task CurrentPumpMode_ASuspensionDatedAnHourAheadOfTheClock_IsSuspended()
     {
         OpenSpans(
             PumpMode(PumpModeState.Automatic, TimeSpan.FromHours(3)),
-            PumpMode(PumpModeState.Suspended, TimeSpan.FromMinutes(-1)));
+            PumpMode(PumpModeState.Suspended, TimeSpan.FromHours(-1)));
 
         (await CurrentPumpMode()).Should().Be(PumpModeState.Suspended);
     }
