@@ -4044,6 +4044,7 @@ msgstr ""
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/scope-labels.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
@@ -11584,6 +11585,7 @@ msgstr ""
 #~ msgid "<0/> Step Count Actogram"
 #~ msgstr ""
 
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/wizard/WizardProgress.svelte
 #: src/lib/navigation/report-navigation.svelte.ts
@@ -44252,6 +44254,7 @@ msgstr ""
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 msgid "Device alarms"
 msgstr ""
 
@@ -55539,4 +55542,8 @@ msgstr ""
 
 #: src/lib/components/connectors/UploaderSetupDialog.svelte
 msgid "In Rockit, open Uploads, select Add an upload, then select Nocturne. Enter the Nocturne URL below in Your Nocturne's address. Rockit opens your browser. Sign in there and allow Rockit."
+msgstr ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "AID use"
 msgstr ""
