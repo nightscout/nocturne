@@ -34,7 +34,7 @@ public class PeerAdminController(
     /// <inheritdoc cref="PeerDirectory.ReviewAsync"/>
     /// <remarks>
     /// Read it before <see cref="Reinstate"/>: it is how the operator sees what a suspended peer
-    /// changed. A conflict carries a <c>reason</c>, such as <c>unreachable</c>.
+    /// shows now. A conflict carries a <c>reason</c>, such as <c>unreachable</c>.
     /// </remarks>
     [HttpGet("{id:guid}/identity")]
     [RemoteQuery]
@@ -47,11 +47,48 @@ public class PeerAdminController(
         return review is not null ? Ok(review) : Refused(refusal!.Value);
     }
 
+    /// <inheritdoc cref="PeerDirectory.SuspendAsync"/>
+    /// <remarks>
+    /// A conflict carries the <c>reason</c> <c>already_suspended</c> for a peer that is, which
+    /// keeps the reason it was suspended for.
+    /// </remarks>
+    [HttpPost("{id:guid}/suspend")]
+    [RemoteCommand(Invalidates = ["GetPeers", "ReviewIdentity"])]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Suspend(Guid id, CancellationToken ct)
+    {
+        var refusal = await directory.SuspendAsync(id, ct);
+        return await AnsweredAsync(AuthAuditEventType.PeerSuspended, new() { ["peer_id"] = id }, refusal);
+    }
+
+    /// <inheritdoc cref="PeerDirectory.RefreshAsync"/>
+    /// <remarks>
+    /// Nothing else reads a peer's document again until a site owner approves another link with
+    /// it. No content when the peer is in good standing afterwards. A conflict carries a
+    /// <c>reason</c>: <c>suspended</c> when the document suspended the peer or it already was;
+    /// <c>blocked</c> when the operator's blocks refuse the peer, which is then not asked, or
+    /// refuse what its document shows, which is then not applied; <c>unreachable</c> and the like
+    /// when no document was read. In the last two cases the peer is as it was.
+    /// </remarks>
+    [HttpPost("{id:guid}/refresh")]
+    [RemoteCommand(Invalidates = ["GetPeers", "ReviewIdentity"])]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Refresh(Guid id, CancellationToken ct)
+    {
+        var outcome = await directory.RefreshAsync(id, ct);
+        return await AnsweredAsync(AuthAuditEventType.PeerRefreshed, new() { ["peer_id"] = id }, outcome.Refusal);
+    }
+
     /// <inheritdoc cref="PeerDirectory.ReinstateAsync"/>
     /// <remarks>
     /// The one way a suspension ends. A site owner cannot end one, since it would end it for every
     /// site on this server. A conflict carries a <c>reason</c>: <c>document_changed</c> when the
-    /// peer no longer shows the keys named, <c>not_suspended</c> when there is nothing to lift.
+    /// peer no longer shows the keys named, <c>not_suspended</c> when there is nothing to lift,
+    /// <c>blocked</c> when a key named, or a key that announced one, is blocked.
     /// </remarks>
     [HttpPost("{id:guid}/reinstate")]
     [RemoteCommand(Invalidates = ["GetPeers", "ReviewIdentity"])]
@@ -61,22 +98,26 @@ public class PeerAdminController(
     public async Task<IActionResult> Reinstate(Guid id, [FromBody] ReinstatePeerRequest request, CancellationToken ct)
     {
         var outcome = await directory.ReinstateAsync(id, request.KeyIds, ct);
-        if (outcome.Refusal != PeerRefusal.Unknown)
-        {
-            await audit.LogPeerChangeAsync(
-                HttpContext,
-                AuthAuditEventType.PeerReinstated,
-                new() { ["peer_id"] = id, ["key_ids"] = request.KeyIds },
-                error: outcome.Refusal is { } failed ? Reason(failed) : null);
-        }
+        return await AnsweredAsync(
+            AuthAuditEventType.PeerReinstated, new() { ["peer_id"] = id, ["key_ids"] = request.KeyIds }, outcome.Refusal);
+    }
 
-        return outcome.Refusal is { } refusal ? Refused(refusal) : NoContent();
+    /// <summary>
+    /// The answer to an operator's action on one peer, audited unless there is no such peer:
+    /// nothing was tried on a server this one has not met.
+    /// </summary>
+    private async Task<IActionResult> AnsweredAsync(string eventType, Dictionary<string, object?> details, PeerRefusal? refusal)
+    {
+        if (refusal != PeerRefusal.Unknown)
+            await audit.LogPeerChangeAsync(HttpContext, eventType, details, error: refusal is { } failed ? Reason(failed) : null);
+
+        return refusal is { } refused ? Refused(refused) : NoContent();
     }
 
     private IActionResult Refused(PeerRefusal refusal) => refusal == PeerRefusal.Unknown
         ? NotFound()
         : Problem(
-            detail: "The peer's identity document could not be accepted.",
+            detail: "Refused for the peer as it stands or as its identity document shows it; the reason says which.",
             statusCode: StatusCodes.Status409Conflict,
             title: "Conflict",
             extensions: new Dictionary<string, object?> { ["reason"] = Reason(refusal) });
@@ -134,15 +175,21 @@ public class PeerAdminController(
     public async Task<IActionResult> GetKeyBlocks(CancellationToken ct) => Ok(await keyBlocks.ListAsync(ct));
 
     /// <summary>
-    /// Blocks a signing key by its id, as <c>keyIds</c> of a peer lists it. Every server that shows
-    /// the key or is pinned to it is refused, under any address: a block on an address alone is
-    /// passed by the same server under another host name or port.
+    /// Blocks a signing key by its id, as <c>keyIds</c> of a peer lists it, under any address: a
+    /// block on an address alone is passed by the same server under another host name or port. A
+    /// peer is refused while the key is among the keys held for it, in use or retired, or among
+    /// the keys that announced those, however far back and whenever the block is made. A server
+    /// whose identity document lists the key, or a key it announced, is not pinned, and that
+    /// document is not applied to a peer.
     /// </summary>
     /// <remarks>
-    /// A key block holds for a server already pinned here, whenever the key is blocked: a peer
-    /// stays blocked through every key that key announced, directly or further on, including keys
-    /// it moved to before the block was made. A server new to this one escapes it by showing a
-    /// fresh key, so block its address too.
+    /// When a peer's key is found to be stolen, in this order: block the key, which refuses the
+    /// peer at once; suspend the peer (<see cref="Suspend"/>); and when the peer serves a key the
+    /// stolen one did not announce, look at it (<see cref="ReviewIdentity"/>) and reinstate the
+    /// peer for it (<see cref="Reinstate"/>), which removes the stolen key and the keys it
+    /// announced from the peer. Do not lift the block to let the peer back: that puts it back on
+    /// every key the stolen one announced. A server new to this one escapes a key block by showing
+    /// a fresh key, so block its address too.
     /// </remarks>
     [HttpPut("key-blocks")]
     [RemoteCommand(Invalidates = ["GetKeyBlocks", "GetPeers"])]

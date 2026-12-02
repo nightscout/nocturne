@@ -6,7 +6,8 @@ namespace Nocturne.API.Services.Peers;
 /// <summary>
 /// How a server changes its signing key without breaking the links pinned to the old one: the old
 /// key signs a statement that the new key is the server's, and the server publishes the statement
-/// in its identity document.
+/// in its identity document. What a reader may conclude from one is on
+/// <see cref="PeerIdentityDocument.KeyAnnouncements"/>.
 /// </summary>
 public static class PeerKeyAnnouncements
 {
@@ -23,18 +24,23 @@ public static class PeerKeyAnnouncements
     /// <summary>
     /// The keys <paramref name="announcements"/> admit for the server at <paramref name="address"/>,
     /// starting from <paramref name="trusted"/>: a key is admitted when a trusted key, or a key
-    /// already admitted, signed its announcement. Keyed by key id.
+    /// already admitted, signed its announcement. Keyed by key id. A key in
+    /// <paramref name="retired"/> is never admitted, so it announces nothing either, whichever
+    /// trusted key once announced it.
     /// </summary>
     /// <remarks>
     /// Followed as a chain, so a server that last looked two key changes ago still reaches the
-    /// current key through the one in between, which the document no longer lists.
+    /// current key through the one in between, which the document no longer lists. Each signature
+    /// is checked once at most, so a document costs no more checks than it may hold announcements.
     /// </remarks>
     public static IReadOnlyDictionary<string, Admitted> Follow(
-        string address, IEnumerable<PeerJwk> trusted, IEnumerable<string> announcements)
+        string address, IEnumerable<PeerJwk> trusted, IEnumerable<string> announcements, IReadOnlyCollection<string>? retired = null)
     {
         var known = trusted.DistinctBy(k => k.Kid).ToDictionary(k => k.Kid);
         var admitted = new Dictionary<string, Admitted>();
         var pending = Read(address, announcements);
+        if (retired is not null)
+            pending.RemoveAll(a => retired.Contains(a.Payload.Sub));
 
         var progressed = true;
         while (progressed)
@@ -46,14 +52,20 @@ public static class PeerKeyAnnouncements
                 if (known.ContainsKey(announced.Kid))
                 {
                     pending.Remove(announcement);
+                    continue;
                 }
-                else if (known.TryGetValue(announcement.KeyId, out var signer) && PeerJws.Verify(signer, announcement))
-                {
-                    known[announced.Kid] = announced;
-                    admitted[announced.Kid] = new Admitted(announced, signer.Kid);
-                    pending.Remove(announcement);
-                    progressed = true;
-                }
+
+                if (!known.TryGetValue(announcement.KeyId, out var signer))
+                    continue;
+
+                // A key id names one key, so a signature that fails under it fails for good.
+                pending.Remove(announcement);
+                if (!PeerJws.Verify(signer, announcement))
+                    continue;
+
+                known[announced.Kid] = announced;
+                admitted[announced.Kid] = new Admitted(announced, signer.Kid);
+                progressed = true;
             }
         }
 

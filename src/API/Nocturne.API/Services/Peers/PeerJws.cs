@@ -81,11 +81,12 @@ public static class PeerJws
     /// </summary>
     /// <remarks>
     /// The coordinates must be in the one base64url form their bytes encode to, so a key has one
-    /// thumbprint and so one id, whoever wrote it down.
+    /// thumbprint and so one id, whoever wrote it down. Every member is one fixed value or of a
+    /// fixed length, so a key another server wrote is stored at a size this server chose.
     /// </remarks>
     public static bool IsValid([NotNullWhen(true)] PeerJwk? key)
     {
-        if (key is not { Kty: KeyType, Crv: Curve, Alg: Algorithm }
+        if (key is not { Kty: KeyType, Crv: Curve, Alg: Algorithm, Use: SignatureUse or "" }
             || !TryImport(key, out var ecdsa))
         {
             return false;
@@ -120,7 +121,9 @@ public static class PeerJws
 
     /// <summary>
     /// Reads a compact JWS of type <paramref name="type"/> without verifying it. False for anything
-    /// that is not three base64url parts with an ES256 header naming a key and that type.
+    /// that is not three base64url parts with an ES256 header naming that type and a key by an id
+    /// in the shape of one (<see cref="IsKeyId"/>): the id is stored and compared as a key id
+    /// whether or not the signature is ever checked.
     /// </summary>
     public static bool TryRead<TPayload>(string? compact, string type, [NotNullWhen(true)] out Parsed<TPayload>? parsed)
         where TPayload : class
@@ -136,7 +139,7 @@ public static class PeerJws
         try
         {
             var header = JsonSerializer.Deserialize<Header>(Base64Url.DecodeFromChars(parts[0]), ReadingClosed);
-            if (header is not { Alg: Algorithm } || string.IsNullOrEmpty(header.Kid) || header.Typ != type)
+            if (header is not { Alg: Algorithm } || !IsKeyId(header.Kid) || header.Typ != type)
                 return false;
 
             var payload = JsonSerializer.Deserialize<TPayload>(Base64Url.DecodeFromChars(parts[1]), Reading);

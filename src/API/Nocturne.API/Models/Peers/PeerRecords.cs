@@ -18,8 +18,8 @@ public enum PeerRefusal
     PolicyOff,
 
     /// <summary>
-    /// The operator blocked the address, a key the server shows or is pinned to, or a key that
-    /// announced one of those.
+    /// The operator blocked the address, a key the server shows, a key this server holds for it,
+    /// in use or retired, or a key that announced one of those.
     /// </summary>
     Blocked,
 
@@ -57,6 +57,15 @@ public enum PeerRefusal
 
     /// <summary>The peer's record changed while this was being decided. Look again.</summary>
     ChangedMeanwhile,
+
+    /// <summary>The peer is suspended already, and keeps the reason it was suspended for.</summary>
+    AlreadySuspended,
+
+    /// <summary>
+    /// The keys the server shows and the keys that led to them are more than this server keeps
+    /// for one peer.
+    /// </summary>
+    TooManyKeys,
 }
 
 /// <summary>A peer, or why there is none. Exactly one of the two is set.</summary>
@@ -83,11 +92,13 @@ public sealed record PeerSummary(
 /// <param name="StatedAddress">The address the document names, which is not the peer's when the two differ.</param>
 /// <param name="KeyIds">The keys the document lists. Empty when it names another address.</param>
 /// <param name="PinnedKeyIds">The pinned keys still in use.</param>
-/// <param name="UnannouncedKeyIds">The listed keys that were never pinned and that no key in use announced.</param>
-/// <param name="RetiredKeyIds">The listed keys that were pinned and have since been retired.</param>
+/// <param name="UnannouncedKeyIds">The listed keys this server holds no row for and that no key in use announced.</param>
+/// <param name="RetiredKeyIds">The listed keys this server holds for the peer as retired.</param>
 /// <param name="BlockedKeyIds">
-/// The pinned and the listed keys the operator's key blocks reach: a key that is blocked itself, or
-/// that a blocked key announced, however far back. The peer is refused while there is one.
+/// The keys the operator's key blocks reach, among those this server holds for the peer, in use or
+/// retired, and those the document lists: a key that is blocked itself, or that a blocked key
+/// announced, however far back. The peer is refused while a key held for it is one, and it is not
+/// reinstated while a listed key is one.
 /// </param>
 public sealed record PeerIdentityReview(
     Guid Id,

@@ -41,13 +41,15 @@ public class PeerKeyChangeRuleTests
         PeerDirectory.Unannounced(Address, pinned.Select(k => k.Public).ToList(), [], document, out admitted);
 
     [Fact]
-    public void TheKeysThatCountAreTheKeysInUseTheKeysShownAndEveryKeyThatAnnouncedOne()
+    public void TheKeysThatCountAreEveryKeyHeldTheKeysShownAndEveryKeyThatAnnouncedOne()
     {
         var first = Key.New();
         var second = Key.New();
         var third = Key.New();
-        var unrelated = Key.New();
+        var dropped = Key.New();
+        var between = Key.New();
         var next = Key.New();
+        var aside = Key.New();
         var row = new Nocturne.Infrastructure.Data.Entities.PeerEntity
         {
             Address = Address,
@@ -56,26 +58,88 @@ public class PeerKeyChangeRuleTests
                 Row(first, under: null, retired: true),
                 Row(second, under: first, retired: true),
                 Row(third, under: second, retired: false),
-                Row(unrelated, under: null, retired: true),
+                Row(dropped, under: null, retired: true),
+            ],
+        };
+        var none = new Dictionary<string, PeerKeyAnnouncements.Admitted>();
+        var admitted = new Dictionary<string, PeerKeyAnnouncements.Admitted>
+        {
+            [between.Public.Kid] = new(between.Public, third.Public.Kid),
+            [next.Public.Kid] = new(next.Public, between.Public.Kid),
+            [aside.Public.Kid] = new(aside.Public, third.Public.Kid),
+        };
+
+        PeerDirectory.KeysThatCount(row, null, none).Should().BeEquivalentTo(
+            [third.Public.Kid, second.Public.Kid, first.Public.Kid, dropped.Public.Kid],
+            "a key the peer dropped counts though it announced nothing the peer uses");
+        PeerDirectory.KeysThatCount(null, Document([next]), none).Should().BeEquivalentTo([next.Public.Kid]);
+        PeerDirectory.KeysThatCount(row, Document([next]), admitted).Should().BeEquivalentTo(
+            [third.Public.Kid, second.Public.Kid, first.Public.Kid, dropped.Public.Kid, next.Public.Kid, between.Public.Kid],
+            "a key the announcements admit counts where it led to a listed key, and one that led to none does not");
+    }
+
+    [Fact]
+    public void AReinstatementCountsTheListedKeysAndWhatLedToThemAndNoOtherKeyHeld()
+    {
+        var first = Key.New();
+        var second = Key.New();
+        var inUse = Key.New();
+        var fresh = Key.New();
+        var row = new Nocturne.Infrastructure.Data.Entities.PeerEntity
+        {
+            Address = Address,
+            Keys =
+            [
+                Row(first, under: null, retired: true),
+                Row(second, under: first, retired: true),
+                Row(inUse, under: second, retired: false),
             ],
         };
         var none = new Dictionary<string, PeerKeyAnnouncements.Admitted>();
 
-        PeerDirectory.KeysThatCount(row, null, none).Should().BeEquivalentTo(
-            [third.Public.Kid, second.Public.Kid, first.Public.Kid],
-            "a retired key counts only as the ancestor of a key in use");
-        PeerDirectory.KeysThatCount(null, Document([next]), none).Should().BeEquivalentTo([next.Public.Kid]);
-        PeerDirectory.KeysThatCount(
-                row,
-                Document([unrelated]),
-                new Dictionary<string, PeerKeyAnnouncements.Admitted>
-                {
-                    [next.Public.Kid] = new(next.Public, unrelated.Public.Kid),
-                })
+        PeerDirectory.KeysThatCount(row, Document([fresh]), none, startingOver: true)
+            .Should().BeEquivalentTo([fresh.Public.Kid], "the keys it is leaving are not what the operator accepts");
+        PeerDirectory.KeysThatCount(row, Document([second, fresh]), none, startingOver: true)
             .Should().BeEquivalentTo(
-                [third.Public.Kid, second.Public.Kid, first.Public.Kid, unrelated.Public.Kid, next.Public.Kid],
-                "what the document lists and what its announcements reach count while it is judged");
+                [fresh.Public.Kid, second.Public.Kid, first.Public.Kid],
+                "a key taken back brings the key stored as having announced it");
+        PeerDirectory.KeysThatCount(row, Document([fresh], inUse.Announce(fresh)), none, startingOver: true)
+            .Should().BeEquivalentTo(
+                [fresh.Public.Kid, inUse.Public.Kid, second.Public.Kid, first.Public.Kid],
+                "a key the document says a held key announced is that key's descendant, and its ancestors'");
     }
+
+    [Fact]
+    public void AKeyHeldAsRetiredIsNotAdmittedAgainAndAnnouncesNothing()
+    {
+        var inUse = Key.New();
+        var retired = Key.New();
+        var next = Key.New();
+        var document = Document([inUse, next], inUse.Announce(retired), retired.Announce(next));
+
+        PeerKeyAnnouncements.Follow(Address, [inUse.Public], document.KeyAnnouncements).Keys.Should().BeEquivalentTo(
+            [retired.Public.Kid, next.Public.Kid], "to a server that never held the key between, the chain is whole");
+        PeerDirectory.Unannounced(Address, [inUse.Public], [retired.Public.Kid], document, out var admitted)
+            .Should().Equal([next.Public.Kid], "whoever holds a key the peer retired cannot announce a key with it");
+        admitted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AnAnnouncementSignedUnderWhatIsNotAKeyIdIsNotRead()
+    {
+        var stranger = Key.New();
+        var shown = Key.New();
+        var oversized = PeerKeyAnnouncements.Sign(stranger.Private, new string('k', 200), Address, shown.Public, At);
+        var none = new Dictionary<string, PeerKeyAnnouncements.Admitted>();
+
+        PeerKeyAnnouncements.Claimed(Address, [oversized]).Should().BeEmpty("the signer's id would be stored as a key id");
+        PeerDirectory.KeysThatCount(null, Document([shown], oversized), none).Should().BeEquivalentTo([shown.Public.Kid]);
+    }
+
+    [Fact]
+    public void AFirstPinOfTheLargestDocumentFitsInWhatOnePeerMayHave() =>
+        (PeerIdentityDocumentCheck.MaxKeys + PeerKeyAnnouncements.MaxPerDocument)
+            .Should().BeLessThanOrEqualTo(PeerDirectory.MaxKeysPerPeer);
 
     [Fact]
     public void WhatADocumentSaysAnnouncedItsKeysCountsWithNoSignatureChecked()

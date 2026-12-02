@@ -81,21 +81,26 @@ public class PeerJwsTests
         PeerJws.Verify(publicKey, parsed!).Should().BeFalse();
     }
 
+    /// <summary>A header as JSON, <c>KID</c> standing for a key id of the right shape.</summary>
     [Theory]
-    [InlineData("""{"alg":"none","kid":"k","typ":"test+jwt"}""")]
-    [InlineData("""{"alg":"HS256","kid":"k","typ":"test+jwt"}""")]
-    [InlineData("""{"alg":"ES256","typ":"test+jwt"}""")]
-    [InlineData("""{"alg":"ES256","kid":"k","typ":"another+jwt"}""")]
-    [InlineData("null")]
-    [InlineData("not json")]
-    public void AHeaderThatIsNotOursIsNotRead(string header)
+    [InlineData("""{"alg":"ES256","kid":"KID","typ":"test+jwt"}""", true)]
+    [InlineData("""{"alg":"none","kid":"KID","typ":"test+jwt"}""", false)]
+    [InlineData("""{"alg":"HS256","kid":"KID","typ":"test+jwt"}""", false)]
+    [InlineData("""{"alg":"ES256","typ":"test+jwt"}""", false)]
+    [InlineData("""{"alg":"ES256","kid":"k","typ":"test+jwt"}""", false)]
+    [InlineData("""{"alg":"ES256","kid":"KIDKID","typ":"test+jwt"}""", false)]
+    [InlineData("""{"alg":"ES256","kid":"KID=","typ":"test+jwt"}""", false)]
+    [InlineData("""{"alg":"ES256","kid":"KID","typ":"another+jwt"}""", false)]
+    [InlineData("null", false)]
+    [InlineData("not json", false)]
+    public void OnlyAHeaderThatIsOursAndNamesAKeyByAKeyIdIsRead(string header, bool read)
     {
         var compact = string.Join('.',
-            Base64Url.EncodeToString(Encoding.UTF8.GetBytes(header)),
+            Base64Url.EncodeToString(Encoding.UTF8.GetBytes(header.Replace("KID", PeerJws.GenerateKey().PublicKey.Kid))),
             Base64Url.EncodeToString(Encoding.UTF8.GetBytes("""{"text":"hello"}""")),
             Base64Url.EncodeToString(new byte[64]));
 
-        PeerJws.TryRead<Note>(compact, Type, out _).Should().BeFalse();
+        PeerJws.TryRead<Note>(compact, Type, out _).Should().Be(read);
     }
 
     [Fact]
@@ -125,6 +130,10 @@ public class PeerJwsTests
         PeerJws.IsValid(key with { Kty = "RSA" }).Should().BeFalse();
         PeerJws.IsValid(key with { Crv = "P-384" }).Should().BeFalse();
         PeerJws.IsValid(key with { Alg = "ES384" }).Should().BeFalse();
+        PeerJws.IsValid(key with { Use = "enc" }).Should().BeFalse();
+        PeerJws.IsValid(key with { Use = new string('s', 4000) }).Should().BeFalse("a key is stored as it was written");
+        PeerJws.IsValid(key with { Use = null! }).Should().BeFalse();
+        PeerJws.IsValid(key with { Use = "" }).Should().BeTrue("a key need not say what it is for");
         PeerJws.IsValid(key with { Kid = other.Kid }).Should().BeFalse("the id must be the key's own thumbprint");
         PeerJws.IsValid(Named(key with { X = "!!!" })).Should().BeFalse();
         PeerJws.IsValid(Named(key with { X = Base64Url.EncodeToString(new byte[16]) })).Should().BeFalse();

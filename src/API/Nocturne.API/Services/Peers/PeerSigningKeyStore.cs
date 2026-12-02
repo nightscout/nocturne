@@ -98,7 +98,8 @@ public class PeerSigningKeyStore(
     /// </summary>
     /// <exception cref="InvalidOperationException">
     /// As many keys are in use as an identity document may list. One more and no server would read
-    /// the document. Nothing in this release retires a key, so nothing announces this many.
+    /// the document. Nothing in this release retires a key, so nothing announces this many. Or
+    /// every key was retired while this ran, as for <see cref="GetSigningKeyAsync"/>.
     /// </exception>
     public async Task<PeerJwk> AnnounceNewKeyAsync(string address, CancellationToken ct)
     {
@@ -107,17 +108,21 @@ public class PeerSigningKeyStore(
         if (await TryAddAsync(db, (signer, address), ct) is { } added)
             return added;
 
-        // Nothing was added: the limit was reached, or another process announced a key at the same
-        // moment, under the same signing key, and that key is the one announced.
+        // Nothing was added: the limit was reached, every key was retired since the signing key was
+        // read, or another process announced a key at the same moment, under the same signing key,
+        // and that key is the one announced.
         var rows = await db.PeerSigningKeys.AsNoTracking()
             .Where(k => k.RetiredAt == null)
             .OrderBy(k => k.Sequence)
             .Select(k => k.PublicJwk)
             .ToListAsync(ct);
-        return rows.Count >= PeerIdentityDocumentCheck.MaxKeys
-            ? throw new InvalidOperationException(
-                "This server has as many peer signing keys in use as an identity document may list.")
-            : Parse(rows[^1]);
+        return rows.Count switch
+        {
+            0 => throw new InvalidOperationException("Every peer signing key of this server is retired."),
+            >= PeerIdentityDocumentCheck.MaxKeys => throw new InvalidOperationException(
+                "This server has as many peer signing keys in use as an identity document may list."),
+            _ => Parse(rows[^1]),
+        };
     }
 
     private static Task<PeerSigningKeyEntity?> SigningRowAsync(NocturneDbContext db, CancellationToken ct) =>

@@ -280,6 +280,56 @@ public class PeerIdentityIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task OnlyAPlatformAdminSuspendsOrRefreshesAPeerAndEachAttemptIsAudited()
+    {
+        var (_, key) = PeerJws.GenerateKey();
+        var peerId = await SeedPeerAsync("https://peer.invalid", [key]);
+        using var anonymous = Fixture.CreateApexClient();
+        using var admin = InstanceKeyClient();
+
+        async Task<string?> ReasonAsync(HttpResponseMessage conflict)
+        {
+            conflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            return (await conflict.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString();
+        }
+
+        foreach (var action in new[] { "suspend", "refresh" })
+        {
+            using (var refused = await anonymous.PostAsync($"{AdminRoute}/{peerId}/{action}", null))
+                refused.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+            using (var owner = await AuthenticatedClient.PostAsync($"{AdminRoute}/{peerId}/{action}", null))
+                owner.StatusCode.Should().Be(HttpStatusCode.Forbidden, "a site's owner does not speak for every site on the server");
+            using (var unknown = await admin.PostAsync($"{AdminRoute}/{Guid.CreateVersion7()}/{action}", null))
+                unknown.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
+
+        (await AuditedAsync("peer_suspended")).Should().BeEmpty("none of them got as far as trying");
+        (await AuditedAsync("peer_refreshed")).Should().BeEmpty();
+
+        // Nothing answers at a .invalid name, so the refresh reads no document and the peer is as it was.
+        using (var unread = await admin.PostAsync($"{AdminRoute}/{peerId}/refresh", null))
+            (await ReasonAsync(unread)).Should().Be("unreachable");
+        using (var suspended = await admin.PostAsync($"{AdminRoute}/{peerId}/suspend", null))
+            suspended.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        using (var again = await admin.PostAsync($"{AdminRoute}/{peerId}/suspend", null))
+            (await ReasonAsync(again)).Should().Be("already_suspended");
+        using (var notAsked = await admin.PostAsync($"{AdminRoute}/{peerId}/refresh", null))
+            (await ReasonAsync(notAsked)).Should().Be("suspended");
+
+        (await AuditedAsync("peer_suspended")).Should().SatisfyRespectively(
+            made => made.Should().Match<AuditedAttempt>(row =>
+                row.Success && row.Error == null && row.ActorCredential!.StartsWith("InstanceKey") && row.Details!.Contains(peerId.ToString())),
+            refused => refused.Should().Match<AuditedAttempt>(row => !row.Success && row.Error == "already_suspended"));
+        (await AuditedAsync("peer_refreshed")).Should().SatisfyRespectively(
+            unread => unread.Should().Match<AuditedAttempt>(row =>
+                !row.Success && row.Error == "unreachable" && row.ActorCredential!.StartsWith("InstanceKey") && row.Details!.Contains(peerId.ToString())),
+            notAsked => notAsked.Should().Match<AuditedAttempt>(row => !row.Success && row.Error == "suspended"));
+        var listed = (await admin.GetFromJsonAsync<JsonElement>(AdminRoute)).EnumerateArray().Should().ContainSingle().Subject;
+        listed.GetProperty("status").GetString().Should().Be("suspended");
+        listed.GetProperty("suspensionReason").GetString().Should().Be("by_operator");
+    }
+
+    [Fact]
     public async Task AnOperatorsChangeMadeOnASitesHostIsAuditedForTheInstance()
     {
         using var onASitesHost = InstanceKeyClient();

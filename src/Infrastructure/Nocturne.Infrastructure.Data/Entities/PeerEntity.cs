@@ -45,7 +45,10 @@ public class PeerEntity : ISystemTimestamped
     public List<PeerKeyEntity> Keys { get; set; } = [];
 }
 
-/// <summary>A public key pinned for a peer.</summary>
+/// <summary>
+/// A public key held for a peer: one pinned and in use, or one held retired because it was in use
+/// once or because the peer's announcements say it led to a key that was.
+/// </summary>
 [Table("peer_keys")]
 public class PeerKeyEntity : ISystemCreated
 {
@@ -77,16 +80,18 @@ public class PeerKeyEntity : ISystemCreated
     public DateTime PinnedAt { get; set; }
 
     /// <summary>
-    /// The pinned key whose announcement admitted this one, or null for a key pinned by an owner's
-    /// approval.
+    /// The key that announced this one, or null when none is known to have: the pinned key whose
+    /// announcement admitted it, or the key the peer's identity document said announced it when an
+    /// owner or the operator accepted that document. Read only to judge the operator's key blocks,
+    /// never to trust a key.
     /// </summary>
     [MaxLength(64)]
     [Column("announced_under_key_id")]
     public string? AnnouncedUnderKeyId { get; set; }
 
     /// <summary>
-    /// When the peer's identity document was first seen without the key. A retired key verifies
-    /// nothing.
+    /// When the peer's identity document was first seen without the key among those it lists. A
+    /// retired key verifies nothing.
     /// </summary>
     [Column("retired_at")]
     public DateTime? RetiredAt { get; set; }

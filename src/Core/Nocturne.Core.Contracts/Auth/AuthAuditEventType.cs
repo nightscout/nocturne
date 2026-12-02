@@ -362,6 +362,19 @@ public static class AuthAuditEventType
     public const string PeerReinstated = "peer_reinstated";
 
     /// <summary>
+    /// Event type when a platform administrator suspends another Nocturne server, or tries to. The
+    /// details name the server.
+    /// </summary>
+    public const string PeerSuspended = "peer_suspended";
+
+    /// <summary>
+    /// Event type when a platform administrator has another Nocturne server's identity document
+    /// read again. The details name the server; the error is how the server stood afterwards when
+    /// that is not in good standing.
+    /// </summary>
+    public const string PeerRefreshed = "peer_refreshed";
+
+    /// <summary>
     /// Event type when a platform administrator changes which other Nocturne servers this one deals
     /// with. The details carry the setting before and after.
     /// </summary>

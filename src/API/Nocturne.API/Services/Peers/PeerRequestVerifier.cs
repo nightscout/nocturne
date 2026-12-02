@@ -67,6 +67,12 @@ public enum PeerRequestRefusal
 }
 
 /// <summary>The peer that sent a request, or why the request is refused.</summary>
+/// <remarks>
+/// A refusal is for this server to act on and to log, not for the sender to read. The first
+/// endpoint that answers a sender from one must answer <see cref="PeerRequestRefusal.UnknownKey"/>
+/// and <see cref="PeerRequestRefusal.BadSignature"/> in exactly the same way: told apart, they tell
+/// anyone who can send a request whether a key id is pinned here for an address.
+/// </remarks>
 /// <param name="PeerRefusal">Set with <see cref="PeerRequestRefusal.PeerRefused"/>.</param>
 /// <param name="Site">
 /// The id of the site on this server the peer signed the request for, or null when it named none.

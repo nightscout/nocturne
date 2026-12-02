@@ -29,6 +29,24 @@ public sealed record PeerIdentityDocument
     /// that the newer key is the server's. A server that pinned an earlier key follows them to the
     /// keys in <see cref="Keys"/>.
     /// </summary>
+    /// <remarks>
+    /// What a reader concludes from this list and <see cref="Keys"/> together is part of the
+    /// protocol, and a release cannot change it without a new protocol version:
+    /// <list type="bullet">
+    /// <item>A key is the server's from the document that lists it. A reader takes a listed key it
+    /// does not hold only when the announcements lead to it from a key the reader holds in use.</item>
+    /// <item>A key the server has stopped listing is retired for good: a key the reader held in
+    /// use that a later document does not list, and a key the announcements lead through to a
+    /// listed key without its being listed itself. A document that lists such a key again shows a
+    /// changed identity, not a planned key change
+    /// (<see cref="Nocturne.Core.Models.Peers.PeerSuspensionReason.RetiredKeyReturned"/>), and an
+    /// announcement it signed admits no key a reader does not already hold.</item>
+    /// <item>An announced key that is not listed and leads to no listed key is nothing to a reader
+    /// until a document lists it.</item>
+    /// </list>
+    /// So a server never lists a key again after dropping it, and never announces a key under one
+    /// it has dropped, or under one it has not listed yet, which readers take for a retired key.
+    /// </remarks>
     [JsonPropertyName("key_announcements")]
     public IReadOnlyList<string> KeyAnnouncements { get; init; } = [];
 }
