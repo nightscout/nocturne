@@ -91,10 +91,13 @@ internal static class DemoClinicSeeds
     /// the seed records only the one a next step replaces: Liam's first step.
     /// </summary>
     /// <remarks>
-    /// Katie's 1-day mean glucose goal is never met: her mean is above 100 mg/dL at every look. Her sensor goes quiet
-    /// 150 minutes before the seed, so the day holds less than 70% of its readings from 4.75 hours after the seed, and
-    /// the goal is judged on too little data until her last reading leaves the day, 21.5 hours after the seed, and has
-    /// no data from then on. So over a daily reset it is not met, then on too little data, then without data.
+    /// Katie's 1-day mean glucose goal is never met, at any time of day the seed falls. She keeps in range
+    /// (<see cref="Nocturne.Services.Demo.Services.DemoBehaviour.InRange"/>), so every step pulls a reading under her floor
+    /// back up (<see cref="Nocturne.Services.Demo.Services.DemoArchetype.Settle"/>), and a day's mean stays above 80 mg/dL.
+    /// Her sensor goes quiet <see cref="Nocturne.Services.Demo.Services.DemoArchetype.SignalLostLag"/> before the seed, so
+    /// the day holds less than <see cref="DataSufficiencyAssessment.MinimumCompleteness"/> percent of its readings from a
+    /// fixed time after the seed, and the goal is judged on too little data from then until her last reading leaves the
+    /// day, then has no data. Over a daily reset it is not met, then on too little data, then without data.
     /// </remarks>
     public static readonly IReadOnlyDictionary<string, IReadOnlyList<DemoGoal>> Goals = new Dictionary<string, IReadOnlyList<DemoGoal>>
     {
@@ -112,7 +115,7 @@ internal static class DemoClinicSeeds
         ],
         ["rory"] = [Consensus(GoalCatalogue.ConsensusId, "timeAbove", setDaysAgo: 2) with { ProposedByClinic = true }],
         ["paula"] = [Consensus(GoalCatalogue.ConsensusId, "timeBelow", setDaysAgo: 12)],
-        ["katie"] = [new("mean", 1, GoalComparison.AtMost, 90, SetDaysAgo: 5)],
+        ["katie"] = [new("mean", 1, GoalComparison.AtMost, 80, SetDaysAgo: 5)],
         ["john"] = [Consensus(GoalCatalogue.ConsensusId, "timeInRangePercent", setDaysAgo: 15)],
     };
 

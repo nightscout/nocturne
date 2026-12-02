@@ -100,7 +100,9 @@ public class DemoArchetypeTests
         return new Run(seedEnd, steps, [.. steps.SelectMany(step => DemoCoverageSeeds.PrimaryReadings(step))]);
     }
 
-    private static IEnumerable<Run> RunsOf(string key) => SeedEnds.Select(end =>
+    private static IEnumerable<Run> RunsOf(string key) => RunsOf(key, SeedEnds);
+
+    private static IEnumerable<Run> RunsOf(string key, IEnumerable<DateTime> seedEnds) => seedEnds.Select(end =>
         Runs.GetOrAdd((key, end), _ => new Lazy<Run>(() => Simulate(DemoArchetypes.Find(key)!, end))).Value);
 
     private static double TimeInRange(Look look, TimeSpan window) => Share(look, window, sgv => sgv is >= 70 and <= 180);
@@ -595,7 +597,7 @@ public class DemoArchetypeTests
     /// Each goal a person is seeded with that is judged now (<see cref="DemoClinicSeeds.Goals"/>), their active goals and
     /// Rory's proposal, judged by the engine as the daily judging judges it, at every hour of each run: met or not as its
     /// seed intends, never on too little data. Katie's goal is pinned by
-    /// <see cref="Katie_Staledata_is_not_met_then_on_too_little_data_then_without_data_and_never_met"/>.
+    /// <see cref="Katie_Staledata_goal_is_not_met_then_on_too_little_data_then_without_data_and_never_met"/>.
     /// </summary>
     [Theory]
     [InlineData("sam", "timeInRangePercent", true)]
@@ -634,34 +636,38 @@ public class DemoArchetypeTests
     }
 
     /// <summary>
-    /// Katie's mean glucose over the last day (<see cref="DemoClinicSeeds.Goals"/>), judged by the engine at every look:
-    /// not met until the day holds under 70% of its readings (4.75 hours after the seed), on too little data until her
-    /// last reading, 150 minutes before the seed, leaves the day (21.5 hours after the seed), and without data from then
-    /// on. It is never met, so the daily judging never records it reached.
+    /// Seed ends of Katie's goal runs: <see cref="ManySeedEnds"/>, and a morning one, whose last day before the sensor goes
+    /// quiet is mostly night, when her mean is lowest.
+    /// </summary>
+    private static readonly DateTime[] KatieSeedEnds = [.. ManySeedEnds, new(2026, 3, 30, 20, 44, 0, DateTimeKind.Utc)];
+
+    /// <summary>
+    /// Katie's goal (<see cref="DemoClinicSeeds.Goals"/>) judged by the engine at every look of runs seeded at every time
+    /// of day: the cycle its remarks state, and never met, so the daily judging never records it reached.
     /// </summary>
     [Fact]
-    public async Task Katie_Staledata_is_not_met_then_on_too_little_data_then_without_data_and_never_met()
+    public async Task Katie_Staledata_goal_is_not_met_then_on_too_little_data_then_without_data_and_never_met()
     {
         var goal = DemoClinicSeeds.Goals["katie"].Single();
+        var window = TimeSpan.FromDays(goal.Days);
+        var lastReadingLeaves = window - DemoArchetype.SignalLostLag;
+        var tooLittleFrom = lastReadingLeaves - window * (DataSufficiencyAssessment.MinimumCompleteness / 100);
 
-        foreach (var run in RunsOf("katie"))
+        foreach (var run in RunsOf("katie", KatieSeedEnds))
         {
             var outcomes = new List<FlagOutcome>();
             foreach (var now in LookTimes(run, TimeSpan.FromMinutes(5)))
             {
                 var judged = await JudgedAsync(run, now, goal);
-                var hours = (now - run.SeedEnd).TotalHours;
-                var expected = hours switch
-                {
-                    < 4.75 => FlagOutcome.NotMatched,
-                    < 21.5 => FlagOutcome.TooLittleData,
-                    _ => FlagOutcome.NoData,
-                };
-                judged.Outcome.Should().Be(expected, $"her mean is {judged.Value} at {now:u}, {hours:0.00} hours after the seed");
+                var after = now - run.SeedEnd;
+                var expected = after < tooLittleFrom ? FlagOutcome.NotMatched
+                    : after < lastReadingLeaves ? FlagOutcome.TooLittleData
+                    : FlagOutcome.NoData;
+                judged.Outcome.Should().Be(
+                    expected, $"her mean is {judged.Value} at {now:u}, {after.TotalHours:0.00} hours after the seed {run.SeedEnd:u}");
                 outcomes.Add(judged.Outcome);
             }
 
-            outcomes.Should().NotContain(FlagOutcome.Matched);
             outcomes.Distinct().Should().Equal(FlagOutcome.NotMatched, FlagOutcome.TooLittleData, FlagOutcome.NoData);
         }
     }
