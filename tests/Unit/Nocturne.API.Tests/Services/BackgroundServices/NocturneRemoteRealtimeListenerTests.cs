@@ -570,11 +570,12 @@ public class NocturneRemoteRealtimeListenerTests
     }
 
     /// <summary>
-    /// A cookie jar keeps a value that no header may carry, such as one with a control character. The
-    /// WebSocket opens without the cookie header.
+    /// A cookie jar keeps a value that no header can carry: one with a control character, or one
+    /// outside ASCII. The negotiate request and the WebSocket handshake both send the connection's
+    /// other cookies without it.
     /// </summary>
     [Fact]
-    public async Task SendThroughConnectorClient_CookieNoHeaderMayCarry_OpensTheWebSocketWithoutIt()
+    public async Task SendThroughConnectorClient_CookieNoHeaderCanCarry_IsLeftOutAndTheOthersAreSent()
     {
         var seen = new ConcurrentQueue<SeenRequest>();
         await using var remote = await StartRemoteAsync(seen);
@@ -588,17 +589,19 @@ public class NocturneRemoteRealtimeListenerTests
                     options,
                     serviceProvider.GetRequiredService<IHttpClientFactory>(),
                     serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>());
-                options.SkipNegotiation = true;
-                options.Transports = HttpTransportType.WebSockets;
-                options.Cookies.SetCookies(new Uri(remote.Urls.Single()), "affinity=node\u0001a; path=/");
+                var address = new Uri(remote.Urls.Single());
+                options.Cookies.SetCookies(address, "control=node\u0001a; path=/");
+                options.Cookies.SetCookies(address, "affinity=node-a; path=/");
+                options.Cookies.SetCookies(address, "accent=caf\u00e9; path=/");
             })
             .Build();
 
         await connection.StartAsync();
 
         connection.State.Should().Be(HubConnectionState.Connected);
-        seen.Should().ContainSingle()
-            .Which.Should().Match<SeenRequest>(r => r.Transport == HttpTransportType.WebSockets && r.Cookie == "");
+        seen.Should().Contain(r => r.Method == "POST" && r.PathAndQuery.StartsWith("/hubs/data/negotiate"));
+        seen.Should().Contain(r => r.Transport == HttpTransportType.WebSockets);
+        seen.Should().OnlyContain(r => r.Cookie == "affinity=node-a");
     }
 
     #region Helpers

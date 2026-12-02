@@ -204,19 +204,8 @@ public class NocturneRemoteConnectorBackgroundService
                 socket.Options.SetRequestHeader("Authorization", $"Bearer {accessToken}");
             }
 
-            if (cookies.GetCookieHeader(context.Uri) is { Length: > 0 } cookie)
-            {
-                try
-                {
-                    socket.Options.SetRequestHeader("Cookie", cookie);
-                }
-                catch (ArgumentException)
-                {
-                    // The container keeps a value no header may carry, such as one with a control
-                    // character. The socket opens without the header.
-                }
-            }
-
+            if (CookieHeader(cookies, context.Uri) is { } cookie)
+                socket.Options.SetRequestHeader("Cookie", cookie);
             socket.Options.CollectHttpResponseDetails = true;
 
             await ConnectorClientHandler.ConnectAsync(socket, context.Uri, handler, cancellationToken);
@@ -253,7 +242,7 @@ public class NocturneRemoteConnectorBackgroundService
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (cookies.GetCookieHeader(request.RequestUri!) is { Length: > 0 } cookie)
+            if (CookieHeader(cookies, request.RequestUri!) is { } cookie)
                 request.Headers.TryAddWithoutValidation("Cookie", cookie);
 
             var response = await base.SendAsync(request, cancellationToken);
@@ -263,6 +252,23 @@ public class NocturneRemoteConnectorBackgroundService
 
             return response;
         }
+    }
+
+    /// <summary>
+    /// The <c>Cookie</c> header a connection sends to <paramref name="uri"/>, or null when it has none:
+    /// the cookies its container holds for the address, each as the container writes it, less any a
+    /// header cannot carry. The container keeps a cookie with a control character or a character
+    /// outside ASCII. A WebSocket's options refuse a header that holds the first, and the transport
+    /// fails a request whose header holds the second, so one such cookie would cost the connection
+    /// every other. The requests and the WebSocket send the same cookies.
+    /// </summary>
+    private static string? CookieHeader(CookieContainer cookies, Uri uri)
+    {
+        var carried = string.Join("; ", cookies.GetCookies(uri)
+            .Select(cookie => cookie.ToString())
+            .Where(cookie => !cookie.AsSpan().ContainsAnyExceptInRange(' ', '~')));
+
+        return carried.Length > 0 ? carried : null;
     }
 
     /// <summary>Keeps each cookie <paramref name="uri"/> may set, as an <see cref="HttpClient"/>'s own jar does.</summary>

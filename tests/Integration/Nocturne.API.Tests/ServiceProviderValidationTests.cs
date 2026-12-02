@@ -59,15 +59,18 @@ public class ServiceProviderValidationTests(ServiceProviderValidationTests.Datab
             });
         });
 
-        var services = factory.Services;
+        var handlers = factory.Services.GetRequiredService<IHttpMessageHandlerFactory>();
         var realtimeClient = () => ConnectorClientHandler.Guarded(
-            services.GetRequiredService<IHttpMessageHandlerFactory>(),
-            NocturneRemoteConnectorInstaller.RealtimeHttpClientName);
+            handlers, NocturneRemoteConnectorInstaller.RealtimeHttpClientName);
+        var unregisteredClient = () => ConnectorClientHandler.Guarded(handlers, "a-name-nobody-registered");
 
         validated.Should().BeTrue("the registrations were captured from the real program");
         validation.Should().BeNull();
         realtimeClient.Should().NotThrow(
             "the NocturneRemote live listener opens only through a handler it can read as a connector " +
             "client's, so one the real registrations wrap out of reach would leave every site on polling");
+        unregisteredClient.Should().Throw<InvalidOperationException>(
+            "the real registrations give every client name handlers of their own, and a name nobody " +
+            "registered as a connector client has still to read as none");
     }
 }
