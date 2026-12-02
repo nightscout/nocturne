@@ -7,6 +7,7 @@ using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Infrastructure.Outbound;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -285,6 +286,85 @@ public class AuthTokenProviderBaseRetryTests
 
         cache.GetSignInFailure(SignInProvider.Name, refused).Should().NotBeNull();
         cache.GetSignInFailure(SignInProvider.Name, unaffected).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AcquireToken_HeaderValueRefused_IsAttemptedOnceAndNamesTheRefusal()
+    {
+        const string refusal = "Nocturne did not send a request. The 'X-Session' header of the request has a character that Nocturne cannot send.";
+        var cache = new ConnectorTokenCache();
+        var tenantId = Guid.NewGuid();
+        var sent = 0;
+        using var client = GuardedClient((_, _) => ValueTask.FromResult<IReadOnlyList<IPAddress>>([PublicAddress]), () => sent++);
+        var attempts = 0;
+        using var provider = BuildSignInProvider(cache, tenantId, async _ =>
+        {
+            attempts++;
+            using var request = new HttpRequestMessage(HttpMethod.Get, SignInUrl);
+            request.Headers.TryAddWithoutValidation("X-Session", "token\u0001");
+            using var response = await client.SendAsync(request);
+            return ("token-1", false);
+        });
+
+        var token = await provider.GetValidTokenAsync(new TestConnectorConfig { MaxRetryAttempts = 3 }, CancellationToken.None);
+
+        token.Should().BeNull();
+        attempts.Should().Be(1);
+        sent.Should().Be(0);
+        cache.GetSignInFailure(SignInProvider.Name, tenantId).Should().Be(refusal);
+        provider.SignInFailureReason.Should().Be(refusal);
+    }
+
+    /// <summary>
+    ///     A name that does not resolve can resolve a moment later, so the refusal it meets is not
+    ///     final and the sign-in tries again.
+    /// </summary>
+    [Fact]
+    public async Task AcquireToken_NameThatDoesNotResolveOnce_IsTriedAgainAndSignsIn()
+    {
+        var cache = new ConnectorTokenCache();
+        var tenantId = Guid.NewGuid();
+        var resolves = false;
+        var sent = 0;
+        using var client = GuardedClient(
+            (_, _) => ValueTask.FromResult<IReadOnlyList<IPAddress>>(resolves ? [PublicAddress] : []),
+            () => sent++);
+        var attempts = 0;
+        using var provider = BuildSignInProvider(cache, tenantId, async attempt =>
+        {
+            attempts++;
+            resolves = attempt > 0;
+            using var response = await client.GetAsync(SignInUrl);
+            return ("token-1", false);
+        });
+
+        var token = await provider.GetValidTokenAsync(new TestConnectorConfig { MaxRetryAttempts = 3 }, CancellationToken.None);
+
+        token.Should().Be("token-1");
+        attempts.Should().Be(2);
+        sent.Should().Be(1);
+        cache.GetSignInFailure(SignInProvider.Name, tenantId).Should().BeNull();
+    }
+
+    private const string SignInUrl = "https://sign-in.example/token";
+
+    private static readonly IPAddress PublicAddress = IPAddress.Parse("93.184.216.34");
+
+    /// <summary>The two guards of a connector client, in their order, over a source that answers 200.</summary>
+    private static HttpClient GuardedClient(OutboundDestination.AddressResolver resolver, Action sent) =>
+        new(new LinkLocalGuardHandler(NullLogger<LinkLocalGuardHandler>.Instance, resolver)
+        {
+            InnerHandler = new HeaderValueGuardHandler { InnerHandler = new AnsweringHandler(sent) },
+        });
+
+    private sealed class AnsweringHandler(Action sent) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            sent();
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        }
     }
 
     [Fact]

@@ -14,8 +14,8 @@ namespace Nocturne.API.Tests.Connectors;
 
 /// <summary>
 /// Every HTTP client a connector installer, or the Nightscout import, registers must carry
-/// <see cref="LinkLocalGuardHandler"/>, and have transport-level redirects and the automatic
-/// cookie jar off.
+/// <see cref="LinkLocalGuardHandler"/> with <see cref="HeaderValueGuardHandler"/> beneath it, and
+/// have transport-level redirects and the automatic cookie jar off.
 /// </summary>
 /// <remarks>
 /// The guard is installed by <c>ConfigureConnectorClient</c>, and nothing forces an installer to
@@ -154,6 +154,13 @@ public class ConnectorClientGuardCoverageTests
         builder.AdditionalHandlers.Should().ContainItemsAssignableTo<LinkLocalGuardHandler>(
             "{0}'s '{1}' client must go through ConfigureConnectorClient; a bare " +
             "AddHttpClient opts it out of the link-local guard",
+            connectorName, clientName);
+
+        var handlers = builder.AdditionalHandlers.ToList();
+        handlers.FindIndex(handler => handler is HeaderValueGuardHandler).Should().BeGreaterThan(
+            handlers.FindIndex(handler => handler is LinkLocalGuardHandler),
+            "{0}'s '{1}' client must go through ConfigureConnectorClient, which puts the header value " +
+            "guard beneath the link-local guard, so a request and each redirect hop it follows pass it",
             connectorName, clientName);
 
         builder.AdditionalHandlers.Should().ContainItemsAssignableTo<ResponseCaptureHandler>(

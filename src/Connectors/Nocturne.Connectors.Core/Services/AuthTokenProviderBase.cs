@@ -7,6 +7,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.Connectors.Core.Services;
 
@@ -65,6 +66,12 @@ public abstract class AuthTokenProviderBase<TConfig>(
     ///     message; see <see cref="RecordRefusalHint"/>.
     /// </summary>
     private string? _refusalHint;
+
+    /// <summary>
+    ///     The message of the final <see cref="OutboundRefusedException"/> that ended the current
+    ///     login, which is then what the tenant is told.
+    /// </summary>
+    private string? _requestRefused;
 
     /// <summary>
     ///     How much a failed login says about the credentials. Only a source that refused them earns
@@ -155,6 +162,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
 
             _signInFailure = null;
             _refusalHint = null;
+            _requestRefused = null;
             var result = await AcquireTokenAsync(config, cancellationToken);
 
             if (result.Token != null)
@@ -218,6 +226,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
     {
         _signInFailure = null;
         _refusalHint = null;
+        _requestRefused = null;
         try
         {
             var result = await AcquireTokenAsync(config, cancellationToken);
@@ -293,7 +302,8 @@ public abstract class AuthTokenProviderBase<TConfig>(
             + $"attention on {ConnectorDisplayName}'s own site."
             + (_refusalHint is null ? "" : $" {_refusalHint}"),
         _ =>
-            $"Could not sign in to {ConnectorDisplayName}. This is usually temporary; the next sync "
+            _requestRefused
+            ?? $"Could not sign in to {ConnectorDisplayName}. This is usually temporary; the next sync "
             + "will try again.",
     };
 
@@ -378,6 +388,18 @@ public abstract class AuthTokenProviderBase<TConfig>(
                     _signInFailure = _attemptRefusedCredentials
                         ? SignInFailure.CredentialsRefused
                         : SignInFailure.Unavailable;
+                    return RetryStep<T>.Complete(default);
+                }
+                catch (OutboundRefusedException ex) when (ex.IsFinal)
+                {
+                    _logger.LogError(
+                        "{OperationName} attempt {Attempt} was not sent: {Reason}",
+                        operationName,
+                        attempt + 1,
+                        ex.Message);
+
+                    _signInFailure = SignInFailure.Unavailable;
+                    _requestRefused = ex.Message;
                     return RetryStep<T>.Complete(default);
                 }
                 catch (HttpRequestException ex)

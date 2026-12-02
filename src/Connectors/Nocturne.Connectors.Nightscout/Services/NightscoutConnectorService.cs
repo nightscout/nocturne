@@ -115,6 +115,11 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 ConnectorSource);
             return true;
         }
+        catch (OutboundRefusedException ex) when (ex.IsFinal)
+        {
+            TrackRefusedRequest(ex, "The connection check");
+            return false;
+        }
         // A request that never got an answer says nothing about the credential, so it must not be
         // reported as one. DNS, a refused connection, dropped packets and a client timeout all land
         // here. OutboundRefusedException carries its own wording and names more than "unreachable"

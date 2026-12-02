@@ -120,6 +120,10 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
             return UnansweredResult(transportFailure);
         }
 
+        // Every type reads the same host with the same header, so the refusal ends the run.
+        if (RefusedResult() is { } refused)
+            return refused;
+
         if (answered is null && transportFailure is not null)
             return UnansweredResult(transportFailure);
 

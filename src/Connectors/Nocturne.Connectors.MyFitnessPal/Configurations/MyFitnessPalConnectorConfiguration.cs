@@ -45,7 +45,7 @@ public class MyFitnessPalConnectorConfiguration : BaseConnectorConfiguration
     ///     MyFitnessPal numeric user id returned by the token endpoint, sent as the
     ///     <c>mfp-user-id</c> header. Derived automatically, so it is not a form field.
     /// </summary>
-    [ConnectorProperty(ConnectorPropertyKey.UserId, Hidden = true)]
+    [ConnectorProperty(ConnectorPropertyKey.UserId, Hidden = true, TrimmedWhenBound = true)]
     public string? UserId { get; set; }
 
     [ConnectorProperty(ConnectorPropertyKey.LookbackDays, DefaultValue = "7", MinValue = 1, MaxValue = 365)]

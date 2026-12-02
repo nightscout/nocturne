@@ -93,6 +93,7 @@ public static class HttpClientExtensions
             // the database is covered too.
             builder.Services.AddTransient<LinkLocalGuardHandler>();
             builder.AddHttpMessageHandler<LinkLocalGuardHandler>();
+            builder.AddHttpMessageHandler(() => new HeaderValueGuardHandler());
 
             builder.Services.TryAddSingleton(TimeProvider.System);
             builder.Services.TryAddSingleton<ConnectorResponseCaptureStore>();

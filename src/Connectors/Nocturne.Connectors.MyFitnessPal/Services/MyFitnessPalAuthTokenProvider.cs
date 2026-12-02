@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyFitnessPal.Configurations;
 using Nocturne.Connectors.MyFitnessPal.Models;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -60,7 +61,7 @@ public class MyFitnessPalAuthTokenProvider(
 
         // The token endpoint only returns the user id on a fresh login, so fall back to the
         // previously persisted value on a refresh.
-        var userId = token.UserId ?? config.UserId;
+        var userId = ConnectorHeaderValue.Trim(token.UserId) ?? config.UserId;
         if (!string.IsNullOrEmpty(userId))
             metadata[UserIdMetadataKey] = userId;
 
