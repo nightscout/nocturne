@@ -59,4 +59,12 @@ public class ScopeDataOnlyTests
     [InlineData(RoleSeeds.Owner, false)]
     public void The_seed_roles_a_team_may_be_offered_are_those_for_data(string slug, bool dataOnly) =>
         Scope.IsDataOnly(RoleSeeds.Permissions[slug]).Should().Be(dataOnly);
+
+    /// <summary>
+    /// <see cref="Scope.SettingsAdmin"/> lists the app pairing secrets, which decide who controls the
+    /// site, so a role carrying it is not one a team may be given, however much data it also holds.
+    /// </summary>
+    [Fact]
+    public void A_role_carrying_settings_admin_is_not_data_only() =>
+        Scope.IsDataOnly([.. DataPermissions, Scope.SettingsAdmin]).Should().BeFalse();
 }

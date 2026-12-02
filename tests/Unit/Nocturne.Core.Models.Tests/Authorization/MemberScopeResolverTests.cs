@@ -550,4 +550,19 @@ public class MemberScopeResolverTests
 
         permissions.Should().BeEquivalentTo([Scope.GlucoseRead]);
     }
+
+    /// <summary>
+    /// An imported Nightscout token belongs to the tenant's device subject, whose membership is full
+    /// access, so it keeps <see cref="Scope.SettingsAdmin"/> although no team may hold it.
+    /// </summary>
+    [Theory]
+    [InlineData(AuthType.DirectGrant)]
+    [InlineData(AuthType.ApiKey)]
+    public void An_imported_Nightscout_token_keeps_settings_admin(AuthType authType)
+    {
+        var imported = Scope.Normalize(ScopeTranslator.FromPermissions(["api:settings:admin", "api:treatments:create"]));
+
+        Resolve([Scope.FullAccess], authType, [.. imported])
+            .Should().Contain(Scope.SettingsAdmin).And.NotContain(Scope.FullAccess);
+    }
 }
