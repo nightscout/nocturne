@@ -190,11 +190,12 @@ such as the MongoDB container of the migration classes. Total the classes of eac
 
 **CI runners.** CI runs the suite on two runners, the `integration-api` matrix. Every test carries a
 `CiRunner` trait that `CiRunnerTestFramework` reads off its collection, and each runner runs
-`--filter "CiRunner=<runner>"`. `CiRunners` (`Infrastructure/CiRunners.cs`) places four API shards and
-one parity shard on each runner; a class in no shard runs on runner 1. `CiRunnerTests` holds that
+`--filter "CiRunner=<runner>"`. `CiRunners` (`Infrastructure/CiRunners.cs`) places four API shards on
+each runner and both parity shards on runner 2; a class in no shard runs on runner 1. `CiRunnerTests` holds that
 every shard has a runner and that the matrix lists every runner. A runner pays the containers, the
 template migration and the hosts once, so balance the runners' totals as well as the shards. With
-five shards on four cores, `xunit.runner.json` allows six threads, so no shard waits for a slot. To
+up to six shards on four cores, `xunit.runner.json` allows six threads, so no shard waits for a slot
+(on a runner with four, the last shard started minutes late: 534 s against 307 s). To
 run one runner's share locally, use the same filter:
 
 ```bash
