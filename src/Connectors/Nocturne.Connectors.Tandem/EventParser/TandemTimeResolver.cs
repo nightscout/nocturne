@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
@@ -135,14 +136,11 @@ public sealed class TandemTimeResolver
     public TimelineInstant Resolve(DateTime wallClock)
     {
         var wall = DateTime.SpecifyKind(wallClock, DateTimeKind.Unspecified);
-        if (_timeline is not null && (_zone is null || _timeline.ZoneAt(wall) is not null))
-            return _timeline.Resolve(wall);
+        if (TenantZone.Resolve(_timeline, _zone, wall) is { } instant)
+            return instant;
 
-        if (_zone is { } zone)
-        {
-            var utc = TimeZoneHelper.LocalToUtc(wall, zone);
-            return new TimelineInstant(utc, (int)zone.GetUtcOffset(utc).TotalMinutes);
-        }
+        if (_timeline is not null)
+            return _timeline.Resolve(wall);
 
         return new TimelineInstant(
             DateTime.SpecifyKind(wall - _fixedOffset, DateTimeKind.Utc), (int)_fixedOffset.TotalMinutes);
