@@ -521,6 +521,45 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
         ]);
     }
 
+    /// <summary>
+    /// A suspension that ended before a new one starts is not ended again by it: the new one and its resume
+    /// at one instant end nothing, so they do not reopen the suspension that ended.
+    /// </summary>
+    [Fact]
+    public async Task ASuspensionThatEndedBeforeANewOne_IsNotReopenedBySuspendAndResumeAtOneInstant()
+    {
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddHours(2)));
+        await DecomposeAsync(
+            PumpEvent("ended", "Pump Suspend", Now),
+            PumpEvent("ended-resume", "Pump Resume", Now.AddMinutes(10)),
+            PumpEvent("suspend", "Pump Suspend", Now.AddHours(2)),
+            PumpEvent("resume", "Pump Resume", Now.AddHours(2)));
+
+        (await SuspensionsAsync()).Should().BeEquivalentTo(
+        [
+            ("pump-suspended-tx:ended", Now, (DateTime?)Now.AddMinutes(10)),
+            ("pump-suspended-tx:suspend", Now.AddHours(2), (DateTime?)Now.AddHours(2)),
+        ]);
+    }
+
+    /// <summary>
+    /// A suspension that starts at the instant of a new one is not before it, so the new one does not end it
+    /// and the resume ends the one that came first.
+    /// </summary>
+    [Fact]
+    public async Task ASuspensionStartingAtTheInstantOfANewOne_IsNotEndedByIt()
+    {
+        await DecomposeAsync(PumpEvent("first", "Pump Suspend", Now));
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddHours(1)));
+        await DecomposeAsync(PumpEvent("same", "Pump Suspend", Now), PumpEvent("resume", "Pump Resume", Now.AddHours(1)));
+
+        (await SuspensionsAsync()).Should().BeEquivalentTo(
+        [
+            ("pump-suspended-tx:first", Now, (DateTime?)Now.AddHours(1)),
+            ("pump-suspended-tx:same", Now, (DateTime?)null),
+        ]);
+    }
+
     private async Task StoreSuspensionEndedAtItsOwnStartAsync(DateTime at)
     {
         _clock.SetUtcNow(new DateTimeOffset(at));
