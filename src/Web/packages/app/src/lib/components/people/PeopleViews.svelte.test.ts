@@ -1177,13 +1177,45 @@ describe("the sort", () => {
     await expect.poll(names).toEqual(["Amy", "Bo"]);
 
     state.unanswered = (args) =>
-      "days" in args && (args.query as { search?: string }).search === "o";
+      "days" in args &&
+      (args.query as { search?: string } | undefined)?.search === "o";
     await chooseView("Fortnight");
 
     await expect.poll(names).toEqual(["Cy", "Di"]);
     expect(
       page.getByTestId("people-list").element().getAttribute("aria-busy")
     ).toBe("true");
+  });
+
+  it("shows the tab's people in the list's order, not the old period's review order, until the new period's review answers", async () => {
+    state.review = makeReview(
+      ["cy", "amy", "fay", "bo", "ed", "di"].map((slug) =>
+        makeReviewEntry(makePerson({ slug }))
+      )
+    );
+    openAt("?lens=review&days=14&sort=time-in-range.desc");
+    await expect.poll(names).toEqual(["Cy", "Amy", "Fay", "Bo", "Ed", "Di"]);
+
+    state.unanswered = (args) => args.days === 30;
+    await page.getByRole("radio", { name: "30 days" }).click();
+
+    await expect
+      .poll(() =>
+        page.getByTestId("people-list").element().getAttribute("aria-busy")
+      )
+      .toBe("true");
+    expect(names()).toEqual(["Amy", "Bo", "Cy", "Di", "Ed", "Fay"]);
+
+    state.review = makeReview(
+      ["di", "ed", "bo", "fay", "amy", "cy"].map((slug) =>
+        makeReviewEntry(makePerson({ slug }))
+      )
+    );
+    state.unanswered = () => false;
+    await expect.poll(names).toEqual(["Di", "Ed", "Bo", "Fay", "Amy", "Cy"]);
+    expect(
+      page.getByTestId("people-list").element().hasAttribute("aria-busy")
+    ).toBe(false);
   });
 
   it("says Loading only for the first read", async () => {

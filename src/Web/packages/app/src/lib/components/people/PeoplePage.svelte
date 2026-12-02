@@ -425,7 +425,11 @@
       };
   });
   const keptRows = $derived(lastRows?.place === reviewPlace ? lastRows : null);
-  /** The list shows a kept answer: it keeps its rows in the order they had, and states nothing it counted. */
+  /**
+   * The list waits on a fresh answer. It shows the rows kept for this tab and
+   * period in the order they had, or else the tab's own people, and states
+   * nothing it counted.
+   */
   const stale = $derived(!!data && !freshRows);
   const shownRows = $derived(
     freshRows
