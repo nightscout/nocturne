@@ -60,7 +60,7 @@ public class CurrentTherapyStateController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var grantedScopes = HttpContext.GetGrantedScopes();
-        var pumpMode = CurrentTherapyStateReadScopeGuard.ReadsPumpMode(grantedScopes)
+        var pumpMode = CurrentTherapyStateReadScopeGuard.ReadsPumpState(grantedScopes)
             ? await CurrentPumpModeAsync(cancellationToken)
             : null;
         var sensitivityPercent = await _sensitivityResolver.GetCurrentSensitivityPercentAsync(cancellationToken);

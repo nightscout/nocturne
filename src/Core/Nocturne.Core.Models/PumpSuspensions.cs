@@ -93,27 +93,16 @@ public sealed class PumpSuspensions
     /// <summary>
     /// The end of <paramref name="span"/> as the basal readers read it: its own, or for a suspension still
     /// open the end <see cref="Until"/> gives it once that has come by <paramref name="nowMills"/>. Null
-    /// while it still runs, and for an open span of another kind.
+    /// while it still runs, and for an open span of another kind. An open suspension these do not hold has
+    /// no delivery read for it, so it ends at <see cref="TempBasal.MaxDuration"/> after its start.
     /// </summary>
     public long? EndOf(StateSpan span, long nowMills)
     {
         if (span.EndMills is not null || !IsSuspension(span))
             return span.EndMills;
-        if (!TryFind(span, out var held))
-            return null;
-        var stop = StopOf(held.Start, held.End);
+        var stop = TryFind(span, out var held) ? StopOf(held.Start, held.End) : StopOf(span.StartMills, null);
         return stop <= nowMills ? stop : null;
     }
-
-    /// <summary>
-    /// Whether <paramref name="span"/> is in force at <paramref name="nowMills"/>: <see cref="EndOf"/> puts
-    /// its end after then, or nowhere. An open suspension these do not hold is not: the read behind them
-    /// returns a suspension that began before it only when it is the newest of its line, so one it leaves
-    /// out has a newer span after it, or began before <see cref="TempBasal.MaxDuration"/> and has passed it.
-    /// </summary>
-    public bool IsInEffect(StateSpan span, long nowMills) =>
-        !(span.EndMills is null && IsSuspension(span) && !TryFind(span, out _))
-        && (EndOf(span, nowMills) is not { } end || end > nowMills);
 
     private bool TryFind(StateSpan span, out (Guid Id, long Start, long? End) found)
     {

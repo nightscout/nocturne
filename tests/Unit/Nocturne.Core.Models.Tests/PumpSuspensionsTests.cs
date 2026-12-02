@@ -211,47 +211,21 @@ public class PumpSuspensionsTests
     }
 
     [Fact]
-    public void EndOf_AnOpenSuspensionItWasNotReadFrom_IsOpen()
+    public void EndOf_AnOpenSuspensionItWasNotReadFrom_IsTheCapOnceItHasPassed()
     {
-        PumpSuspensions.None.EndOf(Span(1, null), T0 + 30 * Hour).Should().BeNull();
+        var unread = Span(1, null);
+        var read = PumpSuspensions.Of([Span(30, null)]);
+
+        (PumpSuspensions.None.EndOf(unread, T0 + 2 * Hour), PumpSuspensions.None.EndOf(unread, T0 + 25 * Hour - 1), PumpSuspensions.None.EndOf(unread, T0 + 30 * Hour))
+            .Should().Be(((long?)null, (long?)null, T0 + 25 * Hour));
+        (read.EndOf(unread, T0 + 2 * Hour), read.EndOf(unread, T0 + 30 * Hour))
+            .Should().Be(((long?)null, T0 + 25 * Hour));
     }
 
     [Fact]
-    public void IsInEffect_AnOpenSuspensionADeliveryEnded_IsFalseFromTheDeliveryOn()
+    public void EndOf_AnOpenSuspensionDatedAfterNow_IsOpen()
     {
-        var span = Span(1, null);
-        var suspensions = PumpSuspensions.Of([span]).ResumedBy([Temp(3, 1.0)], []);
-
-        (suspensions.IsInEffect(span, T0 + 3 * Hour - 1), suspensions.IsInEffect(span, T0 + 3 * Hour), suspensions.IsInEffect(span, T0 + 4 * Hour))
-            .Should().Be((true, false, false));
-    }
-
-    [Fact]
-    public void IsInEffect_AClosedSpan_IsFalseOnlyOnceItsOwnEndHasCome()
-    {
-        var closed = Span(1, 2);
-
-        (PumpSuspensions.None.IsInEffect(closed, T0 + Hour), PumpSuspensions.None.IsInEffect(closed, T0 + 3 * Hour))
-            .Should().Be((true, false));
-    }
-
-    [Fact]
-    public void IsInEffect_AnOpenSpanOfAnotherMode_IsTrue()
-    {
-        var automatic = Span(1, null, nameof(PumpModeState.Automatic));
-
-        PumpSuspensions.Of([automatic]).ResumedBy([Temp(3, 1.0)], []).IsInEffect(automatic, T0 + 30 * Hour).Should().BeTrue();
-    }
-
-    [Fact]
-    public void IsInEffect_AnOpenSuspensionItWasNotReadFrom_IsFalseAtAnyTime()
-    {
-        var held = Span(30, null);
-        var other = Span(1, null);
-        var suspensions = PumpSuspensions.Of([held]);
-
-        (suspensions.IsInEffect(other, T0 + 2 * Hour), suspensions.IsInEffect(held, T0 + 31 * Hour), PumpSuspensions.None.IsInEffect(other, T0 + 2 * Hour))
-            .Should().Be((false, true, false));
+        PumpSuspensions.None.EndOf(Span(2, null), T0 + Hour).Should().BeNull();
     }
 
     [Fact]

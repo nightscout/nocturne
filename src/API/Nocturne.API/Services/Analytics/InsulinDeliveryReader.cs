@@ -124,7 +124,7 @@ public sealed class InsulinDeliveryReader(
             stateSpanRepository, tempBasalRepository, bolusRepository, windowStart, to, ct);
 
     /// <summary>
-    /// The <paramref name="spans"/> that are <see cref="PumpSuspensions.IsInEffect"/> at <paramref name="now"/>:
+    /// The <paramref name="spans"/> that are not ended by <paramref name="now"/> (<see cref="PumpSuspensions.EndOf"/>):
     /// a suspension still open at its first later delivery, or at its cap, is not a pump still suspended.
     /// Reads the suspensions only when a span is an open one.
     /// </summary>
@@ -136,7 +136,7 @@ public sealed class InsulinDeliveryReader(
             return kept;
         var suspensions = await ReadPumpSuspensionsAsync(now, now, ct);
         var nowMills = now.ToMills();
-        return [.. kept.Where(s => suspensions.IsInEffect(s, nowMills))];
+        return [.. kept.Where(s => suspensions.EndOf(s, nowMills) is not { } end || end > nowMills)];
     }
 
     /// <inheritdoc cref="ReadTempBasalsAsync(DateTime, DateTime, CancellationToken)"/>

@@ -1429,6 +1429,20 @@ public class SensorContextEnricherTests
     }
 
     [Fact]
+    public async Task A_suspension_ended_by_a_delivery_at_the_instant_read_is_not_a_suspension()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        SpansStored(PumpSpan("Automatic", now.AddMinutes(-90)), PumpSpan("Suspended", now.AddMinutes(-30)));
+        PumpDeliveryStores.HoldTempBasals(_tempBasalRepository, Delivery(now));
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), PumpSuspensionRules, CancellationToken.None);
+
+        enriched.ActivePumpSuspension.Should().BeNull();
+        enriched.ActivePumpModes.Should().Equal(new PumpModeSnapshot("Automatic", now.AddMinutes(-90)));
+    }
+
+    [Fact]
     public async Task A_suspension_no_delivery_has_followed_stays_one()
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;

@@ -298,14 +298,15 @@ internal static class CurrentTherapyStateReadScopeGuard
         Scope.TherapyRead,
     ];
 
-    public static bool ReadsPumpMode(IReadOnlySet<string> grantedScopes) =>
+    /// <summary>Whether the caller may read the pump: its mode, reservoir and battery.</summary>
+    public static bool ReadsPumpState(IReadOnlySet<string> grantedScopes) =>
         AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead);
 
     public static CurrentTherapyStateResponse Redact(
         CurrentTherapyStateResponse data,
         IReadOnlySet<string> grantedScopes)
     {
-        if (!ReadsPumpMode(grantedScopes))
+        if (!ReadsPumpState(grantedScopes))
         {
             data.CurrentPumpMode = null;
             data.Reservoir = null;
