@@ -69,8 +69,11 @@ internal sealed class GoalsDataset : ReportDataset<GoalsParameters>
     internal const string DaysField = "days";
     internal const string StateField = "state";
 
-    /// <summary>The datasets whose period facts a goal may name. <c>GoalsDatasetTests</c> holds it equal to the registry's.</summary>
-    internal static readonly IReadOnlyList<IReportDataset> FactSources = [new GlucoseStatisticsDataset()];
+    /// <summary>
+    /// The datasets whose period facts a goal may name: those <c>rolling_figures</c> follows, which draws a goal's
+    /// trajectory. <c>GoalsDatasetTests</c> holds it equal to the registry's datasets with period facts.
+    /// </summary>
+    internal static IReadOnlyList<IReportDataset> FactSources => RollingFiguresDataset.SourceDatasets;
 
     /// <summary>
     /// Each period fact a goal may name, by dataset and field, as the goals field its steps' values are held in: the
