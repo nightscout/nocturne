@@ -302,7 +302,8 @@ jobs:
             --settings tests/coverage.runsettings \
             --collect "XPlat Code Coverage" \
             --test-adapter-path .coverlet \
-            --results-directory TestResults/unit
+            --results-directory TestResults/unit \
+            -- RunConfiguration.TreatNoTestsAsError=true
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -671,7 +672,8 @@ jobs:
             --settings tests/coverage.runsettings \
             --collect "XPlat Code Coverage" \
             --test-adapter-path .coverlet \
-            --results-directory TestResults/integration
+            --results-directory TestResults/integration \
+            -- RunConfiguration.TreatNoTestsAsError=true
       - name: API unit project, real Postgres
         if: matrix.part == 'unit-projects'
         run: |
@@ -682,7 +684,8 @@ jobs:
             --settings tests/coverage.runsettings \
             --collect "XPlat Code Coverage" \
             --test-adapter-path .coverlet \
-            --results-directory TestResults/integration
+            --results-directory TestResults/integration \
+            -- RunConfiguration.TreatNoTestsAsError=true
       - name: Infrastructure.Data unit project, real Postgres
         if: ${{ !cancelled() && matrix.part == 'unit-projects' }}
         run: |
@@ -693,7 +696,8 @@ jobs:
             --settings tests/coverage.runsettings \
             --collect "XPlat Code Coverage" \
             --test-adapter-path .coverlet \
-            --results-directory TestResults/integration
+            --results-directory TestResults/integration \
+            -- RunConfiguration.TreatNoTestsAsError=true
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -792,7 +796,9 @@ jobs:
   # (their own Nightscout, MongoDB and mock containers). The suite is split across runners: each
   # test carries a CiRunner trait from its xUnit collection (CiRunners in
   # Infrastructure/CiRunners.cs, whose CiRunnerTests read the runner list below), so a shard that
-  # fails fails this job and the runners together run every test.
+  # fails fails this job and the runners together run every test. Every blocking .NET run sets
+  # TreatNoTestsAsError: should xUnit fall back to its own framework, no test carries the trait,
+  # and a filter matching nothing would otherwise pass.
   integration-api:
     name: integration-api (${{ matrix.runner }})
     needs: [changes, build]
@@ -821,7 +827,8 @@ jobs:
             --settings tests/coverage.runsettings \
             --collect "XPlat Code Coverage" \
             --test-adapter-path .coverlet \
-            --results-directory TestResults/integration-api
+            --results-directory TestResults/integration-api \
+            -- RunConfiguration.TreatNoTestsAsError=true
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -864,6 +871,13 @@ jobs:
             --filter "$filter" \
             --logger "trx;LogFileName=integration-api-quarantine.trx" \
             --results-directory TestResults/integration-api-quarantine
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: integration-api-quarantine-trx
+          path: TestResults/integration-api-quarantine/*.trx
+          if-no-files-found: ignore
+          retention-days: 30
 
   # The production API and web images, built once here (never pulled) for e2e and
   # migration-upgrade, which load them from artifacts. It starts beside `build` rather than after
@@ -1057,9 +1071,20 @@ jobs:
           fi
           [ -f "$out/cobertura-coverage.xml" ] || echo "incomplete=true" >> "$GITHUB_OUTPUT"
       - name: Merge the .NET reports
+        env:
+          DOTNET_TESTED: ${{ needs.changes.outputs.dotnet }}
         run: |
           set -euo pipefail
           shopt -s globstar nullglob
+          # One report per .NET matrix entry; a missing one leaves the .NET figures short.
+          if [ "$DOTNET_TESTED" = true ]; then
+            for name in unit-api unit-others integration-integration-projects integration-unit-projects \
+                        integration-api-1 integration-api-2; do
+              found=(coverage-input/coverage-dotnet-"$name"/**/coverage.cobertura.xml)
+              [ ${#found[@]} -gt 0 ] \
+                || echo "::warning::coverage-dotnet-$name did not arrive, so the .NET coverage is incomplete."
+            done
+          fi
           reports=(coverage-input/**/coverage.cobertura.xml)
           if [ ${#reports[@]} -eq 0 ]; then
             echo "No .NET coverage in this run."

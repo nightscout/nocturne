@@ -4,7 +4,7 @@ using Xunit.Abstractions;
 using Xunit.Sdk;
 
 [assembly: TestFramework(
-    "Nocturne.API.Tests.Integration.Infrastructure.CiRunnerTestFramework", "Nocturne.API.Tests")]
+    "Nocturne.API.Tests.Integration.Infrastructure." + nameof(CiRunnerTestFramework), "Nocturne.API.Tests")]
 
 namespace Nocturne.API.Tests.Integration.Infrastructure;
 
@@ -19,10 +19,9 @@ namespace Nocturne.API.Tests.Integration.Infrastructure;
 /// other collection (the classes that are not in a shard) runs on <see cref="Default"/>. Each test
 /// has exactly one runner, so the runners together run the whole suite. A runner's shards run in
 /// one process, which pays the containers, the template migration and the hosts once, so each runner
-/// holds four API shards. Runner 1 also runs the classes in no shard and the slowest API shard
-/// (<c>DemoClinicIntegrationTests</c>), so both parity shards, which mostly wait on Nightscout, run on
-/// runner 2. The runners are balanced by measured duration (<c>tests/README.md</c>).
-/// <see cref="CiRunnerTests"/> holds these rules.
+/// holds four API shards and one parity shard, and runner 1 also the classes in no shard. The runners
+/// are balanced by measured duration (<c>tests/README.md</c>). <see cref="CiRunnerTests"/> holds
+/// these rules.
 /// </remarks>
 public static class CiRunners
 {
@@ -38,11 +37,11 @@ public static class CiRunners
         [ApiIntegrationShards.Two] = 1,
         [ApiIntegrationShards.Three] = 1,
         [ApiIntegrationShards.Four] = 1,
+        [ParityShards.One] = 1,
         [ApiIntegrationShards.Five] = 2,
         [ApiIntegrationShards.Six] = 2,
         [ApiIntegrationShards.Seven] = 2,
         [ApiIntegrationShards.Eight] = 2,
-        [ParityShards.One] = 2,
         [ParityShards.Two] = 2,
     };
 
