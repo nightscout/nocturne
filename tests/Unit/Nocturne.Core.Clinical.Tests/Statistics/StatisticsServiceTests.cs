@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Attributes;
 
 namespace Nocturne.Core.Clinical.Tests.Statistics;
 

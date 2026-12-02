@@ -15,19 +15,11 @@ namespace Nocturne.Core.Contracts.Repositories;
 public interface IStateSpanRepository
 {
     /// <summary>
-    /// Queries state spans with optional filtering by category, state, time range, source, and active status.
+    /// The state spans that overlap [<paramref name="from"/>, <paramref name="to"/>] (both bounds inclusive, a
+    /// <c>null</c> bound being none), filtered by each non-null filter. <paramref name="active"/> <c>true</c>
+    /// keeps open spans and <c>false</c> ended ones. Newest start first unless <paramref name="descending"/> is
+    /// <c>false</c>, paged by <paramref name="count"/> and <paramref name="skip"/>.
     /// </summary>
-    /// <param name="category">Optional <see cref="StateSpanCategory"/> filter.</param>
-    /// <param name="state">Optional state string filter.</param>
-    /// <param name="from">Optional start of the time range (inclusive).</param>
-    /// <param name="to">Optional end of the time range (inclusive).</param>
-    /// <param name="source">Optional data source filter.</param>
-    /// <param name="active">When set, filters to only active or only ended spans.</param>
-    /// <param name="count">Maximum number of records to return.</param>
-    /// <param name="skip">Number of records to skip for pagination.</param>
-    /// <param name="descending">Whether to sort by start timestamp descending.</param>
-    /// <param name="cancellationToken">Cancels the read.</param>
-    /// <returns>A collection of matching <see cref="StateSpan"/> records.</returns>
     Task<IEnumerable<StateSpan>> GetStateSpansAsync(
         StateSpanCategory? category = null,
         string? state = null,

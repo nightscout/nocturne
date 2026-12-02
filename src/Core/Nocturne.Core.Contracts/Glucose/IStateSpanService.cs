@@ -191,7 +191,10 @@ public interface IStateSpanService
         string id,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Stores each activity as a <see cref="StateSpan"/> and returns the activities as stored.</summary>
+    /// <summary>
+    /// Stores each activity as a <see cref="StateSpan"/> and returns the activities as stored. An activity whose
+    /// original id the user deleted is neither written nor returned.
+    /// </summary>
     Task<IEnumerable<Activity>> CreateActivitiesAsync(
         IEnumerable<Activity> activities,
         CancellationToken cancellationToken = default);
