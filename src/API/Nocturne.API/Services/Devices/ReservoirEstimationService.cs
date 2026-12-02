@@ -165,7 +165,7 @@ internal sealed class ReservoirEstimationService(
         // as discrete deliveries (non-AID pump) — count the scheduled profile instead.
         if (!anyTempBasalDelivery && !bolusRecords.Any(b => b.Kind == BolusKind.Algorithm))
         {
-            var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(stateSpans, from, to, ct);
+            var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(stateSpans, tempBasals, boluses, from, to, ct);
             var schedule = await basalSegments.GetSegmentsAsync(from.ToMills(), toMs, ct).ToListAsync(ct);
             foreach (var piece in await insulinDelivery.ScheduledBasalPiecesAsync(
                 from, to, suspensions, toMs, ct, schedule))

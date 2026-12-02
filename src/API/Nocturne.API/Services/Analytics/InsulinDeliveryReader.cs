@@ -118,6 +118,11 @@ public sealed class InsulinDeliveryReader(
     public Task<IEnumerable<TempBasal>> ReadTempBasalsAsync(DateTime from, DateTime to, CancellationToken ct) =>
         ReadTempBasalsAsync(tempBasalRepository, from, to, ct);
 
+    /// <inheritdoc cref="StatisticsService.ReadPumpSuspensionsAsync"/>
+    public Task<PumpSuspensions> ReadPumpSuspensionsAsync(DateTime windowStart, DateTime to, CancellationToken ct) =>
+        StatisticsService.ReadPumpSuspensionsAsync(
+            stateSpanRepository, tempBasalRepository, bolusRepository, windowStart, to, ct);
+
     /// <inheritdoc cref="ReadTempBasalsAsync(DateTime, DateTime, CancellationToken)"/>
     public static Task<IEnumerable<TempBasal>> ReadTempBasalsAsync(
         ITempBasalRepository repository, DateTime from, DateTime to, CancellationToken ct) =>
@@ -289,7 +294,7 @@ public sealed class InsulinDeliveryReader(
     {
         var algorithmTask = bolusRepository.GetAsync(from, to, null, null, int.MaxValue, descending: false, kind: BolusKind.Algorithm, ct: ct);
         var tempBasalTask = ReadTempBasalsAsync(from, to, ct);
-        var suspensionTask = StatisticsService.ReadPumpSuspensionsAsync(stateSpanRepository, from, to, ct);
+        var suspensionTask = ReadPumpSuspensionsAsync(from, to, ct);
 
         await Task.WhenAll([manualTask, algorithmTask, tempBasalTask, suspensionTask, injectionTask, .. alongside]);
 

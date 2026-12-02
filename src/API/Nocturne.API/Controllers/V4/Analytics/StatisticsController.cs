@@ -916,8 +916,7 @@ public class StatisticsController : ControllerBase
 
         // Uncapped for the reason given on InsulinDeliveryReader.ReadRecordsAsync.
         var tempBasalTask = _insulinDelivery.ReadTempBasalsAsync(startUtc, endUtc, cancellationToken);
-        var suspensionTask = StatisticsService.ReadPumpSuspensionsAsync(
-            _stateSpanRepository, startUtc, endUtc, cancellationToken);
+        var suspensionTask = _insulinDelivery.ReadPumpSuspensionsAsync(startUtc, endUtc, cancellationToken);
         var injectionTask = _insulinDelivery.ReadBasalInjectionsAsync(startUtc, endUtc, cancellationToken);
         await Task.WhenAll(tempBasalTask, suspensionTask, injectionTask);
         var tempBasals = (await tempBasalTask).ToList();

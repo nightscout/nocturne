@@ -30,6 +30,7 @@ public class ChartDataService : IChartDataService
     private readonly IChartDataAssembler _assembler;
     private readonly IBasalSeriesBuilder _basalSeriesBuilder;
     private readonly ITempBasalRepository _tempBasalRepository;
+    private readonly IBolusRepository _bolusRepository;
     private readonly IStateSpanRepository _stateSpanRepository;
     private readonly ITherapySettingsResolver _therapySettingsResolver;
     private readonly IBasalRateResolver _basalRateResolver;
@@ -43,6 +44,7 @@ public class ChartDataService : IChartDataService
     /// <param name="assembler">The assembler that converts the completed context into the final DTO.</param>
     /// <param name="basalSeriesBuilder">Builds basal delivery series from temp basals and profile rates.</param>
     /// <param name="tempBasalRepository">Repository for fetching temp basal records.</param>
+    /// <param name="bolusRepository">Repository for the boluses that end a pump suspension still open.</param>
     /// <param name="stateSpanRepository">Repository for fetching the override spans that scale the scheduled basal.</param>
     /// <param name="therapySettingsResolver">Resolves whether therapy settings (profile) data exists.</param>
     /// <param name="basalRateResolver">Resolves the active basal rate at a point in time.</param>
@@ -53,6 +55,7 @@ public class ChartDataService : IChartDataService
         IChartDataAssembler assembler,
         IBasalSeriesBuilder basalSeriesBuilder,
         ITempBasalRepository tempBasalRepository,
+        IBolusRepository bolusRepository,
         IStateSpanRepository stateSpanRepository,
         ITherapySettingsResolver therapySettingsResolver,
         IBasalRateResolver basalRateResolver,
@@ -64,6 +67,7 @@ public class ChartDataService : IChartDataService
         _assembler = assembler;
         _basalSeriesBuilder = basalSeriesBuilder;
         _tempBasalRepository = tempBasalRepository;
+        _bolusRepository = bolusRepository;
         _stateSpanRepository = stateSpanRepository;
         _therapySettingsResolver = therapySettingsResolver;
         _basalRateResolver = basalRateResolver;
@@ -145,7 +149,7 @@ public class ChartDataService : IChartDataService
             ct: cancellationToken
         )).ToList();
         var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
-            _stateSpanRepository, window.InsulinReadStart.ToUtcDateTime(), endTime.ToUtcDateTime(), cancellationToken);
+            _stateSpanRepository, _tempBasalRepository, _bolusRepository, window.InsulinReadStart.ToUtcDateTime(), endTime.ToUtcDateTime(), cancellationToken);
         return SelectDisplayTempBasals(
             tempBasals, suspensions, startTime, endTime, _timeProvider.GetUtcNow().ToUnixTimeMilliseconds());
     }
