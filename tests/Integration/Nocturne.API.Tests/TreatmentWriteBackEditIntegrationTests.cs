@@ -32,7 +32,7 @@ namespace Nocturne.API.Tests.Integration;
 /// Nightscout (<see cref="FakeNightscoutTreatments"/>), leaves one copy of the dose upstream (#1804).
 /// Every treatment here is years old: Nightscout's treatment finds default to the last four days.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 public class TreatmentWriteBackEditIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
