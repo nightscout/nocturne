@@ -10083,12 +10083,43 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "alarmsPerDay",
+     "label": "Alarms per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "warningsPerDay",
+     "label": "Warnings per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
     "time"
    ],
    "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "alarmsPerDay",
+      "warningsPerDay"
+     ]
+    },
     {
      "name": "table",
      "columns": [
@@ -17758,6 +17789,7 @@
     "glucose_distribution",
     "device_status",
     "aid_use",
+    "system_events",
     "steps",
     "sleep"
    ],

@@ -574,8 +574,8 @@ public class RollingFiguresDatasetTests
         { "\"windowDays\": 1.5", "windowDays", "Send a whole number." },
         { "\"every\": \"year\"", "every", "Send one of: day, week, month." },
         { "\"every\": 7", "every", "Send one of: day, week, month." },
-        { "\"source\": \"glucose_series\"", "source", "Send one of: glucose_statistics, aid_use, steps, sleep." },
-        { "\"source\": 99", "source", "Send one of: glucose_statistics, aid_use, steps, sleep." },
+        { "\"source\": \"glucose_series\"", "source", "Send one of: glucose_statistics, aid_use, system_events, steps, sleep." },
+        { "\"source\": 99", "source", "Send one of: glucose_statistics, aid_use, system_events, steps, sleep." },
         { "\"steps\": 5", "steps", "Not a known key. Keys here: name, source, windowDays, every." },
     };
 
@@ -604,14 +604,14 @@ public class RollingFiguresDatasetTests
         entry.Marks.Select(m => m.Name).Should().Equal("line", "points", "bars");
         entry.PanelKinds.Select(k => k.Name).Should().Equal("table");
         var properties = entry.Parameters.GetProperty("properties");
-        properties.GetProperty("source").GetProperty("enum").EnumerateArray().Select(e => e.GetString()).Should().Equal("glucose_statistics", "aid_use", "steps", "sleep");
+        properties.GetProperty("source").GetProperty("enum").EnumerateArray().Select(e => e.GetString()).Should().Equal("glucose_statistics", "aid_use", "system_events", "steps", "sleep");
         properties.GetProperty("windowDays").GetProperty("minimum").GetDouble().Should().Be(1);
         properties.GetProperty("windowDays").GetProperty("maximum").GetDouble().Should().Be(90);
         properties.GetProperty("windowDays").GetProperty("default").GetInt32().Should().Be(14);
         properties.GetProperty("every").GetProperty("enum").EnumerateArray().Select(e => e.GetString()).Should().Equal("day", "week", "month");
         properties.GetProperty("every").GetProperty("default").GetString().Should().Be("week");
 
-        string[] sources = [GlucoseStatisticsParameters.Name, AidUseParameters.Name, StepsParameters.Name, SleepParameters.Name];
+        string[] sources = [GlucoseStatisticsParameters.Name, AidUseParameters.Name, SystemEventsParameters.Name, StepsParameters.Name, SleepParameters.Name];
         var facts = sources.SelectMany(source => catalogue.FlagFacts.Where(f => f.Dataset == source && f.Kind == "period").Select(f => f.Field.Name));
         entry.Fields.Select(f => f.Name).Should().Equal([RollingFiguresDataset.TimeField, .. facts]);
         entry.Fields.Single(f => f.Name == "tdd").Permitted.Should().BeFalse("the reader lacks treatments.read");

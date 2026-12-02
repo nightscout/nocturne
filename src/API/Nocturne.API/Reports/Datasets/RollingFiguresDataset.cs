@@ -21,6 +21,10 @@ internal enum ReportRollingSource
     [EnumMember(Value = AidUseParameters.Name), JsonStringEnumMemberName(AidUseParameters.Name)]
     AidUse,
 
+    [Description("Device alarms")]
+    [EnumMember(Value = SystemEventsParameters.Name), JsonStringEnumMemberName(SystemEventsParameters.Name)]
+    SystemEvents,
+
     [Description("Steps")]
     [EnumMember(Value = StepsParameters.Name), JsonStringEnumMemberName(StepsParameters.Name)]
     Steps,
@@ -122,6 +126,7 @@ internal sealed class RollingFiguresDataset : ReportDataset<RollingFiguresParame
     {
         [ReportRollingSource.GlucoseStatistics] = GlucoseStatistics,
         [ReportRollingSource.AidUse] = Unshared(new AidUseDataset(), new AidUseParameters()),
+        [ReportRollingSource.SystemEvents] = Unshared(new SystemEventsDataset(), new SystemEventsParameters()),
         [ReportRollingSource.Steps] = Unshared(new StepsDataset(), new StepsParameters()),
         [ReportRollingSource.Sleep] = Unshared(new SleepDataset(), new SleepParameters()),
     };

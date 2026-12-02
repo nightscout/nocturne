@@ -116,7 +116,7 @@ internal sealed class GoalCatalogue(IReportDatasetRegistry registry, ReportSpecV
     /// 100 U, carbs per day to 300 g, the carb ratio to 30 g/U. GRI runs to its own top of 100; LBGI to 10, HBGI to 20 and
     /// ADRR to 60, past where each is read as high risk. Time low runs to 2 hours a day and time high to 12, low episodes
     /// to 3 a day and high episodes to 5, manual boluses to 10 a day. Days with data run to the longest window a goal
-    /// reads (<see cref="GoalLimits.MaxDays"/>), readings per day to a sensor that reads every 5 minutes. Steps per day run to 20,000 and overnight sleep to 12 hours.
+    /// reads (<see cref="GoalLimits.MaxDays"/>), readings per day to a sensor that reads every 5 minutes. Device alarms per day run to 10 and warnings to 20; steps per day to 20,000 and overnight sleep to 12 hours.
     /// </summary>
     internal static readonly IReadOnlyDictionary<(string Dataset, string Field), double> ScaleMaxes =
         new Dictionary<(string, string), double>
@@ -156,6 +156,8 @@ internal sealed class GoalCatalogue(IReportDatasetRegistry registry, ReportSpecV
             [(AidUseParameters.Name, "aidActivePercent")] = 100,
             [(AidUseParameters.Name, "aidRunningPercent")] = 100,
             [(AidUseParameters.Name, AidUseDataset.CoverageField)] = 100,
+            [(SystemEventsParameters.Name, "alarmsPerDay")] = 10,
+            [(SystemEventsParameters.Name, "warningsPerDay")] = 20,
             [(StepsParameters.Name, "stepsPerDay")] = 20_000,
             [(StepsParameters.Name, StepsDataset.CoverageField)] = 100,
             [(SleepParameters.Name, "overnightSleep")] = 12,
