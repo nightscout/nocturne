@@ -218,9 +218,6 @@ public static class DataSources
 
     public const string Trio = "trio";
 
-    /// <summary>
-    /// Data from the Rockit app.
-    /// </summary>
     public const string Rockit = "rockit";
 
     // ============================================================================

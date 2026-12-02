@@ -36,13 +36,13 @@ export const aidAlgorithmLabels: Record<AidAlgorithm, string> = {
   [AidAlgorithm.Loop]: "Loop",
   [AidAlgorithm.Trio]: "Trio",
   [AidAlgorithm.IAPS]: "iAPS",
+  [AidAlgorithm.Rockit]: "Rockit",
   [AidAlgorithm.ControlIQ]: "Control-IQ",
   [AidAlgorithm.CamAPSFX]: "CamAPS FX",
   [AidAlgorithm.Omnipod5Algorithm]: "Omnipod 5",
   [AidAlgorithm.MedtronicSmartGuard]: "SmartGuard",
   [AidAlgorithm.None]: "None",
   [AidAlgorithm.Unknown]: "Unknown",
-  [AidAlgorithm.Rockit]: "Rockit",
 };
 
 export const insulinCategoryLabels: Record<InsulinCategory, string> = {
