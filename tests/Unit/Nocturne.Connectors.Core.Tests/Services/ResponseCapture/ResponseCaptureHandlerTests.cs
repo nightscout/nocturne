@@ -30,6 +30,7 @@ public class ResponseCaptureHandlerTests
         Username = "pat@example.com",
         Password = "hunter2",
         Region = "EU",
+        PatientId = "carer-of-pat",
     };
 
     [Fact]
@@ -154,7 +155,7 @@ public class ResponseCaptureHandlerTests
             var call = ConnectorCall.Current!;
             call.TenantId.Should().Be(Tenant);
             call.ConnectorId.Should().Be(Connector);
-            call.AccountValues.Should().BeEquivalentTo("pat@example.com", "hunter2");
+            call.AccountValues.Should().BeEquivalentTo("pat@example.com", "hunter2", "carer-of-pat");
         }
 
         ConnectorCall.Current.Should().BeNull();
@@ -165,6 +166,64 @@ public class ResponseCaptureHandlerTests
     {
         using (ConnectorCall.Enter(Guid.Empty, Configuration))
             ConnectorCall.Current.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_body_an_upstream_repeats_a_name_in_is_captured_and_the_sync_reads_it()
+    {
+        const string repeated = """{"sg":118,"sg":121,"token":"t-1","token":"t-2"}""";
+        _store.Arm(Tenant, Connector, 5, _clock.GetUtcNow().AddHours(1));
+        using var client = new HttpClient(new ResponseCaptureHandler(_store)
+        {
+            InnerHandler = new Upstream(() => new StringContent(repeated, Encoding.UTF8, "application/json")),
+        });
+
+        string read;
+        using (ConnectorCall.Enter(Tenant, Configuration))
+            read = await client.GetStringAsync("https://upstream.example/data");
+
+        read.Should().Be(repeated);
+        _store.List(Tenant, Connector).Should().ContainSingle()
+            .Which.Body.Should().Contain("121").And.NotContain("t-1").And.NotContain("t-2");
+    }
+
+    /// <summary>
+    /// A site's path and query can be its credential (a proxy that admits only a secret prefix or a
+    /// key), and every request to it repeats them.
+    /// </summary>
+    [Fact]
+    public async Task The_path_and_query_of_the_accounts_address_are_kept_out_of_a_capture()
+    {
+        var configuration = new AddressConfiguration { Url = "https://ns.example/hidden-prefix/?key=k3y-v4lue&lang=en" };
+        _store.Arm(Tenant, "addresspump", 5, _clock.GetUtcNow().AddHours(1));
+
+        using (ConnectorCall.Enter(Tenant, configuration))
+        {
+            ConnectorCall.Current!.AccountValues.Should()
+                .BeEquivalentTo("/hidden-prefix", "key=k3y-v4lue&lang=en", "k3y-v4lue", "en");
+            await _client.GetStringAsync("https://ns.example/hidden-prefix/api/v1/entries?count=10&key=k3y-v4lue");
+        }
+
+        var capture = _store.List(Tenant, "addresspump").Should().ContainSingle().Subject;
+        capture.Url.Should().StartWith("https://ns.example").And.Contain("/api/v1/entries?count=10")
+            .And.NotContain("hidden-prefix").And.NotContain("k3y-v4lue");
+    }
+
+    [Fact]
+    public void An_address_with_no_path_or_query_adds_nothing_to_the_accounts_values()
+    {
+        using (ConnectorCall.Enter(Tenant, new AddressConfiguration { Url = "https://ns.example/" }))
+            ConnectorCall.Current!.AccountValues.Should().BeEmpty();
+    }
+
+    [ConnectorRegistration("AddressPump", "address-service", "ADDRESS", "ConnectSource.Nightscout")]
+    private sealed class AddressConfiguration : BaseConnectorConfiguration
+    {
+        [ConnectorProperty(ConnectorPropertyKey.Url, Format = "uri")]
+        public string Url { get; init; } = string.Empty;
+
+        [ConnectorProperty(ConnectorPropertyKey.RealtimeUrl)]
+        public string NotAnAddress { get; init; } = "https://other.example/not-a-secret";
     }
 
     [ConnectorRegistration("CapturePump", "capture-service", "CAPTURE", "ConnectSource.Nightscout")]
@@ -178,6 +237,9 @@ public class ResponseCaptureHandlerTests
 
         [ConnectorProperty(ConnectorPropertyKey.Region)]
         public string Region { get; init; } = string.Empty;
+
+        [ConnectorProperty(ConnectorPropertyKey.PatientId)]
+        public string PatientId { get; init; } = string.Empty;
     }
 
     private sealed class Upstream(Func<HttpContent>? content = null) : HttpMessageHandler

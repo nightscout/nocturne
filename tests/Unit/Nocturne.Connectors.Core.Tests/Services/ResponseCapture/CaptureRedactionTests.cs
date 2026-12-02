@@ -110,6 +110,49 @@ public class CaptureRedactionTests
             .And.NotContain(Email);
     }
 
+    /// <summary>MyLife's SOAP sign-in answers its auth token as JSON text inside <c>LoginResult</c>.</summary>
+    [Theory]
+    [InlineData("""{"UserId":4021,"AuthToken":"tok-5f1e","Status":0}""")]
+    [InlineData("{&quot;UserId&quot;:4021,&quot;AuthToken&quot;:&quot;tok-5f1e&quot;,&quot;Status&quot;:0}")]
+    public void Json_held_in_an_xml_element_loses_its_credentials(string payload)
+    {
+        var body = "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body>" +
+            $"<LoginResponse xmlns=\"http://tempuri.org/\"><LoginResult encoding=\"json\">{payload}</LoginResult></LoginResponse>" +
+            "</s:Body></s:Envelope>";
+
+        var redacted = CaptureRedaction.RedactBody(body, "text/xml", Account);
+
+        redacted.Should().NotContain("tok-5f1e").And.Contain("4021").And.Contain("<LoginResult encoding=\"json\">");
+        var result = System.Xml.Linq.XDocument.Parse(redacted).Descendants().Single(e => e.Name.LocalName == "LoginResult");
+        JsonDocument.Parse(result.Value).RootElement.GetProperty("AuthToken").GetString().Should().Be(CaptureRedaction.Mask);
+    }
+
+    [Fact]
+    public void An_xml_element_whose_json_has_nothing_to_redact_is_kept_as_sent()
+    {
+        const string body = "<Result>{\"sg\":120,\"at\":\"2026-12-01T10:15:00Z\"}</Result>";
+
+        CaptureRedaction.RedactBody(body, "text/xml", Account).Should().Be(body);
+    }
+
+    [Fact]
+    public void A_json_object_that_repeats_a_name_is_redacted_under_each()
+    {
+        const string body = """{"sg":118,"sg":121,"access_token":"t-first","access_token":"t-second"}""";
+
+        var redacted = CaptureRedaction.RedactBody(body, "application/json", Account);
+
+        redacted.Should().Be($$"""{"sg":118,"sg":121,"access_token":"{{CaptureRedaction.Mask}}","access_token":"{{CaptureRedaction.Mask}}"}""");
+    }
+
+    [Fact]
+    public void A_json_value_that_is_not_redacted_is_kept_as_the_upstream_wrote_it()
+    {
+        const string body = """{"note":"café \/ bolus","rate":1.50,"at":"2026-12-01T10:15:00+01:00"}""";
+
+        CaptureRedaction.RedactBody(body, "application/json", Account).Should().Be(body);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("text/plain")]
@@ -169,6 +212,7 @@ public class CaptureRedactionTests
     [InlineData("login")]
     [InlineData("loginName")]
     [InlineData("patientUsername")]
+    [InlineData("Session")]
     public void A_credential_or_identity_name_is_secret(string name) =>
         CaptureRedaction.IsSecretName(name).Should().BeTrue();
 
@@ -178,6 +222,7 @@ public class CaptureRedactionTests
     [InlineData("rate")]
     [InlineData("state")]
     [InlineData("code")]
+    [InlineData("sessionStart")]
     [InlineData("medicalDeviceTime")]
     public void A_clinical_or_status_name_is_not_secret(string name) =>
         CaptureRedaction.IsSecretName(name).Should().BeFalse();

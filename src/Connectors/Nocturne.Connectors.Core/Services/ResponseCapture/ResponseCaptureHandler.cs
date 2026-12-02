@@ -7,8 +7,9 @@ namespace Nocturne.Connectors.Core.Services.ResponseCapture;
 /// tenant and connector in <see cref="ConnectorResponseCaptureStore"/>.
 /// </summary>
 /// <remarks>
-/// On every connector client, beneath <see cref="LinkLocalGuardHandler"/>, so each response the
-/// upstream sent is one capture, a redirect included. When the flow is not a sync
+/// On every connector client, beneath <see cref="LinkLocalGuardHandler"/>, so each redirect hop is a
+/// capture. A retry handler a connector adds sits beneath this one, so of a request it retries only the
+/// response it returns is captured. When the flow is not a sync
 /// (<see cref="ConnectorCall.Current"/>) or its connector is not armed, the response passes through
 /// untouched. When it is, the body is buffered so the connector still reads it in full. What is kept
 /// is redacted by <see cref="CaptureRedaction"/>.

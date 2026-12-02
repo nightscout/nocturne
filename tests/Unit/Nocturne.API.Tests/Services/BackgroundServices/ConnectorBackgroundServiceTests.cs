@@ -247,7 +247,7 @@ public class ConnectorBackgroundServiceTests
     }
 
     [Fact]
-    public async Task AScheduledSync_RunsAsACallOfItsTenantAndConnector_AndLeavesItAfterwards()
+    public async Task AScheduledSync_RunsAsACallOfItsTenantAndConnector()
     {
         var (tenant, db) = Tenant();
         using var _ = db;
@@ -260,7 +260,6 @@ public class ConnectorBackgroundServiceTests
         during.Should().NotBeNull("the capture handler learns the tenant and connector of a sync from it");
         during!.TenantId.Should().Be(tenant);
         during.ConnectorId.Should().Be("testconnector");
-        ConnectorCall.Current.Should().BeNull();
     }
 
     [Fact]

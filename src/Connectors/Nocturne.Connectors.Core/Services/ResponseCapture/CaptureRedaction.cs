@@ -1,7 +1,9 @@
+using System.Buffers;
+using System.Net;
+using System.Security;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace Nocturne.Connectors.Core.Services.ResponseCapture;
@@ -13,7 +15,8 @@ namespace Nocturne.Connectors.Core.Services.ResponseCapture;
 /// <remarks>
 /// A field is secret when its name, lowered and with <c>-</c>, <c>_</c> and <c>.</c> removed, is in
 /// <see cref="SecretNames"/> or contains one of <see cref="SecretFragments"/>. Its whole value is
-/// replaced, in JSON at any depth, in form fields, in XML elements and in the URL's query. The account's
+/// replaced, in JSON at any depth, in form fields, in XML elements (and in JSON an XML element holds,
+/// as a SOAP result does) and in the URL's query. The account's
 /// own values (<see cref="ConnectorCall.AccountValues"/>) are replaced wherever they appear, since an
 /// upstream echoes them under names no list can anticipate. Every other value, clinical readings and
 /// timestamps among them, is kept as the upstream sent it: answering questions about those is what a
@@ -33,6 +36,7 @@ public static partial class CaptureRedaction
         "login",
         "loginname",
         "patientusername",
+        "session",
     };
 
     /// <summary>Fragments that make any name containing them secret.</summary>
@@ -52,7 +56,7 @@ public static partial class CaptureRedaction
         "signature",
     ];
 
-    private static readonly JsonSerializerOptions Output = new()
+    private static readonly JsonWriterOptions Output = new()
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
@@ -95,7 +99,7 @@ public static partial class CaptureRedaction
         if (LooksLikeJson(body) && TryRedactJson(body, accountValues) is { } json)
             return json;
 
-        return ReplaceAccountValues(RedactXmlElements(body), accountValues);
+        return ReplaceAccountValues(RedactXmlElements(body, accountValues), accountValues);
     }
 
     /// <summary>
@@ -108,61 +112,74 @@ public static partial class CaptureRedaction
         return first.Length > 0 && first[0] is '{' or '[' or '"';
     }
 
+    /// <summary>
+    /// The body redacted as JSON, or <c>null</c> when it is not JSON. Read as a document and written
+    /// back value by value rather than through a mutable tree, which refuses an object that repeats a
+    /// name; every value that is not redacted is written as the upstream sent it.
+    /// </summary>
     private static string? TryRedactJson(string body, IReadOnlyList<string> accountValues)
     {
-        JsonNode? root;
+        JsonDocument document;
         try
         {
-            root = JsonNode.Parse(body);
+            document = JsonDocument.Parse(body);
         }
         catch (JsonException)
         {
             return null;
         }
 
-        if (root is null)
-            return body;
+        using (document)
+        {
+            var buffer = new ArrayBufferWriter<byte>(body.Length);
+            using (var writer = new Utf8JsonWriter(buffer, Output))
+            {
+                // A body that is one bare string is a session id or a token (Dexcom Share signs in that
+                // way), never a reading.
+                if (document.RootElement.ValueKind == JsonValueKind.String)
+                    writer.WriteStringValue(Mask);
+                else
+                    WriteRedacted(writer, document.RootElement, accountValues);
+            }
 
-        // A body that is one bare string is a session id or a token (Dexcom Share signs in that way),
-        // never a reading.
-        if (root is JsonValue bare && bare.TryGetValue<string>(out _))
-            return JsonValue.Create(Mask)!.ToJsonString(Output);
-
-        root = RedactNode(root, accountValues);
-        return root.ToJsonString(Output);
+            return Encoding.UTF8.GetString(buffer.WrittenSpan);
+        }
     }
 
-    private static JsonNode RedactNode(JsonNode node, IReadOnlyList<string> accountValues)
+    private static void WriteRedacted(Utf8JsonWriter writer, JsonElement element, IReadOnlyList<string> accountValues)
     {
-        switch (node)
+        switch (element.ValueKind)
         {
-            case JsonObject obj:
-                foreach (var name in obj.Select(p => p.Key).ToList())
+            case JsonValueKind.Object:
+                writer.WriteStartObject();
+                foreach (var property in element.EnumerateObject())
                 {
-                    if (IsSecretName(name))
-                        obj[name] = Mask;
-                    else if (obj[name] is { } child && RedactNode(child, accountValues) is var redacted
-                        && !ReferenceEquals(redacted, child))
-                        obj[name] = redacted;
+                    writer.WritePropertyName(property.Name);
+                    if (IsSecretName(property.Name))
+                        writer.WriteStringValue(Mask);
+                    else
+                        WriteRedacted(writer, property.Value, accountValues);
                 }
 
-                return obj;
+                writer.WriteEndObject();
+                break;
 
-            case JsonArray array:
-                for (var i = 0; i < array.Count; i++)
-                {
-                    if (array[i] is { } item && RedactNode(item, accountValues) is var redacted
-                        && !ReferenceEquals(redacted, item))
-                        array[i] = redacted;
-                }
+            case JsonValueKind.Array:
+                writer.WriteStartArray();
+                foreach (var item in element.EnumerateArray())
+                    WriteRedacted(writer, item, accountValues);
+                writer.WriteEndArray();
+                break;
 
-                return array;
-
-            case JsonValue value when value.TryGetValue<string>(out var text):
-                return JsonValue.Create(ReplaceAccountValues(text, accountValues));
+            case JsonValueKind.String when element.GetString() is { } text
+                && ReplaceAccountValues(text, accountValues) is var replaced
+                && !string.Equals(replaced, text, StringComparison.Ordinal):
+                writer.WriteStringValue(replaced);
+                break;
 
             default:
-                return node;
+                writer.WriteRawValue(element.GetRawText());
+                break;
         }
     }
 
@@ -187,13 +204,20 @@ public static partial class CaptureRedaction
         return string.Join('&', fields);
     }
 
-    private static string RedactXmlElements(string body) =>
+    private static string RedactXmlElements(string body, IReadOnlyList<string> accountValues) =>
         XmlElement().Replace(body, match =>
         {
             var tag = match.Groups["tag"].Value;
             var localName = tag[(tag.IndexOf(':') + 1)..];
-            return IsSecretName(localName)
-                ? $"<{tag}{match.Groups["attributes"].Value}>{Mask}</{tag}>"
+            if (IsSecretName(localName))
+                return $"<{tag}{match.Groups["attributes"].Value}>{Mask}</{tag}>";
+
+            // A SOAP result carries its payload as JSON text in one element (MyLife's LoginResult holds
+            // the auth token so), which no element name marks as secret.
+            var text = WebUtility.HtmlDecode(match.Groups["value"].Value);
+            return LooksLikeJson(text) && TryRedactJson(text, accountValues) is { } json
+                && !string.Equals(json, text, StringComparison.Ordinal)
+                ? $"<{tag}{match.Groups["attributes"].Value}>{SecurityElement.Escape(json)}</{tag}>"
                 : match.Value;
         });
 

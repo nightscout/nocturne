@@ -82,7 +82,11 @@ public class ConnectorCaptureOperatorOnlyIntegrationTests : ApiIntegrationTestBa
         (await client.DeleteAsync(root)).StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await client.DeleteAsync($"{root}/arm")).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        (await AuditRowsAsync(conn, AuthAuditEventType.ConnectorCaptureArmed, operatorId, tenantId)).Should().Be(1);
+        var withDefaults = await client.PostAsync($"{root}/arm", content: null);
+        withDefaults.StatusCode.Should().Be(HttpStatusCode.OK, await withDefaults.Content.ReadAsStringAsync());
+        (await client.DeleteAsync($"{root}/arm")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await AuditRowsAsync(conn, AuthAuditEventType.ConnectorCaptureArmed, operatorId, tenantId)).Should().Be(2);
         (await AuditRowsAsync(conn, AuthAuditEventType.ConnectorCaptureDownloaded, operatorId, tenantId)).Should().Be(1);
         (await conn.ScalarAsync<long>(
             "SELECT count(*) FROM auth_audit_log WHERE details::text LIKE @marker",

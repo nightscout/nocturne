@@ -8,8 +8,8 @@ namespace Nocturne.Connectors.Core.Services.ResponseCapture;
 /// to settle a question about a connector, so they are never written to the database: they are bounded
 /// here instead. Each capture's body is cut at <see cref="MaxBodyLength"/>, the store holds at most
 /// <see cref="Capacity"/> characters of bodies and drops the oldest capture first to make room, and a
-/// capture is gone <see cref="Retention"/> after it was taken, or when the operator clears it or the
-/// process restarts. An arm disarms itself after its count of responses or at its deadline, whichever
+/// capture is gone <see cref="Retention"/> after it was taken (no read returns it, and the next call
+/// on the store drops it from memory), or when the operator clears it or the process restarts. An arm disarms itself after its count of responses or at its deadline, whichever
 /// comes first.
 /// </remarks>
 public sealed class ConnectorResponseCaptureStore(TimeProvider clock)
@@ -48,7 +48,11 @@ public sealed class ConnectorResponseCaptureStore(TimeProvider clock)
 
         var arm = new CaptureArm(tenantId, connectorId, maxResponses, now, until);
         lock (_lock)
+        {
+            Expire(now);
             _arms[(tenantId, connectorId)] = arm;
+        }
+
         return arm;
     }
 
@@ -57,7 +61,10 @@ public sealed class ConnectorResponseCaptureStore(TimeProvider clock)
     {
         var now = clock.GetUtcNow();
         lock (_lock)
+        {
+            Expire(now);
             return LiveArm((tenantId, connectorId), now);
+        }
     }
 
     /// <summary>Disarms a tenant's connector. False when it was not armed.</summary>
@@ -65,7 +72,10 @@ public sealed class ConnectorResponseCaptureStore(TimeProvider clock)
     {
         var now = clock.GetUtcNow();
         lock (_lock)
+        {
+            Expire(now);
             return LiveArm((tenantId, connectorId), now) is not null && _arms.Remove((tenantId, connectorId));
+        }
     }
 
     /// <summary>
@@ -78,6 +88,7 @@ public sealed class ConnectorResponseCaptureStore(TimeProvider clock)
         var key = (tenantId, connectorId);
         lock (_lock)
         {
+            Expire(now);
             if (LiveArm(key, now) is not { } arm)
                 return false;
 
@@ -96,12 +107,13 @@ public sealed class ConnectorResponseCaptureStore(TimeProvider clock)
     public CapturedResponse Add(
         Guid tenantId, string connectorId, string method, string url, int status, string? contentType, string body)
     {
+        var now = clock.GetUtcNow();
         var truncated = body.Length > MaxBodyLength;
         var capture = new CapturedResponse(
             Guid.CreateVersion7(),
             tenantId,
             connectorId,
-            clock.GetUtcNow(),
+            now,
             method,
             url,
             status,
@@ -111,6 +123,7 @@ public sealed class ConnectorResponseCaptureStore(TimeProvider clock)
 
         lock (_lock)
         {
+            Expire(now);
             _captures.AddLast(capture);
             _held += capture.Body.Length;
             while (_held > Capacity && _captures.First is { } oldest)
@@ -146,8 +159,10 @@ public sealed class ConnectorResponseCaptureStore(TimeProvider clock)
     /// <summary>Drops every capture of a tenant's connector, returning how many there were.</summary>
     public int Clear(Guid tenantId, string connectorId)
     {
+        var now = clock.GetUtcNow();
         lock (_lock)
         {
+            Expire(now);
             var cleared = 0;
             for (var node = _captures.First; node is not null;)
             {
@@ -162,6 +177,16 @@ public sealed class ConnectorResponseCaptureStore(TimeProvider clock)
             }
 
             return cleared;
+        }
+    }
+
+    /// <summary>The characters of body the store holds in memory, expired captures not yet dropped included.</summary>
+    internal long HeldLength
+    {
+        get
+        {
+            lock (_lock)
+                return _held;
         }
     }
 

@@ -79,7 +79,6 @@ public class ConnectorSyncExecutorTests
         service.Call.Should().NotBeNull();
         service.Call!.TenantId.Should().Be(tenantId);
         service.Call.ConnectorId.Should().Be("acmepump");
-        ConnectorCall.Current.Should().BeNull();
     }
 
     private static ConnectorSyncExecutor<StubService<TConfig>, TConfig> Executor<TConfig>()

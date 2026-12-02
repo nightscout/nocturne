@@ -131,6 +131,34 @@ public class ConnectorResponseCaptureStoreTests
         _store.Get(Tenant, Connector, capture.Id).Should().BeNull();
     }
 
+    public static TheoryData<string> Calls => ["arm", "get-arm", "disarm", "claim", "add", "list", "get", "clear"];
+
+    /// <summary>A day-old capture leaves memory at the next call on the store, whatever the call.</summary>
+    [Theory]
+    [MemberData(nameof(Calls))]
+    public void A_capture_a_day_old_leaves_memory_at_the_next_call(string call)
+    {
+        var other = Guid.NewGuid();
+        Add("{\"sg\":120}");
+        _store.HeldLength.Should().Be(10);
+        _clock.Advance(ConnectorResponseCaptureStore.Retention);
+
+        Action act = call switch
+        {
+            "arm" => () => _store.Arm(other, Connector, 1, _clock.GetUtcNow().AddHours(1)),
+            "get-arm" => () => _store.GetArm(other, Connector),
+            "disarm" => () => _store.Disarm(other, Connector),
+            "claim" => () => _store.TryClaim(other, Connector),
+            "add" => () => _store.Add(other, Connector, "GET", "https://x/", 200, null, string.Empty),
+            "list" => () => _store.List(other, Connector),
+            "get" => () => _store.Get(other, Connector, Guid.NewGuid()),
+            _ => () => _store.Clear(other, Connector),
+        };
+        act();
+
+        _store.HeldLength.Should().Be(0);
+    }
+
     [Fact]
     public void Clearing_drops_only_that_tenants_connectors_captures()
     {

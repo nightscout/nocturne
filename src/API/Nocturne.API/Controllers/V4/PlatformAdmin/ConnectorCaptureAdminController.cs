@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Nocturne.API.Attributes;
 using Nocturne.API.Extensions;
 using Nocturne.Connectors.Core.Services;
@@ -40,14 +41,17 @@ public class ConnectorCaptureAdminController(
     /// </summary>
     /// <param name="tenantId">The target tenant.</param>
     /// <param name="connectorId">The connector, e.g. <c>carelink</c>.</param>
-    /// <param name="request">How many responses (default 5, at most 50), and until when (default and at most 24 hours from now).</param>
+    /// <param name="request">How many responses (default 5, at most 50), and until when (default and at most 24 hours from now). May be left out for both defaults.</param>
     /// <param name="ct">Cancellation token.</param>
     [HttpPost("arm")]
     [ProducesResponseType(typeof(CaptureArm), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<CaptureArm>> Arm(
-        Guid tenantId, string connectorId, [FromBody] ArmConnectorCaptureRequest request, CancellationToken ct)
+        Guid tenantId,
+        string connectorId,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ArmConnectorCaptureRequest? request,
+        CancellationToken ct)
     {
         if (await TargetAsync(tenantId, connectorId, ct) is not { } connector)
             return TargetNotFound(tenantId, connectorId);
@@ -58,8 +62,8 @@ public class ConnectorCaptureAdminController(
             arm = store.Arm(
                 tenantId,
                 connector,
-                request.MaxResponses ?? DefaultResponses,
-                request.Until ?? clock.GetUtcNow() + ConnectorResponseCaptureStore.Retention);
+                request?.MaxResponses ?? DefaultResponses,
+                request?.Until ?? clock.GetUtcNow() + ConnectorResponseCaptureStore.Retention);
         }
         catch (ArgumentOutOfRangeException)
         {
