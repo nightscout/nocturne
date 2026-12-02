@@ -99,7 +99,7 @@ public class DemoClinicGoalSeedsTests
 
     [Theory]
     [InlineData("paula", "timeBelow", 14, 4.0)]
-    [InlineData("katie", "sensorWornPercent", 1, 95.0)]
+    [InlineData("katie", "mean", 1, 80.0)]
     [InlineData("john", "timeInRangePercent", 14, 70.0)]
     public async Task The_other_people_have_one_goal_the_owner_set(string key, string field, int days, double value)
     {

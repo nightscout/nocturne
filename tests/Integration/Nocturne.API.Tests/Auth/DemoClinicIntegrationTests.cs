@@ -93,7 +93,7 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
             Owned("liam", "timeInRangePercent", "active"),
             $"rory:timeAbove:proposed:{DemoClinic.PersonaName}:",
             Owned("paula", "timeBelow", "active"),
-            Owned("katie", "sensorWornPercent", "active"),
+            Owned("katie", "mean", "active"),
             Owned("john", "timeInRangePercent", "active"),
         ];
 
