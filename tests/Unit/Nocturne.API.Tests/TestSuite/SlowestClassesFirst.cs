@@ -15,10 +15,10 @@ namespace Nocturne.API.Tests.TestSuite;
 /// Starts the slowest test classes before the rest, which keep xUnit's default order.
 /// </summary>
 /// <remarks>
-/// The tests of one class run one after another, so a slow class that xUnit happens to start late
-/// runs alone at the end while the other threads idle: <see cref="DemoArchetypeTests"/> once started
-/// at 378 s and held the run for another 106 s. Started first, the slow classes run beside the
-/// others. <see cref="Slowest"/> lists the classes over about 40 s in CI's unit TRX, slowest first.
+/// The tests of one class run one after another, so a slow class that xUnit's default order starts
+/// late runs alone at the end while the other threads idle; <see cref="DemoArchetypeTests"/> alone
+/// takes 106 s. Started first, the slow classes run beside the others. <see cref="Slowest"/> lists
+/// the classes over about 40 s in CI's unit TRX (<c>unit-trx-api</c>), slowest first.
 /// </remarks>
 public sealed class SlowestClassesFirst : ITestCollectionOrderer
 {
