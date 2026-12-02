@@ -58,8 +58,6 @@ public sealed class ConnectorCall
     /// </summary>
     public static IDisposable Enter(Guid tenantId, BaseConnectorConfiguration configuration)
     {
-        ArgumentNullException.ThrowIfNull(configuration);
-
         var registration = ConnectorRegistrationAttribute.Find(configuration.GetType());
         if (registration is null || tenantId == Guid.Empty)
             return new Exit(Ambient.Value);

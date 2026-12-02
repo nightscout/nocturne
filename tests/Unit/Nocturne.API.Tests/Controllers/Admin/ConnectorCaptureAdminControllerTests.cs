@@ -95,7 +95,7 @@ public class ConnectorCaptureAdminControllerTests
             new ArmConnectorCaptureRequest { MaxResponses = maxResponses, Until = _clock.GetUtcNow().AddHours(hoursAhead) },
             default);
 
-        ProblemStatus(result.Result).Should().Be(StatusCodes.Status400BadRequest);
+        ShouldBeProblem(result.Result, StatusCodes.Status400BadRequest, "Bad Request", "MaxResponses must be between 1 and 50, and Until in the next 24 hours.");
         _store.GetArm(_tenantId, Connector).Should().BeNull();
         _audit.VerifyNoOtherCalls();
     }
@@ -144,7 +144,7 @@ public class ConnectorCaptureAdminControllerTests
 
         _store.GetArm(_tenantId, Connector).Should().BeNull();
         _store.List(_tenantId, Connector).Should().BeEmpty();
-        ProblemStatus(await controller.Disarm(_tenantId, Connector, default)).Should().Be(StatusCodes.Status404NotFound);
+        ShouldBeProblem(await controller.Disarm(_tenantId, Connector, default), StatusCodes.Status404NotFound, "Not Found", "is not armed");
     }
 
     [Fact]
@@ -154,18 +154,18 @@ public class ConnectorCaptureAdminControllerTests
         var unknownTenant = Guid.CreateVersion7();
         var capture = _store.Add(_tenantId, Connector, "GET", SecretUrl, 200, null, SecretBody);
 
-        ProblemStatus((await controller.Arm(unknownTenant, Connector, new ArmConnectorCaptureRequest(), default)).Result)
-            .Should().Be(StatusCodes.Status404NotFound);
-        ProblemStatus((await controller.Arm(_tenantId, "no-such-connector", new ArmConnectorCaptureRequest(), default)).Result)
-            .Should().Be(StatusCodes.Status404NotFound);
-        ProblemStatus((await controller.List(unknownTenant, Connector, default)).Result)
-            .Should().Be(StatusCodes.Status404NotFound);
-        ProblemStatus((await controller.Download(_tenantId, Connector, Guid.CreateVersion7(), default)).Result)
-            .Should().Be(StatusCodes.Status404NotFound);
-        ProblemStatus((await controller.Download(_tenantId, "dexcom", capture.Id, default)).Result)
-            .Should().Be(StatusCodes.Status404NotFound);
-        ProblemStatus(await controller.Clear(unknownTenant, Connector, default))
-            .Should().Be(StatusCodes.Status404NotFound);
+        ShouldBeProblem((await controller.Arm(unknownTenant, Connector, new ArmConnectorCaptureRequest(), default)).Result,
+            StatusCodes.Status404NotFound, "Not Found", $"No tenant {unknownTenant} with a connector 'carelink'");
+        ShouldBeProblem((await controller.Arm(_tenantId, "No-Such-Connector", new ArmConnectorCaptureRequest(), default)).Result,
+            StatusCodes.Status404NotFound, "Not Found", "a connector 'no-such-connector'");
+        ShouldBeProblem((await controller.List(unknownTenant, Connector, default)).Result,
+            StatusCodes.Status404NotFound, "Not Found", unknownTenant.ToString());
+        ShouldBeProblem((await controller.Download(_tenantId, Connector, Guid.CreateVersion7(), default)).Result,
+            StatusCodes.Status404NotFound, "Not Found", "No capture");
+        ShouldBeProblem((await controller.Download(_tenantId, "dexcom", capture.Id, default)).Result,
+            StatusCodes.Status404NotFound, "Not Found", $"No capture {capture.Id}");
+        ShouldBeProblem(await controller.Clear(unknownTenant, Connector, default),
+            StatusCodes.Status404NotFound, "Not Found", unknownTenant.ToString());
         _audit.VerifyNoOtherCalls();
     }
 
@@ -181,6 +181,11 @@ public class ConnectorCaptureAdminControllerTests
             .Should().NotContain(a => a is AllowAnonymousAttribute || a is AuthorizeAttribute);
     }
 
-    private static int? ProblemStatus(object? result) =>
-        result.Should().BeOfType<ObjectResult>().Subject.Value.Should().BeOfType<ProblemDetails>().Subject.Status;
+    private static void ShouldBeProblem(object? result, int status, string title, string detail)
+    {
+        var problem = result.Should().BeOfType<ObjectResult>().Subject.Value.Should().BeOfType<ProblemDetails>().Subject;
+        problem.Status.Should().Be(status);
+        problem.Title.Should().Be(title);
+        problem.Detail.Should().Contain(detail);
+    }
 }

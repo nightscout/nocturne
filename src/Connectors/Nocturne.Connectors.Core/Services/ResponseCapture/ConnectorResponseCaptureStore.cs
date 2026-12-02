@@ -111,7 +111,6 @@ public sealed class ConnectorResponseCaptureStore(TimeProvider clock)
 
         lock (_lock)
         {
-            Expire(capture.CapturedAt);
             _captures.AddLast(capture);
             _held += capture.Body.Length;
             while (_held > Capacity && _captures.First is { } oldest)

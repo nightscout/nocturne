@@ -106,7 +106,16 @@ public class ConnectorResponseCaptureStoreTests
 
         capture.Body.Should().HaveLength(ConnectorResponseCaptureStore.MaxBodyLength);
         capture.Truncated.Should().BeTrue();
-        Add("{}").Truncated.Should().BeFalse();
+        Add(new string('x', ConnectorResponseCaptureStore.MaxBodyLength)).Truncated.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_capture_a_day_old_cannot_be_downloaded()
+    {
+        var capture = Add("{}");
+        _clock.Advance(ConnectorResponseCaptureStore.Retention);
+
+        _store.Get(Tenant, Connector, capture.Id).Should().BeNull();
     }
 
     [Fact]
@@ -118,8 +127,8 @@ public class ConnectorResponseCaptureStoreTests
 
         _clock.Advance(TimeSpan.FromHours(1));
 
-        _store.Get(Tenant, Connector, capture.Id).Should().BeNull();
         _store.List(Tenant, Connector).Should().BeEmpty();
+        _store.Get(Tenant, Connector, capture.Id).Should().BeNull();
     }
 
     [Fact]

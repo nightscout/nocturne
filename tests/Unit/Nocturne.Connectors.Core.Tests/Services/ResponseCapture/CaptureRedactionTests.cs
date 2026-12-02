@@ -75,13 +75,16 @@ public class CaptureRedactionTests
     [Fact]
     public void A_form_body_loses_its_credentials_and_account_and_keeps_the_rest_as_sent()
     {
-        var body = $"grant_type=refresh_token&refresh_token=r-123&client_secret=cs&password=hunter2" +
+        var body = $"grant_type=refresh_token&refresh_token=r-123&client_secret=cs&password=hunter2&remember&={UserName}" +
             $"&username={Uri.EscapeDataString(Email)}&login_hint={Uri.EscapeDataString(Email)}" +
             "&from=2026-12-01T00%3A00%3A00Z&count=288";
 
         var redacted = CaptureRedaction.RedactBody(body, "application/x-www-form-urlencoded", Account);
 
-        var fields = redacted.Split('&').Select(f => f.Split('=')).ToDictionary(f => f[0], f => Uri.UnescapeDataString(f[1]));
+        var fields = redacted.Split('&').Where(f => f.Contains('=')).Select(f => f.Split('='))
+            .ToDictionary(f => f[0], f => Uri.UnescapeDataString(f[1]));
+        redacted.Split('&').Should().Contain("remember");
+        fields[""].Should().Be(CaptureRedaction.Mask);
         fields["refresh_token"].Should().Be(CaptureRedaction.Mask);
         fields["client_secret"].Should().Be(CaptureRedaction.Mask);
         fields["password"].Should().Be(CaptureRedaction.Mask);
@@ -95,14 +98,40 @@ public class CaptureRedactionTests
     public void An_xml_body_loses_its_secret_elements_and_account()
     {
         var body = $"<soap:Envelope><soap:Body><LoginResult><AuthToken>t-1</AuthToken><Password>p</Password>" +
+            "<ns:SessionToken kind=\"long\">t-2</ns:SessionToken>" +
             $"<UserEmail>{Email}</UserEmail><Glucose>154</Glucose></LoginResult></soap:Body></soap:Envelope>";
 
         var redacted = CaptureRedaction.RedactBody(body, "text/xml", Account);
 
         redacted.Should().Contain($"<AuthToken>{CaptureRedaction.Mask}</AuthToken>")
             .And.Contain($"<Password>{CaptureRedaction.Mask}</Password>")
+            .And.Contain($"<ns:SessionToken kind=\"long\">{CaptureRedaction.Mask}</ns:SessionToken>")
             .And.Contain("<Glucose>154</Glucose>")
             .And.NotContain(Email);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("text/plain")]
+    public void A_json_array_is_redacted_whatever_its_media_type(string? mediaType)
+    {
+        var redacted = CaptureRedaction.RedactBody("""  [{"token":"t-1","sg":120}]""", mediaType, []);
+
+        var item = JsonDocument.Parse(redacted).RootElement[0];
+        item.GetProperty("token").GetString().Should().Be(CaptureRedaction.Mask);
+        item.GetProperty("sg").GetRawText().Should().Be("120");
+    }
+
+    [Theory]
+    [InlineData("   ")]
+    [InlineData("42")]
+    public void A_body_with_nothing_to_redact_is_kept_as_sent(string body) =>
+        CaptureRedaction.RedactBody(body, "application/json", Account).Should().Be(body);
+
+    [Fact]
+    public void An_account_value_of_three_characters_is_replaced_and_one_of_two_is_not()
+    {
+        CaptureRedaction.RedactBody("pat ab", "text/plain", ["pat", "ab"]).Should().Be($"{CaptureRedaction.Mask} ab");
     }
 
     [Fact]
@@ -117,7 +146,7 @@ public class CaptureRedactionTests
     public void A_url_loses_its_user_information_secret_query_values_and_account()
     {
         var uri = new Uri(
-            $"https://user:pw@carelink.example/patient/{UserName}/data?token=abc&api_key=k&username={Uri.EscapeDataString(Email)}" +
+            $"https://user:pw@carelink.example/patient/{UserName}/by/{Uri.EscapeDataString(Email)}/data?token=abc&api_key=k&username={Uri.EscapeDataString(Email)}" +
             "&startDate=2026-12-01T00:00:00Z&limit=10");
 
         var redacted = CaptureRedaction.RedactUrl(uri, Account);
@@ -134,7 +163,12 @@ public class CaptureRedactionTests
     [InlineData("PASSWORD")]
     [InlineData("set-cookie")]
     [InlineData("email")]
+    [InlineData("Email_Address")]
+    [InlineData("mail")]
     [InlineData("userName")]
+    [InlineData("login")]
+    [InlineData("loginName")]
+    [InlineData("patientUsername")]
     public void A_credential_or_identity_name_is_secret(string name) =>
         CaptureRedaction.IsSecretName(name).Should().BeTrue();
 

@@ -54,7 +54,6 @@ public static partial class CaptureRedaction
 
     private static readonly JsonSerializerOptions Output = new()
     {
-        WriteIndented = true,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
@@ -70,19 +69,15 @@ public static partial class CaptureRedaction
     }
 
     /// <summary>
-    /// <paramref name="uri"/> without user information, with every secret query value masked and every
-    /// account value replaced.
+    /// <paramref name="uri"/>, which must be absolute, without user information, with every secret
+    /// query value masked and every account value replaced.
     /// </summary>
     public static string RedactUrl(Uri uri, IReadOnlyList<string> accountValues)
     {
-        if (!uri.IsAbsoluteUri)
-            return ReplaceAccountValues(uri.OriginalString, accountValues, escaped: true);
-
         var builder = new UriBuilder(uri) { UserName = string.Empty, Password = string.Empty };
-        if (builder.Query.Length > 1)
-            builder.Query = RedactForm(builder.Query[1..], accountValues);
+        builder.Query = RedactForm(builder.Query.TrimStart('?'), accountValues);
 
-        return ReplaceAccountValues(builder.Uri.AbsoluteUri, accountValues, escaped: true);
+        return ReplaceAccountValues(builder.Uri.AbsoluteUri, accountValues);
     }
 
     /// <summary>
@@ -97,17 +92,18 @@ public static partial class CaptureRedaction
         if (mediaType is not null && mediaType.Contains("x-www-form-urlencoded", StringComparison.OrdinalIgnoreCase))
             return RedactForm(body, accountValues);
 
-        if (LooksLikeJson(body, mediaType) && TryRedactJson(body, accountValues) is { } json)
+        if (LooksLikeJson(body) && TryRedactJson(body, accountValues) is { } json)
             return json;
 
-        return ReplaceAccountValues(RedactXmlElements(body), accountValues, escaped: false);
+        return ReplaceAccountValues(RedactXmlElements(body), accountValues);
     }
 
-    private static bool LooksLikeJson(string body, string? mediaType)
+    /// <summary>
+    /// Read from the body rather than its media type: a JSON body that is not an object, an array or
+    /// a string is a bare number or literal, which has nothing to redact.
+    /// </summary>
+    private static bool LooksLikeJson(string body)
     {
-        if (mediaType is not null && mediaType.Contains("json", StringComparison.OrdinalIgnoreCase))
-            return true;
-
         var first = body.AsSpan().TrimStart();
         return first.Length > 0 && first[0] is '{' or '[' or '"';
     }
@@ -163,8 +159,7 @@ public static partial class CaptureRedaction
                 return array;
 
             case JsonValue value when value.TryGetValue<string>(out var text):
-                var replaced = ReplaceAccountValues(text, accountValues, escaped: false);
-                return string.Equals(replaced, text, StringComparison.Ordinal) ? value : JsonValue.Create(replaced);
+                return JsonValue.Create(ReplaceAccountValues(text, accountValues));
 
             default:
                 return node;
@@ -181,15 +176,10 @@ public static partial class CaptureRedaction
                 continue;
 
             var name = fields[i][..separator];
-            if (IsSecretName(Uri.UnescapeDataString(name)))
-            {
-                fields[i] = $"{name}={Uri.EscapeDataString(Mask)}";
-                continue;
-            }
+            var value = Uri.UnescapeDataString(fields[i][(separator + 1)..].Replace('+', ' '));
+            var redacted = IsSecretName(Uri.UnescapeDataString(name)) ? Mask : ReplaceAccountValues(value, accountValues);
 
             // Re-encoded only when a value changed, so a timestamp keeps the form the upstream sent.
-            var value = Uri.UnescapeDataString(fields[i][(separator + 1)..].Replace('+', ' '));
-            var redacted = ReplaceAccountValues(value, accountValues, escaped: false);
             if (!string.Equals(redacted, value, StringComparison.Ordinal))
                 fields[i] = $"{name}={Uri.EscapeDataString(redacted)}";
         }
@@ -207,17 +197,17 @@ public static partial class CaptureRedaction
                 : match.Value;
         });
 
-    private static string ReplaceAccountValues(string text, IReadOnlyList<string> accountValues, bool escaped)
+    /// <summary>
+    /// <paramref name="text"/> with every account value replaced, as written and as URL-escaped.
+    /// </summary>
+    private static string ReplaceAccountValues(string text, IReadOnlyList<string> accountValues)
     {
         var result = text;
-        foreach (var value in accountValues)
+        foreach (var value in accountValues.Where(v => v.Length >= MinimumAccountValueLength))
         {
-            if (value.Length < MinimumAccountValueLength)
-                continue;
-
-            result = result.Replace(value, Mask, StringComparison.OrdinalIgnoreCase);
-            if (escaped)
-                result = result.Replace(Uri.EscapeDataString(value), Uri.EscapeDataString(Mask), StringComparison.OrdinalIgnoreCase);
+            result = result
+                .Replace(value, Mask, StringComparison.OrdinalIgnoreCase)
+                .Replace(Uri.EscapeDataString(value), Uri.EscapeDataString(Mask), StringComparison.OrdinalIgnoreCase);
         }
 
         return result;

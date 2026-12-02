@@ -73,6 +73,38 @@ public class ResponseCaptureHandlerTests
     }
 
     [Fact]
+    public async Task A_streamed_body_is_captured_and_still_read_in_full_by_the_connector()
+    {
+        _store.Arm(Tenant, Connector, 5, _clock.GetUtcNow().AddHours(1));
+        using var client = new HttpClient(new ResponseCaptureHandler(_store)
+        {
+            InnerHandler = new Upstream(() => new StreamContent(new ForwardOnlyStream(Encoding.UTF8.GetBytes(Body)))),
+        });
+
+        string read;
+        using (ConnectorCall.Enter(Tenant, Configuration))
+            read = await client.GetStringAsync("https://upstream.example/data");
+
+        read.Should().Be(Body);
+        _store.List(Tenant, Connector).Should().ContainSingle().Which.Body.Should().Contain("143");
+    }
+
+    [Fact]
+    public async Task A_binary_body_is_counted_not_kept()
+    {
+        _store.Arm(Tenant, Connector, 5, _clock.GetUtcNow().AddHours(1));
+        using var client = new HttpClient(new ResponseCaptureHandler(_store)
+        {
+            InnerHandler = new Upstream(() => new ByteArrayContent([1, 2, 3]) { Headers = { { "Content-Type", "image/png" } } }),
+        });
+
+        using (ConnectorCall.Enter(Tenant, Configuration))
+            await client.GetByteArrayAsync("https://upstream.example/avatar");
+
+        _store.List(Tenant, Connector).Should().ContainSingle().Which.Body.Should().Be("[3 bytes of image/png, not kept]");
+    }
+
+    [Fact]
     public async Task An_armed_sync_disarms_after_its_count_of_responses()
     {
         _store.Arm(Tenant, Connector, 2, _clock.GetUtcNow().AddHours(1));
@@ -148,13 +180,27 @@ public class ResponseCaptureHandlerTests
         public string Region { get; init; } = string.Empty;
     }
 
-    private sealed class Upstream : HttpMessageHandler
+    private sealed class Upstream(Func<HttpContent>? content = null) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new StringContent(Body, Encoding.UTF8, "application/json"),
+                Content = content?.Invoke() ?? new StringContent(Body, Encoding.UTF8, "application/json"),
                 Headers = { { "Set-Cookie", "sid=abc" } },
             });
+    }
+
+    /// <summary>A body that can be read once, front to back, as a socket delivers it.</summary>
+    private sealed class ForwardOnlyStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override bool CanSeek => false;
+
+        public override long Position
+        {
+            get => base.Position;
+            set => throw new NotSupportedException();
+        }
+
+        public override long Seek(long offset, SeekOrigin loc) => throw new NotSupportedException();
     }
 }

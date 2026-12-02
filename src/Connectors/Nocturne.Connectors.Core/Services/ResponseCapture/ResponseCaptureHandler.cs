@@ -33,7 +33,7 @@ public sealed class ResponseCaptureHandler(ConnectorResponseCaptureStore store) 
             call.TenantId,
             call.ConnectorId,
             request.Method.Method,
-            request.RequestUri is { } uri ? CaptureRedaction.RedactUrl(uri, call.AccountValues) : string.Empty,
+            CaptureRedaction.RedactUrl(request.RequestUri!, call.AccountValues),
             (int)response.StatusCode,
             mediaType,
             CaptureRedaction.RedactBody(body, mediaType, call.AccountValues));
@@ -43,7 +43,7 @@ public sealed class ResponseCaptureHandler(ConnectorResponseCaptureStore store) 
 
     private static async Task<string> ReadBodyAsync(HttpContent content, string? mediaType, CancellationToken ct)
     {
-        await content.LoadIntoBufferAsync(ct);
+        // Buffers the body, so the connector reads it in full afterwards.
         var bytes = await content.ReadAsByteArrayAsync(ct);
 
         return mediaType is not null

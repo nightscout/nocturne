@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Attributes;
 using Nocturne.API.Extensions;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Services.ResponseCapture;
@@ -20,6 +21,7 @@ namespace Nocturne.API.Controllers.V4.PlatformAdmin;
 /// audit rows.
 /// </remarks>
 [ApiController]
+[ErrorEnvelope]
 [Tags("PlatformAdmin")]
 [Route("api/v4/admin/connectors/{tenantId:guid}/{connectorId}/captures")]
 [Produces("application/json")]
@@ -100,6 +102,7 @@ public class ConnectorCaptureAdminController(
     /// <param name="connectorId">The connector.</param>
     /// <param name="ct">Cancellation token.</param>
     [HttpGet]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(ConnectorCaptureList), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ConnectorCaptureList>> List(Guid tenantId, string connectorId, CancellationToken ct)
@@ -133,6 +136,7 @@ public class ConnectorCaptureAdminController(
     /// <param name="captureId">The capture, from the list.</param>
     /// <param name="ct">Cancellation token.</param>
     [HttpGet("{captureId:guid}")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(CapturedResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<CapturedResponse>> Download(
@@ -212,9 +216,9 @@ public class CapturedResponseSummary
 
     public DateTimeOffset CapturedAt { get; init; }
 
-    public string Method { get; init; } = string.Empty;
+    public required string Method { get; init; }
 
-    public string Url { get; init; } = string.Empty;
+    public required string Url { get; init; }
 
     public int Status { get; init; }
 
