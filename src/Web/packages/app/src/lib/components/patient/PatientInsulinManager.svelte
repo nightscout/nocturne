@@ -57,9 +57,9 @@
   function applyFormulation(formulation: InsulinFormulation) {
     return {
       name: formulation.name ?? "",
-      dia: formulation.defaultDia ?? 4.0,
-      peak: formulation.defaultPeak ?? 75,
-      curve: formulation.curve ?? "rapid-acting",
+      dia: formulation.defaultDia ?? null,
+      peak: formulation.defaultPeak ?? null,
+      curve: formulation.curve ?? "",
       concentration: formulation.concentration ?? 100,
     };
   }
@@ -70,9 +70,9 @@
   let inlineCategory = $state<string>("");
   let inlineFormulationId = $state("");
   let inlineName = $state("");
-  let inlineDia = $state<number | null>(4.0);
-  let inlinePeak = $state<number | null>(75);
-  let inlineCurve = $state("rapid-acting");
+  let inlineDia = $state<number | null>(null);
+  let inlinePeak = $state<number | null>(null);
+  let inlineCurve = $state("");
   let inlineConcentration = $state<number | null>(100);
   let inlineRole = $state<string | InsulinRole>(InsulinRole.Bolus);
 
@@ -84,13 +84,12 @@
     // Reset formulation when category changes
     inlineFormulationId = "";
     inlineName = "";
-    // Set defaults based on category
     const isLongActing = inlineCategory === InsulinCategory.LongActing
       || inlineCategory === InsulinCategory.UltraLongActing;
     inlineRole = isLongActing ? InsulinRole.Basal : InsulinRole.Bolus;
-    inlineDia = isLongActing ? 24.0 : 4.0;
-    inlinePeak = isLongActing ? 0 : 75;
-    inlineCurve = isLongActing ? "bilinear" : "rapid-acting";
+    inlineDia = null;
+    inlinePeak = null;
+    inlineCurve = "";
   }
 
   function onInlineFormulationChange() {
@@ -109,9 +108,9 @@
     inlineCategory = "";
     inlineFormulationId = "";
     inlineName = "";
-    inlineDia = 4.0;
-    inlinePeak = 75;
-    inlineCurve = "rapid-acting";
+    inlineDia = null;
+    inlinePeak = null;
+    inlineCurve = "";
     inlineConcentration = 100;
     inlineRole = InsulinRole.Bolus;
     showInlineForm = false;
@@ -131,9 +130,9 @@
   let insulinEndDate = $state("");
   let insulinIsCurrent = $state(true);
   let insulinNotes = $state("");
-  let insulinDia = $state<number | null>(4.0);
-  let insulinPeak = $state<number | null>(75);
-  let insulinCurve = $state("rapid-acting");
+  let insulinDia = $state<number | null>(null);
+  let insulinPeak = $state<number | null>(null);
+  let insulinCurve = $state("");
   let insulinConcentration = $state<number | null>(100);
   let insulinRole = $state<string | InsulinRole>(InsulinRole.Bolus);
   let insulinIsPrimary = $state(false);
@@ -155,9 +154,9 @@
     const isLongActing = insulinCategory === InsulinCategory.LongActing
       || insulinCategory === InsulinCategory.UltraLongActing;
     insulinRole = isLongActing ? InsulinRole.Basal : InsulinRole.Bolus;
-    insulinDia = isLongActing ? 24.0 : 4.0;
-    insulinPeak = isLongActing ? 0 : 75;
-    insulinCurve = isLongActing ? "bilinear" : "rapid-acting";
+    insulinDia = null;
+    insulinPeak = null;
+    insulinCurve = "";
   }
 
   function onDialogFormulationChange() {
@@ -186,9 +185,9 @@
         : "";
       insulinIsCurrent = insulin.isCurrent ?? true;
       insulinNotes = insulin.notes ?? "";
-      insulinDia = insulin.dia ?? 4.0;
-      insulinPeak = insulin.peak ?? 75;
-      insulinCurve = insulin.curve ?? "rapid-acting";
+      insulinDia = insulin.dia ?? null;
+      insulinPeak = insulin.peak ?? null;
+      insulinCurve = insulin.curve ?? "";
       insulinConcentration = insulin.concentration ?? 100;
       insulinRole = insulin.role ?? InsulinRole.Bolus;
       insulinIsPrimary = insulin.isPrimary ?? false;
@@ -201,9 +200,9 @@
       insulinEndDate = "";
       insulinIsCurrent = true;
       insulinNotes = "";
-      insulinDia = 4.0;
-      insulinPeak = 75;
-      insulinCurve = "rapid-acting";
+      insulinDia = null;
+      insulinPeak = null;
+      insulinCurve = "";
       insulinConcentration = 100;
       insulinRole = InsulinRole.Bolus;
       insulinIsPrimary = false;
@@ -304,7 +303,11 @@
           {#if inlinePeak != null}
             <input {...insulinList.createForm.fields.peak.as("hidden", inlinePeak)} />
           {/if}
-          <input {...insulinList.createForm.fields.curve.as("hidden", inlineCurve)} />
+          {#if inlineCurve}
+            <input
+              {...insulinList.createForm.fields.curve.as("hidden", inlineCurve)}
+            />
+          {/if}
           {#if inlineConcentration != null}
             <input {...insulinList.createForm.fields.concentration.as("hidden", inlineConcentration)} />
           {/if}
@@ -478,7 +481,9 @@
           {#if insulinPeak != null}
             <input {...insulinFields.peak.as("hidden", insulinPeak)} />
           {/if}
-          <input {...insulinFields.curve.as("hidden", insulinCurve)} />
+          {#if insulinCurve}
+            <input {...insulinFields.curve.as("hidden", insulinCurve)} />
+          {/if}
           {#if insulinConcentration != null}
             <input {...insulinFields.concentration.as("hidden", insulinConcentration)} />
           {/if}

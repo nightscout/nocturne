@@ -21,7 +21,13 @@ function engineFor(
   roots.push(
     $effect.root(() => {
       engine = createStaticChartView({
-        data: transformChartData({ maxBasalRate: 0, ...dto }),
+        data: transformChartData({
+          maxBasalRate: 0,
+          maxIob: 0,
+          minIob: 0,
+          maxCob: 0,
+          ...dto,
+        }),
         range: { from: new Date(FROM), to: new Date(TO) },
         onDataReady,
       });

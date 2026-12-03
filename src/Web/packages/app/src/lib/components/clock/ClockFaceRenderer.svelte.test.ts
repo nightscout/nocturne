@@ -46,6 +46,9 @@ const withChart: ClockFaceDataSource = {
   data: null,
   chart: transformChartData({
     maxBasalRate: 0,
+    maxIob: 0,
+    minIob: 0,
+    maxCob: 0,
     glucoseData: Array.from({ length: 12 }, (_, i) => ({
       time: Date.now() - (12 - i) * 5 * 60_000,
       sgv: 100 + i * 5,

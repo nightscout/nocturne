@@ -41,6 +41,7 @@ function chartData(
     minIob: 0,
     maxCob: 0,
     maxBasalRate: 0,
+    noInsulinActionTime: false,
     ...overrides,
   };
 }

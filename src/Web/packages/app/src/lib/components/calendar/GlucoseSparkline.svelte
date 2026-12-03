@@ -79,10 +79,11 @@
     computeTrackLayout(
       chartHeight,
       thresholds.glucoseYMax,
-      0,
-      0,
+      undefined,
+      undefined,
       { basal: false, iob: false, cob: false },
-      { pumpMode: false, override: false, profile: false, activity: false }
+      { pumpMode: false, override: false, profile: false, activity: false },
+      undefined
     )
   );
 
