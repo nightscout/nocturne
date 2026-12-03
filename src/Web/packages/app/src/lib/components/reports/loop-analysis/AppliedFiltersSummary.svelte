@@ -8,6 +8,7 @@
   import { MASK_KEYS } from "./loop-analysis-filter";
   import { formatList, weekdayLabel } from "#lib/utils/formatting.js";
   import { maskLabels } from "./filter-labels.svelte";
+  import ExerciseDefinition from "./ExerciseDefinition.svelte";
 
   let { applied }: { applied: LoopAnalysisMasks | null | undefined } = $props();
 
@@ -26,6 +27,7 @@
       {#if someDays}Days: {formatList(days.map(weekdayLabel))}.{/if}
       {#if applied.profileName}Profile: {applied.profileName}.{/if}
       {#if excluded.length > 0}Time not used: {formatList(excluded)}.{/if}
+      {#if applied.excludeExercise}<ExerciseDefinition />{/if}
     </span>
   </p>
 {/if}

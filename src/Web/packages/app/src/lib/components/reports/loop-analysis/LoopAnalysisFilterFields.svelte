@@ -25,6 +25,8 @@
   } from "./loop-analysis-filter";
   import { weekdayLabel } from "#lib/utils/formatting.js";
   import { maskLabels, missingScopeReason } from "./filter-labels.svelte";
+  import ExerciseAdjustmentPicker from "./ExerciseAdjustmentPicker.svelte";
+  import ExerciseDefinition from "./ExerciseDefinition.svelte";
 
   interface Props {
     value: LoopAnalysisFilterState;
@@ -209,6 +211,9 @@
           <Label for="loop-analysis-{key}" variant="option">{masks[key]}</Label>
           {#if !enabled}
             <span id="loop-analysis-{key}-reason" class="text-xs text-muted-foreground">{reason(key)}</span>
+          {:else if key === "excludeExercise"}
+            <ExerciseDefinition class="text-xs text-muted-foreground" />
+            <ExerciseAdjustmentPicker {clamped} />
           {/if}
         </div>
       </div>

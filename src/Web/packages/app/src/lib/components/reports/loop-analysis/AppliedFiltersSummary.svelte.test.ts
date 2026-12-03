@@ -1,8 +1,15 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it } from "vitest";
-import { DayOfWeek } from "#lib/api/index.js";
+import { describe, expect, it, vi } from "vitest";
+import { DayOfWeek, type ExerciseAdjustmentList } from "#lib/api/index.js";
 import AppliedFiltersSummary from "./AppliedFiltersSummary.svelte";
+
+const exercise = vi.hoisted(() => ({ list: undefined as ExerciseAdjustmentList | undefined }));
+
+vi.mock("#lib/api/generated/exerciseAdjustments.generated.remote.js", () => ({
+  getExerciseAdjustments: () => ({ current: exercise.list, error: undefined, loading: false }),
+  saveExerciseAdjustments: async () => ({}),
+}));
 
 describe("AppliedFiltersSummary", () => {
   it("states the weekdays, the profile and the time left out, as the API applied them", async () => {
@@ -31,5 +38,24 @@ describe("AppliedFiltersSummary", () => {
     });
 
     expect(page.getByTestId("loop-analysis-applied-filters").elements()).toHaveLength(0);
+  });
+
+  it("names what counts as exercise when exercise time is not used", async () => {
+    exercise.list = { saved: true, markedTemporaryTargets: 2, markedOverrides: 1, adjustments: [] };
+    render(AppliedFiltersSummary, { props: { applied: { days: [], excludeExercise: true } } });
+
+    await expect
+      .element(page.getByTestId("loop-analysis-exercise-definition"))
+      .toHaveTextContent(/Exercise is the time of exercise entries, 2 marked temporary targets,? and 1 marked override\./);
+    exercise.list = undefined;
+  });
+
+  it("does not name what counts as exercise when exercise time is used", async () => {
+    exercise.list = { saved: true, markedTemporaryTargets: 2, markedOverrides: 0, adjustments: [] };
+    render(AppliedFiltersSummary, { props: { applied: { days: [], excludeIllness: true } } });
+
+    await expect.element(page.getByTestId("loop-analysis-applied-filters")).toBeInTheDocument();
+    expect(page.getByTestId("loop-analysis-exercise-definition").elements()).toHaveLength(0);
+    exercise.list = undefined;
   });
 });

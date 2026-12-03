@@ -21,6 +21,12 @@ import { loopHealthResponse } from "#lib/components/reports/loop-analysis/loop-h
 import { settingsEvidenceResponse } from "#lib/components/reports/loop-analysis/settings-evidence.test-fixtures.js";
 import Harness from "./LoopAnalysisHarness.test.svelte";
 
+// The exercise fact line and picker read the marked temporary targets and overrides; unread, they show nothing.
+vi.mock("#lib/api/generated/exerciseAdjustments.generated.remote.js", () => ({
+  getExerciseAdjustments: () => ({ current: undefined, error: undefined, loading: true }),
+  saveExerciseAdjustments: async () => ({}),
+}));
+
 const calls = vi.hoisted(() => ({
   /** Every query each remote function was asked for, by page, or `envelope`. */
   fetched: {} as Record<string, unknown[]>,
