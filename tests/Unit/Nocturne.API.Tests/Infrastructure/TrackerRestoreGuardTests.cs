@@ -16,10 +16,8 @@ public class TrackerRestoreGuardTests
     public void OnlyTheMapperRestoresATrackerDefinition()
     {
         var root = RepositoryRoot();
-        var separator = Path.DirectorySeparatorChar;
 
-        var callers = Directory.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
-            .Where(path => !path.Contains($"{separator}obj{separator}") && !path.Contains($"{separator}bin{separator}"))
+        var callers = RepoSources.Files(Path.Combine(root, "src"), "*.cs")
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
             .Where(path => path != Mapper && path != Declaration)
             .Where(path => File.ReadAllText(Path.Combine(root, path)).Contains("TrackerDefinition.Restore(", StringComparison.Ordinal))

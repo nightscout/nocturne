@@ -38,7 +38,7 @@ public class ConnectorServicesPersistenceGuardTests
 
     private static IEnumerable<string> Files(string root) =>
         Folders.SelectMany(folder =>
-                Directory.EnumerateFiles(Path.Combine(root, folder), "*.cs", SearchOption.AllDirectories))
+                RepoSources.Files(Path.Combine(root, folder), "*.cs"))
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'));
 
     private static string RepositoryRoot()

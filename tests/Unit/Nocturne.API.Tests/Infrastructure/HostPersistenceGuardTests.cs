@@ -279,9 +279,7 @@ public class HostPersistenceGuardTests
     }
 
     private static IEnumerable<string> HostFiles(string root) =>
-        Directory.EnumerateFiles(Path.Combine(root, Host), "*.cs", SearchOption.AllDirectories)
-            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
-                           && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
+        RepoSources.Files(Path.Combine(root, Host), "*.cs")
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'));
 
     private static string RepositoryRoot()
