@@ -338,11 +338,11 @@ public partial class AnalyticsReadScopeGuardTests
 
         point.Glucose.Should().Be(120);
         point.GlucoseDirection.Should().Be("Flat");
-        point.Iob.Should().Be(0);
-        point.BolusIob.Should().Be(0);
-        point.BasalIob.Should().Be(0);
-        point.Cob.Should().Be(0);
-        point.BasalRate.Should().Be(0);
+        point.Iob.Should().BeNull();
+        point.BolusIob.Should().BeNull();
+        point.BasalIob.Should().BeNull();
+        point.Cob.Should().BeNull();
+        point.BasalRate.Should().BeNull();
         point.IsTemp.Should().BeFalse();
     }
 
