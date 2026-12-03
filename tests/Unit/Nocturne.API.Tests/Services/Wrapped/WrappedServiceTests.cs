@@ -39,7 +39,7 @@ public class WrappedServiceTests
     private static readonly IReadOnlySet<string> Everything = new HashSet<string> { "*" };
 
     private static WrappedCaller Member(IReadOnlySet<string>? scopes = null) =>
-        new(Guid.Parse("0190a7e1-0000-7000-8000-000000000002"), scopes ?? Everything, HasAccount: true);
+        new(Guid.Parse("0190a7e1-0000-7000-8000-000000000002"), scopes ?? Everything, HasAccount: true, HistoryClamped: false);
 
     private sealed class Harness
     {
@@ -140,11 +140,11 @@ public class WrappedServiceTests
     public async Task AHistoryClampedReaderGetsNoStory()
     {
         var harness = new Harness();
-        harness.ReadContext.Setup(c => c.IsHistoryClamped).Returns(true);
         var service = harness.Service();
+        var clamped = Member() with { HistoryClamped = true };
 
-        (await service.GetStoryAsync(2026, Member(), default)).Reason.Should().Be(WrappedUnavailableReason.HistoryLimited);
-        (await service.GetAvailabilityAsync(Member(), default)).Reason.Should().Be(WrappedUnavailableReason.HistoryLimited);
+        (await service.GetStoryAsync(2026, clamped, default)).Reason.Should().Be(WrappedUnavailableReason.HistoryLimited);
+        (await service.GetAvailabilityAsync(clamped, default)).Reason.Should().Be(WrappedUnavailableReason.HistoryLimited);
         harness.Glucose.VerifyNoOtherCalls();
     }
 

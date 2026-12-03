@@ -18,6 +18,7 @@ using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Wrapped;
@@ -308,8 +309,8 @@ public sealed class WrappedDataReader(
     {
         await using var db = await contexts.CreateAsync(ct);
         var rows = await db.AlertExcursions.AsNoTracking()
+            .OfCondition()
             .Where(e => e.AcknowledgedAt >= from && e.AcknowledgedAt < to)
-            .Where(e => e.Instances.Any(i => !i.IsTest))
             .Select(e => new { e.StartedAt, e.AcknowledgedAt, e.AcknowledgedBy })
             .ToListAsync(ct);
         return [.. rows.Select(r => new WrappedAcknowledgement(r.StartedAt, r.AcknowledgedAt!.Value, r.AcknowledgedBy))];

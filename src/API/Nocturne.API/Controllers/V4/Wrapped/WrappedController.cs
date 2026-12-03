@@ -57,5 +57,6 @@ public class WrappedController(IWrappedService wrapped) : ControllerBase
     private WrappedCaller Caller() => new(
         HttpContext.GetSubjectId(),
         HttpContext.GetGrantedScopes(),
-        !DenyNoAccountViewerAttribute.Refuses(HttpContext));
+        !DenyNoAccountViewerAttribute.Refuses(HttpContext),
+        HttpContext.IsCallerHistoryClamped());
 }
