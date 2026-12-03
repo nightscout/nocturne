@@ -116,12 +116,13 @@ export function cardText(slide: WrappedSlide, story: WrappedStory): CardText | n
     }
     case WrappedSlideKind.Kit: {
       if (!slide.kit) return null;
-      const sensorCount = numberText(slide.kit.sensors ?? 0);
-      const siteCount = numberText(slide.kit.sites ?? 0);
+      const siteCount = slide.kit.sites ?? 0;
       // @wc-include
-      const sensors = `${sensorCount} sensors`;
+      const sensors = plural(slide.kit.sensors ?? 0, ["# sensor", "# sensors"]);
+      // A person on pens changes sensors and no sites, so the sites go unsaid, as on the slide.
+      if (siteCount <= 0) return text(`You changed ${sensors}.`, [sensors]);
       // @wc-include
-      const sites = `${siteCount} sites`;
+      const sites = plural(siteCount, ["# site", "# sites"]);
       return text(`You changed ${sensors} and ${sites}.`, [sensors, sites]);
     }
     case WrappedSlideKind.Decisions: {
@@ -259,7 +260,7 @@ export function cardText(slide: WrappedSlide, story: WrappedStory): CardText | n
       if (isMgdl(view.unit)) return text(`Your glucose read the same both ways ${times}.`, [times]);
       const values = formatList((slide.repeatedDigits.values ?? []).map((v) => shownText(v, view.unit)));
       // @wc-include
-      const lead = `${values} came up ${times}.`;
+      const lead = `${values} ${unit} came up ${times}.`;
       return text(lead, [values]);
     }
     case WrappedSlideKind.DateMatch: {
