@@ -3,7 +3,6 @@
   import { WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
   import { AvatarWash } from "water-ui";
   import type { SlideEntry } from "../engine/story.js";
-  import { crewSize } from "./headlines.svelte.js";
   import { plural } from "#lib/utils/plural.js";
   import { deviceKindLabel } from "./names.svelte.js";
   import { dayMonthText, dayMonthYearText, numberText, parseIsoDate, storyView } from "./story-format.js";
@@ -22,7 +21,7 @@
 {#if slide.kind === WrappedSlideKind.Crew && slide.crew}
   {@const crew = slide.crew}
   {@const people = crew.people ?? []}
-  {@const total = crewSize(crew)}
+  {@const total = crew.total ?? 0}
   <div class="slide-body">
     <p class="lead rise"><em>{plural(total, ["# person", "# people"])}</em> followed along this year.</p>
     <ul class="people" class:many={people.length > 4}>

@@ -2,9 +2,6 @@
 <script lang="ts">
   import {
     WrappedSlideKind,
-    type WrappedCarbNumberPayload,
-    type WrappedFavouritePayload,
-    type WrappedSignatureBolusPayload,
     type WrappedSlide,
     type WrappedStory,
   } from "@nocturne/api-client";
@@ -25,7 +22,7 @@
     vessel,
     vesselFor,
   } from "../formations/odd-formations.js";
-  import { countHistogram, fineX, type ApiHistogram, type FineScale } from "../formations/trivia-formations.js";
+  import { countHistogram, fineX, type FineScale } from "../formations/trivia-formations.js";
   import { landmarkName, routeName, vesselName, zonePlace } from "./names.svelte.js";
   import {
     clockText,
@@ -37,7 +34,6 @@
     monthText,
     numberText,
     parseIsoDate,
-    shownOf,
     shownText,
     shownToMgdl,
     storyView,
@@ -55,7 +51,6 @@
   const slide = $derived(entry.slide);
   const view = $derived(storyView(story));
   const mgdl = $derived(isMgdl(view.unit));
-  const shown = $derived((v: number) => shownOf(v, view.unit));
   const toMgdl = $derived((v: number) => shownToMgdl(v, view.unit));
 
   /** The favourite's histogram: every value the unit shows across the usual sensor range. */
@@ -73,20 +68,17 @@
     return `M ${l} ${t} L ${l} ${b - 4} Q ${l} ${b} ${l + 4} ${b} L ${r - 4} ${b} Q ${r} ${b} ${r} ${b - 4} L ${r} ${t}`;
   })();
 
-  /** Entries before the API thinned the list to its sample, from a server that sends the total. */
-  const totalOf = (payload: { total?: number }, sample: number) => Math.max(payload.total ?? 0, sample);
-
   const quarterStarts = $derived(
     [0, 3, 6, 9].map((m) => ({ label: monthText(m + 1, "short"), at: monthStarts(view.year)[m]! })),
   );
 </script>
 
 {#if slide.kind === WrappedSlideKind.Favourite && slide.favourite}
-  {@const fav = slide.favourite as WrappedFavouritePayload & ApiHistogram}
+  {@const fav = slide.favourite}
   {@const scale = FAVOURITE[mgdl ? "mgdl" : "mmol"]}
   <div class="slide-body">
     <p class="lead rise">Your glucose's favorite number was <em>{shownText(fav.value ?? 0, view.unit)} {view.unitLabel}</em>.</p>
-    <div class="plot hist" use:plot={{ slide: entry, build: countHistogram(scale, fav, shown, toMgdl, [fav.value ?? 0]) }}>
+    <div class="plot hist" use:plot={{ slide: entry, build: countHistogram(scale, fav, toMgdl, [fav.value ?? 0]) }}>
       <div class="axis caption rise" style:--d="1500ms">
         {#each scale.ticks as v (v)}<span style:left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span>{/each}
       </div>
@@ -148,9 +140,9 @@
     </p>
   </div>
 {:else if slide.kind === WrappedSlideKind.CarbNumber && slide.carbNumber}
-  {@const carbs = slide.carbNumber as WrappedCarbNumberPayload & { total?: number }}
+  {@const carbs = slide.carbNumber}
   {@const amounts = carbs.amounts ?? []}
-  {@const total = totalOf(carbs, amounts.length)}
+  {@const total = carbs.total ?? 0}
   {@const per = perDot(total, Math.floor(view.dotCount * 0.9))}
   <div class="slide-body">
     <p class="lead rise">Your favorite carb number was <em>{numberText(carbs.grams ?? 0)} g</em>.</p>
@@ -165,9 +157,9 @@
     </p>
   </div>
 {:else if slide.kind === WrappedSlideKind.SignatureBolus && slide.signatureBolus}
-  {@const dose = slide.signatureBolus as WrappedSignatureBolusPayload & { total?: number }}
+  {@const dose = slide.signatureBolus}
   {@const sizes = dose.sizes ?? []}
-  {@const total = totalOf(dose, sizes.length)}
+  {@const total = dose.total ?? 0}
   {@const per = perDot(total, Math.floor(view.dotCount * 0.9))}
   <div class="slide-body">
     <p class="lead rise">Your signature dose was <em>{decimalText(dose.units ?? 0, 2)} units</em>.</p>
