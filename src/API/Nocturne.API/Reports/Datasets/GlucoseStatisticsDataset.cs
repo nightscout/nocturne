@@ -113,10 +113,10 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
             Scope.TreatmentsRead, ChartColor.InsulinBolus) { FlagFact = ReportFlagFact.Period },
         new("basalPercent", "Basal share", ReportFieldKind.Percent, "%", "Basal insulin as a percent of all insulin delivered.",
             Scope.TreatmentsRead, ChartColor.InsulinBasal) { FlagFact = ReportFlagFact.Period },
-        BasalEstimatedField,
         new("carbsPerDay", "Carbs per day", ReportFieldKind.Number, "g", "Carbs entered over the range, per day.",
             Scope.TreatmentsRead, ChartColor.Carbs) { FlagFact = ReportFlagFact.Period },
         .. ComparisonFigures.Select(ComparisonField),
+        BasalEstimatedField,
     ];
 
     /// <summary>
@@ -174,7 +174,7 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
     /// The fields read from insulin and carb records, left out without <see cref="Scope.TreatmentsRead"/>. The records are
     /// read only for a read that names one of them, or names no fields (<see cref="WantsInsulin"/>).
     /// </summary>
-    internal static readonly IReadOnlyList<string> InsulinFields = ["tdd", "basalPercent", BasalEstimatedField.Name, "carbsPerDay"];
+    internal static readonly IReadOnlyList<string> InsulinFields = ["tdd", "basalPercent", "carbsPerDay"];
 
     /// <summary>
     /// The <see cref="ComparisonFigures"/> read from insulin and carb records. Without <see cref="Scope.TreatmentsRead"/>,
@@ -183,6 +183,12 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
     /// </summary>
     internal static readonly IReadOnlyList<string> ComparisonInsulinFields =
         [.. ComparisonFigures.Where(f => f.Insulin).Select(f => f.Key)];
+
+    /// <summary>
+    /// The insulin fields a panel shows only by name: <see cref="ComparisonInsulinFields"/> and <see cref="BasalEstimatedField"/>.
+    /// Without <see cref="Scope.TreatmentsRead"/>, a read names as omitted only those it was asked for.
+    /// </summary>
+    private static readonly IReadOnlyList<string> OnRequestInsulinFields = [.. ComparisonInsulinFields, BasalEstimatedField.Name];
 
     /// <summary>
     /// The fields measured against the person's target range schedule, read only for a read that names one of them
@@ -201,7 +207,7 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
             : new ReportReadShape([.. columns.Where(c => OwnRangeFields.Contains(c) || IsInsulinField(c))]);
 
     /// <remarks>
-    /// A read of insulin names the <see cref="ComparisonInsulinFields"/> it asks for, which a caller without
+    /// A read of insulin names the <see cref="OnRequestInsulinFields"/> it asks for, which a caller without
     /// <see cref="Scope.TreatmentsRead"/> is told were left out.
     /// </remarks>
     public override string? ReadVariant(ReportReadShape shape)
@@ -216,15 +222,15 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
 
     /// <summary>
     /// Whether a read of <paramref name="fields"/> reads the insulin and carb records: it names one of
-    /// <see cref="InsulinFields"/> or <see cref="ComparisonInsulinFields"/>, or no fields.
+    /// <see cref="InsulinFields"/> or <see cref="OnRequestInsulinFields"/>, or no fields.
     /// </summary>
     internal static bool WantsInsulin(IReadOnlyList<string>? fields) => fields is null || fields.Any(IsInsulinField);
 
-    private static bool IsInsulinField(string field) => InsulinFields.Contains(field) || ComparisonInsulinFields.Contains(field);
+    private static bool IsInsulinField(string field) => InsulinFields.Contains(field) || OnRequestInsulinFields.Contains(field);
 
-    /// <summary>The <see cref="ComparisonInsulinFields"/> among <paramref name="fields"/>, in the catalogue's order.</summary>
+    /// <summary>The <see cref="OnRequestInsulinFields"/> among <paramref name="fields"/>, in the catalogue's order.</summary>
     private static IEnumerable<string> AskedInsulin(IReadOnlyList<string>? fields) =>
-        fields is null ? [] : ComparisonInsulinFields.Where(fields.Contains);
+        fields is null ? [] : OnRequestInsulinFields.Where(fields.Contains);
 
     public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.StatTiles, ReportPanelKind.Table];
 

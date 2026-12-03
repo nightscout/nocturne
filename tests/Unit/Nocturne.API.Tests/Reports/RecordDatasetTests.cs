@@ -825,7 +825,7 @@ public class RecordDatasetTests
 
         harness.VerifyNoInsulinRead();
         panel.Fields.Select(f => f.Name).Should().NotContain(GlucoseStatisticsDataset.InsulinFields);
-        panel.Summary.Should().EndWith("Fields omitted: tdd, basalPercent, basalEstimated, carbsPerDay, "
+        panel.Summary.Should().EndWith("Fields omitted: tdd, basalPercent, carbsPerDay, "
             + "timeInOwnRange, timeBelowOwnRange, timeAboveOwnRange, ownRangeLow, ownRangeHigh, ownRangeVaries (scope not granted).");
         readLog.Datasets.Should().Equal("glucose");
     }
@@ -1157,7 +1157,7 @@ public class RecordDatasetTests
         var result = await runner.RunAsync(Spec("""
             { "version": 1, "range": { "hours": 336 }, "panels": [
               { "id": "named", "dataset": { "name": "glucose_statistics" }, "kind": "stat_tiles",
-                "bindings": { "columns": ["gri", "basalPerDay", "icr"] } },
+                "bindings": { "columns": ["gri", "basalPerDay", "icr", "basalEstimated"] } },
               { "id": "plain", "dataset": { "name": "glucose_statistics" }, "kind": "stat_tiles",
                 "bindings": { "columns": ["timeBelow"] } } ] }
             """), context, CancellationToken.None);
@@ -1166,8 +1166,8 @@ public class RecordDatasetTests
         named.Fields.Select(f => f.Name).Should().Equal("gri");
         named.Rows.Single()["gri"].Should().NotBeNull();
         named.Omitted.Should().Equal(
-            new[] { "tdd", "basalPercent", "basalEstimated", "carbsPerDay", "basalPerDay", "icr" }.Select(f => new ReportOmittedField(f, Scope.TreatmentsRead)));
-        named.Summary.Should().EndWith("Fields omitted: tdd, basalPercent, basalEstimated, carbsPerDay, basalPerDay, icr (scope not granted).");
+            new[] { "tdd", "basalPercent", "carbsPerDay", "basalPerDay", "icr", "basalEstimated" }.Select(f => new ReportOmittedField(f, Scope.TreatmentsRead)));
+        named.Summary.Should().EndWith("Fields omitted: tdd, basalPercent, carbsPerDay, basalPerDay, icr, basalEstimated (scope not granted).");
         result.Panels.Single(p => p.Id == "plain").Omitted.Select(o => o.Field).Should().Equal(GlucoseStatisticsDataset.InsulinFields);
         harness.VerifyNoInsulinRead();
         harness.GlucoseReads.Should().Be(1);

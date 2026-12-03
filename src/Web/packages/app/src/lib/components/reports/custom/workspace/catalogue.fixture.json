@@ -6764,18 +6764,6 @@
      "setting": false
     },
     {
-     "name": "basalEstimated",
-     "label": "Basal not exact",
-     "kind": "category",
-     "unit": null,
-     "description": "",
-     "scope": "treatments.read",
-     "permitted": true,
-     "aggregate": null,
-     "marker": null,
-     "setting": false
-    },
-    {
      "name": "carbsPerDay",
      "label": "Carbs per day",
      "kind": "number",
@@ -6974,6 +6962,18 @@
      "unit": null,
      "description": "",
      "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "basalEstimated",
+     "label": "Basal not exact",
+     "kind": "category",
+     "unit": null,
+     "description": "",
+     "scope": "treatments.read",
      "permitted": true,
      "aggregate": null,
      "marker": null,
