@@ -44,7 +44,7 @@ same.
 | [Prediction accuracy](/docs/reports/loop-analysis/prediction-accuracy) | How close are the predictions of the loop to the readings that followed them? |
 | [Loop health](/docs/reports/loop-analysis/loop-health) | How much of the time was the loop closed, and how frequently did it reach its limits? |
 | [Settings evidence](/docs/reports/loop-analysis/settings-evidence) | What does your data show about your basal rates, insulin sensitivity (ISF) and carb ratio? |
-| [Recurring events](/docs/reports/loop-analysis/recurring-events) | Which lows, highs and rises occurred more than one time, and when did they occur? |
+| [Recurring events](/docs/reports/loop-analysis/recurring-events) | Which lows, highs and rises do eight fixed rules find in your data, and when did they occur? |
 
 ## The Filters panel
 

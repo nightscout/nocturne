@@ -31,7 +31,7 @@ export function loopAnalysisPageIntros(): Record<LoopAnalysisPage, string> {
     "settings-evidence":
       "This page compares your profile settings with observations from your data. Speak to your diabetes care team before you change a setting.",
     "recurring-events":
-      "This page counts the events that occurred more than one time in your data, for example lows after a dose. It shows when each event occurred.",
+      "This page counts the events that eight fixed rules find in your data, for example lows after a dose. It shows when each event occurred.",
   };
 }
 

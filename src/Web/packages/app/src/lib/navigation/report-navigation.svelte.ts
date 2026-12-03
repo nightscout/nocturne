@@ -515,7 +515,7 @@ export function reportCategories(words: Partial<Record<ReportKeywordKey, string[
         },
         {
           title: "Recurring events",
-          description: "Lows, highs and rises that occurred more than one time, and when they occurred",
+          description: "Lows, highs and rises that eight fixed rules find in your data, and when they occurred",
           href: "/reports/loop-analysis/recurring-events",
           keywords: reportKeywords("loopRecurringEvents", words),
           scopes: [READ.glucose, READ.treatments, READ.reports],

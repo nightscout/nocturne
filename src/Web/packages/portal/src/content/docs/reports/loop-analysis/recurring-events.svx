@@ -4,6 +4,7 @@ title: Recurring events
 
 <script>
   import Callout from '@nocturne/cms/components/Callout.svelte';
+  import Screenshot from '#lib/components/docs/Screenshot.svelte';
 </script>
 
 # Recurring events
@@ -16,6 +17,8 @@ it in Day in review.
 
 The [Loop Analysis overview](/docs/reports/loop-analysis) tells you about the
 filters and the range. They are the same on all the pages.
+
+<Screenshot id="loop-analysis-recurring-events" />
 
 <Callout type="info" title="Counts, not advice">
 
@@ -42,8 +45,8 @@ Then the page shows three sections:
 - **Not checked.** The types of event that the report could not check, and the
   reason.
 
-When you compare two ranges, each card also shows the count for the compared
-range.
+When you compare two ranges, each rule also shows the count for the compared
+range, in all three sections.
 
 ## The rules
 
@@ -134,7 +137,8 @@ meal**. They need meals logged with carbs.
 ## When the page does not show
 
 The page needs access to glucose and treatments (insulin and carbs). Without
-access to devices, the long highs show no site day.
+access to devices, the long highs show no site day, and the card tells you
+this.
 
 If you can see only the **last 24 hours**, the page does not show. Each rule
 reads the hours before an event, and the counts need days or weeks of data.

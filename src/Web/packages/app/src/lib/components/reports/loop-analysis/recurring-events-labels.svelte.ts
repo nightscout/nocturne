@@ -10,11 +10,13 @@ import {
   type RecurringEventBreakdown,
   type RecurringEventBucket,
   type RecurringEventOccurrence,
+  type RecurringEventResult,
   type RecurringEventsRules,
 } from "#lib/api/index.js";
 import { bg, bgDelta, bgLabel, hourLabel, time } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
 import { atMinute, twoPlaces } from "./daily-profile-view";
+import type { HourBar } from "./loop-health-view";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -61,7 +63,11 @@ const clock = (hour: number | undefined) => hourLabel(atMinute((hour ?? 0) * 60)
 const glucose = (mgdl: number | undefined) => `${bg(mgdl ?? 0)} ${bgLabel()}`;
 
 /** How the report finds each event, stated from the rules the API applied. */
-export function howFound(kind: RecurringEventKind | undefined, r: RecurringEventsRules | undefined): string {
+export function howFound(
+  kind: RecurringEventKind | undefined,
+  r: RecurringEventsRules | undefined,
+  options: { siteDays?: boolean } = {}
+): string {
   const low = glucose(r?.lowMgdl);
   const high = glucose(r?.highMgdl);
   const episode = minutesText(r?.episodeMs);
@@ -73,7 +79,8 @@ export function howFound(kind: RecurringEventKind | undefined, r: RecurringEvent
     case RecurringEventKind.EarlyMorningRise:
       return `For each night, the report finds the largest increase from ${clock(r?.earlyRiseFromHour)} to ${clock(r?.earlyRiseToHour)}, and counts it when it is more than ${bgDelta(r?.earlyRiseMgdl ?? 0, false)} ${bgLabel()}. From ${clock(r?.earlyRiseCutoffFromHour)}, the time stops at the first carbs, the first manual bolus, or the first rise with no carbs logged that increases ${bgDelta(r?.earlyRiseFastMgdl ?? 0, false)} ${bgLabel()} or more in ${minutesText(r?.earlyRiseFastWithinMs)}. A slower rise does not stop the time. A night with a low after midnight is not counted. The report does not check a night with less than ${hoursText(r?.earlyRiseMinimumWindowMs)} of time, or with less than ${Math.round((r?.earlyRiseMinimumReadingShare ?? 0) * 100)}% of its CGM readings.`;
     case RecurringEventKind.LongHigh:
-      return `A high is glucose above ${high} for ${episode} or more. The report counts a high of more than ${hoursText(r?.longHighMs)}, with no carbs and no rise with no carbs logged from ${hoursText(r?.longHighCarbFreeBeforeMs)} before it to its end. Day 1 of a site is the first 24 hours after the last site change. A high that starts ${plural((r?.siteChangeLookbackMs ?? 0) / (24 * HOUR_MS), ["# day", "# days"])} or more after the last site change has no site day.`;
+      return `A high is glucose above ${high} for ${episode} or more. The report counts a high of more than ${hoursText(r?.longHighMs)}, with no carbs and no rise with no carbs logged from ${hoursText(r?.longHighCarbFreeBeforeMs)} before it to its end.`
+        + ((options.siteDays ?? true) ? ` ${siteDayRule(r)}` : "");
     case RecurringEventKind.RiseAfterMeal:
       return `A meal is ${r?.mealMinimumGrams ?? 0} g of carbs or more. Carbs logged in the ${minutesText(r?.mealMergeMs)} after the first entry are part of the same meal. The report counts a meal when glucose increases more than ${bgDelta(r?.mealRiseMgdl ?? 0, false)} ${bgLabel()} to above ${high} in the ${hoursText(r?.mealRiseWindowMs)} after it.`;
     case RecurringEventKind.LateRiseAfterMeal:
@@ -85,6 +92,10 @@ export function howFound(kind: RecurringEventKind | undefined, r: RecurringEvent
     default:
       return "";
   }
+}
+
+function siteDayRule(r: RecurringEventsRules | undefined): string {
+  return `Day 1 of a site is the first 24 hours after the last site change. A high that starts ${plural((r?.siteChangeLookbackMs ?? 0) / (24 * HOUR_MS), ["# day", "# days"])} or more after the last site change has no site day.`;
 }
 
 export function notCheckedText(reason: RecurringEventNotCheckedReason | undefined): string {
@@ -232,4 +243,40 @@ export function bolusTiming(minutesFromRise: number): string {
   if (minutes < 0) return plural(-minutes, ["# minute before the rise started", "# minutes before the rise started"]);
   if (minutes > 0) return plural(minutes, ["# minute after the rise started", "# minutes after the rise started"]);
   return "when the rise started";
+}
+
+/** A rule's rate, as the card states it beside its count. */
+export function perWeekText(event: RecurringEventResult | null | undefined): string {
+  return event?.perWeek == null ? "no rate for each week" : `${twoPlaces(event.perWeek)} each week`;
+}
+
+export function countText(count: number): string {
+  return plural(count, ["# event", "# events"]);
+}
+
+/** The compared range's result for the same rule, in one line; null when the compared range has none. */
+export function comparedText(other: RecurringEventResult | null): string {
+  if (other == null) return "Compared range: no result.";
+  if (other.notCheckedReason != null) return "Compared range: not checked.";
+  return `Compared range: ${plural(other.count ?? 0, ["# time", "# times"])}, ${perWeekText(other)}.`;
+}
+
+/** The hour of the day as a span, for the chart's readout. */
+export function hourText(hour: number): string {
+  return `${time(atMinute(hour * 60))}–${time(atMinute((hour + 1) * 60))}`;
+}
+
+/** A rule's count at each hour of the day, as bars; none for a missing result. */
+export function hourBars(event: RecurringEventResult | null | undefined): HourBar[] {
+  return (event?.byHour ?? []).map((value, hour) => ({ hour, value, sparse: false }));
+}
+
+/** The top of a count axis: the largest hourly count, and at least 2, so every tick is a whole number. */
+export function countAxisEnd(events: (RecurringEventResult | null | undefined)[]): number {
+  return Math.max(2, ...events.flatMap((e) => e?.byHour ?? []));
+}
+
+/** A count axis tick: whole numbers only. */
+export function countTick(value: number): string {
+  return Number.isInteger(value) ? String(value) : "";
 }

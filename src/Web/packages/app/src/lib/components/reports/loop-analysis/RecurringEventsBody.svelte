@@ -5,9 +5,9 @@
 -->
 <script lang="ts">
   import { resolve } from "$app/paths";
-  import { BarChart } from "layerchart";
   import {
     LoopAnalysisSeries,
+    RecurringEventKind,
     RecurringEventsWithheldReason,
     type RecurringEventOccurrence,
     type RecurringEventResult,
@@ -15,18 +15,30 @@
   } from "#lib/api/index.js";
   import { plural } from "#lib/utils/plural.js";
   import { startOfDay } from "#lib/utils/date-range.js";
-  import { formatMediumDate, formatWeekdayDate, hourLabel, time } from "#lib/utils/formatting.js";
+  import { formatMediumDate, formatWeekdayDate, time } from "#lib/utils/formatting.js";
   import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
   import Clock from "@lucide/svelte/icons/clock";
   import EyeOff from "@lucide/svelte/icons/eye-off";
   import NoTimeZone from "#lib/components/reports/NoTimeZone.svelte";
   import { loopAnalysisTimeZoneNeed } from "./time-zone-need.svelte";
   import IgnoredFiltersNotice from "./IgnoredFiltersNotice.svelte";
-  import { atMinute, twoPlaces } from "./daily-profile-view";
+  import TimeOfDayPanel from "./TimeOfDayPanel.svelte";
+  import HourBars from "./HourBars.svelte";
+  import StripKey, { type StripKeyItem } from "./StripKey.svelte";
+  import { TimeOfDayCursor } from "./time-of-day-cursor.svelte";
+  import { hourOfSlot } from "./loop-health-view";
+  import { atMinute } from "./daily-profile-view";
   import { loopAnalysisMark } from "./loop-analysis-tour.svelte";
   import {
     breakdownLines,
+    comparedText,
+    countAxisEnd,
+    countTick,
+    countText,
+    perWeekText,
     eventName,
+    hourBars,
+    hourText,
     howFound,
     mealAnnouncementText,
     notCheckedText,
@@ -38,12 +50,15 @@
 
   /** The latest occurrences listed on each card. */
   const LATEST = 10;
+  const COLOR = "var(--chart-2)";
+  const cursor = new TimeOfDayCursor();
 
   const clamped = $derived(response.withheldReason === RecurringEventsWithheldReason.HistoryClamped);
   const withheld = $derived(
     response.withheldReason === RecurringEventsWithheldReason.ReadScopes ||
       (response.withheldSeries ?? []).includes(LoopAnalysisSeries.RecurringEvents)
   );
+  const siteDays = $derived(!(response.withheldSeries ?? []).includes(LoopAnalysisSeries.RecurringEventSiteDays));
   const rules = $derived(response.rules);
   const primary = $derived(response.primary ?? null);
   const comparison = $derived(response.comparison ?? null);
@@ -57,7 +72,8 @@
   const notFound = $derived(ordered.filter((e) => e.notCheckedReason == null && (e.count ?? 0) === 0));
   const notChecked = $derived(ordered.filter((e) => e.notCheckedReason != null));
 
-  const compared = (event: RecurringEventResult) => comparison?.events?.find((e) => e.kind === event.kind);
+  const compared = (event: RecurringEventResult) =>
+    comparison == null ? undefined : (comparison.events ?? []).find((e) => e.kind === event.kind) ?? null;
 
   const crossesYear = $derived(
     (response.primaryRange?.startDate ?? "").slice(0, 4) !== (response.primaryRange?.endDate ?? "").slice(0, 4)
@@ -71,12 +87,29 @@
     return h * 60 + m;
   };
 
-  const perWeek = (event: RecurringEventResult | undefined) =>
-    event?.perWeek == null ? "–" : twoPlaces(event.perWeek);
+  const countAt = (event: RecurringEventResult | null | undefined, slot: number) => event?.byHour?.[hourOfSlot(slot)] ?? 0;
 
-  const byHour = (event: RecurringEventResult) => (event.byHour ?? []).map((count, hour) => ({ hour, count }));
-  const hourTick = (hour: number) => (hour % 6 === 0 ? hourLabel(atMinute(hour * 60)) : "");
+  function describeHour(event: RecurringEventResult, slot: number): string {
+    const read = `${hourText(hourOfSlot(slot))}, ${countText(countAt(event, slot))}`;
+    const other = compared(event);
+    return other == null ? read : `${read}, compared range ${countText(countAt(other, slot))}`;
+  }
+
+  const key = (event: RecurringEventResult): StripKeyItem[] =>
+    compared(event) == null
+      ? []
+      : [
+          { mark: "bar", label: "Events in each hour of the day", color: COLOR },
+          { mark: "compared", label: "Compared range" },
+        ];
 </script>
+
+{#snippet comparedLine(event: RecurringEventResult)}
+  {@const other = compared(event)}
+  {#if other !== undefined}
+    <p class="text-sm text-muted-foreground tabular-nums">{comparedText(other)}</p>
+  {/if}
+{/snippet}
 
 {#if response.timeZoneUnavailableReason}
   <NoTimeZone reason={response.timeZoneUnavailableReason}>{loopAnalysisTimeZoneNeed()}</NoTimeZone>
@@ -120,7 +153,7 @@
       </ul>
 
       {#if found.length > 0}
-        <section class="space-y-3" aria-labelledby="recurring-events-found">
+        <section class="space-y-3" aria-labelledby="recurring-events-found" data-testid="recurring-events-found">
           <h3 id="recurring-events-found" class="px-1 font-medium">Found in this range</h3>
           {#each found as event, i (event.kind)}
             {@const lines = breakdownLines(event.breakdown, event.count ?? 0, rules)}
@@ -128,45 +161,61 @@
             <article
               class="space-y-3 rounded-lg border bg-card p-3 @md:p-4"
               aria-labelledby="recurring-event-{event.kind}"
-              data-testid="recurring-event-{event.kind}"
+              data-testid="recurring-event-card"
+              data-kind={event.kind}
               {@attach i === 0 ? loopAnalysisMark("loop-analysis-recurring-events.event") : undefined}
             >
               <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                 <h4 id="recurring-event-{event.kind}" class="font-medium">{eventName(event.kind)}</h4>
                 <p class="text-sm tabular-nums">
                   <span class="font-medium">{plural(event.count ?? 0, ["# time", "# times"])}</span>
-                  <span class="text-muted-foreground">, {perWeek(event)} each week</span>
+                  <span class="text-muted-foreground">, {perWeekText(event)}</span>
                 </p>
               </div>
-              {#if other != null}
-                <p class="text-sm text-muted-foreground tabular-nums">
-                  {#if other.notCheckedReason != null}
-                    Compared range: not checked.
-                  {:else}
-                    Compared range: {plural(other.count ?? 0, ["# time", "# times"])}, {perWeek(other)} each week.
-                  {/if}
-                </p>
-              {/if}
+              {@render comparedLine(event)}
               {#if event.mealsPartlyLogged}
                 <p class="text-sm text-muted-foreground">Only some meals are logged with carbs. This count includes only the logged meals.</p>
               {/if}
               {#each lines as line (line)}
                 <p class="text-sm">{line}</p>
               {/each}
+              {#if event.kind === RecurringEventKind.LongHigh && !siteDays}
+                <p class="flex items-center gap-1.5 text-sm text-muted-foreground">
+                  <EyeOff class="size-3.5 shrink-0" aria-hidden="true" />
+                  The site day of each high needs access to devices.
+                </p>
+              {/if}
 
-              <div class="h-20 w-full" role="img" aria-label="{eventName(event.kind)} by hour of the day">
-                <BarChart
-                  data={byHour(event)}
-                  x="hour"
-                  series={[{ key: "count", color: "var(--chart-2)", label: "Events" }]}
-                  props={{ xAxis: { format: hourTick } }}
-                  padding={{ top: 4, right: 8, bottom: 20, left: 24 }}
-                />
+              <div class="space-y-1">
+                <TimeOfDayPanel
+                  id="recurring-event-{event.kind}-chart"
+                  title="{eventName(event.kind)} by hour of the day"
+                  unit="Events"
+                  {cursor}
+                  yDomain={[0, countAxisEnd([event, other])]}
+                  yFormat={countTick}
+                  heightClass="h-20"
+                  showTimeAxis
+                  slotHeading={false}
+                  describe={(slot) => describeHour(event, slot)}
+                >
+                  {#snippet marks()}
+                    <HourBars bars={hourBars(event)} comparison={hourBars(other)} color={COLOR} />
+                  {/snippet}
+                  {#snippet tooltip(slot)}
+                    <p class="font-medium">{hourText(hourOfSlot(slot))}</p>
+                    <p class="tabular-nums">{countText(countAt(event, slot))}</p>
+                    {#if other != null}
+                      <p class="text-muted-foreground tabular-nums">Compared range: {countText(countAt(other, slot))}</p>
+                    {/if}
+                  {/snippet}
+                </TimeOfDayPanel>
+                <StripKey items={key(event)} />
               </div>
 
               <details class="text-sm">
                 <summary class="cursor-pointer text-muted-foreground">How this is found</summary>
-                <p class="mt-1 max-w-prose text-muted-foreground">{howFound(event.kind, rules)}</p>
+                <p class="mt-1 max-w-prose text-muted-foreground">{howFound(event.kind, rules, { siteDays })}</p>
               </details>
 
               <div class="space-y-1.5">
@@ -198,14 +247,15 @@
           <h3 id="recurring-events-not-found" class="px-1 font-medium">Not found in this range</h3>
           <ul class="divide-y rounded-lg border">
             {#each notFound as event (event.kind)}
-              <li class="space-y-1 px-3 py-2 text-sm" data-testid="recurring-event-{event.kind}">
+              <li class="space-y-1 px-3 py-2 text-sm" data-testid="recurring-event-row" data-kind={event.kind}>
                 <p class="font-medium">{eventName(event.kind)}</p>
+                {@render comparedLine(event)}
                 {#if event.mealsPartlyLogged}
                   <p class="text-muted-foreground">Only some meals are logged with carbs. The report checked only the logged meals.</p>
                 {/if}
                 <details>
                   <summary class="cursor-pointer text-muted-foreground">How this is found</summary>
-                  <p class="mt-1 max-w-prose text-muted-foreground">{howFound(event.kind, rules)}</p>
+                  <p class="mt-1 max-w-prose text-muted-foreground">{howFound(event.kind, rules, { siteDays })}</p>
                 </details>
               </li>
             {/each}
@@ -218,9 +268,10 @@
           <h3 id="recurring-events-not-checked" class="px-1 font-medium">Not checked</h3>
           <ul class="divide-y rounded-lg border">
             {#each notChecked as event (event.kind)}
-              <li class="space-y-1 px-3 py-2 text-sm" data-testid="recurring-event-{event.kind}">
+              <li class="space-y-1 px-3 py-2 text-sm" data-testid="recurring-event-row" data-kind={event.kind}>
                 <p class="font-medium">{eventName(event.kind)}</p>
                 <p class="text-muted-foreground">{notCheckedText(event.notCheckedReason)}</p>
+                {@render comparedLine(event)}
               </li>
             {/each}
           </ul>
