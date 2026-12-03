@@ -115,7 +115,8 @@ public class LoopAnalysisServiceReadTests
             deviceDates: DeviceDateClockDoubles.Utc(),
             deviceEventRepository: Mock.Of<IDeviceEventRepository>(),
             treatmentFoodRepository: Mock.Of<ITreatmentFoodRepository>(),
-            sleepSessionRepository: _sleep.Object);
+            sleepSessionRepository: _sleep.Object,
+            exerciseAdjustmentRepository: Mock.Of<IExerciseAdjustmentRepository>());
     }
 
     [Fact]

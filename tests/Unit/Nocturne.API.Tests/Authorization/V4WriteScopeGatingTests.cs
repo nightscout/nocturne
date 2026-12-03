@@ -232,6 +232,9 @@ public class V4WriteScopeGatingTests
             // taxonomy has no reports.readwrite. Writes need reports.read and the member's own
             // sign-in ([RequireInteractiveSession]); Run computes and returns, persisting nothing.
             ["CustomReportsController"] = NotDataCategory.PresentationState,
+            // Which temporary target and override presets Loop Analysis counts as exercise: a definition
+            // over the tenant's analysis, no readings, written under the custom report rules.
+            ["ExerciseAdjustmentsController"] = NotDataCategory.PresentationState,
             ["CoachMarkController"] = NotDataCategory.PresentationState,
             ["UserPreferencesController"] = NotDataCategory.PresentationState,
 

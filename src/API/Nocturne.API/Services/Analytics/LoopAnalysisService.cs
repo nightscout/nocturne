@@ -45,10 +45,23 @@ internal sealed partial class LoopAnalysisService(
     DeviceDateClockResolver deviceDates,
     IDeviceEventRepository deviceEventRepository,
     ITreatmentFoodRepository treatmentFoodRepository,
-    ISleepSessionRepository sleepSessionRepository
+    ISleepSessionRepository sleepSessionRepository,
+    IExerciseAdjustmentRepository exerciseAdjustmentRepository
 ) : ILoopAnalysisService
 {
     private const long TickMs = DailyProfileCalculator.SlotMinutes * LocalSlotBinning.MinuteMs;
+
+    private Task<IReadOnlySet<AdjustmentIdentity>>? _exerciseMarks;
+
+    /// <summary>
+    /// The temporary targets and overrides the tenant marked as exercise, read once per request: empty
+    /// until it saves a choice.
+    /// </summary>
+    private Task<IReadOnlySet<AdjustmentIdentity>> ExerciseMarksAsync(CancellationToken ct) =>
+        _exerciseMarks ??= ReadExerciseMarksAsync(ct);
+
+    private async Task<IReadOnlySet<AdjustmentIdentity>> ReadExerciseMarksAsync(CancellationToken ct) =>
+        (await exerciseAdjustmentRepository.GetMarkedAsync(ct) ?? []).ToHashSet();
 
     private static readonly StateSpanCategory[] MaskCategories =
     [
@@ -143,7 +156,8 @@ internal sealed partial class LoopAnalysisService(
         DeviceDateClock DeviceDates,
         IReadOnlyList<ProfileSpan> Profiles,
         List<ProfileInterval> ProfileIntervals,
-        List<ScaleFactorInterval> Overrides);
+        List<ScaleFactorInterval> Overrides,
+        IReadOnlySet<AdjustmentIdentity> ExerciseMarks);
 
     private async Task<Common> LoadCommonAsync(Window window, CancellationToken ct)
     {
@@ -164,7 +178,8 @@ internal sealed partial class LoopAnalysisService(
             stateSpanRepository, series.TempBasalReadStart, to, ct);
         var suspensionTask = StatisticsService.ReadPumpSuspensionsAsync(
             stateSpanRepository, tempBasalRepository, bolusRepository, series.InsulinReadStart.ToUtcDateTime(), toUtc, ct);
-        await Task.WhenAll(glucoseTask, bolusTask, tempBasalTask, spanTask, deviceTask, overrideTask, suspensionTask);
+        var marksTask = ExerciseMarksAsync(ct);
+        await Task.WhenAll(glucoseTask, bolusTask, tempBasalTask, spanTask, deviceTask, overrideTask, suspensionTask, marksTask);
 
         var spans = await spanTask;
         var overrides = await overrideTask;
@@ -181,7 +196,8 @@ internal sealed partial class LoopAnalysisService(
             clock,
             profiles,
             ProfileIntervals(profiles, to),
-            [.. ScheduledBasal.Overrides(overrides, to)]);
+            [.. ScheduledBasal.Overrides(overrides, to)],
+            await marksTask);
     }
 
     private sealed record Delivery(
@@ -267,16 +283,18 @@ internal sealed partial class LoopAnalysisService(
     /// <summary><see cref="MaskSources"/> over <paramref name="common"/>'s spans, devices and profiles.</summary>
     private static LoopAnalysisMaskSources Sources(
         Common common, IReadOnlyList<ApsLoopState> snapshots, long openEnd) =>
-        MaskSources(common.Spans, common.Devices, common.DeviceDates, snapshots, common.ProfileIntervals, openEnd);
+        MaskSources(common.Spans, common.ExerciseMarks, common.Devices, common.DeviceDates, snapshots, common.ProfileIntervals, openEnd);
 
     /// <param name="spans">The state spans by category: the override, temporary target, exercise, illness, data exclusion and pump mode masks are read from them.</param>
+    /// <param name="exerciseMarks">The temporary targets and overrides counted as exercise (<see cref="ExerciseMarksAsync"/>).</param>
     /// <param name="devices">The registered devices; the pumps among them with a known algorithm are open-loop evidence.</param>
     /// <param name="deviceDates">Turns a pump's start and end dates into the interval it was in use.</param>
     /// <param name="snapshots">The APS snapshot evidence of the open-loop mask.</param>
     /// <param name="profiles">When each profile was active, passed through as the mask's profiles.</param>
     /// <param name="openEnd">Where a span still open ends: the end of the time its readers look at.</param>
-    private static LoopAnalysisMaskSources MaskSources(
+    internal static LoopAnalysisMaskSources MaskSources(
         Dictionary<StateSpanCategory, List<StateSpan>> spans,
+        IReadOnlySet<AdjustmentIdentity> exerciseMarks,
         IEnumerable<PatientDevice> devices,
         DeviceDateClock deviceDates,
         IReadOnlyList<ApsLoopState> snapshots,
@@ -285,12 +303,31 @@ internal sealed partial class LoopAnalysisService(
     {
         Overrides = [.. SpansOf(spans, StateSpanCategory.Override, openEnd).Select(s => s.Interval)],
         TemporaryTargets = [.. ActiveTemporaryTargets(spans, openEnd).Select(s => s.Interval)],
-        Exercise = [.. SpansOf(spans, StateSpanCategory.Exercise, openEnd).Select(s => s.Interval)],
+        Exercise = ExerciseAdjustments.Exercise(
+            [.. SpansOf(spans, StateSpanCategory.Exercise, openEnd).Select(s => s.Interval)],
+            MarkedExercise(spans, exerciseMarks, openEnd)),
         Illness = [.. SpansOf(spans, StateSpanCategory.Illness, openEnd).Select(s => s.Interval)],
         DataExclusions = [.. SpansOf(spans, StateSpanCategory.DataExclusion, openEnd).Select(s => s.Interval)],
         OpenLoop = OpenLoop(spans, devices, deviceDates, snapshots, openEnd).Intervals,
         Profiles = profiles,
     };
+
+    /// <summary>
+    /// The temporary target and override spans whose identity is in <paramref name="exerciseMarks"/>.
+    /// They stay in the temporary target and override masks too.
+    /// </summary>
+    private static List<MillsInterval> MarkedExercise(
+        Dictionary<StateSpanCategory, List<StateSpan>> spans, IReadOnlySet<AdjustmentIdentity> exerciseMarks, long openEnd) =>
+        exerciseMarks.Count == 0
+            ? []
+            :
+            [
+                .. new[] { StateSpanCategory.TemporaryTarget, StateSpanCategory.Override }
+                    .SelectMany(category => spans.GetValueOrDefault(category) ?? [])
+                    .Select(span => ExerciseAdjustments.Read(span, openEnd))
+                    .Where(reading => reading is not null && exerciseMarks.Contains(reading.Identity))
+                    .Select(reading => reading!.Interval),
+            ];
 
     private static List<(StateSpan Span, MillsInterval Interval)> ActiveTemporaryTargets(
         Dictionary<StateSpanCategory, List<StateSpan>> spans, long openEnd) =>
