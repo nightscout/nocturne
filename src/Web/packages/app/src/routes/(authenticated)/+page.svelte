@@ -21,6 +21,7 @@
   import HistoryLimitNotice from "#lib/components/layout/HistoryLimitNotice.svelte";
   import FirstReadingChartArea from "#lib/components/dashboard/first-reading/FirstReadingChartArea.svelte";
   import SetupStrip from "#lib/components/setup-hub/SetupStrip.svelte";
+  import WrappedEntryCard from "#lib/components/wrapped/entry/WrappedEntryCard.svelte";
   import LogEventButton from "#lib/components/entries/LogEventButton.svelte";
   import { canLogEvents } from "#lib/components/entries/can-log-events.js";
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
@@ -158,7 +159,8 @@
       {/if}
     </div>
 
-    <!-- Below the reading and the chart, so it never competes with the current reading. -->
+    <!-- Below the reading and the chart, so they never compete with the current reading. -->
+    <WrappedEntryCard />
     <SetupStrip />
 
     {#if isMainSectionEnabled(widgets, WidgetId.DailyStats)}
