@@ -231,9 +231,7 @@ public class PropertiesService : IPropertiesService
             var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
             if (iobCob is not null)
             {
-                // NIGHTSCOUT-COMPAT: Nightscout reads insulin on board at a 3 hour DIA when no
-                // profile sets one. With no insulin set it is unknown here, so the property is left
-                // out, as Nightscout leaves it out with its iob plugin off.
+                // NIGHTSCOUT-COMPAT: an unknown IOB is left out; see <see cref="IobResult.Iob"/>.
                 if (iobCob.Iob.Iob is not null)
                     SetIobProperties(properties, iobCob.Iob, ddata, now);
                 if (iobCob.Cob is not null)

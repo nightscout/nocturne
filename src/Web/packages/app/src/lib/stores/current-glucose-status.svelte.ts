@@ -73,11 +73,12 @@ export function calculatedIob(): number | undefined {
 }
 
 /**
- * Whether the server has no IOB because no insulin is set, as of the summary's
- * last refresh. Callers still check the treatments scope before showing it.
+ * Whether the server has no IOB because no insulin action time is set, as of
+ * the summary's last refresh. Callers still check the treatments scope before
+ * showing it.
  */
-export function noInsulinSet(): boolean {
-  return getSummary().current?.noInsulinSet === true;
+export function noInsulinActionTime(): boolean {
+  return getSummary().current?.noInsulinActionTime === true;
 }
 
 /**

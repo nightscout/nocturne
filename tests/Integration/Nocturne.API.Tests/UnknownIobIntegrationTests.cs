@@ -87,6 +87,28 @@ public class UnknownIobIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task V1Iob_WithNothingOnBoard_WritesAZeroIob_SoItReadsApartFromAnUnknownOne()
+    {
+        ForgetLiveReadings();
+
+        foreach (var url in new[] { "/api/v1/iob", "/api/v1/iob/treatments" })
+        {
+            var body = (await GetAsync(url)).AsObject();
+            body["iob"]!.GetValue<double>().Should().Be(0, $"{url} knows there is no insulin on board");
+            body["display"]!.GetValue<string>().Should().Be("0");
+        }
+
+        var ticks = (await GetAsync("/api/v1/iob/hourly?hours=1&intervalMinutes=5"))["data"]!.AsArray();
+        ticks.Should().NotBeEmpty();
+        ticks.Should().AllSatisfy(t =>
+        {
+            t!["totalIOB"]!.GetValue<double>().Should().Be(0);
+            t["bolusIOB"]!.GetValue<double>().Should().Be(0);
+            t["basalIOB"]!.GetValue<double>().Should().Be(0);
+        });
+    }
+
+    [Fact]
     public async Task V1IobHourly_LeavesTheUnknownTicksOut()
     {
         await SeedAsync(carbs: false);
@@ -112,6 +134,25 @@ public class UnknownIobIntegrationTests : ApiIntegrationTestBase
         properties.ContainsKey("iob").Should().BeFalse();
         properties.ContainsKey("cob").Should().BeFalse();
         properties["bwp"]!["errors"]!.AsArray().Select(e => e!.GetValue<string>()).Should().Contain("Missing IOB property");
+    }
+
+    /// <summary>
+    /// Nightscout's summary writes <c>Math.round(_.get(p, 'iob.iob') * 100) / 100</c>, NaN with the
+    /// iob plugin off, which <c>JSON.stringify</c> writes as null; its bolus wizard answers a 0
+    /// estimate beside its errors.
+    /// </summary>
+    [Fact]
+    public async Task V2Summary_WritesANullIobAndCob_AndAZeroBolusEstimate()
+    {
+        await SeedAsync(carbs: true);
+
+        var state = (await GetAsync("/api/v2/summary"))["state"]!.AsObject();
+
+        state.ContainsKey("iob").Should().BeTrue();
+        state["iob"].Should().BeNull();
+        state.ContainsKey("cob").Should().BeTrue();
+        state["cob"].Should().BeNull();
+        state["bwp"]!.GetValue<double>().Should().Be(0);
     }
 
     [Fact]

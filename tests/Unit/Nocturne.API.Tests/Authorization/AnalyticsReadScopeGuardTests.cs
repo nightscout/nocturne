@@ -630,15 +630,15 @@ public partial class AnalyticsReadScopeGuardTests
     }
 
     [Fact]
-    public void WidgetSummary_GlucoseOnlyGrant_DropsTheNoInsulinSetReason()
+    public void WidgetSummary_GlucoseOnlyGrant_DropsTheNoInsulinActionTimeReason()
     {
         var summary = Summary();
         summary.IobKnown = false;
-        summary.NoInsulinSet = true;
+        summary.NoInsulinActionTime = true;
 
         var data = WidgetSummaryReadScopeGuard.Redact(summary, Granted(Scope.GlucoseRead));
 
-        data.NoInsulinSet.Should().BeFalse();
+        data.NoInsulinActionTime.Should().BeFalse();
     }
 
     [Fact]

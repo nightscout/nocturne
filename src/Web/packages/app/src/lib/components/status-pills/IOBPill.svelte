@@ -11,23 +11,27 @@
     data: IOBPillData | null;
     units?: string;
     /**
-     * The server has no IOB because no insulin is set, so the pill gives that
-     * reason.
+     * The server has no IOB because no insulin action time is set, so the pill
+     * gives that reason.
      */
-    noInsulinSet?: boolean;
+    noInsulinActionTime?: boolean;
   }
 
-  let { data, units = "mmol/L", noInsulinSet = false }: IOBPillProps = $props();
+  let {
+    data,
+    units = "mmol/L",
+    noInsulinActionTime = false,
+  }: IOBPillProps = $props();
 
   /** Build info items for the popover */
   const info = $derived.by((): PillInfoItem[] => {
     if (!data) {
-      return noInsulinSet
+      return noInsulinActionTime
         ? [
             {
-              label: "No insulin is set",
+              label: "No insulin action time",
               value:
-                "Set a rapid-acting insulin in Devices to see insulin on board.",
+                "Set a rapid-acting insulin and its action time in Devices to see insulin on board.",
             },
           ]
         : [];
@@ -73,7 +77,9 @@
   });
 
   const level = $derived<AlertLevel>(data?.level ?? "none");
-  const display = $derived(data?.display ?? (noInsulinSet ? "--" : "---U"));
+  const display = $derived(
+    data?.display ?? (noInsulinActionTime ? "--" : "---U")
+  );
   const isStale = $derived(data?.isStale ?? false);
 </script>
 

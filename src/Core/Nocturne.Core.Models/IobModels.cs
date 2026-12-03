@@ -27,6 +27,11 @@ public class IobResult
     /// negative while a low temp or suspend has withheld more insulin than is on board. Null while
     /// it is unknown: insulin with no curve of its own is in play and no insulin action time is set.
     /// </summary>
+    /// <remarks>
+    /// Nightscout has no unknown IOB: it reads insulin on board at a 3 hour DIA when no profile sets
+    /// one (<c>lib/plugins/iob.js</c>). The v1 to v3 reads leave an unknown IOB out, as Nightscout
+    /// does with its iob plugin off.
+    /// </remarks>
     public double? Iob { get; set; }
 
     /// <summary>Insulin activity of the bolus and net basal insulin (units/hr); null while <see cref="Iob"/> is unknown.</summary>

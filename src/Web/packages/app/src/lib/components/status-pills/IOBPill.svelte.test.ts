@@ -92,16 +92,25 @@ describe("IOBPill last bolus time", () => {
   });
 });
 
-describe("IOBPill with no insulin set", () => {
+describe("IOBPill with no insulin action time", () => {
   it("shows no number and gives the reason", async () => {
-    const { container } = render(IOBPill, { data: null, noInsulinSet: true });
+    const { container } = render(IOBPill, {
+      data: null,
+      noInsulinActionTime: true,
+    });
 
     await expect.element(page.getByText("--", { exact: true })).toBeVisible();
     expect(container.textContent).not.toMatch(/\d/);
     await page.getByRole("button", { name: /IOB/ }).click();
-    await expect.element(page.getByText("No insulin is set")).toBeVisible();
     await expect
-      .element(page.getByText(/Set a rapid-acting insulin in Devices/))
+      .element(page.getByText("No insulin action time"))
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          /Set a rapid-acting insulin and its action time in Devices/
+        )
+      )
       .toBeVisible();
   });
 
@@ -112,11 +121,11 @@ describe("IOBPill with no insulin set", () => {
     expect(page.getByRole("button", { name: /IOB/ }).elements()).toHaveLength(
       0
     );
-    expect(page.getByText("No insulin is set").elements()).toHaveLength(0);
+    expect(page.getByText("No insulin action time").elements()).toHaveLength(0);
   });
 
-  it("shows a device's own IOB, which does not need an insulin set", async () => {
-    render(IOBPill, { data: withNulls({}), noInsulinSet: true });
+  it("shows a device's own IOB, which does not need an insulin action time", async () => {
+    render(IOBPill, { data: withNulls({}), noInsulinActionTime: true });
 
     await expect.element(page.getByText("1.25U")).toBeVisible();
   });

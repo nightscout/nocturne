@@ -156,7 +156,7 @@
     {:else if item === RailItemId.Iob}
       <IOBPill
         data={realtimeStore.pillsData.iob}
-        noInsulinSet={realtimeStore.noInsulinSet}
+        noInsulinActionTime={realtimeStore.noInsulinActionTime}
       />
     {:else if item === RailItemId.Loop}
       <LoopPill data={realtimeStore.pillsData.loop} />

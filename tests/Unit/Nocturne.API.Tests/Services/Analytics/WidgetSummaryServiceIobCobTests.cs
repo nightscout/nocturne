@@ -65,13 +65,13 @@ public class WidgetSummaryServiceIobCobTests
     }
 
     [Fact]
-    public async Task Iob_withInsulinInTheWindowAndNoInsulinSet_isUnknownAndSaysWhy()
+    public async Task Iob_withInsulinInTheWindowAndNoInsulinActionTime_isUnknownAndSaysWhy()
     {
         var summary = await Summary(Reading(new IobResult(), new CobResult(), insulin: true));
 
         summary.Iob.Should().Be(0);
         summary.IobKnown.Should().BeFalse();
-        summary.NoInsulinSet.Should().BeTrue();
+        summary.NoInsulinActionTime.Should().BeTrue();
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public class WidgetSummaryServiceIobCobTests
     {
         var summary = await Summary(Reading(new IobResult { Iob = 0 }, new CobResult(), insulin: false));
 
-        summary.NoInsulinSet.Should().BeFalse();
+        summary.NoInsulinActionTime.Should().BeFalse();
     }
 
     [Fact]

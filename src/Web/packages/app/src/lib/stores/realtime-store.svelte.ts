@@ -303,10 +303,10 @@ export class RealtimeStore {
   /** Server-calculated IOB for the IOB pill's fallback, set by the authenticated layout. */
   calculatedIob = $state<number | undefined>();
   /**
-   * Whether the server has no IOB because no insulin is set, set by the
-   * authenticated layout.
+   * Whether the server has no IOB because no insulin action time is set, set by
+   * the authenticated layout.
    */
-  noInsulinSet = $state(false);
+  noInsulinActionTime = $state(false);
   /** Server-calculated COB for the COB pill's fallback, set by the authenticated layout. */
   calculatedCob = $state<number | undefined>();
   /** Server-read last long-acting dose for the Basal pill, set by the authenticated layout. */

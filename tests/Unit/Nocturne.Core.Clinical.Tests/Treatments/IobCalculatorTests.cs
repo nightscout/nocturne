@@ -1212,6 +1212,19 @@ public class IobCalculatorTests
     }
 
     [Fact]
+    public async Task NoDia_AKnownBolusBesideAnUnknownTemp_LeavesNoPartKnown()
+    {
+        var result = await CalculatorWithDia(null).CalculateTotalAsync(
+            [BolusAt(Now - 60 * Minute, 1.0, FiveHourContext)], [Temp(Now - 30 * Minute, Now, rate: 0)],
+            PumpSuspensions.None, Now);
+
+        Assert.Null(result.Iob);
+        Assert.Null(result.BolusIob);
+        Assert.Null(result.BasalIob);
+        Assert.Null(result.Activity);
+    }
+
+    [Fact]
     public async Task NoDia_ATempWithItsOwnCurve_IsKnown()
     {
         var temp = Temp(Now - 30 * Minute, Now, rate: 0);

@@ -605,9 +605,13 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
         records.GetProperty("status").GetString().Should().Be("not_permitted", "the treatment records need treatments.read");
     }
 
-    /// <summary>Glucose every five minutes over the last <paramref name="hours"/> hours, rising and falling, and a bolus every two hours.</summary>
+    /// <summary>
+    /// Glucose every five minutes over the last <paramref name="hours"/> hours, rising and falling, a
+    /// bolus every two hours, and an insulin, without which their insulin on board is unknown.
+    /// </summary>
     private async Task SeedGlucoseAndBolusesAsync(int hours)
     {
+        await SetPrimaryBolusInsulinAsync();
         using var client = Session(_slugA, _sessionA);
         var now = DateTimeOffset.UtcNow;
         var entries = Enumerable.Range(1, hours * 12).Select(i =>

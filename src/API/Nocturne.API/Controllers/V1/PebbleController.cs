@@ -139,9 +139,7 @@ public class PebbleController : ControllerBase
                     );
 
                     bg.Battery = battery;
-                    // NIGHTSCOUT-COMPAT: Nightscout reads insulin on board at a 3 hour DIA when no
-                    // profile sets one. With no insulin set it is unknown here, so `iob` is left out,
-                    // as Nightscout leaves it out with its iob plugin off.
+                    // NIGHTSCOUT-COMPAT: an unknown IOB is left out; see <see cref="IobResult.Iob"/>.
                     bg.Iob = iobCob?.Iob.Display;
                     bg.Cob = iobCob?.Cob?.Display;
                 }

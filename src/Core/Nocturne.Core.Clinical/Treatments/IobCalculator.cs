@@ -428,19 +428,21 @@ public class IobCalculator(
 
     /// <summary>
     /// The local total, whose bolus and net basal parts, each rounded as reported, add up to its
-    /// <see cref="IobResult.Iob"/>. Either part unknown makes the total unknown.
+    /// <see cref="IobResult.Iob"/>. Either part unknown makes the total and both parts unknown.
     /// </summary>
     private static IobResult Total(IobResult? bolus, IobResult? basal)
     {
-        var bolusIob = bolus is null ? 0.0 : bolus.BolusIob;
+        if (bolus is { Iob: null } || basal is { Iob: null })
+            return new IobResult { LastBolus = bolus?.LastBolus, Source = "Care Portal" };
+
+        var bolusIob = bolus is null ? 0.0 : bolus.BolusIob!.Value;
         var basalIob = basal?.BasalIob;
-        var unknown = bolus is { Iob: null } || basal is { Iob: null };
         return new IobResult
         {
-            Iob = unknown ? null : RoundToThreeDecimals(bolusIob!.Value + (basalIob ?? 0.0)),
+            Iob = RoundToThreeDecimals(bolusIob + (basalIob ?? 0.0)),
             BolusIob = bolusIob,
             BasalIob = basalIob,
-            Activity = unknown ? null : (bolus?.Activity ?? 0.0) + (basal?.Activity ?? 0.0),
+            Activity = (bolus?.Activity ?? 0.0) + (basal?.Activity ?? 0.0),
             LastBolus = bolus?.LastBolus,
             Source = "Care Portal",
         };

@@ -1121,9 +1121,11 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
     /// <summary>
     /// Resolves a Glooko insulin name (e.g., "Tresiba®U100", "Admelog®") to a
-    /// <see cref="TreatmentInsulinContext"/> by fuzzy-matching against the <see cref="InsulinCatalog"/>.
-    /// Null when Glooko names no insulin or one the catalogue does not hold: the record then takes the
-    /// tenant's insulin, as any record without a context does.
+    /// <see cref="TreatmentInsulinContext"/> by the catalogue id it contains. Only an id names a
+    /// formulation: the words of a name do not, as "Insulin" is in every generic name and "Humulin"
+    /// is both Humulin R and Humulin N. A name the catalogue does not hold keeps its name with no
+    /// curve (<c>Dia</c> and <c>Peak</c> 0), so the tenant's insulin action time applies, as it does
+    /// to a record with no context. Null when Glooko names no insulin.
     /// </summary>
     private static TreatmentInsulinContext? ResolveInsulinContext(string? glookoName)
     {
@@ -1145,22 +1147,13 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
         // Try catalog ID match, most-specific (longest ID) first so that
         // "HumalogU200" matches "humalog-u200" before the shorter "humalog".
         var match = InsulinCatalog.GetAll()
+            .Where(f => f.Id != InsulinCatalog.CustomId)
             .OrderByDescending(f => f.Id.Length)
             .FirstOrDefault(f =>
                 normalizedCompact.Contains(f.Id.Replace("-", ""), StringComparison.OrdinalIgnoreCase));
 
-        // Try matching by catalog name keywords
-        if (match == null)
-        {
-            // Extract the first word as the brand name for matching
-            var brandWord = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
-            match = InsulinCatalog.GetAll()
-                .OrderByDescending(f => f.Id.Length)
-                .FirstOrDefault(f => f.Name.Contains(brandWord, StringComparison.OrdinalIgnoreCase));
-        }
-
         return match is null
-            ? null
+            ? new TreatmentInsulinContext { PatientInsulinId = Guid.Empty, InsulinName = normalized, Dia = 0, Peak = 0 }
             : new TreatmentInsulinContext
             {
                 PatientInsulinId = Guid.Empty,
