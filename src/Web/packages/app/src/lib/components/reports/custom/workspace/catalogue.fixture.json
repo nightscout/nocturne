@@ -7722,6 +7722,12 @@
         "format": "date",
         "title": "To",
         "description": "The last day, yyyy-MM-dd, counted."
+       },
+       "label": {
+        "type": "string",
+        "title": "Label",
+        "description": "The period's name, as the report shows it. Optional; 'Period A' or 'Period B' when missing.",
+        "maxLength": 200
        }
       },
       "required": [
@@ -7746,6 +7752,12 @@
         "format": "date",
         "title": "To",
         "description": "The last day, yyyy-MM-dd, counted."
+       },
+       "label": {
+        "type": "string",
+        "title": "Label",
+        "description": "The period's name, as the report shows it. Optional; 'Period A' or 'Period B' when missing.",
+        "maxLength": 200
        }
       },
       "required": [

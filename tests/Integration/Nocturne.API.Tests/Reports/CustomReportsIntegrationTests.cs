@@ -803,6 +803,34 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task The_comparison_template_compares_the_periods_and_names_a_run_asks_for()
+    {
+        await PostGlucoseAsync(_slugA, _sessionA, 140, TimeSpan.FromMinutes(5));
+        using var owner = Session(_slugA, _sessionA);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        string Day(DateOnly day) => day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        static string Label(JsonElement run, string field) => run.GetProperty("result").GetProperty("panels")[0].GetProperty("fields")
+            .EnumerateArray().Single(f => f.GetProperty("name").GetString() == field).GetProperty("label").GetString()!;
+
+        var named = await ReadAsync(await owner.GetAsync(
+            $"{Route}/templates/comparison/run?aFrom={Day(today.AddDays(-13))}&aTo={Day(today.AddDays(-7))}&aLabel=Before"
+            + $"&bFrom={Day(today.AddDays(-6))}&bTo={Day(today)}&bLabel=After"), HttpStatusCode.OK);
+        named.GetProperty("errors").GetArrayLength().Should().Be(0);
+        (Label(named, "a"), Label(named, "b")).Should().Be(("Before", "After"));
+        var dataset = named.GetProperty("spec").GetProperty("panels")[0].GetProperty("dataset");
+        (dataset.TryGetProperty("preset", out var none) ? none.ValueKind : JsonValueKind.Undefined)
+            .Should().BeOneOf([JsonValueKind.Undefined, JsonValueKind.Null], "the periods take the template's preset's place");
+        dataset.GetProperty("a").GetProperty("from").GetString().Should().Be(Day(today.AddDays(-13)));
+
+        var preset = await ReadAsync(await owner.GetAsync($"{Route}/templates/comparison/run?preset=last7-prior7"), HttpStatusCode.OK);
+        (Label(preset, "a"), Label(preset, "b")).Should().Be(("Prior 7 days", "Last 7 days"));
+
+        var both = await ReadAsync(await owner.GetAsync($"{Route}/templates/comparison/run?preset=last7-prior7&aFrom={Day(today)}&aTo={Day(today)}"),
+            HttpStatusCode.OK);
+        both.GetProperty("errors").GetArrayLength().Should().BeGreaterThan(0, "a preset and a period together are refused as a spec's are");
+    }
+
+    [Fact]
     public async Task No_assistant_endpoint_or_protected_resource_document_is_served()
     {
         using var owner = Session(_slugA, _sessionA);

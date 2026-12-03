@@ -49,6 +49,29 @@ public class PeriodComparisonTests
         (defaultA.Label, defaultB.Label).Should().Be(("Prior 14 days", "Last 14 days"));
     }
 
+    [Fact]
+    public void A_period_may_carry_its_own_name_and_a_blank_one_keeps_the_default()
+    {
+        var (a, b) = PeriodComparisonDataset.Periods(Parameters(
+            "\"a\": { \"from\": \"2026-08-01\", \"to\": \"2026-08-31\", \"label\": \" Before the new pump \" }, "
+            + "\"b\": { \"from\": \"2026-10-01\", \"to\": \"2026-10-28\", \"label\": \" \" }"), Today);
+
+        (a.Label, b.Label).Should().Be(("Before the new pump", "Period B"));
+    }
+
+    [Fact]
+    public void A_period_name_longer_than_a_title_is_an_error_naming_it()
+    {
+        var label = new string('x', ReportSpec.MaxTitleLength + 1);
+        var validation = Validator.Validate(JsonDocument.Parse($$"""
+            { "version": 1, "panels": [ { "kind": "comparison", "dataset": { "name": "period_comparison",
+              "a": { "from": "2026-10-01", "to": "2026-10-07", "label": "{{label}}" }, "b": { "from": "2026-10-08", "to": "2026-10-14" } } } ] }
+            """).RootElement);
+
+        validation.IsValid.Should().BeFalse();
+        validation.Errors.Should().Contain(e => e.Path.StartsWith("panels[0].dataset.a", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("\"preset\": \"last7-prior7\", \"a\": { \"from\": \"2026-10-01\", \"to\": \"2026-10-07\" }", "panels[0].dataset.preset")]
     [InlineData("\"a\": { \"from\": \"2026-10-01\", \"to\": \"2026-10-07\" }", "panels[0].dataset.b")]
