@@ -5,7 +5,8 @@ namespace Nocturne.Core.Clinical.LoopAnalysis;
 /// <summary>
 /// <see cref="RecurringEventKind.EarlyMorningRise"/>: on each local night, glucose rises more than
 /// <see cref="RiseMgdl"/> from local <see cref="FromHour"/> to <see cref="ToHour"/> with no low from
-/// midnight. The window ends early at the first carb entry, manual bolus or fast unannounced rise
+/// midnight, from a reading no lower than <see cref="RecurringEventsCalculator.LowMgdl"/>: a reading
+/// below it too briefly to make a low is still a recovery, not this climb. The window ends early at the first carb entry, manual bolus or fast unannounced rise
 /// (<see cref="IsFast"/>) from <see cref="CutoffFromHour"/>, since after a meal a rise is the meal's.
 /// A slower unannounced rise does not end it: the climb this rule looks for is one. A night is skipped when its
 /// window is shorter than <see cref="MinimumWindowMs"/> or its analysed readings are fewer than
@@ -81,7 +82,7 @@ public static class EarlyMorningRiseDetector
                     peak = reading;
                 }
             }
-            if (rise <= RiseMgdl || !c.Counts(riseFrom.Mills))
+            if (rise <= RiseMgdl || riseFrom.Mgdl < RecurringEventsCalculator.LowMgdl || !c.Counts(riseFrom.Mills))
                 continue;
 
             var occurrence = c.Occurrence(riseFrom.Mills);

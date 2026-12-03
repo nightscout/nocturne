@@ -82,8 +82,9 @@ increase from 3 am to 8 am. It counts the increase when it is more than
 manual bolus. It also stops at the first rise with no carbs logged that
 increases 45 mg/dL (2.5 mmol/L) or more in 30 minutes. An increase after a meal
 comes from the meal, so the report stops there. A slower rise does not stop the
-time. A night with a low after midnight is not counted. The report does not
-check a night with less than 2 hours of time. It also does not check a night
+time. A night with a low after midnight is not counted. An increase that starts
+below 70 mg/dL (3.9 mmol/L) is not counted, because it is the recovery from a
+low. The report does not check a night with less than 2 hours of time. It also does not check a night
 with less than 60% of its CGM readings. The card shows the median start time
 and the number of nights checked.
 

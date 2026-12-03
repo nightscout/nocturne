@@ -49,6 +49,22 @@ public class EarlyMorningRiseDetectorTests
     }
 
     [Fact]
+    public void ARiseFromOneReadingBelowTheLowLimit_IsNotFound_ButTheNightStillCounts()
+    {
+        var scenario = new RecurringEventsScenario { Days = 2 }
+            .Glucose(Local(0, 0), Local(0, 4), 100)
+            .Glucose(Local(0, 4), Local(0, 4, 5), 58)
+            .Ramp(Local(0, 4, 5), Local(0, 7), 80, 170, Local(0, 9));
+        Rise(scenario, 1);
+
+        var result = Result(scenario);
+
+        result.Count.Should().Be(1, "a climb from below the low limit is the recovery from it");
+        result.Occurrences.Single().StartGlucose.Should().Be(100);
+        result.Breakdown!.Of.Should().Be(2);
+    }
+
+    [Fact]
     public void CarbsBeforeTwoHoursOfWindow_SkipTheNight()
     {
         var scenario = Rise(new RecurringEventsScenario { Days = 1 }, 0).Meal(Local(0, 4, 30), 30);
