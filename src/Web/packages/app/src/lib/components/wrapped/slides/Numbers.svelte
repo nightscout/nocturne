@@ -1,0 +1,223 @@
+<!-- The year in numbers: the readings ring, the kit, the choices, the loop and the shared work. -->
+<script lang="ts">
+  import { WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
+  import { countUp } from "../engine/count-up.js";
+  import { plot } from "../engine/dot-field.svelte.js";
+  import type { SlideEntry } from "../engine/story.js";
+  import { daysInYear, monthStarts, perDot, ringRadius, sensors, waffles, yearRing } from "../formations/formations.js";
+  import { sharedWork } from "../formations/trivia-formations.js";
+  import { glucoseText, hourText, monthText, numberText, storyView } from "./story-format.js";
+
+  interface Props {
+    entry: SlideEntry<WrappedSlide>;
+    story: WrappedStory;
+  }
+
+  let { entry, story }: Props = $props();
+
+  const slide = $derived(entry.slide);
+  const view = $derived(storyView(story));
+  const yearDays = $derived(daysInYear(view.year));
+  const ticks = $derived(
+    [0, 3, 6, 9].map((m) => ({ label: monthText(m + 1, "short"), angle: (monthStarts(view.year)[m]! / yearDays) * Math.PI * 2 - Math.PI / 2 })),
+  );
+</script>
+
+{#if slide.kind === WrappedSlideKind.Readings && slide.readings}
+  {@const count = slide.readings.count ?? 0}
+  <div class="slide-body">
+    <p class="lead rise">Your sensor kept count all year.</p>
+    <div class="plot year-ring" use:plot={{ slide: entry, build: yearRing(yearDays) }}>
+      <svg viewBox="0 0 100 100" aria-hidden="true" class="rise" style:--d="1400ms">
+        <circle cx="50" cy="50" r={ringRadius(view.range.low, 50)} class="band-edge" />
+        <circle cx="50" cy="50" r={ringRadius(view.range.high, 50)} class="band-edge" />
+        {#each ticks as tick (tick.label)}
+          <text x={50 + Math.cos(tick.angle) * 53.5} y={50 + Math.sin(tick.angle) * 53.5 + 1.2} text-anchor="middle" class="tick">{tick.label}</text>
+        {/each}
+      </svg>
+      <div class="ring-centre">
+        <span class="fig ring-fig" use:countUp={{ to: count, ms: 2400, delay: 300 }}>{numberText(count)}</span>
+        <span class="caption">glucose readings</span>
+      </div>
+    </div>
+    <p class="body rise" style:--d="1800ms">
+      The date goes around the ring. Higher glucose is further out. The two dashed rings are
+      {glucoseText(view.range.low, view.unit)} and {glucoseText(view.range.high, view.unit)} {view.unitLabel}.
+    </p>
+  </div>
+{:else if slide.kind === WrappedSlideKind.Kit && slide.kit}
+  {@const kit = slide.kit}
+  <div class="slide-body">
+    <p class="lead rise">You changed <em>{numberText(kit.sensors ?? 0)} sensors</em> and <em>{numberText(kit.sites ?? 0)} sites</em>.</p>
+    <div class="plot discs" use:plot={{ slide: entry, build: sensors(kit.sensors ?? 0) }}></div>
+    <p class="body rise" style:--d="1600ms">Each circle is one sensor. Your readings fill them in the order of the year.</p>
+  </div>
+{:else if slide.kind === WrappedSlideKind.Decisions && slide.decisions}
+  {@const doses = slide.decisions.doses ?? 0}
+  {@const meals = slide.decisions.meals ?? 0}
+  {@const per = perDot(doses + meals, Math.floor(view.dotCount * 0.9))}
+  <div class="slide-body">
+    <p class="lead rise">You made a lot of choices this year.</p>
+    <div
+      class="plot waffles"
+      use:plot={{ slide: entry, build: waffles([{ n: Math.ceil(doses / per), c: "insulin" }, { n: Math.ceil(meals / per), c: "carbs" }], 16) }}
+    ></div>
+    <div class="columns">
+      <div class="col">
+        <span class="fig col-fig" use:countUp={{ to: doses, ms: 1800, delay: 300 }}>{numberText(doses)}</span>
+        <span class="col-label">insulin doses you gave</span>
+      </div>
+      <div class="col">
+        <span class="fig col-fig" use:countUp={{ to: meals, ms: 1800, delay: 700 }}>{numberText(meals)}</span>
+        <span class="col-label">meals you counted</span>
+      </div>
+    </div>
+    <p class="caption rise" style:--d="1800ms">{per === 1 ? "Each dot is one." : `Each dot is ${numberText(per)}.`}</p>
+  </div>
+{:else if slide.kind === WrappedSlideKind.Loop && slide.loop}
+  {@const changes = slide.loop.changes ?? 0}
+  {@const unannounced = slide.loop.unannounced ?? 0}
+  {@const per = perDot(changes, Math.floor(view.dotCount * 0.9))}
+  <div class="slide-body">
+    <span class="fig rise" use:countUp={{ to: changes, ms: 2200, delay: 200 }}>{numberText(changes)}</span>
+    <p class="lead rise loop-lead" style:--d="300ms">changes your loop made, so you did not have to.</p>
+    <div class="plot loop" use:plot={{ slide: entry, build: waffles([{ n: Math.ceil(changes / per), c: "basal" }], 30) }}></div>
+    <p class="body rise" style:--d="1800ms">
+      {per === 1 ? "Each dot is one change to your insulin." : `Each dot is ${numberText(per)} changes to your insulin.`}
+      {#if unannounced > 0}
+        Your loop also took care of <strong>{numberText(unannounced)} rises</strong> with no carbs entered.
+      {/if}
+    </p>
+  </div>
+{:else if slide.kind === WrappedSlideKind.SharedWork && slide.sharedWork}
+  {@const work = slide.sharedWork}
+  <div class="slide-body">
+    <p class="lead rise">You and your loop <em>shared the work</em>.</p>
+    <div class="plot shared" use:plot={{ slide: entry, build: sharedWork(work.hourlyLoopShare ?? []) }}>
+      <div class="hours caption rise" style:--d="1500ms">
+        {#each [0, 6, 12, 18, 24] as hour (hour)}<span>{hourText(hour, view.hour12)}</span>{/each}
+      </div>
+    </div>
+    <div class="legend caption rise" style:--d="1600ms">
+      <span><i class="key loop-key"></i>Your loop</span>
+      <span><i class="key you-key"></i>You</span>
+    </div>
+    <p class="body rise" style:--d="1800ms">
+      At night, your loop gave <strong>{numberText(work.nightLoopPercent ?? 0)}%</strong> of the insulin. In the day, you gave
+      <strong>{numberText(work.dayYouPercent ?? 0)}%</strong>. Each column is one hour of the day, split by who gave the insulin.
+    </p>
+  </div>
+{/if}
+
+<style>
+  .plot {
+    position: relative;
+    width: 100%;
+  }
+  .year-ring {
+    width: min(100%, 330px);
+    aspect-ratio: 1;
+    margin: 20px auto 14px;
+  }
+  .year-ring svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+  .band-edge {
+    fill: none;
+    stroke: color-mix(in oklab, var(--glucose-in-range) 70%, white);
+    stroke-width: 0.25;
+    stroke-dasharray: 0.8 1.2;
+    opacity: 0.7;
+  }
+  .tick {
+    font-size: 3.4px;
+    fill: color-mix(in oklab, var(--story-ink) 60%, transparent);
+  }
+  .ring-centre {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+  }
+  .ring-fig {
+    font-size: 40px;
+  }
+  .discs {
+    height: 300px;
+    margin: 26px 0 18px;
+  }
+  .waffles {
+    height: 220px;
+    margin: 22px 0 8px;
+  }
+  .columns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 22px;
+    margin-bottom: 8px;
+  }
+  .col {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .col-fig {
+    font-size: 44px;
+  }
+  .col-label {
+    font-size: 15px;
+    color: color-mix(in oklab, var(--story-ink) 80%, transparent);
+  }
+  .loop-lead {
+    margin-top: 10px;
+  }
+  .loop {
+    height: 220px;
+    margin: 26px 0 20px;
+  }
+  .shared {
+    height: 220px;
+    margin: 30px 0 36px;
+  }
+  .hours {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -22px;
+    display: flex;
+    justify-content: space-between;
+  }
+  .legend {
+    display: flex;
+    gap: 18px;
+    margin-bottom: 14px;
+  }
+  .legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .key {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+  }
+  .loop-key {
+    background: var(--basal);
+  }
+  .you-key {
+    background: var(--story-ink);
+  }
+  strong {
+    font-weight: 700;
+    color: var(--story-ink);
+  }
+</style>

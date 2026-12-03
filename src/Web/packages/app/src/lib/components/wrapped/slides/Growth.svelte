@@ -1,0 +1,192 @@
+<!-- Growth from the first 90 days to the last, and coming back from lows. -->
+<script lang="ts">
+  import {
+    WrappedDirection,
+    WrappedGrowthFigure,
+    WrappedSlideKind,
+    type WrappedSlide,
+    type WrappedStory,
+  } from "@nocturne/api-client";
+  import { countUp } from "../engine/count-up.js";
+  import { plot, type Paint } from "../engine/dot-field.svelte.js";
+  import type { SlideEntry } from "../engine/story.js";
+  import { BACK, backX, recoveries, waffle100, waffles } from "../formations/formations.js";
+  import { growthFigureName } from "./names.svelte.js";
+  import { glucoseText, numberText, storyView } from "./story-format.js";
+
+  interface Props {
+    entry: SlideEntry<WrappedSlide>;
+    story: WrappedStory;
+  }
+
+  let { entry, story }: Props = $props();
+
+  const slide = $derived(entry.slide);
+  const view = $derived(storyView(story));
+
+  /** The waffle shows the first 90 days, then moves to the last 90. */
+  let later = $state(false);
+  $effect(() => {
+    if (slide.kind !== WrappedSlideKind.Growth) return;
+    const timer = setTimeout(() => (later = true), 2200);
+    return () => clearTimeout(timer);
+  });
+
+  /** The colour of a share of time; null for a figure that is not a share of time. */
+  function shareFocus(figure: WrappedGrowthFigure | undefined): Paint | null {
+    switch (figure) {
+      case WrappedGrowthFigure.TimeInRange:
+        return "range";
+      case WrappedGrowthFigure.TimeAbove:
+        return "high";
+      case WrappedGrowthFigure.TimeVeryHigh:
+        return "vhigh";
+      case WrappedGrowthFigure.TimeBelow:
+        return "low";
+      default:
+        return null;
+    }
+  }
+
+  /** GMI is drawn a dot per 0.1%, CV a dot per percentage point. */
+  const dotsPerPoint = (figure: WrappedGrowthFigure | undefined) => (figure === WrappedGrowthFigure.Gmi ? 10 : 1);
+  const figureText = (figure: WrappedGrowthFigure | undefined, value: number) =>
+    `${numberText(value, figure === WrappedGrowthFigure.Gmi ? 1 : 0)}%`;
+</script>
+
+{#if slide.kind === WrappedSlideKind.Growth && slide.growth}
+  {@const growth = slide.growth}
+  {@const from = growth.from ?? 0}
+  {@const to = growth.to ?? 0}
+  {@const focus = shareFocus(growth.figure)}
+  {@const per = dotsPerPoint(growth.figure)}
+  {@const build = focus
+    ? waffle100(later ? to : from, focus)
+    : waffles([
+        { n: Math.round(from * per), c: "white", a: 0.45 },
+        { n: Math.round(to * per), c: "accent" },
+      ], 10)}
+  <div class="slide-body">
+    <p class="lead rise">
+      {growthFigureName(growth.figure, view.unit)} went from <em>{figureText(growth.figure, from)}</em> to
+      <em>{figureText(growth.figure, to)}</em>.
+    </p>
+    <div class="plot waffle" use:plot={{ slide: entry, build }}></div>
+    {#if focus}
+      <div class="state">
+        {#key later}
+          <span class="fig state-fig rise">{figureText(growth.figure, later ? to : from)}</span>
+          <span class="caption rise">{later ? "Last 90 days" : "First 90 days"}</span>
+        {/key}
+      </div>
+      <p class="body rise" style:--d="2600ms">
+        Each dot is 1% of your time.
+        {growth.better === WrappedDirection.Up ? "More time where you want to be." : "Less time out of range."} You did that.
+      </p>
+    {:else}
+      <div class="pair caption rise" style:--d="1600ms">
+        <span>First 90 days</span>
+        <span>Last 90 days</span>
+      </div>
+      <p class="body rise" style:--d="2600ms">
+        {per === 10 ? "Each dot is 0.1%." : "Each dot is 1%."} Lower is better, and you got it lower. You did that.
+      </p>
+    {/if}
+  </div>
+{:else if slide.kind === WrappedSlideKind.ComingBack && slide.comingBack}
+  {@const back = slide.comingBack}
+  {@const median = back.medianMinutes ?? 0}
+  <div class="slide-body">
+    <p class="lead rise">Lows happen. You came back from <em>{numberText(back.lows ?? 0)}</em> of them.</p>
+    <div class="plot back" use:plot={{ slide: entry, build: recoveries(back.recoveries ?? []) }}>
+      <div class="typical rise" style:--d="2200ms" style:left="{backX(median) * 100}%"><span>{numberText(median)} min</span></div>
+      <div class="axis caption rise" style:--d="1500ms">
+        {#each [0, 30, 60, 90] as m (m)}
+          <span style:left="{backX(m) * 100}%">{m === BACK.max ? `${m}+ min` : `${m} min`}</span>
+        {/each}
+      </div>
+    </div>
+    <div class="back-fig rise" style:--d="2000ms">
+      <span class="fig" use:countUp={{ to: median, ms: 1400, delay: 2000 }}>{numberText(median)}</span>
+      <span class="body">
+        minutes, typically, from the start of a low to back above {glucoseText(70, view.unit)} {view.unitLabel}. Each dot is one
+        low, placed by the minutes it took.
+      </span>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .plot {
+    position: relative;
+    width: 100%;
+  }
+  .waffle {
+    height: 260px;
+    margin: 28px 0 14px;
+  }
+  .state {
+    display: grid;
+    justify-items: center;
+    margin-bottom: 30px;
+  }
+  .state > * {
+    grid-area: 1 / 1;
+  }
+  .state .caption {
+    align-self: end;
+    transform: translateY(18px);
+  }
+  .state-fig {
+    font-size: 56px;
+    color: var(--chapter-accent);
+  }
+  .pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8%;
+    text-align: center;
+    margin-bottom: 18px;
+  }
+  .back {
+    height: 220px;
+    margin: 34px 0 40px;
+  }
+  .typical {
+    position: absolute;
+    top: -10px;
+    bottom: 0;
+    border-left: 1px solid var(--chapter-accent);
+  }
+  .typical span {
+    position: absolute;
+    top: -16px;
+    left: 6px;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--chapter-accent);
+  }
+  .axis {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -22px;
+  }
+  .axis span {
+    position: absolute;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+  .axis span:first-child {
+    transform: none;
+  }
+  .axis span:last-child {
+    transform: translateX(-100%);
+  }
+  .back-fig {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+  }
+</style>
