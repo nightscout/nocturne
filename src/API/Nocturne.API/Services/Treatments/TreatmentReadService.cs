@@ -164,8 +164,8 @@ internal class TreatmentReadService : ITreatmentStore
         await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ReadAsync(ct) : null;
 
     /// <inheritdoc />
-    public Task<bool> IsDeletedByUserAsync(string id, CancellationToken ct = default) =>
-        _store.IsDeletedByUserAsync(id, ct);
+    public Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default) =>
+        _store.GetTombstonesAsync(id, ct);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<Treatment>> GetByRangeAsync(

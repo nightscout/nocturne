@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
@@ -194,6 +195,7 @@ public static class ServiceCollectionExtensions
 
         // Register all repositories via their port interfaces
         services.AddScoped<IFoodRepository, FoodRepository>();
+        services.AddScoped<ITombstoneStore, TombstoneStore>();
 
         services.AddScoped<ISettingsRepository, SettingsRepository>();
         services.AddScoped<IMyFitnessPalMatchingSettingsRepository, MyFitnessPalMatchingSettingsRepository>();

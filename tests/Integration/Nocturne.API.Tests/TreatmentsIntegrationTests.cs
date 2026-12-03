@@ -740,7 +740,37 @@ public class TreatmentsIntegrationTests : ApiIntegrationTestBase
         patched.GetProperty("carbs").GetDouble().Should().Be(18);
 
         (await client.DeleteAsync($"/api/v3/treatments/{identifier}")).IsSuccessStatusCode.Should().BeTrue();
-        (await client.GetAsync($"/api/v3/treatments/{identifier}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.GetAsync($"/api/v3/treatments/{identifier}")).StatusCode.Should().Be(HttpStatusCode.Gone);
+    }
+
+    [Fact]
+    public async Task V3PermanentDelete_ErasesTheDocumentFromReadsAndHistoryAndBlocksItsRepost()
+    {
+        var client = CreateAuthenticatedClient();
+        var document = new Dictionary<string, object>
+        {
+            ["eventType"] = "Carb Correction",
+            ["carbs"] = 14,
+            ["created_at"] = DistinctTime(),
+            ["app"] = "AAPS",
+        };
+        var post = await client.PostAsJsonAsync("/api/v3/treatments", document);
+        post.StatusCode.Should().Be(HttpStatusCode.Created, await post.Content.ReadAsStringAsync());
+        var identifier = await CreatedIdentifierAsync(post);
+
+        (await client.DeleteAsync($"/api/v3/treatments/{identifier}?permanent=true")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await client.GetAsync($"/api/v3/treatments/{identifier}")).StatusCode
+            .Should().Be(HttpStatusCode.NotFound, "an erased document is no longer stored");
+        (await client.DeleteAsync($"/api/v3/treatments/{identifier}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        await SettleHistoryAsync();
+        CarriesIdentifier(V3Result(await client.GetFromJsonAsync<JsonElement>("/api/v3/treatments/history/0")), identifier)
+            .Should().BeFalse("history never reports an erased document again");
+
+        document["identifier"] = identifier;
+        await client.PostAsJsonAsync("/api/v3/treatments", document);
+        (await client.GetAsync($"/api/v3/treatments/{identifier}")).StatusCode
+            .Should().Be(HttpStatusCode.NotFound, "the erasure's block keeps a re-upload from re-creating it");
     }
 
 

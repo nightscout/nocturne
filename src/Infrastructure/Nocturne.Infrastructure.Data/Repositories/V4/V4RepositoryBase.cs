@@ -567,25 +567,33 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         return ctx.Set<TEntity>().FromSqlRaw(sql, objectId);
     }
 
-    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.IsDeletedByUserAsync" />
-    public async Task<bool> IsDeletedByUserAsync(string id, CancellationToken ct = default)
+    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetTombstonesAsync" />
+    public async Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var tombstones = ctx.UserTombstones<TEntity>();
+        var table = ctx.Model.FindEntityType(typeof(TEntity))!.GetTableName()!;
 
+        Task<List<StoredTombstone>> Read(IQueryable<TEntity> rows) => rows
+            .IncludingDeleted().AsNoTracking()
+            .Where(e => e.DeletedAt != null)
+            .Select(e => new StoredTombstone(
+                table, e.Id, e.CorrelationId, EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty)))
+            .ToListAsync(ct);
+
+        var all = ctx.Set<TEntity>();
         if (Guid.TryParse(id, out var guid))
-            return await tombstones.AnyAsync(OrSyncIdentifier(e => e.Id == guid || e.LegacyId == id, id), ct);
+            return await Read(all.Where(OrSyncIdentifier(e => e.Id == guid || e.LegacyId == id, id)));
 
         if (!MongoObjectId.TryGetGuidPrefixRange(id, out var low, out var high))
-            return await tombstones.AnyAsync(OrSyncIdentifier(e => e.LegacyId == id, id), ct);
+            return await Read(all.Where(OrSyncIdentifier(e => e.LegacyId == id, id)));
 
         var dashed = string.Join('-', id[..8], id[8..12], id[12..16], id[16..20], id[20..]) + "%";
         var dashless = id + "%";
-        return await tombstones.AnyAsync(OrSyncIdentifier(e => e.LegacyId == id
+        var found = await Read(all.Where(OrSyncIdentifier(e => e.LegacyId == id
                 || (e.Id >= low && e.Id <= high)
                 || (e.LegacyId != null && e.LegacyId.Length == 36 && EF.Functions.ILike(e.LegacyId, dashed))
-                || (e.LegacyId != null && e.LegacyId.Length == 32 && EF.Functions.ILike(e.LegacyId, dashless)), id), ct)
-            || await WhereLegacyIdHashesTo(ctx, id).UserTombstones().AnyAsync(ct);
+                || (e.LegacyId != null && e.LegacyId.Length == 32 && EF.Functions.ILike(e.LegacyId, dashless)), id)));
+        return [.. found.Concat(await Read(WhereLegacyIdHashesTo(ctx, id))).DistinctBy(t => t.Id)];
     }
 
     private static readonly bool IsSyncKeyed = typeof(ISyncDedupable).IsAssignableFrom(typeof(TEntity));
@@ -647,12 +655,13 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
         string[] ids = [.. legacyIds.Distinct(StringComparer.Ordinal)];
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return (await ctx.Set<TEntity>().IncludingDeleted().AsNoTracking()
-                .Where(e => e.DeletedAt != null && e.LegacyId != null && ids.Contains(e.LegacyId))
-                .Select(e => e.LegacyId!)
-                .Distinct()
-                .ToListAsync(ct))
-            .ToHashSet(StringComparer.Ordinal);
+        var deleted = await ctx.Set<TEntity>().IncludingDeleted().AsNoTracking()
+            .Where(e => e.DeletedAt != null && e.LegacyId != null && ids.Contains(e.LegacyId))
+            .Select(e => e.LegacyId!)
+            .Distinct()
+            .ToListAsync(ct);
+        deleted.AddRange(await ctx.HeldKeysAsync<TEntity>(RecreationBlockKind.LegacyId, ids, ct));
+        return deleted.ToHashSet(StringComparer.Ordinal);
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.StoreDeletedAsync" />

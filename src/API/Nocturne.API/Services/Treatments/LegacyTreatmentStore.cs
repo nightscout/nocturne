@@ -173,16 +173,15 @@ internal sealed class LegacyTreatmentStore(
             : null;
     }
 
-    /// <summary>Whether the user deleted what a client-sent treatment id names.</summary>
-    internal async Task<bool> IsDeletedByUserAsync(string id, CancellationToken ct)
+    /// <summary>The deleted records and state spans a client-sent treatment id names.</summary>
+    internal async Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct)
     {
+        var found = new List<StoredTombstone>();
         foreach (var table in LegacyTreatmentTables.ByServedPrecedence)
-        {
-            if (await table.Records.IsDeletedByUserAsync(_repositories, id, ct))
-                return true;
-        }
+            found.AddRange(await table.Records.GetTombstonesAsync(_repositories, id, ct));
 
-        return await _projection.IsStateSpanDeletedByUserAsync(id, ct);
+        found.AddRange(await _projection.GetStateSpanTombstonesAsync(id, ct));
+        return found;
     }
 
     /// <summary>

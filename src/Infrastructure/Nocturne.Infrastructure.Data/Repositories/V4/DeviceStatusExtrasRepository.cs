@@ -67,6 +67,24 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<Core.Models.StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default)
+    {
+        Guid low, high;
+        if (Guid.TryParse(id, out var guid))
+            (low, high) = (guid, guid);
+        else if (!Core.Models.MongoObjectId.TryGetGuidPrefixRange(id, out low, out high))
+            return [];
+
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        var table = ctx.Model.FindEntityType(typeof(Entities.V4.DeviceStatusExtrasEntity))!.GetTableName()!;
+        return await ctx.DeviceStatusExtras.IncludingDeleted().AsNoTracking()
+            .Where(e => e.DeletedAt != null && e.Id >= low && e.Id <= high)
+            .Select(e => new Core.Models.StoredTombstone(
+                table, e.Id, e.CorrelationId, EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty)))
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc />
     public async Task<DeviceStatusExtras?> GetByGuidRangeAsync(Guid low, Guid high, CancellationToken ct = default)
     {
         await using var ctx = await _contextFactory.CreateAsync(ct);

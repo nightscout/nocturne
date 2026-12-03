@@ -105,6 +105,9 @@ public interface IFoodRepository
     /// <returns>True if deleted, false if not found</returns>
     Task<bool> DeleteFoodAsync(string id, WriteOrigin origin, CancellationToken cancellationToken = default);
 
+    /// <summary>The deleted foods <paramref name="id"/> names, under any key a read by id resolves.</summary>
+    Task<IReadOnlyList<StoredTombstone>> GetFoodTombstonesAsync(string id, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Deletes the food entries a legacy <c>find</c> selects.
     /// </summary>

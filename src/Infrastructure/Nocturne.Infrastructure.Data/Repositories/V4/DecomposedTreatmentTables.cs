@@ -189,13 +189,17 @@ internal sealed class DecomposedTreatmentTable<T>(
         rowsOf(db).Add(row);
     }
 
-    internal override Task<List<string>> DeletedAsync(
+    internal override async Task<List<string>> DeletedAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct)
-        => rowsOf(db).IncludingDeleted().AsNoTracking()
+    {
+        var deleted = await rowsOf(db).IncludingDeleted().AsNoTracking()
             .Where(e => e.DeletedAt != null && e.LegacyId != null && legacyIds.Contains(e.LegacyId))
             .Select(e => e.LegacyId!)
             .Distinct()
             .ToListAsync(ct);
+        deleted.AddRange(await db.HeldKeysAsync<T>(RecreationBlockKind.LegacyId, legacyIds, ct));
+        return deleted;
+    }
 
     internal override Task<List<(string LegacyId, string? Fingerprint)>> FingerprintsFromSourceAsync(
         NocturneDbContext db, string source, string[] legacyIds, CancellationToken ct)

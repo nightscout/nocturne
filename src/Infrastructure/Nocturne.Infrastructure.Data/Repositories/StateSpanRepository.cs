@@ -525,6 +525,10 @@ public class StateSpanRepository : IStateSpanRepository
             .ToHashSet(StringComparer.Ordinal);
         var governingByOriginalId = await LoadGoverningSpansAsync(db, originalIds, cancellationToken);
         var hidden = await LoadHiddenGoverningSpansAsync(db, originalIds, governingByOriginalId, cancellationToken);
+        // An erased span leaves no row to govern its id, only a block, which forbids re-creating it as a
+        // user tombstone does (RecreationBlockStore).
+        var blocked = await db.HeldKeysAsync<StateSpanEntity>(
+            RecreationBlockKind.LegacyId, originalIds.Except(governingByOriginalId.Keys), cancellationToken);
         var live = governingByOriginalId.Values.Where(s => s.DeletedAt == null).ToList();
         var tracked = live.ToDictionary(s => s.Id);
         // A hidden row's superseder is hidden too, since it starts where the row ends.
@@ -572,6 +576,12 @@ public class StateSpanRepository : IStateSpanRepository
             }
 
             var entity = StateSpanMapper.ToEntity(stateSpan);
+            if (hasOriginalId && blocked.Contains(stateSpan.OriginalId!))
+            {
+                written.Add((entity, stateSpan, null));
+                continue;
+            }
+
             db.StateSpans.Add(entity);
             inserted.Add(entity);
             written.Add((entity, stateSpan, UpsertOutcome.Created));

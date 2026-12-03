@@ -76,6 +76,13 @@ public interface ITherapySettingsRepository : IProfileScopedRepository<TherapySe
     Task<IReadOnlyList<TherapySettings>> GetDocumentRowsAsync(string documentId, CancellationToken ct = default);
 
     /// <summary>
+    /// The deleted rows of the profile document <paramref name="id"/> names, read as
+    /// <see cref="GetDocumentRowsAsync(string, CancellationToken)"/> reads its live rows, with the deleted
+    /// rows whose own key <paramref name="id"/> is.
+    /// </summary>
+    Task<IReadOnlyList<Models.StoredTombstone>> GetDocumentTombstonesAsync(string id, CancellationToken ct = default);
+
+    /// <summary>
     /// <see cref="GetDocumentRowsAsync(string, CancellationToken)"/> for each of
     /// <paramref name="documentIds"/>, in one query. A document with no live row is absent.
     /// </summary>

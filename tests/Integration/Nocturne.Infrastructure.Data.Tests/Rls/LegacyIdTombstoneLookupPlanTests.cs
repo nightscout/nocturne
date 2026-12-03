@@ -6,6 +6,7 @@ using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
 
 namespace Nocturne.Infrastructure.Data.Tests.Rls;
 
@@ -105,6 +106,10 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
                     .DeletedAsync(db, [.. ids], CancellationToken.None)).ToHashSet();
             });
 
+    /// <summary>The last command that read the record table, ahead of the re-creation block lookup that follows it.</summary>
+    private static NpgsqlCommand TableRead(QueryPlans.LastReaderCapture capture) =>
+        capture.Commands.Last(c => !c.CommandText.Contains("recreation_blocks", StringComparison.Ordinal));
+
     private async Task AssertLookupAsync<TEntity>(string table, string columns, string valuesTemplate)
         where TEntity : class, IV4Entity
     {
@@ -133,7 +138,7 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
             "live rows and user tombstones block re-creation; system sweeps and unknown ids do not");
         blocks.DeletedByUser.Should().BeEquivalentTo(lookedUp.Where(id => id.StartsWith("user-")));
 
-        var plan = await QueryPlans.ExplainAsync(conn, capture.Command!);
+        var plan = await QueryPlans.ExplainAsync(conn, TableRead(capture));
         var indexes = plan.Descendants("Index Name").ToList();
         var nodes = plan.Descendants("Node Type").ToList();
 
@@ -172,7 +177,7 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
             lookedUp.Where(id => id.StartsWith("swept-") || id.StartsWith("user-")),
             "a row deleted by the system holds its id as a user tombstone does");
 
-        var plan = await QueryPlans.ExplainAsync(conn, capture.Command!);
+        var plan = await QueryPlans.ExplainAsync(conn, TableRead(capture));
 
         plan.Descendants("Node Type").Should().NotContain("Seq Scan", plan.ToString());
         plan.Descendants("Index Name").Should().Equal(

@@ -57,6 +57,14 @@ public interface ITreatmentService
     /// <param name="id">Treatment ID as the client sent it</param>
     Task<bool> IsTreatmentDeletedByUserAsync(string id, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The deleted treatment records and state spans <paramref name="id"/> names, under any key a read
+    /// by id resolves.
+    /// </summary>
+    /// <param name="id">Treatment ID as the client sent it</param>
+    /// <param name="cancellationToken">Cancels the lookup.</param>
+    Task<IReadOnlyList<StoredTombstone>> GetTreatmentTombstonesAsync(string id, CancellationToken cancellationToken = default);
+
     /// <summary>Treatments matching <paramref name="query"/>, in the order it asks for.</summary>
     Task<IEnumerable<Treatment>> QueryTreatmentsAsync(TreatmentQuery query, CancellationToken cancellationToken = default);
 

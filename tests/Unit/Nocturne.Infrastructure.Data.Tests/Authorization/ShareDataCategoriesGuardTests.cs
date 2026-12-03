@@ -49,6 +49,9 @@ public class ShareDataCategoriesGuardTests
         // evaluation that wrote it read in full, so it is not history.
         "alert_evaluated_readings", "dedup_reconcile_state", "google_health_work",
 
+        // The identities an erased record leaves to stop its re-creation: keys and provenance, no readings.
+        "recreation_blocks",
+
         // The owner's onboarding state.
         "setup_hub_additions", "setup_hub_items",
 
