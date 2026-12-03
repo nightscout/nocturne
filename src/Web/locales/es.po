@@ -1956,9 +1956,8 @@ msgstr "<0/> Copiar códigos de recuperación"
 msgid "Last pump sync"
 msgstr "Última sincronización de la bomba"
 
-#: src/lib/components/reports/BasalRateChart.svelte
-msgid "BASAL"
-msgstr "BASAL"
+#~ msgid "BASAL"
+#~ msgstr "BASAL"
 
 #~ msgid "Add Element"
 #~ msgstr "Añadir elemento"
@@ -5549,15 +5548,12 @@ msgstr "No se encontraron tratamientos basales ni bolos en este periodo"
 
 #. 0: basalRate.toFixed(2)
 #. 0: basalRate.toFixed(2)
-#. 0: defaultRate.toFixed(2)
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/GlucoseInspectionDialog.svelte
-#: src/lib/components/reports/BasalRateChart.svelte
 #, python-brace-format
 msgid "{0} U/hr"
 msgstr "{0} U/h"
 
-#: src/lib/components/reports/BasalRateChart.svelte
 #: src/lib/components/reports/BasalRatePercentileChart.svelte
 msgid "No basal data available"
 msgstr "No hay datos basales disponibles"
@@ -55990,7 +55986,7 @@ msgstr ""
 
 #: src/lib/components/teams/InviteDialog.svelte
 msgid "Invite"
-msgstr ""
+msgstr "Invitar"
 
 #: src/lib/components/teams/InviteDialog.svelte
 msgid "Each link is for one kind of person."
@@ -56158,7 +56154,7 @@ msgstr[1] ""
 
 #: src/lib/components/teams/TeamGroupDetail.svelte
 msgid "Could not add the people. No one was added. Try again."
-msgstr ""
+msgstr "No se ha podido añadir a las personas. No se ha añadido a nadie. Vuelve a intentarlo."
 
 #. 0: group.name
 #: src/lib/components/teams/TeamGroupDetail.svelte
@@ -56231,7 +56227,7 @@ msgstr ""
 
 #: src/lib/components/teams/TeamHeader.svelte
 msgid "<0/> Invite"
-msgstr ""
+msgstr "<0/> Invitar"
 
 #: src/lib/components/teams/TeamHeader.svelte
 msgid "More actions for the team"
@@ -56298,7 +56294,7 @@ msgstr ""
 
 #: src/lib/components/teams/TeamStaffSection.svelte
 msgid "Invite a staff member"
-msgstr ""
+msgstr "Invitar a un miembro del personal"
 
 #: src/lib/components/teams/TeamStaffSection.svelte
 msgid "No staff member matches the search."
@@ -56422,7 +56418,7 @@ msgstr ""
 #. 0: theirs.name
 #: src/lib/components/reports/custom/workspace/DraftConflict.svelte
 msgid "You have unsaved changes to a new report. Opening \"{0}\" replaces them."
-msgstr ""
+msgstr "Tienes cambios sin guardar en un informe nuevo. Si abres «{0}», se perderán."
 
 #. 0: theirs.name
 #: src/lib/components/reports/custom/workspace/DraftConflict.svelte
@@ -56451,11 +56447,11 @@ msgstr ""
 #. 0: unopened
 #: src/routes/(authenticated)/reports/custom/new/+page.svelte
 msgid "Nocturne could not open the ready-made report \"{0}\"."
-msgstr ""
+msgstr "Nocturne no ha podido abrir el informe predefinido «{0}»."
 
 #: src/routes/(authenticated)/reports/custom/new/+page.svelte
 msgid "Your new report"
-msgstr ""
+msgstr "Tu nuevo informe"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View the list of all Nightscout settings, including app pairing keys"
@@ -56468,7 +56464,7 @@ msgstr ""
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 msgid "Open as custom report"
-msgstr ""
+msgstr "Abrir como informe personalizado"
 
 #. 0: insulin
 #: src/lib/components/patient/InsulinActionTimeNote.svelte

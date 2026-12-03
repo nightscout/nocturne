@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Threading.Channels;
 using Nocturne.API.Multitenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -9,7 +10,6 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Repositories;
@@ -83,8 +83,6 @@ internal sealed class SampleDataSeeder
     private readonly IEntryService _entryService;
     private readonly ITreatmentService _treatmentService;
     private readonly ISleepService _sleepService;
-    private readonly IHeartRateService _heartRateService;
-    private readonly IStepCountService _stepCountService;
     private readonly ITrackerRepository _trackerRepository;
     private readonly IAlertRuleRepository _alertRules;
     private readonly IRuleScopeClassifier _scopeClassifier;
@@ -103,7 +101,6 @@ internal sealed class SampleDataSeeder
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<SampleDataSeeder> _logger;
 
-    private const int BatchSize = 500;
     internal const int MaxDays = 365;
 
     /// <summary>The newest history, written before the rest so a seeded tenant reads as current at once.</summary>
@@ -135,8 +132,6 @@ internal sealed class SampleDataSeeder
         IEntryService entryService,
         ITreatmentService treatmentService,
         ISleepService sleepService,
-        IHeartRateService heartRateService,
-        IStepCountService stepCountService,
         ITrackerRepository trackerRepository,
         IAlertRuleRepository alertRules,
         IRuleScopeClassifier scopeClassifier,
@@ -161,8 +156,6 @@ internal sealed class SampleDataSeeder
         _entryService = entryService;
         _treatmentService = treatmentService;
         _sleepService = sleepService;
-        _heartRateService = heartRateService;
-        _stepCountService = stepCountService;
         _trackerRepository = trackerRepository;
         _alertRules = alertRules;
         _scopeClassifier = scopeClassifier;
@@ -294,20 +287,20 @@ internal sealed class SampleDataSeeder
             {
                 ct.ThrowIfCancellationRequested();
 
-                var records = RecordsOf(step, clock, config, dataSource);
-                if (records.HasCgmReading)
+                var readings = ReadingsOf(step, config);
+                if (readings.Count > 0)
                     episodeTracker.Observe(step.Entry.Mills.ToUtcDateTime(), step.Entry.Sgv);
-                foreach (var treatment in records.Treatments)
+                foreach (var treatment in step.Treatments)
                 {
                     if (treatment.EventType == TreatmentTypes.Carbs && treatment.FoodType is { Length: > 0 })
                         mealCarbLinks.Add((treatment.Mills.ToUtcDateTime(), treatment.FoodType));
                 }
 
-                entryCount += records.Entries.Count;
-                treatmentCount += records.Treatments.Count;
-                deviceStatusCount += records.Status is null ? 0 : 1;
+                entryCount += readings.Count + step.ExtraEntries.Count;
+                treatmentCount += step.Treatments.Count;
+                deviceStatusCount += DemoDeviceStatusGenerator.Cycles(step) ? 1 : 0;
                 if (step.Utc >= newestFrom)
-                    newest.Add(records);
+                    newest.Add(RecordsOf(step, readings, clock, config, dataSource));
             }
 
             await _history.WriteAsync(newest, dataSource, ct);
@@ -360,21 +353,7 @@ internal sealed class SampleDataSeeder
 
         if (includeGlucose)
         {
-            var older = new SampleDataChunk();
-            foreach (var step in Generator(config, clock).GenerateHistoricalTimeline(seedEnd).TakeWhile(s => s.Utc < newestFrom))
-            {
-                ct.ThrowIfCancellationRequested();
-
-                older.Add(RecordsOf(step, clock, config, dataSource));
-                if (older.Entries.Count >= SampleDataHistoryWriter.ChunkSize)
-                {
-                    await _history.WriteAsync(older, dataSource, ct);
-                    older = new SampleDataChunk();
-                }
-            }
-
-            if (!older.IsEmpty)
-                await _history.WriteAsync(older, dataSource, ct);
+            await WriteOlderAsync(config, clock, seedEnd, newestFrom, dataSource, ct);
             await _history.CompleteAsync(ct);
 
             await StampTempBasalScheduledRatesAsync(clock, dataSource, config.BasalRate, ct);
@@ -425,13 +404,70 @@ internal sealed class SampleDataSeeder
             foodCount, stateSpanCount, notificationCount);
     }
 
+    /// <summary>
+    /// Writes the history before <paramref name="newestFrom"/> from a second run of the simulation, generated on a
+    /// producer that keeps at most two chunks ahead of the writes, so generating a chunk overlaps writing the last.
+    /// </summary>
+    private async Task WriteOlderAsync(
+        DemoModeConfiguration config, SeedingClock clock, DateTime seedEnd, DateTime newestFrom, string dataSource,
+        CancellationToken ct)
+    {
+        var chunks = Channel.CreateBounded<SampleDataChunk>(2);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var producer = Task.Run(
+            async () =>
+            {
+                var older = new SampleDataChunk();
+                foreach (var step in Generator(config, clock).GenerateHistoricalTimeline(seedEnd).TakeWhile(s => s.Utc < newestFrom))
+                {
+                    stop.Token.ThrowIfCancellationRequested();
+                    older.Add(RecordsOf(step, clock, config, dataSource));
+                    if (older.Entries.Count >= SampleDataHistoryWriter.ChunkSize)
+                    {
+                        await chunks.Writer.WriteAsync(older, stop.Token);
+                        older = new SampleDataChunk();
+                    }
+                }
+
+                if (!older.IsEmpty)
+                    await chunks.Writer.WriteAsync(older, stop.Token);
+            },
+            stop.Token);
+        _ = producer.ContinueWith(
+            done => chunks.Writer.TryComplete(done.Exception?.GetBaseException()), TaskScheduler.Default);
+
+        try
+        {
+            await foreach (var chunk in chunks.Reader.ReadAllAsync(ct))
+            {
+                // A chunk already buffered is read without a look at the token.
+                ct.ThrowIfCancellationRequested();
+                await _history.WriteAsync(chunk, dataSource, ct);
+            }
+        }
+        finally
+        {
+            await stop.CancelAsync();
+        }
+
+        await producer;
+    }
+
     /// <summary>What one timeline step stores, stamped with <paramref name="dataSource"/>.</summary>
     internal static StepRecords RecordsOf(
-        DemoTimeStep step, SeedingClock clock, DemoModeConfiguration config, string dataSource)
-    {
-        var readings = config.Archetype is null
+        DemoTimeStep step, SeedingClock clock, DemoModeConfiguration config, string dataSource) =>
+        RecordsOf(step, ReadingsOf(step, config), clock, config, dataSource);
+
+    /// <summary>The glucose readings <paramref name="step"/> stores.</summary>
+    private static IReadOnlyList<Entry> ReadingsOf(DemoTimeStep step, DemoModeConfiguration config) =>
+        config.Archetype is null
             ? DemoCoverageSeeds.CgmReadings(step)
             : DemoCoverageSeeds.PrimaryReadings(step);
+
+    private static StepRecords RecordsOf(
+        DemoTimeStep step, IReadOnlyList<Entry> readings, SeedingClock clock, DemoModeConfiguration config,
+        string dataSource)
+    {
         List<Entry> entries = [.. readings, .. step.ExtraEntries];
         foreach (var entry in entries)
         {
@@ -447,7 +483,7 @@ internal sealed class SampleDataSeeder
         // Deterministic legacy id, so a re-seed skips the statuses it already wrote.
         status?.Id = status.Mills.ToString("x24");
 
-        return new StepRecords(entries, step.Treatments, status, readings.Count > 0);
+        return new StepRecords(entries, step.Treatments, status);
     }
 
     private static int EntryKindCode(string? type) => type switch
@@ -467,8 +503,7 @@ internal sealed class SampleDataSeeder
     internal sealed record StepRecords(
         IReadOnlyList<Entry> Entries,
         IReadOnlyList<Treatment> Treatments,
-        DeviceStatus? Status,
-        bool HasCgmReading);
+        DeviceStatus? Status);
 
     /// <summary>The simulation every seed of <paramref name="days"/> days of <paramref name="archetype"/> runs.</summary>
     internal static DemoModeConfiguration ConfigurationFor(int days, DemoArchetype? archetype = null) =>
@@ -540,10 +575,7 @@ internal sealed class SampleDataSeeder
             stepCounts.AddRange(daySteps.Where(s => s.Timestamp <= clock.UtcNow));
         }
 
-        foreach (var batch in heartRates.Chunk(BatchSize))
-            await _heartRateService.CreateHeartRatesAsync(batch, ct);
-        foreach (var batch in stepCounts.Chunk(BatchSize))
-            await _stepCountService.CreateStepCountsAsync(batch, ct);
+        await _history.WriteActivityAsync(heartRates, stepCounts, ct);
 
         return (heartRates.Count, stepCounts.Count);
     }

@@ -32,4 +32,15 @@ internal sealed class RecordingHistoryWriter(ITreatmentService? treatments = nul
         Completions++;
         return Task.CompletedTask;
     }
+
+    public List<HeartRate> HeartRates { get; } = [];
+
+    public List<StepCount> Steps { get; } = [];
+
+    public Task WriteActivityAsync(IReadOnlyList<HeartRate> heartRates, IReadOnlyList<StepCount> steps, CancellationToken ct)
+    {
+        HeartRates.AddRange(heartRates);
+        Steps.AddRange(steps);
+        return Task.CompletedTask;
+    }
 }

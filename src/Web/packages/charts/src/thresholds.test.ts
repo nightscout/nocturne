@@ -103,7 +103,7 @@ describe("resolveChartThresholds", () => {
 
   it("is what the dashboard chart carries", () => {
     const supplied = { high: 160, glucoseYMax: 0, targetLow: 90 };
-    expect(transformChartData({ thresholds: supplied }).thresholds).toEqual(
+    expect(transformChartData({ maxBasalRate: 0, thresholds: supplied }).thresholds).toEqual(
       resolveChartThresholds(supplied)
     );
   });

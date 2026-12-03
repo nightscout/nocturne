@@ -1933,9 +1933,8 @@ msgstr ""
 msgid "Last pump sync"
 msgstr ""
 
-#: src/lib/components/reports/BasalRateChart.svelte
-msgid "BASAL"
-msgstr ""
+#~ msgid "BASAL"
+#~ msgstr ""
 
 #~ msgid "Add Element"
 #~ msgstr ""
@@ -5454,14 +5453,11 @@ msgstr ""
 
 #. 0: basalRate.toFixed(2)
 #. 0: basalRate.toFixed(2)
-#. 0: defaultRate.toFixed(2)
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/GlucoseInspectionDialog.svelte
-#: src/lib/components/reports/BasalRateChart.svelte
 msgid "{0} U/hr"
 msgstr ""
 
-#: src/lib/components/reports/BasalRateChart.svelte
 #: src/lib/components/reports/BasalRatePercentileChart.svelte
 msgid "No basal data available"
 msgstr ""

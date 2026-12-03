@@ -131,6 +131,7 @@ export function chartData(scenario: Scenario): TransformedChartData {
 		cobSeries,
 		maxIob: Math.max(1, ...iobSeries.map((p) => p.value)),
 		maxCob: Math.max(10, ...cobSeries.map((p) => p.value)),
+		maxBasalRate: 0,
 	};
 	return transformChartData(dto);
 }

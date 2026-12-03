@@ -16,6 +16,7 @@ const thresholds = { low: 70, high: 180, veryLow: 54, veryHigh: 250, glucoseYMax
 
 const props = (style: Partial<Props["style"]> = {}, rest: Partial<Props> = {}): Props => ({
   chartData: transformChartData({
+    maxBasalRate: 0,
     glucoseData: readings,
     thresholds,
   }),
@@ -54,7 +55,16 @@ describe("PlotSnapshot", () => {
   it("draws the readings in the window and the two either side of it", () => {
     const twoDays = Array.from({ length: 48 * 12 }, (_, i) => ({ time: now - i * 5 * 60 * 1000, sgv: 120 }));
     const html = snapshot(
-      props({}, { chartData: transformChartData({ glucoseData: twoDays, thresholds }) })
+      props(
+        {},
+        {
+          chartData: transformChartData({
+            maxBasalRate: 0,
+            glucoseData: twoDays,
+            thresholds,
+          }),
+        }
+      )
     );
 
     // 12 h of 5-minute readings, both ends included, and two before the window's start.

@@ -41,6 +41,14 @@ public class DemoSampleSeedJobTests
     }
 
     [Fact]
+    public void At_most_two_seeds_run_at_once()
+    {
+        IScheduledJob job = new DemoSampleSeedJob(_logger);
+
+        job.MaxConcurrency.Should().Be(2, "a clinic reset seeding every person leaves the other slots to the other jobs");
+    }
+
+    [Fact]
     public async Task A_seed_requested_again_after_it_was_given_up_runs()
     {
         _tenants.Setup(t => t.GetAsync(Tenant.TenantId, It.IsAny<CancellationToken>())).ReturnsAsync((TenantRecord?)null);

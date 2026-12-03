@@ -1933,9 +1933,8 @@ msgstr "<0/> Zkopírovat obnovovací kódy"
 msgid "Last pump sync"
 msgstr "Poslední synchronizace pumpy"
 
-#: src/lib/components/reports/BasalRateChart.svelte
-msgid "BASAL"
-msgstr "BAZÁL"
+#~ msgid "BASAL"
+#~ msgstr "BAZÁL"
 
 #~ msgid "Add Element"
 #~ msgstr "Přidat prvek"
@@ -5454,14 +5453,11 @@ msgstr "V tomto období nebyly nalezeny žádné bazální dávky ani bolusy"
 
 #. 0: basalRate.toFixed(2)
 #. 0: basalRate.toFixed(2)
-#. 0: defaultRate.toFixed(2)
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/GlucoseInspectionDialog.svelte
-#: src/lib/components/reports/BasalRateChart.svelte
 msgid "{0} U/hr"
 msgstr "{0} U/h"
 
-#: src/lib/components/reports/BasalRateChart.svelte
 #: src/lib/components/reports/BasalRatePercentileChart.svelte
 msgid "No basal data available"
 msgstr "Nejsou k dispozici žádná data o bazálu"

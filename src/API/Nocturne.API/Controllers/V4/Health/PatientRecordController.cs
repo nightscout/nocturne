@@ -303,7 +303,8 @@ public class PatientRecordController : ControllerBase
     }
 
     /// <summary>
-    /// Create a new patient insulin
+    /// Create a new patient insulin. It is primary when sent as primary, or when it is current, has an
+    /// action time and no current primary insulin shares its role.
     /// </summary>
     [HttpPost("insulins")]
     [RequireScope(Scope.TherapyReadWrite)]
@@ -313,6 +314,8 @@ public class PatientRecordController : ControllerBase
         [FromBody] PatientInsulin model,
         CancellationToken cancellationToken = default)
     {
+        model.IsPrimary = model.IsPrimary
+            || model.TakesPrimaryAmong(await _insulinRepo.GetCurrentAsync(cancellationToken));
         var created = await _insulinRepo.CreateAsync(model, WriteOrigin.Live, cancellationToken);
         if (created.IsPrimary)
             await _insulinRepo.SetPrimaryAsync(created.Id, cancellationToken);
