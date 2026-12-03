@@ -102,7 +102,7 @@ const PAYLOADS: Partial<Record<WrappedSlideKind, Omit<WrappedSlide, "kind" | "ch
   [K.SignatureBolus]: { signatureBolus: { units: 2.5, times: 70, sizes: [2.5, 3, 1] } },
   [K.Teacup]: { teacup: { units: 14_000, millilitres: 140 } },
   [K.Tower]: { tower: { readings: 98_765, metres: 98.8, landmark: WrappedLandmark.StatueOfLiberty, landmarkMetres: 93 } },
-  [K.Steps]: { steps: { total: 3_200_000, km: 2_300, route: WrappedRoute.LondonToRome, routeKm: 1_900, daily: [] } },
+  [K.Steps]: { steps: { total: 3_200_000, km: 2_300, route: WrappedRoute.ParisToRome, routeKm: 1_420, daily: [] } },
   [K.TimeZones]: { timeZones: { count: 3, home: "Europe/London", zones: [], trips: [] } },
   [K.Heartbeats]: { heartbeats: { total: 37_000_000, perReading: 370 } },
   [K.Compression]: { compression: { count: 23 } },
