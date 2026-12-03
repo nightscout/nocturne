@@ -131,7 +131,11 @@ internal sealed class RollingFiguresDataset : ReportDataset<RollingFiguresParame
         {
             await span.Cache.GlucoseAsync(span, cancellationToken);
             if (span.HasScope(Scope.TreatmentsRead) && GlucoseStatisticsDataset.WantsInsulin(span.Fields))
+            {
                 await span.Cache.InsulinAsync(span, cancellationToken);
+                if (span.HasScope(Scope.TherapyRead))
+                    await span.Cache.BasalScheduleAsync(span, cancellationToken);
+            }
         });
 
     /// <summary>A source the run's cache holds no read of: each window reads its own range.</summary>
@@ -176,6 +180,9 @@ internal sealed class RollingFiguresDataset : ReportDataset<RollingFiguresParame
         })),
     ];
 
+    /// <summary>The fields of a point beside its time: <see cref="ValueFields"/>, and the mark that says their basal is not exact.</summary>
+    private static readonly IReadOnlyList<ReportField> RowFigures = [.. ValueFields, GlucoseStatisticsDataset.BasalEstimatedField];
+
     public override string Label => "Rolling figures";
 
     public override string Description => "The figures of another dataset for a number of days before each point.";
@@ -185,7 +192,7 @@ internal sealed class RollingFiguresDataset : ReportDataset<RollingFiguresParame
     public override IReadOnlyList<ReportField> Fields { get; } =
     [
         new(TimeField, "Time", ReportFieldKind.Time, null, "The time of the point, in Unix milliseconds. The figures in the row are for the days before this time."),
-        .. ValueFields,
+        .. RowFigures,
     ];
 
     public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
@@ -259,10 +266,10 @@ internal sealed class RollingFiguresDataset : ReportDataset<RollingFiguresParame
             var output = await source.Dataset.RunAsync(Over(end - window, end), cancellationToken);
             var figures = output.Rows.Count > 0 ? output.Rows[0] : new Dictionary<string, object?>();
             var row = new Dictionary<string, object?> { [TimeField] = end.ToUnixTimeMilliseconds() };
-            foreach (var field in ValueFields.Where(f => figures.ContainsKey(f.Name)))
+            foreach (var field in RowFigures.Where(f => figures.ContainsKey(f.Name)))
                 row[field.Name] = figures[field.Name];
             rows.Add(row);
-            omitted = [.. output.Omitted.Where(o => ValueFields.Any(f => f.Name == o.Field))];
+            omitted = [.. output.Omitted.Where(o => RowFigures.Any(f => f.Name == o.Field))];
         }
 
         var clock = request.Clock;

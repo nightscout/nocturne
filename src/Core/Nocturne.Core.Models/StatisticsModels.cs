@@ -1829,6 +1829,13 @@ public class InsulinDeliveryStatistics
     public int BasalInjectionCount { get; set; }
 
     /// <summary>
+    /// True when <see cref="TotalBasal"/> may be less than the basal the pump delivered: some of the time
+    /// no delivery record covers has no basal schedule in force, or the reader did not read the schedule
+    /// because its caller may not read therapy settings.
+    /// </summary>
+    public bool IsBasalEstimated { get; set; }
+
+    /// <summary>
     /// The manual boluses that make up <see cref="ManualBolus"/>, one record per counted bolus.
     /// Filled only when the caller asks for them and holds treatments.read; null otherwise.
     /// </summary>
@@ -1917,6 +1924,9 @@ public class DailyBasalBolusRatioResponse
     /// by it. Not the length of the requested window.
     /// </summary>
     public int DaysWithData { get; set; }
+
+    /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for every day's <see cref="DailyBasalBolusRatioData.Basal"/>.</summary>
+    public bool IsBasalEstimated { get; set; }
 
     /// <summary>Why <see cref="DailyData"/> is empty; null when the tenant's timezone resolved.</summary>
     public TimeZoneUnavailableReason? TimeZoneUnavailableReason { get; set; }
@@ -2044,6 +2054,9 @@ public class BasalAnalysisResponse
     public string StartDate { get; set; } = string.Empty;
 
     public string EndDate { get; set; } = string.Empty;
+
+    /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for <see cref="BasalStats.TotalDelivered"/> and the rates.</summary>
+    public bool IsBasalEstimated { get; set; }
 
     /// <summary>
     /// Why <see cref="HourlyPercentiles"/> is empty; null when the tenant's timezone resolved. The
@@ -2183,6 +2196,9 @@ public class HourlyInsulinDeliveryResponse
     /// End date of the analysis period
     /// </summary>
     public string EndDate { get; set; } = string.Empty;
+
+    /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for the basal of every hour.</summary>
+    public bool IsBasalEstimated { get; set; }
 
     /// <summary>Why <see cref="Hours"/> is empty; null when the tenant's timezone resolved.</summary>
     public TimeZoneUnavailableReason? TimeZoneUnavailableReason { get; set; }
