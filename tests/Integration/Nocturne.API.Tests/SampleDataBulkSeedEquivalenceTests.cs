@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Controllers.V4.DevOnly;
@@ -11,12 +13,15 @@ using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
+using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Xunit;
 using Xunit.Abstractions;
@@ -24,16 +29,19 @@ using Xunit.Abstractions;
 namespace Nocturne.API.Tests;
 
 /// <summary>
-/// A tenant seeded through <see cref="SampleDataHistoryWriter"/>, newest day first, reads the same as one seeded in the
-/// same seeder order but with its whole generated history written through the upload services in time order, 500
-/// records a batch, once the seeder completes the history.
+/// A tenant seeded through <see cref="SampleDataHistoryWriter"/>, newest day first and by array inserts, reads the same,
+/// and stores the same rows, as one seeded in the same seeder order but with its whole generated history and activity
+/// written through the upload services in time order, 500 records a batch, once the seeder completes the history.
+/// Both arms suspend the pump for a while on the second day, so the pump-mode spans the bulk arm folds only when it
+/// completes are compared too.
 /// </summary>
 /// <remarks>
 /// Row ids, correlation ids and write times are minted per write and so left out. A device id is minted per tenant,
-/// so a row's device is compared by what it names: its category, manufacturer, model and serial.
+/// so a row's device is compared by what it names: its category, manufacturer, model and serial. A stored row is
+/// compared without any value that is an id, and without its write times.
 /// </remarks>
 [Collection(ApiIntegrationShards.Five)]
-public sealed class SampleDataBulkSeedEquivalenceTests(
+public sealed partial class SampleDataBulkSeedEquivalenceTests(
     ApiIntegrationTestFixture fixture,
     ITestOutputHelper output) : ApiIntegrationTestBase(fixture, output)
 {
@@ -50,6 +58,14 @@ public sealed class SampleDataBulkSeedEquivalenceTests(
         "createdAt", "updatedAt", "modifiedAt", "openedArrival", "timeOfAnalysis",
     };
 
+    private static readonly HashSet<string> WriteTimes = new(StringComparer.Ordinal)
+    {
+        "sys_created_at", "sys_updated_at", "created_at", "updated_at", "opened_arrival",
+    };
+
+    private static readonly DateTime SuspendedFrom = Now.UtcDateTime.AddDays(-2);
+    private static readonly DateTime SuspendedTo = SuspendedFrom.AddMinutes(90);
+
     [Fact]
     [Trait("Category", "Integration")]
     public async Task A_bulk_seeded_tenant_reads_as_one_seeded_through_the_upload_services()
@@ -63,6 +79,7 @@ public sealed class SampleDataBulkSeedEquivalenceTests(
         var bulkReads = await ReadAsync(bulk);
         var referenceReads = await ReadAsync(reference);
 
+        bulkReads.Keys.Should().BeEquivalentTo(referenceReads.Keys, "both seeds store rows in the same tables");
         var differences = referenceReads
             .Select(read => Difference(read.Key, bulkReads[read.Key], read.Value))
             .OfType<string>()
@@ -85,10 +102,11 @@ public sealed class SampleDataBulkSeedEquivalenceTests(
     {
         await using var scope = TenantJobScope.Open(Fixture.Services, tenant, Actor);
         var time = new FakeTimeProvider(Now);
-        var seeder = reference
-            ? ActivatorUtilities.CreateInstance<SampleDataSeeder>(
-                scope.ServiceProvider, time, (ISampleDataHistoryWriter)new UploadServicesWriter(scope.ServiceProvider))
-            : ActivatorUtilities.CreateInstance<SampleDataSeeder>(scope.ServiceProvider, time);
+        ISampleDataHistoryWriter writer = reference
+            ? new UploadServicesWriter(scope.ServiceProvider)
+            : ActivatorUtilities.CreateInstance<SampleDataHistoryWriter>(scope.ServiceProvider);
+        var seeder = ActivatorUtilities.CreateInstance<SampleDataSeeder>(
+            scope.ServiceProvider, time, (ISampleDataHistoryWriter)new SuspendingWriter(writer));
         await seeder.SeedAsync(tenant, Days, ownerSubjectId: null);
     }
 
@@ -137,10 +155,85 @@ public sealed class SampleDataBulkSeedEquivalenceTests(
                 : $"no stored device";
         }
 
-        return reads.ToDictionary(
+        var compared = reads.ToDictionary(
             read => read.Key,
             read => read.Value.Select(row => Scrubbed(row, named)?.ToJsonString() ?? "null").Order(StringComparer.Ordinal).ToList());
+        foreach (var (table, rows) in await StoredRowsAsync(services))
+            compared[$"stored {table}"] = rows;
+        return compared;
     }
+
+    /// <summary>
+    /// Every row the tenant holds in the tables a history writer writes, without ids and write times: the V4 records,
+    /// their duplicate links, the state spans and the activity series.
+    /// </summary>
+    private static async Task<Dictionary<string, List<string>>> StoredRowsAsync(IServiceProvider services)
+    {
+        await using var db = await services.GetRequiredService<INocturneDbContextFactory>().CreateAsync();
+        Type[] written =
+        [
+            .. V4RecordTables.All.Select(t => t.Entity),
+            typeof(LinkedRecordEntity), typeof(StateSpanEntity), typeof(HeartRateEntity), typeof(StepCountEntity),
+        ];
+        var tables = written
+            .Select(type => db.Model.FindEntityType(type)!.GetTableName()!)
+            .Distinct()
+            .Order(StringComparer.Ordinal);
+        var stored = new Dictionary<string, List<string>>();
+        foreach (var table in tables)
+        {
+#pragma warning disable EF1002 // The table names come from the EF model.
+            var rows = await db.Database.SqlQueryRaw<string>($"SELECT to_jsonb(t)::text AS \"Value\" FROM {table} t").ToListAsync();
+#pragma warning restore EF1002
+            if (rows.Count > 0)
+                stored[table] = [.. rows.Select(row => WithoutIds(JsonNode.Parse(row))?.ToJsonString() ?? "null").Order(StringComparer.Ordinal)];
+        }
+
+        return stored;
+    }
+
+    private static JsonNode? WithoutIds(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                foreach (var key in obj.Select(p => p.Key).ToList())
+                {
+                    if (WriteTimes.Contains(key) || IsId(obj[key]))
+                        obj.Remove(key);
+                    else if (Masked(obj[key]) is { } masked)
+                        obj[key] = masked;
+                    else
+                        WithoutIds(obj[key]);
+                }
+                break;
+            case JsonArray array:
+                for (var i = array.Count - 1; i >= 0; i--)
+                {
+                    if (IsId(array[i]))
+                        array.RemoveAt(i);
+                    else if (Masked(array[i]) is { } masked)
+                        array[i] = masked;
+                    else
+                        WithoutIds(array[i]);
+                }
+                break;
+        }
+
+        return node;
+    }
+
+    private static bool IsId(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<string>(out var text) && Guid.TryParse(text, out _);
+
+    /// <summary>A text holding an id among other words (<c>pump-suspended:{id}</c>), with the id masked.</summary>
+    private static JsonValue? Masked(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<string>(out var text) && EmbeddedId().IsMatch(text)
+            ? JsonValue.Create(EmbeddedId().Replace(text, "{id}"))
+            : null;
+
+    [GeneratedRegex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")]
+    private static partial Regex EmbeddedId();
 
     private static string? Difference(string read, List<string> bulk, List<string> reference)
     {
@@ -178,17 +271,45 @@ public sealed class SampleDataBulkSeedEquivalenceTests(
                         obj.Remove(key);
                     else if (DeviceKeys.Contains(key) && obj[key] is JsonValue value && value.TryGetValue<string>(out var id))
                         obj[key] = named[id];
+                    else if (Masked(obj[key]) is { } masked)
+                        obj[key] = masked;
                     else
                         Scrubbed(obj[key], named);
                 }
                 break;
             case JsonArray array:
-                foreach (var item in array)
-                    Scrubbed(item, named);
+                for (var i = 0; i < array.Count; i++)
+                {
+                    if (Masked(array[i]) is { } masked)
+                        array[i] = masked;
+                    else
+                        Scrubbed(array[i], named);
+                }
                 break;
         }
 
         return node;
+    }
+
+    /// <summary>Marks the pump suspended in the statuses from <see cref="SuspendedFrom"/> to <see cref="SuspendedTo"/>.</summary>
+    private sealed class SuspendingWriter(ISampleDataHistoryWriter inner) : ISampleDataHistoryWriter
+    {
+        public Task WriteAsync(SampleDataChunk chunk, string dataSource, CancellationToken ct)
+        {
+            foreach (var status in chunk.Statuses)
+            {
+                var at = DateTimeOffset.FromUnixTimeMilliseconds(status.Mills).UtcDateTime;
+                if (at >= SuspendedFrom && at < SuspendedTo && status.Pump?.Status is { } pump)
+                    pump.Suspended = true;
+            }
+
+            return inner.WriteAsync(chunk, dataSource, ct);
+        }
+
+        public Task CompleteAsync(CancellationToken ct) => inner.CompleteAsync(ct);
+
+        public Task WriteActivityAsync(IReadOnlyList<HeartRate> heartRates, IReadOnlyList<StepCount> steps, CancellationToken ct) =>
+            inner.WriteActivityAsync(heartRates, steps, ct);
     }
 
     /// <summary>
@@ -259,6 +380,15 @@ public sealed class SampleDataBulkSeedEquivalenceTests(
                     statuses.Clear();
                 }
             }
+        }
+
+        public async Task WriteActivityAsync(
+            IReadOnlyList<HeartRate> heartRates, IReadOnlyList<StepCount> steps, CancellationToken ct)
+        {
+            foreach (var batch in heartRates.Chunk(BatchSize))
+                await services.GetRequiredService<IHeartRateService>().CreateHeartRatesAsync(batch, ct);
+            foreach (var batch in steps.Chunk(BatchSize))
+                await services.GetRequiredService<IStepCountService>().CreateStepCountsAsync(batch, ct);
         }
     }
 }

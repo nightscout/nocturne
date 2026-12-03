@@ -10,7 +10,6 @@ using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Repositories;
@@ -86,8 +85,6 @@ internal sealed class SampleDataSeederHarness : IDisposable
             entries.Object,
             treatments.Object,
             sleep.Object,
-            Mock.Of<IHeartRateService>(),
-            Mock.Of<IStepCountService>(),
             Mock.Of<ITrackerRepository>(),
             new AlertRuleRepository(contexts, Time),
             Mock.Of<IRuleScopeClassifier>(),
