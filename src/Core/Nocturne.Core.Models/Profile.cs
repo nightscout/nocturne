@@ -175,6 +175,11 @@ public class Profile
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonElement? ProfileFingerprints { get; set; }
 
+    /// <summary>NSClient's own id for the document, served as uploaded, which Nightscout's socket <c>dbAdd</c> finds a re-sent profile by.</summary>
+    [JsonPropertyName("NSCLIENT_ID")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? NsClientId { get; set; }
+
     /// <summary>
     /// Whether this profile is managed by an external service (e.g. Glooko)
     /// </summary>

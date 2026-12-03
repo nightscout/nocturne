@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { io, type Socket } from "socket.io-client";
 import { minutesAgo, postEntries, postTreatments, sgvSeries } from "../helpers/data.ts";
@@ -21,11 +22,29 @@ interface RetroUpdate {
   devicestatus?: { device?: string; mills?: number }[];
 }
 
-const READ_SCOPES = ["glucose.read", "treatments.read", "devices.read", "therapy.read", "food.read"];
+/** Everything Nightscout's `*:*:read` reads, which a classic socket needs to be sent the full data on authorize. */
+const READ_SCOPES = [
+  "glucose.read",
+  "treatments.read",
+  "devices.read",
+  "therapy.read",
+  "food.read",
+  "alerts.read",
+  "reports.read",
+  "identity.read",
+  "heartrate.read",
+  "stepcount.read",
+  "sleep.read",
+];
+
+interface StoredTreatment {
+  _id?: string;
+  notes?: string;
+}
 
 /**
  * A classic Nightscout socket client, connected the way LoopFollow connects: its access token in
- * the handshake query, then an `authorize` naming it as `secret` and taking no acknowledgement.
+ * the handshake query, then an `authorize` naming it as `secret`.
  */
 class ClassicSocket {
   readonly updates: unknown[] = [];
@@ -40,21 +59,33 @@ class ClassicSocket {
     socket.on("retroUpdate", (payload: RetroUpdate) => this.retroUpdates.push(payload));
   }
 
-  static async authorize(tenant: Tenant, token: string): Promise<ClassicSocket> {
+  static async connect(tenant: Tenant, query: Record<string, string> = {}): Promise<ClassicSocket> {
     const socket = io(`http://127.0.0.1:${env.webPort}`, {
       transports: ["websocket"],
       reconnection: false,
       extraHeaders: { "x-forwarded-host": tenant.host },
-      query: { token },
+      query,
     });
     const client = new ClassicSocket(socket);
     await new Promise<void>((resolve, reject) => {
       socket.once("connect", resolve);
       socket.once("connect_error", reject);
     });
-    const ack = await socket.timeout(10_000).emitWithAck("authorize", { client: "LoopFollow", history: 1, secret: token });
-    expect(ack).toMatchObject({ read: true });
     return client;
+  }
+
+  static async authorize(tenant: Tenant, token: string): Promise<ClassicSocket> {
+    const client = await ClassicSocket.connect(tenant, { token });
+    client.ack = await client.send("authorize", { client: "LoopFollow", history: 1, secret: token });
+    return client;
+  }
+
+  /** What `authorize` acked. */
+  ack: unknown;
+
+  /** Sends `event` and resolves to its ack. */
+  send(event: string, message: unknown): Promise<unknown> {
+    return this.socket.timeout(10_000).emitWithAck(event, message);
   }
 
   get deltas(): Delta[] {
@@ -69,7 +100,7 @@ class ClassicSocket {
 
   /** Asks for the retro device status the way the Nightscout web client does, and resolves to the ack. */
   loadRetro(): Promise<unknown> {
-    return this.socket.timeout(10_000).emitWithAck("loadRetro", { loadedMills: Date.now() });
+    return this.send("loadRetro", { loadedMills: Date.now() });
   }
 
   waitForDelta(matches: (delta: Delta) => boolean, what: string): Promise<Delta> {
@@ -100,6 +131,10 @@ describe("classic Nightscout socket", () => {
     tenant = await seedTenant();
     follower = await ClassicSocket.authorize(tenant, await grantToken(tenant));
     await eventually(async () => follower.connected, { what: "the connected event" });
+  });
+
+  it("acks the follower read and no write", () => {
+    expect(follower.ack).toEqual({ read: true, write: false, write_treatment: false });
   });
 
   afterAll(() => follower?.close());
@@ -187,8 +222,10 @@ describe("classic Nightscout socket", () => {
     });
     const glucoseOnly = await ClassicSocket.authorize(tenant, grant.token);
     try {
+      expect(glucoseOnly.ack).toEqual({ read: false, write: false, write_treatment: false });
       expect(await glucoseOnly.loadRetro()).toEqual({ result: "Not permitted" });
       expect(glucoseOnly.retroUpdates).toEqual([]);
+      expect(glucoseOnly.fullUpdates).toEqual([]);
     } finally {
       glucoseOnly.close();
     }
@@ -205,6 +242,80 @@ describe("classic Nightscout socket", () => {
       expect(clamped.deltas).toEqual([]);
     } finally {
       clamped.close();
+    }
+  });
+});
+
+// AAPS 3.4's NSClient v1 uploads through the socket: it authorizes with the SHA-1 of its API secret,
+// needs `write` and `write_treatment` in the ack, sends each record with `dbAdd` and reads the stored
+// `_id` from the ack, and deletes with `dbRemove`.
+describe("classic Nightscout socket writes, as AAPS sends them", () => {
+  let tenant: Tenant;
+  let aaps: ClassicSocket;
+
+  const storedWithNotes = async (notes: string) =>
+    tenant.api.ok<StoredTreatment[]>("GET", `/api/v1/treatments.json?find[notes]=${encodeURIComponent(notes)}&count=10`);
+
+  beforeAll(async () => {
+    tenant = await seedTenant();
+    const grant = await tenant.api.ok<DirectGrant>("POST", "/api/auth/direct-grants", { label: "e2e AAPS", scopes: ["*"] });
+    aaps = await ClassicSocket.connect(tenant);
+    aaps.ack = await aaps.send("authorize", {
+      client: "AndroidAPS",
+      secret: createHash("sha1").update(grant.token).digest("hex"),
+      history: 48,
+      status: true,
+    });
+  });
+
+  afterAll(() => aaps?.close());
+
+  it("acks an uploader with full access that it may write", () => {
+    expect(aaps.ack).toEqual({ read: true, write: true, write_treatment: true });
+  });
+
+  it("stores a treatment once, answers a resend with the stored one, and keeps a user delete", async () => {
+    const notes = `e2e aaps ${Date.now()}`;
+    const treatment = { eventType: "Note", created_at: minutesAgo(5), notes, enteredBy: "AndroidAPS" };
+
+    const added = (await aaps.send("dbAdd", { collection: "treatments", data: treatment })) as StoredTreatment[];
+    expect(added).toHaveLength(1);
+    const id = added[0]!._id!;
+    expect(id).toMatch(/^[0-9a-f]{24}$/);
+    expect(added[0]).toMatchObject(treatment);
+
+    const resent = (await aaps.send("dbAdd", { collection: "treatments", data: treatment })) as StoredTreatment[];
+    expect(resent.map((t) => t._id)).toEqual([id]);
+    expect((await storedWithNotes(notes)).map((t) => t._id)).toEqual([id]);
+
+    expect(await aaps.send("dbRemove", { collection: "treatments", _id: id })).toEqual({ result: "success" });
+    expect(await storedWithNotes(notes)).toEqual([]);
+
+    expect(await aaps.send("dbAdd", { collection: "treatments", data: { ...treatment, _id: id } })).toEqual([]);
+    expect(await aaps.send("dbAdd", { collection: "treatments", data: treatment })).toEqual([]);
+    expect(await storedWithNotes(notes)).toEqual([]);
+  });
+
+  it("updates a stored treatment's fields with dbUpdate", async () => {
+    const notes = `e2e aaps update ${Date.now()}`;
+    const [added] = (await aaps.send("dbAdd", {
+      collection: "treatments",
+      data: { eventType: "Note", created_at: minutesAgo(15), notes, enteredBy: "AndroidAPS" },
+    })) as StoredTreatment[];
+
+    expect(await aaps.send("dbUpdate", { collection: "treatments", _id: added!._id, data: { notes: `${notes} changed` } }))
+      .toEqual({ result: "success" });
+
+    expect((await storedWithNotes(`${notes} changed`)).map((t) => t._id)).toEqual([added!._id]);
+  });
+
+  it("refuses a write from a credential that may only read", async () => {
+    const reader = await ClassicSocket.authorize(tenant, await grantToken(tenant));
+    try {
+      expect(await reader.send("dbAdd", { collection: "treatments", data: { eventType: "Note" } }))
+        .toEqual({ result: "Not permitted" });
+    } finally {
+      reader.close();
     }
   });
 });

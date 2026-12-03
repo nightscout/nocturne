@@ -155,6 +155,14 @@ public static class ScopeTranslator
         WriteEverything.All(required => Scope.Satisfies(grantedScopes, required));
 
     /// <summary>
+    /// Whether <paramref name="grantedScopes"/> write treatments, as the legacy
+    /// <c>api:treatments:create,update,delete</c> grants.
+    /// </summary>
+    public static bool GrantsWriteTreatments(IReadOnlySet<string> grantedScopes) =>
+        Collections.Single(collection => collection.Resource == "treatments").ReadWrite
+            .All(required => Scope.Satisfies(grantedScopes, required));
+
+    /// <summary>
     /// Translate a set of legacy Shiro-style permissions into OAuth scopes.
     /// This is used at the auth middleware level so controllers never see trie strings.
     /// </summary>

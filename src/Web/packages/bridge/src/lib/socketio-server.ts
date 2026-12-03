@@ -42,6 +42,8 @@ interface BridgeSocketData {
   categories?: string[];
   /** Whether the socket was admitted through the classic `authorize` exchange. */
   legacy?: boolean;
+  /** What a classic socket's `authorize` acks, from its latest admission. */
+  classic?: ClassicPermissions;
   /** Whether the socket has been sent `connected` (see {@link SocketIOServer.announceConnected}). */
   connectedAnnounced?: boolean;
   /** Whether an `/alarm` socket's credential may silence the tenant's alarms. */
@@ -70,6 +72,32 @@ interface ClientCredential {
   token?: string;
   accessToken?: string;
 }
+
+/**
+ * The permissions upstream's `authorize` acks, which AAPS reads before it writes: `read` to load
+ * data, `write` and `write_treatment` to upload. The API decides them from the socket's own
+ * credential, and the seam that takes the socket's writes decides them again from that credential.
+ */
+interface ClassicPermissions {
+  read: boolean;
+  write: boolean;
+  write_treatment: boolean;
+}
+
+/** The permissions in an API admission, failing closed: anything absent or malformed is not granted. */
+function classicPermissions(admission: unknown): ClassicPermissions {
+  return {
+    read: isRecord(admission) && admission.read === true,
+    write: isRecord(admission) && admission.write === true,
+    write_treatment: isRecord(admission) && admission.writeTreatment === true,
+  };
+}
+
+/** What `authorize` acks to a browser socket, whose ticket carries no classic permissions. */
+const TICKET_PERMISSIONS: ClassicPermissions = { read: true, write: false, write_treatment: false };
+
+/** An API admission: the rooms it grants and the permissions a classic socket is acked. */
+type Admission = RealtimeGrant & { classic: ClassicPermissions };
 
 /**
  * How an admitted socket proves its admission again, so a credential that is
@@ -116,6 +144,23 @@ export const RETRO_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** The count `loadRetro` asks for: the most a legacy read returns, since upstream returns every device status in its window. */
 const RETRO_DEVICESTATUS_COUNT = 10_000;
 
+/** The writes a classic socket sends, which the API's seam at {@link LEGACY_SOCKET_PATH} answers. */
+export const LEGACY_WRITE_EVENTS = ['dbAdd', 'dbUpdate', 'dbUpdateUnset', 'dbRemove'] as const;
+type LegacyWriteEvent = (typeof LEGACY_WRITE_EVENTS)[number];
+
+const LEGACY_SOCKET_PATH = '/api/v4/legacy-socket';
+
+/** How long a classic socket's write may take at the API before its ack says it failed. */
+const LEGACY_WRITE_TIMEOUT_MS = 30_000;
+
+/** What upstream acks a write it could not process: no stored documents, or its error result. */
+const UNPROCESSED_WRITE: Record<LegacyWriteEvent, unknown> = {
+  dbAdd: [],
+  dbUpdate: { result: 'Unable to process update' },
+  dbUpdateUnset: { result: 'Unable to process update' },
+  dbRemove: { result: 'Unable to process removal' },
+};
+
 type Ack = (result: unknown) => void;
 
 function isAck(callback: unknown): callback is Ack {
@@ -125,6 +170,16 @@ function isAck(callback: unknown): callback is Ack {
 /** The client's ack, when its last argument is one: Socket.IO passes on whatever a client sent there. */
 function ackOf(callback: unknown): Ack | undefined {
   return isAck(callback) ? callback : undefined;
+}
+
+/**
+ * The credential a classic socket's reads and writes carry: the one its `authorize` presented, or
+ * none, so a socket that has not authorized, and a ticket socket whose browser credential the
+ * bridge does not hold, acts as an anonymous caller.
+ */
+function classicCredential(socket: BridgeSocket): ClientCredential {
+  const { readmission } = socket.data;
+  return readmission?.kind === 'credential' ? { apiSecret: readmission.apiSecret, token: readmission.token } : {};
 }
 
 /** The API's status as upstream's socket sends it, without the `authorized` block its REST status adds for a token. */
@@ -577,6 +632,12 @@ class SocketIOServer {
         void this.handleLoadRetro(socket, ackOf(callback));
       });
 
+      for (const event of LEGACY_WRITE_EVENTS) {
+        socket.on(event, (message: unknown, callback?: unknown) => {
+          void this.handleLegacyWrite(socket, event, message, ackOf(callback));
+        });
+      }
+
       // Handle client disconnection
       socket.on('disconnect', (reason: string) => {
         clearTimeout(socket.data.readmissionTimer);
@@ -686,6 +747,7 @@ class SocketIOServer {
           return null;
         }
         this.regrant(socket, tenantSlug, admission);
+        socket.data.classic = admission.classic;
         if (socket.data.connectedAnnounced && legacyFamilies(socket.data.categories ?? []).length === 0) {
           logger.info(`Client ${socket.id} no longer receives deltas for tenant ${tenantSlug}; closing its transport`);
           this.disconnectSocket(socket);
@@ -799,7 +861,11 @@ class SocketIOServer {
    *
    *  The probe carries the client's credential and nothing else — never the
    *  bridge's instance key, which would authenticate any anonymous caller as a
-   *  service and hand them another tenant's data. */
+   *  service and hand them another tenant's data.
+   *
+   *  The ack carries the permissions the API admission gives the credential, and the full
+   *  `dataUpdate` is sent only when they include `read`, as upstream sends it. A refused
+   *  credential is disconnected with no ack, as upstream disconnects on a failed resolve. */
   async handleAuthorize(
     socket: BridgeSocket,
     payload: unknown,
@@ -807,13 +873,12 @@ class SocketIOServer {
   ): Promise<void> {
     const deny = (reason: string) => {
       logger.warn(`Authorize failed for ${socket.id}: ${reason}`);
-      callback?.({ read: false, write: false, write_treatment: false });
       socket.disconnect(true);
     };
 
-    // Already authorized by a valid handshake ticket — nothing more to do.
+    // Already authorized, by a handshake ticket or an earlier `authorize`: nothing more to do.
     if (socket.data.tenantSlug) {
-      callback?.({ read: true, write: false, write_treatment: false });
+      callback?.(socket.data.classic ?? TICKET_PERMISSIONS);
       return;
     }
 
@@ -833,14 +898,17 @@ class SocketIOServer {
 
     this.setGrant(socket, tenantSlug, admission);
     socket.data.legacy = true;
+    socket.data.classic = admission.classic;
     socket.data.handshakeToken = undefined;
     this.joinTenantRoom(socket);
     socket.data.readmission = { kind: 'credential', ...credential };
     this.scheduleReadmission(socket, ADMISSION_RECHECK_INTERVAL_MS);
     logger.info(`Client ${socket.id} authorized via legacy credentials for tenant: ${tenantSlug}`);
     this.announceConnected(socket);
-    await this.sendFullDataUpdate(socket, tenantSlug, credential, isRecord(payload) && Boolean(payload.status));
-    callback?.({ read: true, write: false, write_treatment: false });
+    if (admission.classic.read) {
+      await this.sendFullDataUpdate(socket, tenantSlug, credential, isRecord(payload) && Boolean(payload.status));
+    }
+    callback?.(admission.classic);
   }
 
   /**
@@ -877,8 +945,7 @@ class SocketIOServer {
    */
   async handleLoadRetro(socket: BridgeSocket, callback?: Ack): Promise<void> {
     const tenantSlug = socket.data.tenantSlug ?? socket.data.pendingTenantSlug;
-    const { readmission } = socket.data;
-    const credential: ClientCredential = readmission?.kind === 'credential' ? readmission : {};
+    const credential = classicCredential(socket);
 
     const devicestatus = tenantSlug && this.apiBaseUrl
       ? await this.readAsClient(tenantSlug, credential, '/api/v1/devicestatus', {
@@ -897,6 +964,34 @@ class SocketIOServer {
       'retroUpdate',
       Array.isArray(devicestatus) ? { devicestatus: ddataDocuments('devicestatus', devicestatus) } : {},
     );
+  }
+
+  /**
+   * Handles a classic socket's `dbAdd`, `dbUpdate`, `dbUpdateUnset` or `dbRemove`: forwards the
+   * message to the API's seam, which checks and applies it as upstream does, and acks the seam's
+   * answer. The write carries the socket's own credential and nothing else (see
+   * {@link classicCredential}), so it can do no more than that credential can. A socket that has
+   * not authorized is forwarded too, since upstream answers a malformed message before it asks; the
+   * seam refuses it the write. When the API gives no answer the ack is the one upstream sends for a
+   * write it could not process. Exposed for unit testing.
+   */
+  async handleLegacyWrite(socket: BridgeSocket, event: LegacyWriteEvent, message: unknown, callback?: Ack): Promise<void> {
+    const tenantSlug = socket.data.tenantSlug ?? socket.data.pendingTenantSlug;
+    let answer: unknown = UNPROCESSED_WRITE[event];
+    if (tenantSlug && this.apiBaseUrl) {
+      try {
+        const response = await this.fetchAsClient(tenantSlug, classicCredential(socket), LEGACY_SOCKET_PATH, {}, {
+          body: { event, message: message ?? null, authorized: socket.data.tenantSlug !== undefined },
+          timeoutMs: LEGACY_WRITE_TIMEOUT_MS,
+        });
+        if (response.ok) answer = await response.json();
+        else logger.warn(`Classic ${event} from ${socket.id} was answered ${response.status}`);
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        logger.warn(`Classic ${event} from ${socket.id} failed: ${reason}`);
+      }
+    }
+    callback?.(answer);
   }
 
   /**
@@ -921,14 +1016,16 @@ class SocketIOServer {
   }
 
   /**
-   * A GET of the API as the client: `path` on the connection's own tenant (X-Forwarded-Host),
-   * carrying the client's credential and nothing else (see {@link ClientCredential}).
+   * A request of the API as the client: `path` on the connection's own tenant (X-Forwarded-Host),
+   * carrying the client's credential and nothing else (see {@link ClientCredential}). A GET, or a
+   * POST of `body` as JSON.
    */
   private fetchAsClient(
     tenantSlug: string,
     credential: ClientCredential,
     path: string,
     query: Record<string, string> = {},
+    { body, timeoutMs = 5000 }: { body?: unknown; timeoutMs?: number } = {},
   ): Promise<Response> {
     const url = new URL(`${this.apiBaseUrl}${path}`);
     for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
@@ -945,7 +1042,9 @@ class SocketIOServer {
     if (credential.apiSecret) headers['api-secret'] = credential.apiSecret;
     if (credential.accessToken) headers['Authorization'] = `Bearer ${credential.accessToken}`;
 
-    return fetch(url, { method: 'GET', headers, signal: AbortSignal.timeout(5000) });
+    if (body === undefined) return fetch(url, { method: 'GET', headers, signal: AbortSignal.timeout(timeoutMs) });
+    headers['Content-Type'] = 'application/json';
+    return fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
   }
 
   /**
@@ -996,14 +1095,16 @@ class SocketIOServer {
   private async probeRealtimeAdmission(
     tenantSlug: string,
     credential: ClientCredential,
-  ): Promise<RealtimeGrant | null | Unanswered> {
+  ): Promise<Admission | null | Unanswered> {
     if (!this.apiBaseUrl) {
       logger.warn('Realtime admission probe has no API base URL configured');
       return null;
     }
 
     const admission = await this.readAsClient(tenantSlug, credential, REALTIME_ADMISSION_PATH);
-    return admission === null || admission === UNANSWERED ? admission : readRealtimeGrant(admission);
+    return admission === null || admission === UNANSWERED
+      ? admission
+      : { ...readRealtimeGrant(admission), classic: classicPermissions(admission) };
   }
 
   /** Return the Socket.IO emit target for a tenant room.
