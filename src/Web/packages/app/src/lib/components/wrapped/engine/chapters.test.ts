@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { WrappedSlideKind } from "@nocturne/api-client";
-import { chapterTitle } from "./chapters.svelte.js";
+import { chapterTitle } from "./chapter-titles.svelte.js";
 
 describe("chapterTitle", () => {
   it("names the Crew chapter for the crew when the story has a crew slide", () => {

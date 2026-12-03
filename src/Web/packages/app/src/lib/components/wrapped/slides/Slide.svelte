@@ -3,7 +3,7 @@
   import { WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
   import type { Snippet } from "svelte";
   import Cover from "../engine/Cover.svelte";
-  import type { ChapterId } from "../engine/chapters.svelte.js";
+  import type { ChapterId } from "../engine/chapter-ids.js";
   import type { SlideEntry } from "../engine/story.js";
   import Coda from "./Coda.svelte";
   import Crew from "./Crew.svelte";

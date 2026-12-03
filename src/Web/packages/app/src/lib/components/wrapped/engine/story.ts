@@ -1,4 +1,5 @@
-import { CHAPTERS, isChapterId, type ChapterId } from "./chapters.svelte.js";
+import { CHAPTERS } from "./chapters.js";
+import { isChapterId, type ChapterId } from "./chapter-ids.js";
 
 /** Seconds a chapter card stays; the API's composer counts the same. */
 export const CHAPTER_CARD_SECONDS = 3.2;

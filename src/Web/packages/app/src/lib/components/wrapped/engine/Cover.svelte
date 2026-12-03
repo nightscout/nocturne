@@ -1,6 +1,8 @@
 <!-- The story at dusk: the year drawn in the chapter accent's dots, and the night's hours ahead. -->
 <script lang="ts">
-  import { CHAPTERS, chapterTitle, type ChapterId } from "./chapters.svelte.js";
+  import { CHAPTERS } from "./chapters.js";
+  import { chapterTitle } from "./chapter-titles.svelte.js";
+  import type { ChapterId } from "./chapter-ids.js";
   import { digits } from "./digits.js";
   import { plot } from "./dot-field.svelte.js";
 

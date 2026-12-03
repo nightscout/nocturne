@@ -1,7 +1,9 @@
 // A story-size share card (1080 x 1920) as positions and text lines, and the drawing of it on any
 // 2D context. Nothing here reads the DOM: the caller measures text and resolves the paints.
-import { CHAPTERS, type ChapterId } from "../engine/chapters.svelte.js";
-import type { Build, BuildContext, FieldDot, Paint } from "../engine/dot-field.svelte.js";
+import { CHAPTERS } from "../engine/chapters.js";
+import type { ChapterId } from "../engine/chapter-ids.js";
+import type { Build, BuildContext, FieldDot } from "../engine/dot-field.svelte.js";
+import type { Paint } from "../engine/paints.js";
 import { makeStars, mixRgb, type Rgb } from "../engine/field.js";
 import type { CardFigure, CardSummary, CardText } from "./card-text.svelte.js";
 

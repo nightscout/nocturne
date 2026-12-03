@@ -4,7 +4,8 @@
 -->
 <script lang="ts">
   import { mountPlayer } from "water-ui";
-  import { CHAPTERS, type ChapterId } from "./chapters.svelte.js";
+  import { CHAPTERS } from "./chapters.js";
+  import type { ChapterId } from "./chapter-ids.js";
   import { horizonScene } from "./horizon-wash.js";
 
   let { chapter }: { chapter: ChapterId } = $props();

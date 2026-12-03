@@ -3,7 +3,8 @@
 // (which days were full, which readings matched) comes from the API. Glucose scales are mg/dL; the
 // slides label them in the story's unit with the same constants.
 import type { WrappedDay } from "@nocturne/api-client";
-import type { Build, Paint, Target } from "../engine/dot-field.svelte.js";
+import type { Build, Target } from "../engine/dot-field.svelte.js";
+import type { Paint } from "../engine/paints.js";
 import { seeded } from "../engine/field.js";
 
 export const TAU = Math.PI * 2;
