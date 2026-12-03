@@ -42477,6 +42477,7 @@ msgid "Download PNG"
 msgstr ""
 
 #: src/lib/components/goals/GoalTrajectory.svelte
+#: src/lib/components/reports/TemplateChart.svelte
 #: src/lib/components/reports/custom/CustomReportRun.svelte
 msgid "The report data has a form that this page cannot show."
 msgstr ""
@@ -54431,6 +54432,7 @@ msgid "Due {0}"
 msgstr ""
 
 #: src/lib/components/goals/GoalTrajectory.svelte
+#: src/lib/components/reports/TemplateChart.svelte
 msgid "Could not get the chart. Try again."
 msgstr ""
 
@@ -55593,4 +55595,8 @@ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Nightscout settings"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Open as custom report"
 msgstr ""
