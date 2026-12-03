@@ -31,12 +31,29 @@ namespace Nocturne.Connectors.Core.Services;
 /// not leak it on the first cross-origin hop.
 /// </para>
 /// <para>
+/// <b>A request's body is sent only to the origin it was addressed to.</b> A <c>307</c> or
+/// <c>308</c> keeps the method and the body, so one that names another origin for a request with a
+/// body is refused with an <see cref="OutboundRefusedException"/>, which names the method and the
+/// two origins, and nothing else of either address, rather than followed without the body, which
+/// would send a different request.
+/// </para>
+/// <para>
+/// <b>Staying on the origin is one test for the headers and the body</b>
+/// (<see cref="IsSameOriginOrUpgrade"/>): the same scheme, host and port, or a redirect from
+/// <c>http</c> on port 80 to <c>https</c> on port 443 of the same host. The request has already
+/// been sent to that host over <c>http</c> with its body and headers, and the <c>https</c> hop goes
+/// to the same host. It holds in that direction and on those ports alone:
+/// <c>https</c> to <c>http</c> is another origin, and so is any other port.
+/// </para>
+/// <para>
 /// <b>Deliberately more permissive than <see cref="System.Net.Http.HttpClient"/> on one axis:</b>
-/// it refuses an automatic https-to-http redirect outright, and this does not. Plain <c>http</c>
-/// is an accepted connector configuration by design — a Nightscout on a LAN is normally served
-/// over it — so the downgrade grants nothing that configuring <c>http</c> directly would not, and
-/// refusing it would break a host that redirects between its own schemes. Every hop is still
-/// address-checked, which is the property that matters here.
+/// it refuses an automatic https-to-http redirect outright, and this follows one as it follows a
+/// redirect to any other origin: with the headers reduced, and only as a request without a body, a
+/// <c>301</c>, <c>302</c> or <c>303</c> as a <c>GET</c>, a <c>307</c> or <c>308</c> only when the
+/// request has none.
+/// Plain <c>http</c> is an accepted connector configuration by design — a Nightscout on a LAN is
+/// normally served over it — so the downgrade reaches nothing that configuring <c>http</c> directly
+/// would not. Every hop is still address-checked, which is the property that matters here.
 /// </para>
 /// <para>
 /// Registered by <c>HttpClientExtensions.ConfigureConnectorClient</c>. Not every connector client
@@ -77,22 +94,6 @@ public sealed class LinkLocalGuardHandler : DelegatingHandler
         "Accept-Encoding",
         "Accept-Language",
         "User-Agent",
-    ];
-
-    /// <summary>
-    /// The only <see cref="HttpContent"/> headers carried across a cross-origin redirect.
-    /// </summary>
-    /// <remarks>
-    /// Separate from <see cref="SafeCrossOriginHeaders"/> because the two live on different
-    /// objects: these travel on the reused <see cref="HttpContent"/> instance rather than on the
-    /// request. Both describe the body rather than authorize it — a signature or a bearer placed
-    /// on a content header is stripped like any other unlisted name.
-    /// </remarks>
-    private static readonly string[] SafeCrossOriginContentHeaders =
-    [
-        "Content-Type",
-        "Content-Length",
-        "Content-Encoding",
     ];
 
     private readonly ILogger<LinkLocalGuardHandler> _logger;
@@ -140,21 +141,53 @@ public sealed class LinkLocalGuardHandler : DelegatingHandler
                     $"Outbound request exceeded {MaxRedirects} redirects.");
             }
 
-            var next = CloneForRedirect(current, response.StatusCode, target!);
+            var status = response.StatusCode;
             response.Dispose();
 
-            if (!ReferenceEquals(current, request))
+            var previous = current;
+            var staysOnOrigin = IsSameOriginOrUpgrade(previous.RequestUri!, target!);
+            try
             {
-                // Detach the body first. A 307/308 clone shares the caller's HttpContent instance,
-                // and HttpRequestMessage.Dispose disposes its Content — so disposing the previous
-                // hop would dispose the content the next hop is about to send, and could dispose
-                // the caller's own request.Content after this method returns.
-                current.Content = null;
-                current.Dispose();
+                EnsureTheBodyStaysOnItsOrigin(previous, status, target!, staysOnOrigin);
+                current = CloneForRedirect(previous, status, target!, staysOnOrigin);
             }
-
-            current = next;
+            finally
+            {
+                if (!ReferenceEquals(previous, request))
+                {
+                    // Detach the body first. A 307/308 clone shares the caller's HttpContent
+                    // instance, and HttpRequestMessage.Dispose disposes its Content — so disposing
+                    // the previous hop would dispose the content the next hop is about to send, and
+                    // could dispose the caller's own request.Content after this method returns.
+                    previous.Content = null;
+                    previous.Dispose();
+                }
+            }
         }
+    }
+
+    /// <summary>
+    /// Refuses a redirect that would carry <paramref name="request"/>'s body to another origin. The
+    /// refusal names the method and the two origins, and nothing else of either address.
+    /// </summary>
+    /// <exception cref="OutboundRefusedException">The redirect keeps the body and leaves the origin.</exception>
+    private void EnsureTheBodyStaysOnItsOrigin(
+        HttpRequestMessage request, HttpStatusCode status, Uri target, bool staysOnOrigin)
+    {
+        if (staysOnOrigin || request.Content is null || DemotesToGet(status))
+            return;
+
+        var from = Origin(request.RequestUri!);
+        var to = Origin(target);
+
+        _logger.LogWarning(
+            "Refusing a {Status} redirect of a {Method} request with a body from {From} to {To}",
+            (int)status, request.Method, from, to);
+
+        throw new OutboundRefusedException(
+            $"Refusing to follow a redirect from '{from}' to '{to}': the {request.Method} request " +
+            "has a body, and a request with a body is not sent on to another origin. If the site " +
+            "has moved, use its new address.");
     }
 
     private async Task EnsureAllowedAsync(Uri uri, CancellationToken ct)
@@ -230,7 +263,9 @@ public sealed class LinkLocalGuardHandler : DelegatingHandler
 
     /// <summary>
     /// Builds the follow-up request. 301/302/303 become GET without a body, as
-    /// <see cref="System.Net.Http.HttpClient"/> does; 307/308 preserve method and content.
+    /// <see cref="System.Net.Http.HttpClient"/> does; 307/308 preserve method and content, which
+    /// <see cref="EnsureTheBodyStaysOnItsOrigin"/> has kept to the origin. A hop that leaves the
+    /// origin carries only <see cref="SafeCrossOriginHeaders"/>.
     /// </summary>
     /// <remarks>
     /// A 307/308 re-sends the <em>same</em> <see cref="HttpContent"/> instance, which only works
@@ -241,11 +276,9 @@ public sealed class LinkLocalGuardHandler : DelegatingHandler
     /// for a case no connector currently has, so it fails loudly instead.
     /// </remarks>
     private static HttpRequestMessage CloneForRedirect(
-        HttpRequestMessage original, HttpStatusCode status, Uri target)
+        HttpRequestMessage original, HttpStatusCode status, Uri target, bool staysOnOrigin)
     {
-        var demoteToGet = status is HttpStatusCode.MovedPermanently
-            or HttpStatusCode.Found
-            or HttpStatusCode.SeeOther;
+        var demoteToGet = DemotesToGet(status);
 
         var clone = new HttpRequestMessage(
             demoteToGet ? HttpMethod.Get : original.Method, target)
@@ -254,31 +287,12 @@ public sealed class LinkLocalGuardHandler : DelegatingHandler
             VersionPolicy = original.VersionPolicy,
         };
 
-        var crossOrigin = !IsSameOrigin(original.RequestUri!, target);
-
         if (!demoteToGet)
-        {
             clone.Content = original.Content;
-
-            // Content headers are a credential channel too — the webhook sender puts its
-            // signature on them — and they ride along on the HttpContent instance, so the
-            // request-header allowlist above never sees them. Reduce them to the same set.
-            // A body-less method redirected with 307/308 has no content to reduce.
-            if (crossOrigin && clone.Content is not null)
-            {
-                var carried = clone.Content.Headers
-                    .Where(h => !SafeCrossOriginContentHeaders.Contains(h.Key, StringComparer.OrdinalIgnoreCase))
-                    .Select(h => h.Key)
-                    .ToList();
-
-                foreach (var name in carried)
-                    clone.Content.Headers.Remove(name);
-            }
-        }
 
         foreach (var header in original.Headers)
         {
-            if (crossOrigin
+            if (!staysOnOrigin
                 && !SafeCrossOriginHeaders.Contains(header.Key, StringComparer.OrdinalIgnoreCase))
             {
                 continue;
@@ -293,8 +307,31 @@ public sealed class LinkLocalGuardHandler : DelegatingHandler
         return clone;
     }
 
-    private static bool IsSameOrigin(Uri a, Uri b) =>
-        string.Equals(a.Scheme, b.Scheme, StringComparison.OrdinalIgnoreCase)
-        && string.Equals(a.Host, b.Host, StringComparison.OrdinalIgnoreCase)
-        && a.Port == b.Port;
+    private static bool DemotesToGet(HttpStatusCode status) =>
+        status is HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther;
+
+    /// <summary>
+    /// True when a hop from <paramref name="from"/> to <paramref name="to"/> stays on the origin the
+    /// request was addressed to, so it carries the request whole: the same scheme, host and port, or
+    /// the same host from <c>http</c> on port 80 to <c>https</c> on port 443 and not the reverse.
+    /// The class remarks give the reason.
+    /// </summary>
+    /// <remarks>
+    /// Hosts are compared by <see cref="Uri.IdnHost"/>, so a name and its punycode form are one
+    /// host. A name written with a trailing dot is another host, as it is to a browser: nothing
+    /// here says the two are served as one site.
+    /// </remarks>
+    private static bool IsSameOriginOrUpgrade(Uri from, Uri to)
+    {
+        if (!string.Equals(from.IdnHost, to.IdnHost, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (string.Equals(from.Scheme, to.Scheme, StringComparison.OrdinalIgnoreCase))
+            return from.Port == to.Port;
+
+        return from.Scheme == Uri.UriSchemeHttp && from.Port == 80
+            && to.Scheme == Uri.UriSchemeHttps && to.Port == 443;
+    }
+
+    private static string Origin(Uri uri) => $"{uri.Scheme}://{uri.Authority}";
 }

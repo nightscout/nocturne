@@ -127,7 +127,22 @@ public class PebbleControllerTests
         var bg = FirstBg(await Get(controller));
 
         bg.GetProperty("sgv").GetString().Should().Be("113");
-        bg.GetProperty("iob").ValueKind.Should().Be(JsonValueKind.Null);
+        bg.TryGetProperty("iob", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AnUnknownIobAndCob_AreLeftOff_AsNightscoutLeavesThemOffWithItsPluginsOff()
+    {
+        _iobCob
+            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IobCobReading(new IobResult(), null, new IobCobInputs([], [], [], PumpSuspensions.None)));
+        var controller = NewController("mg/dl", Sgv(113, 0));
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.GetProperty("sgv").GetString().Should().Be("113");
+        bg.TryGetProperty("iob", out _).Should().BeFalse();
+        bg.TryGetProperty("cob", out _).Should().BeFalse();
     }
 
     [Fact]

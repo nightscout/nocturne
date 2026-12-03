@@ -16,7 +16,7 @@
   import StatTiles from "./StatTiles.svelte";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import type { ReportViewLabels } from "./report-view-labels.js";
-  import type { ReportPanel, ReportResult, ReportRow } from "./types.js";
+  import type { ComparisonFigureText, ReportPanel, ReportResult, ReportRow } from "./types.js";
 
   interface Props {
     report: ReportResult;
@@ -50,6 +50,13 @@
     horizon?: ChartHorizon;
     /** The colour the host draws a layer of a chart in, by the layer's id, in place of the API's. */
     layerColors?: LayerColors;
+    /**
+     * Drawn inside a host's own page, which names and explains it: the drawings, figures and warnings only, without the
+     * report's title, the panels' headings and context, or the API's sentences and summaries.
+     */
+    embedded?: boolean;
+    /** The host's words for a comparison figure's values and change, where it writes them in its viewer's terms. */
+    comparisonFigureText?: ComparisonFigureText;
   }
 
   let {
@@ -68,6 +75,8 @@
     ssr = false,
     horizon,
     layerColors,
+    embedded = false,
+    comparisonFigureText,
   }: Props = $props();
 
   /** The report's zone when this browser knows it, so times match the summaries; else the browser's own. */
@@ -127,9 +136,9 @@
 {/snippet}
 
 <article class="@container flex flex-col gap-6" data-testid="report-view">
-  {#if report.spec.title || (report.warnings ?? []).length > 0}
+  {#if (report.spec.title && !embedded) || (report.warnings ?? []).length > 0}
     <header class="flex flex-col gap-1.5">
-      {#if report.spec.title}
+      {#if report.spec.title && !embedded}
         <svelte:element this={reportHeading} class="text-lg leading-tight font-semibold tracking-tight text-balance">
           {report.spec.title}
         </svelte:element>
@@ -150,7 +159,7 @@
             {@render section(panel, false, true, run.sentence, run.valueExtents)}
           {/each}
         </div>
-        {#if run.sentence}
+        {#if run.sentence && !embedded}
           <p class="max-w-[65ch] text-sm text-pretty" data-testid="report-sentence">{run.sentence}</p>
         {/if}
       </div>
@@ -162,22 +171,24 @@
 
 {#snippet section(panel: ReportPanel, divided: boolean, small: boolean, sharedSentence: string | null, valueExtents: Record<string, SharedSides> | undefined)}
     {@const described = (panel.facts ?? []).length > 0 || !!panel.sentence}
-    {@const named = !!heading || !!panel.title}
+    {@const named = !!heading || (!!panel.title && !embedded)}
     <section
       aria-labelledby={named ? `panel-${panel.id}` : undefined}
       class={["flex min-w-0 flex-col gap-3", divided && "border-t border-border pt-6", small && "break-inside-avoid"]}
       data-testid="report-panel"
     >
+      {#if named || (panel.context && !embedded)}
       <div class="flex flex-col gap-0.5">
         {#if named}
           <svelte:element this={panelHeading} id="panel-{panel.id}" class="text-sm leading-tight font-semibold">
             {#if heading}{@render heading(panel)}{:else}{panel.title}{/if}
           </svelte:element>
         {/if}
-        {#if panel.context}
+        {#if panel.context && !embedded}
           <p class="text-xs text-muted-foreground tabular-nums" data-testid="report-context">{panel.context}</p>
         {/if}
       </div>
+      {/if}
       {#if panel.status !== "ok"}
         <!-- The sentence below says why. -->
       {:else if panel.kind === "chart"}
@@ -196,7 +207,7 @@
           {layerColors}
         />
       {:else if panel.kind === "comparison"}
-        <ComparisonChart {panel} format={zoned} emptyText={labels.noData} />
+        <ComparisonChart {panel} format={zoned} emptyText={labels.noData} figureText={comparisonFigureText} />
       {:else if panel.kind === "stat_tiles"}
         <StatTiles {panel} format={zoned} emptyText={labels.noData} />
       {:else if panel.kind === "table"}
@@ -215,10 +226,10 @@
         {#if showFacts && panel.status === "ok" && !printsItsFigures(panel) && (panel.facts ?? []).length > 0}
           {@render facts(panel)}
         {/if}
-        {#if panel.sentence && !sharedSentence}
+        {#if panel.sentence && !sharedSentence && !embedded}
           <p class="max-w-[65ch] text-sm text-pretty" data-testid="report-sentence">{panel.sentence}</p>
         {/if}
-        {#if panel.status === "ok" && panel.summary && panel.summary !== panel.sentence}
+        {#if !embedded && panel.status === "ok" && panel.summary && panel.summary !== panel.sentence}
           <details class="text-xs text-muted-foreground" data-testid="report-summary">
             <summary
               class="w-fit cursor-pointer rounded-sm select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -228,7 +239,7 @@
             <p class="mt-1.5 max-w-[80ch] whitespace-pre-line">{panel.summary}</p>
           </details>
         {/if}
-      {:else}
+      {:else if !embedded}
         <p class="max-w-[80ch] text-xs whitespace-pre-line text-muted-foreground">{panel.summary}</p>
       {/if}
     </section>

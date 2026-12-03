@@ -20,6 +20,7 @@
   import { toDayString } from "#lib/utils/date-range.js";
   import { firstDayOfWeek } from "#lib/components/calendar/calendar-date.js";
   import type { GlucoseUnits } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
   import { yearCalendarBounds } from "./year-bounds";
   import { layoutYear, monthOutlinePath } from "./week-layout";
@@ -178,7 +179,10 @@
     {/if}
     {#if days}
       <span class="text-sm text-muted-foreground">
-        {days.filter((d) => (d.totalCount ?? 0) > 0).length} days with data
+        {plural(days.filter((d) => (d.totalCount ?? 0) > 0).length, [
+          "# day with data",
+          "# days with data",
+        ])}
       </span>
     {/if}
   </div>

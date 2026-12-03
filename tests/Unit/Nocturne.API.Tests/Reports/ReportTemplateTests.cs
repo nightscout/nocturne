@@ -60,7 +60,9 @@ public class ReportTemplateTests
         spec.Panels.Select(p => (p.Id, p.Kind)).Should().Equal(
             ("figures", ReportPanelKind.StatTiles), ("profile", ReportPanelKind.Chart), ("ranges", ReportPanelKind.Chart));
         spec.Panels[0].Dataset.Should().BeOfType<GlucoseStatisticsParameters>();
-        spec.Panels[1].Tracks![0].Layers[0].Should().Match<ReportLayerSpec>(l => l.Mark == ReportMark.Band && l.XKind == ReportXKind.TimeOfDay);
+        spec.Panels[1].Tracks![0].Layers.Select(l => (l.Id, l.Title, l.Mark, l.XKind)).Should().Equal(
+            ("target", "Consensus target range", ReportMark.Band, ReportXKind.TimeOfDay), ("bands", null, ReportMark.Band, ReportXKind.TimeOfDay));
+        spec.Panels[1].Tracks![0].Layers[0].Bindings!.Edges.Should().Equal("targetLow", "targetHigh");
         spec.Panels.Should().OnlyContain(p => p.Range!.Hours == 14 * 24);
         spec.Panels[2].Tracks![0].Layers[0].Bindings.Should().BeEquivalentTo(new ReportLayerBindings
         {
@@ -85,6 +87,43 @@ public class ReportTemplateTests
         harness.GlucoseReads.Should().Be(1, "the three panels share one read of the same range");
         readLog.Datasets.Should().Equal("glucose");
         readLog.RecordCount.Should().Be(14 * 288);
+    }
+
+    [Fact]
+    public void A_template_run_puts_its_periods_in_place_of_the_comparison_templates()
+    {
+        var spec = System.Text.Json.JsonSerializer.SerializeToNode(ReportTemplates.ComparisonSpec())!.AsObject();
+        CustomReportRunner.ComparePeriods(spec, new CustomReportTemplatePeriods(null,
+            new CustomReportTemplatePeriod(new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 14), "Before"),
+            new CustomReportTemplatePeriod(new DateOnly(2026, 9, 15), new DateOnly(2026, 9, 28), null)));
+
+        var dated = (PeriodComparisonParameters)ReportTemplates.Normalise(Validator, spec, false).Panels[0].Dataset;
+        dated.Preset.Should().BeNull("periods take the preset's place");
+        (dated.A!.From, dated.A.To, dated.A.Label).Should().Be((new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 14), "Before"));
+        dated.B!.Label.Should().BeNull();
+
+        CustomReportRunner.ComparePeriods(spec, new CustomReportTemplatePeriods("last30-prior30", null, null));
+        var preset = (PeriodComparisonParameters)ReportTemplates.Normalise(Validator, spec, false).Panels[0].Dataset;
+        (preset.Preset, preset.A, preset.B).Should().Be((ReportComparisonPreset.Last30Prior30, null, null));
+    }
+
+    [Theory]
+    [InlineData(false, 70, 180)]
+    [InlineData(true, 3.9, 10.0)]
+    public async Task The_agp_profile_shades_the_consensus_target_range_behind_its_bands(bool useMmol, double low, double high)
+    {
+        var harness = new Harness();
+        var (runner, context, _) = harness.Arrange(Scope.GlucoseRead);
+
+        var result = await runner.RunAsync(ReportTemplates.Normalise(Validator, ReportTemplates.AgpSpec(14), useMmol), context with { UseMmol = useMmol },
+            CancellationToken.None);
+
+        var layers = result.Panels[1].Tracks[0].Layers;
+        layers.Select(l => l.Title).Should().StartWith("Consensus target range");
+        var target = layers[0];
+        target.Rows.Should().NotBeEmpty().And.OnlyContain(r => Equals(r["targetLow"], low) && Equals(r["targetHigh"], high));
+        target.Fields.Should().Contain(f => f.Name == "targetLow" && f.Color == ChartColor.MutedForeground);
+        result.Panels[1].Sentence.Should().Be(layers[1].Sentence, "the profile, not the shading, leads the panel");
     }
 
     [Fact]

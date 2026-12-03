@@ -45,7 +45,11 @@ public static class ScopeTranslator
     /// <param name="Resource">The middle segment of the permission string.</param>
     /// <param name="Read">The scopes the read verb carries; empty when the category has no read tier.</param>
     /// <param name="ReadWrite">The scopes any write verb carries; empty when the category is read-only.</param>
-    private sealed record Collection(string Resource, string[] Read, string[] ReadWrite);
+    private sealed record Collection(string Resource, string[] Read, string[] ReadWrite)
+    {
+        /// <summary>The scopes the <c>admin</c> verb carries; empty when the collection has no admin tier.</summary>
+        public string[] Admin { get; init; } = [];
+    }
 
     private static readonly string[] WriteVerbs = ["create", "update", "delete"];
 
@@ -76,6 +80,11 @@ public static class ScopeTranslator
         new("identity", [Scope.IdentityRead], []),
         new("sharing", [], [Scope.SharingReadWrite]),
         new("connectors", [Scope.ConnectorsRead], [Scope.ConnectorsReadWrite]),
+
+        // Nightscout lists the settings collection (search, history) only under its admin verb. Its
+        // read and write verbs share the therapy scopes with profile, which the v3 settings read by
+        // identifier and writes already require, so "api:settings:read" also reads profiles.
+        new("settings", [Scope.TherapyRead], [Scope.TherapyReadWrite]) { Admin = [Scope.SettingsAdmin] },
 
         // The legacy activity collection is the merged read plane over four Nocturne storages, so
         // it carries all three dedicated categories, and a grant holds it only when it holds all
@@ -127,17 +136,31 @@ public static class ScopeTranslator
                 map[$"api:{collection.Resource}:read"] = collection.Read;
             }
 
-            if (collection.ReadWrite.Length == 0)
+            if (collection.ReadWrite.Length > 0)
             {
-                continue;
+                foreach (var verb in WriteVerbs)
+                {
+                    map[$"api:{collection.Resource}:{verb}"] = collection.ReadWrite;
+                }
+            }
+
+            if (collection.Admin.Length > 0)
+            {
+                map[$"api:{collection.Resource}:admin"] = collection.Admin;
             }
 
             // The verb wildcard is how Nightscout's own seeded roles are written.
-            foreach (var verb in WriteVerbs.Append("*"))
+            string[] everyVerb = [.. collection.ReadWrite, .. collection.Admin];
+            if (everyVerb.Length > 0)
             {
-                map[$"api:{collection.Resource}:{verb}"] = collection.ReadWrite;
+                map[$"api:{collection.Resource}:*"] = everyVerb;
             }
         }
+
+        // Nightscout's trie matches a wildcard resource, so these reach every collection's admin tier.
+        string[] everyAdmin = [.. Collections.SelectMany(collection => collection.Admin)];
+        map["api:*:admin"] = everyAdmin;
+        map["*:*:admin"] = everyAdmin;
 
         return map;
     }
@@ -153,6 +176,14 @@ public static class ScopeTranslator
     /// </summary>
     public static bool GrantsWriteEverything(IReadOnlySet<string> grantedScopes) =>
         WriteEverything.All(required => Scope.Satisfies(grantedScopes, required));
+
+    /// <summary>
+    /// Whether <paramref name="grantedScopes"/> write treatments, as the legacy
+    /// <c>api:treatments:create,update,delete</c> grants.
+    /// </summary>
+    public static bool GrantsWriteTreatments(IReadOnlySet<string> grantedScopes) =>
+        Collections.Single(collection => collection.Resource == "treatments").ReadWrite
+            .All(required => Scope.Satisfies(grantedScopes, required));
 
     /// <summary>
     /// Translate a set of legacy Shiro-style permissions into OAuth scopes.
@@ -217,6 +248,11 @@ public static class ScopeTranslator
             if (collection.ReadWrite.Length > 0 && collection.ReadWrite.All(granted.Contains))
             {
                 permissions.UnionWith(WriteVerbs.Select(verb => $"api:{collection.Resource}:{verb}"));
+            }
+
+            if (collection.Admin.Length > 0 && collection.Admin.All(granted.Contains))
+            {
+                permissions.Add($"api:{collection.Resource}:admin");
             }
         }
 

@@ -246,12 +246,13 @@
 
   <ChartClipPath>
     <!-- COB area (scaled by carb ratio to show on IOB-equivalent scale) -->
-    {#if cobData.length > 0 && cobData.some((d) => d.value > 0.01) && showCob}
+    {#if cobData.some((d) => d.value != null && d.value > 0.01) && showCob}
       <Area
         data={cobData}
         x={(d) => d.time}
+        defined={(d) => d.value != null}
         y0={() => iobZero}
-        y1={(d) => iobScale(d.value / ratio)}
+        y1={(d) => iobScale((d.value ?? 0) / ratio)}
         motion="spring"
         curve={curveMonotoneX}
         fill=""
@@ -260,12 +261,13 @@
     {/if}
 
     <!-- IOB area, drawn from zero: up for insulin on board, down for basal withheld -->
-    {#if iobData.length > 0 && iobData.some((d) => Math.abs(d.value) > 0.01) && showIob}
+    {#if iobData.some((d) => d.value != null && Math.abs(d.value) > 0.01) && showIob}
       <Area
         data={iobData}
         x={(d) => d.time}
+        defined={(d) => d.value != null}
         y0={() => iobZero}
-        y1={(d) => iobScale(d.value)}
+        y1={(d) => iobScale(d.value ?? 0)}
         motion="spring"
         curve={curveMonotoneX}
         fill=""
@@ -318,7 +320,7 @@
         x={(d) => d.time}
         y={(d) => {
           const cob = findSeriesValue(cobData, d.time);
-          if (!cob || cob.value <= 0) return null;
+          if (cob?.value == null || cob.value <= 0) return null;
           return iobScale(cob.value / ratio);
         }}
         points={{ class: "fill-carbs" }}
@@ -334,7 +336,7 @@
         x={(d) => d.time}
         y={(d) => {
           const iob = findSeriesValue(iobData, d.time);
-          if (!iob || iob.value <= 0) return null;
+          if (iob?.value == null || iob.value <= 0) return null;
           return iobScale(iob.value);
         }}
         points={{ class: "fill-iob-basal" }}

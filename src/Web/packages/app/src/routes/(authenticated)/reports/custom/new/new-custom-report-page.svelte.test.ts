@@ -68,12 +68,15 @@ vi.mock("#lib/api/generated/customReports.generated.remote.js", () => ({
 type Navigation = { type: string; to: { url: URL } | null; cancel: () => void };
 const guards = vi.hoisted(() => [] as ((navigation: Navigation) => void)[]);
 
-vi.mock("$app/navigation", () => ({
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   goto: (url: string) => {
     calls.gotos.push(url);
     return Promise.resolve();
   },
   beforeNavigate: (guard: (navigation: Navigation) => void) => guards.push(guard),
+  // The page drops a hand-off's parameters from its URL once it has read them; no hand-off here asks for one.
+  replaceState: () => {},
 }));
 
 /** Runs the page's latest navigation guard, as SvelteKit does before a navigation; true when it cancels it. */

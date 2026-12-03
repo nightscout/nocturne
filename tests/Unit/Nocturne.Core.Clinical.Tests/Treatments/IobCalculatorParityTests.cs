@@ -579,7 +579,7 @@ public class IobCalculatorParityTests
 
         var result = calculator.FromBoluses(boluses, time);
 
-        Assert.Equal(1.0, result.Iob, 2);
+        Assert.Equal(1.0, result.Iob!.Value, 2);
         Assert.Equal(0.0, result.Activity ?? 0.0, 3);
     }
 

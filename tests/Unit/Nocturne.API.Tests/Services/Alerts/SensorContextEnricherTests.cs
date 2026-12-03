@@ -276,6 +276,31 @@ public class SensorContextEnricherTests
     }
 
     [Fact]
+    public async Task AnUnknownIobAndCob_AreUnknownFacts()
+    {
+        var enricher = BuildEnricher();
+        _iobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IobResult());
+        _cobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((CobResult?)null);
+        var rule = MakeRule(AlertConditionType.Composite, """
+        {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            { "type": "iob", "iob": { "operator": ">", "value": 1 } },
+            { "type": "cob", "cob": { "operator": ">", "value": 10 } }
+          ]
+        }
+        """);
+
+        var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
+
+        enriched.IobUnits.Should().BeNull();
+        enriched.CobGrams.Should().BeNull();
+    }
+
+    [Fact]
     public async Task IobAndCob_share_one_treatment_fetch()
     {
         var enricher = BuildEnricher();
@@ -2416,7 +2441,6 @@ public class SensorContextEnricherTests
     [InlineData(AidAlgorithm.AndroidAps)]
     [InlineData(AidAlgorithm.Trio)]
     [InlineData(AidAlgorithm.IAPS)]
-    [InlineData(AidAlgorithm.Rockit)]
     public async Task An_oref_determination_carries_its_eventual_glucose_and_carbs_required(AidAlgorithm algorithm)
     {
         var snapshot = Snapshot(algorithm);
@@ -2435,7 +2459,6 @@ public class SensorContextEnricherTests
     [InlineData(AidAlgorithm.AndroidAps)]
     [InlineData(AidAlgorithm.Trio)]
     [InlineData(AidAlgorithm.IAPS)]
-    [InlineData(AidAlgorithm.Rockit)]
     public async Task An_oref_command_without_carbs_required_reads_zero(AidAlgorithm algorithm)
     {
         var snapshot = Snapshot(algorithm);

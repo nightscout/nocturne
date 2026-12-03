@@ -48,8 +48,5 @@ public enum AidAlgorithm
     None,
 
     /// <summary>Algorithm could not be determined.</summary>
-    Unknown,
-
-    /// <summary>Rockit, which runs oref (the OpenAPS reference design) on a phone or watch.</summary>
-    Rockit
+    Unknown
 }

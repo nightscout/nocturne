@@ -246,11 +246,9 @@ public class GlookoProfileMapper
         if (store.TryGetValue(profileName, out var existing))
             return existing;
 
-        var dia = settings.GeneralSettings?.ActiveInsulinTime ?? 3.0;
-
         var profileData = new ProfileData
         {
-            Dia = dia,
+            Dia = settings.GeneralSettings?.ActiveInsulinTime is > 0 and var dia ? dia : null,
             Units = "mg/dL"
         };
 

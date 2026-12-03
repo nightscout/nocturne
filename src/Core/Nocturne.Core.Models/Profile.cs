@@ -175,6 +175,11 @@ public class Profile
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonElement? ProfileFingerprints { get; set; }
 
+    /// <summary>NSClient's own id for the document, served as uploaded, which Nightscout's socket <c>dbAdd</c> finds a re-sent profile by.</summary>
+    [JsonPropertyName("NSCLIENT_ID")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? NsClientId { get; set; }
+
     /// <summary>
     /// Whether this profile is managed by an external service (e.g. Glooko)
     /// </summary>
@@ -194,11 +199,11 @@ public class Profile
 public class ProfileData
 {
     /// <summary>
-    /// Duration of insulin action in hours
+    /// Duration of insulin action in hours; null when the profile does not set one
     /// </summary>
     [JsonPropertyName("dia")]
-    [JsonConverter(typeof(FlexibleDoubleConverter))]
-    public double Dia { get; set; } = 3.0;
+    [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
+    public double? Dia { get; set; }
 
     /// <summary>
     /// Carbs absorption rate in grams per hour

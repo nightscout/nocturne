@@ -88,7 +88,7 @@ public enum LoopHealthUnknownReason
 {
     /// <summary>
     /// The system that looped does not report it: Loop records no <c>max_iob</c> and no
-    /// suggestion apart from what it enacted, and oref (OpenAPS, AAPS, Trio, iAPS, Rockit) has no maximum
+    /// suggestion apart from what it enacted, and oref (OpenAPS, AAPS, Trio, iAPS) has no maximum
     /// basal rate setting of Loop's kind.
     /// </summary>
     NotRecordedByThisSystem,

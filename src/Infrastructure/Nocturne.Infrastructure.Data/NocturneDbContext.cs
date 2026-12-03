@@ -254,6 +254,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<LinkedRecordEntity> LinkedRecords { get; set; }
 
+    /// <summary>The data-free blocks erased records leave against their re-creation.</summary>
+    public DbSet<RecreationBlockEntity> RecreationBlocks { get; set; }
+
     public DbSet<DedupReconcileStateEntity> DedupReconcileState { get; set; }
 
     // Connector Configuration entities

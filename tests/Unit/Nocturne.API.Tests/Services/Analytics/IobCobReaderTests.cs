@@ -126,7 +126,6 @@ public class IobCobReaderTests
     [InlineData(AidAlgorithm.AndroidAps)]
     [InlineData(AidAlgorithm.Trio)]
     [InlineData(AidAlgorithm.OpenAps)]
-    [InlineData(AidAlgorithm.Rockit)]
     public async Task RecentOrefSnapshot_SuppliesIobAndCob_WithNoTreatments(AidAlgorithm algorithm)
     {
         Snapshot(algorithm, 5, iob: 1.254, cob: 23);

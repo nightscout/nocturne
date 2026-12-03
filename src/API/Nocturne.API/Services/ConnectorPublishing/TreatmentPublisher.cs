@@ -483,7 +483,8 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             Concentration = context.Concentration,
             Role = role == InsulinRole.Basal ? InsulinRole.Basal : InsulinRole.Bolus,
             IsCurrent = true,
-            IsPrimary = !hasPrimary,
+            // A primary insulin gives IOB its DIA, so one with no action time of its own never becomes it.
+            IsPrimary = !hasPrimary && context.Dia > 0,
         };
 
         var created = await _patientInsulinRepository.CreateAsync(newInsulin, origin, ct);

@@ -78,4 +78,13 @@ public class TherapySnapshotScheduleTests
 
         Assert.NotEqual(Fingerprint(Snapshot(TimeOnly(1.0, 0.8, 1.2))), Fingerprint(Snapshot(later)));
     }
+
+    [Fact]
+    public void SnapshotsDifferingOnlyInDia_FingerprintDifferently()
+    {
+        var entries = TimeOnly(1.0, 0.8, 1.2);
+
+        Assert.Distinct(new[] { 3.0, 4.0, (double?)null }.Select(dia =>
+            Fingerprint(new TherapySnapshot(dia, 30, null, null, 0, entries, entries))));
+    }
 }

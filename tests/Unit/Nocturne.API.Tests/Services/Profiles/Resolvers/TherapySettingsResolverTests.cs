@@ -95,23 +95,47 @@ public class TherapySettingsResolverTests : IDisposable
     }
 
     [Fact]
-    public async Task GetDIA_ReturnsDefault_WhenNoSettingsExist()
+    public async Task GetDIA_IsUnset_WhenNothingSetsIt()
     {
         _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
             .ReturnsAsync(Array.Empty<TherapySettings>());
 
         var result = await _sut.GetDIAAsync(NoonMills);
 
-        result.Should().Be(3.0);
+        result.Should().Be(null);
+    }
+
+    [Fact]
+    public async Task GetDIA_IsUnset_WhenThePrimaryInsulinIsWrittenWithoutOne()
+    {
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
+            .ReturnsAsync(Array.Empty<TherapySettings>());
+        _insulinRepo.Setup(r => r.GetPrimaryBolusInsulinAsync(default))
+            .ReturnsAsync(new PatientInsulin { Name = "Unnamed", IsPrimary = true });
+
+        var result = await _sut.GetDIAAsync(NoonMills);
+
+        result.Should().Be(null);
+    }
+
+    [Fact]
+    public async Task GetDIA_IsUnset_WhenSettingsAreWrittenWithoutOne()
+    {
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
+            .ReturnsAsync(new[] { new TherapySettings { Id = Guid.NewGuid(), ProfileName = "Default", CarbsHr = 25 } });
+
+        var result = await _sut.GetDIAAsync(NoonMills);
+
+        result.Should().Be(null);
     }
 
     [Theory]
     [InlineData(false, 5.0, 4.5, InsulinActionTimeSource.PrimaryInsulin, 4.5)]
     [InlineData(true, 6.0, 4.5, InsulinActionTimeSource.ExternalProfile, 6.0)]
     [InlineData(false, 5.0, null, InsulinActionTimeSource.Profile, 5.0)]
-    [InlineData(false, 0.0, null, InsulinActionTimeSource.Default, 3.0)]
+    [InlineData(false, 0.0, null, InsulinActionTimeSource.Unset, null)]
     public async Task GetActionTime_NamesTheSourceGetDIAUses(
-        bool external, double profileDia, double? insulinDia, InsulinActionTimeSource source, double hours)
+        bool external, double profileDia, double? insulinDia, InsulinActionTimeSource source, double? hours)
     {
         _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
             .ReturnsAsync(new[] { MakeSettings(dia: profileDia, isExternallyManaged: external) });
@@ -194,7 +218,7 @@ public class TherapySettingsResolverTests : IDisposable
     }
 
     [Fact]
-    public async Task GetDIA_ReturnsDefault_WhenNoSettingsAndPrimaryInsulinDiaNotPositive()
+    public async Task GetDIA_IsUnset_WhenNoSettingsAndPrimaryInsulinDiaNotPositive()
     {
         _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
             .ReturnsAsync(Array.Empty<TherapySettings>());
@@ -203,7 +227,7 @@ public class TherapySettingsResolverTests : IDisposable
 
         var result = await _sut.GetDIAAsync(NoonMills);
 
-        result.Should().Be(3.0);
+        result.Should().Be(null);
     }
 
     [Fact]
@@ -357,8 +381,8 @@ public class TherapySettingsResolverTests : IDisposable
                 at < editedVersion.Timestamp ? olderVersion : editedVersion);
         var beforeEdit = NoonMills - 2 * 3_600_000;
 
-        double early;
-        double late;
+        double? early;
+        double? late;
         if (earlyLookupFirst)
         {
             early = await _sut.GetDIAAsync(beforeEdit);

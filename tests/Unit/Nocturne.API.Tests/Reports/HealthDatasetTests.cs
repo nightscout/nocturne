@@ -181,6 +181,60 @@ public class HealthDatasetTests
     }
 
     [Fact]
+    public async Task Mean_heart_rate_is_over_every_minute_with_one_and_its_coverage_is_the_days_with_one()
+    {
+        var heart = new Mock<IHeartRateService>();
+        heart.Setup(h => h.GetHeartRateMinuteAveragesByDateRangeAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new HeartRate { Timestamp = To.AddDays(-3).AddHours(9).UtcDateTime, Bpm = 60 },
+                new HeartRate { Timestamp = To.AddDays(-3).AddHours(10).UtcDateTime, Bpm = 70 },
+                new HeartRate { Timestamp = To.AddDays(-1).AddHours(12).UtcDateTime, Bpm = 95 },
+                new HeartRate { Timestamp = To.AddDays(-1).AddHours(13).UtcDateTime, Bpm = 0 },
+            ]);
+        var log = new ReportReadLog();
+
+        var output = await new HeartRateDataset().RunAsync(
+            Tiles(new HeartRateParameters(), new ServiceCollection().AddSingleton(heart.Object).BuildServiceProvider(), TimeSpan.FromDays(3)) with { ReadLog = log },
+            CancellationToken.None);
+
+        var row = output.Rows.Should().ContainSingle().Subject;
+        row["meanHeartRate"].Should().Be(75.0, "60, 70 and 95 over three minutes; a minute of 0 bpm is no reading");
+        row[HeartRateDataset.CoverageField].Should().Be(66.7, "two of the three days have a heart rate");
+        output.Sentence.Should().Be("Heart rate: mean 75 bpm, over 2 days with a heart rate in 3.");
+        output.Facts.Should().ContainSingle().Which.Value.Should().Be("75");
+        log.Datasets.Should().Equal("heart_rates");
+    }
+
+    [Fact]
+    public async Task A_period_with_no_heart_rate_gives_no_mean_and_no_coverage()
+    {
+        var heart = new Mock<IHeartRateService>();
+        heart.Setup(h => h.GetHeartRateMinuteAveragesByDateRangeAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var output = await new HeartRateDataset().RunAsync(
+            Tiles(new HeartRateParameters(), new ServiceCollection().AddSingleton(heart.Object).BuildServiceProvider(), TimeSpan.FromDays(7)),
+            CancellationToken.None);
+
+        output.Rows[0]["meanHeartRate"].Should().BeNull();
+        output.Rows[0][HeartRateDataset.CoverageField].Should().BeNull();
+        output.Facts.Should().BeEmpty();
+        output.Sentence.Should().Be("No heart rate in this period.");
+    }
+
+    [Fact]
+    public void Mean_heart_rate_is_a_period_fact_judged_on_its_coverage_and_of_the_stat_tiles_only()
+    {
+        var dataset = new HeartRateDataset();
+
+        FlagFacts.Of(dataset).Select(f => (f.Name, f.FlagFact!.Kind, f.FlagFact.CoverageField)).Should().Equal(
+            ("meanHeartRate", ReportFlagFactKind.Period, HeartRateDataset.CoverageField),
+            (HeartRateDataset.CoverageField, ReportFlagFactKind.Period, null));
+        dataset.FieldsFor(ReportPanelKind.Table).Select(f => f.Name).Should().Equal("time", "bpm", "bpmMin", "bpmMax");
+        dataset.PanelKinds.Should().Equal(ReportPanelKind.StatTiles, ReportPanelKind.Table);
+    }
+
+    [Fact]
     public void Steps_per_day_and_overnight_sleep_are_period_facts_judged_on_their_coverage()
     {
         FlagFacts.Of(new StepsDataset()).Select(f => (f.Name, f.FlagFact!.Kind, f.FlagFact.CoverageField)).Should().Equal(

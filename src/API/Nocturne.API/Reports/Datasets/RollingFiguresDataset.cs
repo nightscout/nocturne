@@ -33,6 +33,22 @@ internal enum ReportRollingSource
     [EnumMember(Value = SleepParameters.Name), JsonStringEnumMemberName(SleepParameters.Name)]
     Sleep,
 
+    [Description("Meter readings")]
+    [EnumMember(Value = MeterGlucoseParameters.Name), JsonStringEnumMemberName(MeterGlucoseParameters.Name)]
+    MeterGlucose,
+
+    [Description("Nocturne alerts")]
+    [EnumMember(Value = AlertInstancesParameters.Name), JsonStringEnumMemberName(AlertInstancesParameters.Name)]
+    AlertInstances,
+
+    [Description("Compression lows")]
+    [EnumMember(Value = CompressionLowsParameters.Name), JsonStringEnumMemberName(CompressionLowsParameters.Name)]
+    CompressionLows,
+
+    [Description("Heart rate")]
+    [EnumMember(Value = HeartRateParameters.Name), JsonStringEnumMemberName(HeartRateParameters.Name)]
+    HeartRate,
+
     [Description("Meal habits")]
     [EnumMember(Value = MealHabitsParameters.Name), JsonStringEnumMemberName(MealHabitsParameters.Name)]
     MealHabits,
@@ -143,6 +159,10 @@ internal sealed class RollingFiguresDataset : ReportDataset<RollingFiguresParame
         [ReportRollingSource.SystemEvents] = Unshared(new SystemEventsDataset(), new SystemEventsParameters()),
         [ReportRollingSource.Steps] = Unshared(new StepsDataset(), new StepsParameters()),
         [ReportRollingSource.Sleep] = Unshared(new SleepDataset(), new SleepParameters()),
+        [ReportRollingSource.MeterGlucose] = Unshared(new MeterGlucoseDataset(), new MeterGlucoseParameters()),
+        [ReportRollingSource.AlertInstances] = Unshared(new AlertInstancesDataset(), new AlertInstancesParameters()),
+        [ReportRollingSource.CompressionLows] = Unshared(new CompressionLowsDataset(), new CompressionLowsParameters()),
+        [ReportRollingSource.HeartRate] = Unshared(new HeartRateDataset(), new HeartRateParameters()),
         [ReportRollingSource.MealHabits] = MealHabits,
     };
 

@@ -6,6 +6,9 @@ import { Direction } from "@nocturne/api-client";
 let reportedDirection: string | undefined;
 let reportedError: unknown;
 let reportedDelta = 4;
+let reportedIob:
+  | { total?: number | null; bolus?: number | null; basal?: number | null }
+  | undefined;
 
 vi.mock("#lib/api/generated/retrospectives.generated.remote.js", () => ({
   getRetrospectiveData: () => ({
@@ -14,6 +17,8 @@ vi.mock("#lib/api/generated/retrospectives.generated.remote.js", () => ({
       : {
           time: 0,
           glucose: { value: 120, direction: reportedDirection, delta: reportedDelta },
+          iob: reportedIob,
+          cob: { total: 12 },
         },
     error: reportedError,
     refresh: () => {},
@@ -54,6 +59,21 @@ describe("RetrospectiveStats", () => {
     renderWithDirection(Direction.Flat, delta);
 
     await expect.element(page.getByText(shown, { exact: true })).toBeVisible();
+  });
+
+  it("shows no number for an unknown IOB, never 0", async () => {
+    reportedIob = { total: null, bolus: null, basal: null };
+    reportedDirection = Direction.Flat;
+    reportedError = undefined;
+    const { container } = render(RetrospectiveStats, { props: { time: 0 } });
+    reportedIob = undefined;
+
+    await expect.element(page.getByText("IOB", { exact: true })).toBeVisible();
+    const iobTile = [...container.querySelectorAll("span")]
+      .find((span) => span.textContent === "IOB")
+      ?.closest("div.flex-col");
+    expect(iobTile?.textContent).toContain("No data");
+    expect(iobTile?.textContent).not.toMatch(/\d/);
   });
 
   it("labels a reported trend", async () => {

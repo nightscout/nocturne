@@ -87,10 +87,10 @@ internal interface IV4ToLegacyProjectionService
         IReadOnlyCollection<string> ids, CancellationToken ct = default);
 
     /// <summary>
-    /// Whether a state span decomposed from a treatment that has that id, by any id a client may hold
-    /// for it, was deleted by the user.
+    /// The deleted state spans decomposed from a treatment that has that id, by any id a client may
+    /// hold for it.
     /// </summary>
-    Task<bool> IsStateSpanDeletedByUserAsync(string id, CancellationToken ct = default);
+    Task<IReadOnlyList<StoredTombstone>> GetStateSpanTombstonesAsync(string id, CancellationToken ct = default);
 
     /// <summary>
     /// The treatments served over the window, bounds inclusive: those that start inside it.

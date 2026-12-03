@@ -7,6 +7,7 @@
  */
 import { EventAnchorKind } from "#lib/api/index.js";
 import { formatList, formatLocale } from "#lib/utils/formatting.js";
+import { plural } from "#lib/utils/plural.js";
 import { withEnglishWords } from "#lib/navigation/report-navigation.svelte.js";
 import type { Weekday } from "./catalogue-vocabulary.js";
 
@@ -788,12 +789,7 @@ export function rangeLabel(id: string): string {
 
 /** The whole days in `hours`: "1 day", or "N days". */
 export function daysText(hours: number): string {
-  const days = Math.floor(hours / 24);
-  if (days === 1) {
-    // @wc-include
-    return "1 day";
-  }
-  return `${days} days`;
+  return plural(Math.floor(hours / 24), ["# day", "# days"]);
 }
 
 /** Each preset of groups of days. */
@@ -994,6 +990,10 @@ export function sourceLabels(): Record<string, string> {
     system_events: "Device alarms",
     steps: "Steps",
     sleep: "Sleep",
+    meter_glucose: "Meter readings",
+    alert_instances: "Nocturne alerts",
+    compression_lows: "Compression lows",
+    heart_rate: "Heart rate",
     treatments: "Treatments",
     daily_summary: "Each day",
     event_response: "Each event",

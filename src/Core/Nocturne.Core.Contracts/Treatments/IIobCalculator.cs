@@ -38,7 +38,12 @@ public interface IIobCalculator
         List<Bolus> boluses, List<TempBasal>? tempBasals, PumpSuspensions suspensions, long time, CancellationToken ct = default);
 
     IobResult FromBoluses(List<Bolus> boluses, long currentTime);
-    IobContribution CalcBolus(Bolus bolus, long currentTime);
+
+    /// <summary>
+    /// What remains of <paramref name="bolus"/> at <paramref name="currentTime"/>; null when it has no
+    /// curve of its own and no insulin action time is set.
+    /// </summary>
+    IobContribution? CalcBolus(Bolus bolus, long currentTime);
 
     // --- Async-free overloads for the chart IOB/COB tick loop ---
     // These resolve DIA, peak and sensitivity from a pre-built, in-memory <see cref="TherapySnapshot"/>
@@ -47,7 +52,7 @@ public interface IIobCalculator
     // round trip; see IobCobSeries.
 
     /// <inheritdoc cref="CalcBolus(Bolus, long)"/>
-    IobContribution CalcBolus(Bolus bolus, TherapySnapshot snapshot, long time);
+    IobContribution? CalcBolus(Bolus bolus, TherapySnapshot snapshot, long time);
 
     /// <inheritdoc cref="FromBoluses(List{Bolus}, long)"/>
     IobResult FromBoluses(List<Bolus> boluses, TherapySnapshot snapshot, long time);

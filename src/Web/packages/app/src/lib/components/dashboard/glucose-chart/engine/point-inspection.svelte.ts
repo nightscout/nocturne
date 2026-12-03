@@ -160,8 +160,8 @@ export function createPointInspection(
     const isStale = finders.isStaleBasalTime(time);
 
     context = {
-      iob: iobVal?.value,
-      cob: cobVal?.value,
+      iob: iobVal?.value ?? undefined,
+      cob: cobVal?.value ?? undefined,
       basalRate: basal?.rate ?? basalDelivery?.rate,
       scheduledBasalRate: basal?.scheduledRate,
       basalOrigin: basal?.origin ?? basalDelivery?.origin,

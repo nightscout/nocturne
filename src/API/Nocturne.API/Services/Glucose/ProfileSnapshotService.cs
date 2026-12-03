@@ -24,12 +24,13 @@ namespace Nocturne.API.Services.Glucose;
 public interface IProfileSnapshotService
 {
     /// <summary>
-    /// Builds the snapshot covering <c>[now, now + 24h)</c>.
+    /// Builds the snapshot covering <c>[now, now + 24h)</c>; null when no insulin action time is set
+    /// anywhere in it, since oref has nothing to run without one.
     /// </summary>
     /// <param name="profileId">Optional explicit profile name. The device omits it; when null the
     /// active profile is resolved (and honors profile switches inside the window).</param>
     /// <param name="ct">Cancellation token.</param>
-    Task<ProfileSnapshotResponse> BuildAsync(string? profileId, CancellationToken ct = default);
+    Task<ProfileSnapshotResponse?> BuildAsync(string? profileId, CancellationToken ct = default);
 }
 
 /// <inheritdoc />
@@ -71,13 +72,13 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
         _logger = logger;
     }
 
-    public async Task<ProfileSnapshotResponse> BuildAsync(string? profileId, CancellationToken ct = default)
+    public async Task<ProfileSnapshotResponse?> BuildAsync(string? profileId, CancellationToken ct = default)
     {
         var nowMills = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         var windowEnd = nowMills + WindowMillis;
 
         var bolus = await _insulins.GetPrimaryBolusInsulinAsync(ct);
-        var peak = bolus?.Peak ?? DefaultPeak;
+        var peak = bolus is { Peak: > 0 } ? bolus.Peak : DefaultPeak;
         var curve = bolus?.Curve ?? DefaultCurve;
 
         var response = new ProfileSnapshotResponse { FetchedAtMills = nowMills };
@@ -89,6 +90,9 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
 
         if (!await _therapySettings.HasDataAsync(ct))
         {
+            if (await _therapySettings.GetDIAAsync(nowMills, profileId, ct) is not { } dia)
+                return null;
+
             response.UsesDefaults = true;
             for (var start = nowMills; start < windowEnd;)
             {
@@ -97,7 +101,7 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
                 {
                     StartMills = start,
                     EndMills = end,
-                    Dia = bolus is { Dia: > 0 } ? bolus.Dia : TherapySnapshot.DefaultDia,
+                    Dia = dia,
                     Basal = basal.At(start) ?? 0,
                     Sens = DefaultSens,
                     CarbRatio = DefaultCarbRatio,
@@ -113,6 +117,8 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
         }
 
         var timeline = await _timeline.BuildAsync(nowMills, windowEnd, profileId, ct);
+        if (timeline.Segments.Any(s => s.Snapshot.Dia is null))
+            return null;
 
         foreach (var segment in timeline.Segments)
         {
@@ -140,7 +146,7 @@ public sealed class ProfileSnapshotService : IProfileSnapshotService
                 {
                     StartMills = t,
                     EndMills = tNext,
-                    Dia = snap.Dia,
+                    Dia = snap.Dia!.Value,
                     Basal = scalars.Basal,
                     Sens = scalars.Sens,
                     CarbRatio = scalars.CarbRatio,

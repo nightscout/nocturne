@@ -45,7 +45,7 @@ public class TestProjectDeclarationGuardTests
     }
 
     private static IEnumerable<string> ProjectsUnderTests() =>
-        RepoSources.Files(Path.Combine(RepoSources.Root, "tests"), "*.csproj");
+        RepoSources.EnumerateFiles(Path.Combine(RepoSources.Root, "tests"), "*.csproj");
 
     private static bool ReferencesTestSdk(XDocument project) =>
         project.Descendants("PackageReference")

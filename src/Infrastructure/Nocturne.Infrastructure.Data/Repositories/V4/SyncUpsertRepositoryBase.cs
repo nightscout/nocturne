@@ -84,7 +84,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
             var existing = await ctx.WriteWithHistoryClampLiftedAsync(
                 token => FindGoverningRowAsync(ctx, dataSource, syncIdentifier, token), ct);
 
-            if (existing?.DeletedAt != null)
+            if (existing?.DeletedAt != null || (existing is null && await IsBlockedAsync(ctx, dataSource, syncIdentifier, ct)))
                 throw RecreationBlockedException.ForSyncKey(typeof(TModel).Name, dataSource, syncIdentifier);
 
             if (existing != null)
@@ -141,9 +141,21 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         string dataSource, string syncIdentifier, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await ctx.WriteWithHistoryClampLiftedAsync(
-            token => FindGoverningRowAsync(ctx, dataSource, syncIdentifier, token), ct) is { DeletedAt: not null };
+        var governing = await ctx.WriteWithHistoryClampLiftedAsync(
+            token => FindGoverningRowAsync(ctx, dataSource, syncIdentifier, token), ct);
+        return governing switch
+        {
+            { DeletedAt: not null } => true,
+            null => await IsBlockedAsync(ctx, dataSource, syncIdentifier, ct),
+            _ => false,
+        };
     }
+
+    /// <summary>Whether an erased record's block holds the sync key (<see cref="RecreationBlockStore"/>).</summary>
+    private static async Task<bool> IsBlockedAsync(
+        NocturneDbContext ctx, string dataSource, string syncIdentifier, CancellationToken ct)
+        => (await ctx.HeldKeysAsync<TEntity>(
+            RecreationBlockKind.SyncKey, [SoftDeleteDedupExtensions.SyncKey(dataSource, syncIdentifier)!], ct)).Count > 0;
 
     /// <inheritdoc cref="ISyncKeyedRepository{T}.GetUpsertTargetTimestampsAsync" />
     /// <remarks>
@@ -213,6 +225,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         var existingByKey = await ctx.WriteWithHistoryClampLiftedAsync(
             token => ctx.Set<TEntity>().IncludingDeleted().GoverningRowsBySyncKeyAsync(entities, token), ct);
         var hidden = await HiddenAsync(ctx, existingByKey.Values, ct);
+        var blocked = await ctx.GetStoredSyncKeyBlocksAsync(entities, ct);
 
         var toInsert = new List<TEntity>();
         var split = UpsertSplit.Empty(toInsert);
@@ -231,6 +244,10 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                 var isHidden = hidden.Contains(existing);
                 WriteSyncUpsert(existing, ToDomain(entity), isHidden);
                 split.Classify(ctx, existing, before, isHidden ? entity : null);
+            }
+            else if (entity.SyncKey() is { } heldKey && blocked.Contains(heldKey))
+            {
+                skippedDeleted++;
             }
             else
             {

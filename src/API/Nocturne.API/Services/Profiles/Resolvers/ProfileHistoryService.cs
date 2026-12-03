@@ -184,7 +184,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
     {
         var targets = new List<ProfileLaneStep>();
         foreach (var span in (await _stateSpans.GetByCategory(StateSpanCategory.TemporaryTarget, from, to, ct))
-            .Where(s => s.State != nameof(TemporaryTargetState.Cancelled))
+            .Where(s => !TemporaryTargetStates.IsCancelled(s.State))
             .OrderBy(s => s.StartMills))
         {
             var (top, bottom) = TemporaryTargetUnits.ToMgdl(

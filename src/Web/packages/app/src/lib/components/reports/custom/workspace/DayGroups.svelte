@@ -6,6 +6,7 @@
 -->
 <script lang="ts">
   import { formatList } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import { dayGroupPresetLabel } from "./vocabulary-words.svelte.js";
   import type { ReportResult } from "@nocturne/charts/core";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -78,7 +79,9 @@
   function countSentences(g: number): string[] {
     const days = findLayer(report, ws.dayGroupLayersOf(g)[0])?.days;
     if (!days) return [];
-    const parts = [`${days.kept} of ${days.total} days.`];
+    const parts = [
+      `${days.kept} of ${plural(days.total, ["# day", "# days"])}.`,
+    ];
     if (days.partial === 1) parts.push("One day is only partly in the range and is in neither group.");
     else if (days.partial > 1) parts.push(`${days.partial} days are only partly in the range and are in neither group.`);
     if (days.undecided === 1) parts.push("One day is before the history your access reads.");

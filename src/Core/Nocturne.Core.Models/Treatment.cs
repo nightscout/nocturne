@@ -579,14 +579,6 @@ public class Treatment : ProcessableDocumentBase
     public double? CR { get; set; }
 
     /// <summary>
-    /// Nightscout client identifier
-    /// </summary>
-    [JsonPropertyName("NSCLIENT_ID")]
-    [Sanitizable]
-    [JsonConverter(typeof(FlexibleStringConverter))]
-    public string? NsClientId { get; set; }
-
-    /// <summary>
     /// Whether this is the first treatment in a series
     /// </summary>
     [JsonPropertyName("first")]
@@ -845,6 +837,22 @@ public class Treatment : ProcessableDocumentBase
     /// </summary>
     [JsonExtensionData]
     public Dictionary<string, object>? AdditionalProperties { get; set; }
+
+    /// <remarks>Also the client ids <see cref="TreatmentClientId.TextIds"/> reads, which are stored and served.</remarks>
+    public override Dictionary<string, string?> GetSanitizableFields()
+    {
+        var fields = base.GetSanitizableFields();
+        foreach (var (field, text) in TreatmentClientId.TextIds(this))
+            fields[field] = text;
+        return fields;
+    }
+
+    /// <inheritdoc />
+    public override void SetSanitizedField(string fieldName, string? sanitizedValue)
+    {
+        if (!TreatmentClientId.SetTextId(this, fieldName, sanitizedValue))
+            base.SetSanitizedField(fieldName, sanitizedValue);
+    }
 
     /// <summary>
     /// Snapshot of insulin pharmacokinetic properties at treatment delivery time.

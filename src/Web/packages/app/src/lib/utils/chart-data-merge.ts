@@ -209,9 +209,9 @@ export function replaceWindow(
 			...[...fresh].sort((a, b) => a.startTime.getTime() - b.startTime.getTime()),
 		];
 	};
-	const peak = (floor: number, values: Iterable<number | undefined>) =>
+	const peak = (floor: number, values: Iterable<number | null | undefined>) =>
 		Math.max(floor, ...Array.from(values, (v) => v ?? 0));
-	const trough = (ceiling: number, values: Iterable<number | undefined>) =>
+	const trough = (ceiling: number, values: Iterable<number | null | undefined>) =>
 		Array.from(values, (v) => v ?? 0).reduce((low, v) => Math.min(low, v), ceiling);
 
 	const glucoseData = swap(current.glucoseData, recent.glucoseData, (p) => p.time);

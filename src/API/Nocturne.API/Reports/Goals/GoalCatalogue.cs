@@ -117,6 +117,7 @@ internal sealed class GoalCatalogue(IReportDatasetRegistry registry, ReportSpecV
     /// ADRR to 60, past where each is read as high risk. Time low runs to 2 hours a day and time high to 12, low episodes
     /// to 3 a day and high episodes to 5, manual boluses to 10 a day. Days with data run to the longest window a goal
     /// reads (<see cref="GoalLimits.MaxDays"/>), readings per day to a sensor that reads every 5 minutes. Device alarms per day run to 10 and warnings to 20; steps per day to 20,000 and overnight sleep to 12 hours.
+    /// Meter checks run to 12 a day, Nocturne alerts to 20, compression lows to 2, and mean heart rate to 120 bpm.
     /// </summary>
     internal static readonly IReadOnlyDictionary<(string Dataset, string Field), double> ScaleMaxes =
         new Dictionary<(string, string), double>
@@ -162,6 +163,11 @@ internal sealed class GoalCatalogue(IReportDatasetRegistry registry, ReportSpecV
             [(StepsParameters.Name, StepsDataset.CoverageField)] = 100,
             [(SleepParameters.Name, "overnightSleep")] = 12,
             [(SleepParameters.Name, SleepDataset.CoverageField)] = 100,
+            [(MeterGlucoseParameters.Name, "checksPerDay")] = 12,
+            [(AlertInstancesParameters.Name, "alertsPerDay")] = 20,
+            [(CompressionLowsParameters.Name, "compressionLowsPerDay")] = 2,
+            [(HeartRateParameters.Name, "meanHeartRate")] = 120,
+            [(HeartRateParameters.Name, HeartRateDataset.CoverageField)] = 100,
             [(MealHabitsParameters.Name, MealHabitsDataset.CoverageField)] = 100,
             [(MealHabitsParameters.Name, MealHabitsDataset.SteadyField)] = 100,
             [(MealHabitsParameters.Name, MealHabitsDataset.PreBolusField)] = 100,

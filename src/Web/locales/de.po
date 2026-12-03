@@ -1870,8 +1870,6 @@ msgstr "Ø TDD"
 #: src/lib/components/reports/RetrospectiveStats.svelte
 #: src/routes/(authenticated)/reports/+page.svelte
 #: src/routes/(authenticated)/reports/agp/+page.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "No data"
 msgstr "Keine Daten"
@@ -4253,7 +4251,6 @@ msgstr "Uhr"
 
 #: src/lib/navigation/app-navigation.svelte.ts
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 msgid "Overview"
 msgstr "Übersicht"
 
@@ -6050,7 +6047,6 @@ msgstr "g/U <0/>"
 #~ msgstr "18:00"
 
 #: src/lib/components/reports/SiteChangeImpactChart.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 msgid "Median glucose"
 msgstr "Glukose-Median"
 
@@ -9584,10 +9580,8 @@ msgstr "Keine Daten für den 90-Tage-Durchschnitt"
 #~ msgid "<0/> No {0} data"
 #~ msgstr ""
 
-#. 0: days.filter((d) => (d.totalCount ?? 0) > 0).length
-#: src/lib/components/reports/year-overview/YearHeatmap.svelte
-msgid "{0} days with data"
-msgstr "{0} Tage mit Daten"
+#~ msgid "{0} days with data"
+#~ msgstr "{0} Tage mit Daten"
 
 #. 0: average
 #. 0: unitLabel
@@ -9960,10 +9954,8 @@ msgstr "Tage"
 msgid "spare"
 msgstr "Ersatz"
 
-#. 0: hintInterval
-#: src/lib/components/tools/packing/supply-item.svelte
-msgid "Your average change interval is {0} days"
-msgstr "Dein durchschnittliches Wechselintervall beträgt {0} Tage"
+#~ msgid "Your average change interval is {0} days"
+#~ msgstr "Dein durchschnittliches Wechselintervall beträgt {0} Tage"
 
 #: src/lib/components/tools/packing/supply-item.svelte
 msgid "u per container"
@@ -10458,22 +10450,10 @@ msgstr "Zusammenfassung <0/>"
 
 #. 0: expiresInDays
 #. 0: days
-#. 0: minutes / 1440
 #. 0: days
-#. 0: days
-#. 0: dayCount
-#. 0: dateInfo.dayCount
-#. 0: dayCount
-#. 0: dayCount
 #: src/lib/components/members/CreateInviteCard.svelte
-#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 #: src/lib/components/ui/duration-input/duration-input.svelte
 #: src/lib/components/ui/duration-input/duration-input.svelte
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-#: src/routes/(authenticated)/reports/basal-analysis/BasalAnalysisContent.svelte
-#: src/routes/(authenticated)/reports/idp/+page.svelte
-#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
 msgid "{0} days"
 msgstr "{0} Tage"
 
@@ -10793,10 +10773,8 @@ msgstr "Ladezeit"
 #~ msgid "In Progress"
 #~ msgstr "In Bearbeitung"
 
-#. 0: allDevices.length; 1: allDevices.length !== 1 ? "s" \\: ""; 2: reportsParams.dayCount
-#: src/routes/(authenticated)/reports/battery/+page.svelte
-msgid "Data collected from {0} device{1} over {2} days"
-msgstr "Daten von {0} Gerät{1} über {2} Tage erfasst"
+#~ msgid "Data collected from {0} device{1} over {2} days"
+#~ msgstr "Daten von {0} Gerät{1} über {2} Tage erfasst"
 
 #~ msgid "Error Loading Data Quality Report"
 #~ msgstr "Fehler beim Laden des Datenqualitätsberichts"
@@ -11252,12 +11230,8 @@ msgstr "Verstehen deiner Bolus-Insulin-Nutzung"
 #~ msgid "Total Boluses"
 #~ msgstr "Gesamtzahl der Bolusgaben"
 
-#. 0: dayCount
-#. 0: dayCount
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
-msgid "Over {0} days"
-msgstr "Über {0} Tage"
+#~ msgid "Over {0} days"
+#~ msgstr "Über {0} Tage"
 
 #~ msgid "Meal Boluses"
 #~ msgstr "Mahlzeiten-Boli"
@@ -11507,10 +11481,8 @@ msgstr "Analysiere Glukosemuster vor und nach Katheterwechseln"
 #~ msgid "<0/> Back to Reports"
 #~ msgstr "<0/> Zurück zu den Berichten"
 
-#. 0: dayCount
-#: src/routes/(authenticated)/reports/site-change-impact/+page.svelte
-msgid "({0} days)"
-msgstr "({0} Tage)"
+#~ msgid "({0} days)"
+#~ msgstr "({0} Tage)"
 
 #: src/routes/(authenticated)/reports/site-change-impact/+page.svelte
 msgid "site changes analyzed"
@@ -14762,9 +14734,8 @@ msgstr "Vorherige {0} Tage"
 #~ msgid "This Month vs Last Month"
 #~ msgstr "Dieser Monat vs. letzter Monat"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Variability (CV)"
-msgstr "Variabilität (CV)"
+#~ msgid "Variability (CV)"
+#~ msgstr "Variabilität (CV)"
 
 #~ msgid "Glycemic Risk Index"
 #~ msgstr "Glykämischer Risikoindex"
@@ -14814,9 +14785,8 @@ msgstr "vs."
 #~ msgid "Time in Range — stacked comparison"
 #~ msgstr "Zeit im Zielbereich – gestapelter Vergleich"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Vertical stacked bars showing the full TIR breakdown for each period."
-msgstr "Vertikale gestapelte Balken, die die vollständige TIR-Aufschlüsselung für jeden Zeitraum zeigen."
+#~ msgid "Vertical stacked bars showing the full TIR breakdown for each period."
+#~ msgstr "Vertikale gestapelte Balken, die die vollständige TIR-Aufschlüsselung für jeden Zeitraum zeigen."
 
 #: src/routes/(authenticated)/alerts/simulator/+page.svelte
 msgid "Alert simulator · Nocturne"
@@ -16879,9 +16849,7 @@ msgstr "Zeitfenster, in denen Messwerte auf eine physiologisch unwahrscheinliche
 #~ msgid "Error Loading Comparison"
 #~ msgstr ""
 
-#. 0: signed(v, d)
 #. 0: signedNumber(priorWeek.tirDelta)
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/reports/sleep/+page.svelte
 msgid "{0} pp"
 msgstr "{0} PP"
@@ -19760,7 +19728,6 @@ msgstr "{0} · letzte 14 Tage"
 #: src/lib/utils/insight-messages.svelte.ts
 #: src/routes/(authenticated)/reports/+page.svelte
 #: src/routes/(authenticated)/reports/agp/+page.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 #: src/routes/(authenticated)/reports/year-overview/+page.svelte
@@ -22347,14 +22314,12 @@ msgstr "Kompressionstiefs nach Prüfstatus"
 msgid "{0} ({1}) vs {2} ({3})"
 msgstr "{0} ({1}) vs. {2} ({3})"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Metric"
-msgstr "Metrik"
+#~ msgid "Metric"
+#~ msgstr "Metrik"
 
 #: src/lib/components/goals/GoalEditorForm.svelte
 #: src/lib/components/settings/RecoveryEmailSection.svelte
 #: src/lib/components/teams/StaffReachLine.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/time-spans/+page.svelte
 #: src/routes/(unauthenticated)/setup/hub/HubBasics.svelte
 #: src/routes/(unauthenticated)/setup/hub/HubBasics.svelte
@@ -22383,6 +22348,7 @@ msgstr "Anzeige in mmol/mol (IFCC)"
 #~ msgid "Est. A1c (DCCT %)"
 #~ msgstr ""
 
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/constants/scope-labels.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
@@ -22863,7 +22829,6 @@ msgstr "Laufzeit: {0} ({1}% bis {2}%)"
 #~ msgid "Target: <7%"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "Standard deviation"
 msgstr "Standardabweichung"
@@ -23620,10 +23585,8 @@ msgstr "Gestapeltes Balkendiagramm mit den Anteilen der Messwerte jeder Stunde i
 msgid "In range means a reading between {0}."
 msgstr "„Im Zielbereich“ bezeichnet einen Messwert im Bereich {0}."
 
-#. 0: dateRangeDisplay; 1: patternsResource.date.dayCount
-#: src/routes/(authenticated)/reports/hourly-stats/+page.svelte
-msgid "{0} • {1} days"
-msgstr "{0} • {1} Tage"
+#~ msgid "{0} • {1} days"
+#~ msgstr "{0} • {1} Tage"
 
 #~ msgid "This report lays every day in the range over one 24-hour clock, so you can see which hours of the day tend to go well and which tend to be harder. <0/>"
 #~ msgstr ""
@@ -26681,7 +26644,12 @@ msgstr "Nicht berücksichtigte Zeit: {0}."
 #: src/lib/components/people/PersonProfile.svelte
 #: src/lib/components/people/attention-phrases.svelte.ts
 #: src/lib/components/people/flag-rule-text.svelte.ts
+#: src/lib/components/reports/custom/workspace/DayGroups.svelte
 #: src/lib/components/reports/custom/workspace/given.svelte.ts
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
+#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
+#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 #: src/lib/components/reports/loop-analysis/AggregateReadout.svelte
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 #: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
@@ -26692,6 +26660,16 @@ msgstr "Nicht berücksichtigte Zeit: {0}."
 #: src/lib/teams/link-expiry.svelte.ts
 #: src/lib/teams/link-expiry.svelte.ts
 #: src/lib/teams/link-expiry.svelte.ts
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+#: src/routes/(authenticated)/reports/basal-analysis/BasalAnalysisContent.svelte
+#: src/routes/(authenticated)/reports/battery/+page.svelte
+#: src/routes/(authenticated)/reports/hourly-stats/+page.svelte
+#: src/routes/(authenticated)/reports/idp/+page.svelte
+#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
+#: src/routes/(authenticated)/reports/site-change-impact/+page.svelte
+#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
+#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
+#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 msgid "# day"
 msgid_plural "# days"
 msgstr[0] "# Tag"
@@ -26772,7 +26750,6 @@ msgid "Hidden: your access does not include this data"
 msgstr "Ausgeblendet: Dein Zugriff umfasst diese Daten nicht"
 
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 msgid "Days with data"
 msgstr "Tage mit Daten"
 
@@ -26835,6 +26812,8 @@ msgid "{0}% of total insulin, {1}"
 msgstr "{0}% des Gesamtinsulins, {1}"
 
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
 msgid "Over # day"
 msgid_plural "Over # days"
 msgstr[0] "Über # Tag"
@@ -30305,21 +30284,17 @@ msgstr[1] "# Kohlenhydrateinträge"
 msgid "{0} · {1}g/day · {2}g avg/entry"
 msgstr "{0} · {1} g/Tag · Ø {2} g/Eintrag"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Time Very Low (%)"
-msgstr "Zeit im sehr niedrigen Bereich (%)"
+#~ msgid "Time Very Low (%)"
+#~ msgstr "Zeit im sehr niedrigen Bereich (%)"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Time Low (%)"
-msgstr "Zeit im niedrigen Bereich (%)"
+#~ msgid "Time Low (%)"
+#~ msgstr "Zeit im niedrigen Bereich (%)"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Time High (%)"
-msgstr "Zeit im hohen Bereich (%)"
+#~ msgid "Time High (%)"
+#~ msgstr "Zeit im hohen Bereich (%)"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Time Very High (%)"
-msgstr "Zeit sehr hoch (%)"
+#~ msgid "Time Very High (%)"
+#~ msgstr "Zeit sehr hoch (%)"
 
 #~ msgid "Time in Personal Range"
 #~ msgstr ""
@@ -30354,23 +30329,19 @@ msgstr "Zeit sehr hoch (%)"
 #~ msgid "Readings / Day"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Range detail"
-msgstr "Bereichsdetails"
+#~ msgid "Range detail"
+#~ msgstr "Bereichsdetails"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Variability and risk"
-msgstr "Variabilität und Risiko"
+#~ msgid "Variability and risk"
+#~ msgstr "Variabilität und Risiko"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Insulin and carbs"
-msgstr "Insulin und Kohlenhydrate"
+#~ msgid "Insulin and carbs"
+#~ msgstr "Insulin und Kohlenhydrate"
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
 #: src/lib/navigation/settings-navigation.svelte.ts
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/settings/data-quality/+page.svelte
 msgid "Data quality"
 msgstr "Datenqualität"
@@ -31250,20 +31221,14 @@ msgstr "Das Profil wird von einer anderen App verwaltet, daher verwendet Nocturn
 msgid "That value is used instead of the action time of {0}."
 msgstr "Dieser Wert wird anstelle der Wirkzeit von {0} verwendet."
 
-#. 0: hours
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
-msgid "No action time is set in your profile, so Nocturne uses the default of {0} hours for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
-msgstr "In deinem Profil ist keine Wirkzeit eingestellt, daher verwendet Nocturne den Standardwert von {0} Stunden für aktives Insulin (IOB) und Vorhersagen. Sobald ein schnell wirkendes Insulin in den Geräten eingestellt ist, wird stattdessen dessen Wirkzeit verwendet."
+#~ msgid "No action time is set in your profile, so Nocturne uses the default of {0} hours for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
+#~ msgstr "In deinem Profil ist keine Wirkzeit eingestellt, daher verwendet Nocturne den Standardwert von {0} Stunden für aktives Insulin (IOB) und Vorhersagen. Sobald ein schnell wirkendes Insulin in den Geräten eingestellt ist, wird stattdessen dessen Wirkzeit verwendet."
 
-#. 0: voice.name; 1: hours
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
-msgid "No action time is set in {0}'s profile, so Nocturne uses the default of {1} hours for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
-msgstr "In {0}s Profil ist keine Wirkzeit eingestellt, daher verwendet Nocturne den Standardwert von {1} Stunden für aktives Insulin (IOB) und Vorhersagen. Sobald ein schnell wirkendes Insulin in den Geräten eingestellt ist, wird stattdessen dessen Wirkzeit verwendet."
+#~ msgid "No action time is set in {0}'s profile, so Nocturne uses the default of {1} hours for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
+#~ msgstr "In {0}s Profil ist keine Wirkzeit eingestellt, daher verwendet Nocturne den Standardwert von {1} Stunden für aktives Insulin (IOB) und Vorhersagen. Sobald ein schnell wirkendes Insulin in den Geräten eingestellt ist, wird stattdessen dessen Wirkzeit verwendet."
 
-#. 0: hours
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
-msgid "No action time is set in the profile, so Nocturne uses the default of {0} hours for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
-msgstr "Im Profil ist keine Wirkzeit eingestellt, daher verwendet Nocturne den Standardwert von {0} Stunden für aktives Insulin (IOB) und Vorhersagen. Sobald ein schnell wirkendes Insulin in den Geräten eingestellt ist, wird stattdessen dessen Wirkzeit verwendet."
+#~ msgid "No action time is set in the profile, so Nocturne uses the default of {0} hours for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
+#~ msgstr "Im Profil ist keine Wirkzeit eingestellt, daher verwendet Nocturne den Standardwert von {0} Stunden für aktives Insulin (IOB) und Vorhersagen. Sobald ein schnell wirkendes Insulin in den Geräten eingestellt ist, wird stattdessen dessen Wirkzeit verwendet."
 
 #. 0: hours
 #: src/lib/components/patient/InsulinActionTimeNote.svelte
@@ -31280,25 +31245,17 @@ msgstr "Nocturne verwendet die Wirkzeit in {0}s Profil, {1} Stunden, für aktive
 msgid "Nocturne uses the action time in the profile, {0} hours, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
 msgstr "Nocturne verwendet die Wirkzeit im Profil, {0} Stunden, für aktives Insulin (IOB) und Vorhersagen. Sobald ein schnell wirkendes Insulin in den Geräten eingestellt ist, wird stattdessen dessen Wirkzeit verwendet."
 
-#. 0: hours; 1: insulin
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
-msgid "Until your therapy settings are set up, Nocturne uses the default of {0} hours for insulin on board and predictions, not the action time of {1}."
-msgstr "Bis deine Therapieeinstellungen eingerichtet sind, verwendet Nocturne den Standardwert von {0} Stunden für aktives Insulin (IOB) und Vorhersagen, nicht die Wirkzeit von {1}."
+#~ msgid "Until your therapy settings are set up, Nocturne uses the default of {0} hours for insulin on board and predictions, not the action time of {1}."
+#~ msgstr "Bis deine Therapieeinstellungen eingerichtet sind, verwendet Nocturne den Standardwert von {0} Stunden für aktives Insulin (IOB) und Vorhersagen, nicht die Wirkzeit von {1}."
 
-#. 0: voice.name; 1: hours; 2: insulin
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
-msgid "Until {0}'s therapy settings are set up, Nocturne uses the default of {1} hours for insulin on board and predictions, not the action time of {2}."
-msgstr "Bis {0}s Therapieeinstellungen eingerichtet sind, verwendet Nocturne den Standardwert von {1} Stunden für aktives Insulin (IOB) und Vorhersagen, nicht die Wirkzeit von {2}."
+#~ msgid "Until {0}'s therapy settings are set up, Nocturne uses the default of {1} hours for insulin on board and predictions, not the action time of {2}."
+#~ msgstr "Bis {0}s Therapieeinstellungen eingerichtet sind, verwendet Nocturne den Standardwert von {1} Stunden für aktives Insulin (IOB) und Vorhersagen, nicht die Wirkzeit von {2}."
 
-#. 0: hours; 1: insulin
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
-msgid "Until therapy settings are set up, Nocturne uses the default of {0} hours for insulin on board and predictions, not the action time of {1}."
-msgstr "Bis die Therapieeinstellungen eingerichtet sind, verwendet Nocturne den Standardwert von {0} Stunden für aktives Insulin (IOB) und Vorhersagen, nicht die Wirkzeit von {1}."
+#~ msgid "Until therapy settings are set up, Nocturne uses the default of {0} hours for insulin on board and predictions, not the action time of {1}."
+#~ msgstr "Bis die Therapieeinstellungen eingerichtet sind, verwendet Nocturne den Standardwert von {0} Stunden für aktives Insulin (IOB) und Vorhersagen, nicht die Wirkzeit von {1}."
 
-#. 0: hours
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
-msgid "No action time is set, so Nocturne uses the default of {0} hours for insulin on board and predictions."
-msgstr "Es ist keine Wirkzeit eingestellt, daher verwendet Nocturne den Standardwert von {0} Stunden für aktives Insulin (IOB) und Vorhersagen."
+#~ msgid "No action time is set, so Nocturne uses the default of {0} hours for insulin on board and predictions."
+#~ msgstr "Es ist keine Wirkzeit eingestellt, daher verwendet Nocturne den Standardwert von {0} Stunden für aktives Insulin (IOB) und Vorhersagen."
 
 #. 0: unit
 #: src/lib/components/schedule/ScheduleView.svelte
@@ -32009,25 +31966,19 @@ msgstr "{0}-Reservoir"
 #~ msgid "{0}: no typical wear time, so it counts the days since the last change"
 #~ msgstr ""
 
-#. 0: offer.deviceName
-#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
-msgid "{0}: typically worn for 1 day"
-msgstr "{0}: wird typischerweise 1 Tag getragen"
+#~ msgid "{0}: typically worn for 1 day"
+#~ msgstr "{0}: wird typischerweise 1 Tag getragen"
 
-#. 0: offer.deviceName; 1: days
-#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
-msgid "{0}: typically worn for {1} days"
-msgstr "{0}: wird typischerweise {1} Tage getragen"
+#~ msgid "{0}: typically worn for {1} days"
+#~ msgstr "{0}: wird typischerweise {1} Tage getragen"
 
 #. 0: offer.deviceName; 1: hours
 #: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 msgid "{0}: typically worn for {1} hours"
 msgstr "{0}: wird typischerweise {1} Stunden getragen"
 
-#. 0: offer.deviceName; 1: days; 2: hours
-#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
-msgid "{0}: typically worn for {1} days and {2} hours"
-msgstr "{0}: wird typischerweise {1} Tage und {2} Stunden getragen"
+#~ msgid "{0}: typically worn for {1} days and {2} hours"
+#~ msgstr "{0}: wird typischerweise {1} Tage und {2} Stunden getragen"
 
 #~ msgid "Looking at what's connected..."
 #~ msgstr "Verbundene Geräte werden geprüft..."
@@ -32756,6 +32707,7 @@ msgstr "Insulin-Dosierungsprofil"
 msgid "Loop analysis"
 msgstr "Loop-Analyse"
 
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
 #: src/routes/(authenticated)/reports/data-quality/+page.svelte
@@ -34895,74 +34847,58 @@ msgid "This month vs last month"
 msgstr "Dieser Monat vs. letzter Monat"
 
 #: src/routes/(authenticated)/reports/comparison/+page.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 msgid "Error loading comparison"
 msgstr "Fehler beim Laden des Vergleichs"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Glycemic risk index"
-msgstr "Glykämischer Risikoindex"
+#~ msgid "Glycemic risk index"
+#~ msgstr "Glykämischer Risikoindex"
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 msgid "Mean glucose"
 msgstr "Mittlerer Glukosewert"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Hyper time / day"
-msgstr "Hyperglykämiezeit / Tag"
+#~ msgid "Hyper time / day"
+#~ msgstr "Hyperglykämiezeit / Tag"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Hyper events / day"
-msgstr "Hyperglykämie-Ereignisse / Tag"
+#~ msgid "Hyper events / day"
+#~ msgstr "Hyperglykämie-Ereignisse / Tag"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Hypo time / day"
-msgstr "Hypoglykämiezeit / Tag"
+#~ msgid "Hypo time / day"
+#~ msgstr "Hypoglykämiezeit / Tag"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Hypo events / day"
-msgstr "Hypoglykämie-Ereignisse / Tag"
+#~ msgid "Hypo events / day"
+#~ msgstr "Hypoglykämie-Ereignisse / Tag"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Time in personal range"
-msgstr "Zeit im persönlichen Zielbereich"
+#~ msgid "Time in personal range"
+#~ msgstr "Zeit im persönlichen Zielbereich"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Total insulin / day"
-msgstr "Gesamtinsulin / Tag"
+#~ msgid "Total insulin / day"
+#~ msgstr "Gesamtinsulin / Tag"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Basal / day"
-msgstr "Basal / Tag"
+#~ msgid "Basal / day"
+#~ msgstr "Basal / Tag"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Basal share of insulin"
-msgstr "Basalanteil am Gesamtinsulin"
+#~ msgid "Basal share of insulin"
+#~ msgstr "Basalanteil am Gesamtinsulin"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Manual boluses / day"
-msgstr "Manuelle Boli / Tag"
+#~ msgid "Manual boluses / day"
+#~ msgstr "Manuelle Boli / Tag"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Carbs / day"
-msgstr "Kohlenhydrate / Tag"
+#~ msgid "Carbs / day"
+#~ msgstr "Kohlenhydrate / Tag"
 
 #~ msgid "Carb-to-insulin ratio"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "CGM active time"
 msgstr "CGM-Aktivzeit"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Readings / day"
-msgstr "Messwerte / Tag"
+#~ msgid "Readings / day"
+#~ msgstr "Messwerte / Tag"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Time in range: stacked comparison"
-msgstr "Zeit im Zielbereich: gestapelter Vergleich"
+#~ msgid "Time in range: stacked comparison"
+#~ msgstr "Zeit im Zielbereich: gestapelter Vergleich"
 
 #: src/routes/(authenticated)/reports/data-quality/+page.svelte
 #: src/routes/(authenticated)/reports/data-quality/sensor-integrity/+page.svelte
@@ -37021,10 +36957,8 @@ msgstr "{0} g nicht mit einem Bolus verknüpft"
 msgid "<0>ICR check:</0> Your insulin-to-carb ratio of {0} means you use about 1 unit of insulin for every {1} grams of carbs."
 msgstr "<0>Faktor-Check:</0> Dein Kohlenhydratfaktor von {0} bedeutet, dass du etwa 1 Einheit Insulin pro {1} Gramm Kohlenhydrate verwendest."
 
-#. 0: offer.deviceName; 1: days
-#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
-msgid "{0}: no rated wear time. The tracker uses a typical wear time of {1} days."
-msgstr "{0}: keine angegebene Tragedauer. Der Tracker verwendet eine typische Tragedauer von {1} Tagen."
+#~ msgid "{0}: no rated wear time. The tracker uses a typical wear time of {1} days."
+#~ msgstr "{0}: keine angegebene Tragedauer. Der Tracker verwendet eine typische Tragedauer von {1} Tagen."
 
 #: src/lib/components/settings/DashboardRailConfigurator.svelte
 msgid "Hidden legacy ages"
@@ -42477,6 +42411,7 @@ msgid "Download PNG"
 msgstr "PNG herunterladen"
 
 #: src/lib/components/goals/GoalTrajectory.svelte
+#: src/lib/components/reports/TemplateChart.svelte
 #: src/lib/components/reports/custom/CustomReportRun.svelte
 msgid "The report data has a form that this page cannot show."
 msgstr "Die Berichtsdaten haben ein Format, das diese Seite nicht anzeigen kann."
@@ -42967,10 +42902,8 @@ msgstr "Ausschließen"
 msgid "{0}: all time is shown. These signals cannot leave time out."
 msgstr "{0}: Der gesamte Zeitraum wird angezeigt. Bei diesen Signalen können keine Zeiträume ausgeschlossen werden."
 
-#. 0: days.kept; 1: days.total
-#: src/lib/components/reports/custom/workspace/DayGroups.svelte
-msgid "{0} of {1} days."
-msgstr "{0} von {1} Tagen."
+#~ msgid "{0} of {1} days."
+#~ msgstr "{0} von {1} Tagen."
 
 #: src/lib/components/reports/custom/workspace/DayGroups.svelte
 msgid "One day is only partly in the range and is in neither group."
@@ -45274,14 +45207,11 @@ msgstr "Deine Änderungen verwerfen?"
 msgid "Nocturne discards the changes that are not saved, also in this browser. The report opens as it was saved."
 msgstr "Nocturne verwirft alle nicht gespeicherten Änderungen, auch die in diesem Browser. Der Bericht wird in der zuletzt gespeicherten Fassung geöffnet."
 
-#: src/lib/components/auth/LoginForm.svelte
-msgid "Trust this device for 1 day"
-msgstr "Diesem Gerät für 1 Tag vertrauen"
+#~ msgid "Trust this device for 1 day"
+#~ msgstr "Diesem Gerät für 1 Tag vertrauen"
 
-#. 0: trustDays
-#: src/lib/components/auth/LoginForm.svelte
-msgid "Trust this device for {0} days"
-msgstr "Diesem Gerät für {0} Tage vertrauen"
+#~ msgid "Trust this device for {0} days"
+#~ msgstr "Diesem Gerät für {0} Tage vertrauen"
 
 #: src/lib/components/auth/LoginForm.svelte
 msgid "You will not need a code on this device during that time. Select this only on a device that only you use."
@@ -46073,8 +46003,6 @@ msgid "90 days"
 msgstr "90 Tage"
 
 #: src/lib/components/members/CreateInviteCard.svelte
-#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 msgid "1 day"
 msgstr "1 Tag"
 
@@ -46591,14 +46519,14 @@ msgid "the last carbs {0} to {1} before"
 msgstr "die letzten Kohlenhydrate {0} bis {1} davor"
 
 #. 0: rangeLabel(preset.id)
+#. 0: plural(hours / 24, ["# day", "# days"])
+#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 msgid "over the last {0}"
 msgstr "über die letzten {0}"
 
-#. 0: hours / 24
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
-msgid "over the last {0} days"
-msgstr "über die letzten {0} Tage"
+#~ msgid "over the last {0} days"
+#~ msgstr "über die letzten {0} Tage"
 
 #. 0: hours
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
@@ -52110,14 +52038,14 @@ msgid "The last carbs {0} to {1} before"
 msgstr ""
 
 #. 0: rangeLabel(preset.id)
+#. 0: plural(hours / 24, ["# day", "# days"])
+#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 msgid "the last {0}"
 msgstr ""
 
-#. 0: hours / 24
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
-msgid "the last {0} days"
-msgstr ""
+#~ msgid "the last {0} days"
+#~ msgstr ""
 
 #. 0: hours
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
@@ -54431,6 +54359,7 @@ msgid "Due {0}"
 msgstr ""
 
 #: src/lib/components/goals/GoalTrajectory.svelte
+#: src/lib/components/reports/TemplateChart.svelte
 msgid "Could not get the chart. Try again."
 msgstr ""
 
@@ -54990,7 +54919,9 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. 0: formatNumber(count.met); 1: plural(count.judged, ["# goal met", "# goals met"])
+#. 0: days.kept; 1: plural(days.total, ["# day", "# days"])
 #: src/lib/components/people/person-goals.svelte.ts
+#: src/lib/components/reports/custom/workspace/DayGroups.svelte
 msgid "{0} of {1}."
 msgstr ""
 
@@ -55585,4 +55516,89 @@ msgstr ""
 
 #: src/routes/(authenticated)/reports/custom/new/+page.svelte
 msgid "Your new report"
+msgstr ""
+
+#: src/lib/constants/scope-labels.svelte.ts
+msgid "View the list of all Nightscout settings, including app pairing keys"
+msgstr ""
+
+#: src/lib/constants/scope-labels.svelte.ts
+msgid "Nightscout settings"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
+msgid "Open as custom report"
+msgstr ""
+
+#. 0: insulin
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "{0} has no action time, so Nocturne cannot calculate insulin on board or predictions. Set its action time in Devices."
+msgstr ""
+
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "You have not set an insulin, so Nocturne cannot calculate your insulin on board or predictions. Set your rapid-acting insulin in Devices."
+msgstr ""
+
+#. 0: voice.name; 1: voice.name; 2: voice.name
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "No insulin is set for {0}, so Nocturne cannot calculate {1}'s insulin on board or predictions. Set {2}'s rapid-acting insulin in Devices."
+msgstr ""
+
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "No insulin is set, so Nocturne cannot calculate insulin on board or predictions. Set a rapid-acting insulin in Devices."
+msgstr ""
+
+#: src/lib/components/status-pills/IOBPill.svelte
+msgid "No insulin action time"
+msgstr ""
+
+#: src/lib/components/status-pills/IOBPill.svelte
+msgid "Set a rapid-acting insulin and its action time in Devices to see insulin on board."
+msgstr ""
+
+#: src/lib/components/auth/LoginForm.svelte
+msgid "Trust this device for # day"
+msgid_plural "Trust this device for # days"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/reports/year-overview/YearHeatmap.svelte
+msgid "# day with data"
+msgid_plural "# days with data"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/tools/packing/supply-item.svelte
+msgid "Your average change interval is # day"
+msgid_plural "Your average change interval is # days"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: allDevices.length; 1: allDevices.length !== 1 ? "s" \\: ""; 2: plural(reportsParams.dayCount, ["# day", "# days"])
+#: src/routes/(authenticated)/reports/battery/+page.svelte
+msgid "Data collected from {0} device{1} over {2}"
+msgstr ""
+
+#. 0: offer.deviceName; 1: plural(days, ["# day", "# days"])
+#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
+msgid "{0}: no rated wear time. The tracker uses a typical wear time of {1}."
+msgstr ""
+
+#. 0: offer.deviceName; 1: plural(days, ["# day", "# days"])
+#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
+msgid "{0}: typically worn for {1}"
+msgstr ""
+
+#. 0: offer.deviceName; 1: plural(days, ["# day", "# days"]); 2: hours
+#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
+msgid "{0}: typically worn for {1} and {2} hours"
+msgstr ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "Meter readings"
+msgstr ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "Nocturne alerts"
 msgstr ""

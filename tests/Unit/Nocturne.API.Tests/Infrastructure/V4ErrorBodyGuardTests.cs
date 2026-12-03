@@ -188,10 +188,8 @@ public class V4ErrorBodyGuardTests
 
     private static List<(string Path, string Source)> V4Sources()
     {
-        var root = RepositoryRoot();
-        return RepoSources.Files(Path.Join(root, Folder), "*.cs")
-            .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
-            .Select(path => (path, string.Join('\n', File.ReadLines(Path.Join(root, path))
+        return RepoSources.Under(Folder)
+            .Select(file => (file.Path, string.Join('\n', file.Text.Split('\n')
                 .Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal)))))
             .ToList();
     }
@@ -202,19 +200,4 @@ public class V4ErrorBodyGuardTests
                 || !TypedBodies.Any(typed => typed.Path == path
                     && match.Groups["body"].Value.Trim().StartsWith(typed.Body, StringComparison.Ordinal)))
             .Select(match => match.Value.Trim());
-
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-
-        while (directory is not null)
-        {
-            if (Directory.Exists(Path.Join(directory.FullName, "tests", "Unit")))
-                return directory.FullName;
-
-            directory = directory.Parent;
-        }
-
-        throw new DirectoryNotFoundException($"No tests/Unit directory above {AppContext.BaseDirectory}.");
-    }
 }

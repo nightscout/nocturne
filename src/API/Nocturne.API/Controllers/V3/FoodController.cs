@@ -305,6 +305,7 @@ public class FoodController : BaseV3Controller<Food>
     [NightscoutEndpoint("/api/v3/food/{id}")]
     [ProducesResponseType(typeof(V3Envelope<object>), 200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
     [ProducesResponseType(500)]
     [RequireScope(Scope.FoodRead)]
     [ErrorEnvelope]
@@ -322,13 +323,7 @@ public class FoodController : BaseV3Controller<Food>
         var food = await _foods.GetFoodByIdAsync(id, cancellationToken);
 
         if (food == null)
-        {
-            return CreateV3ErrorResponse(
-                404,
-                "Food not found",
-                $"Food with ID '{id}' was not found"
-            );
-        }
+            return await FoodMissingAsync(id, cancellationToken);
 
         var parameters = ParseV3QueryParameters(readSort: false); // Apply field selection if specified
         var result = ApplyFieldSelection(new[] { ToV3Document(food, food.Id) }, parameters.Fields)
@@ -446,6 +441,7 @@ public class FoodController : BaseV3Controller<Food>
     [NightscoutEndpoint("/api/v3/food/{id}")]
     [ProducesResponseType(200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
@@ -500,13 +496,7 @@ public class FoodController : BaseV3Controller<Food>
         var updatedFood = await _foodService.UpdateFoodAsync(id, food, FoodWriteMode.Legacy, cancellationToken);
 
         if (updatedFood == null)
-        {
-            return CreateV3ErrorResponse(
-                404,
-                "Food not found",
-                $"Food with ID '{id}' was not found"
-            );
-        }
+            return await FoodMissingAsync(id, cancellationToken);
 
         _logger.LogDebug("Successfully updated food with ID {Id}", id);
 
@@ -546,8 +536,12 @@ public class FoodController : BaseV3Controller<Food>
     /// Delete a food record by ID
     /// </summary>
     /// <param name="id">Food ID to delete</param>
+    /// <param name="permanent"><c>true</c> to erase the food rather than keep it as deleted.</param>
+    /// <param name="tombstones">The tombstones of deleted documents.</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200}</c> on success</returns>
+    /// <response code="200">The food was deleted, deleted again, or erased.</response>
+    /// <response code="404">No food was stored under the id, or it was erased.</response>
     [HttpDelete("{id}")]
     [Authorize]
     [RequireScope(Scope.FoodReadWrite)]
@@ -556,32 +550,24 @@ public class FoodController : BaseV3Controller<Food>
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
-    public async Task<ActionResult> DeleteFood(
+    public Task<ActionResult> DeleteFood(
         string id,
+        [FromQuery] string? permanent,
+        [FromServices] ITombstoneStore tombstones,
         CancellationToken cancellationToken = default
-    )
-    {
-        _logger.LogDebug(
-            "V3 food delete endpoint requested for ID {Id} from {RemoteIpAddress}",
-            id,
-            HttpContext?.GetClientAddress() ?? "unknown"
-        );
+    ) =>
+        V3DeleteAsync(
+            tombstones,
+            V3Collection.Food,
+            permanent,
+            ct => _foodService.DeleteFoodAsync(id, ct),
+            ct => _foods.GetFoodTombstonesAsync(id, ct),
+            "Food not found",
+            $"Food with ID '{id}' was not found",
+            cancellationToken);
 
-        var deleted = await _foodService.DeleteFoodAsync(id, cancellationToken);
-
-        if (!deleted)
-        {
-            return CreateV3ErrorResponse(
-                404,
-                "Food not found",
-                $"Food with ID '{id}' was not found"
-            );
-        }
-
-        _logger.LogDebug("Successfully deleted food with ID {Id}", id);
-
-        return CreateV3DeleteResponse();
-    }
+    private Task<ActionResult> FoodMissingAsync(string id, CancellationToken ct) =>
+        V3MissingAsync(_foods.GetFoodTombstonesAsync(id, ct), "Food not found", $"Food with ID '{id}' was not found");
 
     /// <summary>
     /// Process food record for creation/update (date parsing, validation, etc.)

@@ -84,7 +84,7 @@ public class DevOnlyEndpointsTests
 
         var offenders = roots
             .Where(Directory.Exists)
-            .SelectMany(dir => RepoSources.Files(dir, "*"))
+            .SelectMany(dir => RepoSources.EnumerateFiles(dir))
             .Where(path => IsConfigFile(path))
             .Where(path => File.ReadAllText(path).Contains(DevOnlyEndpoints.EnableVariable, StringComparison.Ordinal))
             .Select(path => Path.GetRelativePath(root, path))

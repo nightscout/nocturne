@@ -55,6 +55,8 @@ public partial class DuplicateFlagWriterGuardTests
             "deletes a purged row's own link with the row",
         [$"{Data}/Extensions/RetentionPurgeExtensions.cs: RetentionPurgeExtensions.PurgeOlderThanAsync ({Delete})"] =
             "deletes an aged-out row's own link in the row's statement",
+        [$"{Data}/Repositories/TombstoneStore.cs: TombstoneStore.EraseSql ({Delete})"] =
+            "deletes an erased tombstone's own link in the row's statement",
     };
 
     /// <summary>The deduplication module, whose members may query the links freely.</summary>

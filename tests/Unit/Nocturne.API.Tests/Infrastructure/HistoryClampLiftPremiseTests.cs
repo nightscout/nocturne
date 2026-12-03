@@ -59,6 +59,8 @@ public class HistoryClampLiftPremiseTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/PageViewCountRepository.cs",
         // job_ledger is a platform table no policy covers, and its upserts run as plain commands.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/JobLedgerRepository.cs",
+        // recreation_blocks is unclamped, and its inserts do nothing on conflict as plain commands.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/RecreationBlockStore.cs",
         // alert_evaluated_readings is unclamped, and its upsert runs as a plain command in a job scope.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/AlertEvaluatedReadingRepository.cs",
         // google_health_work has no recency column, so no clamp reads it, and its upserts run as plain
@@ -162,7 +164,7 @@ public class HistoryClampLiftPremiseTests
     private static List<(string File, string Text)> ReadSources()
     {
         var root = RepositoryRoot();
-        return RepoSources.Files(Path.Combine(root, "src"), "*.cs")
+        return RepoSources.EnumerateFiles(Path.Combine(root, "src"), "*.cs")
             .Where(path => !path.EndsWith(".Designer.cs", StringComparison.Ordinal))
             .Select(path => (Path.GetRelativePath(root, path).Replace('\\', '/'), File.ReadAllText(path)))
             .ToList();

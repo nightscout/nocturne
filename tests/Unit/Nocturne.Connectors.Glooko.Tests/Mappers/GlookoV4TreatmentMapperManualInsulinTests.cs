@@ -258,34 +258,44 @@ public class GlookoV4TreatmentMapperManualInsulinTests
 
     #endregion
 
-    #region ResolveInsulinContext — unknown insulin fallback
+    #region ResolveInsulinContext: an insulin Glooko does not name
 
-    [Fact]
-    public void MapV3ManualInsulin_UnknownInsulinName_FallsBackWithRawName()
+    [Theory]
+    [InlineData("Semglee", "Semglee")]
+    [InlineData("Insulin Glargine", "Insulin Glargine")]
+    [InlineData("Insulin Lispro", "Insulin Lispro")]
+    [InlineData("Humulin® N", "Humulin® N")]
+    [InlineData("Semglee®", "Semglee®")]
+    [InlineData("Custom", "Custom")]
+    public void MapV3ManualInsulin_AnInsulinNotInTheCatalog_KeepsItsNameWithNoCurve(string glookoName, string expectedName)
     {
-        var graphData = BuildGraphData(gkInsulinBasal: [
-            new GlookoV3InsulinDataPoint { X = 1714300000, Value = 10, Name = "SomeNewInsulin" }
-        ]);
+        var graphData = BuildGraphData(
+            gkInsulinBasal: [new GlookoV3InsulinDataPoint { X = 1714300000, Value = 10, Name = glookoName }],
+            gkInsulinBolus: [new GlookoV3InsulinDataPoint { X = 1714300000, Value = 3, Name = glookoName }]);
 
-        var (basalInjections, _) = _mapper.MapV3ManualInsulin(graphData);
+        var (basalInjections, boluses) = _mapper.MapV3ManualInsulin(graphData);
 
-        var context = basalInjections[0].InsulinContext!;
-        context.InsulinName.Should().Be("SomeNewInsulin");
-        context.PatientInsulinId.Should().Be(Guid.Empty);
-        // Should use long-acting defaults since primaryCategory is LongActing
-        context.Curve.Should().Be("bilinear");
+        foreach (var context in new[] { basalInjections[0].InsulinContext, boluses[0].InsulinContext })
+        {
+            context.Should().NotBeNull();
+            context!.InsulinName.Should().Be(expectedName);
+            context.Dia.Should().Be(0);
+            context.Peak.Should().Be(0);
+        }
+        boluses[0].InsulinType.Should().Be(glookoName);
     }
 
     [Fact]
-    public void MapV3ManualInsulin_NullInsulinName_FallsBackToUnknown()
+    public void MapV3ManualInsulin_NullInsulinName_HasNoInsulinContext()
     {
-        var graphData = BuildGraphData(gkInsulinBasal: [
-            new GlookoV3InsulinDataPoint { X = 1714300000, Value = 10, Name = null }
-        ]);
+        var graphData = BuildGraphData(
+            gkInsulinBasal: [new GlookoV3InsulinDataPoint { X = 1714300000, Value = 10, Name = null }],
+            gkInsulinBolus: [new GlookoV3InsulinDataPoint { X = 1714300000, Value = 3, Name = null }]);
 
-        var (basalInjections, _) = _mapper.MapV3ManualInsulin(graphData);
+        var (basalInjections, boluses) = _mapper.MapV3ManualInsulin(graphData);
 
-        basalInjections[0].InsulinContext!.InsulinName.Should().Be("Unknown");
+        basalInjections[0].InsulinContext.Should().BeNull();
+        boluses[0].InsulinContext.Should().BeNull();
     }
 
     #endregion
@@ -297,6 +307,8 @@ public class GlookoV4TreatmentMapperManualInsulinTests
     [InlineData("Levemir®", "Levemir (Insulin Detemir)", 18.0, 100)]
     [InlineData("Toujeo®", "Toujeo (Insulin Glargine)", 36.0, 300)]
     [InlineData("NovoRapid®", "NovoRapid (Insulin Aspart)", 4.0, 100)]
+    [InlineData("NovoRapid", "NovoRapid (Insulin Aspart)", 4.0, 100)]
+    [InlineData("Humalog", "Humalog (Insulin Lispro)", 4.0, 100)]
     [InlineData("Fiasp®", "Fiasp (Faster Aspart)", 3.5, 100)]
     public void MapV3ManualInsulin_KnownInsulins_MatchCorrectly(
         string glookoName, string expectedCatalogName, double expectedDia, int expectedConcentration)

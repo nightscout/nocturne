@@ -14,7 +14,7 @@ public static class TestIobCobReader
             .ReturnsAsync(() => NoInputs());
         reader
             .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => new IobCobReading(new IobResult(), new CobResult(), NoInputs()));
+            .ReturnsAsync(() => new IobCobReading(new IobResult { Iob = 0 }, new CobResult(), NoInputs()));
         return reader.Object;
     }
 

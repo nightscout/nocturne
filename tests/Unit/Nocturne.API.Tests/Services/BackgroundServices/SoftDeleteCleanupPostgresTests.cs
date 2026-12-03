@@ -11,6 +11,7 @@ using Npgsql;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.API.Tests.Services.Jobs;
+using Nocturne.Infrastructure.Data.Repositories.Health;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Tests.Services.BackgroundServices;
@@ -80,17 +81,15 @@ public class SoftDeleteCleanupPostgresTests(SoftDeleteCleanupPostgresTests.Datab
     }
 
     /// <summary>
-    /// The purge deletes a deduplicated row's links in the statement that deletes the row, so
-    /// nothing is left for an orphan sweep. The live row's link, and a link of another type that
-    /// happens to share the purged id, stay.
+    /// The tables behind the v3 collections keep their tombstones past the window, with their links,
+    /// so a v3 history read can still send the deleted document.
     /// </summary>
     [Fact]
-    public async Task RunAsync_DeletesTheLinksOfThePurgedRowsWithThem()
+    public async Task RunAsync_KeepsTheTombstonesOfTheV3CollectionTables()
     {
         var tenant = Guid.NewGuid();
         await SeedTenantAsync(tenant, retentionDays: null, deletedDaysAgo: 40);
         var expired = Guid.CreateVersion7();
-        var live = Guid.CreateVersion7();
         await using (var seed = Context())
         {
             seed.TenantId = tenant;
@@ -98,10 +97,7 @@ public class SoftDeleteCleanupPostgresTests(SoftDeleteCleanupPostgresTests.Datab
             {
                 Id = expired, TenantId = tenant, Insulin = 1, Timestamp = DateTime.UtcNow, DeletedAt = DateTime.UtcNow.AddDays(-40),
             });
-            seed.Boluses.Add(new BolusEntity { Id = live, TenantId = tenant, Insulin = 2, Timestamp = DateTime.UtcNow });
             seed.LinkedRecords.Add(Link(tenant, "bolus", expired));
-            seed.LinkedRecords.Add(Link(tenant, "bolus", live));
-            seed.LinkedRecords.Add(Link(tenant, "carbintake", expired));
             await seed.SaveChangesAsync();
         }
 
@@ -110,13 +106,62 @@ public class SoftDeleteCleanupPostgresTests(SoftDeleteCleanupPostgresTests.Datab
         await using var db = Context();
         db.TenantId = tenant;
         (await db.Boluses.IgnoreQueryFilters().Where(b => b.TenantId == tenant).Select(b => b.Id).ToListAsync())
-            .Should().Equal(live);
-        (await db.LinkedRecords.Select(l => new { l.RecordType, l.RecordId }).ToListAsync())
-            .Should().BeEquivalentTo(
-            [
-                new { RecordType = "bolus", RecordId = live },
-                new { RecordType = "carbintake", RecordId = expired },
-            ]);
+            .Should().Equal(expired);
+        (await db.LinkedRecords.Select(l => l.RecordId).ToListAsync()).Should().Equal(expired);
+        (await BodyWeightCountAsync(tenant)).Should().Be(0, "a table outside the v3 collections is still purged");
+    }
+
+    /// <summary>
+    /// A purged row the user deleted leaves a data-free block for each of its identities, which stops a
+    /// resync of the record; a row the system deleted leaves none, so its record may come back.
+    /// </summary>
+    [Fact]
+    public async Task RunAsync_LeavesBlocksForTheUserDeletesItPurges()
+    {
+        var tenant = Guid.NewGuid();
+        await SeedTenantAsync(tenant, retentionDays: null, deletedDaysAgo: 1);
+        await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
+        {
+            await conn.OpenAsync();
+            await conn.PinTenantAsync(tenant);
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                INSERT INTO body_weights (id, tenant_id, mills, weight_kg, data_source, sync_identifier, sys_created_at, sys_updated_at, deleted_at, deleted_by_user)
+                VALUES (gen_random_uuid(), @tenant, 0, 81.5, 'scale', 'by-user', now(), now(), now() - interval '40 days', true),
+                       (gen_random_uuid(), @tenant, 0, 82.5, 'scale', 'by-system', now(), now(), now() - interval '40 days', false);
+                """;
+            cmd.Parameters.Add(new NpgsqlParameter("@tenant", tenant));
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        await RunForAsync(tenant);
+
+        await using (var db = Context())
+        {
+            db.TenantId = tenant;
+            (await db.BodyWeights.IgnoreQueryFilters().CountAsync(b => b.DataSource == "scale")).Should().Be(0);
+            var blocks = await db.RecreationBlocks.ToListAsync();
+            blocks.Should().ContainSingle(b => b.KeyKind == RecreationBlockKind.SyncKey)
+                .Which.Should().BeEquivalentTo(new { RecordTable = "body_weights", Key = "scale|by-user", DataSource = "scale" });
+            blocks.Should().OnlyContain(b => b.RecordTable == "body_weights");
+        }
+
+        var repository = new BodyWeightRepository(new SuppliedContextFactory(() =>
+        {
+            var context = Context();
+            context.TenantId = tenant;
+            return context;
+        }), TimeProvider.System);
+        await repository.UpsertAsync(
+        [
+            new BodyWeight { Mills = 1, WeightKg = 81.5m, DataSource = "scale", SyncIdentifier = "by-user" },
+            new BodyWeight { Mills = 1, WeightKg = 82.5m, DataSource = "scale", SyncIdentifier = "by-system" },
+        ]);
+
+        await using var after = Context();
+        after.TenantId = tenant;
+        (await after.BodyWeights.Where(b => b.DataSource == "scale").Select(b => b.SyncIdentifier).ToListAsync())
+            .Should().Equal("by-system");
     }
 
     private static LinkedRecordEntity Link(Guid tenant, string recordType, Guid recordId) => new()

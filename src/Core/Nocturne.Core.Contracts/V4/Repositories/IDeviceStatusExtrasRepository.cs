@@ -24,6 +24,12 @@ public interface IDeviceStatusExtrasRepository : IBulkCreateRepository<DeviceSta
     /// </summary>
     Task<DeviceStatusExtras?> GetByGuidRangeAsync(Guid low, Guid high, CancellationToken ct = default);
 
+    /// <summary>
+    /// The deleted extras whose id is <paramref name="id"/>, or falls within the range a 24-hex ObjectId
+    /// names, as <see cref="GetByIdAsync"/> and <see cref="GetByGuidRangeAsync"/> resolve them.
+    /// </summary>
+    Task<IReadOnlyList<Models.StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default);
+
     /// <summary>Retrieve <see cref="DeviceStatusExtras"/> records matching any of the given correlation IDs.</summary>
     /// <param name="correlationIds">Correlation IDs to match.</param>
     Task<IEnumerable<DeviceStatusExtras>> GetByCorrelationIdsAsync(IEnumerable<Guid> correlationIds, CancellationToken ct = default);

@@ -15,12 +15,10 @@ public class TrackerRestoreGuardTests
     [Fact]
     public void OnlyTheMapperRestoresATrackerDefinition()
     {
-        var root = RepositoryRoot();
-
-        var callers = RepoSources.Files(Path.Combine(root, "src"), "*.cs")
-            .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
-            .Where(path => path != Mapper && path != Declaration)
-            .Where(path => File.ReadAllText(Path.Combine(root, path)).Contains("TrackerDefinition.Restore(", StringComparison.Ordinal))
+        var callers = RepoSources.Src
+            .Where(file => file.Path != Mapper && file.Path != Declaration)
+            .Where(file => file.Text.Contains("TrackerDefinition.Restore(", StringComparison.Ordinal))
+            .Select(file => file.Path)
             .ToList();
 
         callers.Should().BeEmpty("a stored definition is restored unchecked, and only the mapper may do it");

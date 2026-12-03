@@ -1,3 +1,4 @@
+using System.IO.Enumeration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -5,9 +6,10 @@ namespace Nocturne.API.Tests.Infrastructure;
 
 /// <summary>
 /// The repository's C# sources, read once per test process for the guards that scan them. Build
-/// output and package installs are left out, as are the generated EF migration designers and model snapshot: they hold
-/// only model-builder calls and are most of the lines under <c>src</c>. A guard with a rule for
-/// the model's column defaults (<c>HistoryClampLiftPremiseTests</c>) reads the snapshot on its own.
+/// output and package stores are never walked (<see cref="EnumerateFiles"/>), and the generated EF
+/// migration designers and model snapshot are left out: they hold only model-builder calls and are
+/// most of the lines under <c>src</c>. A guard with a rule for the model's column defaults
+/// (<c>HistoryClampLiftPremiseTests</c>) reads the snapshot on its own.
 /// </summary>
 internal static class RepoSources
 {
@@ -41,41 +43,33 @@ internal static class RepoSources
         return tree.Where(file => file.Path.StartsWith(prefix, StringComparison.Ordinal));
     }
 
+    private static readonly HashSet<string> PrunedDirectories =
+        new(["node_modules", ".pnpm-store", "bin", "obj"], StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The files under <paramref name="directory"/> matching <paramref name="pattern"/>, at any depth, without
+    /// entering a directory named <c>node_modules</c>, <c>.pnpm-store</c>, <c>bin</c> or <c>obj</c>: a package
+    /// store holds more files than the repository, so filtering its paths after a full walk is the cost this avoids.
+    /// </summary>
+    public static IEnumerable<string> EnumerateFiles(string directory, string pattern = "*") =>
+        new FileSystemEnumerable<string>(
+            directory,
+            (ref FileSystemEntry entry) => entry.ToFullPath(),
+            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 })
+        {
+            ShouldIncludePredicate = (ref FileSystemEntry entry) =>
+                !entry.IsDirectory && FileSystemName.MatchesSimpleExpression(pattern, entry.FileName),
+            ShouldRecursePredicate = (ref FileSystemEntry entry) => !PrunedDirectories.Contains(entry.FileName.ToString()),
+        };
+
     private static List<SourceFile> Read(string tree) =>
-        Files(Path.Combine(Root, tree), "*.cs")
+        EnumerateFiles(Path.Combine(Root, tree), "*.cs")
             .Select(path => (Absolute: path, Relative: Path.GetRelativePath(Root, path).Replace('\\', '/')))
             .Where(file => !IsGeneratedMigration(file.Relative))
-            .ToList()
             .AsParallel()
             .Select(file => new SourceFile(file.Relative, File.ReadAllText(file.Absolute)))
             .OrderBy(file => file.Path, StringComparer.Ordinal)
             .ToList();
-
-    /// <summary>
-    /// The files matching <paramref name="pattern"/> under the absolute <paramref name="directory"/>, as absolute
-    /// paths. The one recursive walk of the checkout every test uses: it never enters a link, build output
-    /// (<c>bin</c>, <c>obj</c>), a package install (<c>node_modules</c>) or a dot directory. A pnpm install under
-    /// <c>src/Web</c> (its <c>node_modules</c> and a local <c>.pnpm-store</c>) is a web of links that point at one
-    /// another, which <see cref="SearchOption.AllDirectories"/> follows without end.
-    /// </summary>
-    public static IEnumerable<string> Files(string directory, string pattern)
-    {
-        foreach (var file in Directory.EnumerateFiles(directory, pattern, NoLinks))
-            yield return file;
-        foreach (var child in Directory.EnumerateDirectories(directory, "*", NoLinks))
-        {
-            var name = Path.GetFileName(child);
-            if (name.StartsWith('.') || SkippedDirectories.Contains(name))
-                continue;
-            foreach (var file in Files(child, pattern))
-                yield return file;
-        }
-    }
-
-    private static readonly EnumerationOptions NoLinks = new() { AttributesToSkip = FileAttributes.ReparsePoint };
-
-    private static readonly HashSet<string> SkippedDirectories =
-        new(["bin", "obj", "node_modules"], StringComparer.OrdinalIgnoreCase);
 
     private static bool IsGeneratedMigration(string path) =>
         path.EndsWith(".Designer.cs", StringComparison.Ordinal)

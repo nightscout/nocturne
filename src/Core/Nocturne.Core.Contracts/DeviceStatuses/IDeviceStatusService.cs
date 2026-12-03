@@ -154,6 +154,9 @@ public interface IDeviceStatusService
     /// <returns>Whether a status was deleted.</returns>
     Task<bool> DeleteDeviceStatusAsync(string id, CancellationToken cancellationToken = default);
 
+    /// <summary>The deleted snapshots and extras <paramref name="id"/> names, under any key a read by id resolves.</summary>
+    Task<IReadOnlyList<StoredTombstone>> GetDeviceStatusTombstonesAsync(string id, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Deletes the statuses <paramref name="find"/> matches, at most
     /// <see cref="GetDeviceStatusesAsync"/>'s first 10,000, as legacy Nightscout caps a bulk delete.

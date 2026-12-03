@@ -36,7 +36,6 @@ export const aidAlgorithmLabels: Record<AidAlgorithm, string> = {
   [AidAlgorithm.Loop]: "Loop",
   [AidAlgorithm.Trio]: "Trio",
   [AidAlgorithm.IAPS]: "iAPS",
-  [AidAlgorithm.Rockit]: "Rockit",
   [AidAlgorithm.ControlIQ]: "Control-IQ",
   [AidAlgorithm.CamAPSFX]: "CamAPS FX",
   [AidAlgorithm.Omnipod5Algorithm]: "Omnipod 5",

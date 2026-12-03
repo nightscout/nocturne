@@ -574,8 +574,8 @@ public class RollingFiguresDatasetTests
         { "\"windowDays\": 1.5", "windowDays", "Send a whole number." },
         { "\"every\": \"year\"", "every", "Send one of: day, week, month." },
         { "\"every\": 7", "every", "Send one of: day, week, month." },
-        { "\"source\": \"glucose_series\"", "source", "Send one of: glucose_statistics, aid_use, system_events, steps, sleep, meal_habits." },
-        { "\"source\": 99", "source", "Send one of: glucose_statistics, aid_use, system_events, steps, sleep, meal_habits." },
+        { "\"source\": \"glucose_series\"", "source", "Send one of: glucose_statistics, aid_use, system_events, steps, sleep, meter_glucose, alert_instances, compression_lows, heart_rate, meal_habits." },
+        { "\"source\": 99", "source", "Send one of: glucose_statistics, aid_use, system_events, steps, sleep, meter_glucose, alert_instances, compression_lows, heart_rate, meal_habits." },
         { "\"steps\": 5", "steps", "Not a known key. Keys here: name, source, windowDays, every." },
     };
 
@@ -604,19 +604,27 @@ public class RollingFiguresDatasetTests
         entry.Marks.Select(m => m.Name).Should().Equal("line", "points", "bars");
         entry.PanelKinds.Select(k => k.Name).Should().Equal("table");
         var properties = entry.Parameters.GetProperty("properties");
-        properties.GetProperty("source").GetProperty("enum").EnumerateArray().Select(e => e.GetString()).Should().Equal("glucose_statistics", "aid_use", "system_events", "steps", "sleep", "meal_habits");
+        properties.GetProperty("source").GetProperty("enum").EnumerateArray().Select(e => e.GetString()).Should().Equal(
+            "glucose_statistics", "aid_use", "system_events", "steps", "sleep", "meter_glucose", "alert_instances", "compression_lows", "heart_rate", "meal_habits");
         properties.GetProperty("windowDays").GetProperty("minimum").GetDouble().Should().Be(1);
         properties.GetProperty("windowDays").GetProperty("maximum").GetDouble().Should().Be(90);
         properties.GetProperty("windowDays").GetProperty("default").GetInt32().Should().Be(14);
         properties.GetProperty("every").GetProperty("enum").EnumerateArray().Select(e => e.GetString()).Should().Equal("day", "week", "month");
         properties.GetProperty("every").GetProperty("default").GetString().Should().Be("week");
 
-        string[] sources = [GlucoseStatisticsParameters.Name, AidUseParameters.Name, SystemEventsParameters.Name, StepsParameters.Name, SleepParameters.Name, MealHabitsParameters.Name];
+        string[] sources =
+        [
+            GlucoseStatisticsParameters.Name, AidUseParameters.Name, SystemEventsParameters.Name, StepsParameters.Name, SleepParameters.Name,
+            MeterGlucoseParameters.Name, AlertInstancesParameters.Name, CompressionLowsParameters.Name, HeartRateParameters.Name, MealHabitsParameters.Name,
+        ];
         var facts = sources.SelectMany(source => catalogue.FlagFacts.Where(f => f.Dataset == source && f.Kind == "period").Select(f => f.Field.Name));
         entry.Fields.Select(f => f.Name).Should().Equal([RollingFiguresDataset.TimeField, .. facts]);
         entry.Fields.Single(f => f.Name == "tdd").Permitted.Should().BeFalse("the reader lacks treatments.read");
         entry.Fields.Single(f => f.Name == "stepsPerDay").Permitted.Should().BeFalse("the reader lacks stepcount.read");
         entry.Fields.Single(f => f.Name == "timeInOwnRange").Scope.Should().Be(Scope.TherapyRead);
+        entry.Fields.Single(f => f.Name == "alertsPerDay").Scope.Should().Be(Scope.AlertsRead);
+        entry.Fields.Single(f => f.Name == "meanHeartRate").Scope.Should().Be(Scope.HeartRateRead);
+        entry.Fields.Single(f => f.Name == "checksPerDay").Scope.Should().BeNull("meter readings need glucose.read, as glucose statistics do");
         catalogue.FlagFacts.Should().NotContain(f => f.Dataset == RollingFiguresParameters.Name, "a series is not one figure a rule judges");
     }
 }

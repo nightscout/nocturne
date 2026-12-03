@@ -1193,11 +1193,15 @@ public class TreatmentReadServiceTests
     }
 
     [Fact]
-    public async Task IsDeletedByUserAsync_AnyTreatmentTableHoldingATombstone_IsTrue()
+    public async Task GetTombstonesAsync_UnionsEveryTreatmentTableAndTheSpans()
     {
-        _noteRepo.Setup(r => r.IsDeletedByUserAsync("t1", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var note = new StoredTombstone("notes", Guid.NewGuid(), null, DeletedByUser: true);
+        var span = new StoredTombstone("state_spans", Guid.NewGuid(), null, DeletedByUser: false);
+        _noteRepo.Setup(r => r.GetTombstonesAsync("t1", It.IsAny<CancellationToken>())).ReturnsAsync([note]);
+        _projection.Setup(p => p.GetStateSpanTombstonesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, CancellationToken _) => id == "t1" ? [span] : []);
 
-        (await _service.IsDeletedByUserAsync("t1")).Should().BeTrue();
-        (await _service.IsDeletedByUserAsync("t2")).Should().BeFalse();
+        (await _service.GetTombstonesAsync("t1")).Should().BeEquivalentTo([note, span]);
+        (await _service.GetTombstonesAsync("t2")).Should().BeEmpty();
     }
 }

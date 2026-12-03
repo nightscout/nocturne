@@ -27,7 +27,7 @@ public class CurrentStatusOnBoardTests
         new IobCobInputs([], [], [], PumpSuspensions.None));
 
     /// <summary>Totals with nothing behind them: no device, and no treatment in the window.</summary>
-    private static IobCobReading Unknown() => new(new IobResult(), new CobResult(), new IobCobInputs([], [], [], PumpSuspensions.None));
+    private static IobCobReading Unknown() => new(new IobResult { Iob = 0 }, new CobResult(), new IobCobInputs([], [], [], PumpSuspensions.None));
 
     [Fact]
     public async Task The_row_gives_the_insulin_and_carbs_on_board_rounded_to_hundredths_and_whole_grams()
@@ -61,6 +61,23 @@ public class CurrentStatusOnBoardTests
         row.Should().ContainKey(CurrentStatusDataset.CarbsOnBoard).WhoseValue.Should().BeNull();
         output.Facts.Should().NotContain(f => f.Label.EndsWith("on board", StringComparison.Ordinal));
         output.Summary.Should().Contain("Insulin on board: not known.").And.Contain("Carbs on board: not known.");
+    }
+
+    /// <summary>A bolus in the window and no insulin set, so the calculation gives no IOB.</summary>
+    private static IobCobReading NoInsulinSet() =>
+        new(new IobResult(), new CobResult(), new IobCobInputs([new Bolus { Insulin = 1 }], [], [], PumpSuspensions.None))
+        {
+            InsulinInWindow = true,
+        };
+
+    [Fact]
+    public async Task With_no_insulin_set_the_insulin_on_board_is_no_data_and_never_zero()
+    {
+        var (output, _) = await RunAsync(NoInsulinSet(), Treatments);
+
+        output.Rows.Single().Should().ContainKey(CurrentStatusDataset.InsulinOnBoard).WhoseValue.Should().BeNull();
+        output.Facts.Should().NotContain(f => f.Label == "Insulin on board");
+        output.Summary.Should().Contain("Insulin on board: not known.");
     }
 
     [Fact]

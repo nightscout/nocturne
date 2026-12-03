@@ -8,8 +8,9 @@ namespace Nocturne.Core.Models;
 /// <see cref="Profile.BundleIdentifier"/>, <see cref="Profile.TeamId"/>, <see cref="Profile.ExpirationDate"/>,
 /// <see cref="Profile.OverridePresets"/>, <see cref="Profile.RemoteCommands"/>,
 /// <see cref="Profile.ProfileEditLimits"/>, <see cref="Profile.ScheduledSwitches"/>,
-/// <see cref="Profile.ScheduledSwitchesFingerprint"/> and <see cref="Profile.ProfileFingerprints"/>. They are kept in the additional properties of
-/// each therapy settings row the document is stored as.
+/// <see cref="Profile.ScheduledSwitchesFingerprint"/> and <see cref="Profile.ProfileFingerprints"/>, and
+/// NSClient's <see cref="Profile.NsClientId"/>. They are kept in the additional properties of each therapy
+/// settings row the document is stored as.
 /// </summary>
 public static class ProfileUploaderFields
 {
@@ -23,6 +24,7 @@ public static class ProfileUploaderFields
     public const string ScheduledSwitchesKey = "scheduledSwitches";
     public const string ScheduledSwitchesFingerprintKey = "scheduledSwitchesFingerprint";
     public const string ProfileFingerprintsKey = "profileFingerprints";
+    public const string NsClientIdKey = "NSCLIENT_ID";
 
     /// <summary><paramref name="record"/> with each of these fields <paramref name="profile"/> sent added.</summary>
     public static Dictionary<string, object?>? Keep(Dictionary<string, object?>? record, Profile profile)
@@ -36,7 +38,8 @@ public static class ProfileUploaderFields
         record = KeptField.Add(record, ProfileEditLimitsKey, profile.ProfileEditLimits);
         record = KeptField.Add(record, ScheduledSwitchesKey, profile.ScheduledSwitches);
         record = KeptField.Add(record, ScheduledSwitchesFingerprintKey, profile.ScheduledSwitchesFingerprint);
-        return KeptField.Add(record, ProfileFingerprintsKey, profile.ProfileFingerprints);
+        record = KeptField.Add(record, ProfileFingerprintsKey, profile.ProfileFingerprints);
+        return KeptField.Add(record, NsClientIdKey, profile.NsClientId);
     }
 
     /// <summary>Serves on <paramref name="profile"/> what <see cref="Keep"/> kept.</summary>
@@ -52,6 +55,7 @@ public static class ProfileUploaderFields
         profile.ScheduledSwitches = Json(record, ScheduledSwitchesKey);
         profile.ScheduledSwitchesFingerprint = KeptField.String(record, ScheduledSwitchesFingerprintKey);
         profile.ProfileFingerprints = Json(record, ProfileFingerprintsKey);
+        profile.NsClientId = Json(record, NsClientIdKey);
     }
 
     private static JsonElement? Json(IReadOnlyDictionary<string, object?>? record, string key) =>

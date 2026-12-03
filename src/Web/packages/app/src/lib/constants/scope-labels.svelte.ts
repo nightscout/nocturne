@@ -32,6 +32,7 @@ export function scopeLabels(): Record<Scope, string> {
     "devices.readwrite": "View, update and remove device status",
     "therapy.read": "View treatment profile",
     "therapy.readwrite": "View, update and remove treatment profile",
+    "settings.admin": "View the list of all Nightscout settings, including app pairing keys",
     "alerts.read": "View alerts",
     "alerts.readwrite": "Manage alerts",
     "alerts.acknowledge": "Silence an alarm for all members for a time",
@@ -139,6 +140,12 @@ export function scopeCategories(): ScopeCategory[] {
       group: "therapy",
       read: "therapy.read",
       readwrite: "therapy.readwrite",
+    },
+    {
+      label: "Nightscout settings",
+      description: labels["settings.admin"],
+      group: "therapy",
+      full: "settings.admin",
     },
     {
       label: "Alerts",

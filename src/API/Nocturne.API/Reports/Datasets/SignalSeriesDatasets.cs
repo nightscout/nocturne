@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Controllers.V4.Base;
@@ -626,14 +627,30 @@ internal sealed class MeterGlucoseDataset : ReportDataset<MeterGlucoseParameters
 
     public override string RequiredScope => Scope.GlucoseRead;
 
-    public override IReadOnlyList<ReportField> Fields { get; } =
+    private static readonly IReadOnlyList<ReportField> ReadingFields =
     [
         new("time", "Time", ReportFieldKind.Time, null, "When the meter read it, Unix milliseconds."),
         new("meterGlucose", "Meter glucose", ReportFieldKind.Number, ReportField.GlucoseUnit, "The meter's reading.",
             Color: ChartColor.GlucoseInRange, Aggregate: ReportAggregate.Mean),
     ];
 
-    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
+    /// <summary>The most readings a stat-tiles run reads; a period with more gives no rate, as its last days were not read.</summary>
+    internal const int MaxTileReadings = 20_000;
+
+    private static readonly IReadOnlyList<ReportField> TileFields =
+    [
+        new("checksPerDay", "Meter checks per day", ReportFieldKind.Number, null,
+            "The blood glucose readings a meter sent through the pump or uploader, per day of the range. BG checks entered "
+            + "by hand are not counted: they are in treatments. None when no meter sent a reading in the range.",
+            Color: ChartColor.GlucoseInRange) { FlagFact = ReportFlagFact.Period },
+    ];
+
+    public override IReadOnlyList<ReportField> Fields { get; } = [.. ReadingFields, .. TileFields];
+
+    public override IReadOnlyList<ReportField> FieldsFor(ReportPanelKind kind) =>
+        kind == ReportPanelKind.StatTiles ? TileFields : ReadingFields;
+
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.StatTiles, ReportPanelKind.Table];
 
     public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Points, ReportMark.Line];
 
@@ -646,6 +663,8 @@ internal sealed class MeterGlucoseDataset : ReportDataset<MeterGlucoseParameters
 
     public override async Task<ReportDatasetOutput> RunAsync(MeterGlucoseParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
+        if (request.Kind == ReportPanelKind.StatTiles)
+            return await TilesAsync(request, cancellationToken);
         var readings = (await request.Services.GetRequiredService<IMeterGlucoseRepository>().GetAsync(
                 request.From.UtcDateTime, request.To.UtcDateTime, null, null, Budget + 1, 0, descending: true, cancellationToken))
             .Where(m => m.Mgdl > 0).OrderBy(m => m.Mills).ToList();
@@ -680,6 +699,39 @@ internal sealed class MeterGlucoseDataset : ReportDataset<MeterGlucoseParameters
             CompleteFrom = cut ? readings[0].Mills : null,
             CutNote = cutNote,
             Context = context,
+        };
+    }
+
+    /// <summary>
+    /// The meter readings per day of the range. A period with no reading gives none, as nothing in it shows a meter
+    /// sends its readings here; a read past <see cref="MaxTileReadings"/> gives none, as its first days were not read.
+    /// </summary>
+    private static async Task<ReportDatasetOutput> TilesAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    {
+        var read = (await request.Services.GetRequiredService<IMeterGlucoseRepository>().GetAsync(
+            request.From.UtcDateTime, request.To.UtcDateTime, null, null, MaxTileReadings + 1, 0, descending: true, cancellationToken)).ToList();
+        var cut = read.Count > MaxTileReadings;
+        var readings = read.Count(m => m.Mgdl > 0);
+        if (readings > 0)
+            request.ReadLog.Record(ReportReadCategory.MeterGlucose, readings);
+        var days = (request.To - request.From).TotalDays;
+        double? perDay = cut || readings == 0 || days <= 0 ? null : ScaledRounding.Round(readings / days, 1);
+
+        var window = ReportFacts.Window(request.From, request.To, request.Clock);
+        var sentence = cut
+            ? $"Meter checks per day are not shown: the period has more than {MaxTileReadings.ToString("N0", CultureInfo.InvariantCulture)} meter readings."
+            : perDay is { } rate
+                ? $"Meter checks: {ReportFacts.Number(rate)} a day, {ReportFacts.Plural(readings, "reading")} in {ReportFacts.Number(days)} days."
+                : "No meter readings in this period.";
+        return new ReportDatasetOutput
+        {
+            Rows = [new Dictionary<string, object?> { ["checksPerDay"] = perDay }],
+            Summary = $"Meter readings from {window}.\n{sentence}",
+            Facts = perDay is { } value
+                ? [new ReportFact("Meter checks per day", ReportFacts.Number(value), null, $"{ReportFacts.Plural(readings, "reading")} in {ReportFacts.Number(days)} days", ["checksPerDay"])]
+                : [],
+            Sentence = sentence,
+            Context = $"{window}. {ReportFacts.Plural(readings, "meter reading")}.",
         };
     }
 }

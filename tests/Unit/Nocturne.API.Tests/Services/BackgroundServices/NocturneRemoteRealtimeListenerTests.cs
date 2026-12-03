@@ -289,6 +289,54 @@ public class NocturneRemoteRealtimeListenerTests
     }
 
     /// <summary>
+    /// The long polling and server-sent events transports post what the connection sends, through the
+    /// connector client, which follows a redirect of a request with a body only within its origin
+    /// (<see cref="Nocturne.Connectors.Core.Services.LinkLocalGuardHandler"/>). A remote that answers
+    /// such a post with a redirect to another origin, here the same host on another port, gets no
+    /// connection, and that origin receives nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(HttpTransportType.LongPolling, false)]
+    [InlineData(HttpTransportType.LongPolling, true)]
+    [InlineData(HttpTransportType.ServerSentEvents, false)]
+    [InlineData(HttpTransportType.ServerSentEvents, true)]
+    public async Task StartRealtimeListenersAsync_RemoteRedirectingASendToAnotherOrigin_SendsNothingThere(
+        HttpTransportType transport, bool permanent)
+    {
+        var seenElsewhere = new ConcurrentQueue<SeenRequest>();
+        await using var elsewhere = await StartRemoteAsync(seenElsewhere, transport);
+        var seen = new ConcurrentQueue<SeenRequest>();
+        await using var remote = await StartRemoteAsync(seen, transport, routes: app =>
+            app.Use((context, next) =>
+            {
+                if (!HttpMethods.IsPost(context.Request.Method) || context.Request.Path != "/hubs/data")
+                    return next(context);
+
+                context.Response.Redirect(
+                    $"{elsewhere.Urls.Single()}/hubs/data{context.Request.QueryString}", permanent, preserveMethod: true);
+                return Task.CompletedTask;
+            }));
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+
+        var config = new NocturneRemoteConnectorConfiguration
+        {
+            Enabled = true,
+            Url = remote.Urls.Single(),
+            AccessToken = "test-token",
+        };
+
+        var logger = new ListLogger<NocturneRemoteConnectorBackgroundService>();
+        var sut = NewService(BuildServiceProvider(db, config), logger);
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        seen.Should().Contain(r => r.Method == "POST" && r.PathAndQuery.StartsWith("/hubs/data?"));
+        seenElsewhere.Should().BeEmpty();
+        logger.Entries.Should().Contain(e => e.Message.Contains("Failed to connect SignalR"));
+        HubConnections(sut).Should().BeEmpty();
+    }
+
+    /// <summary>
     /// Told to skip the negotiate request, the SignalR client dials the WebSocket first. The socket
     /// goes through the connector client as a request does, so its address is checked the same way.
     /// </summary>

@@ -1,5 +1,6 @@
 import type { CustomReportCatalogue } from "@nocturne/api-client";
 import { formatList, listSeparators } from "#lib/utils/formatting.js";
+import { plural } from "#lib/utils/plural.js";
 import type { StarterGroup } from "./starters.js";
 import {
   convertFromDisplayUnits,
@@ -1220,11 +1221,7 @@ function endMinute(window: { fromMinute: number; toMinute: number }): number {
 /** Minutes as words: "30 minutes", "1 hour", "5 hours", "3 days". */
 export function minutesText(minutes: number): string {
   if (minutes >= 1440 && minutes % 1440 === 0)
-    return minutes === 1440
-      ? // @wc-include
-        "1 day"
-      : // @wc-include
-        `${minutes / 1440} days`;
+    return plural(minutes / 1440, ["# day", "# days"]);
   if (minutes >= 60 && minutes % 60 === 0)
     return minutes === 60
       ? // @wc-include
@@ -1449,7 +1446,7 @@ export function lastRangeText(hours: number, presets: readonly { id: string; hou
     return `the last ${rangeLabel(preset.id)}`;
   return hours % 24 === 0
     ? // @wc-include
-      `the last ${hours / 24} days`
+      `the last ${plural(hours / 24, ["# day", "# days"])}`
     : // @wc-include
       `the last ${hours} hours`;
 }
@@ -1462,7 +1459,7 @@ export function rangeText(hours: number, presets: readonly { id: string; hours: 
     return `over the last ${rangeLabel(preset.id)}`;
   return hours % 24 === 0
     ? // @wc-include
-      `over the last ${hours / 24} days`
+      `over the last ${plural(hours / 24, ["# day", "# days"])}`
     : // @wc-include
       `over the last ${hours} hours`;
 }
