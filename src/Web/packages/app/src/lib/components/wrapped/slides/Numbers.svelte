@@ -8,7 +8,7 @@
   import { sharedWork } from "../formations/trivia-formations.js";
   import { plural } from "#lib/utils/plural.js";
   import SlideBody from "./SlideBody.svelte";
-  import { glucoseText, hourText, monthText, numberText, storyView } from "./story-format.js";
+  import { dataSince, dayMonthText, glucoseText, hourText, monthText, numberText, storyView } from "./story-format.js";
 
   interface Props {
     entry: SlideEntry<WrappedSlide>;
@@ -20,6 +20,7 @@
   const slide = $derived(entry.slide);
   const view = $derived(storyView(story));
   const yearDays = $derived(daysInYear(view.year));
+  const since = $derived(dataSince(view));
   const ticks = $derived(
     [0, 3, 6, 9].map((m) => ({ label: monthText(m + 1, "short"), angle: (monthStarts(view.year)[m]! / yearDays) * Math.PI * 2 - Math.PI / 2 })),
   );
@@ -28,7 +29,11 @@
 {#if slide.kind === WrappedSlideKind.Readings && slide.readings}
   {@const count = slide.readings.count ?? 0}
   <SlideBody>
-    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">Your sensor kept count all year.</p>
+    {#if since}
+      <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">Your sensor kept count since {dayMonthText(since)}.</p>
+    {:else}
+      <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">Your sensor kept count all year.</p>
+    {/if}
     <div class="plot year-ring" use:plot={{ slide: entry, build: yearRing(yearDays) }}>
       <svg viewBox="0 0 100 100" aria-hidden="true" class="wrapped-rise" style:--d="1400ms">
         <circle cx="50" cy="50" r={ringRadius(view.range.low, 50)} class="band-edge" />
@@ -39,7 +44,11 @@
       </svg>
       <div class="year-centre">
         <span class="text-wrapped-fig font-bold tabular-nums year-count" use:countUp={{ to: count, ms: 2400, delay: 300 }}>{numberText(count)}</span>
-        <span class="text-wrapped-caption font-medium text-(--story-ink)/64">glucose readings</span>
+        {#if since}
+          <span class="text-wrapped-caption font-medium text-(--story-ink)/64">glucose readings since {dayMonthText(since)}</span>
+        {:else}
+          <span class="text-wrapped-caption font-medium text-(--story-ink)/64">glucose readings</span>
+        {/if}
       </div>
     </div>
     <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">

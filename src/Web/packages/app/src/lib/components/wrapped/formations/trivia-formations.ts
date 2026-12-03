@@ -10,16 +10,21 @@ import type { Build, Target } from "../engine/dot-field.svelte.js";
 import { dotItems, level, monthDayOfIso, paintOf } from "./formations.js";
 
 /* ------------------------------------------------------------------ */
-/*  A histogram of the whole year to the finest step the unit shows (0.1 mmol/L or 1 mg/dL): a
- *  column per value from `lo` to `hi`, in the story's unit, as tall as the readings that showed
- *  that value. The heights are the API's counts; the dots are the sample, flown into the columns
- *  in order of value, so a column with readings always holds at least one dot while the dots
- *  last. `steps` is how many columns a whole unit spans (10 or 1). */
+/*  A histogram of the year's readings by value, in the story's unit. The heights are the API's
+ *  counts; the dots are the sample, flown into the columns in order of value, so a column with
+ *  readings always holds at least one dot while the dots last. Where the counts hold more values
+ *  than a phone can show as columns of readable dots, a column holds several values next to each
+ *  other. */
 
 export interface FineScale {
+  /** The first value on the scale, in the story's unit. */
   lo: number;
+  /** The last value on the scale. */
   hi: number;
+  /** Values per whole unit: 10 for 0.1 mmol/L, 1 for 1 mg/dL. */
   steps: number;
+  /** Values per column; 1 when unset. */
+  fold?: number;
 }
 
 /**
@@ -28,33 +33,91 @@ export interface FineScale {
  */
 export type YearCounts = Pick<WrappedFavouritePayload, "histogramFrom" | "histogramStep" | "counts">;
 
-/**
- * The scale of the counts the API sent: a column per value from `histogramFrom`, one
- * `histogramStep` apart, to the last count. `steps` is the unit's columns per whole unit (10 or 1),
- * for a payload without a step.
- */
-export function countScale(year: YearCounts | undefined, steps: number): FineScale {
+/** The most columns a histogram draws: at a phone's width, each column still holds a 3 px dot. */
+export const MAX_COLUMNS = 40;
+const FOLDS = [1, 2, 5, 10, 20, 50, 100];
+
+const onStep = (v: number, steps: number) => Math.round(v * steps) / steps;
+const foldOf = (scale: FineScale) => scale.fold ?? 1;
+/** How many values the scale spans. */
+const valuesOf = (scale: FineScale) => Math.round((scale.hi - scale.lo) * scale.steps) + 1;
+/** Where value `v` falls, counted in values from `lo`. */
+const indexOf = (scale: FineScale, v: number) => Math.round((v - scale.lo) * scale.steps);
+const valueAt = (scale: FineScale, index: number) => scale.lo + index / scale.steps;
+const columnsOf = (scale: FineScale) => Math.ceil(valuesOf(scale) / foldOf(scale));
+
+/** One column per value, from `histogramFrom` to the last count: the values the API counted. */
+export function valueScale(year: YearCounts | undefined, steps: number): FineScale {
   const step = year?.histogramStep || 1 / steps;
   const per = Math.round(1 / step);
   const lo = year?.histogramFrom ?? 0;
   const columns = Math.max(1, year?.counts?.length ?? 0);
-  return { lo, hi: Math.round((lo + (columns - 1) * step) * per) / per, steps: per };
+  return { lo, hi: onStep(lo + (columns - 1) * step, per), steps: per };
+}
+
+/**
+ * The scale of the counts the API sent, from `histogramFrom` to the last count. `steps` is the
+ * unit's values per whole unit (10 or 1), for a payload without a step. With more values than
+ * {@link MAX_COLUMNS}, a column holds several, edge to edge on round values; `centre` puts a value
+ * in the middle of its column instead.
+ */
+export function countScale(year: YearCounts | undefined, steps: number, centre?: number): FineScale {
+  const scale = valueScale(year, steps);
+  const first = Math.round(scale.lo * scale.steps);
+  const last = Math.round(scale.hi * scale.steps);
+  for (const fold of FOLDS) {
+    const anchor = centre === undefined ? 0 : Math.round(centre * scale.steps) - Math.floor(fold / 2);
+    const start = anchor - fold * Math.ceil((anchor - first) / fold);
+    const columns = Math.ceil((last - start + 1) / fold);
+    if (columns <= MAX_COLUMNS || fold === FOLDS.at(-1)) {
+      if (fold === 1) return scale;
+      return { lo: start / scale.steps, hi: (start + columns * fold - 1) / scale.steps, steps: scale.steps, fold };
+    }
+  }
+  return scale;
+}
+
+/**
+ * One column per value for at most `columns` values around `centre`, inside the counts the API
+ * sent: for a chart about one value, which a column of several would hide.
+ */
+export function windowScale(year: YearCounts | undefined, steps: number, centre: number, columns = MAX_COLUMNS): FineScale {
+  const scale = valueScale(year, steps);
+  const count = valuesOf(scale);
+  if (count <= columns) return scale;
+  const start = Math.min(Math.max(0, indexOf(scale, centre) - Math.floor(columns / 2)), count - columns);
+  const lo = onStep(valueAt(scale, start), scale.steps);
+  return { lo, hi: onStep(lo + (columns - 1) / scale.steps, scale.steps), steps: scale.steps };
 }
 
 /** The ticks of `candidates` that fall on the scale. */
 export const ticksOn = (scale: FineScale, candidates: readonly number[]) =>
   candidates.filter((v) => v >= scale.lo && v <= scale.hi);
 
-const columnsOf = (scale: FineScale) => Math.round((scale.hi - scale.lo) * scale.steps) + 1;
-const columnOf = (scale: FineScale, v: number) => Math.round((v - scale.lo) * scale.steps);
-const valueOf = (scale: FineScale, column: number) => scale.lo + column / scale.steps;
+/** The whole multiples of `every` on the scale. */
+export function ticksEvery(scale: FineScale, every: number): number[] {
+  const out: number[] = [];
+  for (let k = Math.ceil(scale.lo / every - 1e-9); k * every <= scale.hi + 1e-9; k++) out.push(onStep(k * every, scale.steps));
+  return out;
+}
 
-/** The readings each column of `scale` holds, from the API's counts. */
-export function columnCounts(scale: FineScale, year: YearCounts | undefined): number[] {
+/** How wide one column is, in the story's unit. */
+export const columnWidth = (scale: FineScale) => foldOf(scale) / scale.steps;
+
+/** The readings of each value on the scale, from the API's counts. */
+function valueCounts(scale: FineScale, year: YearCounts | undefined): number[] {
   const from = year?.histogramFrom ?? scale.lo;
   const step = year?.histogramStep || 1 / scale.steps;
   const counts = year?.counts ?? [];
-  return Array.from({ length: columnsOf(scale) }, (_, b) => counts[Math.round((valueOf(scale, b) - from) / step)] ?? 0);
+  return Array.from({ length: valuesOf(scale) }, (_, k) => counts[Math.round((valueAt(scale, k) - from) / step)] ?? 0);
+}
+
+/** The readings each column of `scale` holds, from the API's counts. */
+export function columnCounts(scale: FineScale, year: YearCounts | undefined): number[] {
+  const fold = foldOf(scale);
+  const out = new Array<number>(columnsOf(scale)).fill(0);
+  valueCounts(scale, year).forEach((c, k) => (out[Math.floor(k / fold)]! += c));
+  return out;
 }
 
 /**
@@ -92,17 +155,39 @@ export function columnQuotas(counts: readonly number[], budget: number): number[
   return out;
 }
 
-/** `toMgdl` turns a column's value back to mg/dL, for its colour. `lit` values are drawn bright. */
+/**
+ * `toMgdl` turns a column's middle value back to mg/dL, for its colour. A column that holds one of
+ * the `lit` values is drawn bright: all of it for `"column"`, or for `"readings"` only the share of
+ * its dots that the lit values' readings make of its count, from the bottom.
+ */
 export const countHistogram =
-  (scale: FineScale, year: YearCounts | undefined, toMgdl: (value: number) => number, lit: readonly number[] = []): Build =>
+  (
+    scale: FineScale,
+    year: YearCounts | undefined,
+    toMgdl: (value: number) => number,
+    lit: readonly number[] = [],
+    lights: "column" | "readings" = "column",
+  ): Build =>
   ({ w, h, dots, range }) => {
+    const fold = foldOf(scale);
     const bins = columnsOf(scale);
+    const perValue = valueCounts(scale, year);
     const counts = columnCounts(scale, year);
     const quotas = columnQuotas(counts, dots.length);
     const most = Math.max(1, ...counts);
-    const colW = w / bins;
+    const colW = (w * fold) / valuesOf(scale);
     const r = Math.max(0.6, Math.min(3, colW * 0.42));
-    const on = new Set(lit.map((v) => columnOf(scale, v)));
+    const litReadings = new Array<number>(bins).fill(0);
+    for (const v of new Set(lit)) {
+      const k = indexOf(scale, v);
+      if (k >= 0 && k < perValue.length) litReadings[Math.floor(k / fold)]! += perValue[k]!;
+    }
+    const litDots = quotas.map((m, b) => {
+      if (litReadings[b]! <= 0 || m === 0) return 0;
+      if (lights === "column") return m;
+      return Math.min(m, Math.max(1, Math.round((m * litReadings[b]!) / counts[b]!)));
+    });
+    const anyLit = litDots.some((m) => m > 0);
     const slots = quotas.flatMap((m, b) => Array.from({ length: m }, () => b));
     const byValue = dots.map((d, i) => ({ mgdl: d.mgdl, i })).sort((a, b) => a.mgdl - b.mgdl || a.i - b.i);
     const filled = new Array<number>(bins).fill(0);
@@ -111,21 +196,21 @@ export const countHistogram =
       const i = byValue[Math.floor(((j + 0.5) * dots.length) / slots.length)]!.i;
       const k = filled[b]!++;
       const top = (counts[b]! / most) * h;
-      const bright = on.has(b);
+      const bright = k < litDots[b]!;
       out[i] = {
-        x: b * colW + colW / 2,
+        x: (b + 0.5) * colW,
         y: h - ((k + 0.5) / quotas[b]!) * top,
-        r: bright ? r * 1.5 : r,
-        c: bright ? "accent" : paintOf(toMgdl(valueOf(scale, b)), range),
-        a: bright ? 1 : on.size ? 0.3 : 0.85,
+        r: bright ? Math.min(r * 1.5, colW * 0.6) : r,
+        c: bright ? "accent" : paintOf(toMgdl(valueAt(scale, b * fold + (fold - 1) / 2)), range),
+        a: bright ? 1 : anyLit ? 0.35 : 0.85,
         o: b / bins,
       };
     });
     return out;
   };
 
-/** Where value `v` sits across a fine histogram, as a fraction of its width. */
-export const fineX = (scale: FineScale, v: number) => (columnOf(scale, v) + 0.5) / columnsOf(scale);
+/** Where value `v` sits across a histogram of `scale`, as a fraction of its width. */
+export const fineX = (scale: FineScale, v: number) => (indexOf(scale, v) + 0.5) / valuesOf(scale);
 
 /* ------------------------------------------------------------------ */
 /*  The year as a month-by-date grid: a row per month, a column per date, a dot per day of the

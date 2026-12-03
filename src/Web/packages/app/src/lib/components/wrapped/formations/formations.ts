@@ -3,7 +3,7 @@
 // (which days were full, which readings matched) comes from the API. Glucose scales are mg/dL; the
 // slides label them in the story's unit with the same constants.
 import type { WrappedDay } from "@nocturne/api-client";
-import type { Build, Target } from "../engine/dot-field.svelte.js";
+import type { Build, FieldDot, Target } from "../engine/dot-field.svelte.js";
 import type { Paint } from "../engine/paints.js";
 import { seeded } from "../engine/field.js";
 
@@ -101,13 +101,21 @@ export const RING = { inner: 0.4, outer: 0.98, lo: 36, hi: 288 };
 export const ringRadius = (mgdl: number, R: number) =>
   R * (RING.inner + level(mgdl, RING.lo, RING.hi) * (RING.outer - RING.inner));
 
-/** `yearDays` is the length of the whole year, so a year to date leaves its last weeks empty. */
+/**
+ * `yearDays` is the length of the whole year, so a year to date leaves its last weeks empty. With
+ * `fit`, the ring runs from the first dot to the last instead, with a day's gap where they meet:
+ * a ring with no calendar ticks, which a month of data would otherwise leave as one short arc.
+ */
 export const yearRing =
-  (yearDays: number, size = 1.5): Build =>
+  (yearDays: number, size = 1.5, fit = false): Build =>
   ({ w, h, dots, range }) => {
     const R = Math.min(w, h) / 2;
+    const at = (d: FieldDot) => d.day + d.minute / 1440;
+    const first = fit && dots.length ? Math.min(...dots.map(at)) : 0;
+    const span = fit && dots.length ? Math.max(...dots.map(at)) - first + 1 : yearDays;
     return dots.map((d) => {
-      const a = ((d.day + d.minute / 1440) / yearDays) * TAU - Math.PI / 2;
+      const t = (at(d) - first) / span;
+      const a = t * TAU - Math.PI / 2;
       const rr = ringRadius(d.mgdl, R);
       return {
         x: w / 2 + Math.cos(a) * rr,
@@ -115,7 +123,7 @@ export const yearRing =
         r: size,
         c: paintOf(d.mgdl, range),
         a: 0.92,
-        o: d.day / yearDays,
+        o: t,
       };
     });
   };
