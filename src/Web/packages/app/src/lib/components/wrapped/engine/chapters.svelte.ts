@@ -1,3 +1,4 @@
+import { WrappedSlideKind } from "@nocturne/api-client";
 import type { PaletteId } from "water-ui";
 import { isOneOf } from "#lib/utils/type-guards.js";
 
@@ -139,6 +140,11 @@ export function chapterTitles(): Record<ChapterId, string> {
   };
 }
 
-export function chapterTitle(id: ChapterId): string {
+/**
+ * The chapter's title in the story of `slides`. Many people use Nocturne alone, and then the API
+ * sends no crew slide: the Crew chapter holds only their setup and is named for it.
+ */
+export function chapterTitle(id: ChapterId, slides: readonly { kind?: string | null }[]): string {
+  if (id === "Crew" && !slides.some((slide) => slide.kind === WrappedSlideKind.Crew)) return "Your setup";
   return chapterTitles()[id];
 }

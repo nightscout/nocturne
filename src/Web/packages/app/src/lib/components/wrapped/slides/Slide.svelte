@@ -60,7 +60,7 @@
 </script>
 
 {#if kind === K.Cover}
-  <Cover year={story.year ?? 0} {chapters} slide={entry} />
+  <Cover year={story.year ?? 0} {chapters} slides={story.slides ?? []} slide={entry} />
 {:else if kind === K.Coda}
   <Coda {entry} {story} actions={codaActions} />
 {:else if NUMBERS.includes(kind)}
