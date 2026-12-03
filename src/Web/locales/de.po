@@ -1870,8 +1870,6 @@ msgstr "Ø TDD"
 #: src/lib/components/reports/RetrospectiveStats.svelte
 #: src/routes/(authenticated)/reports/+page.svelte
 #: src/routes/(authenticated)/reports/agp/+page.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "No data"
 msgstr "Keine Daten"
@@ -4253,7 +4251,6 @@ msgstr "Uhr"
 
 #: src/lib/navigation/app-navigation.svelte.ts
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 msgid "Overview"
 msgstr "Übersicht"
 
@@ -6050,7 +6047,6 @@ msgstr "g/U <0/>"
 #~ msgstr "18:00"
 
 #: src/lib/components/reports/SiteChangeImpactChart.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 msgid "Median glucose"
 msgstr "Glukose-Median"
 
@@ -14738,9 +14734,8 @@ msgstr "Vorherige {0} Tage"
 #~ msgid "This Month vs Last Month"
 #~ msgstr "Dieser Monat vs. letzter Monat"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Variability (CV)"
-msgstr "Variabilität (CV)"
+#~ msgid "Variability (CV)"
+#~ msgstr "Variabilität (CV)"
 
 #~ msgid "Glycemic Risk Index"
 #~ msgstr "Glykämischer Risikoindex"
@@ -14790,9 +14785,8 @@ msgstr "vs."
 #~ msgid "Time in Range — stacked comparison"
 #~ msgstr "Zeit im Zielbereich – gestapelter Vergleich"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Vertical stacked bars showing the full TIR breakdown for each period."
-msgstr "Vertikale gestapelte Balken, die die vollständige TIR-Aufschlüsselung für jeden Zeitraum zeigen."
+#~ msgid "Vertical stacked bars showing the full TIR breakdown for each period."
+#~ msgstr "Vertikale gestapelte Balken, die die vollständige TIR-Aufschlüsselung für jeden Zeitraum zeigen."
 
 #: src/routes/(authenticated)/alerts/simulator/+page.svelte
 msgid "Alert simulator · Nocturne"
@@ -16855,9 +16849,7 @@ msgstr "Zeitfenster, in denen Messwerte auf eine physiologisch unwahrscheinliche
 #~ msgid "Error Loading Comparison"
 #~ msgstr ""
 
-#. 0: signed(v, d)
 #. 0: signedNumber(priorWeek.tirDelta)
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/reports/sleep/+page.svelte
 msgid "{0} pp"
 msgstr "{0} PP"
@@ -19736,7 +19728,6 @@ msgstr "{0} · letzte 14 Tage"
 #: src/lib/utils/insight-messages.svelte.ts
 #: src/routes/(authenticated)/reports/+page.svelte
 #: src/routes/(authenticated)/reports/agp/+page.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 #: src/routes/(authenticated)/reports/year-overview/+page.svelte
@@ -22323,14 +22314,12 @@ msgstr "Kompressionstiefs nach Prüfstatus"
 msgid "{0} ({1}) vs {2} ({3})"
 msgstr "{0} ({1}) vs. {2} ({3})"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Metric"
-msgstr "Metrik"
+#~ msgid "Metric"
+#~ msgstr "Metrik"
 
 #: src/lib/components/goals/GoalEditorForm.svelte
 #: src/lib/components/settings/RecoveryEmailSection.svelte
 #: src/lib/components/teams/StaffReachLine.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/time-spans/+page.svelte
 #: src/routes/(unauthenticated)/setup/hub/HubBasics.svelte
 #: src/routes/(unauthenticated)/setup/hub/HubBasics.svelte
@@ -22840,7 +22829,6 @@ msgstr "Laufzeit: {0} ({1}% bis {2}%)"
 #~ msgid "Target: <7%"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "Standard deviation"
 msgstr "Standardabweichung"
@@ -26762,7 +26750,6 @@ msgid "Hidden: your access does not include this data"
 msgstr "Ausgeblendet: Dein Zugriff umfasst diese Daten nicht"
 
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 msgid "Days with data"
 msgstr "Tage mit Daten"
 
@@ -30297,21 +30284,17 @@ msgstr[1] "# Kohlenhydrateinträge"
 msgid "{0} · {1}g/day · {2}g avg/entry"
 msgstr "{0} · {1} g/Tag · Ø {2} g/Eintrag"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Time Very Low (%)"
-msgstr "Zeit im sehr niedrigen Bereich (%)"
+#~ msgid "Time Very Low (%)"
+#~ msgstr "Zeit im sehr niedrigen Bereich (%)"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Time Low (%)"
-msgstr "Zeit im niedrigen Bereich (%)"
+#~ msgid "Time Low (%)"
+#~ msgstr "Zeit im niedrigen Bereich (%)"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Time High (%)"
-msgstr "Zeit im hohen Bereich (%)"
+#~ msgid "Time High (%)"
+#~ msgstr "Zeit im hohen Bereich (%)"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Time Very High (%)"
-msgstr "Zeit sehr hoch (%)"
+#~ msgid "Time Very High (%)"
+#~ msgstr "Zeit sehr hoch (%)"
 
 #~ msgid "Time in Personal Range"
 #~ msgstr ""
@@ -30346,23 +30329,19 @@ msgstr "Zeit sehr hoch (%)"
 #~ msgid "Readings / Day"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Range detail"
-msgstr "Bereichsdetails"
+#~ msgid "Range detail"
+#~ msgstr "Bereichsdetails"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Variability and risk"
-msgstr "Variabilität und Risiko"
+#~ msgid "Variability and risk"
+#~ msgstr "Variabilität und Risiko"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Insulin and carbs"
-msgstr "Insulin und Kohlenhydrate"
+#~ msgid "Insulin and carbs"
+#~ msgstr "Insulin und Kohlenhydrate"
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
 #: src/lib/navigation/settings-navigation.svelte.ts
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/settings/data-quality/+page.svelte
 msgid "Data quality"
 msgstr "Datenqualität"
@@ -34868,74 +34847,58 @@ msgid "This month vs last month"
 msgstr "Dieser Monat vs. letzter Monat"
 
 #: src/routes/(authenticated)/reports/comparison/+page.svelte
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 msgid "Error loading comparison"
 msgstr "Fehler beim Laden des Vergleichs"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Glycemic risk index"
-msgstr "Glykämischer Risikoindex"
+#~ msgid "Glycemic risk index"
+#~ msgstr "Glykämischer Risikoindex"
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 msgid "Mean glucose"
 msgstr "Mittlerer Glukosewert"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Hyper time / day"
-msgstr "Hyperglykämiezeit / Tag"
+#~ msgid "Hyper time / day"
+#~ msgstr "Hyperglykämiezeit / Tag"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Hyper events / day"
-msgstr "Hyperglykämie-Ereignisse / Tag"
+#~ msgid "Hyper events / day"
+#~ msgstr "Hyperglykämie-Ereignisse / Tag"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Hypo time / day"
-msgstr "Hypoglykämiezeit / Tag"
+#~ msgid "Hypo time / day"
+#~ msgstr "Hypoglykämiezeit / Tag"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Hypo events / day"
-msgstr "Hypoglykämie-Ereignisse / Tag"
+#~ msgid "Hypo events / day"
+#~ msgstr "Hypoglykämie-Ereignisse / Tag"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Time in personal range"
-msgstr "Zeit im persönlichen Zielbereich"
+#~ msgid "Time in personal range"
+#~ msgstr "Zeit im persönlichen Zielbereich"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Total insulin / day"
-msgstr "Gesamtinsulin / Tag"
+#~ msgid "Total insulin / day"
+#~ msgstr "Gesamtinsulin / Tag"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Basal / day"
-msgstr "Basal / Tag"
+#~ msgid "Basal / day"
+#~ msgstr "Basal / Tag"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Basal share of insulin"
-msgstr "Basalanteil am Gesamtinsulin"
+#~ msgid "Basal share of insulin"
+#~ msgstr "Basalanteil am Gesamtinsulin"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Manual boluses / day"
-msgstr "Manuelle Boli / Tag"
+#~ msgid "Manual boluses / day"
+#~ msgstr "Manuelle Boli / Tag"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Carbs / day"
-msgstr "Kohlenhydrate / Tag"
+#~ msgid "Carbs / day"
+#~ msgstr "Kohlenhydrate / Tag"
 
 #~ msgid "Carb-to-insulin ratio"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "CGM active time"
 msgstr "CGM-Aktivzeit"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Readings / day"
-msgstr "Messwerte / Tag"
+#~ msgid "Readings / day"
+#~ msgstr "Messwerte / Tag"
 
-#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
-msgid "Time in range: stacked comparison"
-msgstr "Zeit im Zielbereich: gestapelter Vergleich"
+#~ msgid "Time in range: stacked comparison"
+#~ msgstr "Zeit im Zielbereich: gestapelter Vergleich"
 
 #: src/routes/(authenticated)/reports/data-quality/+page.svelte
 #: src/routes/(authenticated)/reports/data-quality/sensor-integrity/+page.svelte
@@ -55564,6 +55527,7 @@ msgid "Nightscout settings"
 msgstr ""
 
 #: src/routes/(authenticated)/reports/agp/+page.svelte
+#: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 msgid "Open as custom report"
 msgstr ""
 
