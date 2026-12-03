@@ -1621,7 +1621,6 @@ public class StatusServiceTests
                 Key = "test-setting",
                 Value = "{}",
                 SysUpdatedAt = now.AddHours(-6),
-                SrvModified = now.AddHours(-6),
             }
         );
 
