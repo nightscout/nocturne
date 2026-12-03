@@ -73,6 +73,7 @@ public interface ISettingsRepository
 
     /// <summary>The deleted document <paramref name="id"/> names, as a tombstone.</summary>
     /// <param name="id">A legacy id, row GUID, or key</param>
+    /// <param name="cancellationToken">The cancellation token</param>
     Task<IReadOnlyList<StoredTombstone>> GetSettingsTombstonesAsync(
         string id,
         CancellationToken cancellationToken = default
@@ -84,6 +85,7 @@ public interface ISettingsRepository
     /// </summary>
     /// <param name="cursorMills">The <c>srvModified</c> a client last saw, in Unix milliseconds</param>
     /// <param name="limit">The page size</param>
+    /// <param name="cancellationToken">The cancellation token</param>
     Task<ModifiedSincePage<Settings>> GetSettingsModifiedSinceAsync(
         long cursorMills,
         int limit,
