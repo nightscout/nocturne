@@ -320,6 +320,59 @@ public class SignalDatasetTests
         log.Datasets.Should().Equal("meter_glucose");
     }
 
+    private static IServiceProvider Meter(int count, Mock<IMeterGlucoseRepository>? meter = null)
+    {
+        meter ??= new Mock<IMeterGlucoseRepository>();
+        meter.Setup(m => m.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), 0, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? _, DateTime? _, string? _, string? _, int limit, int _, bool _, CancellationToken _) =>
+                Enumerable.Range(0, count).Select(i => new MeterGlucose { Timestamp = To.AddHours(-(i + 1)).UtcDateTime, Mgdl = 100 + i }).Take(limit).ToList());
+        return new ServiceCollection().AddSingleton(meter.Object).BuildServiceProvider();
+    }
+
+    private static ReportDatasetRequest MeterTiles(IServiceProvider services, ReportReadLog log, TimeSpan span) =>
+        new(new MeterGlucoseParameters(), ReportPanelKind.StatTiles, To - span, To, false, new HashSet<string>(), services, log, Zone: TimeZoneInfo.Utc);
+
+    [Fact]
+    public async Task Meter_checks_per_day_are_the_meter_readings_over_the_days_of_the_range()
+    {
+        var log = new ReportReadLog();
+
+        var output = await new MeterGlucoseDataset().RunAsync(MeterTiles(Meter(9), log, TimeSpan.FromDays(2)), CancellationToken.None);
+
+        output.Rows.Should().ContainSingle().Which["checksPerDay"].Should().Be(4.5);
+        output.Sentence.Should().Be("Meter checks: 4.5 a day, 9 readings in 2 days.");
+        output.Facts.Should().ContainSingle().Which.Value.Should().Be("4.5");
+        log.Datasets.Should().Equal("meter_glucose");
+    }
+
+    [Fact]
+    public async Task A_period_with_no_meter_reading_or_more_than_a_read_takes_gives_no_rate_of_checks()
+    {
+        var none = await new MeterGlucoseDataset().RunAsync(MeterTiles(Meter(0), new ReportReadLog(), TimeSpan.FromDays(7)), CancellationToken.None);
+        var meter = new Mock<IMeterGlucoseRepository>();
+        var past = await new MeterGlucoseDataset().RunAsync(
+            MeterTiles(Meter(MeterGlucoseDataset.MaxTileReadings + 1, meter), new ReportReadLog(), TimeSpan.FromDays(7)), CancellationToken.None);
+
+        none.Rows[0]["checksPerDay"].Should().BeNull("nothing shows a meter sends its readings here");
+        none.Sentence.Should().Be("No meter readings in this period.");
+        past.Rows[0]["checksPerDay"].Should().BeNull("the oldest readings were not read");
+        past.Sentence.Should().Be("Meter checks per day are not shown: the period has more than 20,000 meter readings.");
+        meter.Verify(m => m.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, MeterGlucoseDataset.MaxTileReadings + 1, 0, true, It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
+    public void Meter_checks_alerts_and_compression_lows_per_day_are_period_facts_of_the_stat_tiles_only()
+    {
+        FlagFacts.Of(new MeterGlucoseDataset()).Select(f => f.Name).Should().Equal("checksPerDay");
+        new MeterGlucoseDataset().FieldsFor(ReportPanelKind.Table).Select(f => f.Name).Should().Equal("time", "meterGlucose");
+        FlagFacts.Of(new AlertInstancesDataset()).Select(f => f.Name).Should().Equal("alertsPerDay");
+        FlagFacts.Of(new CompressionLowsDataset()).Select(f => f.Name).Should().Equal("compressionLowsPerDay");
+        foreach (var lanes in new IReportDataset[] { new AlertInstancesDataset(), new CompressionLowsDataset() })
+            lanes.FieldsFor(ReportPanelKind.Table).Select(f => f.Name).Should().Equal("kind", "label", "start", "end", "color");
+        new IReportDataset[] { new MeterGlucoseDataset(), new AlertInstancesDataset(), new CompressionLowsDataset() }
+            .Should().OnlyContain(d => d.PanelKinds.SequenceEqual(new[] { ReportPanelKind.StatTiles, ReportPanelKind.Table }));
+    }
+
     [Fact]
     public void The_state_spans_the_chart_does_not_draw_are_read_under_their_categorys_scope_and_only_when_asked()
     {
