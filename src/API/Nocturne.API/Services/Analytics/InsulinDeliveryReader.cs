@@ -274,6 +274,10 @@ public sealed class InsulinDeliveryReader(
     public static bool InjectionsReach(IEnumerable<BasalInjection> basalInjections, DateTime startUtc, long untilMills) =>
         StatisticsService.BasalInjectionsDeliveredWithin(basalInjections, startUtc, untilMills).Count > 0;
 
+    /// <summary>Whether a dose of <paramref name="basalInjections"/> runs inside the window up to now, so <see cref="ScheduledBasalFillUnlessInjectedAsync"/> fills nothing.</summary>
+    public bool InjectionsReachWindow(IEnumerable<BasalInjection> basalInjections, DateTime startUtc, DateTime endUtc) =>
+        InjectionsReach(basalInjections, startUtc, UntilMills(endUtc));
+
     private long UntilMills(DateTime endUtc) => StatisticsService.UntilMills(endUtc, timeProvider.GetUtcNow());
 
     /// <summary>Reads the profile's basal schedule over the window, as <see cref="IBasalSegmentService"/> gives it.</summary>

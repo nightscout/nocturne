@@ -271,7 +271,8 @@ internal sealed class ReportRunCache
         {
             var reader = request.Services.GetRequiredService<InsulinDeliveryReader>();
             ScheduledBasalFill? fill = null;
-            if (request.HasScope(Scope.TherapyRead))
+            if (request.HasScope(Scope.TherapyRead)
+                && !reader.InjectionsReachWindow(records.Insulin.BasalInjections, request.From.UtcDateTime, request.To.UtcDateTime))
             {
                 var schedule = await BasalScheduleAsync(request, cancellationToken);
                 var insulin = records.Insulin;

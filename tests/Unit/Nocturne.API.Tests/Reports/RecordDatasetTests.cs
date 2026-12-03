@@ -1045,7 +1045,7 @@ public class RecordDatasetTests
         harness.Injections.Setup(i => i.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), It.IsAny<int>(),
                 It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new BasalInjection { Timestamp = Now.AddHours(-30).UtcDateTime, Units = 20 }]);
-        var (runner, context, _) = harness.Arrange(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead);
+        var (runner, context, readLog) = harness.Arrange(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead);
 
         var row = (await runner.RunAsync(Spec("""
             { "version": 1, "range": { "hours": 48 }, "panels": [
@@ -1054,6 +1054,8 @@ public class RecordDatasetTests
 
         row["tdd"].Should().Be(15.0, "10 U of bolus and the 20 U injection, over two days");
         row["basalEstimated"].Should().Be(false);
+        harness.BasalScheduleReads.Should().Be(0);
+        readLog.Datasets.Should().NotContain("profiles");
     }
 
     [Fact]
