@@ -50,7 +50,6 @@ internal sealed partial class LoopAnalysisService
             RecurringEventsInputs.Of(
                 loaded.Inputs,
                 loaded.Sources,
-                filter.Masks,
                 loaded.CarbIntakes.Select(c => new LoggedCarbs(c.Mills, c.Carbs, c.FatGrams, c.ProteinGrams)),
                 changes,
                 filter.Now.ToMills()),

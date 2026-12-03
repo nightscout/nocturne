@@ -101,17 +101,16 @@ public static class EarlyMorningRiseDetector
 
     /// <summary>
     /// Whether the unannounced rise at <paramref name="rise"/> climbs at least <see cref="FastRiseMgdl"/>
-    /// from a running low within <see cref="FastRiseWithinMs"/> of its start.
+    /// within <see cref="FastRiseWithinMs"/> anywhere in its first <see cref="UnannouncedRises.RiseWindowMs"/>.
+    /// The anchor is the last reading near the floor, which can come some minutes before the climb shows.
     /// </summary>
     private static bool IsFast(RecurringEventsContext c, long rise)
     {
-        double? lowest = null;
-        foreach (var reading in c.ReadingsBetween(rise, rise + FastRiseWithinMs))
-        {
-            lowest = Math.Min(lowest ?? reading.Mgdl, reading.Mgdl);
-            if (reading.Mgdl - lowest >= FastRiseMgdl)
-                return true;
-        }
+        var readings = c.ReadingsBetween(rise, rise + UnannouncedRises.RiseWindowMs).ToList();
+        for (var j = 1; j < readings.Count; j++)
+            for (var i = j - 1; i >= 0 && readings[j].Mills - readings[i].Mills <= FastRiseWithinMs; i--)
+                if (readings[j].Mgdl - readings[i].Mgdl >= FastRiseMgdl)
+                    return true;
         return false;
     }
 }

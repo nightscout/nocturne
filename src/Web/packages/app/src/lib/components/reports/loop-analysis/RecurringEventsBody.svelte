@@ -37,6 +37,7 @@
     countText,
     perWeekText,
     eventName,
+    exerciseSessionsText,
     hourBars,
     hourText,
     howFound,
@@ -104,6 +105,13 @@
         ];
 </script>
 
+{#snippet sessionsLine(event: RecurringEventResult)}
+  {@const sessions = exerciseSessionsText(event)}
+  {#if sessions != null}
+    <p class="text-sm text-muted-foreground">{sessions}</p>
+  {/if}
+{/snippet}
+
 {#snippet comparedLine(event: RecurringEventResult)}
   {@const other = compared(event)}
   {#if other !== undefined}
@@ -168,14 +176,14 @@
               <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                 <h4 id="recurring-event-{event.kind}" class="font-medium">{eventName(event.kind)}</h4>
                 <p class="text-sm tabular-nums">
-                  <span class="font-medium">{plural(event.count ?? 0, ["# time", "# times"])}</span>
-                  <span class="text-muted-foreground">, {perWeekText(event)}</span>
+                  <span class="font-medium">{plural(event.count ?? 0, ["# time", "# times"])}</span><span class="text-muted-foreground">, {perWeekText(event)}</span>
                 </p>
               </div>
               {@render comparedLine(event)}
               {#if event.mealsPartlyLogged}
                 <p class="text-sm text-muted-foreground">Only some meals are logged with carbs. This count includes only the logged meals.</p>
               {/if}
+              {@render sessionsLine(event)}
               {#each lines as line (line)}
                 <p class="text-sm">{line}</p>
               {/each}
@@ -253,6 +261,7 @@
                 {#if event.mealsPartlyLogged}
                   <p class="text-muted-foreground">Only some meals are logged with carbs. The report checked only the logged meals.</p>
                 {/if}
+                {@render sessionsLine(event)}
                 <details>
                   <summary class="cursor-pointer text-muted-foreground">How this is found</summary>
                   <p class="mt-1 max-w-prose text-muted-foreground">{howFound(event.kind, rules, { siteDays })}</p>

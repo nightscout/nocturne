@@ -102,6 +102,22 @@ public class EarlyMorningRiseDetectorTests
         occurrence.Peak.Should().Be(160);
     }
 
+    [Fact]
+    public void AFastRiseAnchoredBeforeItsClimbShows_EndsTheWindow()
+    {
+        var scenario = new RecurringEventsScenario { Days = 1 }
+            .Glucose(Local(0, 0), Local(0, 4, 5), 100)
+            .Ramp(Local(0, 4), Local(0, 5), 100, 160, Local(0, 6, 30))
+            .Ramp(Local(0, 6, 30), Local(0, 7), 160, 205, Local(0, 9))
+            .Rise(Local(0, 4))
+            .Rise(Local(0, 6, 15));
+
+        var occurrence = Result(scenario).Occurrences.Single();
+
+        occurrence.Rise.Should().Be(60, "the climb of 45 from 06:30 to 07:00 is in the first 45 minutes of the rise anchored at 06:15");
+        occurrence.Peak.Should().Be(160);
+    }
+
     [Theory]
     [InlineData(2024, 4, 7)]
     [InlineData(2024, 10, 6)]

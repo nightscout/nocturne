@@ -52,8 +52,8 @@ public enum RecurringEventNotCheckedReason
     TooLittleAnalysedTime,
 
     /// <summary>
-    /// An active mask removes part of an exercise interval, so a drop during it could not be counted
-    /// and its absence says nothing.
+    /// The filters remove part of the time of every exercise interval in the range, so none was
+    /// checked (<see cref="RecurringEventResult.ExerciseSessionsNotChecked"/>).
     /// </summary>
     ExerciseMasked,
 }
@@ -288,6 +288,19 @@ public class RecurringEventResult
 
     /// <summary>Newest first; empty for a comparison range.</summary>
     public List<RecurringEventOccurrence> Occurrences { get; set; } = [];
+
+    /// <summary>
+    /// <see cref="RecurringEventKind.DropDuringExercise"/>: the exercise intervals in the range the rule
+    /// checked. Null for the other rules, and when the rule was not checked for another reason.
+    /// </summary>
+    public int? ExerciseSessionsChecked { get; set; }
+
+    /// <summary>
+    /// <see cref="RecurringEventKind.DropDuringExercise"/>: the exercise intervals in the range the rule
+    /// did not check, because the filters remove part of their time. Null as for
+    /// <see cref="ExerciseSessionsChecked"/>.
+    /// </summary>
+    public int? ExerciseSessionsNotChecked { get; set; }
 }
 
 public class RecurringEventsRange

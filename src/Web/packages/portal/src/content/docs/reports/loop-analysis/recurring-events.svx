@@ -58,12 +58,12 @@ The report counts an event when it starts in the analyzed time: in the range,
 and not removed by your filters. To decide, it also reads the data before and
 after the event.
 
-**Low after a dose.** A low that starts in the 4 hours after a manual bolus,
-with no carbs logged from 15 minutes after the bolus to the low. A bolus in the
-last 15 minutes before the low is not counted. A rise with no carbs logged is
-also a dose, when it had a manual bolus or 1 U or more of automatic boluses and
-started 30 minutes or more before the low. The cause is the last dose before
-the low:
+**Low after a dose.** A low that starts in the 4 hours after a manual bolus.
+There must be no carbs logged from 15 minutes after the bolus to the low. A
+bolus in the last 15 minutes before the low is not counted. A rise with no carbs
+logged is also a dose when it started 30 minutes or more before the low. The
+rise must also have a manual bolus, or 1 U or more of automatic boluses before
+the low starts. The cause is the last dose before the low:
 
 - A **meal bolus** has carbs logged from 30 minutes before it to 15 minutes
   after it.
@@ -78,14 +78,14 @@ two-hour period with the most lows.
 
 **Rise in the early morning.** For each night, the report finds the largest
 increase from 3 am to 8 am. It counts the increase when it is more than
-50 mg/dL (2.8 mmol/L). From 1 am, the time stops at the first carbs, the first
-manual bolus, or the first rise with no carbs logged that increases 45 mg/dL
-(2.5 mmol/L) or more in 30 minutes, because an increase after a meal comes from
-the meal. A slower rise does not stop the time. A night with a low after
-midnight is not counted. The report does not
-check a night with less than 2 hours of time, or with less than 60% of its CGM
-readings. The card shows the median start time and the number of nights
-checked.
+50 mg/dL (2.8 mmol/L). From 1 am, the time stops at the first carbs or the first
+manual bolus. It also stops at the first rise with no carbs logged that
+increases 45 mg/dL (2.5 mmol/L) or more in 30 minutes. An increase after a meal
+comes from the meal, so the report stops there. A slower rise does not stop the
+time. A night with a low after midnight is not counted. The report does not
+check a night with less than 2 hours of time. It also does not check a night
+with less than 60% of its CGM readings. The card shows the median start time
+and the number of nights checked.
 
 **Long high.** A high of more than 3 hours, with no carbs and no rise with no
 carbs logged from 1 hour before it to its end. Each high shows its mean glucose,
@@ -110,18 +110,23 @@ of the meal when you log them.
 above 180 mg/dL (10.0 mmol/L) in the 2 hours after it starts. A rise from 2 to
 6 hours after a meal that the late rise rule counts is not counted here. Each
 rise shows the manual bolus from 60 minutes before the rise starts to 15 minutes
-after it, and the automatic boluses in the 2 hours after it. When half of the rises or more had a manual bolus, the
-card shows how many. If not, it shows the meal time with the most rises.
+after it. It also shows the automatic boluses in the 2 hours after the rise
+starts. When half of the rises or more had a manual bolus, the card shows how
+many. If not, it shows the meal time with the most rises.
 
 **Fast decrease during exercise.** The largest decrease in 1 hour or less, during
 exercise or in the hour after it, when it is more than 50 mg/dL (2.8 mmol/L).
 Exercise that starts during a low, or in the 30 minutes after a low, is not
 counted. The report decides this for each exercise entry before it joins
-entries that overlap. If a filter removes some of the exercise time, the page
-does not check this rule. Each event shows the decrease and
-the insulin on board (IOB) at its start. When IOB is known for half of the
-events or more, the card shows how many started with more than 2 U. If not, it
-shows the time of day.
+entries that overlap. Each event shows the decrease and the insulin on board
+(IOB) at its start. When IOB is known for half of the events or more, the card
+shows how many started with more than 2 U. If not, it shows the time of day.
+
+The filters can remove part of an exercise session, or part of the hour after
+it. Then the report does not check that session, because it cannot count a
+decrease in the removed time. The page tells you how many sessions the report
+did not check. If the filters remove part of every session in the range, the
+page does not check this rule.
 
 ## Meals that are not logged
 

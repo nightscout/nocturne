@@ -35,8 +35,8 @@ internal sealed class RecurringEventsScenario
 
     public List<MillsInterval> Exercise { get; } = [];
 
-    /// <summary>The time the active masks that can remove exercise take out (<see cref="RecurringEventsInputs.ExerciseMasks"/>).</summary>
-    public List<MillsInterval> ExerciseMasks { get; } = [];
+    /// <summary>Open-loop time, which the default filters leave out of the analysed time (<see cref="LoopAnalysisMask.Build"/>).</summary>
+    public List<MillsInterval> OpenLoop { get; } = [];
 
     /// <summary>A history-clamped caller's visible edge (<see cref="RecurringEventsCalculator.Readable"/>).</summary>
     public long? HistoryVisibleFrom { get; set; }
@@ -145,12 +145,12 @@ internal sealed class RecurringEventsScenario
             Carbs = Carbs,
             Rises = Rises,
             Exercise = Exercise,
-            ExerciseMasks = ExerciseMasks,
             SiteChanges = SiteChanges,
             IobAt = IobAt,
             Now = Now,
         };
-        var analysed = IntervalSet.Of(From, End).Subtract(IntervalSet.Of(Masked));
+        var filtered = LoopAnalysisMask.Build(new LoopAnalysisMasks(), From, End, Sydney, new LoopAnalysisMaskSources { OpenLoop = OpenLoop });
+        var analysed = filtered.Analysed.Subtract(IntervalSet.Of(Masked));
         var mask = RecurringEventsCalculator.Readable(new LoopAnalysisMask(analysed, analysed), HistoryVisibleFrom);
         return RecurringEventsCalculator.Calculate(
             inputs, mask, From, End, NoProfile ? null : Profile(Style));

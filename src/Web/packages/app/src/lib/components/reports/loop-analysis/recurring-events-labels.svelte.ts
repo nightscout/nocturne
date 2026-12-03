@@ -73,22 +73,22 @@ export function howFound(
   const episode = minutesText(r?.episodeMs);
   switch (kind) {
     case RecurringEventKind.LowAfterDose:
-      return `A low is glucose below ${low} for ${episode} or more. The report counts a low that starts in the ${hoursText(r?.doseLookbackMs)} after a manual bolus, with no carbs logged from ${minutesText(r?.carbsAfterDoseMs)} after the bolus to the low. A bolus in the last ${minutesText(r?.bolusBeforeLowMs)} before the low is not counted. A rise with no carbs logged is also a dose when it had a manual bolus or ${twoPlaces(r?.riseAutomaticBolusUnits ?? 0)} U or more of automatic boluses, and started ${minutesText(r?.riseBeforeLowMs)} or more before the low. The cause is the last dose before the low. A bolus with carbs logged from ${minutesText(r?.mealBolusCarbsBeforeMs)} before it to ${minutesText(r?.mealBolusCarbsAfterMs)} after it is a meal bolus.`;
+      return `A low is glucose below ${low} for ${episode} or more. The report counts a low that starts in the ${hoursText(r?.doseLookbackMs)} after a manual bolus. There must be no carbs logged from ${minutesText(r?.carbsAfterDoseMs)} after the bolus to the low. A bolus in the last ${minutesText(r?.bolusBeforeLowMs)} before the low is not counted. A rise with no carbs logged is also a dose when it started ${minutesText(r?.riseBeforeLowMs)} or more before the low. The rise must also have a manual bolus, or ${twoPlaces(r?.riseAutomaticBolusUnits ?? 0)} U or more of automatic boluses before the low starts. The cause is the last dose before the low. A bolus with carbs logged from ${minutesText(r?.mealBolusCarbsBeforeMs)} before it to ${minutesText(r?.mealBolusCarbsAfterMs)} after it is a meal bolus.`;
     case RecurringEventKind.OvernightLow:
       return `A low is glucose below ${low} for ${episode} or more. The report counts a low that starts from ${clock(r?.overnightFromHour)} to ${clock(r?.overnightToHour)}.`;
     case RecurringEventKind.EarlyMorningRise:
-      return `For each night, the report finds the largest increase from ${clock(r?.earlyRiseFromHour)} to ${clock(r?.earlyRiseToHour)}, and counts it when it is more than ${bgDelta(r?.earlyRiseMgdl ?? 0, false)} ${bgLabel()}. From ${clock(r?.earlyRiseCutoffFromHour)}, the time stops at the first carbs, the first manual bolus, or the first rise with no carbs logged that increases ${bgDelta(r?.earlyRiseFastMgdl ?? 0, false)} ${bgLabel()} or more in ${minutesText(r?.earlyRiseFastWithinMs)}. A slower rise does not stop the time. A night with a low after midnight is not counted. The report does not check a night with less than ${hoursText(r?.earlyRiseMinimumWindowMs)} of time, or with less than ${Math.round((r?.earlyRiseMinimumReadingShare ?? 0) * 100)}% of its CGM readings.`;
+      return `For each night, the report finds the largest increase from ${clock(r?.earlyRiseFromHour)} to ${clock(r?.earlyRiseToHour)}. It counts the increase when it is more than ${bgDelta(r?.earlyRiseMgdl ?? 0, false)} ${bgLabel()}. From ${clock(r?.earlyRiseCutoffFromHour)}, the time stops at the first carbs or the first manual bolus. It also stops at the first rise with no carbs logged that increases ${bgDelta(r?.earlyRiseFastMgdl ?? 0, false)} ${bgLabel()} or more in ${minutesText(r?.earlyRiseFastWithinMs)}. A slower rise does not stop the time. A night with a low after midnight is not counted. The report does not check a night with less than ${hoursText(r?.earlyRiseMinimumWindowMs)} of time. It also does not check a night with less than ${Math.round((r?.earlyRiseMinimumReadingShare ?? 0) * 100)}% of its CGM readings.`;
     case RecurringEventKind.LongHigh:
-      return `A high is glucose above ${high} for ${episode} or more. The report counts a high of more than ${hoursText(r?.longHighMs)}, with no carbs and no rise with no carbs logged from ${hoursText(r?.longHighCarbFreeBeforeMs)} before it to its end.`
+      return `A high is glucose above ${high} for ${episode} or more. The report counts a high of more than ${hoursText(r?.longHighMs)}. There must be no carbs and no rise with no carbs logged from ${hoursText(r?.longHighCarbFreeBeforeMs)} before it to its end.`
         + ((options.siteDays ?? true) ? ` ${siteDayRule(r)}` : "");
     case RecurringEventKind.RiseAfterMeal:
-      return `A meal is ${r?.mealMinimumGrams ?? 0} g of carbs or more. Carbs logged in the ${minutesText(r?.mealMergeMs)} after the first entry are part of the same meal. The report counts a meal when glucose increases more than ${bgDelta(r?.mealRiseMgdl ?? 0, false)} ${bgLabel()} to above ${high} in the ${hoursText(r?.mealRiseWindowMs)} after it.`;
+      return `A meal is ${r?.mealMinimumGrams ?? 0} g of carbs or more. Carbs logged in the ${minutesText(r?.mealMergeMs)} after the first entry are part of the same meal. The report counts a meal when glucose increases more than ${bgDelta(r?.mealRiseMgdl ?? 0, false)} ${bgLabel()} in the ${hoursText(r?.mealRiseWindowMs)} after it. Glucose must also go above ${high}.`;
     case RecurringEventKind.LateRiseAfterMeal:
-      return `The report counts a meal of ${r?.lateRiseMinimumGrams ?? 0} g of carbs or more when glucose is in range ${hoursText(r?.lateRiseInRangeAtMs)} after it, and above ${high} from ${hoursText(r?.lateRiseFromMs)} to ${hoursText(r?.lateRiseToMs)} after it. Carbs logged from ${minutesText(r?.lateRiseCarbFreeFromMs)} to ${hoursText(r?.lateRiseToMs)} after the meal stop the count.`;
+      return `The report counts a meal of ${r?.lateRiseMinimumGrams ?? 0} g of carbs or more with glucose in range ${hoursText(r?.lateRiseInRangeAtMs)} after it. Glucose must also be above ${high} from ${hoursText(r?.lateRiseFromMs)} to ${hoursText(r?.lateRiseToMs)} after the meal. Carbs logged from ${minutesText(r?.lateRiseCarbFreeFromMs)} to ${hoursText(r?.lateRiseToMs)} after the meal stop the count.`;
     case RecurringEventKind.RiseWithoutCarbs:
-      return `The report counts a glucose increase with no carbs logged when glucose goes above ${high} in the ${hoursText(r?.riseAboveRangeWithinMs)} after it starts. A rise from ${hoursText(r?.lateRiseInRangeAtMs)} to ${hoursText(r?.lateRiseToMs)} after a meal that the late rise rule counts is not counted here. Each rise shows the manual bolus from ${minutesText(r?.riseBolusBeforeMs)} before the rise starts to ${minutesText(r?.riseBolusAfterMs)} after it, and the automatic boluses in the ${hoursText(r?.riseAutomaticBolusMs)} after it.`;
+      return `The report counts a glucose increase with no carbs logged. Glucose must go above ${high} in the ${hoursText(r?.riseAboveRangeWithinMs)} after the increase starts. A rise from ${hoursText(r?.lateRiseInRangeAtMs)} to ${hoursText(r?.lateRiseToMs)} after a meal that the late rise rule counts is not counted here. Each rise shows the manual bolus from ${minutesText(r?.riseBolusBeforeMs)} before the rise starts to ${minutesText(r?.riseBolusAfterMs)} after it. It also shows the automatic boluses in the ${hoursText(r?.riseAutomaticBolusMs)} after the rise starts.`;
     case RecurringEventKind.DropDuringExercise:
-      return `The report counts the largest glucose decrease in ${minutesText(r?.exerciseDropWithinMs)} or less, during exercise or in the ${hoursText(r?.exerciseAfterMs)} after it, when it is more than ${bgDelta(r?.exerciseDropMgdl ?? 0, false)} ${bgLabel()}. Exercise that starts during a low, or in the ${minutesText(r?.exerciseAfterLowMs)} after a low, is not counted.`;
+      return `The report finds the largest decrease in ${minutesText(r?.exerciseDropWithinMs)} or less during exercise, or in the ${hoursText(r?.exerciseAfterMs)} after it. It counts the decrease when it is more than ${bgDelta(r?.exerciseDropMgdl ?? 0, false)} ${bgLabel()}. Exercise that starts during a low, or in the ${minutesText(r?.exerciseAfterLowMs)} after a low, is not counted. The filters can remove part of an exercise session, or part of the ${hoursText(r?.exerciseAfterMs)} after it. Then the report does not check that session.`;
     default:
       return "";
   }
@@ -107,10 +107,20 @@ export function notCheckedText(reason: RecurringEventNotCheckedReason | undefine
     case RecurringEventNotCheckedReason.TooLittleAnalysedTime:
       return "This rule starts from a logged meal. The analyzed time is too short to find how meals are logged.";
     case RecurringEventNotCheckedReason.ExerciseMasked:
-      return "A filter removes some of the exercise time, so the report cannot count a decrease during exercise.";
+      return "The filters remove part of the time of each exercise session, so the report did not check this rule.";
     default:
       return "";
   }
+}
+
+/** The exercise sessions a fast decrease was not checked in, when there are some; null otherwise. */
+export function exerciseSessionsText(event: RecurringEventResult | null | undefined): string | null {
+  const notChecked = event?.exerciseSessionsNotChecked ?? 0;
+  if (notChecked === 0) return null;
+  const sessions = notChecked + (event?.exerciseSessionsChecked ?? 0);
+  return notChecked === 1
+    ? `1 of ${sessions} exercise sessions is not checked because the filters remove part of its time.`
+    : `${notChecked} of ${sessions} exercise sessions are not checked because the filters remove part of their time.`;
 }
 
 export function causeLabel(cause: LowAfterDoseCause | undefined): string {

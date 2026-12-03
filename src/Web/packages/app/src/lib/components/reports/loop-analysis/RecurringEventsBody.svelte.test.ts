@@ -78,11 +78,32 @@ describe("RecurringEventsBody", () => {
     [RecurringEventNotCheckedReason.NoGlucose, "There are no CGM readings in the analyzed time."],
     [RecurringEventNotCheckedReason.MealsNotLogged, "This rule starts from a logged meal, and meals are not logged with carbs in this range."],
     [RecurringEventNotCheckedReason.TooLittleAnalysedTime, "This rule starts from a logged meal. The analyzed time is too short to find how meals are logged."],
-    [RecurringEventNotCheckedReason.ExerciseMasked, "A filter removes some of the exercise time, so the report cannot count a decrease during exercise."],
+    [RecurringEventNotCheckedReason.ExerciseMasked, "The filters remove part of the time of each exercise session, so the report did not check this rule."],
   ])("says why a rule is not checked for %s", async (reason, text) => {
     show(recurringEventsResponse({ primary: withEvent(RecurringEventKind.DropDuringExercise, { notCheckedReason: reason }) }));
 
     await expect.element(section("Not checked").getByText(text)).toBeVisible();
+  });
+
+  it("says how many exercise sessions the filters kept from the check", async () => {
+    const range = withEvent(RecurringEventKind.DropDuringExercise, {
+      notCheckedReason: undefined,
+      count: 0,
+      perWeek: 0,
+      exerciseSessionsChecked: 12,
+      exerciseSessionsNotChecked: 2,
+    });
+    show(recurringEventsResponse({ primary: range }));
+
+    await expect
+      .element(section("Not found in this range").getByText("2 of 14 exercise sessions are not checked because the filters remove part of their time."))
+      .toBeVisible();
+  });
+
+  it("shows the count and the rate as one phrase", async () => {
+    show(recurringEventsResponse());
+
+    await expect.element(card("Low after a dose").getByText("3 times, 3.00 each week", { exact: true })).toBeVisible();
   });
 
   it("shows the compared range's count on every rule, found, not found or not checked", async () => {

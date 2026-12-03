@@ -10,6 +10,7 @@ import {
   breakdownLines,
   comparedText,
   countAxisEnd,
+  exerciseSessionsText,
   countText,
   countTick,
   eventName,
@@ -41,6 +42,22 @@ describe("eventName and howFound", () => {
     expect(howFound(RecurringEventKind.LongHigh, rules, { siteDays: false })).not.toMatch(/site/i);
   });
 
+  it("counts the automatic boluses of a rise before a low only up to the low", () => {
+    expect(howFound(RecurringEventKind.LowAfterDose, rules)).toContain("U or more of automatic boluses before the low starts.");
+  });
+
+  it("says the filters keep an exercise session from the check", () => {
+    expect(howFound(RecurringEventKind.DropDuringExercise, rules)).toContain(
+      "The filters can remove part of an exercise session, or part of the 1 hour after it. Then the report does not check that session."
+    );
+  });
+
+  it("states each rule in sentences of 20 words or fewer", () => {
+    for (const kind of Object.values(RecurringEventKind))
+      for (const sentence of howFound(kind, rules).split(/(?<=\.)\s+/))
+        expect(sentence.split(/\s+/).length, sentence).toBeLessThanOrEqual(20);
+  });
+
   it("says a slow rise does not stop the early-morning time", () => {
     const rule = howFound(RecurringEventKind.EarlyMorningRise, rules);
     expect(rule).toContain("increases 45 mg/dL or more in 30 minutes");
@@ -51,6 +68,22 @@ describe("eventName and howFound", () => {
 describe("notCheckedText", () => {
   it.each(Object.values(RecurringEventNotCheckedReason))("says why a rule was not checked for %s", (reason) => {
     expect(notCheckedText(reason)).not.toBe("");
+  });
+});
+
+describe("exerciseSessionsText", () => {
+  it("counts the sessions the filters kept from the check, in the singular and the plural", () => {
+    expect(exerciseSessionsText({ exerciseSessionsChecked: 13, exerciseSessionsNotChecked: 1 })).toBe(
+      "1 of 14 exercise sessions is not checked because the filters remove part of its time."
+    );
+    expect(exerciseSessionsText({ exerciseSessionsChecked: 12, exerciseSessionsNotChecked: 2 })).toBe(
+      "2 of 14 exercise sessions are not checked because the filters remove part of their time."
+    );
+  });
+
+  it("says nothing when every session was checked", () => {
+    expect(exerciseSessionsText({ exerciseSessionsChecked: 3, exerciseSessionsNotChecked: 0 })).toBeNull();
+    expect(exerciseSessionsText({})).toBeNull();
   });
 });
 

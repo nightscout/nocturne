@@ -14,8 +14,9 @@ namespace Nocturne.Core.Clinical.LoopAnalysis;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The rule is not checked when an active mask removes part of an exercise interval
-/// (<see cref="RecurringEventsContext.ExerciseMasked"/>): a drop dated in it could not count.
+/// An interval is checked only when the analysed time holds all of its time in the range, the hour
+/// after included (<see cref="Sessions"/>): a filter that removes part of it could hide its drop, so
+/// not finding one there says nothing. The rule is not checked when no interval in the range is.
 /// </para>
 /// <para>
 /// The breakdown is the share with more than <see cref="IobUnits"/> on board, of those whose IOB is
@@ -37,10 +38,10 @@ public static class DropDuringExerciseDetector
 
     internal static Detection Detect(RecurringEventsContext c)
     {
+        var (checkedSessions, notChecked) = Sessions(c);
         var found = new List<Found>();
         var starts = new HashSet<long>();
-        var exercised = IntervalSet.Of(c.Exercise.Where(e => !c.Lows.Any(l => e.Start >= l.Start && e.Start <= l.End + AfterLowMs)));
-        foreach (var exercise in exercised.Intervals)
+        foreach (var exercise in IntervalSet.Of(checkedSessions).Intervals)
         {
             if (LargestDrop([.. c.ReadingsBetween(exercise.Start, exercise.End + AfterMs)]) is not { } drop
                 || drop.From.Mgdl - drop.To.Mgdl <= DropMgdl
@@ -60,7 +61,33 @@ public static class DropDuringExerciseDetector
         var breakdown = known.Count > 0 && known.Count * 2 >= found.Count
             ? RecurringEventBreakdowns.Single(RecurringEventBreakdownKind.IobAbove, known.Count(f => f.Occurrence.Iob > IobUnits), known.Count)
             : RecurringEventBreakdowns.TimeOfDay(c, found);
-        return new Detection(found, breakdown);
+        return new Detection(found, breakdown, new ExerciseSessions(checkedSessions.Count, notChecked));
+    }
+
+    /// <summary>
+    /// The exercise intervals in the range the rule checks, as recorded, and how many more it does not.
+    /// An interval is in the range when its time and the <see cref="AfterMs"/> after it, clipped to
+    /// <c>[From, To)</c>, is not empty. It is checked when the analysed time holds all of that clipped
+    /// time. One that starts during a low or within <see cref="AfterLowMs"/> after one is neither.
+    /// </summary>
+    private static (List<MillsInterval> Checked, int NotChecked) Sessions(RecurringEventsContext c)
+    {
+        var checkedSessions = new List<MillsInterval>();
+        var notChecked = 0;
+        foreach (var exercise in c.Exercise)
+        {
+            if (c.Lows.Any(l => exercise.Start >= l.Start && exercise.Start <= l.End + AfterLowMs))
+                continue;
+            var from = Math.Max(exercise.Start, c.From);
+            var to = Math.Min(exercise.End + AfterMs, c.To);
+            if (to <= from)
+                continue;
+            if (c.Mask.Analysed.Covers(from, to))
+                checkedSessions.Add(exercise);
+            else
+                notChecked++;
+        }
+        return (checkedSessions, notChecked);
     }
 
     /// <summary>The pair of readings at most <see cref="DropWithinMs"/> apart with the largest fall; the earliest of equals.</summary>

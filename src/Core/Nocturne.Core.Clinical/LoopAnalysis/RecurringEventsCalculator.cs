@@ -35,12 +35,6 @@ public sealed record RecurringEventsInputs
     /// <summary><see cref="LoopAnalysisMaskSources.Exercise"/>.</summary>
     public IReadOnlyList<MillsInterval> Exercise { get; init; } = [];
 
-    /// <summary>
-    /// The time the active masks that can remove exercise take out: the exercise, override and
-    /// temporary target masks (<see cref="ExerciseMaskTime"/>).
-    /// </summary>
-    public IReadOnlyList<MillsInterval> ExerciseMasks { get; init; } = [];
-
     /// <summary>Time whose readings are left out: compression lows, sensor errors.</summary>
     public IReadOnlyList<MillsInterval> DataExclusions { get; init; } = [];
 
@@ -63,7 +57,6 @@ public sealed record RecurringEventsInputs
     public static RecurringEventsInputs Of(
         DailyProfileInputs series,
         LoopAnalysisMaskSources sources,
-        LoopAnalysisMasks masks,
         IEnumerable<LoggedCarbs> carbs,
         IEnumerable<long> siteChanges,
         long now)
@@ -80,26 +73,11 @@ public sealed record RecurringEventsInputs
             Rises = [.. rises.Select(a => a.Mills)],
             RiseAnchors = rises,
             Exercise = sources.Exercise,
-            ExerciseMasks = ExerciseMaskTime(masks, sources),
             DataExclusions = sources.DataExclusions,
             SiteChanges = [.. siteChanges],
             IobAt = events.IobAt,
             Now = now,
         };
-    }
-
-    /// <summary>
-    /// The time the active masks that can remove exercise take out. An exercise preset set as an
-    /// override or a temporary target is exercise (<see cref="LoopAnalysisMaskSources.Exercise"/>), so
-    /// those masks can remove it too.
-    /// </summary>
-    public static IReadOnlyList<MillsInterval> ExerciseMaskTime(LoopAnalysisMasks masks, LoopAnalysisMaskSources sources)
-    {
-        var time = new List<MillsInterval>();
-        if (masks.ExcludeExercise) time.AddRange(sources.Exercise);
-        if (masks.ExcludeOverrides) time.AddRange(sources.Overrides);
-        if (masks.ExcludeTemporaryTargets) time.AddRange(sources.TemporaryTargets);
-        return time;
     }
 }
 
@@ -240,13 +218,17 @@ public static class RecurringEventsCalculator
                 }
                 result.MealsPartlyLogged = style == MealAnnouncementStyle.Partial;
             }
-            if (kind == RecurringEventKind.DropDuringExercise && context.ExerciseMasked)
-            {
-                result.NotCheckedReason = RecurringEventNotCheckedReason.ExerciseMasked;
-                continue;
-            }
-
             var detection = detections[kind]();
+            if (detection.ExerciseSessions is { } sessions)
+            {
+                result.ExerciseSessionsChecked = sessions.Checked;
+                result.ExerciseSessionsNotChecked = sessions.NotChecked;
+                if (sessions is { Checked: 0, NotChecked: > 0 })
+                {
+                    result.NotCheckedReason = RecurringEventNotCheckedReason.ExerciseMasked;
+                    continue;
+                }
+            }
             var found = detection.Found.OrderByDescending(f => f.Mills).ToList();
             result.Count = found.Count;
             result.PerWeek = analysedMs > 0 ? SlotSummary.Round(found.Count * (double)WeekMs / analysedMs) : null;
@@ -324,7 +306,14 @@ public static class RecurringEventsCalculator
 internal readonly record struct Found(long Mills, RecurringEventOccurrence Occurrence);
 
 /// <summary>What a detector found in the range, and its breakdown of those.</summary>
-internal sealed record Detection(List<Found> Found, RecurringEventBreakdown? Breakdown);
+/// <param name="ExerciseSessions">The exercise intervals the rule checked and did not, for the rule that reads them.</param>
+internal sealed record Detection(List<Found> Found, RecurringEventBreakdown? Breakdown, ExerciseSessions? ExerciseSessions = null);
+
+/// <summary>
+/// The exercise intervals in the range <see cref="DropDuringExerciseDetector"/> checked, and those it
+/// did not because the filters remove part of their time.
+/// </summary>
+internal readonly record struct ExerciseSessions(int Checked, int NotChecked);
 
 /// <summary>A low or a high, as <see cref="GlucoseEpisodes"/> finds it.</summary>
 /// <param name="Extreme">The lowest reading of a low, or the highest of a high.</param>
@@ -387,8 +376,6 @@ internal sealed class RecurringEventsContext
         Meals = MergeMeals(carbs);
         _rises = [.. inputs.Rises.Distinct().Order()];
         Exercise = [.. inputs.Exercise.Where(e => e.End > e.Start).OrderBy(e => e.Start)];
-        var exerciseMasks = IntervalSet.Of(inputs.ExerciseMasks);
-        ExerciseMasked = Exercise.Any(e => e.Start < to && e.End > from && exerciseMasks.Overlaps(e.Start, e.End));
         SiteChanges = [.. EventAnchors.Merged(inputs.SiteChanges, EventAnchorKind.SiteChange).Select(a => a.Mills)];
     }
 
@@ -420,9 +407,6 @@ internal sealed class RecurringEventsContext
 
     /// <summary>The exercise intervals as recorded, by start; overlapping ones are not merged.</summary>
     public IReadOnlyList<MillsInterval> Exercise { get; }
-
-    /// <summary>Whether an active mask removes part of an exercise interval that reaches into the range.</summary>
-    public bool ExerciseMasked { get; }
 
     /// <summary>One instant per site change, its first record (<see cref="EventAnchors.Merged"/>).</summary>
     public long[] SiteChanges { get; }
