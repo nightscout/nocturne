@@ -45,8 +45,7 @@ public class TestProjectDeclarationGuardTests
     }
 
     private static IEnumerable<string> ProjectsUnderTests() =>
-        Directory.EnumerateFiles(Path.Combine(RepoSources.Root, "tests"), "*.csproj", SearchOption.AllDirectories)
-            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal));
+        RepoSources.EnumerateFiles(Path.Combine(RepoSources.Root, "tests"), "*.csproj");
 
     private static bool ReferencesTestSdk(XDocument project) =>
         project.Descendants("PackageReference")

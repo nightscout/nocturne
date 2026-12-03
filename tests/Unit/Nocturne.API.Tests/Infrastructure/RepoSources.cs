@@ -1,3 +1,4 @@
+using System.IO.Enumeration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -5,9 +6,10 @@ namespace Nocturne.API.Tests.Infrastructure;
 
 /// <summary>
 /// The repository's C# sources, read once per test process for the guards that scan them. Build
-/// output is left out, as are the generated EF migration designers and model snapshot: they hold
-/// only model-builder calls and are most of the lines under <c>src</c>. A guard with a rule for
-/// the model's column defaults (<c>HistoryClampLiftPremiseTests</c>) reads the snapshot on its own.
+/// output and package stores are never walked (<see cref="EnumerateFiles"/>), and the generated EF
+/// migration designers and model snapshot are left out: they hold only model-builder calls and are
+/// most of the lines under <c>src</c>. A guard with a rule for the model's column defaults
+/// (<c>HistoryClampLiftPremiseTests</c>) reads the snapshot on its own.
 /// </summary>
 internal static class RepoSources
 {
@@ -41,18 +43,33 @@ internal static class RepoSources
         return tree.Where(file => file.Path.StartsWith(prefix, StringComparison.Ordinal));
     }
 
+    private static readonly HashSet<string> PrunedDirectories =
+        new(["node_modules", ".pnpm-store", "bin", "obj"], StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The files under <paramref name="directory"/> matching <paramref name="pattern"/>, at any depth, without
+    /// entering a directory named <c>node_modules</c>, <c>.pnpm-store</c>, <c>bin</c> or <c>obj</c>: a package
+    /// store holds more files than the repository, so filtering its paths after a full walk is the cost this avoids.
+    /// </summary>
+    public static IEnumerable<string> EnumerateFiles(string directory, string pattern = "*") =>
+        new FileSystemEnumerable<string>(
+            directory,
+            (ref FileSystemEntry entry) => entry.ToFullPath(),
+            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 })
+        {
+            ShouldIncludePredicate = (ref FileSystemEntry entry) =>
+                !entry.IsDirectory && FileSystemName.MatchesSimpleExpression(pattern, entry.FileName),
+            ShouldRecursePredicate = (ref FileSystemEntry entry) => !PrunedDirectories.Contains(entry.FileName.ToString()),
+        };
+
     private static List<SourceFile> Read(string tree) =>
-        Directory.EnumerateFiles(Path.Combine(Root, tree), "*.cs", SearchOption.AllDirectories)
+        EnumerateFiles(Path.Combine(Root, tree), "*.cs")
             .Select(path => (Absolute: path, Relative: Path.GetRelativePath(Root, path).Replace('\\', '/')))
-            .Where(file => !IsBuildOutput(file.Relative) && !IsGeneratedMigration(file.Relative))
+            .Where(file => !IsGeneratedMigration(file.Relative))
             .AsParallel()
             .Select(file => new SourceFile(file.Relative, File.ReadAllText(file.Absolute)))
             .OrderBy(file => file.Path, StringComparer.Ordinal)
             .ToList();
-
-    private static bool IsBuildOutput(string relativePath) =>
-        relativePath.Contains("/obj/", StringComparison.Ordinal)
-        || relativePath.Contains("/bin/", StringComparison.Ordinal);
 
     private static bool IsGeneratedMigration(string path) =>
         path.EndsWith(".Designer.cs", StringComparison.Ordinal)

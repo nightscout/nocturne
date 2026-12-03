@@ -9,6 +9,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Moq;
 using Nocturne.API.Authorization;
+using Nocturne.API.Tests.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Authorization;
@@ -83,8 +84,7 @@ public class DevOnlyEndpointsTests
 
         var offenders = roots
             .Where(Directory.Exists)
-            .SelectMany(dir => Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
-            .Where(path => !IsBuildOutput(path))
+            .SelectMany(dir => RepoSources.EnumerateFiles(dir))
             .Where(path => IsConfigFile(path))
             .Where(path => File.ReadAllText(path).Contains(DevOnlyEndpoints.EnableVariable, StringComparison.Ordinal))
             .Select(path => Path.GetRelativePath(root, path))
@@ -120,10 +120,6 @@ public class DevOnlyEndpointsTests
         new ConfigurationBuilder()
             .AddInMemoryCollection(values.Select(v => new KeyValuePair<string, string?>(v.Key, v.Value)))
             .Build();
-
-    private static bool IsBuildOutput(string path) =>
-        path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
-        || path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}");
 
     private static bool IsConfigFile(string path)
     {

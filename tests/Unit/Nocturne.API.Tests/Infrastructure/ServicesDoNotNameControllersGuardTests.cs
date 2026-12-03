@@ -16,29 +16,13 @@ public class ServicesDoNotNameControllersGuardTests
     [Fact]
     public void NoServiceFileNamesAControllerNamespace()
     {
-        var root = RepositoryRoot();
-        var namers = Directory.EnumerateFiles(Path.Combine(root, Folder), "*.cs", SearchOption.AllDirectories)
-            .Where(path => File.ReadLines(path)
+        var namers = RepoSources.Under(Folder)
+            .Where(file => file.Text.Split('\n')
                 .Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal))
                 .Any(ControllerNamespace.IsMatch))
-            .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
+            .Select(file => file.Path)
             .ToList();
 
         namers.Should().BeEmpty("a service reaches a controller's types through Models, never through its namespace");
-    }
-
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-
-        while (directory is not null)
-        {
-            if (Directory.Exists(Path.Combine(directory.FullName, "tests", "Unit")))
-                return directory.FullName;
-
-            directory = directory.Parent;
-        }
-
-        throw new DirectoryNotFoundException($"No tests/Unit directory above {AppContext.BaseDirectory}.");
     }
 }
