@@ -49,12 +49,14 @@
       case WrappedArchetype.NightOwl:
         return {
           build: dayScatter((_, minute) => minute < 360),
+          // @wc-include
           shade: { from: 0, to: 0.25, label: `${hourText(0, view.hour12)} to ${hourText(6, view.hour12)}` },
           byDate: false,
         };
       case WrappedArchetype.EarlyBird:
         return {
           build: dayScatter((_, minute) => minute >= 360 && minute < 600),
+          // @wc-include
           shade: { from: 0.25, to: 600 / 1440, label: `${hourText(6, view.hour12)} to ${hourText(10, view.hour12)}` },
           byDate: false,
         };

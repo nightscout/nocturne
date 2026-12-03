@@ -5,6 +5,7 @@
   import { plot, type Build } from "../engine/dot-field.svelte.js";
   import type { SlideEntry } from "../engine/story.js";
   import { SWARM, calendar, level, monthSwarm, trace } from "../formations/formations.js";
+  import { plural } from "#lib/utils/plural.js";
   import SlideBody from "./SlideBody.svelte";
   import IsoCalendar from "./IsoCalendar.svelte";
   import {
@@ -109,7 +110,7 @@
 {:else if slide.kind === WrappedSlideKind.FullDays && slide.fullDays}
   {@const count = slide.fullDays.count ?? 0}
   <SlideBody>
-    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise"><em>{count === 1 ? "1 day" : `${numberText(count)} days`}</em> stayed in range from start to end.</p>
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise"><em>{plural(count, ["# day", "# days"])}</em> stayed in range from start to end.</p>
     <div class="plot calendar" use:plot={{ slide: entry, build: skyline ? toSky : calendar(view.days) }}>
       <IsoCalendar days={view.days} onphase={(phase) => (skyline = phase >= 2)} />
     </div>

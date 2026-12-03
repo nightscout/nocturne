@@ -6,6 +6,7 @@
   import type { SlideEntry } from "../engine/story.js";
   import { daysInYear, monthStarts, ringRadius, sensors, wafflePer, waffles, yearRing } from "../formations/formations.js";
   import { sharedWork } from "../formations/trivia-formations.js";
+  import { plural } from "#lib/utils/plural.js";
   import SlideBody from "./SlideBody.svelte";
   import { glucoseText, hourText, monthText, numberText, storyView } from "./story-format.js";
 
@@ -50,9 +51,9 @@
   {@const kit = slide.kit}
   <SlideBody>
     {#if (kit.sites ?? 0) > 0}
-      <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">You changed <em>{numberText(kit.sensors ?? 0)} sensors</em> and <em>{numberText(kit.sites ?? 0)} sites</em>.</p>
+      <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">You changed <em>{plural(kit.sensors ?? 0, ["# sensor", "# sensors"])}</em> and <em>{plural(kit.sites ?? 0, ["# site", "# sites"])}</em>.</p>
     {:else}
-      <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">You changed <em>{numberText(kit.sensors ?? 0)} sensors</em>.</p>
+      <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">You changed <em>{plural(kit.sensors ?? 0, ["# sensor", "# sensors"])}</em>.</p>
     {/if}
     <div class="plot discs" use:plot={{ slide: entry, build: sensors(kit.sensors ?? 0) }}></div>
     <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1600ms">Each circle is one sensor. Your readings fill them in the order of the year.</p>

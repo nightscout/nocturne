@@ -15,6 +15,7 @@
     walkCurves,
   } from "../formations/formations.js";
   import SlideBody from "./SlideBody.svelte";
+  import { minutesText } from "./names.svelte.js";
   import { glucoseText, numberText, storyView } from "./story-format.js";
 
   interface Props {
@@ -59,11 +60,11 @@
     <div class="plot bolus" use:plot={{ slide: entry, build: bolusTiming(pre.leadMinutes ?? []) }}>
       <div class="zero wrapped-rise left-(--left)" style:--d="1400ms" style:--left="100%"><span class="text-wrapped-caption font-medium text-(--story-ink)/64">Meal</span></div>
       <div class="typical wrapped-rise left-(--left)" style:--d="1700ms" style:--left="{bolusLeadX(typical) * 100}%">
-        <span>{numberText(typical)} min</span>
+        <span>{minutesText(typical)}</span>
       </div>
       <div class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1400ms">
         {#each [60, 45, 30, 15] as m (m)}
-          <span class="left-(--left)" style:--left="{bolusLeadX(m) * 100}%">{m === BOLUS.max ? `${m}+ min` : `${m} min`}</span>
+          <span class="left-(--left)" style:--left="{bolusLeadX(m) * 100}%">{minutesText(m, m === BOLUS.max)}</span>
         {/each}
       </div>
     </div>

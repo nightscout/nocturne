@@ -18,7 +18,8 @@
     fineX,
     fiveInARow,
     noonMidnight,
-    type FineScale,
+    countScale,
+    ticksOn,
   } from "../formations/trivia-formations.js";
   import { formatList } from "#lib/utils/formatting.js";
   import SlideBody from "./SlideBody.svelte";
@@ -51,20 +52,14 @@
   const mgdl = $derived(isMgdl(view.unit));
   const toMgdl = $derived((v: number) => shownToMgdl(v, view.unit));
 
-  /** The in-range values the never-seen count is out of: the consensus range, as the API counts it. */
-  const IN_RANGE: Record<"mmol" | "mgdl", FineScale & { ticks: number[] }> = {
-    mmol: { lo: 3.9, hi: 10, steps: 10, ticks: [3.9, 5, 6, 7, 8, 9, 10] },
-    mgdl: { lo: 70, hi: 180, steps: 1, ticks: [70, 100, 130, 160, 180] },
-  };
-  const REPEAT: Record<"mmol" | "mgdl", FineScale & { ticks: number[] }> = {
-    mmol: { lo: 3, hi: 11, steps: 10, ticks: [4, 6, 8, 10] },
-    mgdl: { lo: 70, hi: 180, steps: 1, ticks: [70, 100, 140, 180] },
-  };
+  /** The histograms' axes, where the API's counts reach. */
+  const IN_RANGE_TICKS = { mmol: [3.9, 5, 6, 7, 8, 9, 10], mgdl: [70, 100, 130, 160, 180] };
+  const REPEAT_TICKS = { mmol: [4, 6, 8, 10], mgdl: [60, 100, 140, 180] };
 </script>
 
 {#if slide.kind === WrappedSlideKind.NeverSeen && slide.neverSeen}
   {@const never = slide.neverSeen}
-  {@const scale = IN_RANGE[mgdl ? "mgdl" : "mmol"]}
+  {@const scale = countScale(never, mgdl ? 1 : 10)}
   {@const value = never.value ?? 0}
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">In range, your glucose hit every number <em>but one</em>.</p>
@@ -73,7 +68,7 @@
         <span class="text-wrapped-caption font-medium text-(--story-ink)/64">{shownText(value, view.unit)}</span>
       </div>
       <div class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
-        {#each scale.ticks as v (v)}<span class="left-(--left)" style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span>{/each}
+        {#each ticksOn(scale, IN_RANGE_TICKS[mgdl ? "mgdl" : "mmol"]) as v (v)}<span class="left-(--left)" style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span>{/each}
       </div>
     </div>
     <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1900ms">
@@ -117,7 +112,7 @@
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.RepeatedDigits && slide.repeatedDigits}
   {@const repeated = slide.repeatedDigits}
-  {@const scale = REPEAT[mgdl ? "mgdl" : "mmol"]}
+  {@const scale = countScale(repeated, mgdl ? 1 : 10)}
   {@const values = repeated.values ?? []}
   {@const labels = (repeated.labels ?? []).filter((v) => v >= scale.lo && v <= scale.hi)}
   {@const times = repeated.times ?? 0}
@@ -129,7 +124,7 @@
       </p>
     {:else}
       <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
-        <em>{formatList(values.map((v) => shownText(v, view.unit)))}</em> came up
+        <em>{formatList(values.map((v) => shownText(v, view.unit)))} {view.unitLabel}</em> came up
         <span use:countUp={{ to: times, ms: 1800, delay: 300 }}>{numberText(times)}</span> times.
       </p>
     {/if}
@@ -138,7 +133,7 @@
         <span class="lit-label text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise left-(--left)" style:--d="1600ms" style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span>
       {/each}
       <div class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
-        {#each scale.ticks as v (v)}<span class="left-(--left)" style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span>{/each}
+        {#each ticksOn(scale, REPEAT_TICKS[mgdl ? "mgdl" : "mmol"]) as v (v)}<span class="left-(--left)" style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span>{/each}
       </div>
     </div>
     {#if mgdl}

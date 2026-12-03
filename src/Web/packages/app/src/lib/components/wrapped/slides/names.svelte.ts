@@ -112,18 +112,24 @@ export function traitText(trait: WrappedTrait, hour12: boolean): string {
   const tenth = numberText(value, 1);
   switch (trait.id) {
     case WrappedTraitId.NightTir:
+      // @wc-include
       return `${whole}% in range from ${hourText(0, hour12)} to ${hourText(6, hour12)}`;
     case WrappedTraitId.QuietNights:
+      // @wc-include
       return `${whole}% of nights in range from start to end`;
     case WrappedTraitId.CalmestHour:
       return `Calmest hour: ${hourText(value, hour12)}`;
     case WrappedTraitId.MorningTir:
+      // @wc-include
       return `${whole}% in range from ${hourText(6, hour12)} to ${hourText(10, hour12)}`;
     case WrappedTraitId.WeekendTir:
+      // @wc-include
       return `${whole}% in range on weekends`;
     case WrappedTraitId.WeekdayTir:
+      // @wc-include
       return `${whole}% in range on weekdays`;
     case WrappedTraitId.Tir:
+      // @wc-include
       return `${whole}% in range over the year`;
     case WrappedTraitId.Cv:
       return `Glucose variability (CV): ${tenth}%`;
@@ -134,16 +140,30 @@ export function traitText(trait: WrappedTrait, hour12: boolean): string {
     case WrappedTraitId.LeadMinutes:
       return `Insulin typically ${whole} minutes before a meal`;
     case WrappedTraitId.SteadyMealPercent:
+      // @wc-include
       return `${whole}% of the meals with enough readings stayed in range`;
     case WrappedTraitId.WalkPercent:
       return `A walk after ${whole}% of meals`;
     case WrappedTraitId.TirFrom:
+      // @wc-include
       return `${whole}% in range in your first 90 days`;
     case WrappedTraitId.TirTo:
+      // @wc-include
       return `${whole}% in range in your last 90 days`;
     default:
       return whole;
   }
+}
+
+/** Minutes as a chart label; `orMore` for the open end of an axis. */
+export function minutesText(minutes: number, orMore = false): string {
+  const n = numberText(minutes);
+  if (orMore) {
+    // @wc-include
+    return `${n}+ min`;
+  }
+  // @wc-include
+  return `${n} min`;
 }
 
 /** A vessel as the end of "That fills about 40% of ...". */
