@@ -44003,15 +44003,11 @@ msgstr "El informe se volvió a guardar el {0}."
 msgid "The saved name is \"{0}\". Your name is \"{1}\"."
 msgstr "El nombre guardado es «{0}». El tuyo es «{1}»."
 
-#. 0: theirs.title || "(no title)"; 1: mine.title || "(no title)"
-#: src/lib/components/reports/custom/workspace/DraftConflict.svelte
-msgid "The saved title is \"{0}\". Your title is \"{1}\"."
-msgstr "El título guardado es «{0}». El tuyo es «{1}»."
+#~ msgid "The saved title is \"{0}\". Your title is \"{1}\"."
+#~ msgstr "El título guardado es «{0}». El tuyo es «{1}»."
 
-#. 0: formatList(onlyTheirs, "unit")
-#: src/lib/components/reports/custom/workspace/DraftConflict.svelte
-msgid "Only the saved report has these blocks: {0}."
-msgstr "Estos bloques solo están en el informe guardado: {0}."
+#~ msgid "Only the saved report has these blocks: {0}."
+#~ msgstr "Estos bloques solo están en el informe guardado: {0}."
 
 #. 0: formatList(onlyMine, "unit")
 #: src/lib/components/reports/custom/workspace/DraftConflict.svelte
@@ -56490,4 +56486,42 @@ msgstr ""
 
 #: src/lib/components/reports/custom/workspace/BlockEditors.svelte
 msgid "More columns"
+msgstr ""
+
+#. 0: theirs.name
+#: src/lib/components/reports/custom/workspace/DraftConflict.svelte
+msgid "You have unsaved changes to a new report. Opening \"{0}\" replaces them."
+msgstr ""
+
+#. 0: theirs.name
+#: src/lib/components/reports/custom/workspace/DraftConflict.svelte
+msgid "The title of \"{0}\""
+msgstr ""
+
+#: src/lib/components/reports/custom/workspace/DraftConflict.svelte
+msgid "The saved title"
+msgstr ""
+
+#. 0: kind === "open" ? `The title of "${theirs.name}"` \\: "The saved title"; 1: theirs.title || "(no title)"; 2: mine.title || "(no title)"
+#: src/lib/components/reports/custom/workspace/DraftConflict.svelte
+msgid "{0} is \"{1}\". Your title is \"{2}\"."
+msgstr ""
+
+#. 0: other; 1: formatList(onlyTheirs, "unit")
+#: src/lib/components/reports/custom/workspace/DraftConflict.svelte
+msgid "Only {0} has these blocks: {1}."
+msgstr ""
+
+#. 0: theirs.name; 1: theirs.name
+#: src/lib/components/reports/custom/workspace/DraftConflict.svelte
+msgid "If you keep your changes, \"{0}\" does not open. If you discard your changes, \"{1}\" opens in their place."
+msgstr ""
+
+#. 0: unopened
+#: src/routes/(authenticated)/reports/custom/new/+page.svelte
+msgid "Nocturne could not open the ready-made report \"{0}\"."
+msgstr ""
+
+#: src/routes/(authenticated)/reports/custom/new/+page.svelte
+msgid "Your new report"
 msgstr ""
