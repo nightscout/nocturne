@@ -1,9 +1,10 @@
 <!--
   Asks what to do with the member's changes to a report that was saved again somewhere else after
   they started them: changes this browser kept (`kind` "draft", see `ReportDraft.stale`), or a save
-  the API refused because the report changed since it opened (`kind` "save"). It says what differs
-  between the two versions before the member chooses; a save over the other version asks again,
-  naming what it replaces.
+  the API refused because the report changed since it opened (`kind` "save"). With `kind` "open", it
+  asks what to do with the member's unsaved new report when a report page opens another report in its
+  place (see `open-as-custom.ts`). It says what differs between the two versions before the member
+  chooses; a save over the other version asks again, naming what it replaces.
 -->
 <script lang="ts">
   import { Button } from "#lib/components/ui/button/index.js";
@@ -17,13 +18,13 @@
   interface Props {
     /** The report with the member's changes. */
     mine: ReportSummary;
-    /** The report as it is saved now. */
+    /** The report as it is saved now; with `kind` "open", the report the page opens. */
     theirs: ReportSummary;
     /** When the report was saved last, as the API gave it; null when not known. */
     changedAt: string | null;
-    kind?: "draft" | "save";
+    kind?: "draft" | "save" | "open";
     busy?: boolean;
-    /** "draft": opens the member's changes. "save": saves them over the other version, after a confirm. */
+    /** "draft" and "open": opens the member's changes. "save": saves them over the other version, after a confirm. */
     onkeep: () => void;
     ondiscard: () => void;
   }
@@ -37,11 +38,15 @@
   const onlyMine = $derived(mine.blocks.filter((b) => !theirs.blocks.includes(b)));
   const sameBlocks = $derived(onlyTheirs.length === 0 && onlyMine.length === 0);
   const otherSettings = $derived(sameBlocks && mine.title === theirs.title && mine.state !== theirs.state);
+  /** The other version, as the differences name it. */
+  const other = $derived(kind === "open" ? `"${theirs.name}"` : "the saved report");
 </script>
 
 <div class="space-y-3 rounded-lg border border-warning/40 bg-warning/5 p-4" role="alert" data-testid="draft-conflict">
   {#if kind === "save"}
     <p class="text-sm font-medium">Nocturne did not save your changes. This report changed somewhere else after you opened it.</p>
+  {:else if kind === "open"}
+    <p class="text-sm font-medium">You have unsaved changes to a new report. Opening "{theirs.name}" replaces them.</p>
   {:else}
     <p class="text-sm font-medium">This report changed somewhere else after you made your unsaved changes.</p>
   {/if}
@@ -49,14 +54,17 @@
     {#if when}
       <li>The report was saved again on {when}.</li>
     {/if}
-    {#if mine.name !== theirs.name}
+    {#if kind !== "open" && mine.name !== theirs.name}
       <li>The saved name is "{theirs.name}". Your name is "{mine.name}".</li>
     {/if}
     {#if mine.title !== theirs.title}
-      <li>The saved title is "{theirs.title || "(no title)"}". Your title is "{mine.title || "(no title)"}".</li>
+      <li>
+        {kind === "open" ? `The title of "${theirs.name}"` : "The saved title"} is "{theirs.title || "(no title)"}". Your title is
+        "{mine.title || "(no title)"}".
+      </li>
     {/if}
     {#if onlyTheirs.length > 0}
-      <li>Only the saved report has these blocks: {formatList(onlyTheirs, "unit")}.</li>
+      <li>Only {other} has these blocks: {formatList(onlyTheirs, "unit")}.</li>
     {/if}
     {#if onlyMine.length > 0}
       <li>Only your changes have these blocks: {formatList(onlyMine, "unit")}.</li>
@@ -69,6 +77,9 @@
     {#if kind === "save"}
       Your changes stay on this page. If you save them, they replace the other changes. If you discard your
       changes, the report opens as it is now.
+    {:else if kind === "open"}
+      If you keep your changes, "{theirs.name}" does not open. If you discard your changes, "{theirs.name}" opens in
+      their place.
     {:else}
       If you keep your changes and save them, they replace the other changes. If you discard your changes, the
       report opens as it is now.
