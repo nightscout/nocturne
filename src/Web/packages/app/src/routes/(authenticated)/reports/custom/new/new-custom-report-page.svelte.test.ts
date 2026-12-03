@@ -68,7 +68,8 @@ vi.mock("#lib/api/generated/customReports.generated.remote.js", () => ({
 type Navigation = { type: string; to: { url: URL } | null; cancel: () => void };
 const guards = vi.hoisted(() => [] as ((navigation: Navigation) => void)[]);
 
-vi.mock("$app/navigation", () => ({
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   goto: (url: string) => {
     calls.gotos.push(url);
     return Promise.resolve();
