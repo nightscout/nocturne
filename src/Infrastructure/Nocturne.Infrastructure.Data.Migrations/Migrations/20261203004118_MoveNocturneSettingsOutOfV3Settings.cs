@@ -17,8 +17,9 @@ namespace Nocturne.Infrastructure.Data.Migrations
         /// The <c>channels</c> of an alarm configuration are dropped: no read has served them since they left
         /// the model, and they could hold Pushover credentials. An alarm configuration an earlier layout left
         /// only in the notifications row is moved to <c>alarm_configuration</c>. A row whose value does not
-        /// read as what its key names is not moved, with a warning in the migration log. FORCE ROW LEVEL SECURITY binds the migrator too, hence the
-        /// per-tenant GUC. The moved rows no longer match, so a second run changes nothing.
+        /// read as what its key names is not moved, with a warning in the migration log. FORCE ROW LEVEL
+        /// SECURITY binds the migrator too, hence the per-tenant GUC. The moved rows no longer match, so a
+        /// second run moves only rows written since.
         /// </remarks>
         internal const string UpSql = $"""
             DO $$
