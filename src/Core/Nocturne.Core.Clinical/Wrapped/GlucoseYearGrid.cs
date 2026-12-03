@@ -39,6 +39,12 @@ internal sealed class GlucoseYearGrid
     /// <summary>A day's time in range is reported once at least half of it has readings.</summary>
     internal const double DayDataCoverage = 0.5;
 
+    /// <summary>
+    /// Consecutive readings of one value from first to last over at least this long are a stuck or warming-up
+    /// sensor rather than steady glucose (<see cref="Stuck"/>).
+    /// </summary>
+    internal const int StuckRunMinutes = 30;
+
     internal const double LowMgdl = GlucoseConstants.TargetBottomMgdl;
     internal const double HighMgdl = GlucoseConstants.TargetTopMgdl;
     internal const double VeryHighMgdl = GlucoseConstants.VeryHighMgdl;
@@ -109,6 +115,14 @@ internal sealed class GlucoseYearGrid
     /// <summary>Day-major, 288 wall-clock slots a day: the grid slot drawn there, or -1.</summary>
     internal int[] Wall { get; }
 
+    /// <summary>
+    /// Whether a slot's reading is one of a run of real readings of one value lasting <see cref="StuckRunMinutes"/>
+    /// or more. Such readings still count, but are never a fact's example of steadiness.
+    /// </summary>
+    internal bool[] Stuck => _stuck ??= StuckRuns();
+
+    private bool[]? _stuck;
+
     /// <summary>The window's readings, one per instant, in time order.</summary>
     internal long[] Mills { get; private set; }
 
@@ -142,6 +156,22 @@ internal sealed class GlucoseYearGrid
     }
 
     internal static bool IsInRange(double mgdl) => mgdl >= LowMgdl && mgdl <= HighMgdl;
+
+    private bool[] StuckRuns()
+    {
+        var stuck = new bool[SlotCount];
+        const int minimumSlots = StuckRunMinutes / SlotMinutes + 1;
+        var start = 0;
+        for (var k = 1; k <= SlotCount; k++)
+        {
+            if (k < SlotCount && Real[k] && Real[k - 1] && Values[k] == Values[k - 1])
+                continue;
+            if (Real[start] && k - start >= minimumSlots)
+                Array.Fill(stuck, true, start, k - start);
+            start = k;
+        }
+        return stuck;
+    }
 
     internal DateOnly DateOf(int day) => Window.DateOf(day);
 

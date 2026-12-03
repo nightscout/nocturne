@@ -7,6 +7,10 @@ namespace Nocturne.Core.Clinical.Wrapped;
 /// clinically meaningful step are reported, judged on the values as displayed, so the two numbers
 /// shown always differ by at least the step.
 /// </summary>
+/// <remarks>
+/// A gain in time in range or GMI is not reported when time below range rose by
+/// <see cref="TimeBelowStep"/> or more: a tighter range bought with more lows is not an improvement.
+/// </remarks>
 internal static class GlucoseGrowthFacts
 {
     internal const int PeriodDays = 90;
@@ -38,12 +42,15 @@ internal static class GlucoseGrowthFacts
         var first = Measure(grid, days.Take(PeriodDays));
         var last = Measure(grid, days.Skip(days.Count - PeriodDays));
         var facts = new List<GrowthFact>();
+        var lowsRose = last.Below - first.Below >= TimeBelowStep - 1e-9;
 
-        Add(GrowthFigure.TimeInRange, first.Tir, last.Tir, TimeInRangeStep, GrowthDirection.Up);
+        if (!lowsRose)
+            Add(GrowthFigure.TimeInRange, first.Tir, last.Tir, TimeInRangeStep, GrowthDirection.Up);
         Add(GrowthFigure.TimeAbove, first.Above, last.Above, TimeAboveStep, GrowthDirection.Down);
         Add(GrowthFigure.TimeVeryHigh, first.VeryHigh, last.VeryHigh, TimeVeryHighStep, GrowthDirection.Down);
         Add(GrowthFigure.TimeBelow, first.Below, last.Below, TimeBelowStep, GrowthDirection.Down);
-        Add(GrowthFigure.Gmi, first.Gmi, last.Gmi, GmiStep, GrowthDirection.Down);
+        if (!lowsRose)
+            Add(GrowthFigure.Gmi, first.Gmi, last.Gmi, GmiStep, GrowthDirection.Down);
         Add(GrowthFigure.Cv, first.Cv, last.Cv, CvStep, GrowthDirection.Down);
         return facts;
 

@@ -22,14 +22,17 @@ public static class WrappedLimits
     /// </summary>
     public const int MaxReadings = (MaxReadSpanDays + 1) * 24 * 60;
 
-    /// <summary>Readings a window needs before availability says there is a story to tell (a week at five minutes).</summary>
-    public const int MinimumReadings = 7 * 288;
-
-    /// <summary>Days with readings over at least half the day a story needs.</summary>
-    public const int MinimumDaysWithData = 7;
-
     /// <summary>How long a composed story is kept, per tenant, reader partition and the key's parts.</summary>
-    public static readonly TimeSpan StoryLifetime = TimeSpan.FromHours(6);
+    public static readonly TimeSpan StoryLifetime = TimeSpan.FromHours(1);
+
+    /// <summary>How long whether a tenant's window has enough data is kept, per local date and zone.</summary>
+    public static readonly TimeSpan AvailabilityLifetime = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// The reads a story runs at once. Each holds a pooled connection, and a story on 1 December is opened by many
+    /// people at the same time.
+    /// </summary>
+    public const int MaxConcurrentReads = 4;
 
     /// <summary>The first segment of every story cache key.</summary>
     public const string CacheFamily = "wrapped";

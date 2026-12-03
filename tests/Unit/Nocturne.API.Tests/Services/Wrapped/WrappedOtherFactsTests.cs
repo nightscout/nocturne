@@ -103,6 +103,21 @@ public class WrappedOtherFactsTests
         payload.Zones[0].OffsetMinutes.Should().Be((int)tokyo.BaseUtcOffset.TotalMinutes);
     }
 
+    [Theory]
+    [InlineData("Australia/NSW")]
+    [InlineData("Etc/GMT-11")]
+    public void AZoneThatKeepsHomesOffsetIsNoTrip(string alias)
+    {
+        TimezoneTimelineEntry[] timeline =
+        [
+            new() { EffectiveFrom = new DateTime(2025, 6, 1, 0, 0, 0, DateTimeKind.Utc), Timezone = "Australia/Sydney" },
+            new() { EffectiveFrom = new DateTime(2026, 1, 10, 0, 0, 0, DateTimeKind.Utc), Timezone = alias },
+            new() { EffectiveFrom = new DateTime(2026, 1, 16, 0, 0, 0, DateTimeKind.Utc), Timezone = "Australia/Sydney" },
+        ];
+
+        WrappedOtherFacts.TimeZones(timeline, Year, Sydney).Should().BeNull();
+    }
+
     [Fact]
     public void OneZoneAllYearHasNoSlide()
     {

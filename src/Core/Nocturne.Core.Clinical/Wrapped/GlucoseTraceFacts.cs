@@ -198,7 +198,8 @@ internal static class GlucoseTraceFacts
 
     /// <summary>
     /// The hour of twelve consecutive real, in-range readings within one local day that moved the
-    /// least, if it moved no more than the unit's threshold.
+    /// least, if it moved no more than the unit's threshold. A stuck sensor's readings
+    /// (<see cref="GlucoseYearGrid.Stuck"/>) are never part of it.
     /// </summary>
     internal static FlattestHourFact? FlattestHour(GlucoseYearGrid grid, GlucoseUnit unit)
     {
@@ -212,11 +213,11 @@ internal static class GlucoseTraceFacts
         var run = 0;
         for (var k = 0; k < grid.SlotCount; k++)
         {
-            var ok = grid.Real[k] && GlucoseYearGrid.IsInRange(grid.Values[k])
-                && (run == 0 || grid.SlotDay[k] == grid.SlotDay[k - 1]);
+            var usable = grid.Real[k] && !grid.Stuck[k] && GlucoseYearGrid.IsInRange(grid.Values[k]);
+            var ok = usable && (run == 0 || grid.SlotDay[k] == grid.SlotDay[k - 1]);
             if (!ok)
             {
-                run = grid.Real[k] && GlucoseYearGrid.IsInRange(grid.Values[k]) ? 1 : 0;
+                run = usable ? 1 : 0;
                 continue;
             }
 

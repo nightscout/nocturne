@@ -38,8 +38,9 @@ public interface IWrappedService
 /// A public share and a history-clamped reader get no story: it is a year of data, and a share is not the person.
 /// The unit is the tenant's display unit (<see cref="ITenantGlucoseUnits"/>), and the clock and region are the
 /// caller's own display preferences, else the tenant's, as <c>ReportRenderer</c> reads them. The cache key names
-/// everything the story is computed from beyond the partition's rows: the caller (the seed), the read scopes, the
-/// unit, the clock, the region and the local date.
+/// everything the story is computed from beyond the partition's rows (<see cref="StoryKey"/>). Whether the window has
+/// enough data depends only on the rows, so it is kept per tenant, partition, zone and local date
+/// (<see cref="WrappedLimits.AvailabilityLifetime"/>).
 /// </remarks>
 public sealed class WrappedService(
     WrappedCalendar calendar,
@@ -66,9 +67,34 @@ public sealed class WrappedService(
         if (!opening.Open)
             return Result(WrappedUnavailableReason.NotInWindow);
 
-        var (fromUtc, toUtc) = opening.Instants(zone, calendar.UtcNow);
-        return Result(await reader.HasEnoughReadingsAsync(fromUtc, toUtc, ct) ? null : WrappedUnavailableReason.NotEnoughData);
+        var key = string.Join(':', WrappedLimits.CacheFamily, "data", ZoneIdOf(zone), DateKey(calendar.Today(zone)));
+        var check = await cache.GetOrSetAsync(
+            key,
+            async () =>
+            {
+                var (fromUtc, toUtc) = opening.Instants(zone, calendar.UtcNow);
+                var window = new WrappedWindow(opening.From, opening.To);
+                return new WrappedDataCheck(await reader.HasEnoughDataAsync(fromUtc, toUtc, window, zone, ct));
+            },
+            WrappedLimits.AvailabilityLifetime,
+            ct);
+        return Result(check.Enough ? null : WrappedUnavailableReason.NotEnoughData);
     }
+
+    /// <summary>
+    /// The cache key of a story: everything it is computed from beyond the rows the reader partition sees. The
+    /// subject seeds the picks and is left out of the crew, and the access bits decide which sources are read.
+    /// </summary>
+    public static string StoryKey(
+        int year, WrappedUnit unit, bool? hour12, string zoneId, DateOnly today, Guid subject, WrappedAccess access, string? region) =>
+        string.Join(':',
+            WrappedLimits.CacheFamily, "story", year.ToString(CultureInfo.InvariantCulture), unit,
+            hour12 is { } twelve ? (twelve ? "12" : "24") : "-", zoneId, DateKey(today), subject.ToString("N"), access.Key,
+            region ?? "-");
+
+    private static string DateKey(DateOnly date) => date.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+
+    private static string ZoneIdOf(TimeZoneInfo zone) => TimeZoneHelper.ToIanaIdOrNull(zone.Id) ?? zone.Id;
 
     public async Task<WrappedStory> GetStoryAsync(int year, WrappedCaller caller, CancellationToken ct)
     {
@@ -84,9 +110,7 @@ public sealed class WrappedService(
         var (hour12, region) = await PresentationAsync(caller, ct);
         var access = WrappedAccess.Of(caller.Scopes, caller.HasAccount);
         var subject = caller.SubjectId ?? Guid.Empty;
-        var key = string.Join(':',
-            WrappedLimits.CacheFamily, "story", year, unit, hour12?.ToString() ?? "-", calendar.Today(zone).ToString("yyyyMMdd", CultureInfo.InvariantCulture),
-            subject.ToString("N"), access.Key, region ?? "-");
+        var key = StoryKey(year, unit, hour12, ZoneIdOf(zone), calendar.Today(zone), subject, access, region);
 
         return await cache.GetOrSetAsync(
             key,
@@ -143,7 +167,7 @@ public sealed class WrappedService(
         var sleep = WrappedOtherFacts.SleepWindow(sources.Sleep, c.Zone);
         var glucose = WrappedGlucoseYear.Compute(
             sources.Glucose, c.Window, c.Zone, c.Unit == WrappedUnit.Mmol ? GlucoseUnit.Mmol : GlucoseUnit.MgDl, c.Seed, sleep);
-        if (glucose.Summary is not { DaysWithData: >= WrappedLimits.MinimumDaysWithData })
+        if (!WrappedGlucoseYear.HasEnoughData(glucose))
             return Unavailable(c.Opening.Year, WrappedUnavailableReason.NotEnoughData);
 
         var therapy = sources.Insulin is { } records ? WrappedTherapy.Calculate(TherapyInputs(c, records)) : null;
@@ -152,7 +176,7 @@ public sealed class WrappedService(
         var fromMills = c.FromUtc.ToMills();
         var toMills = c.ToUtc.ToMills();
 
-        var tz = TimeZoneHelper.ToIanaIdOrNull(c.Zone.Id) ?? c.Zone.Id;
+        var tz = ZoneIdOf(c.Zone);
         return WrappedStoryBuilder.Build(new WrappedStoryParts(
             c.Opening,
             tz,
@@ -186,12 +210,17 @@ public sealed class WrappedService(
             Carbs = [.. records.Carbs.Select(WrappedTherapyRecords.CarbOf)],
             Doses = [.. insulin.ManualBoluses.Concat(insulin.AlgorithmBoluses).Select(WrappedTherapyRecords.DoseOf)],
             BasalInjections = [.. insulin.BasalInjections.Select(i => new InsulinDose(i.Mills, i.Units, false))],
-            TempBasals = [.. insulin.TempBasals.Concat(c.Sources.ScheduledFill)],
+            TempBasals = [.. insulin.TempBasals.Concat(c.Sources.ScheduledFill ?? [])],
+            Suspensions = insulin.Suspensions,
+            BasalComplete = c.Sources.ScheduledFill is not null,
             DeviceEvents = c.Sources.DeviceEvents,
             Steps = c.Sources.Steps ?? [],
         };
     }
 }
+
+/// <summary>Whether a window has the data a story needs, as kept in the cache.</summary>
+public sealed record WrappedDataCheck(bool Enough);
 
 /// <summary>Everything <see cref="WrappedService.Compose"/> needs: the window, the person's preferences and the sources read.</summary>
 public sealed record WrappedComputation(

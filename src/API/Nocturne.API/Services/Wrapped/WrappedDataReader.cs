@@ -3,6 +3,7 @@ using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Core.Clinical.Devices;
 using Nocturne.Core.Clinical.LoopAnalysis;
+using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Wrapped;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Glucose;
@@ -26,7 +27,11 @@ namespace Nocturne.API.Services.Wrapped;
 /// read, and its cache key names this (<see cref="Key"/>), since <c>ITenantCache</c> shares a partition across
 /// scopes.
 /// </summary>
-/// <remarks><paramref name="Members"/>: the caller has an account, so may see who else has access and who acknowledged an alert.</remarks>
+/// <remarks>
+/// <paramref name="Members"/>: the caller has an account and may list the members, as the members list requires
+/// (<see cref="MemberListingScopes"/>; an owner holds them all), so may see who else has access and who acknowledged
+/// an alert.
+/// </remarks>
 public sealed record WrappedAccess(
     bool Glucose,
     bool Treatments,
@@ -38,7 +43,10 @@ public sealed record WrappedAccess(
     bool Therapy,
     bool Members)
 {
-    public static WrappedAccess Of(IReadOnlySet<string> scopes, bool members) => new(
+    /// <summary>The scopes any one of which lets a caller list the tenant's members.</summary>
+    public static readonly IReadOnlyList<string> MemberListingScopes = [Scope.MembersInvite, Scope.MembersManage, Scope.SharingManage];
+
+    public static WrappedAccess Of(IReadOnlySet<string> scopes, bool hasAccount) => new(
         Scope.Satisfies(scopes, Scope.GlucoseRead),
         Scope.Satisfies(scopes, Scope.TreatmentsRead),
         Scope.Satisfies(scopes, Scope.DevicesRead),
@@ -47,7 +55,7 @@ public sealed record WrappedAccess(
         Scope.Satisfies(scopes, Scope.SleepRead),
         Scope.Satisfies(scopes, Scope.AlertsRead),
         Scope.Satisfies(scopes, Scope.TherapyRead),
-        members);
+        hasAccount && MemberListingScopes.Any(s => Scope.Satisfies(scopes, s)));
 
     public string Key => string.Concat(
         new[] { Glucose, Treatments, Devices, Steps, HeartRate, Sleep, Alerts, Therapy, Members }.Select(b => b ? '1' : '0'));
@@ -70,17 +78,20 @@ public sealed record WrappedReadRequest(
 /// <list type="bullet">
 /// <item><description><paramref name="Glucose"/>: canonical readings from the window's start to <see cref="WrappedMeals.AfterMealMs"/> past its end.</description></item>
 /// <item><description><paramref name="Insulin"/>: boluses from <see cref="EventAnchors.BolusBeforeMealMs"/> before the window, temp basals, injections and carbs.</description></item>
-/// <item><description><paramref name="ScheduledFill"/>: the basal schedule over the time no temp basal covers.</description></item>
+/// <item><description><paramref name="ScheduledFill"/>: the basal schedule over the time no temp basal covers, empty when
+/// long-acting injections were the basal; null when the basal delivered is not fully known (no <c>therapy.read</c>, a
+/// failed read, or time with no schedule), which leaves out the facts that total it.</description></item>
 /// <item><description><paramref name="DeviceEvents"/>: sensor and site events from <see cref="EventAnchors.SensorSessionMergeMs"/> before the window.</description></item>
 /// <item><description><paramref name="Steps"/>: null when the caller may not read steps.</description></item>
 /// <item><description><paramref name="Acknowledgements"/>: null when the caller may not read alerts.</description></item>
-/// <item><description><paramref name="FirstReadingUtc"/>: the first glucose reading Nocturne holds.</description></item>
+/// <item><description><paramref name="FirstReadingUtc"/>: the first canonical glucose reading Nocturne holds.</description></item>
+/// <item><description><paramref name="Members"/>: everyone with access but the viewer.</description></item>
 /// </list>
 /// </remarks>
 public sealed record WrappedSources(
     IReadOnlyList<SensorGlucose> Glucose,
     InsulinDeliveryRecords? Insulin,
-    IReadOnlyList<TempBasal> ScheduledFill,
+    IReadOnlyList<TempBasal>? ScheduledFill,
     IReadOnlyList<DeviceEvent> DeviceEvents,
     IReadOnlyList<WrappedStepSample>? Steps,
     double HeartBeats,
@@ -101,7 +112,8 @@ public sealed record WrappedSources(
 /// </summary>
 /// <remarks>
 /// Glucose and therapy reads fail the story. The other sources are extras: a failed read of one is logged and
-/// leaves its slides out.
+/// leaves its slides out. The insulin records and the schedule are read first, since the insulin read fans out on
+/// its own, and then the rest at most <see cref="WrappedLimits.MaxConcurrentReads"/> at a time.
 /// </remarks>
 public sealed class WrappedDataReader(
     ISensorGlucoseRepository glucose,
@@ -123,62 +135,71 @@ public sealed class WrappedDataReader(
     private static readonly IReadOnlyCollection<DeviceEventType> KitEventTypes =
         [.. SensorSessionInference.SessionEventTypes.Union(WrappedKit.SiteChangeTypes)];
 
-    /// <summary>Whether the window holds enough readings for a story, counted without reading them.</summary>
-    public async Task<bool> HasEnoughReadingsAsync(DateTime fromUtc, DateTime toUtc, CancellationToken ct) =>
-        await glucose.CountAsync(fromUtc, toUtc, null, null, null, GlucoseStreams.Canonical, ct) >= WrappedLimits.MinimumReadings;
+    /// <summary>
+    /// Whether the window has the data a story needs
+    /// (<see cref="WrappedGlucoseYear.HasEnoughData(IReadOnlyList{SensorGlucose}, WrappedWindow, TimeZoneInfo)"/>),
+    /// reading a piece at a time and stopping once it has.
+    /// </summary>
+    public async Task<bool> HasEnoughDataAsync(
+        DateTime fromUtc, DateTime toUtc, WrappedWindow window, TimeZoneInfo zone, CancellationToken ct)
+    {
+        var enough = false;
+        await ReadGlucoseAsync(fromUtc, toUtc, rows => enough = WrappedGlucoseYear.HasEnoughData(rows, window, zone), ct);
+        return enough;
+    }
 
     public async Task<WrappedSources> ReadAsync(WrappedReadRequest request, CancellationToken ct)
     {
         var access = request.Access;
         var (from, to) = (request.FromUtc, request.ToUtc);
 
-        var glucoseRead = ReadGlucoseAsync(from, to.AddMilliseconds(WrappedMeals.AfterMealMs), ct);
-        var insulinRead = access.Treatments
-            ? insulin.ReadDeliveryRecordsAsync(from.AddMilliseconds(-EventAnchors.BolusBeforeMealMs), to, ct)
-            : Task.FromResult<InsulinDeliveryRecords>(null!);
+        var records = access.Treatments
+            ? await insulin.ReadDeliveryRecordsAsync(from.AddMilliseconds(-EventAnchors.BolusBeforeMealMs), to, ct)
+            : null;
+        var fill = records is null ? null : await ScheduledFillAsync(records.Insulin, access, from, to, ct);
+
+        using var gate = new SemaphoreSlim(WrappedLimits.MaxConcurrentReads);
+        Task<T> Gated<T>(Func<Task<T>> read) => GatedAsync(gate, read, ct);
+
+        var glucoseRead = Gated(() => ReadGlucoseAsync(from, to.AddMilliseconds(WrappedMeals.AfterMealMs), null, ct));
         var eventsRead = access.Devices
-            ? Optional("device events", async () => (await deviceEvents.GetAsync(
+            ? Gated(() => Optional("device events", async () => (await deviceEvents.GetAsync(
                 from.AddMilliseconds(-EventAnchors.SensorSessionMergeMs), to, null, null, int.MaxValue, 0, descending: false,
-                eventTypes: KitEventTypes, ct: ct)).ToList(), new List<DeviceEvent>(), ct)
+                eventTypes: KitEventTypes, ct: ct)).ToList(), new List<DeviceEvent>(), ct))
             : Task.FromResult(new List<DeviceEvent>());
         var stepsRead = access.Steps
-            ? Optional<List<WrappedStepSample>?>("steps", async () => [.. (await steps.GetStepCountsByDateRangeAsync(from, to, cancellationToken: ct))
-                .Select(WrappedTherapyRecords.StepOf).OfType<WrappedStepSample>()], null, ct)
+            ? Gated(() => Optional<List<WrappedStepSample>?>("steps", async () => [.. (await steps.GetStepCountsByDateRangeAsync(from, to, cancellationToken: ct))
+                .Select(WrappedTherapyRecords.StepOf).OfType<WrappedStepSample>()], null, ct))
             : Task.FromResult<List<WrappedStepSample>?>(null);
         var heartRead = access.HeartRate
-            ? Optional("heart rate", () => ReadHeartAsync(request, ct), (Beats: 0.0, Days: 0), ct)
+            ? Gated(() => Optional("heart rate", () => ReadHeartAsync(request, ct), (Beats: 0.0, Days: 0), ct))
             : Task.FromResult((Beats: 0.0, Days: 0));
         var sleepRead = access.Sleep
-            ? Optional("sleep", async () => (await sleep.GetSessionsAsync(
-                from, to, limit: MaxSleepSessions, descending: false, cancellationToken: ct)).ToList(), new List<SleepSession>(), ct)
+            ? Gated(() => Optional("sleep", async () => (await sleep.GetSessionsAsync(
+                from, to, limit: MaxSleepSessions, descending: false, cancellationToken: ct)).ToList(), new List<SleepSession>(), ct))
             : Task.FromResult(new List<SleepSession>());
         var compressionRead = access.Glucose
-            ? Optional("compression lows", async () => (await compressionLows.GetSuggestionsAsync(cancellationToken: ct)).ToList(), new List<CompressionLowSuggestion>(), ct)
+            ? Gated(() => Optional("compression lows", async () => (await compressionLows.GetSuggestionsAsync(cancellationToken: ct)).ToList(),
+                new List<CompressionLowSuggestion>(), ct))
             : Task.FromResult(new List<CompressionLowSuggestion>());
         var timelineRead = access.Therapy
-            ? Optional("timezone timeline", async () => (await timeline.GetTimelineAsync(ct)).ToList(), new List<TimezoneTimelineEntry>(), ct)
+            ? Gated(() => Optional("timezone timeline", async () => (await timeline.GetTimelineAsync(ct)).ToList(), new List<TimezoneTimelineEntry>(), ct))
             : Task.FromResult(new List<TimezoneTimelineEntry>());
         var membersRead = access.Members
-            ? Optional("members", async () => (await memberships.ListMembersAsync(tenant.TenantId, ct)).ToList(), new List<TenantMemberRecord>(), ct)
+            ? Gated(() => Optional("members", async () => (await memberships.ListMembersAsync(tenant.TenantId, ct))
+                .Where(m => m.SubjectId != request.ViewerSubjectId).ToList(), new List<TenantMemberRecord>(), ct))
             : Task.FromResult(new List<TenantMemberRecord>());
         var acknowledgementsRead = access.Members && access.Alerts
-            ? Optional<List<WrappedAcknowledgement>?>("alert acknowledgements", () => ReadAcknowledgementsAsync(from, to, ct), null, ct)
+            ? Gated(() => Optional<List<WrappedAcknowledgement>?>("alert acknowledgements", () => ReadAcknowledgementsAsync(from, to, ct), null, ct))
             : Task.FromResult<List<WrappedAcknowledgement>?>(null);
         var sourcesRead = access.Devices
-            ? Optional("connections", () => ReadSourcesAsync(request.ViewerSubjectId, ct), new List<WrappedOtherFacts.SourceSeen>(), ct)
+            ? Gated(() => Optional("connections", () => ReadSourcesAsync(request.ViewerSubjectId, ct), new List<WrappedOtherFacts.SourceSeen>(), ct))
             : Task.FromResult(new List<WrappedOtherFacts.SourceSeen>());
-        var firstRead = Optional<DateTime?>("first reading", () => ReadFirstReadingAsync(ct), null, ct);
+        var firstRead = Gated(() => Optional<DateTime?>("first reading", () => ReadFirstReadingAsync(ct), null, ct));
 
         await Task.WhenAll(
-            glucoseRead, insulinRead, eventsRead, stepsRead, heartRead, sleepRead, compressionRead, timelineRead,
+            glucoseRead, eventsRead, stepsRead, heartRead, sleepRead, compressionRead, timelineRead,
             membersRead, acknowledgementsRead, sourcesRead, firstRead);
-
-        var records = access.Treatments ? await insulinRead : null;
-        var fill = records is not null && access.Therapy
-            ? await Optional("scheduled basal", async () => (await insulin.ScheduledBasalFillAsync(
-                records.Insulin.TempBasals, records.Insulin.AlgorithmBoluses, records.Insulin.Suspensions,
-                from, to, to.ToMills(), ct)).Pieces, new List<TempBasal>(), ct)
-            : new List<TempBasal>();
         var (beats, heartDays) = await heartRead;
 
         return new WrappedSources(
@@ -199,10 +220,43 @@ public sealed class WrappedDataReader(
     }
 
     /// <summary>
-    /// The canonical readings over [<paramref name="from"/>, <paramref name="to"/>] in time order, a piece and a page
-    /// at a time; each page resumes after the last row read.
+    /// The schedule over the time the records leave to it, as <c>StatisticsController</c> adds it: none when
+    /// long-acting injections were delivered in the window, since a profile basal on top of them would count the
+    /// basal twice. Null when the basal delivered cannot be known: no <c>therapy.read</c>, a failed read, or time
+    /// with no schedule (<see cref="ScheduledBasalFill.Uncounted"/>).
     /// </summary>
-    private async Task<IReadOnlyList<SensorGlucose>> ReadGlucoseAsync(DateTime from, DateTime to, CancellationToken ct)
+    private async Task<IReadOnlyList<TempBasal>?> ScheduledFillAsync(
+        InsulinRecords records, WrappedAccess access, DateTime from, DateTime to, CancellationToken ct)
+    {
+        var until = to.ToMills();
+        if (StatisticsService.BasalInjectionsDeliveredWithin(records.BasalInjections, from, until).Count > 0)
+            return [];
+        if (!access.Therapy)
+            return null;
+        var fill = await Optional<ScheduledBasalFill?>("scheduled basal", async () => await insulin.ScheduledBasalFillAsync(
+            records.TempBasals, records.AlgorithmBoluses, records.Suspensions, from, to, until, ct), null, ct);
+        return fill is { Uncounted: false } ? fill.Pieces : null;
+    }
+
+    private static async Task<T> GatedAsync<T>(SemaphoreSlim gate, Func<Task<T>> read, CancellationToken ct)
+    {
+        await gate.WaitAsync(ct);
+        try
+        {
+            return await read();
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// The canonical readings over [<paramref name="from"/>, <paramref name="to"/>] in time order, a piece and a page
+    /// at a time; each page resumes after the last row read. Stops after a piece once <paramref name="enough"/> says so.
+    /// </summary>
+    private async Task<IReadOnlyList<SensorGlucose>> ReadGlucoseAsync(
+        DateTime from, DateTime to, Func<List<SensorGlucose>, bool>? enough, CancellationToken ct)
     {
         var rows = new List<SensorGlucose>();
         var piece = TimeSpan.FromDays(WrappedLimits.ReadPieceDays);
@@ -226,6 +280,8 @@ public sealed class WrappedDataReader(
                 if (page.Count < WrappedLimits.ReadPageRows)
                     break;
             }
+            if (enough?.Invoke(rows) == true)
+                return rows;
         }
         return rows;
     }
@@ -259,6 +315,7 @@ public sealed class WrappedDataReader(
     {
         await using var db = await contexts.CreateAsync(ct);
         return await db.SensorGlucose.AsNoTracking()
+            .Where(e => !e.IsSecondaryStream)
             .OrderBy(e => e.Timestamp)
             .Select(e => (DateTime?)e.Timestamp)
             .FirstOrDefaultAsync(ct);

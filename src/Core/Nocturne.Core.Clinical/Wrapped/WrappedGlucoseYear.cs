@@ -7,6 +7,32 @@ namespace Nocturne.Core.Clinical.Wrapped;
 /// </summary>
 public static class WrappedGlucoseYear
 {
+    /// <summary>
+    /// The days with readings over at least half of them (<see cref="GlucoseYearSummary.DaysWithData"/>) a story
+    /// needs. Both the entry point and the story judge by this one rule, so one never offers what the other refuses.
+    /// </summary>
+    public const int MinimumDaysWithData = 7;
+
+    /// <summary>Whether <paramref name="facts"/> have <see cref="MinimumDaysWithData"/>.</summary>
+    public static bool HasEnoughData(WrappedGlucoseFacts facts) =>
+        facts.Summary is { DaysWithData: >= MinimumDaysWithData };
+
+    /// <summary>
+    /// Whether <paramref name="readings"/> have <see cref="MinimumDaysWithData"/> in <paramref name="window"/>, without
+    /// computing the facts.
+    /// </summary>
+    public static bool HasEnoughData(IReadOnlyList<SensorGlucose> readings, WrappedWindow window, TimeZoneInfo zone)
+    {
+        var grid = GlucoseYearGrid.Build(readings, window, zone);
+        var days = 0;
+        for (var d = 0; d < grid.DayCount && days < MinimumDaysWithData; d++)
+        {
+            if (grid.HasData(d))
+                days++;
+        }
+        return days >= MinimumDaysWithData;
+    }
+
     /// <param name="readings">
     /// Sensor readings in any order; duplicates, implausible values and readings outside the window
     /// are left out.

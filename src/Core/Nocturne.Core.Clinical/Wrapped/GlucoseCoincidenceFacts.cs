@@ -118,7 +118,10 @@ internal static class GlucoseCoincidenceFacts
         return matched.Count < MinCount ? null : new NoonMidnightFact(matched.Count, pairs, matched);
     }
 
-    /// <summary>Runs of five or more consecutive five-minute readings that showed one value.</summary>
+    /// <summary>
+    /// Runs of five or more consecutive five-minute readings that showed one value. A stuck sensor's readings
+    /// (<see cref="GlucoseYearGrid.Stuck"/>) break a run rather than make one.
+    /// </summary>
     internal static FiveInARowFact? FiveInARow(GlucoseYearGrid grid, GlucoseUnit unit)
     {
         var runs = new List<SameValueRun>();
@@ -126,7 +129,7 @@ internal static class GlucoseCoincidenceFacts
         int runStart = -1, runKey = -1;
         for (var k = 0; k <= grid.SlotCount; k++)
         {
-            var key = k < grid.SlotCount && grid.Real[k] ? DisplayedGlucose.Key(grid.Values[k], unit) : -1;
+            var key = k < grid.SlotCount && grid.Real[k] && !grid.Stuck[k] ? DisplayedGlucose.Key(grid.Values[k], unit) : -1;
             if (key >= 0 && key == runKey)
                 continue;
 

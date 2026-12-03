@@ -162,7 +162,7 @@ public class GlucoseCoincidenceFactsTests
     public void FiveInARow_CountsRunsOfFiveOrMore_AndShowsTheLongest()
     {
         var values = RunOf(5, 100).Concat(RunOf(4, 110)).Concat(RunOf(5, 120))
-            .Concat(RunOf(7, 130)).Concat(RunOf(5, 140)).Concat(RunOf(6, 160));
+            .Concat(RunOf(6, 130)).Concat(RunOf(5, 140)).Concat(RunOf(5, 160));
         var readings = Sequence(new DateTime(2026, 1, 1, 3, 0, 0), values);
 
         var fact = Compute(readings, Window(Date(1, 1), Date(1, 1))).FiveInARow;
@@ -170,7 +170,17 @@ public class GlucoseCoincidenceFactsTests
         fact.Should().NotBeNull();
         fact!.Count.Should().Be(5);
         fact.Runs.Select(run => run.Value).Should().Equal(100, 120, 130, 140, 160);
-        fact.Example.Should().Be(new SameValueRun(0, 3 * 60 + 17 * 5, 130, 7));
+        fact.Example.Should().Be(new SameValueRun(0, 3 * 60 + 17 * 5, 130, 6));
+    }
+
+    [Fact]
+    public void FiveInARow_LeavesOutAStuckSensor()
+    {
+        var values = RunOf(5, 100).Concat(RunOf(5, 120)).Concat(RunOf(5, 130)).Concat(RunOf(5, 140))
+            .Concat(RunOf(7, 160));
+        var readings = Sequence(new DateTime(2026, 1, 1, 3, 0, 0), values);
+
+        Compute(readings, Window(Date(1, 1), Date(1, 1))).FiveInARow.Should().BeNull();
     }
 
     [Fact]

@@ -36,9 +36,11 @@ public static class WrappedInsulin
     /// replaced, as an inferred stretch, which belongs to the person: Loop Analysis infers the same gaps from the schedule.
     /// </summary>
     /// <param name="until">Where a temp with no end stops: the end of the window.</param>
-    public static NetInsulinAboveSchedule Build(IEnumerable<TempBasal> tempBasals, IEnumerable<InsulinDose> doses, long until)
+    /// <param name="suspensions">Read as no delivery wherever no temp basal covers them; none when null.</param>
+    public static NetInsulinAboveSchedule Build(
+        IEnumerable<TempBasal> tempBasals, IEnumerable<InsulinDose> doses, long until, PumpSuspensions? suspensions = null)
     {
-        var clipped = StatisticsService.ClipOverlappingTempBasals(tempBasals, PumpSuspensions.None, until)
+        var clipped = StatisticsService.ClipOverlappingTempBasals(tempBasals, suspensions ?? PumpSuspensions.None, until)
             .Where(t => t.EndMills > t.StartMills)
             .OrderBy(t => t.StartMills)
             .ToList();

@@ -26,6 +26,19 @@ public class WrappedGlucoseYearTests
         facts.Days.Should().OnlyContain(day => day.TirPercent == null && !day.Full && day.Coverage == 0);
     }
 
+    [Theory]
+    [InlineData(7, true)]
+    [InlineData(6, false)]
+    public void HasEnoughData_NeedsSevenDaysOverHalfCovered_ByReadingsAndByFacts(int days, bool enough)
+    {
+        var readings = Series(Date(1, 1), Date(1, days), local => 120)
+            .Concat(Series(Date(2, 1), Date(2, 20), local => local.Hour < 11 ? 120 : double.NaN))
+            .ToList();
+
+        WrappedGlucoseYear.HasEnoughData(readings, Year, Utc).Should().Be(enough);
+        WrappedGlucoseYear.HasEnoughData(Compute(readings, Year)).Should().Be(enough);
+    }
+
     [Fact]
     public void AYearToDate_EndsWithAPartDayThatHasNoTimeInRange()
     {

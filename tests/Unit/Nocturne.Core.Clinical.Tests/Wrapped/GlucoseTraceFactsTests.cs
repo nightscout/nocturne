@@ -135,6 +135,23 @@ public class GlucoseTraceFactsTests
     }
 
     [Fact]
+    public void FlattestHour_SkipsAStuckSensor()
+    {
+        var readings = Series(Date(1, 1), Date(1, 1), local => local.Hour switch
+        {
+            3 => 120,
+            5 => 120 + (local.Minute / 5 % 2) * 4,
+            _ => 80 + local.Minute * 1.5,
+        });
+
+        var flattest = Compute(readings, Window(Date(1, 1), Date(1, 1))).FlattestHour;
+
+        flattest.Should().NotBeNull();
+        flattest!.StartMinute.Should().Be(300);
+        flattest.MovedMgdl.Should().Be(4);
+    }
+
+    [Fact]
     public void FlattestHour_IgnoresAFlatHourOutOfRange()
     {
         var readings = Series(Date(1, 1), Date(1, 1), local => local.Hour == 3 ? 250 : 80 + local.Minute * 1.5);
