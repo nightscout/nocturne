@@ -96,3 +96,8 @@ export async function renderShareCard(
   const file = new File([blob], cardFileName(story.year ?? 0, entry.slide.kind ?? "slide"), { type: "image/png" });
   return { file, text: layout.text };
 }
+
+/** Whether sharing failed because the person closed the share sheet. */
+export function isShareCancel(err: unknown): boolean {
+  return err instanceof DOMException && err.name === "AbortError";
+}

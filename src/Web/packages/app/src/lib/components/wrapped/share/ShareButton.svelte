@@ -9,11 +9,12 @@
   import Share2 from "@lucide/svelte/icons/share-2";
   import { onDestroy } from "svelte";
   import { toast } from "svelte-sonner";
-  import { Button, buttonVariants } from "#lib/components/ui/button/index.js";
+  import { Button } from "#lib/components/ui/button/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
+  import { KEY_CLOSE, STORY_KEYS } from "../engine/keys.js";
   import type { SlideEntry } from "../engine/story.js";
   import { cardText, cardTitle } from "./card-text.svelte.js";
-  import { renderShareCard } from "./share-card.js";
+  import { isShareCancel, renderShareCard } from "./share-card.js";
 
   interface Props {
     entry: SlideEntry<WrappedSlide>;
@@ -31,7 +32,12 @@
   let url = $state<string | null>(null);
   /** The card's words, as the preview's text alternative. */
   let alt = $state("");
-  let trigger: HTMLButtonElement | undefined = $state();
+  let trigger: HTMLElement | null = $state(null);
+  /**
+   * The story's dark root, where the view opens so it takes the story's theme and ink. Outside a
+   * story the view opens in the page's body.
+   */
+  const theme = $derived(trigger?.closest<HTMLElement>(".dark") ?? undefined);
 
   const coda = $derived(entry.slide.kind === WrappedSlideKind.Coda);
   /** Every coda has a card; a slide has one when it has words for it. */
@@ -85,18 +91,16 @@
       toast.success("Image shared.");
       setOpen(false);
     } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (isShareCancel(err)) return;
       console.error("Failed to share the card:", err);
       toast.error("Could not share the image. Save it, then share it from your files.");
     }
   }
 
   /** The story's keys would move it on behind the open view; Escape closes the view, not the story. */
-  const STORY_KEYS = new Set(["ArrowLeft", "ArrowRight", "PageUp", "PageDown", " "]);
-
   function holdKeys(event: KeyboardEvent) {
     if (!open) return;
-    if (event.key === "Escape") {
+    if (event.key === KEY_CLOSE) {
       event.preventDefault();
       event.stopPropagation();
       setOpen(false);
@@ -109,24 +113,18 @@
 <svelte:window onkeydowncapture={holdKeys} />
 
 {#if hasCard && variant === "pill"}
-  <button type="button" class="pill" bind:this={trigger} onclick={start}>
+  <Button size="touch" bind:ref={trigger} onclick={start}>
     <Share2 size={18} aria-hidden="true" />
     Share your card
-  </button>
+  </Button>
 {:else if hasCard}
-  <button
-    type="button"
-    class="grid size-11 cursor-pointer place-items-center rounded-full transition-colors hover:bg-white/12"
-    bind:this={trigger}
-    onclick={start}
-    aria-label="Share this slide"
-  >
+  <Button variant="overlay" size="icon-touch" bind:ref={trigger} onclick={start} aria-label="Share this slide">
     <Share2 size={18} aria-hidden="true" />
-  </button>
+  </Button>
 {/if}
 
 <Dialog.Root {open} onOpenChange={setOpen}>
-  <Dialog.Content class="dark text-foreground sm:max-w-sm">
+  <Dialog.Content class="sm:max-w-sm" portalProps={{ to: theme }}>
     <Dialog.Header>
       <Dialog.Title>{coda ? "Share your card" : "Share this slide"}</Dialog.Title>
       <Dialog.Description>
@@ -151,15 +149,10 @@
             Share
           </Button>
         {/if}
-        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- a blob URL of the drawn image, not a route -->
-        <a
-          class={buttonVariants({ variant: canShare ? "outline" : "default" })}
-          href={url}
-          download={file.name}
-        >
+        <Button variant={canShare ? "outline" : "default"} href={url} download={file.name}>
           <Download aria-hidden="true" />
           Save image
-        </a>
+        </Button>
       {/if}
     </Dialog.Footer>
   </Dialog.Content>
