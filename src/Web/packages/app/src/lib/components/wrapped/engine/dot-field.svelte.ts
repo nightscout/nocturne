@@ -40,6 +40,8 @@ export interface PlotArgs {
   /** The story entry the formation belongs to: the field draws the current entry's. */
   slide: object;
   build: Build;
+  /** Draws the field over the slides rather than under them, for a chart on a card's own background. */
+  over?: boolean;
 }
 
 export interface Registration extends PlotArgs {
