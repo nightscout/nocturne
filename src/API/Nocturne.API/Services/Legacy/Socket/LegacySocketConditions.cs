@@ -19,10 +19,23 @@ public enum LegacySocketEvent
 /// </summary>
 public sealed record LegacySocketPermissions(bool Read, bool Write, bool WriteTreatment)
 {
-    public static LegacySocketPermissions Of(IReadOnlySet<string> grantedScopes) => new(
+    /// <summary>
+    /// The scopes a collection checks a write against beyond <see cref="Write"/>
+    /// (<see cref="ILegacySocketCollection.PermitsAsync"/>); none when the caller may not write.
+    /// </summary>
+    public IReadOnlySet<string> WriteScopes { get; init; } = new HashSet<string>();
+
+    /// <summary>
+    /// An unauthenticated caller writes nothing whatever scopes it was published, as
+    /// <see cref="Attributes.RequireScopeAttribute"/> refuses it every write requirement.
+    /// </summary>
+    public static LegacySocketPermissions Of(IReadOnlySet<string> grantedScopes, bool authenticated) => new(
         ScopeTranslator.GrantsReadEverything(grantedScopes),
-        ScopeTranslator.GrantsWriteEverything(grantedScopes),
-        ScopeTranslator.GrantsWriteTreatments(grantedScopes));
+        authenticated && ScopeTranslator.GrantsWriteEverything(grantedScopes),
+        authenticated && ScopeTranslator.GrantsWriteTreatments(grantedScopes))
+    {
+        WriteScopes = authenticated ? grantedScopes : new HashSet<string>(),
+    };
 }
 
 /// <summary>

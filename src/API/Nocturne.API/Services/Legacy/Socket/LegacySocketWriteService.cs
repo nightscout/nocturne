@@ -17,6 +17,8 @@ public sealed class LegacySocketWriteService(
 {
     private const string UnableToUpdate = "Unable to process update";
 
+    private const string NotPermitted = "Not permitted";
+
     /// <summary>
     /// Upstream computes <c>mills</c> on load and never stores it. A served one would outrank the
     /// <c>created_at</c> or <c>date</c> an update changes, so an update starts without it.
@@ -45,33 +47,43 @@ public sealed class LegacySocketWriteService(
         return socketEvent switch
         {
             LegacySocketEvent.DbAdd => await AddAsync(
-                collection, message.GetProperty("data"), permissions.Read, cancellationToken),
+                collection, message.GetProperty("data"), permissions, cancellationToken),
             LegacySocketEvent.DbUpdate => await UpdateAsync(
                 collection, id!, stored => LegacySocketUpdate.Set(stored, Object(message.GetProperty("data"))),
-                cancellationToken),
+                permissions, cancellationToken),
             LegacySocketEvent.DbUpdateUnset => await UpdateAsync(
-                collection, id!, stored => Unset(stored, message.GetProperty("data")), cancellationToken),
-            _ => await RemoveAsync(collection, id!, cancellationToken),
+                collection, id!, stored => Unset(stored, message.GetProperty("data")), permissions, cancellationToken),
+            _ => await RemoveAsync(collection, id!, permissions, cancellationToken),
         };
     }
 
     /// <summary>
     /// Stores each document in turn, with upstream's defaults, and answers the stored documents. A
-    /// document that cannot be stored adds nothing to the answer.
+    /// document that cannot be stored adds nothing to the answer. A document the credential may not
+    /// store refuses the whole message before any is stored, as the v1 POST refuses the whole batch.
     /// </summary>
     private async Task<JsonNode> AddAsync(
-        ILegacySocketCollection collection, JsonElement data, bool read, CancellationToken cancellationToken)
+        ILegacySocketCollection collection,
+        JsonElement data,
+        LegacySocketPermissions permissions,
+        CancellationToken cancellationToken)
     {
-        var answer = new JsonArray();
-        foreach (var element in LegacySocketConditions.Documents(data))
+        var documents = LegacySocketConditions.Documents(data).Select(Object).ToList();
+        foreach (var document in documents)
         {
-            var document = Object(element);
             ApplyDefaults(collection.Name, document);
+            if (!await PermitsAsync(collection, null, document, permissions, cancellationToken))
+                return Result(NotPermitted);
+        }
+
+        var answer = new JsonArray();
+        foreach (var document in documents)
+        {
             try
             {
                 foreach (var stored in await collection.AddAsync(document, cancellationToken))
                     answer.Add(stored.Written ? Echo(stored.Document, document)
-                        : read ? stored.Document
+                        : permissions.Read ? stored.Document
                         : Echo(stored.Document, document, ["_id"]));
             }
             catch (JsonException ex)
@@ -89,7 +101,11 @@ public sealed class LegacySocketWriteService(
     /// when nothing is stored under the id, as upstream's update by a filter that matches nothing does.
     /// </summary>
     private async Task<JsonNode> UpdateAsync(
-        ILegacySocketCollection collection, string id, Func<JsonObject, bool> change, CancellationToken cancellationToken)
+        ILegacySocketCollection collection,
+        string id,
+        Func<JsonObject, bool> change,
+        LegacySocketPermissions permissions,
+        CancellationToken cancellationToken)
     {
         if (await collection.FindAsync(id, cancellationToken) is not { } stored)
             return Result("success");
@@ -98,9 +114,13 @@ public sealed class LegacySocketWriteService(
         if (!change(stored))
             return Result(UnableToUpdate);
 
+        var removes = stored["isValid"]?.GetValueKind() == JsonValueKind.False;
+        if (!await PermitsAsync(collection, id, removes ? null : stored, permissions, cancellationToken))
+            return Result(NotPermitted);
+
         try
         {
-            if (stored["isValid"]?.GetValueKind() == JsonValueKind.False)
+            if (removes)
                 await collection.RemoveAsync(id, cancellationToken);
             else if (!await collection.ReplaceAsync(id, stored, cancellationToken))
                 return Result(UnableToUpdate);
@@ -114,18 +134,47 @@ public sealed class LegacySocketWriteService(
         return Result("success");
     }
 
-    private static async Task<JsonNode> RemoveAsync(
-        ILegacySocketCollection collection, string id, CancellationToken cancellationToken)
+    private async Task<JsonNode> RemoveAsync(
+        ILegacySocketCollection collection,
+        string id,
+        LegacySocketPermissions permissions,
+        CancellationToken cancellationToken)
     {
+        if (!await PermitsAsync(collection, id, null, permissions, cancellationToken))
+            return Result(NotPermitted);
+
         await collection.RemoveAsync(id, cancellationToken);
         return Result("success");
     }
 
-    private static bool Unset(JsonObject stored, JsonElement fields)
+    /// <summary>
+    /// <see cref="ILegacySocketCollection.PermitsAsync"/>. A document it cannot read is let through, since
+    /// the write reads it the same way and stores nothing.
+    /// </summary>
+    private async Task<bool> PermitsAsync(
+        ILegacySocketCollection collection,
+        string? id,
+        JsonObject? document,
+        LegacySocketPermissions permissions,
+        CancellationToken cancellationToken)
     {
-        LegacySocketUpdate.Unset(stored, fields.EnumerateObject().Select(field => field.Name));
-        return true;
+        try
+        {
+            if (await collection.PermitsAsync(id, document, permissions.WriteScopes, cancellationToken))
+                return true;
+        }
+        catch (JsonException ex)
+        {
+            logger.LogDebug(ex, "Classic socket write to {Collection} could not be read", collection.Name);
+            return true;
+        }
+
+        logger.LogDebug("Classic socket write to {Collection} refused beyond its write scope", collection.Name);
+        return false;
     }
+
+    private static bool Unset(JsonObject stored, JsonElement fields) =>
+        LegacySocketUpdate.Unset(stored, fields.EnumerateObject().Select(field => field.Name));
 
     /// <summary>Upstream's <c>prepareDbAddDocument</c>: a treatment's event type, and every document's time.</summary>
     private void ApplyDefaults(string collection, JsonObject document)

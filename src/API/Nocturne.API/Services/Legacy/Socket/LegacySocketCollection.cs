@@ -42,6 +42,15 @@ public interface ILegacySocketCollection
 
     /// <summary>Deletes the document <paramref name="id"/> names as a user delete, as the v1 DELETE does.</summary>
     Task RemoveAsync(string id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Whether <paramref name="writeScopes"/> allow the write the collection's v1 endpoints check
+    /// beyond the collection's own write scope: storing <paramref name="document"/> under
+    /// <paramref name="id"/> (null for a new document), or, when <paramref name="document"/> is null,
+    /// deleting what <paramref name="id"/> names.
+    /// </summary>
+    Task<bool> PermitsAsync(
+        string? id, JsonObject? document, IReadOnlySet<string> writeScopes, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -109,6 +118,11 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
     }
 
     public Task RemoveAsync(string id, CancellationToken cancellationToken) => DeleteAsync(id, cancellationToken);
+
+    /// <summary>True: the collection's v1 endpoints check nothing beyond its write scope.</summary>
+    public virtual Task<bool> PermitsAsync(
+        string? id, JsonObject? document, IReadOnlySet<string> writeScopes, CancellationToken cancellationToken) =>
+        Task.FromResult(true);
 
     /// <summary>An update the domain does not refuse.</summary>
     protected static async Task<bool> Accepted(Task update)

@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Legacy.Socket;
 
@@ -17,8 +18,13 @@ namespace Nocturne.API.Controllers.V4.Realtime;
 /// Anonymous, because upstream answers a malformed message or an unknown collection before it asks
 /// whether the socket is authorized. What the caller may write is read from the request's own
 /// credential (<see cref="LegacySocketPermissions.Of"/>), never from the body, so a caller that reaches
-/// this directly can do no more than the same credential can over the v1 REST endpoints. Left out of
-/// the generated client: only the bridge calls it.
+/// this directly can do no more than the same credential can over the v1 REST endpoints, and an
+/// unauthenticated one writes nothing. Left out of the generated client: only the bridge calls it.
+/// <para>
+/// Not rate limited as other anonymous endpoints are: an unauthenticated caller is refused before
+/// anything is read or stored, and a limit by address would throttle the bridge, which sends every
+/// socket's writes from one.
+/// </para>
 /// </remarks>
 [ApiController]
 [Route("api/v4/legacy-socket")]
@@ -47,13 +53,13 @@ public class LegacySocketController(LegacySocketWriteService writes) : Controlle
             return StatusCode(StatusCodes.Status403Forbidden);
 
         if (!Events.TryGetValue(request.Event, out var socketEvent))
-            return BadRequest($"Unknown classic socket event '{request.Event}'.");
+            return this.BadRequestProblem($"Unknown classic socket event '{request.Event}'.");
 
         return Ok(await writes.HandleAsync(
             socketEvent,
             request.Message,
             request.Authorized,
-            LegacySocketPermissions.Of(HttpContext.GetGrantedScopes()),
+            LegacySocketPermissions.Of(HttpContext.GetGrantedScopes(), HttpContext.IsAuthenticated()),
             cancellationToken));
     }
 }

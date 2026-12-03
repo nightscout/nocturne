@@ -17,13 +17,16 @@ public static class LegacySocketUpdate
 
     /// <summary>
     /// Sets each field of <paramref name="fields"/> on <paramref name="document"/>. False, with the
-    /// document unchanged, when a path runs through a value that is not an object, which MongoDB refuses.
+    /// document unchanged, when a path runs through a value that is not an object or changes the
+    /// <c>_id</c>, both of which MongoDB refuses.
     /// </summary>
     public static bool Set(JsonObject document, JsonObject fields)
     {
         var updated = (JsonObject)document.DeepClone();
         foreach (var (path, value) in fields)
         {
+            if (NamesId(path) && !(path == IdField && JsonNode.DeepEquals(value, document[IdField])))
+                return false;
             if (Parent(updated, path, create: true) is not { } parent)
                 return false;
             parent.Object[parent.Key] = value?.DeepClone();
@@ -33,15 +36,29 @@ public static class LegacySocketUpdate
         return true;
     }
 
-    /// <summary>Removes each field <paramref name="paths"/> names that is not a server field; a missing one is passed over.</summary>
-    public static void Unset(JsonObject document, IEnumerable<string> paths)
+    /// <summary>
+    /// Removes each field <paramref name="paths"/> names that is not a server field; a missing one is
+    /// passed over. False, with the document unchanged, when a path names the <c>_id</c>, which MongoDB
+    /// refuses to remove.
+    /// </summary>
+    public static bool Unset(JsonObject document, IEnumerable<string> paths)
     {
-        foreach (var path in paths.Where(path => !ServerFields.Contains(path)))
+        var removed = paths.Where(path => !ServerFields.Contains(path)).ToList();
+        if (removed.Any(NamesId))
+            return false;
+
+        foreach (var path in removed)
         {
             if (Parent(document, path, create: false) is { } parent)
                 parent.Object.Remove(parent.Key);
         }
+
+        return true;
     }
+
+    private const string IdField = "_id";
+
+    private static bool NamesId(string path) => path == IdField || path.StartsWith(IdField + ".", StringComparison.Ordinal);
 
     private static (JsonObject Object, string Key)? Parent(JsonObject document, string path, bool create)
     {

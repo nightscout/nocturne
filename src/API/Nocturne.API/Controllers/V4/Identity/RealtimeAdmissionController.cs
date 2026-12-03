@@ -47,7 +47,7 @@ public class RealtimeAdmissionController : ControllerBase
 
         var authorization = HubAuthorizationState.FromRequest(HttpContext);
         var mayAck = authorization is { CanJoinTenantRelay: true } && authorization.Satisfies(Scope.AlertsAcknowledge);
-        var classic = LegacySocketPermissions.Of(HttpContext.GetGrantedScopes());
+        var classic = LegacySocketPermissions.Of(HttpContext.GetGrantedScopes(), HttpContext.IsAuthenticated());
         return Ok(new RealtimeAdmission(
             tenant.TenantId,
             authorization?.CanJoinTenantRelay ?? false,

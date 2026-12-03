@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Controllers.V4.Realtime;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Legacy.Socket;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 
@@ -23,17 +24,25 @@ public class LegacySocketControllerTests
 
     private readonly RecordingCollection _treatments = new();
 
-    private async Task<IActionResult?> Write(string socketEvent, string message, bool tenant = true, params string[] scopes)
+    private async Task<IActionResult?> Write(
+        string socketEvent, string message, bool tenant = true, bool authenticated = true, params string[] scopes)
     {
         var httpContext = new DefaultHttpContext();
         if (tenant)
             httpContext.SetTenantContext(new TenantContext(Tenant, "sleepy", "Sleepy", IsActive: true, IsDemo: false));
+        httpContext.SetAuthContext(new AuthContext
+        {
+            IsAuthenticated = authenticated,
+            AuthType = authenticated ? AuthType.ApiKey : AuthType.None,
+            TenantId = Tenant,
+        });
         httpContext.SetGrantedScopes(Scope.Normalize(scopes));
 
         var controller = new LegacySocketController(new LegacySocketWriteService(
             [_treatments], TimeProvider.System, NullLogger<LegacySocketWriteService>.Instance))
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
+            ProblemDetailsFactory = new EchoingProblemDetailsFactory(),
         };
 
         var result = await controller.Write(
@@ -49,6 +58,17 @@ public class LegacySocketControllerTests
     public async Task A_credential_that_may_not_write_treatments_is_not_permitted()
     {
         var result = await Write("dbAdd", """{"collection":"treatments","data":{"eventType":"Note"}}""", scopes: Scope.GlucoseRead);
+
+        Answer(result).Should().Be("""{"result":"Not permitted"}""");
+        _treatments.Added.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_unauthenticated_caller_is_not_permitted_whatever_scopes_it_holds()
+    {
+        var result = await Write(
+            "dbAdd", """{"collection":"treatments","data":{"eventType":"Note"}}""", authenticated: false,
+            scopes: Scope.FullAccess);
 
         Answer(result).Should().Be("""{"result":"Not permitted"}""");
         _treatments.Added.Should().Be(0);
@@ -78,7 +98,7 @@ public class LegacySocketControllerTests
     public async Task An_event_the_socket_does_not_write_with_is_a_bad_request()
     {
         (await Write("dbFind", """{"collection":"treatments"}""", scopes: Scope.FullAccess))
-            .Should().BeOfType<BadRequestObjectResult>();
+            .Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
     }
 
     [Fact]
@@ -119,6 +139,10 @@ public class LegacySocketControllerTests
             Writes.Add($"replaced {document.ToJsonString()}");
             return Task.FromResult(true);
         }
+
+        public Task<bool> PermitsAsync(
+            string? id, JsonObject? document, IReadOnlySet<string> writeScopes, CancellationToken cancellationToken) =>
+            Task.FromResult(true);
 
         public Task RemoveAsync(string id, CancellationToken cancellationToken)
         {

@@ -121,6 +121,29 @@ public class TreatmentClientIdTests
     }
 
     [Fact]
+    public void A_client_id_sent_as_a_string_is_sanitized_as_the_treatments_strings_are()
+    {
+        var treatment = JsonSerializer.Deserialize<Treatment>(
+            """{"eventType":"Note","NSCLIENT_ID":"<b>n1</b>","id":"t1"}""")!;
+
+        treatment.GetSanitizableFields().Should().Contain(new KeyValuePair<string, string?>("NSCLIENT_ID", "<b>n1</b>"))
+            .And.Contain(new KeyValuePair<string, string?>(TreatmentClientId.Field, "t1"));
+
+        treatment.SetSanitizedField("NSCLIENT_ID", "n1");
+
+        TreatmentClientId.NsClientIdOf(treatment).Should().Be("n1");
+        TreatmentClientId.Of(treatment).Should().Be("t1");
+    }
+
+    [Fact]
+    public void A_client_id_sent_as_a_number_is_not_text_to_sanitize()
+    {
+        var treatment = JsonSerializer.Deserialize<Treatment>("""{"eventType":"Note","NSCLIENT_ID":1764759600123}""")!;
+
+        treatment.GetSanitizableFields().Should().NotContainKey("NSCLIENT_ID");
+    }
+
+    [Fact]
     public void An_NSCLIENT_ID_round_trips_through_the_treatment_json()
     {
         var treatment = JsonSerializer.Deserialize<Treatment>("""{"eventType":"Note","NSCLIENT_ID":"n1"}""")!;

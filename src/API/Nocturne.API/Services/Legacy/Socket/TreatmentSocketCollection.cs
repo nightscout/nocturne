@@ -160,6 +160,8 @@ public sealed class TreatmentSocketCollection(ITreatmentService treatments, IDoc
     /// <remarks>
     /// The fallback key also wants no <c>identifier</c> on a treatment that names none, but every
     /// treatment Nocturne serves carries its <c>_id</c> as its <c>identifier</c>, so it is not read.
+    /// Upstream compares <c>created_at</c> as stored text; Nocturne stores the time, so two spellings of
+    /// one instant match here where upstream would store both.
     /// </remarks>
     private static bool IsExactMatch(Treatment record, Treatment stored)
     {

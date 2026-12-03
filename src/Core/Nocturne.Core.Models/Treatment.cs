@@ -838,6 +838,22 @@ public class Treatment : ProcessableDocumentBase
     [JsonExtensionData]
     public Dictionary<string, object>? AdditionalProperties { get; set; }
 
+    /// <remarks>Also the client ids <see cref="TreatmentClientId.TextIds"/> reads, which are stored and served.</remarks>
+    public override Dictionary<string, string?> GetSanitizableFields()
+    {
+        var fields = base.GetSanitizableFields();
+        foreach (var (field, text) in TreatmentClientId.TextIds(this))
+            fields[field] = text;
+        return fields;
+    }
+
+    /// <inheritdoc />
+    public override void SetSanitizedField(string fieldName, string? sanitizedValue)
+    {
+        if (!TreatmentClientId.SetTextId(this, fieldName, sanitizedValue))
+            base.SetSanitizedField(fieldName, sanitizedValue);
+    }
+
     /// <summary>
     /// Snapshot of insulin pharmacokinetic properties at treatment delivery time.
     /// Captures DIA, peak, curve, and concentration so IOB calculations use the correct values

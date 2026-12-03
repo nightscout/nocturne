@@ -1,11 +1,13 @@
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Health;
 using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Tests.Services.Legacy.Socket;
 
@@ -22,7 +24,7 @@ public class StoredLegacySocketCollectionsTests
             "entries"
         },
         { new FoodSocketCollection(Mock.Of<IFoodService>()), "food" },
-        { new ActivitySocketCollection(Mock.Of<IActivityService>()), "activity" },
+        { new ActivitySocketCollection(Mock.Of<IActivityService>(), Mock.Of<IActivityDecomposer>()), "activity" },
     };
 
     [Theory]
@@ -60,6 +62,80 @@ public class StoredLegacySocketCollectionsTests
             .Setup(a => a.GetStoredActivitiesAsync("a", It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
-        (await new ActivitySocketCollection(activities.Object).FindAsync("a", CancellationToken.None)).Should().BeNull();
+        (await new ActivitySocketCollection(activities.Object, Mock.Of<IActivityDecomposer>())
+            .FindAsync("a", CancellationToken.None)).Should().BeNull();
+    }
+
+    /// <summary>The scopes Nightscout's <c>api:*:create,update,delete</c> grants, which hold no heart rate, steps or sleep write.</summary>
+    private static readonly IReadOnlySet<string> WritesEverything = Scope.Normalize(
+    [
+        Scope.GlucoseReadWrite, Scope.TreatmentsReadWrite, Scope.DevicesReadWrite, Scope.TherapyReadWrite,
+        Scope.FoodReadWrite, Scope.AlertsReadWrite, Scope.SharingReadWrite,
+    ]);
+
+    private static readonly Activity StoredHeartRate = new() { Id = "hr" };
+
+    /// <summary>Routes the stored activity to heart rate and any other to a state span.</summary>
+    private static ActivitySocketCollection Activities()
+    {
+        var activities = new Mock<IActivityService>();
+        activities
+            .Setup(a => a.GetStoredActivitiesAsync("hr", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([StoredHeartRate]);
+        activities
+            .Setup(a => a.GetStoredActivitiesAsync(It.Is<string>(id => id != "hr"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var decomposer = new Mock<IActivityDecomposer>();
+        decomposer
+            .Setup(d => d.RequiredWriteScope(It.IsAny<Activity>()))
+            .Returns((Activity activity) => activity.Id == "hr" || activity.Type == "heartrate"
+                ? Scope.HeartRateReadWrite
+                : Scope.TreatmentsReadWrite);
+        return new ActivitySocketCollection(activities.Object, decomposer.Object);
+    }
+
+    [Theory]
+    [InlineData("heartrate", false)]
+    [InlineData("exercise", true)]
+    public async Task A_new_activity_needs_the_write_scope_of_the_storage_it_goes_to(string type, bool permitted)
+    {
+        (await Activities().PermitsAsync(
+                null, JsonNode.Parse($$"""{"type":"{{type}}"}""")!.AsObject(), WritesEverything, CancellationToken.None))
+            .Should().Be(permitted);
+    }
+
+    [Theory]
+    [InlineData("hr", false)]
+    [InlineData("other", true)]
+    public async Task A_change_also_needs_the_write_scope_of_each_activity_its_id_names(string id, bool permitted)
+    {
+        (await Activities().PermitsAsync(
+                id, JsonNode.Parse("""{"type":"exercise"}""")!.AsObject(), WritesEverything, CancellationToken.None))
+            .Should().Be(permitted);
+    }
+
+    [Fact]
+    public async Task A_heart_rate_write_is_permitted_with_the_heart_rate_scope()
+    {
+        (await Activities().PermitsAsync(
+                "hr", JsonNode.Parse("""{"type":"heartrate"}""")!.AsObject(),
+                Scope.Normalize([Scope.HeartRateReadWrite]), CancellationToken.None))
+            .Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task An_activity_is_deleted_only_with_full_access_as_the_v1_DELETE_asks()
+    {
+        (await Activities().PermitsAsync("other", null, WritesEverything, CancellationToken.None)).Should().BeFalse();
+        (await Activities().PermitsAsync("other", null, Scope.Normalize([Scope.FullAccess]), CancellationToken.None))
+            .Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Another_collection_checks_nothing_beyond_its_write_scope()
+    {
+        (await new FoodSocketCollection(Mock.Of<IFoodService>())
+                .PermitsAsync("a", null, new HashSet<string>(), CancellationToken.None))
+            .Should().BeTrue();
     }
 }

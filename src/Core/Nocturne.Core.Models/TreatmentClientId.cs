@@ -62,6 +62,36 @@ public static class TreatmentClientId
         }
     }
 
+    /// <summary>
+    /// The client ids <paramref name="treatment"/> carries as JSON strings, by field. Nightscout purifies
+    /// every document it stores, so a stored id is cleaned as any other stored string is.
+    /// </summary>
+    public static IEnumerable<KeyValuePair<string, string>> TextIds(Treatment treatment)
+    {
+        foreach (var field in Fields)
+        {
+            if (treatment.AdditionalProperties?.GetValueOrDefault(field)
+                    is string or JsonElement { ValueKind: JsonValueKind.String }
+                && KeptField.AnyKindAsText(KeptField.Nullable(treatment.AdditionalProperties), field) is { Length: > 0 } text)
+                yield return new(field, text);
+        }
+    }
+
+    /// <summary>
+    /// Replaces the client id <paramref name="field"/> names with <paramref name="text"/> when it
+    /// differs. False when <paramref name="field"/> is not a client id.
+    /// </summary>
+    public static bool SetTextId(Treatment treatment, string field, string? text)
+    {
+        if (!Fields.Contains(field))
+            return false;
+
+        if (treatment.AdditionalProperties is { } extra
+            && KeptField.AnyKindAsText(KeptField.Nullable(extra), field) != text)
+            extra[field] = text ?? string.Empty;
+        return true;
+    }
+
     /// <summary>The <c>NSCLIENT_ID</c> <paramref name="treatment"/> carries, as text whatever its kind, or null.</summary>
     public static string? NsClientIdOf(Treatment treatment) =>
         KeptField.AnyKindAsText(KeptField.Nullable(treatment.AdditionalProperties), NsClientIdField);

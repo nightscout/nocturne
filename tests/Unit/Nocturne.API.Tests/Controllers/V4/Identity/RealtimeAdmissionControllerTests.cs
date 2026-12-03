@@ -308,4 +308,15 @@ public class RealtimeAdmissionControllerTests
         admission.Write.Should().Be(write);
         admission.WriteTreatment.Should().Be(writeTreatment);
     }
+
+    [Fact]
+    public void Admission_acks_no_write_to_an_unauthenticated_caller_whatever_scopes_it_holds()
+    {
+        var admission = AdmissionFor(
+            new AuthContext { IsAuthenticated = false, AuthType = AuthType.None, TenantId = Tenant },
+            Scope.FullAccess);
+
+        admission.Write.Should().BeFalse();
+        admission.WriteTreatment.Should().BeFalse();
+    }
 }

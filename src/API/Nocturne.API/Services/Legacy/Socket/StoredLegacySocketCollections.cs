@@ -1,9 +1,12 @@
 using System.Text.Json.Nodes;
+using Nocturne.API.Authorization;
+using Nocturne.API.Services.Health;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Services.Legacy.Socket;
 
@@ -57,10 +60,36 @@ public sealed class FoodSocketCollection(IFoodService foods) : LegacySocketColle
     protected override void SetId(Food record, string id) => record.Id = id;
 }
 
-/// <summary>The <c>activity</c> collection, stored through the v1 activity endpoints' service.</summary>
-public sealed class ActivitySocketCollection(IActivityService activities) : LegacySocketCollection<Activity>
+/// <summary>
+/// The <c>activity</c> collection, stored through the v1 activity endpoints' service and gated as they
+/// gate it.
+/// </summary>
+/// <remarks>
+/// NIGHTSCOUT-COMPAT: upstream lets any <c>api:*:create,update,delete</c> socket write an activity.
+/// Nocturne stores heart rate, steps and sleep under their own write scopes, which that set does not
+/// hold, and deletes an activity only for full access, so a socket is refused what the same credential
+/// is refused over v1 REST.
+/// </remarks>
+public sealed class ActivitySocketCollection(IActivityService activities, IActivityDecomposer decomposer)
+    : LegacySocketCollection<Activity>
 {
     public override string Name => "activity";
+
+    /// <summary>
+    /// <see cref="ActivityWriteScopeGuard"/> over the document and every activity its id names, as the
+    /// v1 save checks them; full access for a delete, as the v1 DELETE asks.
+    /// </summary>
+    public override async Task<bool> PermitsAsync(
+        string? id, JsonObject? document, IReadOnlySet<string> writeScopes, CancellationToken cancellationToken)
+    {
+        if (document is null)
+            return Scope.Satisfies(writeScopes, Scope.FullAccess);
+
+        var records = new List<Activity> { Read(document) };
+        if (id is not null)
+            records.AddRange(await activities.GetStoredActivitiesAsync(id, cancellationToken));
+        return ActivityWriteScopeGuard.FindMissingScope(records, decomposer, writeScopes) is null;
+    }
 
     protected override async Task<Activity?> GetAsync(string id, CancellationToken cancellationToken) =>
         (await activities.GetStoredActivitiesAsync(id, cancellationToken)).FirstOrDefault();
