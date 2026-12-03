@@ -13,6 +13,7 @@
     type Registry,
     type Target,
   } from "./dot-field.svelte.js";
+  import { DotBatches, RESTING_FRAME_MS, restingColours, rgbText, settleAt } from "./dot-batch.js";
   import { makeStars, planFlight, stateAt, type DotState, type Flight, type Motion, type Rgb } from "./field.js";
   import { readPaints } from "./paints.js";
 
@@ -43,10 +44,17 @@
   const stars = $derived(makeStars(dots.length, 2026));
   const motion: Motion = $derived(prefersReducedMotion.current ? "fade" : "fly");
 
+  /** The current entry's registration. Another slide's coming or going leaves it as it is. */
+  const current = $derived(slide ? registry.for(slide) : undefined);
+
   let flights: Flight[] = [];
   let startedAt = 0;
+  let restsAt = 0;
+  let resting = restingColours([]);
   let flightMotion: Motion = "fly";
   let paints: Partial<Record<Paint, Rgb>> = {};
+  /** Starts the draw loop again after it stopped at rest. */
+  let wake = () => {};
 
   function starState(i: number): DotState {
     const s = stars[i]!;
@@ -61,7 +69,7 @@
   function retarget() {
     if (!canvas) return;
     paints = readPaints(canvas.parentElement ?? document.documentElement);
-    const reg = slide ? registry.for(slide) : undefined;
+    const reg = current;
     const box = reg?.el.getBoundingClientRect();
     let targets: (Target | null)[] = [];
     if (reg && box && box.width > 0) {
@@ -88,14 +96,16 @@
     }
     flights = next;
     startedAt = now;
+    restsAt = now + settleAt(next, motion);
+    resting = restingColours(next);
     flightMotion = motion;
+    wake();
   }
 
-  // A new entry, its formation changing, or the sky's light sends the dots off again once the
+  // A new registration for the entry, or the sky's light, sends the dots off again once the
   // entry's box is laid out and the fonts a digits formation measures have loaded.
   $effect(() => {
-    void registry.regs;
-    void slide;
+    void current;
     void light;
     void dots;
     let live = true;
@@ -126,30 +136,76 @@
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
 
-    const draw = (now: number) => {
-      g.clearRect(0, 0, innerWidth, innerHeight);
-      const time = now / 1000;
-      const elapsed = now - startedAt;
+    /** Where and how bright a dot is drawn this frame; one object, reused for every dot. */
+    const at = { a: 0, x: 0, y: 0 };
+    const breathe = (i: number, flight: Flight, time: number, st: DotState) => {
+      const s = stars[i]!;
+      at.a = st.a;
+      at.x = st.x;
+      at.y = st.y;
+      if (flight.sky) {
+        at.a *= starFade * (reduced ? 1 : 0.75 + 0.25 * Math.sin(time * ((Math.PI * 2) / s.period) + s.twinkle));
+      } else if (!reduced) {
+        at.x += 0.5 * Math.sin(time * ((Math.PI * 2) / s.period) + s.twinkle);
+        at.y += 0.5 * Math.cos(time * ((Math.PI * 2) / (s.period * 1.3)) + s.twinkle);
+      }
+      at.a = Math.min(1, at.a);
+      return at;
+    };
+
+    const drawFlying = (time: number, elapsed: number) => {
       for (let i = 0; i < flights.length; i++) {
+        if (!stars[i]) continue;
         const flight = flights[i]!;
         const st = stateAt(flight, elapsed, flightMotion);
-        const s = stars[i];
-        if (!s) continue;
-        let { a, x, y } = st;
-        if (flight.sky) {
-          a *= starFade * (reduced ? 1 : 0.75 + 0.25 * Math.sin(time * ((Math.PI * 2) / s.period) + s.twinkle));
-        } else if (!reduced) {
-          x += 0.5 * Math.sin(time * ((Math.PI * 2) / s.period) + s.twinkle);
-          y += 0.5 * Math.cos(time * ((Math.PI * 2) / (s.period * 1.3)) + s.twinkle);
-        }
+        const { a, x, y } = breathe(i, flight, time, st);
         if (a < 0.01) continue;
-        g.globalAlpha = Math.min(1, a);
-        g.fillStyle = `rgb(${st.c[0] | 0} ${st.c[1] | 0} ${st.c[2] | 0})`;
+        g.globalAlpha = a;
+        g.fillStyle = rgbText(st.c);
         g.beginPath();
         g.arc(x, y, Math.max(0.3, st.r), 0, Math.PI * 2);
         g.fill();
       }
-      frame = requestAnimationFrame(draw);
+    };
+
+    const batches = new DotBatches();
+    const drawResting = (time: number) => {
+      batches.reset(resting.colours.length);
+      for (let i = 0; i < flights.length; i++) {
+        if (!stars[i]) continue;
+        const flight = flights[i]!;
+        const { a, x, y } = breathe(i, flight, time, flight.to);
+        batches.add(resting.index[i] ?? 0, a, x, y, Math.max(0.3, flight.to.r));
+      }
+      batches.forEach((colour, alpha, xyr) => {
+        g.globalAlpha = alpha;
+        g.fillStyle = resting.colours[colour]!;
+        g.beginPath();
+        for (let k = 0; k < xyr.length; k += 3) {
+          const x = xyr[k]!;
+          const y = xyr[k + 1]!;
+          const r = xyr[k + 2]!;
+          g.moveTo(x + r, y);
+          g.arc(x, y, r, 0, Math.PI * 2);
+        }
+        g.fill();
+      });
+    };
+
+    let drawnAt = -Infinity;
+    const draw = (now: number) => {
+      frame = 0;
+      const atRest = now >= restsAt;
+      if (atRest && !reduced && now - drawnAt < RESTING_FRAME_MS) {
+        frame = requestAnimationFrame(draw);
+        return;
+      }
+      drawnAt = now;
+      g.clearRect(0, 0, innerWidth, innerHeight);
+      if (atRest) drawResting(now / 1000);
+      else drawFlying(now / 1000, now - startedAt);
+      // In reduced motion a field at rest does not change until the next retarget, resize or light.
+      if (!(atRest && reduced)) frame = requestAnimationFrame(draw);
     };
 
     const start = () => {
@@ -162,10 +218,12 @@
     };
 
     resize();
+    wake = start;
     start();
     addEventListener("resize", onResize);
     document.addEventListener("visibilitychange", start);
     return () => {
+      wake = () => {};
       cancelAnimationFrame(frame);
       removeEventListener("resize", onResize);
       document.removeEventListener("visibilitychange", start);

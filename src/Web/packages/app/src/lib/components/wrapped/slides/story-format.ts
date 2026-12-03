@@ -31,6 +31,9 @@ export function numberText(value: number, digits = 0): string {
   return value.toLocaleString(formatLocale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
+/** A height in metres as the story writes it: a tenth under 10 m, whole above. */
+export const towerText = (metres: number) => numberText(metres, metres < 10 ? 1 : 0);
+
 /** A number with up to `digits` places, no trailing zeros: "2.5", "2.25", "3". */
 export function decimalText(value: number, digits: number): string {
   return value.toLocaleString(formatLocale(), { maximumFractionDigits: digits });

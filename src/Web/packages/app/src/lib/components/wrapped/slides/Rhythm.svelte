@@ -86,7 +86,7 @@
       </svg>
     </div>
     <p class="body rise" style:--d="1800ms">
-      Every reading of your year, by time of day. In this hour you were in range {numberText(slide.goldenHour.tirPercent ?? 0)}%
+      A sample of readings from across your year, by time of day. In this hour you were in range {numberText(slide.goldenHour.tirPercent ?? 0)}%
       of the time, more than in any other waking hour.
     </p>
   </div>
@@ -123,11 +123,11 @@
       </div>
     </div>
     <p class="body rise" style:--d="1800ms">
-      The faint dots are readings from all of your year, by time of day. The bright line is that one day. If your year were
+      The faint dots are a sample of readings from across your year, by time of day. The bright line is that one day. If your year were
       one day, it would look like this.
     </p>
   </div>
-{:else if slide.kind === WrappedSlideKind.Archetype && slide.archetype}
+{:else if slide.kind === WrappedSlideKind.Archetype && slide.archetype && archetypeName(slide.archetype.archetype)}
   {@const archetype = slide.archetype}
   {@const chart = archetypeChart(archetype.archetype)}
   <div class="slide-body archetype">

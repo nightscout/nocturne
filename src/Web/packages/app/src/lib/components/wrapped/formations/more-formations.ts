@@ -2,7 +2,7 @@
 import type { WrappedNightChange, WrappedTrip } from "@nocturne/api-client";
 import type { Build, Target } from "../engine/dot-field.svelte.js";
 import { seeded } from "../engine/field.js";
-import { level, paintOf } from "./formations.js";
+import { dotItems, level, paintOf } from "./formations.js";
 
 const isNumber = (v: number | null | undefined): v is number => typeof v === "number" && Number.isFinite(v);
 
@@ -125,22 +125,24 @@ export const tower =
   };
 
 /* ------------------------------------------------------------------ */
-/*  The walk: one dot per day along the route, placed by distance walked so far, sized by that
- *  day's steps. A day with no record stays where the walk was. */
+/*  The walk: one dot per day with a step count along the route, placed by distance walked so
+ *  far, sized by that day's steps. */
 
 export const trailAt = (t: number) => ({ x: 0.06 + 0.88 * t, y: 0.88 - 0.76 * t + Math.sin(t * Math.PI * 2) * 0.1 });
 export const walkTrail =
   (daily: readonly (number | null | undefined)[]): Build =>
   ({ w, h, dots }) => {
     const total = daily.reduce<number>((sum, s) => sum + (s ?? 0), 0);
+    if (total <= 0) return dots.map(() => null);
     const most = Math.max(1, ...daily.filter(isNumber));
-    let walked = 0;
-    return dots.map((_, i): Target | null => {
-      if (i >= daily.length || total <= 0) return null;
-      const steps = daily[i];
-      walked += steps ?? 0;
-      const p = trailAt(walked / total);
-      if (!isNumber(steps)) return { x: p.x * w, y: p.y * h, r: 1, c: "white", a: 0.2, o: i / daily.length };
+    const walkedBy: number[] = [];
+    daily.reduce<number>((sum, s, i) => (walkedBy[i] = sum + (s ?? 0)), 0);
+    const items = dotItems(daily.length, dots.length, (i) => isNumber(daily[i]));
+    return dots.map((_, k): Target | null => {
+      const i = items[k];
+      if (i === undefined) return null;
+      const steps = daily[i] ?? 0;
+      const p = trailAt(walkedBy[i]! / total);
       const share = Math.sqrt(steps / most);
       return {
         x: p.x * w,

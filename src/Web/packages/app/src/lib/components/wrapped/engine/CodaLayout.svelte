@@ -1,6 +1,7 @@
 <!--
   The frame of the story's last slide at sunrise: a story-size card with the year and the
-  Nocturne mark, the card's contents, and the actions under it.
+  Nocturne mark, the card's contents, and the actions under it. The card itself never scales or
+  moves in: its contents hold a plot box, which the dot field measures as it lays out.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -17,9 +18,9 @@
 </script>
 
 <div class="coda">
-  <article class="card bloom" aria-label="Your {year} card">
-    <div class="card-sky" aria-hidden="true"></div>
-    <header class="card-head">
+  <article class="card" aria-label="Your {year} card">
+    <div class="card-sky bloom" aria-hidden="true"></div>
+    <header class="card-head rise" style:--d="300ms">
       <span class="card-year">{year}</span>
       <span class="card-mark">Nocturne</span>
     </header>
@@ -57,11 +58,12 @@
   .card-sky {
     position: absolute;
     inset: 0;
+    /* Dark enough under the white text to read against the dawn sky behind the card. */
     background: linear-gradient(
       to bottom,
-      rgb(14 21 52 / 0.12) 0%,
-      rgb(14 21 52 / 0.12) 52%,
-      rgb(42 36 102 / 0.45) 100%
+      rgb(14 21 52 / 0.42) 0%,
+      rgb(14 21 52 / 0.5) 52%,
+      rgb(24 20 64 / 0.78) 100%
     );
     border: 1px solid color-mix(in oklab, var(--story-ink) 28%, transparent);
     border-radius: inherit;
@@ -98,6 +100,9 @@
     flex-wrap: wrap;
     justify-content: center;
     gap: 10px;
-    margin-top: 22px;
+    margin-top: 18px;
+    padding: 8px;
+    border-radius: 30px;
+    background: rgb(10 14 36 / 0.62);
   }
 </style>

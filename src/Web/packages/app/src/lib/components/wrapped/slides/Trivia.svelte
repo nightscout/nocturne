@@ -1,6 +1,12 @@
 <!-- More oddly specific facts: values that never came up or came up in patterns, and the milestone. -->
 <script lang="ts">
-  import { WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
+  import {
+    WrappedSlideKind,
+    type WrappedNeverSeenPayload,
+    type WrappedRepeatedDigitsPayload,
+    type WrappedSlide,
+    type WrappedStory,
+  } from "@nocturne/api-client";
   import { countUp } from "../engine/count-up.js";
   import { digits } from "../engine/digits.js";
   import { plot } from "../engine/dot-field.svelte.js";
@@ -9,11 +15,12 @@
   import {
     FIVE,
     NOON,
+    countHistogram,
     dateMatch,
-    fineHistogram,
     fineX,
     fiveInARow,
     noonMidnight,
+    type ApiHistogram,
     type FineScale,
   } from "../formations/trivia-formations.js";
   import { formatList } from "#lib/utils/formatting.js";
@@ -60,12 +67,12 @@
 </script>
 
 {#if slide.kind === WrappedSlideKind.NeverSeen && slide.neverSeen}
-  {@const never = slide.neverSeen}
+  {@const never = slide.neverSeen as WrappedNeverSeenPayload & ApiHistogram}
   {@const scale = IN_RANGE[mgdl ? "mgdl" : "mmol"]}
   {@const value = never.value ?? 0}
   <div class="slide-body">
     <p class="lead rise">In range, your glucose hit every number <em>but one</em>.</p>
-    <div class="plot hist" use:plot={{ slide: entry, build: fineHistogram(scale, shown) }}>
+    <div class="plot hist" use:plot={{ slide: entry, build: countHistogram(scale, never, shown, toMgdl) }}>
       <div class="gap rise" style:--d="1600ms" style:left="{fineX(scale, value) * 100}%">
         <span class="caption">{shownText(value, view.unit)}</span>
       </div>
@@ -76,7 +83,8 @@
     <p class="body rise" style:--d="1900ms">
       From {shownText(scale.lo, view.unit)} to {shownText(scale.hi, view.unit)} {view.unitLabel}, there are
       {numberText(never.of ?? 0)} values. You got {numberText(never.seen ?? 0)} of them.
-      <strong>{shownText(value, view.unit)} {view.unitLabel}</strong> never came up. Each dot is a reading, stacked on its value.
+      <strong>{shownText(value, view.unit)} {view.unitLabel}</strong> never came up. Each column is one value, as tall as the count
+      of readings that showed it. The dots are a sample of your readings.
     </p>
   </div>
 {:else if slide.kind === WrappedSlideKind.DateMatch && slide.dateMatch}
@@ -112,7 +120,7 @@
     </p>
   </div>
 {:else if slide.kind === WrappedSlideKind.RepeatedDigits && slide.repeatedDigits}
-  {@const repeated = slide.repeatedDigits}
+  {@const repeated = slide.repeatedDigits as WrappedRepeatedDigitsPayload & ApiHistogram}
   {@const scale = REPEAT[mgdl ? "mgdl" : "mmol"]}
   {@const values = repeated.values ?? []}
   {@const labels = (repeated.labels ?? []).filter((v) => v >= scale.lo && v <= scale.hi)}
@@ -129,7 +137,7 @@
         <span use:countUp={{ to: times, ms: 1800, delay: 300 }}>{numberText(times)}</span> times.
       </p>
     {/if}
-    <div class="plot hist" use:plot={{ slide: entry, build: fineHistogram(scale, shown, values) }}>
+    <div class="plot hist" use:plot={{ slide: entry, build: countHistogram(scale, repeated, shown, toMgdl, values) }}>
       {#each labels as v (v)}
         <span class="lit-label caption rise" style:--d="1600ms" style:left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span>
       {/each}
@@ -139,13 +147,13 @@
     </div>
     {#if mgdl}
       <p class="body rise" style:--d="1900ms">
-        Like {formatList(labels.slice(0, 2).map((v) => shownText(v, view.unit)))}. Each dot is a reading, stacked on its value in
-        {view.unitLabel}. The bright columns are the values that read the same from each end.
+        Like {formatList(labels.slice(0, 2).map((v) => shownText(v, view.unit)))}. Each column is one value in {view.unitLabel}, as
+        tall as the count of readings that showed it. The bright columns are the values that read the same from each end.
       </p>
     {:else}
       <p class="body rise" style:--d="1900ms">
-        Each dot is a reading, stacked on its value in {view.unitLabel}. The bright columns are the values with the same digit
-        two times.
+        Each column is one value in {view.unitLabel}, as tall as the count of readings that showed it. The bright columns are the
+        values with the same digit two times.
       </p>
     {/if}
   </div>

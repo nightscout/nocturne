@@ -1,10 +1,12 @@
+import { formatLocale } from "#lib/utils/formatting.js";
+
 export interface CountUpOptions {
   to: number;
   ms?: number;
   delay?: number;
   /** Fraction digits shown while counting and at the end. */
   digits?: number;
-  /** Formats the figure; the reader's locale by default. */
+  /** Formats the figure; the app's number format by default. */
   format?: (value: number) => string;
 }
 
@@ -14,7 +16,7 @@ export function countUp(node: HTMLElement, options: CountUpOptions) {
 
   const run = ({ to, ms = 1600, delay = 0, digits = 0, format }: CountUpOptions) => {
     cancelAnimationFrame(frame);
-    const formatter = new Intl.NumberFormat(undefined, {
+    const formatter = new Intl.NumberFormat(formatLocale(), {
       minimumFractionDigits: digits,
       maximumFractionDigits: digits,
     });

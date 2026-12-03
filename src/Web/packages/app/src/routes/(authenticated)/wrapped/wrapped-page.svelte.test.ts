@@ -90,7 +90,7 @@ describe("wrapped page", () => {
     requests.story.mockResolvedValue(story(WrappedUnit.Mmol));
     render(Page);
 
-    await expect.element(page.getByText("Tap to start")).toBeVisible();
+    await expect.element(page.getByText("Your story plays by itself.")).toBeVisible();
     expect(requests.story).toHaveBeenCalledWith({ year: 2026 });
 
     await userEvent.keyboard("{ArrowRight}");
@@ -103,7 +103,7 @@ describe("wrapped page", () => {
   it("writes glucose in mmol/L for an mmol/L story", async () => {
     requests.story.mockResolvedValue(story(WrappedUnit.Mmol));
     render(Page);
-    await expect.element(page.getByText("Tap to start")).toBeVisible();
+    await expect.element(page.getByText("Your story plays by itself.")).toBeVisible();
 
     await userEvent.keyboard("{ArrowRight}");
     await userEvent.keyboard("{ArrowRight}");
@@ -117,7 +117,7 @@ describe("wrapped page", () => {
   it("writes glucose in mg/dL for an mg/dL story", async () => {
     requests.story.mockResolvedValue(story(WrappedUnit.Mgdl));
     render(Page);
-    await expect.element(page.getByText("Tap to start")).toBeVisible();
+    await expect.element(page.getByText("Your story plays by itself.")).toBeVisible();
 
     await userEvent.keyboard("{ArrowRight}");
     await userEvent.keyboard("{ArrowRight}");
@@ -131,7 +131,7 @@ describe("wrapped page", () => {
   it("ends on the card with the headline numbers", async () => {
     requests.story.mockResolvedValue(story(WrappedUnit.Mmol));
     render(Page);
-    await expect.element(page.getByText("Tap to start")).toBeVisible();
+    await expect.element(page.getByText("Your story plays by itself.")).toBeVisible();
 
     await toFavourite();
     await userEvent.keyboard("{ArrowRight}");
@@ -182,11 +182,39 @@ describe("wrapped page", () => {
     await expect.element(page.getByRole("heading", { name: "Not enough data for a year in review" })).toBeVisible();
   });
 
-  it("offers to try again when the load fails", async () => {
-    requests.availability.mockRejectedValue(new Error("offline"));
+  it("asks again when Try again is pressed after a failed load", async () => {
+    requests.availability.mockRejectedValueOnce(new Error("offline"));
+    requests.story.mockResolvedValue(story(WrappedUnit.Mmol));
     render(Page);
 
     await expect.element(page.getByRole("heading", { name: "Could not load your year in review" })).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    await page.getByRole("button", { name: "Try again" }).click();
+
+    await expect.element(page.getByText("Your story plays by itself.")).toBeVisible();
+    expect(requests.availability).toHaveBeenCalledTimes(2);
+    expect(requests.story).toHaveBeenCalledWith({ year: 2026 });
+  });
+
+  it("names the year the data must come from", async () => {
+    requests.availability.mockResolvedValue({
+      ...open,
+      year: 2025,
+      available: false,
+      reason: WrappedUnavailableReason.NotEnoughData,
+    });
+    render(Page);
+
+    await expect.element(page.getByText(/glucose readings from 2025\./)).toBeVisible();
+  });
+
+  it("names each slide for a screen reader by what it shows", async () => {
+    requests.story.mockResolvedValue(story(WrappedUnit.Mmol));
+    render(Page);
+    await expect.element(page.getByText("Your story plays by itself.")).toBeVisible();
+
+    await userEvent.keyboard("{ArrowRight}");
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(page.getByRole("region", { name: "Your readings" })).toBeVisible();
+    await expect.element(page.getByText("Slide 3 of 6: Your readings")).toBeInTheDocument();
   });
 });
