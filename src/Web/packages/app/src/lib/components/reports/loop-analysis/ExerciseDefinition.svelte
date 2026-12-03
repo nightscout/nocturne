@@ -1,16 +1,15 @@
 <!--
-  What Loop Analysis counts as exercise: exercise entries and the temporary targets and overrides
-  marked in the exercise picker. Shows nothing until the list is read.
+  What a Loop Analysis request counted as exercise, from its response; nothing until it answers. A
+  share reads no marks, so its line names only the exercise records.
 -->
 <script lang="ts">
-  import { getExerciseAdjustments } from "#lib/api/generated/exerciseAdjustments.generated.remote.js";
+  import type { AppliedExerciseAdjustments } from "#lib/api/index.js";
   import { exerciseDefinition } from "./exercise-adjustment-labels.svelte";
 
-  let { class: className = "" }: { class?: string } = $props();
-
-  const list = getExerciseAdjustments();
+  let { applied, class: className = "" }: { applied: AppliedExerciseAdjustments | null | undefined; class?: string } =
+    $props();
 </script>
 
-{#if list.current}
-  <span class={className} data-testid="loop-analysis-exercise-definition">{exerciseDefinition(list.current)}</span>
+{#if applied}
+  <span class={className} data-testid="loop-analysis-exercise-definition">{exerciseDefinition(applied)}</span>
 {/if}

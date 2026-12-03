@@ -3,16 +3,15 @@ import { AdjustmentKind } from "#lib/api/index.js";
 import { adjustmentName, adjustmentUse, exerciseDefinition } from "./exercise-adjustment-labels.svelte";
 
 describe("exerciseDefinition", () => {
-  it("says only exercise entries count while nothing is marked", () => {
-    expect(exerciseDefinition({ saved: false, adjustments: [] })).toBe("Exercise is the time of exercise entries only.");
-    expect(exerciseDefinition({ saved: true, markedTemporaryTargets: 0, markedOverrides: 0, adjustments: [] })).toBe(
-      "Exercise is the time of exercise entries only."
-    );
+  it("names the exercise records alone when the request applied no marks", () => {
+    const sourcesOnly = "Exercise is the time of activity records from Nightscout or Glooko and Tandem exercise mode.";
+    expect(exerciseDefinition({ markedTemporaryTargets: 0, markedOverrides: 0 })).toBe(sourcesOnly);
+    expect(exerciseDefinition({})).toBe(sourcesOnly);
   });
 
   it("counts the marked temporary targets and overrides, and leaves out a kind with none marked", () => {
-    expect(exerciseDefinition({ saved: true, markedTemporaryTargets: 1, markedOverrides: 0, adjustments: [] })).toBe(
-      "Exercise is the time of exercise entries and 1 marked temporary target."
+    expect(exerciseDefinition({ markedTemporaryTargets: 1, markedOverrides: 0 })).toMatch(
+      /^Exercise is the time of activity records from Nightscout or Glooko, Tandem exercise mode,? and 1 marked temporary target\.$/
     );
   });
 });

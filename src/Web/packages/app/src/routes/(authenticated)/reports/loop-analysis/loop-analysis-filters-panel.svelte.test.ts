@@ -6,7 +6,7 @@ import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { ALL_SCOPES, profileResponse } from "#lib/components/reports/loop-analysis/daily-profile.test-fixtures.js";
 import Harness from "./FiltersPanelHarness.test.svelte";
 
-// The exercise fact line and picker read the marked temporary targets and overrides; unread, they show nothing.
+// The exercise picker reads its list only when opened; these tests never open it.
 vi.mock("#lib/api/generated/exerciseAdjustments.generated.remote.js", () => ({
   getExerciseAdjustments: () => ({ current: undefined, error: undefined, loading: true }),
   saveExerciseAdjustments: async () => ({}),
