@@ -17,6 +17,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Logging;
 using Xunit;
@@ -43,6 +44,57 @@ public class CareLinkConnectorServiceTests
         result.Success.Should().BeFalse(
             "a sync that obtained no data from any endpoint has not succeeded");
         result.Errors.Should().ContainMatch("*No data returned from any CareLink endpoint*");
+    }
+
+    /// <summary>
+    /// A request Nocturne did not send is refused the same way on every endpoint, so the run stops on
+    /// the first one and says why, rather than trying the rest and reporting that none answered.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenARequestIsRefused_SendsItOnceAndReportsTheRefusal()
+    {
+        const string refusal = "Refusing to reach 'carelink.example': the address is link-local, which no connector target should be.";
+        var refusing = new FakeHttpHandler(_ => throw new OutboundRefusedException(refusal, isFinal: true));
+        var fixture = new ServiceFixture(new CareLinkFakeHandler(), serviceHandler: refusing);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        refusing.Requests.Should().ContainSingle();
+        result.Success.Should().BeFalse();
+        result.Errors.Should().Contain(refusal);
+    }
+
+    /// <summary>
+    /// Each data endpoint that is tried in turn stops the run on a refusal, for the patient and the
+    /// care partner alike.
+    /// </summary>
+    [Theory]
+    [InlineData(false, null, CareLinkConstants.Endpoints.MonitorData)]
+    [InlineData(false, null, CareLinkConstants.Endpoints.CountrySettings)]
+    [InlineData(false, null, CareLinkConstants.Endpoints.ConnectData)]
+    [InlineData(true, null, CareLinkConstants.Endpoints.LinkedPatients)]
+    [InlineData(true, "patient-1", "/connect/carepartner")]
+    public async Task SyncDataAsync_WhenADataEndpointIsRefused_SendsItOnceAndReportsTheRefusal(
+        bool carePartner, string? patientId, string refusedPath)
+    {
+        const string refusal = "Refusing to reach 'carelink.example': the address is link-local, which no connector target should be.";
+        var service = new FakeHttpHandler()
+            .On(refusedPath, _ => throw new OutboundRefusedException(refusal, isFinal: true));
+        if (carePartner)
+            service.On(CareLinkConstants.Endpoints.UsersMe, _ => FakeHttpHandler.Json(
+                $$"""{"role":"{{CareLinkConstants.CarePartnerRoles.CarePartner}}"}"""));
+        var fixture = new ServiceFixture(
+            new CareLinkFakeHandler(),
+            new CareLinkConnectorConfiguration { Username = "user@example.com", Server = "EU", PatientId = patientId },
+            serviceHandler: service);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        service.CallsTo(refusedPath).Should().Be(1);
+        result.Success.Should().BeFalse();
+        result.Errors.Should().Contain(refusal);
     }
 
     private const string PatientDataPayload = """
@@ -1274,7 +1326,8 @@ public class CareLinkConnectorServiceTests
             ITimezoneTimelineService? timezoneTimeline = null,
             IConnectorPublisher? store = null,
             ILogger<CareLinkConnectorService>? logger = null,
-            ITherapySettingsResolver? therapySettings = null)
+            ITherapySettingsResolver? therapySettings = null,
+            HttpMessageHandler? serviceHandler = null)
         {
             Config = config ?? new CareLinkConnectorConfiguration
             {
@@ -1355,7 +1408,7 @@ public class CareLinkConnectorServiceTests
             }
 
             Service = new CareLinkConnectorService(
-                new HttpClient(handler),
+                new HttpClient(serviceHandler ?? handler),
                 serverResolver,
                 TokenProvider,
                 configService.Object,

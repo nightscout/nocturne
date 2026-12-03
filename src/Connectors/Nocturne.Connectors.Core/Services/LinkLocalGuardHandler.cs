@@ -187,17 +187,36 @@ public sealed class LinkLocalGuardHandler : DelegatingHandler
         throw new OutboundRefusedException(
             $"Refusing to follow a redirect from '{from}' to '{to}': the {request.Method} request " +
             "has a body, and a request with a body is not sent on to another origin. If the site " +
-            "has moved, use its new address.");
+            "has moved, use its new address.",
+            isFinal: true);
     }
 
+    /// <summary>
+    /// Refuses <paramref name="uri"/> unless it is an absolute http(s) or ws(s) address whose name
+    /// resolves and none of whose addresses is link-local.
+    /// </summary>
+    /// <remarks>
+    /// One lookup decides: a name that answers nothing is transient, because it can answer a moment
+    /// later, and the other two refusals are final, because they are the rule.
+    /// </remarks>
+    /// <exception cref="OutboundRefusedException">The request is not sent.</exception>
     private async Task EnsureAllowedAsync(Uri uri, CancellationToken ct)
     {
-        if (await OutboundDestination.IsNotLinkLocalAsync(HandshakeUri(uri).AbsoluteUri, ct, _resolver))
-            return;
+        var target = uri.IsAbsoluteUri ? HandshakeUri(uri) : null;
+        if (target is null || (target.Scheme != Uri.UriSchemeHttp && target.Scheme != Uri.UriSchemeHttps))
+        {
+            _logger.LogWarning("Refusing outbound request: the address is not an absolute http or https address");
+
+            throw new OutboundRefusedException(
+                "Refusing to send the request: a connector reaches only http and https addresses.",
+                isFinal: true);
+        }
+
+        var addresses = await OutboundDestination.ResolveAsync(target.DnsSafeHost, ct, _resolver);
 
         // A name that resolves to nothing fails the check for the same reason a forbidden address
         // does, and saying "link-local" about someone's own mistyped site reads as an accusation.
-        if ((await OutboundDestination.ResolveAsync(uri.DnsSafeHost, ct, _resolver)).Count == 0)
+        if (addresses.Count == 0)
         {
             _logger.LogWarning("Refusing outbound request to {Host}: the name does not resolve", uri.Host);
 
@@ -206,12 +225,16 @@ public sealed class LinkLocalGuardHandler : DelegatingHandler
                 "the site is online.");
         }
 
+        if (addresses.All(address => OutboundDestination.IsAllowed(address, OutboundAddressPolicy.NotLinkLocal)))
+            return;
+
         _logger.LogWarning(
             "Refusing outbound request to {Host}: resolves to a link-local address", uri.Host);
 
         throw new OutboundRefusedException(
             $"Refusing to reach '{uri.Host}': the address is link-local, which no connector " +
-            "target should be.");
+            "target should be.",
+            isFinal: true);
     }
 
     /// <summary>
@@ -232,7 +255,11 @@ public sealed class LinkLocalGuardHandler : DelegatingHandler
     /// True when <paramref name="response"/> is a redirect carrying a usable absolute target.
     /// A relative <c>Location</c> is resolved against the request URI.
     /// </summary>
-    private static bool TryGetRedirect(HttpResponseMessage response, Uri requestUri, out Uri? target)
+    /// <remarks>
+    /// A redirect this does not follow, to another scheme or to a <c>Location</c> that does not
+    /// parse, stops here and keeps the response intact for the caller to report rather than raising.
+    /// </remarks>
+    private bool TryGetRedirect(HttpResponseMessage response, Uri requestUri, out Uri? target)
     {
         target = null;
 
@@ -249,11 +276,16 @@ public sealed class LinkLocalGuardHandler : DelegatingHandler
         if (location is null)
             return false;
 
-        var absolute = location.IsAbsoluteUri ? location : new Uri(requestUri, location);
+        if (!Uri.TryCreate(requestUri, location, out var absolute))
+        {
+            _logger.LogWarning(
+                "Not following a {Status} redirect: the address in its Location did not parse",
+                (int)response.StatusCode);
+            return false;
+        }
 
         // Only http(s) is followed. A redirect to any other scheme, ws(s) included, is not a
-        // connector target; stopping here keeps the response intact for the caller to report
-        // rather than raising.
+        // connector target.
         if (absolute.Scheme != Uri.UriSchemeHttp && absolute.Scheme != Uri.UriSchemeHttps)
             return false;
 

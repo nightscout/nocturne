@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Http.Resilience;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Infrastructure.Outbound;
 using Polly;
 using Polly.Retry;
@@ -61,7 +62,7 @@ public static class RepeatableRequest
         return ValueTask.FromResult(
             IsRepeatable(request)
                 && HasSendsLeft(request!, args.AttemptNumber)
-                && args.Outcome.Exception is not OutboundRefusedException { IsFinal: true }
+                && !ConnectorFaults.IsFinalRefusal(args.Outcome.Exception)
                 && HttpClientResiliencePredicates.IsTransient(args.Outcome)
         );
     }

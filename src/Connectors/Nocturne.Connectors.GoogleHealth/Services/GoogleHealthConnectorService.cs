@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.GoogleHealth.Configurations;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
@@ -12,6 +13,7 @@ using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Health;
+using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.Connectors.GoogleHealth.Services;
 
@@ -267,6 +269,11 @@ public sealed class GoogleHealthConnectorService(
                     await ReadWithRefreshAsync(
                         config, accessToken, active, window.From, window.To, tenantId, result, cancellationToken);
                 }
+                catch (OutboundRefusedException ex) when (ex.IsFinal)
+                {
+                    TrackRefusedRequest(ex, "The historical read");
+                    return Complete(result);
+                }
                 catch (OperationCanceledException ex) when (!CallerCancellation.IsTimeout(ex, cancellationToken))
                 {
                     await TryReduceBackfillWindowAsync(window);
@@ -278,7 +285,8 @@ public sealed class GoogleHealthConnectorService(
                     await TryReduceBackfillWindowAsync(window);
                     throw;
                 }
-                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or TimeoutException)
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or TimeoutException
+                                           && !ConnectorFaults.IsFinalRefusal(ex))
                 {
                     await TryReduceBackfillWindowAsync(window);
                     throw;
@@ -299,7 +307,8 @@ public sealed class GoogleHealthConnectorService(
             logger.LogInformation("Google Health import was cancelled for tenant {TenantId}", tenantId);
             throw;
         }
-        catch (Exception ex) when (ex is GoogleHealthException or HttpRequestException or JsonException or TaskCanceledException)
+        catch (Exception ex) when (ex is GoogleHealthException or HttpRequestException or JsonException or TaskCanceledException
+                                   && !ConnectorFaults.IsFinalRefusal(ex))
         {
             var error = ex as GoogleHealthException ?? new GoogleHealthException(
                 ex is JsonException ? "invalid_google_response" : "google_unavailable",
@@ -312,7 +321,7 @@ public sealed class GoogleHealthConnectorService(
                 error.Message,
                 error.DataType is null ? null : [error.DataType]));
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {
             var diagnosticId = Guid.NewGuid().ToString("N")[..12];
             logger.LogError(ex,
@@ -469,7 +478,7 @@ public sealed class GoogleHealthConnectorService(
                 // Provider failures already carry their safe public code. Anything else is a
                 // local failure (usually PostgreSQL/reconciliation) and must retain its stage and
                 // data type instead of being flattened to an unhelpful generic internal_sync.
-                if (ex is GoogleHealthException or OperationCanceledException)
+                if (ex is GoogleHealthException or OperationCanceledException || ConnectorFaults.IsFinalRefusal(ex))
                     throw;
                 var code = stage.StartsWith("native_", StringComparison.Ordinal)
                     ? "internal_sync_native_write"
