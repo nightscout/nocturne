@@ -16,7 +16,7 @@ namespace Nocturne.API.Tests.Services.Realtime;
 
 /// <summary>
 /// The legacy documents a live write publishes reach the NS v3 storage socket of their collection; a
-/// backfill, a change that names no document, and Nocturne's own settings rows do not.
+/// backfill and a change that names no document do not.
 /// </summary>
 [Trait("Category", "Unit")]
 public class LegacyStorageRecordChangeSubscriberTests
@@ -95,6 +95,20 @@ public class LegacyStorageRecordChangeSubscriberTests
         await PublishAsync(RecordsChanged.Of<Entry>(WriteOrigin.Live, created: [new Entry { Sgv = 120 }]));
 
         VerifyNothingSent();
+    }
+
+    [Theory]
+    [InlineData("ui:settings:theme")]
+    [InlineData("connectors:dexcom")]
+    [InlineData("sample-data:timeline")]
+    public async Task ASettingsDocumentUnderAKeyNocturneOnceKeptForItself_IsSent(string key)
+    {
+        var document = new Settings { Key = key, Value = "x" };
+
+        await PublishAsync(RecordsChanged.Of<Settings>(WriteOrigin.Live, created: [document]));
+
+        _broadcast.Verify(b => b.BroadcastStorageCreateAsync(
+            "settings", It.Is<StorageDocumentEvent>(e => e.Doc == document)), Times.Once);
     }
 
     [Fact]

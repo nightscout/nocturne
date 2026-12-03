@@ -12,9 +12,8 @@ namespace Nocturne.API.Services.Realtime;
 /// profiles and device statuses, which are written as several V4 records and announced whole.
 /// </summary>
 /// <remarks>
-/// A change that deletes more than
-/// <see cref="AuditedBulkDeleteExtensions.BroadcastMaterializationCap"/> documents is sent as one
-/// <see cref="StorageBulkDeleteEvent"/> rather than one event per document.
+/// A change that deletes more than <see cref="AuditedBulkDeleteExtensions.BroadcastMaterializationCap"/>
+/// documents is sent as one <see cref="StorageBulkDeleteEvent"/> rather than one event per document.
 /// </remarks>
 internal sealed class LegacyStorageRecordChangeSubscriber(ISignalRBroadcastService broadcast) : IRecordChangeSubscriber
 {

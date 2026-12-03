@@ -16,7 +16,7 @@ namespace Nocturne.API.Tests.Services.Profiles;
 
 /// <summary>
 /// Coverage for the storage layout of <see cref="UISettingsService"/>: one owning column per value,
-/// the aggregate assembled on read, and alarm configuration copies an earlier layout left in the
+/// and the aggregate assembled on read, which never takes an alarm configuration from the
 /// notifications column.
 /// </summary>
 [Trait("Category", "Unit")]

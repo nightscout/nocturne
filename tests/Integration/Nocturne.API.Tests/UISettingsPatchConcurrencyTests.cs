@@ -98,6 +98,23 @@ public class UISettingsPatchConcurrencyTests : ApiIntegrationTestBase
         await AssertProfileAndVolumeBothLandedAsync();
     }
 
+    [Fact]
+    public async Task SaveSettingsAsyncAfterAnUncommittedFirstPatch_WaitsAndLands()
+    {
+        await ClearSettingsAsync();
+
+        await RaceAsync(
+            service => service.PatchSectionAsync<FeatureSettings>(
+                UISettingsSections.Features, Parse("""{"display":{"focusHours":6}}""")),
+            service => service.SaveSettingsAsync(new UISettingsConfiguration
+            {
+                Features = new FeatureSettings { Display = new DisplaySettings { FocusHours = 9 } },
+            }));
+
+        var stored = await StoredAsync<FeatureSettings>(UISettingsSections.Features);
+        stored.Display.FocusHours.Should().Be(9);
+    }
+
     private async Task AssertProfileAndVolumeBothLandedAsync()
     {
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);

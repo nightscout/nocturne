@@ -17,7 +17,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
         /// The <c>channels</c> of an alarm configuration are dropped: no read has served them since they left
         /// the model, and they could hold Pushover credentials. An alarm configuration an earlier layout left
         /// only in the notifications row is moved to <c>alarm_configuration</c>. A row whose value does not
-        /// read as what its key names is not moved. FORCE ROW LEVEL SECURITY binds the migrator too, hence the
+        /// read as what its key names is not moved, with a warning in the migration log. FORCE ROW LEVEL SECURITY binds the migrator too, hence the
         /// per-tenant GUC. The moved rows no longer match, so a second run changes nothing.
         /// </remarks>
         internal const string UpSql = $"""
@@ -95,7 +95,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                             END CASE;
                         EXCEPTION
                             WHEN data_exception OR not_null_violation THEN
-                                NULL;
+                                RAISE WARNING 'Settings row % of tenant % not moved: %', r.key, t.id, SQLERRM;
                         END;
                     END LOOP;
 
@@ -113,9 +113,13 @@ namespace Nocturne.Infrastructure.Data.Migrations
             """;
 
         /// <summary>
-        /// Puts each tenant's moved settings back into <c>settings</c> under the keys they had. A key a v3
-        /// document has taken since keeps the document.
+        /// Puts each tenant's moved settings back into <c>settings</c> under the keys they had.
         /// </summary>
+        /// <remarks>
+        /// The earlier schema reads every row under the three prefixes as Nocturne's own and hides it from
+        /// v3, so a v3 document stored under one of them since is deleted first: left in place it would
+        /// stand in for the tenant's own setting.
+        /// </remarks>
         internal const string DownSql = $"""
             DO $$
             DECLARE
@@ -124,23 +128,27 @@ namespace Nocturne.Infrastructure.Data.Migrations
                 FOR t IN SELECT id FROM tenants ORDER BY id LOOP
                     PERFORM set_config('app.current_tenant_id', t.id::text, true);
 
+                    DELETE FROM settings
+                    WHERE tenant_id = t.id
+                      AND (key LIKE 'ui:settings:%' OR key LIKE 'connectors:%' OR key LIKE 'sample-data:%');
+
                     INSERT INTO settings (tenant_id, id, key, value, mills, srv_created, srv_modified, is_active, app)
                     SELECT t.id, {AddJobLedger.UuidV7}, moved.key, moved.value::text,
                            (extract(epoch FROM now()) * 1000)::bigint, now(), now(), true, 'nocturne-api'
                     FROM (
-                        SELECT 'ui:settings:devices' AS key, devices AS value FROM ui_settings
-                        UNION ALL SELECT 'ui:settings:algorithm', algorithm FROM ui_settings
-                        UNION ALL SELECT 'ui:settings:features', features FROM ui_settings
-                        UNION ALL SELECT 'ui:settings:notifications', notifications FROM ui_settings
-                        UNION ALL SELECT 'ui:settings:services', services FROM ui_settings
-                        UNION ALL SELECT 'ui:settings:dataquality', data_quality FROM ui_settings
-                        UNION ALL SELECT 'ui:settings:notifications:alarms', alarm_configuration FROM ui_settings
+                        SELECT 'ui:settings:devices' AS key, devices AS value FROM ui_settings WHERE tenant_id = t.id
+                        UNION ALL SELECT 'ui:settings:algorithm', algorithm FROM ui_settings WHERE tenant_id = t.id
+                        UNION ALL SELECT 'ui:settings:features', features FROM ui_settings WHERE tenant_id = t.id
+                        UNION ALL SELECT 'ui:settings:notifications', notifications FROM ui_settings WHERE tenant_id = t.id
+                        UNION ALL SELECT 'ui:settings:services', services FROM ui_settings WHERE tenant_id = t.id
+                        UNION ALL SELECT 'ui:settings:dataquality', data_quality FROM ui_settings WHERE tenant_id = t.id
+                        UNION ALL SELECT 'ui:settings:notifications:alarms', alarm_configuration FROM ui_settings WHERE tenant_id = t.id
                         UNION ALL SELECT 'connectors:myfitnesspal:matching-settings', jsonb_build_object(
                             'matchTimeWindowMinutes', match_time_window_minutes,
                             'matchCarbTolerancePercent', match_carb_tolerance_percent,
                             'matchCarbToleranceGrams', match_carb_tolerance_grams,
                             'enableMatchNotifications', enable_match_notifications)
-                            FROM myfitnesspal_matching_settings
+                            FROM myfitnesspal_matching_settings WHERE tenant_id = t.id
                         UNION ALL SELECT 'sample-data:timeline', jsonb_build_object(
                             'FirstDay', to_char(first_day, 'YYYY-MM-DD') || 'T00:00:00',
                             'SeedEnd', to_char(seed_end AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
@@ -148,10 +156,9 @@ namespace Nocturne.Infrastructure.Data.Migrations
                             'ZoneId', zone_id,
                             'DataSource', data_source,
                             'ArchetypeKey', archetype_key)
-                            FROM sample_data_timelines
+                            FROM sample_data_timelines WHERE tenant_id = t.id
                     ) moved
-                    WHERE moved.value IS NOT NULL
-                    ON CONFLICT DO NOTHING;
+                    WHERE moved.value IS NOT NULL;
                 END LOOP;
             END $$;
             """;

@@ -8,7 +8,8 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 
 /// <summary>
 /// Runs <c>MoveNocturneSettingsOutOfV3Settings</c> on a real PostgreSQL as the migrator over settings rows
-/// stored in two tenants before it, then reads every table it touches as each tenant.
+/// stored in two tenants before it, then reads every table it touches as each tenant; runs its data step
+/// a second time; then migrates back down over a v3 document stored under one of the old keys.
 /// </summary>
 public class MoveNocturneSettingsOutOfV3SettingsFixture : IAsyncLifetime
 {
@@ -28,6 +29,8 @@ public class MoveNocturneSettingsOutOfV3SettingsFixture : IAsyncLifetime
     internal List<(DateTime FirstDay, DateTime SeedEnd, DateTime WrittenThrough, string Zone, string Source, string? Archetype)>
         TimelineAfter { get; private set; } = [];
     internal List<string> SettingsKeysAfterSecondRun { get; private set; } = [];
+    internal Dictionary<string, string?> UISettingsAfterSecondRun { get; private set; } = [];
+    internal Dictionary<Guid, Dictionary<string, string>> SettingsAfterDown { get; } = [];
 
     public async Task InitializeAsync()
     {
@@ -84,14 +87,24 @@ public class MoveNocturneSettingsOutOfV3SettingsFixture : IAsyncLifetime
         await NpgsqlTestCommands.ExecuteAsync(_migrator,
             MoveNocturneSettingsOutOfV3Settings.UpSql);
         SettingsKeysAfterSecondRun = await SettingsKeysAsync(TenantA);
+        UISettingsAfterSecondRun = await UISettingsAsync(TenantA);
+
+        await InsertAsync(TenantA, "ui:settings:notifications:alarms", """{"globalVolume":1,"by":"v3"}""");
+        await MigrateAsync(PriorMigration);
+        foreach (var tenant in new[] { TenantA, TenantB })
+        {
+            SettingsAfterDown[tenant] = (await NpgsqlTestCommands.QueryAsTenantAsync(
+                    _migrator, tenant, "SELECT key, value FROM settings", r => (Key: r.GetString(0), Value: r.GetString(1))))
+                .ToDictionary(r => r.Key, r => r.Value);
+        }
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
 
-    private async Task MigrateAsync()
+    private async Task MigrateAsync(string? target = null)
     {
         await using var context = new NocturneDbContext(TestContexts.MigrationsOptions(_migrator));
-        await context.GetService<IMigrator>().MigrateAsync();
+        await context.GetService<IMigrator>().MigrateAsync(target);
     }
 
     private Task InsertAsync(Guid tenant, string key, string value, bool active = true) =>
@@ -199,9 +212,41 @@ public class MoveNocturneSettingsOutOfV3SettingsTests(MoveNocturneSettingsOutOfV
     }
 
     [Fact]
-    public void A_second_run_moves_nothing_twice_and_clears_a_row_written_since()
+    public void A_second_run_moves_a_row_written_since_and_clears_it()
     {
         fixture.SettingsKeysAfterSecondRun.Should().Equal("aaps_clientcontrol_wizard_c1");
+        Read(fixture.UISettingsAfterSecondRun["features"]).GetProperty("display").GetProperty("focusHours")
+            .GetInt32().Should().Be(1);
+    }
+
+    [Fact]
+    public void Down_puts_each_tenants_settings_back_under_their_keys()
+    {
+        fixture.SettingsAfterDown[A].Keys.Should().BeEquivalentTo(
+        [
+            "aaps_clientcontrol_wizard_c1",
+            "ui:settings:devices", "ui:settings:algorithm", "ui:settings:features", "ui:settings:services",
+            "ui:settings:dataquality", "ui:settings:notifications", "ui:settings:notifications:alarms",
+            "connectors:myfitnesspal:matching-settings", "sample-data:timeline",
+        ]);
+        fixture.SettingsAfterDown[B].Keys.Should().BeEquivalentTo(
+            ["ui:settings:notifications", "ui:settings:notifications:alarms"]);
+
+        Read(fixture.SettingsAfterDown[B]["ui:settings:notifications:alarms"])
+            .GetProperty("globalVolume").GetInt32().Should().Be(33);
+        Read(fixture.SettingsAfterDown[A]["connectors:myfitnesspal:matching-settings"])
+            .GetProperty("matchTimeWindowMinutes").GetInt32().Should().Be(17);
+        Read(fixture.SettingsAfterDown[A]["sample-data:timeline"])
+            .GetProperty("ZoneId").GetString().Should().Be("Australia/Sydney");
+    }
+
+    [Fact]
+    public void Down_puts_the_tenants_own_setting_back_over_a_v3_document_under_its_key()
+    {
+        var alarms = Read(fixture.SettingsAfterDown[A]["ui:settings:notifications:alarms"]);
+
+        alarms.GetProperty("globalVolume").GetInt32().Should().Be(80);
+        alarms.TryGetProperty("by", out _).Should().BeFalse();
     }
 
     public static TheoryData<Guid> Tenants() => new() { A, B };
