@@ -239,12 +239,13 @@ public class SleepSessionRepository : ISleepSessionRepository
 
     /// <summary>
     /// Whether an erased session's block holds <paramref name="entity"/>'s source record, so it may not
-    /// be written again (<see cref="RecreationBlockStore"/>).
+    /// be written again (<see cref="RecreationBlockStore"/>). A session is the source's record, so only a
+    /// block from the same source holds it, as the source-record lock and the unique index read it.
     /// </summary>
     private static async Task<bool> IsBlockedAsync(NocturneDbContext ctx, SleepSessionEntity entity, CancellationToken ct) =>
         (!string.IsNullOrEmpty(entity.OriginalId)
-         && (await ctx.HeldKeysAsync<SleepSessionEntity>(RecreationBlockKind.OriginalId, [entity.OriginalId], ct)).Count > 0)
-        || (await ctx.HeldKeysAsync<SleepSessionEntity>(RecreationBlockKind.Id, [entity.Id.ToString()], ct)).Count > 0;
+         && (await ctx.HeldKeysFromAsync<SleepSessionEntity>(RecreationBlockKind.OriginalId, [entity.OriginalId], entity.Source, ct)).Count > 0)
+        || (await ctx.HeldKeysFromAsync<SleepSessionEntity>(RecreationBlockKind.Id, [entity.Id.ToString()], entity.Source, ct)).Count > 0;
 
     /// <summary>The primary-key half of the sleep-session key lock, taken last.</summary>
     private static Task LockIdAsync(NocturneDbContext ctx, Guid id, CancellationToken ct) =>

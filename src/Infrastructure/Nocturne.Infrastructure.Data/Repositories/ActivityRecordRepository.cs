@@ -51,6 +51,7 @@ public sealed class ActivityRecordRepository(INocturneDbContextFactory contexts,
     }
 
     /// <inheritdoc />
+    /// <remarks>A stored block counts as a user tombstone (<see cref="RecreationBlockStore"/>), as the write path counts it.</remarks>
     public async Task<bool> IsDeletedByUserAsync(string id, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
@@ -60,8 +61,18 @@ public sealed class ActivityRecordRepository(INocturneDbContextFactory contexts,
                 .AnyAsync(RecordIdKey.MatchingLegacy<StateSpanEntity>(id), ct)
             || await db.UserTombstones<SleepSessionEntity>().AnyAsync(RecordIdKey.Matching<SleepSessionEntity>(id), ct)
             || await db.UserTombstones<HeartRateEntity>().AnyAsync(RecordIdKey.Matching<HeartRateEntity>(id), ct)
-            || await db.UserTombstones<StepCountEntity>().AnyAsync(RecordIdKey.Matching<StepCountEntity>(id), ct);
+            || await db.UserTombstones<StepCountEntity>().AnyAsync(RecordIdKey.Matching<StepCountEntity>(id), ct)
+            || await IsHeldAsync<StateSpanEntity>(db, RecreationBlockKind.LegacyId, id, ct)
+            || await IsHeldAsync<SleepSessionEntity>(db, RecreationBlockKind.OriginalId, id, ct)
+            || await IsHeldAsync<HeartRateEntity>(db, RecreationBlockKind.OriginalId, id, ct)
+            || await IsHeldAsync<StepCountEntity>(db, RecreationBlockKind.OriginalId, id, ct);
     }
+
+    /// <summary>Whether a block of <typeparamref name="TEntity"/>'s table holds <paramref name="id"/> as <paramref name="kind"/> or as the row id derived from it.</summary>
+    private static async Task<bool> IsHeldAsync<TEntity>(NocturneDbContext db, string kind, string id, CancellationToken ct)
+        where TEntity : class =>
+        (await db.HeldKeysAsync<TEntity>(kind, [id], ct)).Count > 0
+        || (await db.HeldKeysAsync<TEntity>(RecreationBlockKind.Id, [RecordIdKey.ParseIdToGuid(id).ToString()], ct)).Count > 0;
 
     /// <inheritdoc />
     /// <remarks>

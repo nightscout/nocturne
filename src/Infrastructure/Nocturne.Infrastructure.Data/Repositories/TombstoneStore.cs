@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Legacy;
@@ -90,7 +90,9 @@ public sealed class TombstoneStore(INocturneDbContextFactory contexts, IAuditEnt
     /// <summary>
     /// Deletes <paramref name="tombstones"/> again: their history stamp moves, taken as a delete takes it
     /// (<see cref="HistoryHorizon.StampAsync"/>) and written to the column the table's history pages on,
-    /// as <c>AuditedBulkDeleteExtensions</c> moves it.
+    /// as <c>AuditedBulkDeleteExtensions</c> moves it. A user's delete also makes each tombstone the
+    /// system left a user's, so a resync no longer re-creates it, and records a <c>delete</c> audit row
+    /// for each, as a first delete by the user does; a system caller's leaves the flag as it was.
     /// </summary>
     private async Task TouchAsync(IReadOnlyCollection<StoredTombstone> tombstones, CancellationToken ct)
     {
@@ -100,18 +102,54 @@ public sealed class TombstoneStore(INocturneDbContextFactory contexts, IAuditEnt
         await using var db = await contexts.CreateAsync(ct);
         await db.ExecuteInTransactionAsync(async token =>
         {
+            var audit = db.AuditContext;
+            var byUser = !audit.IsSystemMutation();
             var stamp = await HistoryHorizon.StampAsync(db, token);
+            var now = db.NowAtStoredPrecision();
             foreach (var (entityType, ids) in ByTable(db.Model, tombstones))
             {
                 var column = StampColumnOf(entityType);
                 var table = SqlIdentifier.Require(entityType.GetTableName()!, nameof(tombstones));
-                await db.Database.ExecuteSqlRawAsync(
-                    $"UPDATE {table} SET {column} = {{0}} WHERE tenant_id = {{1}} AND deleted_at IS NOT NULL AND id = ANY({{2}})",
-                    [stamp, db.TenantId, ids],
-                    token);
+                var claimed = await db.Database.SqlQueryRaw<Guid>(
+                        $$"""
+                        WITH claimed AS (
+                            SELECT id FROM {{table}}
+                            WHERE tenant_id = {1} AND deleted_at IS NOT NULL AND id = ANY({2}) AND {3} AND NOT deleted_by_user),
+                        touched AS (
+                            UPDATE {{table}} SET {{column}} = {0}, deleted_by_user = deleted_by_user OR {3}
+                            WHERE tenant_id = {1} AND deleted_at IS NOT NULL AND id = ANY({2}))
+                        SELECT id AS "Value" FROM claimed
+                        """,
+                        [stamp, db.TenantId, ids, byUser])
+                    .ToListAsync(token);
+                if (claimed.Count == 0 || !typeof(IAuditable).IsAssignableFrom(entityType.ClrType))
+                    continue;
+
+                foreach (var row in await RowsAsync(db, entityType.ClrType, claimed, token))
+                {
+                    var entry = db.Entry(row);
+                    db.MutationAuditLog.Add(MutationAuditLogEntity.Create(
+                        db.TenantId, audit, MutationAuditInterceptor.EntityName(entityType.ClrType),
+                        AuditedEntityIds.Recorded(entityType.ClrType, MutationAuditInterceptor.GetEntityId(entry), entityIds),
+                        "delete", MutationAuditInterceptor.BuildDeleteSnapshot(entry), now));
+                    entry.State = EntityState.Detached;
+                }
             }
+
+            await db.SaveChangesAsync(token);
         }, ct);
     }
+
+    /// <summary>The deleted rows of <paramref name="clrType"/> with <paramref name="ids"/>, tracked.</summary>
+    private static Task<List<object>> RowsAsync(NocturneDbContext db, Type clrType, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        (Task<List<object>>)RowsOfMethod.MakeGenericMethod(clrType).Invoke(null, [db, ids, ct])!;
+
+    private static readonly System.Reflection.MethodInfo RowsOfMethod =
+        typeof(TombstoneStore).GetMethod(nameof(RowsOfAsync), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+
+    private static async Task<List<object>> RowsOfAsync<T>(NocturneDbContext db, IReadOnlyCollection<Guid> ids, CancellationToken ct)
+        where T : class =>
+        [.. await db.Set<T>().IncludingDeleted().Where(e => ids.Contains(EF.Property<Guid>(e, "Id"))).ToListAsync(ct)];
 
     private static string StampColumnOf(IEntityType entityType)
     {

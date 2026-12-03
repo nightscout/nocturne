@@ -111,11 +111,6 @@ public class FoodRepository : IFoodRepository
         return entity?.Id;
     }
 
-    /// <summary>
-    /// The food <paramref name="id"/> names: its legacy ObjectId, its own UUID, or the id v3 serves
-    /// for it (<see cref="MongoObjectId.Coerce"/>), which is the UUID's 24-hex prefix, or a hash of a
-    /// legacy ObjectId stored in uppercase.
-    /// </summary>
     /// <inheritdoc />
     public async Task<IReadOnlyList<StoredTombstone>> GetFoodTombstonesAsync(
         string id, CancellationToken cancellationToken = default)
@@ -131,6 +126,11 @@ public class FoodRepository : IFoodRepository
             : [];
     }
 
+    /// <summary>
+    /// The food <paramref name="id"/> names: its legacy ObjectId, its own UUID, or the id v3 serves
+    /// for it (<see cref="MongoObjectId.Coerce"/>), which is the UUID's 24-hex prefix, or a hash of a
+    /// legacy ObjectId stored in uppercase.
+    /// </summary>
     private static async Task<FoodEntity?> FindEntityAsync(
         IQueryable<FoodEntity> foods,
         string id,

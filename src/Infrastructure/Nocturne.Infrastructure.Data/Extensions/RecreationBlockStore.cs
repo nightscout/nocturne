@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Entities;
@@ -17,11 +17,30 @@ public static class RecreationBlockStore
     /// The identities in <paramref name="keys"/> of kind <paramref name="kind"/> that a block holds
     /// against <typeparamref name="TEntity"/>'s table.
     /// </summary>
-    public static async Task<IReadOnlySet<string>> HeldKeysAsync<TEntity>(
+    public static Task<IReadOnlySet<string>> HeldKeysAsync<TEntity>(
         this NocturneDbContext db,
         string kind,
         IEnumerable<string> keys,
         CancellationToken ct = default)
+        where TEntity : class =>
+        HeldAsync<TEntity>(db, kind, keys, dataSource: null, ct);
+
+    /// <summary>
+    /// The identities in <paramref name="keys"/> of kind <paramref name="kind"/> that a block of a row
+    /// from <paramref name="dataSource"/> holds against <typeparamref name="TEntity"/>'s table, for a
+    /// table whose identity is unique only within its source.
+    /// </summary>
+    public static Task<IReadOnlySet<string>> HeldKeysFromAsync<TEntity>(
+        this NocturneDbContext db,
+        string kind,
+        IEnumerable<string> keys,
+        string dataSource,
+        CancellationToken ct = default)
+        where TEntity : class =>
+        HeldAsync<TEntity>(db, kind, keys, dataSource, ct);
+
+    private static async Task<IReadOnlySet<string>> HeldAsync<TEntity>(
+        NocturneDbContext db, string kind, IEnumerable<string> keys, string? dataSource, CancellationToken ct)
         where TEntity : class
     {
         var wanted = keys.Where(k => !string.IsNullOrEmpty(k)).Distinct(StringComparer.Ordinal).ToList();
@@ -29,10 +48,11 @@ public static class RecreationBlockStore
             return new HashSet<string>(StringComparer.Ordinal);
 
         var table = TableOf<TEntity>(db);
-        var held = await db.RecreationBlocks.AsNoTracking()
-            .Where(b => b.RecordTable == table && b.KeyKind == kind && wanted.Contains(b.Key))
-            .Select(b => b.Key)
-            .ToListAsync(ct);
+        var blocks = db.RecreationBlocks.AsNoTracking()
+            .Where(b => b.RecordTable == table && b.KeyKind == kind && wanted.Contains(b.Key));
+        if (dataSource is not null)
+            blocks = blocks.Where(b => b.DataSource == dataSource);
+        var held = await blocks.Select(b => b.Key).ToListAsync(ct);
         return held.ToHashSet(StringComparer.Ordinal);
     }
 

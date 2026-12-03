@@ -593,7 +593,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 || (e.Id >= low && e.Id <= high)
                 || (e.LegacyId != null && e.LegacyId.Length == 36 && EF.Functions.ILike(e.LegacyId, dashed))
                 || (e.LegacyId != null && e.LegacyId.Length == 32 && EF.Functions.ILike(e.LegacyId, dashless)), id)));
-        return found.Count > 0 ? found : await Read(WhereLegacyIdHashesTo(ctx, id));
+        return [.. found.Concat(await Read(WhereLegacyIdHashesTo(ctx, id))).DistinctBy(t => t.Id)];
     }
 
     private static readonly bool IsSyncKeyed = typeof(ISyncDedupable).IsAssignableFrom(typeof(TEntity));

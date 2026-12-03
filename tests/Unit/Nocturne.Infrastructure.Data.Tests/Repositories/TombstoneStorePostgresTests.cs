@@ -25,6 +25,12 @@ public class TombstoneStorePostgresTests(TombstoneStorePostgresTests.Database da
 
     private TombstoneStore Store(Guid tenant) => new(new SuppliedContextFactory(() => Context(tenant)));
 
+    private TombstoneStore SystemStore(Guid tenant) =>
+        new(new SuppliedContextFactory(() => TestContexts.Context(database.AppConnectionString, tenant)));
+
+    private static IQueryable<MutationAuditLogEntity> Deletes(NocturneDbContext db, params Guid[] ids) =>
+        db.MutationAuditLog.Where(a => a.Action == "delete" && a.EntityId != null && ids.Contains(a.EntityId.Value));
+
     private async Task<Guid> SeedTenantAsync()
     {
         var tenant = Guid.NewGuid();
@@ -118,6 +124,49 @@ public class TombstoneStorePostgresTests(TombstoneStorePostgresTests.Database da
         (await db.Boluses.IncludingDeleted().SingleAsync(b => b.Id == bolus.Id)).SysUpdatedAt.Should().BeAfter(LongAgo);
         (await db.CarbIntakes.IncludingDeleted().SingleAsync(c => c.Id == carbs)).SysUpdatedAt
             .Should().BeAfter(LongAgo, "the carbs are the other half of the same document");
+        (await Deletes(db, bolus.Id, carbs).AnyAsync()).Should().BeFalse("the user had already deleted both rows");
+    }
+
+    [Fact]
+    public async Task DeleteAsync_AUsersRepeatDeleteOfASystemDelete_MakesItTheUsers()
+    {
+        var tenant = await SeedTenantAsync();
+        var (bolus, carbs) = await SeedDeletedMealAsync(tenant, "swept-meal", byUser: false);
+
+        (await Store(tenant).DeleteAsync(
+                V3Collection.Treatments, permanent: false, _ => Task.FromResult(false),
+                _ => Task.FromResult<IReadOnlyList<StoredTombstone>>([bolus]), CancellationToken.None))
+            .Should().BeTrue();
+
+        await using var db = Context(tenant);
+        (await db.Boluses.IncludingDeleted().Where(b => b.Id == bolus.Id)
+                .Select(b => EF.Property<bool>(b, NocturneDbContext.DeletedByUserProperty)).SingleAsync())
+            .Should().BeTrue();
+        (await db.CarbIntakes.IncludingDeleted().Where(c => c.Id == carbs)
+                .Select(c => EF.Property<bool>(c, NocturneDbContext.DeletedByUserProperty)).SingleAsync())
+            .Should().BeTrue("the carbs are the other half of the same document");
+        (await Deletes(db, bolus.Id, carbs).Select(a => new { a.EntityId, a.ChangesJson }).ToListAsync())
+            .Should().HaveCount(2).And.OnlyContain(a => a.ChangesJson != null, "the delete records what it deleted, as a first delete does");
+        (await db.GetBlockingLegacyIdsAsync<BolusEntity>(["swept-meal"])).DeletedByUser.Should().BeEquivalentTo(["swept-meal"]);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_ASystemRepeatDelete_LeavesTheFlagAndWritesNoAudit()
+    {
+        var tenant = await SeedTenantAsync();
+        var (bolus, carbs) = await SeedDeletedMealAsync(tenant, "swept-twice", byUser: false);
+
+        await SystemStore(tenant).DeleteAsync(
+            V3Collection.Treatments, permanent: false, _ => Task.FromResult(false),
+            _ => Task.FromResult<IReadOnlyList<StoredTombstone>>([bolus]), CancellationToken.None);
+
+        await using var db = Context(tenant);
+        var row = await db.Boluses.IncludingDeleted().Where(b => b.Id == bolus.Id)
+            .Select(b => new { b.SysUpdatedAt, ByUser = EF.Property<bool>(b, NocturneDbContext.DeletedByUserProperty) })
+            .SingleAsync();
+        row.ByUser.Should().BeFalse();
+        row.SysUpdatedAt.Should().BeAfter(LongAgo);
+        (await Deletes(db, bolus.Id, carbs).AnyAsync()).Should().BeFalse();
     }
 
     [Fact]

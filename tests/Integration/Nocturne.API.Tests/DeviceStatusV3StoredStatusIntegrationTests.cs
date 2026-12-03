@@ -187,6 +187,11 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
 
         (await client.DeleteAsync($"/api/v3/devicestatus/{identifier}")).StatusCode
             .Should().Be(HttpStatusCode.OK, "a repeat delete of a deleted document deletes it again");
+
+        (await client.DeleteAsync($"/api/v3/devicestatus/{identifier}?permanent=true")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.GetAsync($"/api/v3/devicestatus/{identifier}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.PostAsJsonAsync("/api/v4/device-status/pump", new[] { pump })).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await ListV4Async(client, "pump", device)).Should().BeEmpty("the erasure's block holds the connector's sync key");
     }
 
     /// <summary>
