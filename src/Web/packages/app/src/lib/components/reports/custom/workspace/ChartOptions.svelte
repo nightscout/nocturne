@@ -16,9 +16,9 @@
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
   import Plus from "@lucide/svelte/icons/plus";
   import X from "@lucide/svelte/icons/x";
+  import { minutesText } from "#lib/utils/count-phrases.svelte.js";
   import DateSpanField from "./DateSpanField.svelte";
   import {
-    minutesText,
     windowText,
     type Workspace,
   } from "./workspace.svelte.js";

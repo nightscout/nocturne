@@ -27,6 +27,7 @@
     isCategoryChecked,
     getTrackerName,
   } from "#lib/clock-builder/index.js";
+  import { hoursText } from "#lib/utils/count-phrases.svelte.js";
   import TextStyleControls from "./TextStyleControls.svelte";
 
   interface Props {
@@ -129,7 +130,7 @@
           <Select.Content>
             {#each [1, 3, 6, 12, 24] as h (h)}
               <Select.Item value={String(h)}>
-                {h} hour{h > 1 ? "s" : ""}
+                {hoursText(h)}
               </Select.Item>
             {/each}
           </Select.Content>
@@ -348,7 +349,7 @@
             <Select.Content>
               {#each [1, 3, 6, 12, 24] as h (h)}
                 <Select.Item value={String(h)}>
-                  {h} hour{h > 1 ? "s" : ""}
+                  {hoursText(h)}
                 </Select.Item>
               {/each}
             </Select.Content>

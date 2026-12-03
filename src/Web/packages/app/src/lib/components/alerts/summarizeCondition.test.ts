@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { AlertComparisonOperator } from "@nocturne/api-client";
 import { AlertLimitFact, AlertWeekday, AlertWindowExtreme, defaultPayload, ForecastCurve, GlucoseBucket, PumpModeState, SensorState, StateSpanCategory, TransmitterBatteryMetric, type ConditionNode, type PredictedCondition } from "./types";
 import { alertWeekdayLabel, summarizeCondition } from "./summarizeCondition.svelte";
 import { LEAF_FACTS } from "./factCatalog";
@@ -453,6 +454,91 @@ describe("summarizeCondition", () => {
 		expect(summarizeCondition(node)).toBe("Alert abcdef firing");
 	});
 
+  it("writes a count of one in the singular and a larger count in the plural", () => {
+    const sustained = (minutes: number): ConditionNode => ({
+      type: "sustained",
+      sustained: { minutes, child: defaultPayload("threshold") },
+    });
+    expect(summarizeCondition(sustained(1))).toBe(
+      "Glucose below 70 mg/dL for 1 minute"
+    );
+    expect(summarizeCondition(sustained(60))).toBe(
+      "Glucose below 70 mg/dL for 1 hour"
+    );
+    expect(summarizeCondition(sustained(90))).toBe(
+      "Glucose below 70 mg/dL for 90 minutes"
+    );
+    expect(
+      summarizeCondition({
+        type: "site_age",
+        site_age: { operator: ">=", minutes: 1440 },
+      })
+    ).toBe("Site age ≥ 1 day");
+    expect(
+      summarizeCondition({
+        type: "site_age",
+        site_age: { operator: ">=", minutes: 0 },
+      })
+    ).toBe("Site age ≥ 0 minutes");
+    expect(
+      summarizeCondition({
+        type: "loop_stale",
+        loop_stale: { operator: ">", minutes: 1 },
+      })
+    ).toBe("Loop stale > 1 minute");
+    expect(
+      summarizeCondition({
+        type: "loop_enaction_stale",
+        loop_enaction_stale: { operator: ">", minutes: 60 },
+      })
+    ).toBe("Loop enaction stale > 1 hour");
+    expect(
+      summarizeCondition({
+        type: "signal_loss",
+        signal_loss: { timeout_minutes: 1 },
+      })
+    ).toBe("No data for at least 1 minute");
+    expect(
+      summarizeCondition({
+        type: "time_since_last_carb",
+        time_since_last_carb: {
+          operator: AlertComparisonOperator.Gt,
+          minutes: 90,
+        },
+      })
+    ).toBe("Time since last carb > 90 minutes");
+    expect(
+      summarizeCondition({
+        type: "time_since_last_bolus",
+        time_since_last_bolus: {
+          operator: AlertComparisonOperator.Gt,
+          minutes: 120,
+        },
+      })
+    ).toBe("Time since last bolus > 2 hours");
+    const transmitterAge = (
+      value: number,
+      clear_margin?: number
+    ): ConditionNode => ({
+      type: "transmitter_battery",
+      transmitter_battery: {
+        metric: TransmitterBatteryMetric.Days,
+        operator: ">=",
+        value,
+        clear_margin,
+      },
+    });
+    expect(summarizeCondition(transmitterAge(1))).toBe(
+      "Transmitter age ≥ 1 day"
+    );
+    expect(summarizeCondition(transmitterAge(90))).toBe(
+      "Transmitter age ≥ 90 days"
+    );
+    expect(summarizeCondition(transmitterAge(90, 1))).toBe(
+      "Transmitter age ≥ 90 days, clear margin 1 day"
+    );
+  });
+
 	it("renders tracker age with hour-aligned minutes as hours", () => {
 		const node: ConditionNode = {
 			type: "tracker_age",
@@ -465,17 +551,21 @@ describe("summarizeCondition", () => {
 		expect(summarizeCondition(node)).toBe("Tracker age ≥ 48 hours");
 	});
 
-	it("keeps the sign on a negative tracker age", () => {
-		const node: ConditionNode = {
-			type: "tracker_age",
-			tracker_age: {
-				tracker_definition_id: "abc-123",
-				operator: "<=",
-				minutes: -120,
-			},
-		};
-		expect(summarizeCondition(node)).toBe("Tracker age ≤ -2 hours");
-	});
+  it("keeps the sign on a negative tracker age", () => {
+    const node: ConditionNode = {
+      type: "tracker_age",
+      tracker_age: {
+        tracker_definition_id: "abc-123",
+        operator: "<=",
+        minutes: -120,
+      },
+    };
+    expect(summarizeCondition(node)).toBe("Tracker age ≤ -2 hours");
+    node.tracker_age!.minutes = -60;
+    expect(summarizeCondition(node)).toBe("Tracker age ≤ -1 hour");
+    node.tracker_age!.minutes = -1;
+    expect(summarizeCondition(node)).toBe("Tracker age ≤ -1 minute");
+  });
 
 	it("renders DND with sustained duration", () => {
 		const node: ConditionNode = {
