@@ -7,7 +7,8 @@ namespace Nocturne.API.Services.Wrapped;
 /// <summary>
 /// Picks the year's archetype from the glucose summary, the meal summary and growth: each archetype scores how far
 /// the person stands out on its figure, in percentage points, and the highest score wins (the earlier archetype on a
-/// tie). With no other score, a person with readings is a <see cref="WrappedArchetype.SteadyHand"/>.
+/// tie). Only a score above zero qualifies, so an archetype never names a strength that is the person's weakness
+/// (a Steady Hand needs CV below <see cref="StableCvPercent"/>); with none, there is no archetype.
 /// </summary>
 public static class WrappedArchetypes
 {
@@ -39,10 +40,10 @@ public static class WrappedArchetypes
         if (summary is null)
             return null;
 
-        var scores = Scores(summary, meals, growth);
-        var archetype = scores.Count == 0
-            ? WrappedArchetype.SteadyHand
-            : scores.OrderByDescending(s => s.Score).ThenBy(s => s.Archetype).First().Archetype;
+        var qualifying = Scores(summary, meals, growth).Where(s => s.Score > 0).ToList();
+        if (qualifying.Count == 0)
+            return null;
+        var archetype = qualifying.OrderByDescending(s => s.Score).ThenBy(s => s.Archetype).First().Archetype;
         return new WrappedArchetypePayload(archetype, Traits(archetype, summary, meals, growth));
     }
 

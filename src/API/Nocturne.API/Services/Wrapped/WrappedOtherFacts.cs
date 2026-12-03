@@ -194,12 +194,15 @@ public static class WrappedOtherFacts
     public static IReadOnlyList<WrappedRoute> RoutesFor(string? region) =>
         region is not null && RegionRoutes.TryGetValue(region, out var routes) ? routes : WorldRoutes;
 
-    /// <summary>The country of a region format such as <c>en-AU</c>, or null.</summary>
+    /// <summary>The country of a region format such as <c>en-AU</c>; null for a bare language such as <c>fr</c>.</summary>
     public static string? RegionOfFormat(string? regionFormat)
     {
         if (string.IsNullOrWhiteSpace(regionFormat))
             return null;
-        var last = regionFormat.Split('-', '_')[^1];
+        var tags = regionFormat.Split('-', '_');
+        if (tags.Length < 2)
+            return null;
+        var last = tags[^1];
         return last.Length == 2 && last.All(char.IsLetter) ? last.ToUpperInvariant() : null;
     }
 
@@ -214,7 +217,9 @@ public static class WrappedOtherFacts
 
     /// <summary>
     /// The zones the person spent the window's days in, from their timezone timeline: a day is in the zone in effect at
-    /// its local noon in the home zone. Null with fewer than two zones.
+    /// its local noon in <paramref name="zone"/>. A day counts as away only when that zone's UTC offset then differs
+    /// from home's, so an alias or a fixed offset an uploader sends for home is not a trip. Home is
+    /// <paramref name="zone"/>, unless another zone held more days. Null with fewer than two zones.
     /// </summary>
     /// <remarks><paramref name="timeline"/>: entries in any order; a day before the first is in <paramref name="zone"/>.</remarks>
     public static WrappedTimeZonesPayload? TimeZones(
@@ -227,17 +232,23 @@ public static class WrappedOtherFacts
             .ToList();
         var fallback = Iana(zone.Id) ?? zone.Id;
         var days = new string[window.DayCount];
+        var noons = new DateTime[window.DayCount];
         for (var d = 0; d < days.Length; d++)
         {
-            var noon = TimeZoneHelper.ConvertTimeToUtc(window.DateOf(d).ToDateTime(new TimeOnly(12, 0)), zone);
-            var current = entries.LastOrDefault(e => e.From <= noon);
+            noons[d] = TimeZoneHelper.ConvertTimeToUtc(window.DateOf(d).ToDateTime(new TimeOnly(12, 0)), zone);
+            var current = entries.LastOrDefault(e => e.From <= noons[d]);
             days[d] = current.Zone ?? fallback;
         }
 
-        var counts = days.GroupBy(z => z, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        if (days.Length == 0)
+            return null;
+        FoldInto(fallback);
+        var home = Counts().OrderByDescending(c => c.Value).ThenBy(c => c.Key == fallback ? 0 : 1)
+            .ThenBy(c => c.Key, StringComparer.Ordinal).First().Key;
+        FoldInto(home);
+        var counts = Counts();
         if (counts.Count < 2)
             return null;
-        var home = counts.OrderByDescending(c => c.Value).ThenBy(c => c.Key == fallback ? 0 : 1).ThenBy(c => c.Key, StringComparer.Ordinal).First().Key;
 
         var zones = counts.Keys
             .Select(z => new WrappedZone(z, OffsetMinutes(z, window.DateOf(Array.IndexOf(days, z)))))
@@ -256,6 +267,18 @@ public static class WrappedOtherFacts
             d = end;
         }
         return new WrappedTimeZonesPayload(counts.Count, home, zones, trips);
+
+        Dictionary<string, int> Counts() =>
+            days.GroupBy(z => z, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+
+        void FoldInto(string target)
+        {
+            for (var d = 0; d < days.Length; d++)
+            {
+                if (days[d] != target && OffsetMinutesAt(days[d], noons[d]) == OffsetMinutesAt(target, noons[d]))
+                    days[d] = target;
+            }
+        }
     }
 
     private static string? Iana(string? zoneId) =>
@@ -266,9 +289,14 @@ public static class WrappedOtherFacts
             ? (int)tz.GetUtcOffset(date.ToDateTime(new TimeOnly(12, 0))).TotalMinutes
             : 0;
 
+    private static int? OffsetMinutesAt(string zoneId, DateTime utc) =>
+        TimeZoneHelper.TryGetTimeZoneInfoFromId(zoneId, out var tz) ? (int)tz.GetUtcOffset(utc).TotalMinutes : null;
+
     /// <summary>
-    /// The heart's beats over the window: each minute average stands for one minute of beats. Null with a heart rate
-    /// on fewer than <see cref="MinimumTrackedDays"/> days, or no readings to divide by.
+    /// The heart's beats over the window: each minute average stands for one minute of beats, shared over the glucose
+    /// readings of the hours with a heart rate (<see cref="ReadingsInHours"/>), so a watch worn for part of the year is
+    /// not divided by the whole year's readings. Null with a heart rate on fewer than <see cref="MinimumTrackedDays"/>
+    /// days, or no readings to divide by.
     /// </summary>
     public static WrappedHeartbeatsPayload? Heartbeats(double beats, int daysWithHeartRate, int readings)
     {
@@ -278,14 +306,29 @@ public static class WrappedOtherFacts
         return new WrappedHeartbeatsPayload(total, (int)Math.Round(beats / readings, MidpointRounding.AwayFromZero));
     }
 
+    /// <summary>
+    /// How many of <paramref name="readingMills"/> fall in <c>[fromMills, toMills)</c> and in one of
+    /// <paramref name="hours"/> (<see cref="HeartbeatTally.Hours"/>).
+    /// </summary>
+    public static int ReadingsInHours(IEnumerable<long> readingMills, IReadOnlySet<long> hours, long fromMills, long toMills) =>
+        readingMills.Count(m => m >= fromMills && m < toMills && hours.Contains(HourOf(m)));
+
+    private static long HourOf(long mills) => Math.DivRem(mills, HourMs, out var rest) - (rest < 0 ? 1 : 0);
+
+    private const long HourMs = 3_600_000;
+
     /// <summary>Adds the minute averages up as they are read, so a year of them is never held at once.</summary>
     public sealed class HeartbeatTally(WrappedWindow window, TimeZoneInfo zone)
     {
         private readonly HashSet<int> _days = [];
+        private readonly HashSet<long> _hours = [];
 
         public double Beats { get; private set; }
 
         public int Days => _days.Count;
+
+        /// <summary>The UTC hours, as hours since the Unix epoch, with a minute average.</summary>
+        public IReadOnlySet<long> Hours => _hours;
 
         public void Add(WrappedHeartMinute minute)
         {
@@ -293,6 +336,7 @@ public static class WrappedOtherFacts
                 return;
             Beats += minute.Bpm;
             _days.Add(day);
+            _hours.Add(HourOf(minute.Mills));
         }
     }
 
@@ -335,8 +379,8 @@ public static class WrappedOtherFacts
     }
 
     /// <summary>
-    /// The people with access other than the owners, by when they joined, and the one among them who acknowledged
-    /// the most alerts. Null when no one else has access. A membership whose access has ended is still listed: the
+    /// The people with access other than the owners, by when they joined (the first <see cref="MaxCrew"/> named, all
+    /// counted), and the one among them who acknowledged the most alerts. Null when no one else has access. A membership whose access has ended is still listed: the
     /// person was part of the year.
     /// </summary>
     /// <remarks><paramref name="acknowledgements"/>: the alerts acknowledged in the window; null when the caller may not read alerts.</remarks>
@@ -350,7 +394,6 @@ public static class WrappedOtherFacts
             .Select(m => (Member: m, Name: NameOf(m)))
             .Where(p => p.Name is not null)
             .DistinctBy(p => p.Name!, StringComparer.OrdinalIgnoreCase)
-            .Take(MaxCrew)
             .ToList();
         if (people.Count == 0)
             return null;
@@ -373,7 +416,7 @@ public static class WrappedOtherFacts
             if (hero is null || candidate.Times > hero.Times || (candidate.Times == hero.Times && candidate.MedianSeconds < hero.MedianSeconds))
                 hero = candidate;
         }
-        return new WrappedCrewPayload([.. people.Select(p => new WrappedPerson(p.Name!))], acks.Count, hero);
+        return new WrappedCrewPayload([.. people.Take(MaxCrew).Select(p => new WrappedPerson(p.Name!))], people.Count, acks.Count, hero);
     }
 
     /// <summary>The member's name as the app shows it: their label, else their name, else their username.</summary>

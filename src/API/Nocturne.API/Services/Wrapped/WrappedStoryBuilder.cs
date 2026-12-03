@@ -129,9 +129,16 @@ public static class WrappedStoryBuilder
         Add(WrappedSlideKind.PreBolus, t?.PreBolus is { } pb ? new WrappedPreBolusPayload(pb.Count, pb.Percent, pb.TypicalMinutes, pb.LeadMinutes) : null, (s, p) => s with { PreBolus = p });
         Add(WrappedSlideKind.Walks, t?.Walks is { } w ? new WrappedWalksPayload(w.Count, w.Percent, w.SmallerRiseMgdl, w.WithWalk, w.Without) : null, (s, p) => s with { Walks = p });
 
-        Add(WrappedSlideKind.Favourite, g.Favourite is { } fav ? new WrappedFavouritePayload(fav.Value, fav.Times) : null, (s, p) => s with { Favourite = p });
-        Add(WrappedSlideKind.NeverSeen, g.NeverSeen is { } ns ? new WrappedNeverSeenPayload(ns.Value, ns.Seen, ns.Of) : null, (s, p) => s with { NeverSeen = p });
-        Add(WrappedSlideKind.RepeatedDigits, g.RepeatedDigits is { } rd ? new WrappedRepeatedDigitsPayload(rd.Values, rd.Counts, rd.Labels, rd.Times) : null, (s, p) => s with { RepeatedDigits = p });
+        var (wide, inRange) = (g.Histogram, g.InRangeHistogram);
+        Add(WrappedSlideKind.Favourite, g.Favourite is { } fav
+            ? new WrappedFavouritePayload(fav.Value, fav.Times, wide.From, wide.Step, wide.Counts)
+            : null, (s, p) => s with { Favourite = p });
+        Add(WrappedSlideKind.NeverSeen, g.NeverSeen is { } ns
+            ? new WrappedNeverSeenPayload(ns.Value, ns.Seen, ns.Of, inRange.From, inRange.Step, inRange.Counts)
+            : null, (s, p) => s with { NeverSeen = p });
+        Add(WrappedSlideKind.RepeatedDigits, g.RepeatedDigits is { } rd
+            ? new WrappedRepeatedDigitsPayload(rd.Values, rd.Counts, rd.Labels, rd.Times, wide.From, wide.Step, wide.Counts)
+            : null, (s, p) => s with { RepeatedDigits = p });
         Add(WrappedSlideKind.DateMatch, parts.Unit == WrappedUnit.Mmol && g.DateMatch is { } dm
             ? new WrappedDateMatchPayload(dm.Count, dm.Days, new WrappedDayValue(dm.Example.Day, dm.Example.Value)) : null, (s, p) => s with { DateMatch = p });
         Add(WrappedSlideKind.ClockMatch, g.ClockMatch is { } cm
@@ -144,8 +151,8 @@ public static class WrappedStoryBuilder
         Add(WrappedSlideKind.Milestone, g.Milestone is { } ms ? new WrappedMilestonePayload(ms.Nth, ms.At, ms.Mgdl) : null, (s, p) => s with { Milestone = p });
         Add(WrappedSlideKind.FlattestHour, g.FlattestHour is { } fh
             ? new WrappedFlattestHourPayload(fh.Date, fh.Day, fh.StartMinute, fh.MovedMgdl, fh.Trace) : null, (s, p) => s with { FlattestHour = p });
-        Add(WrappedSlideKind.CarbNumber, t?.CarbNumber is { } cn ? new WrappedCarbNumberPayload(cn.Grams, cn.Times, cn.Amounts) : null, (s, p) => s with { CarbNumber = p });
-        Add(WrappedSlideKind.SignatureBolus, t?.SignatureBolus is { } sb ? new WrappedSignatureBolusPayload(sb.Units, sb.Times, sb.Sizes) : null, (s, p) => s with { SignatureBolus = p });
+        Add(WrappedSlideKind.CarbNumber, t?.CarbNumber is { } cn ? new WrappedCarbNumberPayload(cn.Grams, cn.Times, cn.Amounts, cn.Total) : null, (s, p) => s with { CarbNumber = p });
+        Add(WrappedSlideKind.SignatureBolus, t?.SignatureBolus is { } sb ? new WrappedSignatureBolusPayload(sb.Units, sb.Times, sb.Sizes, sb.Total) : null, (s, p) => s with { SignatureBolus = p });
         Add(WrappedSlideKind.Teacup, t?.Teacup is { } tc ? new WrappedTeacupPayload(tc.Units, tc.Millilitres) : null, (s, p) => s with { Teacup = p });
         Add(WrappedSlideKind.Tower, parts.Tower, (s, p) => s with { Tower = p });
         Add(WrappedSlideKind.Steps, parts.Steps, (s, p) => s with { Steps = p });

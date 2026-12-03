@@ -47,10 +47,12 @@ public class WrappedServiceTests
         public Mock<ISensorGlucoseRepository> Glucose { get; } = new();
         public Mock<ITherapySettingsResolver> Therapy { get; } = new();
         public Mock<ITenantGlucoseUnits> Units { get; } = new();
-        public FakeTimeProvider Time { get; } = new(December);
+        public FakeTimeProvider Time { get; }
+        public List<string> CacheKeys { get; } = [];
 
-        public Harness()
+        public Harness(DateTimeOffset? now = null)
         {
+            Time = new FakeTimeProvider(now ?? December);
             Therapy.Setup(t => t.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(SydneyId);
             Units.Setup(u => u.UsesMmolAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
         }
@@ -60,7 +62,18 @@ public class WrappedServiceTests
             var cache = new Mock<ITenantCache>();
             cache.Setup(c => c.GetOrSetAsync(
                     It.IsAny<string>(), It.IsAny<Func<Task<WrappedStory>>>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
-                .Returns((string _, Func<Task<WrappedStory>> factory, TimeSpan _, CancellationToken _) => factory());
+                .Returns((string key, Func<Task<WrappedStory>> factory, TimeSpan _, CancellationToken _) =>
+                {
+                    CacheKeys.Add(key);
+                    return factory();
+                });
+            cache.Setup(c => c.GetOrSetAsync(
+                    It.IsAny<string>(), It.IsAny<Func<Task<WrappedDataCheck>>>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+                .Returns((string key, Func<Task<WrappedDataCheck>> factory, TimeSpan _, CancellationToken _) =>
+                {
+                    CacheKeys.Add(key);
+                    return factory();
+                });
             var appearance = new Mock<ITenantAppearanceReader>();
             appearance.Setup(a => a.GetTenantAppearanceAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new UserDisplayPreferences());
@@ -86,6 +99,27 @@ public class WrappedServiceTests
                 cache.Object,
                 reader);
         }
+
+        /// <summary>The canonical readings the glucose repository holds, served a page at a time as the reader asks.</summary>
+        public void Holds(IReadOnlyList<SensorGlucose> rows) =>
+            Glucose.Setup(g => g.GetForAnalyticsAsync(
+                    It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(),
+                    It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(),
+                    It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
+                .Returns((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool _, DateTime? after,
+                    Guid? _, CancellationToken _, Guid? _, GlucoseStreams _) => Task.FromResult(rows
+                    .Where(r => r.Timestamp >= from && r.Timestamp < to && (after is null || r.Timestamp > after))
+                    .OrderBy(r => r.Timestamp)
+                    .Take(limit)
+                    .ToList()
+                    .AsEnumerable()));
+    }
+
+    /// <summary>A reading every five minutes over the first <paramref name="days"/> local days of 2026 in Sydney.</summary>
+    private static List<SensorGlucose> FullDays(int days)
+    {
+        var start = TimeZoneHelper.ConvertTimeToUtc(new DateTime(2026, 1, 1), Sydney);
+        return [.. Enumerable.Range(0, days * 288).Select(i => new SensorGlucose { Timestamp = start.AddMinutes(5 * i), Mgdl = 120 + i % 7 })];
     }
 
     [Fact]
@@ -138,8 +172,7 @@ public class WrappedServiceTests
     [Fact]
     public async Task JuneIsClosedAndSaysWhenItOpens()
     {
-        var harness = new Harness();
-        harness.Time.SetUtcNow(new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero));
+        var harness = new Harness(new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero));
 
         var availability = await harness.Service().GetAvailabilityAsync(Member(), default);
 
@@ -148,14 +181,12 @@ public class WrappedServiceTests
     }
 
     [Theory]
-    [InlineData(WrappedLimits.MinimumReadings, true)]
-    [InlineData(WrappedLimits.MinimumReadings - 1, false)]
-    public async Task DecemberIsOpenWhenTheYearHasEnoughReadings(int readings, bool available)
+    [InlineData(WrappedGlucoseYear.MinimumDaysWithData, true)]
+    [InlineData(WrappedGlucoseYear.MinimumDaysWithData - 1, false)]
+    public async Task DecemberIsOpenWhenTheYearHasTheDaysAStoryNeeds(int days, bool available)
     {
         var harness = new Harness();
-        harness.Glucose.Setup(g => g.CountAsync(
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, null, GlucoseStreams.Canonical, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(readings);
+        harness.Holds(FullDays(days));
 
         var availability = await harness.Service().GetAvailabilityAsync(Member(), default);
 
@@ -163,6 +194,41 @@ public class WrappedServiceTests
         availability.Year.Should().Be(2026);
         availability.Final.Should().BeFalse();
         availability.Reason.Should().Be(available ? null : WrappedUnavailableReason.NotEnoughData);
+        harness.CacheKeys.Should().Equal("wrapped:data:Australia/Sydney:20261203");
+    }
+
+    [Fact]
+    public async Task AvailabilityStopsReadingOnceTheStoryHasItsDays()
+    {
+        var harness = new Harness();
+        harness.Holds(FullDays(40));
+
+        (await harness.Service().GetAvailabilityAsync(Member(), default)).Available.Should().BeTrue();
+
+        harness.Glucose.Verify(g => g.GetForAnalyticsAsync(
+            It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(),
+            It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(),
+            It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()), Times.Once());
+    }
+
+    [Fact]
+    public void TheStoryKeyNamesEverythingTheStoryIsComputedFromBeyondTheRows()
+    {
+        var subject = Guid.Parse("0190a7e1-0000-7000-8000-000000000002");
+        var access = WrappedAccess.Of(Everything, hasAccount: true);
+        string Key(
+            int year = 2026, WrappedUnit unit = WrappedUnit.Mmol, bool? hour12 = true, string zone = SydneyId,
+            Guid? who = null, WrappedAccess? reads = null, string? region = "AU") =>
+            WrappedService.StoryKey(year, unit, hour12, zone, new DateOnly(2026, 12, 3), who ?? subject, reads ?? access, region);
+
+        Key().Should().Be("wrapped:story:2026:Mmol:12:Australia/Sydney:20261203:0190a7e1000070008000000000000002:111111111:AU");
+        string[] variants =
+        [
+            Key(year: 2025), Key(unit: WrappedUnit.Mgdl), Key(hour12: false), Key(hour12: null), Key(zone: "Asia/Tokyo"),
+            Key(who: Guid.NewGuid()), Key(reads: WrappedAccess.Of(new HashSet<string> { Scope.GlucoseRead }, hasAccount: true)),
+            Key(region: null),
+        ];
+        variants.Should().OnlyHaveUniqueItems().And.NotContain(Key());
     }
 
     [Fact]
@@ -219,8 +285,25 @@ public class WrappedServiceTests
             kinds.Should().NotContain(WrappedSlideKind.DateMatch);
     }
 
+    [Fact]
+    public void TheNumberSlidesCarryTheYearsCountsOfEachDisplayedValue()
+    {
+        var readings = DateMatchingHalfYear();
+        var glucose = WrappedGlucoseYear.Compute(readings, HalfYear, Sydney, GlucoseUnit.Mmol, seed: 1);
+
+        var favourite = WrappedStoryBuilder.Candidates(Parts(glucose, WrappedUnit.Mmol))
+            .Single(c => c.Slide.Kind == WrappedSlideKind.Favourite).Slide.Favourite!;
+
+        favourite.Value.Should().Be(6.0);
+        favourite.HistogramFrom.Should().Be(3.0);
+        favourite.HistogramStep.Should().Be(0.1);
+        favourite.Counts.Should().HaveCount(81);
+        favourite.Counts[30].Should().Be(favourite.Times);
+        favourite.Counts.Sum().Should().Be(glucose.Readings.Count);
+    }
+
     private static WrappedSources Sources(IReadOnlyList<SensorGlucose> glucose) =>
-        new(glucose, null, [], [], null, 0, 0, [], [], [], [], null, [], null);
+        new(glucose, null, [], [], null, 0, 0, new HashSet<long>(), [], [], [], [], null, [], null);
 
     [Fact]
     public void AComposedStoryRunsFromTheCoverToTheCodaWithOnePayloadASlide()

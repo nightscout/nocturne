@@ -10,7 +10,7 @@ public class GlucoseGrowthFactsTests
     /// 200 days of data from 1 January: the first 90 out of range the first half of each day, the
     /// last 90 the first quarter, the 20 between them in range.
     /// </summary>
-    private static List<SensorGlucose> Improving(bool reversed = false)
+    private static List<SensorGlucose> Improving(bool reversed = false, double lateValue = 200)
     {
         var first = Date(1, 1);
         return Series(first, first.AddDays(199), local =>
@@ -21,7 +21,9 @@ public class GlucoseGrowthFactsTests
             var late = day >= 110;
             if (reversed)
                 (early, late) = (late, early);
-            return (early && minute < 720) || (late && minute < 360) ? 200 : 120;
+            if (late && minute < 360)
+                return lateValue;
+            return early && minute < 720 ? 200 : 120;
         });
     }
 
@@ -34,6 +36,14 @@ public class GlucoseGrowthFactsTests
             new GrowthFact(GrowthFigure.TimeInRange, 50, 75, GrowthDirection.Up),
             new GrowthFact(GrowthFigure.TimeAbove, 50, 25, GrowthDirection.Down),
             new GrowthFact(GrowthFigure.Gmi, 7.1, 6.7, GrowthDirection.Down));
+    }
+
+    [Fact]
+    public void Growth_LeavesOutTimeInRangeAndGmiWhenLowsRose()
+    {
+        var growth = Compute(Improving(lateValue: 60), Year).Growth;
+
+        growth.Should().Equal(new GrowthFact(GrowthFigure.TimeAbove, 50, 0, GrowthDirection.Down));
     }
 
     [Fact]

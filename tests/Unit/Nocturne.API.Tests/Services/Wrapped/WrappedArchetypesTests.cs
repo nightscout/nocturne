@@ -55,6 +55,14 @@ public class WrappedArchetypesTests
     }
 
     [Fact]
+    public void AStrengthThatIsAWeaknessIsNoArchetype()
+    {
+        var summary = Summary(tir: 60, night: 55, morning: 50, weekend: 58, weekday: 62, cv: 44);
+
+        WrappedArchetypes.Pick(summary, new WrappedMealSummary(400, 20, 15, null, 15), []).Should().BeNull();
+    }
+
+    [Fact]
     public void NoReadingsHaveNoArchetype() =>
         WrappedArchetypes.Pick(null, null, []).Should().BeNull();
 }

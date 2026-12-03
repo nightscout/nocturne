@@ -1,5 +1,6 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Wrapped;
+using Nocturne.Core.Models;
 using static Nocturne.Core.Clinical.Tests.Wrapped.WrappedTherapyFixtures;
 
 namespace Nocturne.Core.Clinical.Tests.Wrapped;
@@ -91,5 +92,64 @@ public class WrappedTherapyCountsTests
         var insulin = WrappedInsulin.Build([Temp(From, From + Day, 1.0)], [Manual(At(0, 8), 10)], To);
 
         WrappedTherapyCounts.Teacup(insulin, [], From, To).Should().BeNull();
+    }
+
+    [Fact]
+    public void A_suspension_between_two_temps_delivers_nothing()
+    {
+        var temps = new[] { Temp(From, From + 2 * Hour, 1.0), Temp(From + 4 * Hour, From + 6 * Hour, 1.0) };
+        var dose = new[] { Manual(At(1, 8), 100) };
+        var suspension = new StateSpan
+        {
+            Id = Guid.NewGuid().ToString(),
+            Category = StateSpanCategory.PumpMode,
+            State = nameof(PumpModeState.Suspended),
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(From + 2 * Hour).UtcDateTime,
+            EndTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(From + 4 * Hour).UtcDateTime,
+        };
+
+        var inferred = WrappedTherapyCounts.Teacup(WrappedInsulin.Build(temps, dose, To), [], From, To);
+        var suspended = WrappedTherapyCounts.Teacup(
+            WrappedInsulin.Build(temps, dose, To, PumpSuspensions.Of([suspension])), [], From, To);
+
+        inferred!.Units.Should().Be(106, "the two hours between the temps run the rate they replaced");
+        suspended!.Units.Should().Be(104, "a suspended pump delivers nothing between them");
+    }
+
+    [Fact]
+    public void Totals_of_insulin_are_left_out_when_the_basal_is_not_fully_known()
+    {
+        WrappedTherapyInputs Inputs(bool basalComplete) => new()
+        {
+            Zone = TimeZoneInfo.Utc,
+            From = From,
+            To = To,
+            Doses = [Manual(At(1, 8), 100), Automatic(At(1, 2), 1), Manual(At(1, 12), 2)],
+            TempBasals = [Temp(From, From + 4 * Day, 1.0)],
+            BasalComplete = basalComplete,
+        };
+
+        var known = WrappedTherapy.Calculate(Inputs(basalComplete: true));
+        var unknown = WrappedTherapy.Calculate(Inputs(basalComplete: false));
+
+        known.Teacup.Should().NotBeNull();
+        known.SharedWork.Should().NotBeNull();
+        unknown.Teacup.Should().BeNull();
+        unknown.SharedWork.Should().BeNull();
+    }
+
+    [Fact]
+    public void Habits_name_the_total_they_were_thinned_from()
+    {
+        var carbs = Enumerable.Range(0, 2_000).Select(i => Carbs(From + i * 10 * Minute, 20)).ToList();
+        var doses = Enumerable.Range(0, 1_800).Select(i => Manual(From + i * 10 * Minute, 2)).ToList();
+
+        var carbNumber = WrappedTherapyCounts.CarbNumber(carbs, From, To)!;
+        var signature = WrappedTherapyCounts.SignatureBolus(doses, From, To)!;
+
+        carbNumber.Amounts.Should().HaveCount(WrappedTherapyCounts.MaxHabitValues);
+        carbNumber.Total.Should().Be(2_000);
+        signature.Sizes.Should().HaveCount(WrappedTherapyCounts.MaxHabitValues);
+        signature.Total.Should().Be(1_800);
     }
 }

@@ -5,7 +5,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 
 /// <summary>
 /// The repository's C# sources, read once per test process for the guards that scan them. Build
-/// output is left out, as are the generated EF migration designers and model snapshot: they hold
+/// output and package installs are left out, as are the generated EF migration designers and model snapshot: they hold
 /// only model-builder calls and are most of the lines under <c>src</c>. A guard with a rule for
 /// the model's column defaults (<c>HistoryClampLiftPremiseTests</c>) reads the snapshot on its own.
 /// </summary>
@@ -42,17 +42,38 @@ internal static class RepoSources
     }
 
     private static List<SourceFile> Read(string tree) =>
-        Directory.EnumerateFiles(Path.Combine(Root, tree), "*.cs", SearchOption.AllDirectories)
+        CsFiles(Path.Combine(Root, tree))
             .Select(path => (Absolute: path, Relative: Path.GetRelativePath(Root, path).Replace('\\', '/')))
-            .Where(file => !IsBuildOutput(file.Relative) && !IsGeneratedMigration(file.Relative))
+            .Where(file => !IsGeneratedMigration(file.Relative))
+            .ToList()
             .AsParallel()
             .Select(file => new SourceFile(file.Relative, File.ReadAllText(file.Absolute)))
             .OrderBy(file => file.Path, StringComparer.Ordinal)
             .ToList();
 
-    private static bool IsBuildOutput(string relativePath) =>
-        relativePath.Contains("/obj/", StringComparison.Ordinal)
-        || relativePath.Contains("/bin/", StringComparison.Ordinal);
+    /// <summary>
+    /// The <c>.cs</c> files under <paramref name="directory"/>, never entering a link, build output, a package
+    /// install or a dot directory. A pnpm install under <c>src/Web</c> is a maze of junctions that a plain
+    /// recursive enumeration walks without end.
+    /// </summary>
+    private static IEnumerable<string> CsFiles(string directory)
+    {
+        foreach (var file in Directory.EnumerateFiles(directory, "*.cs", NoLinks))
+            yield return file;
+        foreach (var child in Directory.EnumerateDirectories(directory, "*", NoLinks))
+        {
+            var name = Path.GetFileName(child);
+            if (name.StartsWith('.') || SkippedDirectories.Contains(name))
+                continue;
+            foreach (var file in CsFiles(child))
+                yield return file;
+        }
+    }
+
+    private static readonly EnumerationOptions NoLinks = new() { AttributesToSkip = FileAttributes.ReparsePoint };
+
+    private static readonly HashSet<string> SkippedDirectories =
+        new(["bin", "obj", "node_modules"], StringComparer.OrdinalIgnoreCase);
 
     private static bool IsGeneratedMigration(string path) =>
         path.EndsWith(".Designer.cs", StringComparison.Ordinal)

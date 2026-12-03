@@ -75,17 +75,33 @@ public sealed record WrappedWalksPayload(
     int Count, double Percent, double SmallerRiseMgdl, IReadOnlyList<double?> WithWalk, IReadOnlyList<double?> Without);
 
 /// <param name="Value">Displayed.</param>
-public sealed record WrappedFavouritePayload(double Value, int Times);
+/// <param name="HistogramFrom">Displayed value of the first of <paramref name="Counts"/>: 3.0 mmol/L or 54 mg/dL.</param>
+/// <param name="HistogramStep">0.1 in mmol/L, 1 in mg/dL.</param>
+/// <param name="Counts">Readings that showed each displayed value up to 11.0 mmol/L or 200 mg/dL, every reading of the year.</param>
+public sealed record WrappedFavouritePayload(double Value, int Times, double HistogramFrom, double HistogramStep, IReadOnlyList<int> Counts);
 
 /// <param name="Value">Displayed: the one in-range value no reading showed.</param>
 /// <param name="Of">62 in mmol/L, 111 in mg/dL.</param>
-public sealed record WrappedNeverSeenPayload(double Value, int Seen, int Of);
+/// <param name="HistogramFrom">Displayed value of the first of <paramref name="Counts"/>: 3.9 mmol/L or 70 mg/dL.</param>
+/// <param name="HistogramStep">0.1 in mmol/L, 1 in mg/dL.</param>
+/// <param name="Counts">Readings that showed each in-range displayed value, every reading of the year; only <paramref name="Value"/>'s is 0.</param>
+public sealed record WrappedNeverSeenPayload(
+    double Value, int Seen, int Of, double HistogramFrom, double HistogramStep, IReadOnlyList<int> Counts);
 
 /// <param name="Values">Displayed, ascending.</param>
-/// <param name="Counts">Aligned with <paramref name="Values"/>.</param>
+/// <param name="ValueCounts">Aligned with <paramref name="Values"/>.</param>
+/// <param name="HistogramFrom">Displayed value of the first of <paramref name="Counts"/>: 3.0 mmol/L or 54 mg/dL.</param>
+/// <param name="HistogramStep">0.1 in mmol/L, 1 in mg/dL.</param>
+/// <param name="Counts">Readings that showed each displayed value up to 11.0 mmol/L or 200 mg/dL, every reading of the year.</param>
 /// <param name="Labels">The five most shown, ascending.</param>
 public sealed record WrappedRepeatedDigitsPayload(
-    IReadOnlyList<double> Values, IReadOnlyList<int> Counts, IReadOnlyList<double> Labels, int Times);
+    IReadOnlyList<double> Values,
+    IReadOnlyList<int> ValueCounts,
+    IReadOnlyList<double> Labels,
+    int Times,
+    double HistogramFrom,
+    double HistogramStep,
+    IReadOnlyList<int> Counts);
 
 /// <param name="Value">Displayed.</param>
 public sealed record WrappedDayValue(int Day, double Value);
@@ -118,10 +134,12 @@ public sealed record WrappedMilestonePayload(int Nth, DateTime At, double Mgdl);
 public sealed record WrappedFlattestHourPayload(DateOnly Date, int Day, int StartMinute, double MovedMgdl, IReadOnlyList<double?> Trace);
 
 /// <param name="Amounts">Whole grams in time order, at most 1,500.</param>
-public sealed record WrappedCarbNumberPayload(double Grams, int Times, IReadOnlyList<double> Amounts);
+/// <param name="Total">The entries <paramref name="Amounts"/> was thinned from.</param>
+public sealed record WrappedCarbNumberPayload(double Grams, int Times, IReadOnlyList<double> Amounts, int Total);
 
 /// <param name="Sizes">Units to 0.05 in time order, at most 1,500.</param>
-public sealed record WrappedSignatureBolusPayload(double Units, int Times, IReadOnlyList<double> Sizes);
+/// <param name="Total">The manual boluses <paramref name="Sizes"/> was thinned from.</param>
+public sealed record WrappedSignatureBolusPayload(double Units, int Times, IReadOnlyList<double> Sizes, int Total);
 
 /// <param name="Units">All insulin delivered, whole units.</param>
 /// <param name="Millilitres">At U-100, to 0.1.</param>
@@ -182,9 +200,10 @@ public sealed record WrappedPerson(string Name);
 public sealed record WrappedAlertHero(string Name, int Times, int MedianSeconds);
 
 /// <param name="People">Members with access other than the owners, at most 8.</param>
+/// <param name="Total">All the members <paramref name="People"/> names the first of.</param>
 /// <param name="Alerts">Alerts acknowledged in the window.</param>
 /// <param name="Hero">The person who acknowledged the most alerts; null when no acknowledgement names a member.</param>
-public sealed record WrappedCrewPayload(IReadOnlyList<WrappedPerson> People, int Alerts, WrappedAlertHero? Hero);
+public sealed record WrappedCrewPayload(IReadOnlyList<WrappedPerson> People, int Total, int Alerts, WrappedAlertHero? Hero);
 
 /// <param name="Name">The product name.</param>
 public sealed record WrappedDevice(string Name, WrappedDeviceKind Kind);

@@ -29,6 +29,19 @@ internal static class GlucoseNumberFacts
         return counts;
     }
 
+    /// <summary>
+    /// The keys the favourite and repeated-digits histograms span, both inclusive: 3.0 to 11.0 mmol/L or 54 to 200 mg/dL.
+    /// </summary>
+    internal static (int Low, int High) HistogramKeys(GlucoseUnit unit) =>
+        unit == GlucoseUnit.Mmol ? (30, 110) : (54, 200);
+
+    /// <summary>The counts of the keys <paramref name="keys"/> spans, both inclusive.</summary>
+    internal static GlucoseHistogram Histogram(int[] counts, GlucoseUnit unit, (int Low, int High) keys) =>
+        new(
+            DisplayedGlucose.Value(keys.Low, unit),
+            unit == GlucoseUnit.Mmol ? 0.1 : 1,
+            counts[keys.Low..(keys.High + 1)]);
+
     /// <summary>The most shown displayed value; the lowest of equals.</summary>
     internal static FavouriteFact? Favourite(int[] counts, GlucoseUnit unit)
     {

@@ -35,6 +35,16 @@ public sealed record WrappedTherapyInputs
     /// <summary>The temp basal records the pump or the AID system uploaded, as stored.</summary>
     public IReadOnlyList<TempBasal> TempBasals { get; init; } = [];
 
+    /// <summary>The pump's suspensions, read as no delivery wherever no temp basal covers them.</summary>
+    public PumpSuspensions Suspensions { get; init; } = PumpSuspensions.None;
+
+    /// <summary>
+    /// Whether <see cref="TempBasals"/> and <see cref="BasalInjections"/> hold all the basal delivered: false when the
+    /// schedule over the time the records leave to it is not known. The facts that total insulin (teacup, shared work)
+    /// are then left out rather than counted short.
+    /// </summary>
+    public bool BasalComplete { get; init; } = true;
+
     /// <summary>
     /// Device events, read from <see cref="EventAnchors.SensorSessionMergeMs"/> before <see cref="From"/>, so a new sensor
     /// is merged with the record of it just before the window.
@@ -82,20 +92,20 @@ public static class WrappedTherapy
 {
     public static WrappedTherapyResults Calculate(WrappedTherapyInputs inputs)
     {
-        var insulin = WrappedInsulin.Build(inputs.TempBasals, inputs.Doses, inputs.To);
+        var insulin = WrappedInsulin.Build(inputs.TempBasals, inputs.Doses, inputs.To, inputs.Suspensions);
         var meals = WrappedMeals.Analyse(inputs.Glucose, inputs.Carbs, inputs.Doses, inputs.Steps, inputs.Zone, inputs.From, inputs.To);
         return new WrappedTherapyResults(
             WrappedKit.Calculate(inputs.DeviceEvents, inputs.From, inputs.To),
             WrappedTherapyCounts.Decisions(inputs.Doses, inputs.Carbs, inputs.From, inputs.To),
             WrappedLoop.Loop(inputs.TempBasals, insulin, inputs.Glucose, inputs.Carbs, inputs.From, inputs.To),
-            WrappedLoop.SharedWork(insulin, inputs.Zone, inputs.From, inputs.To),
+            inputs.BasalComplete ? WrappedLoop.SharedWork(insulin, inputs.Zone, inputs.From, inputs.To) : null,
             WrappedLoop.BusyNight(inputs.TempBasals, inputs.Doses, inputs.Glucose, inputs.Zone, inputs.From, inputs.To),
             WrappedMeals.SteadyMeals(meals),
             WrappedMeals.PreBolus(meals),
             WrappedMeals.Walks(meals),
             WrappedTherapyCounts.CarbNumber(inputs.Carbs, inputs.From, inputs.To),
             WrappedTherapyCounts.SignatureBolus(inputs.Doses, inputs.From, inputs.To),
-            WrappedTherapyCounts.Teacup(insulin, inputs.BasalInjections, inputs.From, inputs.To),
+            inputs.BasalComplete ? WrappedTherapyCounts.Teacup(insulin, inputs.BasalInjections, inputs.From, inputs.To) : null,
             meals.Summary);
     }
 }

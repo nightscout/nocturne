@@ -5,7 +5,6 @@ using Moq;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Wrapped;
 using Nocturne.API.Services.Wrapped;
-using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Wrapped;
 using OpenApi.Remote.Attributes;
 
@@ -72,9 +71,8 @@ public class WrappedControllerTests
     [Fact]
     public void TheControllerNeedsReportsRead()
     {
-        typeof(WrappedController).GetCustomAttribute<RequireScopeAttribute>().Should().NotBeNull();
+        typeof(WrappedController).GetCustomAttribute<RequireScopeAttribute>()!.Scopes.Should().Equal("reports.read");
         typeof(WrappedController).GetCustomAttribute<RouteAttribute>()!.Template.Should().Be("api/v4/wrapped");
         typeof(WrappedController).GetCustomAttribute<ClientPropertyNameAttribute>().Should().NotBeNull();
-        Scope.ReportsRead.Should().Be("reports.read");
     }
 }
