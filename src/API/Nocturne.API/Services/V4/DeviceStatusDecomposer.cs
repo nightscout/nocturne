@@ -1264,7 +1264,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         }
 
         // A Suspended span already ending where this transition ends one means this resume was folded before: it
-        // reaches the open ones as the remarks of TreatmentDecomposer.FoldPumpSuspensions say.
+        // reaches only the open ones PumpModeSpanClock.ReachedAgain says.
         var endedHere = PumpModeSpanClock.LatestEnded(pumpModes, PumpModeLines.IsSuspension, transition, openerOf);
 
         // Every open span the resume reaches is ended, not just one: leftover duplicates (created

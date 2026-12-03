@@ -173,9 +173,13 @@ internal static class PumpModeSpanClock
 
     /// <summary>
     /// Whether the resume at <paramref name="at"/> ends <paramref name="open"/> when it was folded before and
-    /// ended <paramref name="endedHere"/>, by the rule in the remarks of <see cref="TreatmentDecomposer.FoldPumpSuspensions"/>;
-    /// every open span when it ended none.
+    /// ended <paramref name="endedHere"/>; every open span when it ended none.
     /// </summary>
+    /// <remarks>
+    /// A resume folded before does not end the open suspensions that start after the end it gave: it ends those that
+    /// start before the earlier of its own time and the latest end it gave, and those that start no later than the
+    /// latest suspension it ended, so a suspension stored since at the resume's instant is not ended at its own start.
+    /// </remarks>
     public static bool ReachedAgain(StateSpan open, DateTime at, AlreadyEnded? endedHere) =>
         endedHere is not { } ended
         || open.StartTimestamp < TimeBounds.Earlier(at, ended.End)

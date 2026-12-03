@@ -2270,12 +2270,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// which ends every open suspension before it; a suspend whose span a resume has already ended does
     /// not open it again. A resume ends every open suspension that started at or before it, newest first, at the
     /// end <see cref="PumpModeSpanClock.EndAt"/> gives. One where a suspension already ends was folded before,
-    /// and does not end the open suspensions that start after the end it gave: it ends those that start before the
-    /// earlier of its own time and the latest end it gave, and those that start no later than the latest
-    /// suspension it ended, so a suspension stored since at the resume's instant is not ended at its own start.
-    /// Either ends an open suspension that starts after it only as that rule says. The store ends no span at
-    /// one ended at its own start, so a suspension the store ended there, or would end there on this batch's
-    /// insert, ends at the next suspension that ends something, or stays open to the resume.
+    /// and ends only the open suspensions <see cref="PumpModeSpanClock.ReachedAgain"/> reaches. Either ends an open
+    /// suspension that starts after it only as that rule says. The store ends no span at one ended at its own start,
+    /// so a suspension the store ended there, or would end there on this batch's insert, ends at the next suspension
+    /// that ends something, or stays open to the resume.
     /// </remarks>
     /// <param name="events">The batch's suspend and resume events.</param>
     /// <param name="arrivals">When the server stored each event's device event, by treatment index.</param>
