@@ -38,9 +38,9 @@ export function horizonScene(
   const pxW = Math.max(1, Math.round(width * dpr));
   const pxH = Math.max(1, Math.round(height * dpr));
   const sim = simResolution(Math.max(pxW, pxH));
-  const doc = JSON.parse(
+  const doc: SceneDocument = JSON.parse(
     module.catalogueScene("avatar-wash", seed, palette, INTENSITY, "large", "dark", sim),
-  ) as SceneDocument;
+  );
 
   const roles: Role[] = ["base_wash", "shadow"];
   const entries = roles

@@ -19,27 +19,27 @@
 
 <div class="cover">
   <h1>
-    <span class="your rise">Your</span>
+    <span class="your wrapped-rise">Your</span>
     <span class="year" use:plot={{ slide, build: digits(String(year), { weight: 700, c: "accent" }) }}>
       <span class="sr-only">{year}</span>
     </span>
   </h1>
-  <p class="sub rise" style:--d="500ms">One night, from dusk to dawn. Stay up with us.</p>
+  <p class="sub wrapped-rise" style:--d="500ms">One night, from dusk to dawn. Stay up with us.</p>
 
   <ol class="tonight">
     {#each rows as row, i (row.id)}
-      <li class="rise" style:--d="{700 + i * 90}ms">
+      <li class="wrapped-rise" style:--d="{700 + i * 90}ms">
         <span class="hour">{row.clock}</span>
         <span>{row.title}</span>
       </li>
     {/each}
-    <li class="rise" style:--d="{700 + rows.length * 90}ms">
+    <li class="wrapped-rise" style:--d="{700 + rows.length * 90}ms">
       <span class="hour">{CHAPTERS.Coda.clock}</span>
       <span>Sunrise: your card</span>
     </li>
   </ol>
 
-  <p class="start rise" style:--d="1700ms">Your story plays by itself.</p>
+  <p class="start wrapped-rise" style:--d="1700ms">Your story plays by itself.</p>
 </div>
 
 <style>

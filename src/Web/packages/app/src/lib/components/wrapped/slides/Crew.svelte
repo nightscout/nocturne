@@ -4,6 +4,7 @@
   import { AvatarWash } from "water-ui";
   import type { SlideEntry } from "../engine/story.js";
   import { plural } from "#lib/utils/plural.js";
+  import SlideBody from "./SlideBody.svelte";
   import { deviceKindLabel } from "./names.svelte.js";
   import { dayMonthText, dayMonthYearText, numberText, parseIsoDate, storyView } from "./story-format.js";
 
@@ -22,11 +23,11 @@
   {@const crew = slide.crew}
   {@const people = crew.people ?? []}
   {@const total = crew.total ?? 0}
-  <div class="slide-body">
-    <p class="lead rise"><em>{plural(total, ["# person", "# people"])}</em> followed along this year.</p>
+  <SlideBody>
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise"><em>{plural(total, ["# person", "# people"])}</em> followed along this year.</p>
     <ul class="people" class:many={people.length > 4}>
       {#each people as person, i (i)}
-        <li class="bloom" style:--d="{400 + i * 200}ms">
+        <li class="wrapped-bloom" style:--d="{400 + i * 200}ms">
           <span class="face" aria-hidden="true">
             <span class="disc"><AvatarWash name={person.name ?? ""} size={72} palette="ember" surface="dark" /></span>
             <span class="initial">{(person.name ?? "").slice(0, 1)}</span>
@@ -36,45 +37,45 @@
       {/each}
     </ul>
     {#if crew.hero}
-      <p class="body rise" style:--d="1800ms">
+      <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
         <strong>{crew.hero.name}</strong> answered {numberText(crew.hero.times ?? 0)} of your alerts, typically
         in {plural(crew.hero.medianSeconds ?? 0, ["# second", "# seconds"])}.
       </p>
     {/if}
     {#if (crew.alerts ?? 0) > 0}
-      <p class="body rise follow" style:--d="2200ms">
+      <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise follow" style:--d="2200ms">
         Your alerts got an answer {plural(crew.alerts ?? 0, ["# time", "# times"])}. You did not do this alone.
       </p>
     {:else}
-      <p class="body rise follow" style:--d="2200ms">You did not do this alone.</p>
+      <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise follow" style:--d="2200ms">You did not do this alone.</p>
     {/if}
-  </div>
+  </SlideBody>
 {:else if slide.kind === WrappedSlideKind.Lineup && slide.lineup}
   {@const lineup = slide.lineup}
   {@const devices = lineup.devices ?? []}
   {@const headliner = devices[0]}
-  <div class="slide-body lineup">
-    <p class="presents rise">Your setup, {view.year}</p>
+  <SlideBody class="items-center text-center pt-10">
+    <p class="presents wrapped-rise">Your setup, {view.year}</p>
     {#if headliner}
-      <h2 class="headliner bloom" style:--d="300ms">{headliner.name}</h2>
-      <p class="kind caption rise" style:--d="500ms">{deviceKindLabel(headliner.kind)}</p>
+      <h2 class="headliner wrapped-bloom" style:--d="300ms">{headliner.name}</h2>
+      <p class="kind text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="500ms">{deviceKindLabel(headliner.kind)}</p>
     {/if}
     <ul class="acts">
       {#each devices.slice(1) as device, i (i)}
-        <li class="rise" style:--d="{900 + i * 180}ms">
+        <li class="wrapped-rise" style:--d="{900 + i * 180}ms">
           <span>{device.name}</span>
-          <span class="caption">{deviceKindLabel(device.kind)}</span>
+          <span class="text-wrapped-caption font-medium text-(--story-ink)/64">{deviceKindLabel(device.kind)}</span>
         </li>
       {/each}
     </ul>
     {#if lineup.since}
       {@const since = parseIsoDate(lineup.since)}
-      <p class="body rise since" style:--d="1900ms">
+      <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise since" style:--d="1900ms">
         With Nocturne since {since.getFullYear() === view.year ? dayMonthText(since) : dayMonthYearText(since)}. Every reading
         and every dose in one place.
       </p>
     {/if}
-  </div>
+  </SlideBody>
 {/if}
 
 <style>
@@ -135,11 +136,6 @@
   }
   .follow {
     margin-top: 10px;
-  }
-  .lineup {
-    align-items: center;
-    text-align: center;
-    padding-top: 40px;
   }
   .presents {
     margin: 0;

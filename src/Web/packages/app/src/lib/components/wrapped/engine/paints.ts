@@ -18,9 +18,19 @@ export function readPaints(host: Element): Record<Paint, Rgb> {
     const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
     return [r ?? 255, g ?? 255, b ?? 255];
   };
-  const entries = (Object.entries(PAINT_SOURCES) as [Paint, string | Rgb][]).map(([paint, source]) => [
-    paint,
-    typeof source === "string" ? read(style.getPropertyValue(source)) : source,
-  ]);
-  return Object.fromEntries(entries) as Record<Paint, Rgb>;
+  const paint = (source: string | Rgb): Rgb => (typeof source === "string" ? read(style.getPropertyValue(source)) : source);
+  const s = PAINT_SOURCES;
+  return {
+    vlow: paint(s.vlow),
+    low: paint(s.low),
+    range: paint(s.range),
+    high: paint(s.high),
+    vhigh: paint(s.vhigh),
+    insulin: paint(s.insulin),
+    carbs: paint(s.carbs),
+    basal: paint(s.basal),
+    accent: paint(s.accent),
+    white: paint(s.white),
+    gold: paint(s.gold),
+  };
 }
