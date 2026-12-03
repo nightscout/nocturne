@@ -440,7 +440,11 @@ public class SettingsEvidenceRange
     /// <summary>One per <see cref="SettingsEvidenceBlock"/>, in its order.</summary>
     public List<CarbRatioEvidenceBlock> CarbRatio { get; set; } = [];
 
-    /// <summary>The meals logged and the rises with no carbs logged, in the analysed time; null where none is analysed.</summary>
+    /// <summary>
+    /// The meals logged and the rises with no carbs logged, in the analysed time; null where less
+    /// than <see cref="MealAnnouncementRules.MinimumAnalysedMs"/> is analysed. Its rises are found
+    /// whether or not the loop answered them.
+    /// </summary>
     public MealAnnouncementProfile? MealAnnouncement { get; set; }
 
     /// <summary>
@@ -450,19 +454,69 @@ public class SettingsEvidenceRange
     /// </summary>
     public double? CgmActivePercent { get; set; }
 
-    /// <summary>
-    /// The DIA a calculated IOB used over each stretch of the range, oldest first; neighbouring
-    /// stretches with the same DIA are one. An IOB the device reported used the device's own.
-    /// </summary>
-    public List<SettingsEvidenceDiaSpan> DiaSpans { get; set; } = [];
+    /// <summary>The DIA the range's insulin on board was read with.</summary>
+    public SettingsEvidenceInsulinAction InsulinAction { get; set; } = new();
 }
 
-/// <summary>A stretch of the range over which one DIA was in force.</summary>
+/// <summary>
+/// The DIA the range's insulin on board was read with. Where the device reported IOB, the device's
+/// own model gave it. Where Nocturne calculated it, each bolus and temp basal followed the DIA of its
+/// own record where it carries one, and the DIA in force from the settings where it does not.
+/// </summary>
+public class SettingsEvidenceInsulinAction
+{
+    /// <summary>Some insulin on board in the range was reported by a device.</summary>
+    public bool DeviceIob { get; set; }
+
+    /// <summary>Some insulin on board in the range was calculated by Nocturne.</summary>
+    public bool CalculatedIob { get; set; }
+
+    /// <summary>
+    /// The boluses and temp basals delivered in the range whose records carry a DIA of their own, by
+    /// the DIA their curve ran for, shortest first.
+    /// </summary>
+    public List<SettingsEvidenceOwnDia> OwnDias { get; set; } = [];
+
+    /// <summary>Boluses delivered in the range whose records carry no DIA, so they took the settings' DIA.</summary>
+    public int SettingsDiaBoluses { get; set; }
+
+    /// <summary>Temp basals delivered in the range whose records carry no DIA, so they took the settings' DIA.</summary>
+    public int SettingsDiaTempBasals { get; set; }
+
+    /// <summary>
+    /// The settings' DIA over each stretch of the range, oldest first; neighbouring stretches with the
+    /// same DIA are one.
+    /// </summary>
+    public List<SettingsEvidenceDiaSpan> SettingsDias { get; set; } = [];
+}
+
+/// <summary>One DIA that records carried as their own, and how many used it.</summary>
+public class SettingsEvidenceOwnDia
+{
+    /// <summary>The DIA the curve ran for, raised to the exponential curve's minimum where the record has a peak.</summary>
+    public double Hours { get; set; }
+
+    public int Boluses { get; set; }
+
+    public int TempBasals { get; set; }
+}
+
+/// <summary>A stretch of the range over which one DIA from the settings was in force.</summary>
 public class SettingsEvidenceDiaSpan
 {
     public DateTime From { get; set; }
 
     public DateTime To { get; set; }
+
+    /// <summary>The local date, yyyy-MM-dd, of <see cref="From"/>.</summary>
+    public string FromDate { get; set; } = "";
+
+    /// <summary>The local time, HH:mm, of <see cref="From"/>.</summary>
+    public string FromTime { get; set; } = "";
+
+    public string ToDate { get; set; } = "";
+
+    public string ToTime { get; set; } = "";
 
     /// <summary>Null where no profile, external profile or recorded insulin set a DIA.</summary>
     public double? Hours { get; set; }
@@ -481,6 +535,9 @@ public class SettingsEvidenceReport : LoopAnalysisResponse
 
     /// <summary>The thresholds the rules and windows apply, for the copy that names them.</summary>
     public SettingsEvidenceRules Rules { get; set; } = new();
+
+    /// <summary>The thresholds behind <see cref="SettingsEvidenceRange.MealAnnouncement"/>.</summary>
+    public MealAnnouncementRules MealAnnouncementRules { get; set; } = new();
 }
 
 /// <summary>Why the Settings evidence page is withheld whole.</summary>

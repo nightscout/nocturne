@@ -213,12 +213,17 @@ public class LoopAnalysisServiceReadTests
     }
 
     [Fact]
-    public async Task SettingsEvidence_StatesTheDiaOfTheTimelineOverTheRange()
+    public async Task SettingsEvidence_StatesTheSettingsDiaOfTheTimelineOverTheRange_InLocalTime()
     {
         var report = await Service().GetSettingsEvidenceAsync(new LoopAnalysisFilter { From = From, To = To, Now = To }, Utc);
 
-        report.Primary!.DiaSpans.Should().ContainSingle().Which.Should().BeEquivalentTo(
-            new SettingsEvidenceDiaSpan { From = From, To = To, Hours = 5.0 });
+        report.Primary!.InsulinAction.SettingsDias.Should().ContainSingle().Which.Should().BeEquivalentTo(new SettingsEvidenceDiaSpan
+        {
+            From = From, To = To, Hours = 5.0,
+            FromDate = "2026-06-09", FromTime = "00:00", ToDate = "2026-06-10", ToTime = "00:00",
+        });
+        report.Primary.InsulinAction.OwnDias.Should().BeEmpty("no record in the range carries a DIA of its own");
+        report.MealAnnouncementRules.MinimumAnalysedMs.Should().Be(MealAnnouncement.MinimumAnalysedMs);
     }
 
     [Fact]

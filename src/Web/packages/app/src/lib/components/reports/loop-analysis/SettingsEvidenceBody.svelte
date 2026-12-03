@@ -255,8 +255,9 @@
     {:else}
       <RangeDataFacts
         mealAnnouncement={primary.mealAnnouncement}
+        rules={response.mealAnnouncementRules}
         cgmActivePercent={primary.cgmActivePercent}
-        diaSpans={primary.diaSpans}
+        insulinAction={primary.insulinAction}
       />
 
       {#each sections as section, i (section.key)}

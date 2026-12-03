@@ -245,7 +245,12 @@
 
     <IgnoredFiltersNotice ignored={[...new Set([...(response.ignoredFilters ?? []), ...cleanedFilters])]} />
 
-    <RangeDataFacts mealAnnouncement={response.primary?.mealAnnouncement} cgmActivePercent={response.primary?.cgmActivePercent} />
+    <RangeDataFacts
+      mealAnnouncement={response.primary?.mealAnnouncement}
+      rules={response.mealAnnouncementRules}
+      corroboratedOnly={response.definition?.requireCorroboration ?? false}
+      cgmActivePercent={response.primary?.cgmActivePercent}
+    />
 
     {#if cohorts.length === 0}
       <div class="rounded-lg border border-dashed p-8 text-center text-muted-foreground">

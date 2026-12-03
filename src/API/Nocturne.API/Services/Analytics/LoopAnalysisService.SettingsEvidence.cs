@@ -36,12 +36,19 @@ internal sealed partial class LoopAnalysisService
             {
                 var mask = Mask(filter, range, zone, loaded.Sources);
                 var evidence = SettingsEvidenceCalculator.Calculate(loaded.Inputs, mask, range.From, range.To, listEpisodes: isPrimary);
-                evidence.MealAnnouncement = MealAnnouncementOf(loaded.Inputs.Series, loaded.Sources, mask, range, filter);
+                evidence.MealAnnouncement = MealAnnouncementOf(
+                    loaded.Inputs.Series, loaded.Sources, mask, range, filter, requireCorroboration: false);
                 evidence.CgmActivePercent = CgmActivePercentOf(loaded.Common, range);
-                evidence.DiaSpans = DiaSpansOf(loaded.Inputs.Therapy, range.From, range.To);
+                evidence.InsulinAction = InsulinActionOf(loaded.Common, loaded.Inputs, range, zone);
                 return evidence;
             });
-        return new SettingsEvidenceReport { Primary = primary, Comparison = comparison, ProfileNames = names };
+        return new SettingsEvidenceReport
+        {
+            Primary = primary,
+            Comparison = comparison,
+            ProfileNames = names,
+            MealAnnouncementRules = MealAnnouncement.Rules(),
+        };
     }
 
     public async Task<List<string>> GetProfileNamesAsync(LoopAnalysisFilter filter, CancellationToken ct = default)

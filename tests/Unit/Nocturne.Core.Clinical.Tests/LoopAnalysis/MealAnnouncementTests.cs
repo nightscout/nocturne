@@ -6,7 +6,8 @@ namespace Nocturne.Core.Clinical.Tests.LoopAnalysis;
 public class MealAnnouncementTests
 {
     private const long Minute = 60_000;
-    private const long Day = 24 * 60 * Minute;
+    private const long Hour = 60 * Minute;
+    private const long Day = 24 * Hour;
     private static readonly long Start = new DateTimeOffset(2024, 6, 10, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
     private static readonly IntervalSet OneDay = IntervalSet.Of(Start, Start + Day);
 
@@ -22,11 +23,19 @@ public class MealAnnouncementTests
         MealAnnouncement.Profile(carbs ?? [], doses ?? [], rises ?? [], analysed ?? OneDay)!;
 
     [Fact]
-    public void CarbEntriesWithinHalfAnHourOfEachOther_AreOneMeal()
+    public void CarbEntriesWithinHalfAnHourOfTheMealsFirstEntry_AreOneMeal()
     {
-        var profile = Profile(carbs: [new CarbEvent(At(600), 20), new CarbEvent(At(630), 15), new CarbEvent(At(655), 5)]);
+        var profile = Profile(carbs: [new CarbEvent(At(600), 20), new CarbEvent(At(615), 15), new CarbEvent(At(630), 5)]);
 
-        profile.LoggedMeals.Should().Be(1, "each entry is within 30 minutes of the one before");
+        profile.LoggedMeals.Should().Be(1);
+    }
+
+    [Fact]
+    public void EntriesEachWithinHalfAnHourOfTheOneBefore_DoNotChainPastTheFirstEntrysHalfHour()
+    {
+        var profile = Profile(carbs: [new CarbEvent(At(600), 20), new CarbEvent(At(625), 20), new CarbEvent(At(650), 20)]);
+
+        profile.LoggedMeals.Should().Be(2, "the entry at 50 minutes is more than 30 minutes after the meal's first entry");
     }
 
     [Fact]
@@ -62,15 +71,25 @@ public class MealAnnouncementTests
     }
 
     [Fact]
-    public void AMealStartingOutsideTheAnalysedTime_IsNotCounted()
+    public void AMealStartingOutsideTheAnalysedTime_IsNotCounted_AndTheRateIsPerAnalysedDay()
     {
-        var analysed = IntervalSet.Of(At(0), At(12 * 60));
+        var analysed = IntervalSet.Of(Start, Start + 2 * Day).Subtract(IntervalSet.Of(At(12 * 60), At(24 * 60)));
 
         var profile = Profile(carbs: [new CarbEvent(At(11 * 60 + 50), 30), new CarbEvent(At(13 * 60), 30)], analysed: analysed);
 
-        profile.LoggedMeals.Should().Be(1);
-        profile.Days.Should().Be(0.5);
-        profile.LoggedMealsPerDay.Should().Be(2);
+        profile.LoggedMeals.Should().Be(1, "the second meal falls in the masked half day");
+        profile.Days.Should().Be(1.5);
+        profile.LoggedMealsPerDay.Should().BeApproximately(1 / 1.5, 1e-9);
+    }
+
+    [Fact]
+    public void LessThanADayAnalysed_HasNoProfile()
+    {
+        MealAnnouncement.Profile([new CarbEvent(At(600), 40)], [], [], IntervalSet.Of(At(590), At(610))).Should().BeNull(
+            "twenty minutes with one meal would read as 72 meals a day");
+        MealAnnouncement.Profile([], [], [], IntervalSet.Of(Start, Start + Day - 1)).Should().BeNull();
+        MealAnnouncement.Profile([], [], [], IntervalSet.Empty).Should().BeNull();
+        MealAnnouncement.Profile([], [], [], OneDay).Should().NotBeNull();
     }
 
     [Theory]
@@ -114,7 +133,7 @@ public class MealAnnouncementTests
     public void TheStyle_FollowsLoggedMealsPerDay(int meals, MealAnnouncementStyle style)
     {
         var tenDays = IntervalSet.Of(Start, Start + 10 * Day);
-        var carbs = Enumerable.Range(0, meals).Select(i => new CarbEvent(Start + i * 12 * 60 * Minute, 40));
+        var carbs = Enumerable.Range(0, meals).Select(i => new CarbEvent(Start + i * 12 * Hour, 40));
 
         var profile = Profile(carbs: carbs, analysed: tenDays);
 
@@ -132,9 +151,101 @@ public class MealAnnouncementTests
         MealAnnouncement.StyleOf(perDay).Should().Be(style);
     }
 
-    [Fact]
-    public void NoAnalysedTime_HasNoProfile()
+    /// <summary>
+    /// The overload that finds the rises itself, over a day either side of a climb at
+    /// <see cref="RiseAt"/>: glucose flat at 110 for 90 minutes, then 3 mg/dL a minute to 200.
+    /// </summary>
+    public class FromTheSeries
     {
-        MealAnnouncement.Profile([new CarbEvent(At(600), 40)], [], [], IntervalSet.Empty).Should().BeNull();
+        private static readonly long RiseAt = Start + Day;
+        private static readonly IntervalSet TwoDays = IntervalSet.Of(Start, Start + 2 * Day);
+
+        private static List<GlucoseSample> Climb()
+        {
+            var readings = new List<GlucoseSample>();
+            for (var m = -90L; m < 240; m += 5)
+                readings.Add(new GlucoseSample(RiseAt + m * Minute, m <= 0 ? 110 : Math.Min(200, 110 + 3 * m)));
+            return readings;
+        }
+
+        /// <summary>A 1 U/h schedule over both days, delivered by the algorithm as scheduled.</summary>
+        private static NetInsulinAboveSchedule Insulin(IEnumerable<InsulinDose>? doses = null) =>
+            new([new DeliveredBasalSegment(Start, Start + 2 * Day, 1.0, BasalDeliveryOrigin.Algorithm)],
+                [new RateSegment(Start, Start + 2 * Day, 1.0)],
+                doses ?? []);
+
+        private static DailyProfileInputs Series(
+            IReadOnlyList<CarbEvent>? carbs = null, long? historyVisibleFrom = null, IEnumerable<InsulinDose>? doses = null) => new()
+        {
+            Zone = TimeZoneInfo.Utc,
+            Glucose = Climb(),
+            Insulin = Insulin(doses),
+            Carbs = carbs ?? [],
+            HistoryVisibleFrom = historyVisibleFrom,
+        };
+
+        [Fact]
+        public void FindsTheRiseNoCarbEntryAnnounced_AndTheManualBolusBeforeIt()
+        {
+            var profile = MealAnnouncement.Profile(
+                Series(doses: [new InsulinDose(RiseAt - 20 * Minute, 3, Automatic: false)]), IntervalSet.Empty, TwoDays)!;
+
+            profile.UnannouncedRises.Should().Be(1);
+            profile.UnannouncedRisesWithManualBolus.Should().Be(1);
+            profile.Days.Should().Be(2);
+            profile.UnannouncedRisesPerDay.Should().Be(0.5);
+        }
+
+        [Fact]
+        public void ACarbEntryBeforeTheClimb_MakesItALoggedMeal_NotARise()
+        {
+            var profile = MealAnnouncement.Profile(
+                Series(carbs: [new CarbEvent(RiseAt - 10 * Minute, 45)]), IntervalSet.Empty, TwoDays)!;
+
+            profile.UnannouncedRises.Should().Be(0);
+            profile.LoggedMeals.Should().Be(1);
+        }
+
+        [Fact]
+        public void ADataExclusionOverTheClimb_RemovesTheRise()
+        {
+            var exclusions = IntervalSet.Of(RiseAt - 30 * Minute, RiseAt + 60 * Minute);
+
+            MealAnnouncement.Profile(Series(), exclusions, TwoDays)!.UnannouncedRises.Should().Be(0);
+        }
+
+        [Fact]
+        public void AMaskOverTheClimb_RemovesTheRise_AndShortensTheDays()
+        {
+            var analysed = TwoDays.Subtract(IntervalSet.Of(RiseAt - Hour, RiseAt + 5 * Hour));
+
+            var profile = MealAnnouncement.Profile(Series(), IntervalSet.Empty, analysed)!;
+
+            profile.UnannouncedRises.Should().Be(0);
+            profile.Days.Should().Be(1.75);
+        }
+
+        [Fact]
+        public void ForAHistoryClampedCaller_TheAnalysedTimeStartsALookBackAfterTheVisibleEdge()
+        {
+            var edge = RiseAt - 2 * Hour;
+            var analysed = IntervalSet.Of(Start, Start + 3 * Day);
+
+            var clamped = MealAnnouncement.Profile(Series(historyVisibleFrom: edge), IntervalSet.Empty, analysed)!;
+            var unclamped = MealAnnouncement.Profile(Series(), IntervalSet.Empty, analysed)!;
+
+            unclamped.UnannouncedRises.Should().Be(1);
+            clamped.UnannouncedRises.Should().Be(0, "a carb entry up to three hours before the rise could be hidden behind the edge");
+            clamped.Days.Should().BeApproximately((Start + 3 * Day - (edge + MealAnnouncement.LookbackMs)) / (double)Day, 1e-9);
+        }
+
+        [Fact]
+        public void WithCorroborationAsked_ARiseTheLoopDidNotAnswer_IsNotCounted()
+        {
+            MealAnnouncement.Profile(Series(), IntervalSet.Empty, TwoDays, requireCorroboration: true)!
+                .UnannouncedRises.Should().Be(0, "the basal was delivered as scheduled, with nothing added");
+            MealAnnouncement.Profile(Series(), IntervalSet.Empty, TwoDays, requireCorroboration: false)!
+                .UnannouncedRises.Should().Be(1);
+        }
     }
 }

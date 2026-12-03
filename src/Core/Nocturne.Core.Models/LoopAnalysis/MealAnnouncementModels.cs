@@ -22,7 +22,7 @@ public enum MealAnnouncementStyle
 /// </summary>
 public sealed class MealAnnouncementProfile
 {
-    /// <summary>Carb entries within 30 minutes of each other taken as one meal, kept at 10 g or more.</summary>
+    /// <summary>Carb entries within 30 minutes of a meal's first entry taken as one meal, kept at 10 g or more.</summary>
     public int LoggedMeals { get; init; }
 
     /// <summary>Meal-like glucose rises no carb entry announced (<c>UnannouncedRises</c>), corroborated or not.</summary>
@@ -42,4 +42,34 @@ public sealed class MealAnnouncementProfile
     public double UnannouncedRisesPerDay { get; init; }
 
     public MealAnnouncementStyle Style { get; init; }
+}
+
+/// <summary>The thresholds behind <see cref="MealAnnouncementProfile"/>, for the copy that names them; milliseconds and mg/dL.</summary>
+public class MealAnnouncementRules
+{
+    /// <summary>Carb entries this close to a meal's first entry are part of the meal.</summary>
+    public long MealMergeMs { get; set; }
+
+    public double MinimumMealGrams { get; set; }
+
+    public long BolusBeforeRiseMs { get; set; }
+
+    public long BolusAfterRiseMs { get; set; }
+
+    /// <summary>The least analysed time a profile is given for; with less, it is null.</summary>
+    public long MinimumAnalysedMs { get; set; }
+
+    /// <summary>How long glucose must hold steady before a rise.</summary>
+    public long StableMs { get; set; }
+
+    /// <summary>How far above that level glucose must climb, within <see cref="RiseWindowMs"/>.</summary>
+    public double RiseMgdl { get; set; }
+
+    public long RiseWindowMs { get; set; }
+
+    /// <summary>How long before a rise starts a carb entry makes it announced.</summary>
+    public long CarbsBeforeMs { get; set; }
+
+    /// <summary>How long after a rise starts a carb entry makes it announced.</summary>
+    public long CarbsAfterMs { get; set; }
 }

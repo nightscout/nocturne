@@ -53,11 +53,18 @@ internal sealed partial class LoopAnalysisService
                 var mask = Mask(filter, range, zone, loaded.Sources);
                 var events = EventResponseCalculator.Calculate(
                     loaded.Inputs, mask, range.From, range.To, definition, listEvents: isPrimary);
-                events.MealAnnouncement = MealAnnouncementOf(loaded.Inputs.Series, loaded.Sources, mask, range, filter);
+                events.MealAnnouncement = MealAnnouncementOf(
+                    loaded.Inputs.Series, loaded.Sources, mask, range, filter, definition.RequireCorroboration);
                 events.CgmActivePercent = CgmActivePercentOf(loaded.Common, range);
                 return events;
             });
-        return new EventResponseReport { Primary = primary, Comparison = comparison, ProfileNames = names };
+        return new EventResponseReport
+        {
+            Primary = primary,
+            Comparison = comparison,
+            ProfileNames = names,
+            MealAnnouncementRules = MealAnnouncement.Rules(),
+        };
     }
 
     /// <summary>The reads beyond the Daily profile's that the cohorts' anchors need.</summary>
