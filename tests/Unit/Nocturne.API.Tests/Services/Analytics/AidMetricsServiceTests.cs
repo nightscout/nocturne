@@ -444,7 +444,6 @@ public class AidMetricsServiceTests
         strategy.SupportedAlgorithms.Should().Contain(AidAlgorithm.Loop);
         strategy.SupportedAlgorithms.Should().Contain(AidAlgorithm.Trio);
         strategy.SupportedAlgorithms.Should().Contain(AidAlgorithm.IAPS);
-        strategy.SupportedAlgorithms.Should().Contain(AidAlgorithm.Rockit);
     }
 
     [Fact]

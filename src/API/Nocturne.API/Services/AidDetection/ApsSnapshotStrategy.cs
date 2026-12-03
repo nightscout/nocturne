@@ -27,8 +27,7 @@ public class ApsSnapshotStrategy : IAidDetectionStrategy
         AidAlgorithm.AndroidAps,
         AidAlgorithm.Loop,
         AidAlgorithm.Trio,
-        AidAlgorithm.IAPS,
-        AidAlgorithm.Rockit
+        AidAlgorithm.IAPS
     };
 
     /// <inheritdoc/>
