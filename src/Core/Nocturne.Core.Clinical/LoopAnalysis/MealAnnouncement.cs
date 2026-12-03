@@ -25,8 +25,9 @@ public static class MealAnnouncement
     public const long BolusAfterRiseMs = 15 * LocalSlotBinning.MinuteMs;
 
     /// <summary>
-    /// The least analysed time a profile is given for: a day. Over less, a single meal reads as many
-    /// a day, and the rates and the style say nothing about how meals usually reach the loop.
+    /// The least analysed time the per-day rates and the style are given for: a day. Over less, a
+    /// single meal reads as many a day. The counts are given over any analysed time, since a
+    /// history-clamped caller can analyse at most a day less the look-back.
     /// </summary>
     public const long MinimumAnalysedMs = DayMs;
 
@@ -69,8 +70,8 @@ public static class MealAnnouncement
     };
 
     /// <summary>
-    /// The profile over <paramref name="analysed"/>, finding the rises itself; null where less than
-    /// <see cref="MinimumAnalysedMs"/> is analysed. For a history-clamped caller the analysed time
+    /// The profile over <paramref name="analysed"/>, finding the rises itself; null where nothing is
+    /// analysed. For a history-clamped caller the analysed time
     /// starts <see cref="LookbackMs"/> after the visible edge, since before it a rise could not be
     /// told from a meal.
     /// </summary>
@@ -93,8 +94,8 @@ public static class MealAnnouncement
     }
 
     /// <summary>
-    /// The profile over <paramref name="analysed"/>: the meals and rises that start in it, per day of
-    /// it; null where less than <see cref="MinimumAnalysedMs"/> is analysed.
+    /// The profile over <paramref name="analysed"/>: the meals and rises that start in it, and per day
+    /// of it where at least <see cref="MinimumAnalysedMs"/> is analysed; null where nothing is.
     /// </summary>
     /// <param name="rises">The <see cref="RiseSearch.Anchors"/> of <see cref="UnannouncedRises.Find"/>.</param>
     public static MealAnnouncementProfile? Profile(
@@ -103,7 +104,7 @@ public static class MealAnnouncement
         IEnumerable<EventAnchor> rises,
         IntervalSet analysed)
     {
-        if (analysed.TotalMs < MinimumAnalysedMs)
+        if (analysed.TotalMs <= 0)
             return null;
 
         var meals = Meals(carbs).Count(m => analysed.Contains(m));
@@ -112,7 +113,8 @@ public static class MealAnnouncement
         var withBolus = inRange.Count(r => EventAnchors.AnyWithin(manual, r.Mills - BolusBeforeRiseMs, r.Mills + BolusAfterRiseMs));
 
         var days = analysed.TotalMs / (double)DayMs;
-        var mealsPerDay = meals / days;
+        var rated = analysed.TotalMs >= MinimumAnalysedMs;
+        double? mealsPerDay = rated ? meals / days : null;
         return new MealAnnouncementProfile
         {
             LoggedMeals = meals,
@@ -120,8 +122,8 @@ public static class MealAnnouncement
             UnannouncedRisesWithManualBolus = withBolus,
             Days = days,
             LoggedMealsPerDay = mealsPerDay,
-            UnannouncedRisesPerDay = inRange.Count / days,
-            Style = StyleOf(mealsPerDay),
+            UnannouncedRisesPerDay = rated ? inRange.Count / days : null,
+            Style = mealsPerDay is { } perDay ? StyleOf(perDay) : null,
         };
     }
 

@@ -83,13 +83,31 @@ public class MealAnnouncementTests
     }
 
     [Fact]
-    public void LessThanADayAnalysed_HasNoProfile()
+    public void LessThanADayAnalysed_HasTheCounts_ButNoRatesOrStyle()
     {
-        MealAnnouncement.Profile([new CarbEvent(At(600), 40)], [], [], IntervalSet.Of(At(590), At(610))).Should().BeNull(
-            "twenty minutes with one meal would read as 72 meals a day");
-        MealAnnouncement.Profile([], [], [], IntervalSet.Of(Start, Start + Day - 1)).Should().BeNull();
+        var profile = MealAnnouncement.Profile(
+            [new CarbEvent(At(600), 40)], [], [Rise(605)], IntervalSet.Of(At(590), At(610)))!;
+
+        profile.LoggedMeals.Should().Be(1);
+        profile.UnannouncedRises.Should().Be(1);
+        profile.Days.Should().BeApproximately(20.0 / (24 * 60), 1e-12);
+        profile.LoggedMealsPerDay.Should().BeNull("twenty minutes with one meal would read as 72 meals a day");
+        profile.UnannouncedRisesPerDay.Should().BeNull();
+        profile.Style.Should().BeNull();
+    }
+
+    [Fact]
+    public void ADayAnalysed_HasRatesAndStyle_AndNothingAnalysed_HasNoProfile()
+    {
+        var almost = MealAnnouncement.Profile([], [], [], IntervalSet.Of(Start, Start + Day - 1))!;
+        almost.LoggedMealsPerDay.Should().BeNull();
+
+        var day = MealAnnouncement.Profile([], [], [], OneDay)!;
+        day.LoggedMealsPerDay.Should().Be(0);
+        day.UnannouncedRisesPerDay.Should().Be(0);
+        day.Style.Should().Be(MealAnnouncementStyle.Unannounced);
+
         MealAnnouncement.Profile([], [], [], IntervalSet.Empty).Should().BeNull();
-        MealAnnouncement.Profile([], [], [], OneDay).Should().NotBeNull();
     }
 
     [Theory]
@@ -237,6 +255,18 @@ public class MealAnnouncementTests
             unclamped.UnannouncedRises.Should().Be(1);
             clamped.UnannouncedRises.Should().Be(0, "a carb entry up to three hours before the rise could be hidden behind the edge");
             clamped.Days.Should().BeApproximately((Start + 3 * Day - (edge + MealAnnouncement.LookbackMs)) / (double)Day, 1e-9);
+        }
+
+        [Fact]
+        public void ForAHistoryClampedCaller_UnderADayAnalysed_StillHasTheCounts()
+        {
+            var edge = RiseAt + 2 * Hour;
+
+            var profile = MealAnnouncement.Profile(Series(historyVisibleFrom: edge), IntervalSet.Empty, TwoDays)!;
+
+            profile.Should().NotBeNull("the clamp leaves at most a day less the look-back to analyse");
+            profile.Days.Should().BeApproximately((Start + 2 * Day - (edge + MealAnnouncement.LookbackMs)) / (double)Day, 1e-9);
+            profile.LoggedMealsPerDay.Should().BeNull();
         }
 
         [Fact]

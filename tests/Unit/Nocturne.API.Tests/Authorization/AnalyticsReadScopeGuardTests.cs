@@ -1426,6 +1426,7 @@ public partial class AnalyticsReadScopeGuardTests
                     "Primary", "Comparison", "HistoryClamped", "RangeOutsideHistory", "NarrowerThanHistoryWindow", "TimeZoneUnavailableReason", "PrimaryRange",
                     "ComparisonRange", "AppliedFilters", "IgnoredFilters", "WithheldSeries", "UnavailableFilters",
                     "Definition", "SlotMinutes", "BackToStartMgdl", "UnavailableAnchors", "WithheldReason", "Rules",
+                    "MealAnnouncementRules",
                     "HistoryWindowHours", "Limits", "LoopGapMinutes", "ContextLookbackMs",
                 }.Select(p => $"{response.Name}.{p}"),
             ]);

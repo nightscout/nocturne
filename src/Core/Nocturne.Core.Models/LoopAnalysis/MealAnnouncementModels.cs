@@ -25,7 +25,11 @@ public sealed class MealAnnouncementProfile
     /// <summary>Carb entries within 30 minutes of a meal's first entry taken as one meal, kept at 10 g or more.</summary>
     public int LoggedMeals { get; init; }
 
-    /// <summary>Meal-like glucose rises no carb entry announced (<c>UnannouncedRises</c>), corroborated or not.</summary>
+    /// <summary>
+    /// Meal-like glucose rises no carb entry announced (<c>UnannouncedRises</c>). Settings evidence
+    /// counts every one; Meals and events counts only those the loop answered with extra insulin when
+    /// <see cref="EventResponseDefinition.RequireCorroboration"/> is set.
+    /// </summary>
     public int UnannouncedRises { get; init; }
 
     /// <summary>
@@ -37,11 +41,14 @@ public sealed class MealAnnouncementProfile
     /// <summary>The analysed time, in days.</summary>
     public double Days { get; init; }
 
-    public double LoggedMealsPerDay { get; init; }
+    /// <summary>Null where less than <see cref="MealAnnouncementRules.MinimumAnalysedMs"/> is analysed.</summary>
+    public double? LoggedMealsPerDay { get; init; }
 
-    public double UnannouncedRisesPerDay { get; init; }
+    /// <summary>Null where less than <see cref="MealAnnouncementRules.MinimumAnalysedMs"/> is analysed.</summary>
+    public double? UnannouncedRisesPerDay { get; init; }
 
-    public MealAnnouncementStyle Style { get; init; }
+    /// <summary>Null where less than <see cref="MealAnnouncementRules.MinimumAnalysedMs"/> is analysed.</summary>
+    public MealAnnouncementStyle? Style { get; init; }
 }
 
 /// <summary>The thresholds behind <see cref="MealAnnouncementProfile"/>, for the copy that names them; milliseconds and mg/dL.</summary>
@@ -56,7 +63,7 @@ public class MealAnnouncementRules
 
     public long BolusAfterRiseMs { get; set; }
 
-    /// <summary>The least analysed time a profile is given for; with less, it is null.</summary>
+    /// <summary>The least analysed time the per-day rates and the style are given for.</summary>
     public long MinimumAnalysedMs { get; set; }
 
     /// <summary>How long glucose must hold steady before a rise.</summary>

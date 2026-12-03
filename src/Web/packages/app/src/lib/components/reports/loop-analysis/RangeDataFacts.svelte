@@ -68,12 +68,15 @@
           {:else if rises > 1}
             {plural(withBolus, ["# of these rises has a manual bolus near its start.", "# of these rises have a manual bolus near their start."])}
           {/if}
-          Logged meals each day: {oneDecimal(meals.loggedMealsPerDay ?? 0)}. Rises with no logged carbs each day:
-          {oneDecimal(meals.unannouncedRisesPerDay ?? 0)}.
+          {#if meals.loggedMealsPerDay != null && meals.unannouncedRisesPerDay != null}
+            Logged meals each day: {oneDecimal(meals.loggedMealsPerDay)}. Rises with no logged carbs each day:
+            {oneDecimal(meals.unannouncedRisesPerDay)}.
+          {/if}
           {#if rules}
             <span class="block text-xs">
-              A logged meal has {rules.minimumMealGrams} g of carbs or more. Carb entries less than
-              {plural(minutes(rules.mealMergeMs), ["# minute", "# minutes"])} after the first entry of a meal are part of that meal.
+              A logged meal has {rules.minimumMealGrams} g of carbs or more. Carb entries
+              {plural(minutes(rules.mealMergeMs), ["# minute or less", "# minutes or less"])} after the first entry of a meal are part of
+              that meal.
               A rise with no logged carbs is an increase of {bg(rules.riseMgdl ?? 0)} {bgLabel()} or more in
               {plural(minutes(rules.riseWindowMs), ["# minute", "# minutes"])} after glucose stays steady for
               {plural(minutes(rules.stableMs), ["# minute", "# minutes"])}. No carbs are logged from

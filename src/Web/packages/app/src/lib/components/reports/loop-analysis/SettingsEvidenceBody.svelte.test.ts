@@ -327,6 +327,7 @@ describe("SettingsEvidenceBody", () => {
       );
     await expect.element(meals).toHaveTextContent(/Rises with no logged carbs each day:\s+3\.3/);
     await expect.element(meals).toHaveTextContent(/A logged meal has 10 g of carbs or more\./);
+    await expect.element(meals).toHaveTextContent(/Carb entries\s+30 minutes or less after the first entry of a meal/);
     await expect.element(meals).toHaveTextContent(/no carbs are on board/);
     await expect.element(meals).not.toHaveTextContent(/extra loop insulin/);
     await expect.element(page.getByTestId("loop-analysis-cgm-coverage")).toHaveTextContent("CGM readings cover 82% of this range.");
@@ -351,6 +352,18 @@ describe("SettingsEvidenceBody", () => {
     await expect.element(meals).toHaveTextContent(/In the analysed time \(1\.5 days\):/);
     await expect.element(meals).toHaveTextContent(/1 rise with no logged carbs\.\s+The rise has no manual bolus near its start\./);
     await expect.element(meals).not.toHaveTextContent(/of these rises/);
+  });
+
+  it("states the counts but no rates each day when less than a day is analysed", async () => {
+    const primary = {
+      ...settingsEvidenceRange(),
+      mealAnnouncement: { loggedMeals: 2, unannouncedRises: 0, unannouncedRisesWithManualBolus: 0, days: 0.8 },
+    };
+    renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
+
+    const meals = page.getByTestId("loop-analysis-meal-announcement");
+    await expect.element(meals).toHaveTextContent(/In the analysed time \(0\.8 days\):\s+2 logged meals and\s+0 rises with no logged carbs\./);
+    await expect.element(meals).not.toHaveTextContent(/each day/);
   });
 
   it("states the DIA each record's insulin on board used, its own or the settings'", async () => {

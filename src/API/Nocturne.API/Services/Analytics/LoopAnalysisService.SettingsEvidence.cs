@@ -47,7 +47,6 @@ internal sealed partial class LoopAnalysisService
             Primary = primary,
             Comparison = comparison,
             ProfileNames = names,
-            MealAnnouncementRules = MealAnnouncement.Rules(),
         };
     }
 

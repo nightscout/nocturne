@@ -223,7 +223,6 @@ public class LoopAnalysisServiceReadTests
             FromDate = "2026-06-09", FromTime = "00:00", ToDate = "2026-06-10", ToTime = "00:00",
         });
         report.Primary.InsulinAction.OwnDias.Should().BeEmpty("no record in the range carries a DIA of its own");
-        report.MealAnnouncementRules.MinimumAnalysedMs.Should().Be(MealAnnouncement.MinimumAnalysedMs);
     }
 
     [Fact]

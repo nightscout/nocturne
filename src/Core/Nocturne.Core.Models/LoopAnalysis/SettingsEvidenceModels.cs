@@ -441,9 +441,8 @@ public class SettingsEvidenceRange
     public List<CarbRatioEvidenceBlock> CarbRatio { get; set; } = [];
 
     /// <summary>
-    /// The meals logged and the rises with no carbs logged, in the analysed time; null where less
-    /// than <see cref="MealAnnouncementRules.MinimumAnalysedMs"/> is analysed. Its rises are found
-    /// whether or not the loop answered them.
+    /// The meals logged and the rises with no carbs logged, in the analysed time; null where nothing
+    /// is analysed. Its rises are found whether or not the loop answered them.
     /// </summary>
     public MealAnnouncementProfile? MealAnnouncement { get; set; }
 

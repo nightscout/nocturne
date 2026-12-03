@@ -160,6 +160,7 @@ public class LoopAnalysisController(
         {
             report.WithheldReason = withheld;
             report.Rules = SettingsEvidenceCalculator.Rules();
+            report.MealAnnouncementRules = MealAnnouncement.Rules();
         }
         return served;
     }
@@ -240,6 +241,7 @@ public class LoopAnalysisController(
             report.Definition = definition;
             report.SlotMinutes = EventResponseCalculator.SlotMinutes(definition);
             report.BackToStartMgdl = EventEpisode.BackToStartMgdl;
+            report.MealAnnouncementRules = MealAnnouncement.Rules();
             report.IgnoredFilters.AddRange(ignored.Where(passed.Contains).Concat(events.OutOfLimits()));
             report.UnavailableFilters.AddRange(LoopAnalysisReadScopeGuard.UnavailableEventFilters(granted));
             report.UnavailableAnchors = LoopAnalysisReadScopeGuard.UnavailableAnchors(granted);

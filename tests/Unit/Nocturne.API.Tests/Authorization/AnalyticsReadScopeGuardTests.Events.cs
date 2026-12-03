@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Moq;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Analytics;
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.LoopAnalysis;
 using Xunit;
@@ -308,6 +309,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.Definition.Cohorts.Select(c => c.Anchor).Should().Equal(EventAnchorKind.SensorStart);
         data.SlotMinutes.Should().HaveCount(72).And.StartWith(-60);
         data.BackToStartMgdl.Should().Be(20);
+        data.MealAnnouncementRules.Should().BeEquivalentTo(MealAnnouncement.Rules());
         data.UnavailableAnchors.Select(a => a.Anchor).Should().Contain(EventAnchorKind.Meal).And.NotContain(EventAnchorKind.SensorStart);
         data.UnavailableFilters.Select(f => f.Filter).Should().Contain(["isolatedOnly", "requireCorroboration", "excludeOverrides"]);
         data.Primary.Events.Should().BeEmpty();
