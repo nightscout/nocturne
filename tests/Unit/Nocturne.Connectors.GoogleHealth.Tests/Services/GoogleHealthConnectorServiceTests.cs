@@ -17,6 +17,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Models.Health;
+using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -542,6 +543,58 @@ public class GoogleHealthConnectorServiceTests
         Assert.False(result.Success);
         Assert.False(fixture.State.Resume.ContainsKey(GoogleHealthState.BackfillCursor));
         Assert.False(fixture.State.Resume.ContainsKey(GoogleHealthState.BackfillFloor));
+    }
+
+    /// <summary>
+    /// A read Nocturne did not send ends the import with its reason. It is not a Google failure, so
+    /// a refused historical read stores no smaller window for a retry.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_refused_read_is_sent_once_and_the_run_reports_the_refusal(int refusedRead)
+    {
+        const string refusal = "Nocturne did not send a request. The 'Authorization' header of the request has a character that Nocturne cannot send.";
+        var reads = 0;
+        var fixture = new Fixture(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/token")
+                return Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"scope":"{{GoogleHealthClient.MetricsScope}}"}""");
+            if (++reads == refusedRead)
+                throw new OutboundRefusedException(refusal, isFinal: true);
+            return Json("""{"dataPoints":[]}""");
+        }, new FixedTimeProvider(Now));
+
+        var result = await fixture.Service.SyncDataAsync(new SyncRequest(), fixture.Configuration(), default);
+
+        Assert.Equal(refusedRead, reads);
+        Assert.False(result.Success);
+        Assert.Contains(refusal, result.Errors);
+        Assert.False(fixture.State.Vendor.ContainsKey(GoogleHealthState.BackfillChunkDays));
+    }
+
+    [Fact]
+    public async Task A_refused_historical_read_keeps_the_counts_of_the_live_window()
+    {
+        const string refusal = "Refusing to reach 'health.googleapis.com': the address is link-local, which no connector target should be.";
+        var reads = 0;
+        var fixture = new Fixture(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/token")
+                return Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"scope":"{{GoogleHealthClient.MetricsScope}}"}""");
+            if (++reads == 2)
+                throw new OutboundRefusedException(refusal, isFinal: true);
+            return Json("""{"dataPoints":[{"weight":{"sampleTime":{"physicalTime":"TIME"},"weightGrams":72500}}]}"""
+                .Replace("TIME", Now.AddMinutes(-1).ToString("O")));
+        }, new FixedTimeProvider(Now));
+
+        var result = await fixture.Service.SyncDataAsync(new SyncRequest(), fixture.Configuration(), default);
+
+        Assert.Equal(2, reads);
+        Assert.False(result.Success);
+        Assert.Equal(refusal, result.Message);
+        Assert.Equal([refusal], result.Errors);
+        Assert.Equal(1, result.ItemsSynced[SyncDataType.BodyWeight]);
     }
 
     [Fact]

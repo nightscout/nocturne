@@ -181,7 +181,8 @@ public class CareLinkConnectorService
 
     /// <summary>
     ///     Fetches the authenticated CareLink user for role determination. Returns null on any
-    ///     failure — the caller then treats the session as a (non-care-partner) patient.
+    ///     failure but a refused request (<see cref="ConnectorFaults.IsFinalRefusal"/>). The caller
+    ///     then treats the session as a (non-care-partner) patient.
     /// </summary>
     private async Task<CareLinkUserInfo?> FetchUserInfoAsync(
         CareLinkConnectorConfiguration config, CancellationToken cancellationToken)
@@ -196,7 +197,7 @@ public class CareLinkConnectorService
             if (response.IsSuccessStatusCode)
                 return await DeserializeResponseAsync<CareLinkUserInfo>(response, cancellationToken);
         }
-        catch (HttpRequestException ex)
+        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Failed to fetch user info", ConnectorSource);
         }
@@ -231,7 +232,7 @@ public class CareLinkConnectorService
                 ? await FetchAsCarePartnerAsync(config, cancellationToken)
                 : await FetchAsPatientAsync(config, userInfo, cancellationToken);
         }
-        catch (HttpRequestException ex)
+        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogError(ex, "[{ConnectorSource}] Failed to fetch CareLink data", ConnectorSource);
             result.Success = false;
@@ -306,7 +307,7 @@ public class CareLinkConnectorService
             await PublishRecordTypeAsync(result, activeTypes,
                 _sgMapper.Map(data, pumpOffsetMs), config, cancellationToken);
         }
-        catch (HttpRequestException ex)
+        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogError(ex, "[{ConnectorSource}] Error publishing SensorGlucose", ConnectorSource);
             result.Success = false;
@@ -343,7 +344,7 @@ public class CareLinkConnectorService
             await PublishRecordTypeAsync(result, activeTypes,
                 deviceStatuses, config, cancellationToken);
         }
-        catch (HttpRequestException ex)
+        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogError(ex, "[{ConnectorSource}] Error publishing DeviceStatus", ConnectorSource);
             result.Success = false;
@@ -382,7 +383,7 @@ public class CareLinkConnectorService
                     [systemEvent], config, cancellationToken,
                     context: "from the last alarm");
         }
-        catch (HttpRequestException ex)
+        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Error publishing alarm event", ConnectorSource);
         }
@@ -441,7 +442,7 @@ public class CareLinkConnectorService
                 if (!published)
                     return;
             }
-            catch (HttpRequestException ex)
+            catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
             {
                 FailLevelRise(rise, ex, result);
                 return;
@@ -496,7 +497,7 @@ public class CareLinkConnectorService
                 config, cancellationToken,
                 context: "from notification history");
         }
-        catch (HttpRequestException ex)
+        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogError(ex, "[{ConnectorSource}] Error publishing treatments", ConnectorSource);
             result.Success = false;
@@ -605,7 +606,8 @@ public class CareLinkConnectorService
     }
 
     /// <summary>
-    ///     Fetches the monitor endpoint, returning null on any failure. The monitor endpoint returns
+    ///     Fetches the monitor endpoint, returning null on any failure but a refused request
+    ///     (<see cref="ConnectorFaults.IsFinalRefusal"/>). The monitor endpoint returns
     ///     inline readings for some devices and an empty body for modern pumps that report via the
     ///     periodic endpoint.
     /// </summary>
@@ -618,7 +620,7 @@ public class CareLinkConnectorService
             if (monitorResponse.IsSuccessStatusCode)
                 return await DeserializeResponseAsync<CareLinkData>(monitorResponse, ct);
         }
-        catch (HttpRequestException ex)
+        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogDebug(ex, "[{ConnectorSource}] Monitor endpoint unavailable", ConnectorSource);
         }
@@ -679,7 +681,7 @@ public class CareLinkConnectorService
 
             return await DeserializeResponseAsync<CareLinkData>(response, ct);
         }
-        catch (HttpRequestException ex)
+        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogDebug(ex, "[{ConnectorSource}] BLE endpoint fetch failed", ConnectorSource);
             return null;
@@ -713,7 +715,7 @@ public class CareLinkConnectorService
 
             return await DeserializeResponseAsync<CareLinkData>(response, ct);
         }
-        catch (HttpRequestException ex)
+        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Connect endpoint failed", ConnectorSource);
             return null;
@@ -761,7 +763,7 @@ public class CareLinkConnectorService
                     return await DeserializeResponseAsync<CareLinkData>(response, ct);
                 }
             }
-            catch (HttpRequestException ex)
+            catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
             {
                 _logger.LogDebug(ex, "[{ConnectorSource}] Versioned endpoint {Version} failed", ConnectorSource, version);
             }
@@ -818,7 +820,7 @@ public class CareLinkConnectorService
                 string.Join(", ", patients.Select(p => p.Username)));
             return null;
         }
-        catch (HttpRequestException ex)
+        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Error resolving patient ID", ConnectorSource);
             return null;

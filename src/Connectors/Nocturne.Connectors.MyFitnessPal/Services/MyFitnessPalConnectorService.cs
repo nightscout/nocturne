@@ -15,6 +15,7 @@ using Nocturne.Connectors.MyFitnessPal.Models;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.Connectors.MyFitnessPal.Services;
 
@@ -455,6 +456,11 @@ public class MyFitnessPalConnectorService
         {
             // An HttpClient timeout surfaces as TaskCanceledException without the token being set.
             _logger.LogWarning(ex, "MyFitnessPal diary request for {Date} timed out", date);
+            return null;
+        }
+        catch (OutboundRefusedException ex) when (ex.IsFinal)
+        {
+            TrackRefusedRequest(ex, $"The diary request for {date}");
             return null;
         }
         catch (HttpRequestException ex)
