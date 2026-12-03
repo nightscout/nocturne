@@ -39,11 +39,29 @@ public class GlucoseGrowthFactsTests
     }
 
     [Fact]
-    public void Growth_LeavesOutTimeInRangeAndGmiWhenLowsRose()
+    public void Growth_LeavesOutEveryGainLowsCanBuyWhenLowsRose()
     {
-        var growth = Compute(Improving(lateValue: 60), Year).Growth;
+        Compute(Improving(lateValue: 60), Year).Growth.Should().BeEmpty(
+            "time above fell only because the time it left went low");
+    }
 
-        growth.Should().Equal(new GrowthFact(GrowthFigure.TimeAbove, 50, 0, GrowthDirection.Down));
+    [Fact]
+    public void Growth_KeepsALowerCvWhenLowsRose()
+    {
+        var first = Date(1, 1);
+        var readings = Series(first, first.AddDays(199), local =>
+        {
+            var day = DateOnly.FromDateTime(local).DayNumber - first.DayNumber;
+            var minute = local.Hour * 60 + local.Minute;
+            if (day < 90)
+                return minute < 720 ? 240 : 90;
+            if (day < 110)
+                return 120;
+            return minute < 60 ? 65 : 110;
+        });
+
+        Compute(readings, Year).Growth.Select(g => g.Figure).Should().Equal(
+            [GrowthFigure.Cv], "a narrower spread is not bought with lows, which widen it; the other gains are");
     }
 
     [Fact]

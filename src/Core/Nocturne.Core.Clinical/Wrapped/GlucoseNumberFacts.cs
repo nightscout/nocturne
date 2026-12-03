@@ -29,11 +29,19 @@ internal static class GlucoseNumberFacts
         return counts;
     }
 
-    /// <summary>
-    /// The keys the favourite and repeated-digits histograms span, both inclusive: 3.0 to 11.0 mmol/L or 54 to 200 mg/dL.
-    /// </summary>
-    internal static (int Low, int High) HistogramKeys(GlucoseUnit unit) =>
+    /// <summary>The keys the repeated-digits histogram spans, both inclusive: 3.0 to 11.0 mmol/L or 54 to 200 mg/dL.</summary>
+    internal static (int Low, int High) RepeatedDigitsKeys(GlucoseUnit unit) =>
         unit == GlucoseUnit.Mmol ? (30, 110) : (54, 200);
+
+    /// <summary>
+    /// The keys the favourite histogram spans, both inclusive: 2.2 to 16.6 mmol/L or 40 to 300 mg/dL, the range the
+    /// slide is drawn over, widened to the favourite's own key when it falls outside, so its column is always there.
+    /// </summary>
+    internal static (int Low, int High) FavouriteKeys(int[] counts, GlucoseUnit unit)
+    {
+        var (low, high) = unit == GlucoseUnit.Mmol ? (22, 166) : (40, 300);
+        return FavouriteKey(counts) is { } favourite ? (Math.Min(low, favourite), Math.Max(high, favourite)) : (low, high);
+    }
 
     /// <summary>The counts of the keys <paramref name="keys"/> spans, both inclusive.</summary>
     internal static GlucoseHistogram Histogram(int[] counts, GlucoseUnit unit, (int Low, int High) keys) =>
@@ -43,7 +51,10 @@ internal static class GlucoseNumberFacts
             counts[keys.Low..(keys.High + 1)]);
 
     /// <summary>The most shown displayed value; the lowest of equals.</summary>
-    internal static FavouriteFact? Favourite(int[] counts, GlucoseUnit unit)
+    internal static FavouriteFact? Favourite(int[] counts, GlucoseUnit unit) =>
+        FavouriteKey(counts) is { } key ? new FavouriteFact(DisplayedGlucose.Value(key, unit), counts[key]) : null;
+
+    private static int? FavouriteKey(int[] counts)
     {
         var best = -1;
         for (var key = 0; key < counts.Length; key++)
@@ -51,7 +62,7 @@ internal static class GlucoseNumberFacts
             if (counts[key] > 0 && (best < 0 || counts[key] > counts[best]))
                 best = key;
         }
-        return best < 0 ? null : new FavouriteFact(DisplayedGlucose.Value(best, unit), counts[best]);
+        return best < 0 ? null : best;
     }
 
     internal static NeverSeenFact? NeverSeen(int[] counts, GlucoseUnit unit)

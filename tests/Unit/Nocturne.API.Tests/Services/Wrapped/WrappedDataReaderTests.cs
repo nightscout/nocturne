@@ -16,6 +16,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Basal;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -42,7 +43,7 @@ public class WrappedDataReaderTests
         public Mock<ICompressionLowRepository> CompressionLows { get; } = new();
         public Mock<ITimezoneTimelineService> Timeline { get; } = new();
         public Mock<ITenantMembershipRepository> Members { get; } = new();
-        public Mock<IConnectionService> Connections { get; } = new();
+        public Mock<ISourceOwnedDataReader> SourceData { get; } = new();
         public Mock<IStateSpanRepository> StateSpans { get; } = new();
 
         public Harness()
@@ -59,6 +60,10 @@ public class WrappedDataReaderTests
                     It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
                     It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new Dictionary<StateSpanCategory, List<StateSpan>>());
+            SourceData.Setup(s => s.WriterBucketsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new List<WriterBucket>());
+            SourceData.Setup(s => s.ApsSnapshotDevicesAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new List<ApsDeviceLastSeen>());
         }
 
         public WrappedDataReader Reader()
@@ -69,7 +74,7 @@ public class WrappedDataReaderTests
                 new FakeTimeProvider(new DateTimeOffset(To.AddDays(1))));
             return new WrappedDataReader(
                 Glucose.Object, insulin, DeviceEvents.Object, Steps.Object, HeartRate.Object, Sleep.Object,
-                CompressionLows.Object, Timeline.Object, Members.Object, Mock.Of<ITenantAccessor>(), Connections.Object,
+                CompressionLows.Object, Timeline.Object, Members.Object, Mock.Of<ITenantAccessor>(), SourceData.Object,
                 Mock.Of<INocturneDbContextFactory>(), NullLogger<WrappedDataReader>.Instance);
         }
 
@@ -108,7 +113,7 @@ public class WrappedDataReaderTests
         harness.Sleep.Invocations.Should().BeEmpty();
         harness.Timeline.Invocations.Should().BeEmpty();
         harness.Members.Invocations.Should().BeEmpty();
-        harness.Connections.Invocations.Should().BeEmpty();
+        harness.SourceData.Invocations.Should().BeEmpty();
         harness.Glucose.Invocations.Should().NotBeEmpty();
         harness.CompressionLows.Invocations.Should().NotBeEmpty();
         sources.Insulin.Should().BeNull();
@@ -120,7 +125,7 @@ public class WrappedDataReaderTests
     {
         { Scope.TreatmentsRead, h => h.Boluses },
         { Scope.DevicesRead, h => h.DeviceEvents },
-        { Scope.DevicesRead, h => h.Connections },
+        { Scope.DevicesRead, h => h.SourceData },
         { Scope.StepCountRead, h => h.Steps },
         { Scope.HeartRateRead, h => h.HeartRate },
         { Scope.SleepRead, h => h.Sleep },
@@ -185,6 +190,46 @@ public class WrappedDataReaderTests
 
         sources.ScheduledFill.Should().NotBeNull().And.BeEmpty();
         harness.Profile.Invocations.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PensThenAPumpLeaveTheBasalUnknown()
+    {
+        var harness = new Harness();
+        harness.Injections.Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new BasalInjection { Timestamp = From.AddHours(8), Units = 20 }]);
+        harness.Boluses.Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), BolusKind.Algorithm,
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new Bolus { Timestamp = From.AddDays(4), Insulin = 0.4, Automatic = true, Kind = BolusKind.Algorithm }]);
+
+        var sources = await harness.ReadAsync(Scopes(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead));
+
+        sources.ScheduledFill.Should().BeNull("neither the injections nor the pump's schedule covers the whole window");
+    }
+
+    [Fact]
+    public async Task TheSourcesAreTheStreamsWithRecordsInTheWindow()
+    {
+        var harness = new Harness();
+        harness.SourceData.Setup(s => s.WriterBucketsAsync(From, To, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                new WriterBucket("SensorGlucose", null, null, "mums-iphone", 1_000, 200, To.AddDays(2), From),
+                new WriterBucket("Bolus", null, null, "mums-iphone", 50, 0, To.AddDays(-1), From.AddDays(1)),
+                new WriterBucket("SensorGlucose", null, null, "new-phone", 30, 30, To.AddDays(3), To.AddDays(1)),
+            ]);
+        harness.SourceData.Setup(s => s.ApsSnapshotDevicesAsync(From, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ApsDeviceLastSeen>());
+
+        var sources = await harness.ReadAsync(Scopes(Scope.GlucoseRead, Scope.DevicesRead));
+
+        sources.Sources.Should().ContainSingle()
+            .Which.Should().Be(new WrappedOtherFacts.SourceSeen("Mums Iphone", "unknown", 850),
+                "the rows from the window's end on are not the window's, and a stream with none in it is left out");
     }
 
     [Fact]

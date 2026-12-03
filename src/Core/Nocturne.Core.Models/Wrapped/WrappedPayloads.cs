@@ -75,9 +75,15 @@ public sealed record WrappedWalksPayload(
     int Count, double Percent, double SmallerRiseMgdl, IReadOnlyList<double?> WithWalk, IReadOnlyList<double?> Without);
 
 /// <param name="Value">Displayed.</param>
-/// <param name="HistogramFrom">Displayed value of the first of <paramref name="Counts"/>: 3.0 mmol/L or 54 mg/dL.</param>
+/// <param name="HistogramFrom">
+/// Displayed value of the first of <paramref name="Counts"/>: 2.2 mmol/L or 40 mg/dL, or <paramref name="Value"/> when lower.
+/// </param>
 /// <param name="HistogramStep">0.1 in mmol/L, 1 in mg/dL.</param>
-/// <param name="Counts">Readings that showed each displayed value up to 11.0 mmol/L or 200 mg/dL, every reading of the year.</param>
+/// <param name="Counts">
+/// Readings that showed each displayed value up to 16.6 mmol/L or 300 mg/dL, or to <paramref name="Value"/> when higher,
+/// every reading of the year. The slide's scale is <paramref name="HistogramFrom"/>, <paramref name="HistogramStep"/>
+/// and the count of these, so it always holds the favourite.
+/// </param>
 public sealed record WrappedFavouritePayload(double Value, int Times, double HistogramFrom, double HistogramStep, IReadOnlyList<int> Counts);
 
 /// <param name="Value">Displayed: the one in-range value no reading showed.</param>
