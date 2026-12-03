@@ -1,6 +1,8 @@
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
@@ -21,8 +23,17 @@ public class SettingsTombstonePostgresTests(SettingsTombstonePostgresTests.Datab
 
     private static readonly IAuditContext User = new TestAuditActor { SubjectName = "tester" };
 
-    private NocturneDbContext Context(Guid tenant) =>
-        TestContexts.Context(database.AppConnectionString, tenant).AttributedTo(User);
+    private static readonly IServiceProvider NoCommitMargin = new ServiceCollection()
+        .AddSingleton(new HistoryCommitMargin(TimeSpan.Zero))
+        .BuildServiceProvider();
+
+    private NocturneDbContext Context(Guid tenant)
+    {
+        var options = new DbContextOptionsBuilder<NocturneDbContext>();
+        options.UseTenantInterceptor(database.AppConnectionString, [new MutationAuditInterceptor()])
+            .UseApplicationServiceProvider(NoCommitMargin);
+        return new NocturneDbContext(options.Options) { TenantId = tenant }.AttributedTo(User);
+    }
 
     private SettingsRepository Settings(Guid tenant) => new(new SuppliedContextFactory(() => Context(tenant)));
 
@@ -87,7 +98,7 @@ public class SettingsTombstonePostgresTests(SettingsTombstonePostgresTests.Datab
         var again = await Settings(tenant).GetSettingsModifiedSinceAsync(cursor, 100);
         var deleted = again.Records.Should().ContainSingle().Subject;
         deleted.IsValid.Should().BeFalse();
-        deleted.Value.Should().BeEquivalentTo(first.Records[0].Value, "the history sends the deleted document whole");
+        deleted.Value!.ToString().Should().Be("s1", "the history sends the deleted document whole");
         deleted.SrvModified.Should().Be(again.CursorMills).And.BeGreaterThan(cursor);
     }
 

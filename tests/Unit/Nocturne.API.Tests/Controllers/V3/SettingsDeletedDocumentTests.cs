@@ -63,7 +63,7 @@ public class SettingsDeletedDocumentTests : IDisposable
         Serialize(result.Should().BeOfType<OkObjectResult>().Subject.Value).GetRawText().Should().Be("""{"status":200}""");
         var row = await _context.Settings.IgnoreQueryFilters().SingleAsync();
         row.DeletedAt.Should().NotBeNull();
-        row.Value.Should().Contain("s1", "a deleted document keeps its data until it is erased");
+        row.AdditionalPropertiesJson.Should().Contain("s1", "a deleted document keeps its data until it is erased");
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public class SettingsDeletedDocumentTests : IDisposable
 
         var gone = await _controller.GetSettingsById("aaps");
         Serialize(gone.Should().BeOfType<ObjectResult>().Subject.Value).GetRawText().Should().Be("""{"status":410}""");
-        (await _context.Settings.IgnoreQueryFilters().SingleAsync()).Value.Should().Contain("Dana-i",
+        (await _context.Settings.IgnoreQueryFilters().SingleAsync()).AdditionalPropertiesJson.Should().Contain("Dana-i",
             "a refused PUT leaves the deleted document as it was");
     }
 
