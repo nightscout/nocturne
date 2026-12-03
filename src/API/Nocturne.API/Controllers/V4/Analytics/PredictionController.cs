@@ -143,7 +143,7 @@ public class PredictionController : ControllerBase
         {
             return this.ProblemWithCode(
                 NoInsulinSetCode,
-                "No insulin is set, so there is no insulin action time to run a forecast with. Set a rapid-acting insulin.",
+                "No insulin action time is set, so there is no forecast. Set a rapid-acting insulin and its action time.",
                 StatusCodes.Status409Conflict);
         }
         return Ok(result);

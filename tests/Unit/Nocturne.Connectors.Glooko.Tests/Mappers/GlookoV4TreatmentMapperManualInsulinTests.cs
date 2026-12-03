@@ -264,7 +264,8 @@ public class GlookoV4TreatmentMapperManualInsulinTests
     [InlineData("Semglee", "Semglee")]
     [InlineData("Insulin Glargine", "Insulin Glargine")]
     [InlineData("Insulin Lispro", "Insulin Lispro")]
-    [InlineData("Humulin® N", "Humulin N")]
+    [InlineData("Humulin® N", "Humulin® N")]
+    [InlineData("Semglee®", "Semglee®")]
     [InlineData("Custom", "Custom")]
     public void MapV3ManualInsulin_AnInsulinNotInTheCatalog_KeepsItsNameWithNoCurve(string glookoName, string expectedName)
     {

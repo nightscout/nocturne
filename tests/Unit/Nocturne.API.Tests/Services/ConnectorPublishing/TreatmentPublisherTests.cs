@@ -897,6 +897,48 @@ public class TreatmentPublisherTests
         records[0].InsulinContext!.PatientInsulinId.Should().NotBe(Guid.Empty);
     }
 
+    [Theory]
+    [InlineData(0.0, false)]
+    [InlineData(42.0, true)]
+    public async Task PublishBasalInjectionsAsync_MakesAnAutoCreatedInsulinPrimaryOnlyWhenItHasAnActionTime(
+        double dia, bool expectedPrimary)
+    {
+        _mockPatientInsulinRepository
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _mockPatientInsulinRepository
+            .Setup(r => r.CreateAsync(It.IsAny<PatientInsulin>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((PatientInsulin m, WriteOrigin _, CancellationToken _) => m);
+        _mockBasalInjectionRepository
+            .Setup(r => r.BulkCreateAsync(It.IsAny<IEnumerable<BasalInjection>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<BasalInjection> records, WriteOrigin _, CancellationToken _) => [.. records]);
+
+        var records = new List<BasalInjection>
+        {
+            new()
+            {
+                Id = Guid.NewGuid(),
+                Timestamp = DateTime.UtcNow,
+                Units = 22,
+                DataSource = "glooko-connector",
+                InsulinContext = new TreatmentInsulinContext
+                {
+                    PatientInsulinId = Guid.Empty,
+                    InsulinName = "Semglee",
+                    Dia = dia,
+                    Peak = 0,
+                },
+            }
+        };
+
+        await _publisher.PublishBasalInjectionsAsync(records, "glooko-connector", WriteOrigin.Live);
+
+        _mockPatientInsulinRepository.Verify(
+            r => r.CreateAsync(It.Is<PatientInsulin>(pi => pi.IsPrimary == expectedPrimary),
+                It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
     [Fact]
     public async Task PublishBasalInjectionsAsync_ReusesExistingPatientInsulin()
     {

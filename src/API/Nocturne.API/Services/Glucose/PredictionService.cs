@@ -207,7 +207,7 @@ public class PredictionService : IPredictionService
         var peak = bolusInsulin is { Peak: > 0 } ? bolusInsulin.Peak : (int?)null;
         var curve = bolusInsulin?.Curve;
         var dia = await _therapySettings.GetDIAAsync(nowMills, profileId, cancellationToken)
-            ?? throw new InvalidOperationException("No insulin is set, so there is no insulin action time to forecast with.");
+            ?? throw new InvalidOperationException("No insulin action time is set, so there is no forecast.");
         double? basal = null;
 
         try
