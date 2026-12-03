@@ -256,14 +256,16 @@ public class StateSpanService : IStateSpanService
     /// <inheritdoc />
     public Task<DateTime?> GetLatestActivityTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default)
-        => _repository.GetLatestActivityTimestampAsync(source, cancellationToken);
+        => _repository.GetLatestActivityTimestampAsync(source, notAfter, cancellationToken);
 
     /// <inheritdoc />
     public Task<DateTime?> GetLatestNonActivityTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default)
-        => _repository.GetLatestNonActivityTimestampAsync(source, cancellationToken);
+        => _repository.GetLatestNonActivityTimestampAsync(source, notAfter, cancellationToken);
 
     /// <inheritdoc />
     public async Task<Activity?> GetActivityByIdAsync(

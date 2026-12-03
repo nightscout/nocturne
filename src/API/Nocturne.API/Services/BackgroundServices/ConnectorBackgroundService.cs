@@ -285,7 +285,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             return null;
 
         var latest = await publisher.GetLatestSensorGlucoseTimestampAsync(
-            Registration.DataSourceId, cancellationToken);
+            Registration.DataSourceId, DeviceClockSkew.LatestCredible(now), cancellationToken);
         if (latest is not { } reading)
             return null;
 

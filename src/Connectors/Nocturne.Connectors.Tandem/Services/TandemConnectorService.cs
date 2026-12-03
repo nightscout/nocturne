@@ -216,17 +216,24 @@ public class TandemConnectorService
         HashSet<SyncDataType> activeTypes, TandemTimeResolver time, SyncResult result,
         TandemConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken)
     {
-        // The pump's newest event is a hard ceiling: there is nothing above it to ask for.
+        // The pump's newest event is a hard ceiling: there is nothing above it to ask for. So is now,
+        // since a pump whose clock ran ahead reports a newest event that has not happened yet.
         var now = Clock.GetUtcNow().UtcDateTime;
-        var ceiling = ParseWallClockUtc(device.MaxDateOfEvents, time) ?? now;
+        var ceiling = TimeBounds.Earlier(now, ParseWallClockUtc(device.MaxDateOfEvents, time));
         var end = TimeBounds.Earlier(ceiling, request.To);
 
-        var start = ResolveStart(request, device, time, config);
+        var position = await PositionAsync(device, cancellationToken);
+        var start = ResolveStart(request, device, time, config, position);
         if (start >= end)
         {
-            _logger.LogInformation(
-                "[{Source}] Nothing to sync for device {Device} (start {Start} >= end {End})",
-                ConnectorSource, device.AssignmentId, start, end);
+            if (start > now)
+                _logger.LogWarning(
+                    "[{Source}] Nothing to sync for device {Device}: the sync starts at {Start}, after now ({Now})",
+                    ConnectorSource, device.AssignmentId, start, now);
+            else
+                _logger.LogInformation(
+                    "[{Source}] Nothing to sync for device {Device} (start {Start} >= end {End})",
+                    ConnectorSource, device.AssignmentId, start, end);
             return null;
         }
 
@@ -275,6 +282,13 @@ public class TandemConnectorService
                     allEvents.Add(TandemEventDecoder.Decode(logEvent, _logger));
         }
 
+        var latestCredible = DeviceClockSkew.LatestCredible(now);
+        var ahead = allEvents.RemoveAll(e => time.ToUtc(e.RawTimestampSeconds) > latestCredible);
+        if (ahead > 0)
+            _logger.LogWarning(
+                "[{Source}] {Count} pump events are dated after {LatestCredible:yyyy-MM-dd HH:mm} UTC and are not published: the pump clock ran ahead",
+                ConnectorSource, ahead, latestCredible);
+
         if (allEvents.Count == 0)
             return null;
 
@@ -287,10 +301,28 @@ public class TandemConnectorService
         // What the payload is complete through: the ceiling only when the fetch reached it.
         var fetchedThrough = fetchTo < ceiling ? null : (DateTime?)ceiling;
 
-        return await PublishEventsAsync(
+        var unclosed = await PublishEventsAsync(
             groups, activeTypes, fetchedThrough, window, cgm, bolus, basal, deviceEvents,
             systemEvents, userMode, deviceStatus, result, config, cancellationToken);
+
+        if (result.Success && TandemPosition.Of(allEvents, time) is { } reached && reached.IsAfter(position))
+            await RememberPositionAsync(device, reached, cancellationToken);
+
+        return unclosed;
     }
+
+    private Task<TandemPosition?> PositionAsync(TandemBffPump device, CancellationToken cancellationToken) =>
+        ReadStateBestEffortAsync(
+            "read the pump position; resuming from stored records",
+            null,
+            () => VendorStateAsync<TandemPosition>(TandemPosition.StateKey(device.AssignmentId), cancellationToken),
+            cancellationToken);
+
+    private Task RememberPositionAsync(TandemBffPump device, TandemPosition position, CancellationToken cancellationToken) =>
+        WriteStateBestEffortAsync(
+            "record the pump position",
+            () => SetVendorStateAsync(TandemPosition.StateKey(device.AssignmentId), position, cancellationToken),
+            cancellationToken);
 
     /// <summary>
     /// The span of a bounded run's own window. The fetch reaches a day either side of it, and those
@@ -395,18 +427,20 @@ public class TandemConnectorService
 
     /// <summary>
     /// Resolves the start of the sync window from the caller's bound and the pump's own resume
-    /// point — the earliest catch-up point across glucose and treatments, so no active data type is
-    /// missed — never earlier than the pump's first event, which is where <see cref="ClampNotice"/>
-    /// reports a caller's bound below.
+    /// point: the earliest catch-up point across glucose and treatments, so no active data type is
+    /// missed, and never after the pump's <paramref name="position"/>. It is never earlier than the
+    /// pump's first event, which is where <see cref="ClampNotice"/> reports a caller's bound below.
     /// </summary>
     private DateTime ResolveStart(
-        SyncRequest request, TandemBffPump device, TandemTimeResolver time, TandemConnectorConfiguration config)
+        SyncRequest request, TandemBffPump device, TandemTimeResolver time, TandemConnectorConfiguration config,
+        TandemPosition? position)
     {
         DateTime? ResumePoint()
         {
             var candidates = new[] { request.Resume.Point(ResumeFamily.Glucose), request.Resume.Point(ResumeFamily.Treatments) }
                 .Where(d => d.HasValue).Select(d => d!.Value).ToList();
-            return candidates.Count > 0 ? candidates.Min() : ConcreteFirstSyncStart(config);
+            var stored = candidates.Count > 0 ? candidates.Min() : ConcreteFirstSyncStart(config);
+            return TimeBounds.Earlier(stored, position?.At);
         }
 
         // The pump's own range is how far back this source goes, so an open start begins at its

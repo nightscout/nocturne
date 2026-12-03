@@ -258,14 +258,14 @@ public class TreatmentPublisherTests
         var older = new DateTime(2026, 1, 10, 0, 0, 0, DateTimeKind.Utc);
         var newest = new DateTime(2026, 1, 15, 0, 0, 0, DateTimeKind.Utc);
         _mockBolusRepository
-            .Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(older);
         _mockCarbIntakeRepository
-            .Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(newest);
         // The remaining treatment repos return null (no data of that type) by default.
 
-        var result = await _publisher.GetLatestTreatmentTimestampAsync("connector-a");
+        var result = await _publisher.GetLatestTreatmentTimestampAsync("connector-a", DateTime.MaxValue);
 
         result.Should().Be(newest);
     }
@@ -277,16 +277,16 @@ public class TreatmentPublisherTests
         // latest (the previous behaviour) mis-classifies a newly enabled connector's first sync as
         // incremental and silently skips its backfill. Every decomposed treatment type must be
         // queried for THIS source, and the legacy global treatment-store query must no longer run.
-        await _publisher.GetLatestTreatmentTimestampAsync("connector-a");
+        await _publisher.GetLatestTreatmentTimestampAsync("connector-a", DateTime.MaxValue);
 
-        _mockBolusRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>()), Times.Once);
-        _mockCarbIntakeRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>()), Times.Once);
-        _mockBGCheckRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>()), Times.Once);
-        _mockBolusCalculationRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>()), Times.Once);
-        _mockTempBasalRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>()), Times.Once);
-        _mockBasalInjectionRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>()), Times.Once);
-        _mockNoteRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>()), Times.Once);
-        _mockDeviceEventRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>()), Times.Once);
+        _mockBolusRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mockCarbIntakeRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mockBGCheckRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mockBolusCalculationRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mockTempBasalRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mockBasalInjectionRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mockNoteRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mockDeviceEventRepository.Verify(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
         _mockTreatmentService.Verify(
             s => s.GetTreatmentsAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
             Times.Never);
@@ -297,7 +297,7 @@ public class TreatmentPublisherTests
     {
         // No stored treatment of any type for this source — the connector should treat it as a
         // first sync (backfill), not resume from a (nonexistent) watermark.
-        var result = await _publisher.GetLatestTreatmentTimestampAsync("connector-a");
+        var result = await _publisher.GetLatestTreatmentTimestampAsync("connector-a", DateTime.MaxValue);
 
         result.Should().BeNull();
     }
@@ -310,14 +310,14 @@ public class TreatmentPublisherTests
     /// </summary>
     private void SeedDistinctPerTypeWatermarks()
     {
-        _mockBolusRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(1));
-        _mockCarbIntakeRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(2));
-        _mockBGCheckRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(3));
-        _mockBolusCalculationRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(4));
-        _mockTempBasalRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(5));
-        _mockBasalInjectionRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(6));
-        _mockNoteRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(7));
-        _mockDeviceEventRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(8));
+        _mockBolusRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(1));
+        _mockCarbIntakeRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(2));
+        _mockBGCheckRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(3));
+        _mockBolusCalculationRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(4));
+        _mockTempBasalRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(5));
+        _mockBasalInjectionRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(6));
+        _mockNoteRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(7));
+        _mockDeviceEventRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(8));
     }
 
     [Theory]
@@ -334,7 +334,7 @@ public class TreatmentPublisherTests
     {
         SeedDistinctPerTypeWatermarks();
 
-        var result = await _publisher.GetLatestTreatmentTimestampAsync(type, "connector-a");
+        var result = await _publisher.GetLatestTreatmentTimestampAsync(type, "connector-a", DateTime.MaxValue);
 
         result.Should().Be(PerTypeBase.AddHours(expectedHour));
     }
@@ -353,7 +353,7 @@ public class TreatmentPublisherTests
     {
         SeedDistinctPerTypeWatermarks();
 
-        var result = await _publisher.GetLatestTreatmentTimestampAsync(type, "connector-b");
+        var result = await _publisher.GetLatestTreatmentTimestampAsync(type, "connector-b", DateTime.MaxValue);
 
         result.Should().BeNull();
     }
@@ -361,9 +361,9 @@ public class TreatmentPublisherTests
     [Fact]
     public async Task GetLatestTreatmentTimestampAsync_PerType_ReturnsNull_WhenTableIsEmpty()
     {
-        _mockCarbIntakeRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase);
+        _mockCarbIntakeRepository.Setup(r => r.GetLatestTimestampAsync("connector-a", It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase);
 
-        var result = await _publisher.GetLatestTreatmentTimestampAsync(SyncDataType.Boluses, "connector-a");
+        var result = await _publisher.GetLatestTreatmentTimestampAsync(SyncDataType.Boluses, "connector-a", DateTime.MaxValue);
 
         result.Should().BeNull();
     }
@@ -374,7 +374,7 @@ public class TreatmentPublisherTests
     [InlineData(SyncDataType.Activity)]
     public async Task GetLatestTreatmentTimestampAsync_PerType_RejectsNonTreatmentTypes(SyncDataType type)
     {
-        var act = () => _publisher.GetLatestTreatmentTimestampAsync(type, "connector-a");
+        var act = () => _publisher.GetLatestTreatmentTimestampAsync(type, "connector-a", DateTime.MaxValue);
 
         await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
     }

@@ -108,8 +108,10 @@ public interface IMetadataPublisher
     /// or <c>null</c> when this source has written none.
     /// </summary>
     /// <param name="source">The connector data source (e.g. <c>nightscout-connector</c>).</param>
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestActivityTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -118,7 +120,9 @@ public interface IMetadataPublisher
     /// spans share the table but not this watermark; see <see cref="GetLatestActivityTimestampAsync"/>.
     /// </summary>
     /// <param name="source">The connector data source (e.g. <c>nocturne-remote-connector</c>).</param>
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestStateSpanTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default);
 }

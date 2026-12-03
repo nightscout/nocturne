@@ -57,8 +57,10 @@ public interface IHeartRateService
     /// resume watermark), or <c>null</c> when that source has written none.
     /// </summary>
     /// <param name="source">The data source to scope to.</param>
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default
     );
 

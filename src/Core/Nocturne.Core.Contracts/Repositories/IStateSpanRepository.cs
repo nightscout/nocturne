@@ -342,8 +342,10 @@ public interface IStateSpanRepository
     /// <paramref name="source"/> (a connector's resume watermark), or <c>null</c> when that source
     /// has written no activity span.
     /// </summary>
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestActivityTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -352,8 +354,10 @@ public interface IStateSpanRepository
     /// has written none. Activity spans are left out because they carry their own watermark
     /// (<see cref="GetLatestActivityTimestampAsync"/>) and would otherwise advance this one.
     /// </summary>
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestNonActivityTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default);
 
     /// <returns>The activity <see cref="StateSpan"/> if found, or <c>null</c>.</returns>

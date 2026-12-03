@@ -120,7 +120,7 @@ public class TidepoolConnectorServiceTests
         result.Success.Should().BeTrue(string.Join("; ", result.Errors));
         handler.DataCalls.Should().Be(0);
         glucose.Verify(
-            g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -358,7 +358,7 @@ public class TidepoolConnectorServiceTests
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
         var glucose = new Mock<IGlucosePublisher>();
-        glucose.SetupSequence(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        glucose.SetupSequence(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime?)null)
             .ReturnsAsync(new DateTime(2026, 3, 1, 11, 50, 0, DateTimeKind.Utc));
         var handler = new TidepoolFakeHandler();
@@ -383,7 +383,7 @@ public class TidepoolConnectorServiceTests
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
         var glucose = new Mock<IGlucosePublisher>();
-        glucose.Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        glucose.Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DateTime(2026, 3, 1, 11, 50, 0, DateTimeKind.Utc));
         var handler = new TidepoolFakeHandler();
         var fixture = new ServiceFixture(handler, withPublisher: true, clock: clock, glucose: glucose.Object);

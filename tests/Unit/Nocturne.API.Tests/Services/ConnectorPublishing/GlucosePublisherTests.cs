@@ -210,10 +210,10 @@ public class GlucosePublisherTests
     {
         var expectedDate = new DateTime(2026, 1, 15, 12, 0, 0, DateTimeKind.Utc);
         _mockSensorGlucoseRepository
-            .Setup(r => r.GetLatestTimestampAsync(DataSources.NightscoutConnector, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetLatestTimestampAsync(DataSources.NightscoutConnector, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(expectedDate);
 
-        var result = await _publisher.GetLatestEntryTimestampAsync(DataSources.NightscoutConnector);
+        var result = await _publisher.GetLatestEntryTimestampAsync(DataSources.NightscoutConnector, DateTime.MaxValue);
 
         result.Should().Be(expectedDate);
     }
@@ -223,13 +223,13 @@ public class GlucosePublisherTests
     {
         var meterDate = new DateTime(2026, 1, 15, 12, 0, 0, DateTimeKind.Utc);
         _mockSensorGlucoseRepository
-            .Setup(r => r.GetLatestTimestampAsync(DataSources.NightscoutConnector, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetLatestTimestampAsync(DataSources.NightscoutConnector, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime?)null);
         _mockMeterGlucoseRepository
-            .Setup(r => r.GetLatestTimestampAsync(DataSources.NightscoutConnector, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetLatestTimestampAsync(DataSources.NightscoutConnector, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(meterDate);
 
-        var result = await _publisher.GetLatestEntryTimestampAsync(DataSources.NightscoutConnector);
+        var result = await _publisher.GetLatestEntryTimestampAsync(DataSources.NightscoutConnector, DateTime.MaxValue);
 
         result.Should().Be(meterDate);
     }
@@ -240,13 +240,13 @@ public class GlucosePublisherTests
         var sensorDate = new DateTime(2026, 1, 15, 12, 0, 0, DateTimeKind.Utc);
         var meterDate = new DateTime(2026, 1, 20, 8, 0, 0, DateTimeKind.Utc);
         _mockSensorGlucoseRepository
-            .Setup(r => r.GetLatestTimestampAsync(DataSources.NightscoutConnector, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetLatestTimestampAsync(DataSources.NightscoutConnector, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(sensorDate);
         _mockMeterGlucoseRepository
-            .Setup(r => r.GetLatestTimestampAsync(DataSources.NightscoutConnector, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetLatestTimestampAsync(DataSources.NightscoutConnector, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(meterDate);
 
-        var result = await _publisher.GetLatestEntryTimestampAsync(DataSources.NightscoutConnector);
+        var result = await _publisher.GetLatestEntryTimestampAsync(DataSources.NightscoutConnector, DateTime.MaxValue);
 
         result.Should().Be(meterDate);
     }
@@ -259,16 +259,16 @@ public class GlucosePublisherTests
         // watermark must be null — a cross-source fallback here made the first sync look
         // incremental and permanently skipped the full-history backfill.
         _mockSensorGlucoseRepository
-            .Setup(r => r.GetLatestTimestampAsync(DataSources.NightscoutConnector, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetLatestTimestampAsync(DataSources.NightscoutConnector, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime?)null);
         _mockMeterGlucoseRepository
-            .Setup(r => r.GetLatestTimestampAsync(DataSources.NightscoutConnector, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetLatestTimestampAsync(DataSources.NightscoutConnector, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime?)null);
         _mockEntryService
             .Setup(s => s.GetCurrentEntryAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Entry { Date = DateTime.UtcNow });
 
-        var result = await _publisher.GetLatestEntryTimestampAsync(DataSources.NightscoutConnector);
+        var result = await _publisher.GetLatestEntryTimestampAsync(DataSources.NightscoutConnector, DateTime.MaxValue);
 
         result.Should().BeNull();
         _mockEntryService.Verify(

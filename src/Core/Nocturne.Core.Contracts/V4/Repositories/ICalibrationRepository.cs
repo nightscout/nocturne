@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4;
@@ -46,7 +47,9 @@ public interface ICalibrationRepository : ILegacyKeyedRepository<Calibration>
     /// </summary>
     /// <param name="source">Optional data source filter. Pass <c>null</c> to search across all sources.</param>
     /// <returns>The latest timestamp, or <c>null</c> if no records exist.</returns>
-    Task<DateTime?> GetLatestTimestampAsync(string? source = null, CancellationToken ct = default);
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
+    /// <param name="ct">Cancels the read.</param>
+    Task<DateTime?> GetLatestTimestampAsync(string? source, DateTime notAfter, CancellationToken ct = default);
 
     /// <summary>
     /// Retrieve the timestamp of the oldest stored <see cref="Calibration"/>, optionally scoped to a data source.

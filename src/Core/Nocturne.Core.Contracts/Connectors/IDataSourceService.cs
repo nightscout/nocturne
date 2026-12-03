@@ -143,7 +143,8 @@ public interface IDataSourceService
 
     /// <summary>
     /// Get the latest entry timestamp across all glucose tables (sensor glucose, meter glucose, calibrations)
-    /// for a given data source.
+    /// for a given data source, read as the source's connector resumes from it
+    /// (<see cref="Nocturne.Core.Models.DeviceClockSkew.LatestCredible"/>).
     /// </summary>
     /// <returns>The latest timestamp, or null if no records exist.</returns>
     Task<DateTime?> GetLatestGlucoseTimestampBySourceAsync(

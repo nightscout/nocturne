@@ -71,7 +71,7 @@ public sealed class TandemUserModeMapper(ILogger logger, TandemTimeResolver time
             StartTimestamp = _time.ToUtc(start.RawTimestampSeconds),
             EndTimestamp = stop != null ? _time.ToUtc(stop.RawTimestampSeconds) : null,
             OriginalId = stop != null
-                ? LegacyIds.Of("usermode", start.SeqNum, stop.SeqNum)
-                : LegacyIds.Of("usermode", start.SeqNum),
+                ? LegacyIds.Of("usermode", TandemMapHelpers.EventKey(start), TandemMapHelpers.EventKey(stop))
+                : LegacyIds.Of("usermode", TandemMapHelpers.EventKey(start)),
         };
 }

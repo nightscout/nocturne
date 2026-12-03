@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Contracts.V4.Repositories;
@@ -37,7 +38,9 @@ public interface IUploaderSnapshotRepository : ILegacyKeyedRepository<UploaderSn
     /// <see cref="UploaderSnapshot.DataSource"/> are considered.
     /// </summary>
     /// <param name="source">Optional connector data source filter.</param>
-    Task<DateTime?> GetLatestTimestampAsync(string? source = null, CancellationToken ct = default);
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
+    /// <param name="ct">Cancels the read.</param>
+    Task<DateTime?> GetLatestTimestampAsync(string? source, DateTime notAfter, CancellationToken ct = default);
 
     /// <summary>
     /// Returns the <see cref="UploaderSnapshot"/> representing the weakest uploader for the

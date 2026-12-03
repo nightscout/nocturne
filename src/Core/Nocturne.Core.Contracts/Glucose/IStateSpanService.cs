@@ -173,8 +173,10 @@ public interface IStateSpanService
     /// Returns the latest start timestamp across activity-category state spans written by
     /// <paramref name="source"/>, or <c>null</c> when it has written none.
     /// </summary>
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestActivityTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -182,8 +184,10 @@ public interface IStateSpanService
     /// <paramref name="source"/> outside the activity categories, or <c>null</c> when it has
     /// written none.
     /// </summary>
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestNonActivityTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default);
 
     /// <returns>Activity if found, null otherwise</returns>
