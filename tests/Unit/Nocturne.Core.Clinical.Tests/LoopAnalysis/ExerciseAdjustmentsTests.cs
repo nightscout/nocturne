@@ -143,7 +143,77 @@ public class ExerciseAdjustmentsTests
     public void IsSuggested_TicksRaisedTargetsAndOverridesWithLessInsulin(
         AdjustmentKind kind, int target, int? percent, bool suggested)
     {
-        ExerciseAdjustments.IsSuggested(AdjustmentIdentity.Create(kind, null, target, target, percent)).Should().Be(suggested);
+        var values = AdjustmentIdentity.Create(kind, null, target, target, percent);
+        ExerciseAdjustments.IsSuggested(values, values).Should().Be(suggested);
+    }
+
+    [Theory]
+    [InlineData("Hypo")]
+    [InlineData("hypoglycemia")]
+    [InlineData("\U0001F36C Hypo")]
+    public void IsSuggested_NeverTicksATargetSetToTreatALow(string reason)
+    {
+        var reading = Read(Span(StateSpanCategory.TemporaryTarget, 0, Hour,
+            new() { ["reason"] = reason, ["targetTop"] = 160.0, ["targetBottom"] = 160.0 }));
+
+        reading.Values.TargetLowMgdl.Should().BeGreaterThanOrEqualTo(ExerciseAdjustments.RaisedTargetMgdl);
+        ExerciseAdjustments.IsSuggested(reading.Identity, reading.Values).Should().BeFalse();
+    }
+
+    [Fact]
+    public void IsSuggested_TicksANamedRaisedTarget()
+    {
+        var reading = Read(Span(StateSpanCategory.TemporaryTarget, 0, Hour,
+            new() { ["reason"] = "Activity", ["targetTop"] = 140.0, ["targetBottom"] = 140.0 }));
+
+        ExerciseAdjustments.IsSuggested(reading.Identity, reading.Values).Should().BeTrue();
+    }
+
+    [Fact]
+    public void ReadAll_EndsAnOpenSpanWhereTheNextOfItsCategoryStarts()
+    {
+        var activity = new Dictionary<string, object> { ["reason"] = "Activity", ["targetTop"] = 140.0 };
+        var eating = new Dictionary<string, object> { ["reason"] = "Eating Soon", ["targetTop"] = 90.0 };
+
+        var readings = ExerciseAdjustments.ReadAll(
+        [
+            Span(StateSpanCategory.TemporaryTarget, 0, null, activity),
+            Span(StateSpanCategory.TemporaryTarget, 2 * Hour, 3 * Hour, eating),
+            Span(StateSpanCategory.Override, Hour, null),
+        ], openEnd: 10 * Hour);
+
+        readings.Should().HaveCount(3);
+        readings.Single(r => r.Identity.Name == "Activity").Interval.Should().Be(new MillsInterval(0, 2 * Hour));
+        readings.Single(r => r.Identity.Kind == AdjustmentKind.Override).Interval.Should().Be(new MillsInterval(Hour, 10 * Hour));
+    }
+
+    [Fact]
+    public void ReadAll_AnOpenSpanSupersededBeforeNow_CountsOnlyUntilItsSuccessor()
+    {
+        var activity = new Dictionary<string, object> { ["reason"] = "Activity", ["targetTop"] = 140.0 };
+
+        var uses = ExerciseAdjustments.Uses(ExerciseAdjustments.ReadAll(
+        [
+            Span(StateSpanCategory.TemporaryTarget, 0, null, activity),
+            Span(StateSpanCategory.TemporaryTarget, Hour, 2 * Hour, activity),
+            Span(StateSpanCategory.TemporaryTarget, 5 * Hour, null, activity),
+        ], openEnd: 100 * Hour));
+
+        uses.Should().ContainSingle();
+        uses[0].Uses.Should().Be(2);
+        uses[0].DurationMs.Should().Be(2 * Hour + 95 * Hour);
+    }
+
+    [Fact]
+    public void ReadAll_LoopsTwoRecordsOfOneOverride_DoNotEndEachOther()
+    {
+        var readings = ExerciseAdjustments.ReadAll(
+        [
+            Span(StateSpanCategory.Override, 0, null, new() { ["collection"] = "treatments", ["reason"] = "Running", ["insulinNeedsScaleFactor"] = 0.7 }),
+            Span(StateSpanCategory.Override, 60_000, null, new() { ["collection"] = "devicestatus", ["name"] = "Running", ["multiplier"] = 0.7 }),
+        ], openEnd: 2 * Hour);
+
+        readings.Select(r => r.Interval.End).Should().Equal(2 * Hour, 2 * Hour);
     }
 
     [Fact]

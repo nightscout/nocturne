@@ -35,6 +35,16 @@ public static class ExerciseAdjustments
     public const int FullInsulinPercent = 100;
 
     /// <summary>
+    /// Names of a temporary target set to treat a low, as AAPS names its "Hypo" target. Its raised
+    /// target is not exercise, so the picker never ticks it.
+    /// </summary>
+    public static readonly IReadOnlySet<string> HypoNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "Hypo",
+        "Hypoglycemia",
+    };
+
+    /// <summary>
     /// <paramref name="span"/> as an identity, or null for a span that is neither a running temporary
     /// target nor an override, or that ends where it starts. A span still open ends at
     /// <paramref name="openEnd"/>.
@@ -87,16 +97,59 @@ public static class ExerciseAdjustments
     }
 
     /// <summary>
-    /// Whether the picker ticks an adjustment with these values before the person saves a choice: a
-    /// temporary target whose whole range is at or above <see cref="RaisedTargetMgdl"/>, or an
-    /// override with insulin below <see cref="FullInsulinPercent"/>.
+    /// Whether the picker ticks <paramref name="identity"/>, which ran with <paramref name="values"/>,
+    /// before the person saves a choice: a temporary target whose whole range is at or above
+    /// <see cref="RaisedTargetMgdl"/>, or an override with insulin below <see cref="FullInsulinPercent"/>,
+    /// and never one named in <see cref="HypoNames"/>.
     /// </summary>
-    public static bool IsSuggested(AdjustmentIdentity values) => values.Kind switch
+    public static bool IsSuggested(AdjustmentIdentity identity, AdjustmentIdentity values) =>
+        !(identity.Name is { } name && HypoNames.Contains(name))
+        && values.Kind switch
+        {
+            AdjustmentKind.TemporaryTarget => values.TargetLowMgdl >= RaisedTargetMgdl,
+            AdjustmentKind.Override => values.InsulinPercent < FullInsulinPercent,
+            _ => false,
+        };
+
+    /// <summary>
+    /// <see cref="Read"/> of each of <paramref name="spans"/>, where a span still open ends at the start
+    /// of the next span of its category, else at <paramref name="openEnd"/>.
+    /// </summary>
+    /// <remarks>
+    /// The store ends an open span of these exclusive categories when a later one arrives, but an open
+    /// span from before that rule, or one whose successor came in out of order, can still be stored
+    /// open. Read without a range, every such span would run to now. Loop's two records of one
+    /// override (<see cref="StateSpanMetadataExtensions.IsSameOverrideAs"/>) do not end each other, as
+    /// the store treats them.
+    /// </remarks>
+    public static List<AdjustmentReading> ReadAll(IEnumerable<StateSpan> spans, long openEnd)
     {
-        AdjustmentKind.TemporaryTarget => values.TargetLowMgdl >= RaisedTargetMgdl,
-        AdjustmentKind.Override => values.InsulinPercent < FullInsulinPercent,
-        _ => false,
-    };
+        var readings = new List<AdjustmentReading>();
+        foreach (var category in spans.GroupBy(s => s.Category))
+        {
+            var ordered = category.OrderBy(s => s.StartMills).ToList();
+            for (var i = 0; i < ordered.Count; i++)
+            {
+                var span = ordered[i];
+                var end = openEnd;
+                if (span.EndMills is null)
+                {
+                    for (var j = i + 1; j < ordered.Count; j++)
+                    {
+                        var later = ordered[j];
+                        if (later.StartMills <= span.StartMills
+                            || (category.Key == StateSpanCategory.Override && span.Metadata.IsSameOverrideAs(later.Metadata)))
+                            continue;
+                        end = Math.Min(end, later.StartMills);
+                        break;
+                    }
+                }
+                if (Read(span, end) is { } reading)
+                    readings.Add(reading);
+            }
+        }
+        return readings;
+    }
 
     /// <summary>Every identity among <paramref name="readings"/> with its uses, most used first.</summary>
     public static List<AdjustmentUse> Uses(IEnumerable<AdjustmentReading> readings) =>

@@ -26,13 +26,13 @@ public class ExerciseAdjustmentRepository(INocturneDbContextFactory contexts) : 
 
         return marked is null
             ? null
-            : [.. (JsonSerializer.Deserialize<List<AdjustmentIdentity>>(marked, Json) ?? []).Select(i => i.Normalized()).Distinct()];
+            : AdjustmentIdentity.NormalizedSet(JsonSerializer.Deserialize<List<AdjustmentIdentity?>>(marked, Json) ?? []);
     }
 
     /// <inheritdoc />
     public async Task SaveMarkedAsync(IReadOnlyList<AdjustmentIdentity> marked, CancellationToken cancellationToken = default)
     {
-        var json = JsonSerializer.Serialize(marked.Select(i => i.Normalized()).Distinct().ToList(), Json);
+        var json = JsonSerializer.Serialize(AdjustmentIdentity.NormalizedSet(marked), Json);
 
         await using var db = await contexts.CreateAsync(cancellationToken);
         await db.ExecuteInTransactionAsync(

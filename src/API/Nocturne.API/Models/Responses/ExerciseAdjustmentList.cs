@@ -11,7 +11,7 @@ public class ExerciseAdjustmentList
 {
     /// <summary>
     /// Whether the tenant has saved a choice. Until it has, nothing is marked and Loop Analysis
-    /// counts only Exercise entries as exercise; <see cref="ExerciseAdjustmentRow.Suggested"/> is the
+    /// counts only Exercise spans as exercise; <see cref="ExerciseAdjustmentRow.Suggested"/> is the
     /// choice the picker starts from.
     /// </summary>
     public bool Saved { get; set; }

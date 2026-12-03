@@ -79,6 +79,32 @@ public class ExerciseAdjustmentServiceTests
     }
 
     [Fact]
+    public async Task AnOpenTarget_ANewerTargetReplaced_RunsOnlyUntilTheNewerOneStarts()
+    {
+        _targets.Add(Span(StateSpanCategory.TemporaryTarget, 0, null, new() { ["reason"] = "Activity", ["targetTop"] = 140.0 }));
+        _targets.Add(Span(StateSpanCategory.TemporaryTarget, 2 * Hour, 3 * Hour, new() { ["reason"] = "Eating Soon", ["targetTop"] = 90.0 }));
+        _targets.Add(Span(StateSpanCategory.TemporaryTarget, 50 * Hour, null, new() { ["reason"] = "Activity", ["targetTop"] = 140.0 }));
+        _targets.Add(Span(StateSpanCategory.TemporaryTarget, 60 * Hour, 61 * Hour, new() { ["reason"] = "Eating Soon", ["targetTop"] = 90.0 }));
+
+        var list = await Service().GetAsync();
+
+        var activity = list.Adjustments.Single(r => r.Identity.Equals(Activity));
+        activity.Uses.Should().Be(2);
+        activity.DurationMs.Should().Be(2 * Hour + 10 * Hour, "neither open target runs to now once another target started");
+        list.Adjustments.Single(r => r.Identity.Name == "Eating Soon").Uses.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task AHypoTarget_IsNotTicked_ThoughItsTargetIsRaised()
+    {
+        _targets.Add(Span(StateSpanCategory.TemporaryTarget, 0, Hour, new() { ["reason"] = "Hypo", ["targetTop"] = 160.0, ["targetBottom"] = 160.0 }));
+
+        var list = await Service().GetAsync();
+
+        list.Adjustments.Single().Suggested.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task APresetThatNeverRan_IsListedWithNoUses_AndAPresetThatRanOnce_IsNotListedTwice()
     {
         _overrides.Add(Span(StateSpanCategory.Override, 0, Hour, new() { ["name"] = "Running", ["multiplier"] = 0.7 }));

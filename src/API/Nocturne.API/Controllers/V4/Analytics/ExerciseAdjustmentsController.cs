@@ -11,15 +11,15 @@ using Nocturne.Core.Models.LoopAnalysis;
 namespace Nocturne.API.Controllers.V4.Analytics;
 
 /// <summary>
-/// Which temporary targets and overrides Loop Analysis counts as exercise, besides Exercise entries:
+/// Which temporary targets and overrides Loop Analysis counts as exercise, besides Exercise spans:
 /// every one the tenant has used, and its unused Loop override presets, for the person to mark.
 /// </summary>
 /// <remarks>
 /// Reads need reports.read, as Loop Analysis does, and treatments.read, the category of the spans
-/// listed. The choice is a tenant-wide definition, like a saved custom report, and is written under
-/// the same rules: the member's own sign-in (<see cref="RequireInteractiveSessionAttribute"/>), and
-/// never by a history-clamped member, who would otherwise set what every member's analysis counts.
-/// Share and guest links are refused everything, and the table is hidden from shares.
+/// listed. The choice is one definition for the whole tenant, applied to every member's analysis, so
+/// it is written as tenant settings are (<see cref="Profiles.GlucoseProcessingSettingsController"/>):
+/// tenant.settings, never by the demo visitor, and only from the member's own sign-in. Share and guest
+/// links are refused everything, and the table is hidden from shares.
 /// </remarks>
 [ApiController]
 [Tags("Analytics")]
@@ -47,9 +47,16 @@ public class ExerciseAdjustmentsController(IExerciseAdjustmentService service) :
 
     /// <summary>
     /// Replaces the identities Loop Analysis counts as exercise with <c>marked</c>; an empty list keeps
-    /// only Exercise entries. Refused to a history-clamped member.
+    /// only exercise spans. Needs tenant.settings.
     /// </summary>
+    /// <remarks>
+    /// A credential limited to 24 hours is clamped whatever its scopes
+    /// (<see cref="MemberScopeResolver.IsHistoryClamped"/>), so tenant.settings alone does not keep a
+    /// clamped caller out.
+    /// </remarks>
     [HttpPut]
+    [RequireScope(Scope.TenantSettings)]
+    [DenyDemoSubject]
     [RequireInteractiveSession]
     [RemoteCommand(Invalidates = ["GetExerciseAdjustments"])]
     [ProducesResponseType(typeof(ExerciseAdjustmentList), StatusCodes.Status200OK)]

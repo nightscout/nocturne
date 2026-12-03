@@ -188,6 +188,7 @@ public class LoopAnalysisController(
         var response = new LoopAnalysisResponse();
         if (request!.Zone is not null && (request.Filter ?? request.HistoryWindowFilter) is { } filter)
             response = await EnvelopeOnlyAsync(response, filter, cancellationToken);
+        response.AppliedExercise = await service.GetAppliedExerciseAsync(cancellationToken);
         return Ok(LoopAnalysisReadScopeGuard.Redact(request.Fill(response), HttpContext.GetGrantedScopes()));
     }
 
@@ -262,6 +263,7 @@ public class LoopAnalysisController(
             return invalid;
 
         var result = request!.Filter is { } filter && request.Zone is { } zone ? await compute(filter, zone, ct) : new T();
+        result.AppliedExercise = await service.GetAppliedExerciseAsync(ct);
         return Ok(LoopAnalysisReadScopeGuard.Redact(request.Fill(result), HttpContext.GetGrantedScopes()));
     }
 

@@ -84,4 +84,26 @@ public class AdjustmentIdentityTests
         sent.Normalized().Should().BeEquivalentTo(
             new AdjustmentIdentity { Kind = AdjustmentKind.TemporaryTarget, TargetLowMgdl = 120, TargetHighMgdl = 120 });
     }
+
+    [Theory]
+    [InlineData("Automation")]
+    [InlineData("Wear")]
+    [InlineData("custom")]
+    public void AAPSDefaultNames_FallBackToTheValues(string name)
+    {
+        AdjustmentIdentity.Create(AdjustmentKind.TemporaryTarget, name, 140m, 140m, null)
+            .Should().BeEquivalentTo(new AdjustmentIdentity { Kind = AdjustmentKind.TemporaryTarget, TargetLowMgdl = 140, TargetHighMgdl = 140 });
+    }
+
+    [Fact]
+    public void ASavedMark_WhoseNameIsNowADefaultName_IsDroppedOnRead()
+    {
+        // As stored before "Automation" was a default name: a named identity keeps no values.
+        var stored = new AdjustmentIdentity { Kind = AdjustmentKind.TemporaryTarget, Name = "Automation" };
+        var activity = new AdjustmentIdentity { Kind = AdjustmentKind.TemporaryTarget, Name = "Activity" };
+
+        stored.Normalized().Should().BeNull();
+        AdjustmentIdentity.NormalizedSet([stored, activity, null, activity])
+            .Should().Equal(AdjustmentIdentity.Create(AdjustmentKind.TemporaryTarget, "Activity", null, null, null));
+    }
 }

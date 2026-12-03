@@ -9,6 +9,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
@@ -41,7 +42,7 @@ public sealed class ExerciseAdjustmentsControllerTests
     private static ExerciseAdjustmentsUpdate Marking(params AdjustmentIdentity[] marked) => new() { Marked = [.. marked] };
 
     [Fact]
-    public async Task AHistoryClampedMember_CannotChangeTheChoice()
+    public async Task AHistoryClampedCaller_CannotChangeTheChoice()
     {
         var result = await Controller(clamped: true).SaveExerciseAdjustments(
             Marking(AdjustmentIdentity.Create(AdjustmentKind.TemporaryTarget, "Activity", null, null, null)), CancellationToken.None);
@@ -78,14 +79,44 @@ public sealed class ExerciseAdjustmentsControllerTests
     }
 
     [Fact]
-    public void Writes_NeedTheMembersOwnSignIn_AndEveryActionNeedsReportsAndTreatmentsAndAnAccount()
+    public void Writes_NeedTenantSettings_TheMembersOwnSignIn_AndNoDemoVisitor_AndEveryActionNeedsReportsAndTreatmentsAndAnAccount()
     {
         var type = typeof(ExerciseAdjustmentsController);
         var scope = type.GetCustomAttribute<RequireScopeAttribute>()!;
         scope.RequiresAll.Should().BeTrue();
         scope.RequiredScopes.Should().BeEquivalentTo([Scope.ReportsRead, Scope.TreatmentsRead]);
         type.GetCustomAttribute<DenyNoAccountViewerAttribute>().Should().NotBeNull();
-        type.GetMethod(nameof(ExerciseAdjustmentsController.SaveExerciseAdjustments))!
-            .GetCustomAttribute<RequireInteractiveSessionAttribute>().Should().NotBeNull();
+
+        var save = type.GetMethod(nameof(ExerciseAdjustmentsController.SaveExerciseAdjustments))!;
+        save.GetCustomAttribute<RequireScopeAttribute>()!.RequiredScopes.Should().Equal(Scope.TenantSettings);
+        save.GetCustomAttribute<DenyDemoSubjectAttribute>().Should().NotBeNull();
+        save.GetCustomAttribute<RequireInteractiveSessionAttribute>().Should().NotBeNull();
     }
+
+    [Fact]
+    public void AReadMember_ReadsTheList_ButCannotChangeIt()
+    {
+        HashSet<string> reader = [Scope.ReportsRead, Scope.TreatmentsRead];
+
+        ActionGate.Evaluate(typeof(ExerciseAdjustmentsController), nameof(ExerciseAdjustmentsController.GetExerciseAdjustments), reader, Session())
+            .Should().BeNull();
+        ActionGate.Evaluate(typeof(ExerciseAdjustmentsController), nameof(ExerciseAdjustmentsController.SaveExerciseAdjustments), reader, Session())
+            .Should().NotBeNull("the choice changes every member's analysis, so it is a tenant setting");
+    }
+
+    [Fact]
+    public void AMemberWhoManagesTheSettings_ChangesTheChoice()
+    {
+        HashSet<string> manager = [Scope.ReportsRead, Scope.TreatmentsRead, Scope.TenantSettings];
+
+        ActionGate.Evaluate(typeof(ExerciseAdjustmentsController), nameof(ExerciseAdjustmentsController.SaveExerciseAdjustments), manager, Session())
+            .Should().BeNull();
+    }
+
+    private static AuthContext Session() => new()
+    {
+        IsAuthenticated = true,
+        AuthType = AuthType.SessionCookie,
+        SubjectId = Guid.CreateVersion7(),
+    };
 }

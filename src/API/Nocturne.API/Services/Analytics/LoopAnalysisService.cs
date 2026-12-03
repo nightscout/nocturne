@@ -51,17 +51,22 @@ internal sealed partial class LoopAnalysisService(
 {
     private const long TickMs = DailyProfileCalculator.SlotMinutes * LocalSlotBinning.MinuteMs;
 
-    private Task<IReadOnlySet<AdjustmentIdentity>>? _exerciseMarks;
+    /// <summary>
+    /// One read of the marks for every page a request computes, so it takes no caller's token: the
+    /// panels of a custom report share it, and one panel cancelled must not fail the others.
+    /// </summary>
+    private readonly Lazy<Task<IReadOnlySet<AdjustmentIdentity>>> _exerciseMarks = new(async () =>
+        (await exerciseAdjustmentRepository.GetMarkedAsync(CancellationToken.None) ?? []).ToHashSet());
 
     /// <summary>
     /// The temporary targets and overrides the tenant marked as exercise, read once per request: empty
-    /// until it saves a choice.
+    /// until it saves a choice, and for a share, which the table is hidden from.
     /// </summary>
     private Task<IReadOnlySet<AdjustmentIdentity>> ExerciseMarksAsync(CancellationToken ct) =>
-        _exerciseMarks ??= ReadExerciseMarksAsync(ct);
+        _exerciseMarks.Value.WaitAsync(ct);
 
-    private async Task<IReadOnlySet<AdjustmentIdentity>> ReadExerciseMarksAsync(CancellationToken ct) =>
-        (await exerciseAdjustmentRepository.GetMarkedAsync(ct) ?? []).ToHashSet();
+    public async Task<AppliedExerciseAdjustments> GetAppliedExerciseAsync(CancellationToken ct = default) =>
+        AppliedExerciseAdjustments.Of(await ExerciseMarksAsync(ct));
 
     private static readonly StateSpanCategory[] MaskCategories =
     [
@@ -313,7 +318,8 @@ internal sealed partial class LoopAnalysisService(
     };
 
     /// <summary>
-    /// The temporary target and override spans whose identity is in <paramref name="exerciseMarks"/>.
+    /// The temporary target and override spans whose identity is in <paramref name="exerciseMarks"/>,
+    /// an open one ended where the next of its category starts (<see cref="ExerciseAdjustments.ReadAll"/>).
     /// They stay in the temporary target and override masks too.
     /// </summary>
     private static List<MillsInterval> MarkedExercise(
@@ -322,11 +328,12 @@ internal sealed partial class LoopAnalysisService(
             ? []
             :
             [
-                .. new[] { StateSpanCategory.TemporaryTarget, StateSpanCategory.Override }
-                    .SelectMany(category => spans.GetValueOrDefault(category) ?? [])
-                    .Select(span => ExerciseAdjustments.Read(span, openEnd))
-                    .Where(reading => reading is not null && exerciseMarks.Contains(reading.Identity))
-                    .Select(reading => reading!.Interval),
+                .. ExerciseAdjustments.ReadAll(
+                        new[] { StateSpanCategory.TemporaryTarget, StateSpanCategory.Override }
+                            .SelectMany(category => spans.GetValueOrDefault(category) ?? []),
+                        openEnd)
+                    .Where(reading => exerciseMarks.Contains(reading.Identity))
+                    .Select(reading => reading.Interval),
             ];
 
     private static List<(StateSpan Span, MillsInterval Interval)> ActiveTemporaryTargets(

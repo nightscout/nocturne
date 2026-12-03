@@ -19,7 +19,7 @@ public interface IExerciseAdjustmentService
 
 /// <summary>
 /// Lists every temporary target and override identity in the tenant's history from the state spans
-/// (<see cref="ExerciseAdjustments.Read"/>), and the override presets of the newest Loop settings that
+/// (<see cref="ExerciseAdjustments.ReadAll"/>), and the override presets of the newest Loop settings that
 /// never ran. Trio's override presets are not listed: Trio uploads an override as an Exercise
 /// treatment, which is stored as a note, so none of its runs is an override span and every preset
 /// would read as never used.
@@ -36,10 +36,7 @@ internal sealed class ExerciseAdjustmentService(
         var now = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         var spans = await stateSpanRepository.GetByCategories(
             [StateSpanCategory.TemporaryTarget, StateSpanCategory.Override], cancellationToken: ct);
-        var readings = spans.Values
-            .SelectMany(list => list)
-            .Select(span => ExerciseAdjustments.Read(span, now))
-            .OfType<AdjustmentReading>();
+        var readings = ExerciseAdjustments.ReadAll(spans.Values.SelectMany(list => list), now);
         var newest = await therapySettingsRepository.GetNewestDocumentRowAsync(ct);
         return List(ExerciseAdjustments.Uses(readings), newest?.LoopSettings?.OverridePresets ?? [], marked);
     }
@@ -91,6 +88,6 @@ internal sealed class ExerciseAdjustmentService(
         TargetLowMgdl = values.TargetLowMgdl,
         TargetHighMgdl = values.TargetHighMgdl,
         InsulinPercent = values.InsulinPercent,
-        Suggested = ExerciseAdjustments.IsSuggested(values),
+        Suggested = ExerciseAdjustments.IsSuggested(identity, values),
     };
 }

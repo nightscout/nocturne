@@ -1,16 +1,10 @@
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { loadLocales } from "wuchale/load-utils/server";
 import * as main from "../../../../../../../locales/main.loader.server.svelte.js";
 import { DayOfWeek } from "#lib/api/index.js";
 import type { SupportedLocale } from "#lib/stores/appearance-store.svelte.js";
 import { renderInLanguage } from "#lib/test-fixtures/render-in-language.js";
 import AppliedFiltersSummary from "./AppliedFiltersSummary.svelte";
-
-// The exercise fact line and picker read the marked temporary targets and overrides; unread, they show nothing.
-vi.mock("#lib/api/generated/exerciseAdjustments.generated.remote.js", () => ({
-  getExerciseAdjustments: () => ({ current: undefined, error: undefined, loading: true }),
-  saveExerciseAdjustments: async () => ({}),
-}));
 
 const applied = {
   days: [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday],

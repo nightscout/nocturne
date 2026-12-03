@@ -6,7 +6,7 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// <summary>
 /// The temporary targets and overrides a tenant marked as exercise for Loop Analysis. One row per
 /// tenant, written the first time it saves a choice: a tenant without one has never chosen, and
-/// counts only Exercise entries as exercise.
+/// counts only Exercise spans as exercise.
 /// </summary>
 [Table("exercise_adjustment_settings")]
 public class ExerciseAdjustmentSettingsEntity : ITenantScoped, ISystemTimestamped, IAuditable

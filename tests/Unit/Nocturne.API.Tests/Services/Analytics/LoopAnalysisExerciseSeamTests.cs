@@ -1,6 +1,7 @@
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Clinical.LoopAnalysis;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.LoopAnalysis;
 
@@ -91,5 +92,52 @@ public class LoopAnalysisExerciseSeamTests
 
         EventAnchors.Starts(sources.Exercise, EventAnchorKind.ExerciseStart).Select(a => a.Mills)
             .Should().Equal(1 * Hour, 5 * Hour);
+    }
+
+    [Fact]
+    public async Task TheMarksAreReadOnceForTheRequest_WithoutTheFirstCallersToken()
+    {
+        var repository = new Mock<IExerciseAdjustmentRepository>();
+        var read = new TaskCompletionSource<IReadOnlyList<AdjustmentIdentity>?>();
+        repository.Setup(r => r.GetMarkedAsync(It.IsAny<CancellationToken>())).Returns(read.Task);
+        var service = new LoopAnalysisService(
+            glucoseRepository: null!,
+            bolusRepository: null!,
+            carbIntakeRepository: null!,
+            tempBasalRepository: null!,
+            apsSnapshotRepository: null!,
+            pumpSnapshotRepository: null!,
+            stateSpanRepository: null!,
+            patientDeviceRepository: null!,
+            targetRangeScheduleRepository: null!,
+            therapyTimelineResolver: null!,
+            therapySettingsResolver: null!,
+            activeProfileResolver: null!,
+            basalSeriesBuilder: null!,
+            basalSegmentService: null!,
+            iobCalculator: null!,
+            cobCalculator: null!,
+            therapySettingsRepository: null!,
+            aidSystemMetrics: null!,
+            deviceDates: null!,
+            deviceEventRepository: null!,
+            treatmentFoodRepository: null!,
+            sleepSessionRepository: null!,
+            exerciseAdjustmentRepository: repository.Object);
+
+        using var cancelled = new CancellationTokenSource();
+        var first = service.GetAppliedExerciseAsync(cancelled.Token);
+        var second = service.GetAppliedExerciseAsync(CancellationToken.None);
+        await cancelled.CancelAsync();
+        read.SetResult(
+        [
+            AdjustmentIdentity.Create(AdjustmentKind.TemporaryTarget, "Activity", null, null, null),
+            AdjustmentIdentity.Create(AdjustmentKind.Override, "Running", null, null, null),
+        ]);
+
+        await FluentActions.Awaiting(() => first).Should().ThrowAsync<OperationCanceledException>();
+        (await second).Should().BeEquivalentTo(new AppliedExerciseAdjustments { MarkedTemporaryTargets = 1, MarkedOverrides = 1 });
+        repository.Verify(r => r.GetMarkedAsync(CancellationToken.None), Times.Once);
+        repository.VerifyNoOtherCalls();
     }
 }

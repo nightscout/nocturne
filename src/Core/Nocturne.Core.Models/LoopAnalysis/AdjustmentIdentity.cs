@@ -28,12 +28,14 @@ public sealed class AdjustmentIdentity : IEquatable<AdjustmentIdentity>
 
     /// <summary>
     /// The names uploaders give a temporary target or override the person did not name: AAPS
-    /// "Custom", Trio "Custom Override" and "Custom Temp Target", and the event names a careportal
-    /// entry falls back to.
+    /// "Custom", and "Automation" and "Wear" for one an automation or the watch set; Trio
+    /// "Custom Override" and "Custom Temp Target"; and the event names a careportal entry falls back to.
     /// </summary>
     public static readonly IReadOnlySet<string> DefaultNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
         "Custom",
+        "Automation",
+        "Wear",
         "Custom Override",
         "Custom Temp Target",
         "Custom Temporary Target",
@@ -87,8 +89,24 @@ public sealed class AdjustmentIdentity : IEquatable<AdjustmentIdentity>
         };
     }
 
-    /// <summary>This identity as <see cref="Create"/> makes it.</summary>
-    public AdjustmentIdentity Normalized() => Create(Kind, Name, TargetLowMgdl, TargetHighMgdl, InsulinPercent);
+    /// <summary>
+    /// This identity as <see cref="Create"/> makes it, or null for one with a name that no longer
+    /// names anything (it is now in <see cref="DefaultNames"/>) and no values. A stored named
+    /// identity keeps no values, so it has nothing to fall back to, and an identity by no values
+    /// would match every adjustment that has none.
+    /// </summary>
+    public AdjustmentIdentity? Normalized() =>
+        Name is not null && PresetName(Name) is null
+        && TargetLowMgdl is null && TargetHighMgdl is null && InsulinPercent is null
+            ? null
+            : Create(Kind, Name, TargetLowMgdl, TargetHighMgdl, InsulinPercent);
+
+    /// <summary>
+    /// <paramref name="identities"/> as stored and as read back: each <see cref="Normalized"/>, without
+    /// those that name nothing and without repeats.
+    /// </summary>
+    public static List<AdjustmentIdentity> NormalizedSet(IEnumerable<AdjustmentIdentity?> identities) =>
+        [.. identities.Select(i => i?.Normalized()).OfType<AdjustmentIdentity>().Distinct()];
 
     /// <summary>The name an identity is made by, or null for a missing or default one.</summary>
     public static string? PresetName(string? name)
