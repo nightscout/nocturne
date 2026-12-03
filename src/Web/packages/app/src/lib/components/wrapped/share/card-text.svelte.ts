@@ -10,7 +10,7 @@ import {
 } from "@nocturne/api-client";
 import { plural } from "#lib/utils/plural.js";
 import { formatList } from "#lib/utils/formatting.js";
-import { headlines } from "../slides/headlines.svelte.js";
+import { crewCount, headlines } from "../slides/headlines.svelte.js";
 import { archetypeLine, archetypeName, deviceKindLabel, growthFigureName } from "../slides/names.svelte.js";
 import {
   clockText,
@@ -400,7 +400,7 @@ export function cardText(slide: WrappedSlide, story: WrappedStory): CardText | n
     case WrappedSlideKind.Crew: {
       if (!slide.crew) return null;
       // @wc-include
-      const people = plural(slide.crew.total ?? 0, ["# person", "# people"]);
+      const people = plural(crewCount(slide.crew), ["# person", "# people"]);
       // @wc-include
       const lead = `${people} followed along this year.`;
       return text(lead, [people]);

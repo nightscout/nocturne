@@ -19,4 +19,10 @@ describe("the coda's headlines", () => {
     const crew = { people, total: 12, alerts: 0 };
     expect(headlines([WrappedSlideKind.Crew], storyWith({ kind: WrappedSlideKind.Crew, crew }))[0]?.value).toBe("12");
   });
+
+  it("never counts fewer people than the names the API sends", () => {
+    const people = Array.from({ length: 3 }, (_, i) => ({ name: `Person ${i}` }));
+    const crew = { people, total: 0, alerts: 0 };
+    expect(headlines([WrappedSlideKind.Crew], storyWith({ kind: WrappedSlideKind.Crew, crew }))[0]?.value).toBe("3");
+  });
 });
