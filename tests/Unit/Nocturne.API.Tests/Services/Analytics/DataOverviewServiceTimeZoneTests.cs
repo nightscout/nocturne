@@ -97,6 +97,7 @@ public class DataOverviewServiceTimeZoneTests : IDisposable
             factory.Object,
             new TenantClockResolver(settings.Object, category, new ShareClockDouble(settings.Object), NullLogger<TenantClockResolver>.Instance),
             statistics.Object,
+            InsulinDeliveryReaders.OverFactory(factory.Object),
             TestTenantCache.Create(),
             time ?? TimeProvider.System,
             NullLogger<DataOverviewService>.Instance);

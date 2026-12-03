@@ -76,6 +76,7 @@ public class DataOverviewZoneCharacterisationTests : IDisposable
                 new ShareClockDouble(_therapySettings.Object),
                 NullLogger<TenantClockResolver>.Instance),
             statistics.Object,
+            InsulinDeliveryReaders.OverFactory(factory.Object),
             cacheService.Object,
             TimeProvider.System, NullLogger<DataOverviewService>.Instance
         );
