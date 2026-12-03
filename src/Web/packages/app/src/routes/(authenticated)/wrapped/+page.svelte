@@ -8,6 +8,7 @@
     type WrappedStory,
   } from "@nocturne/api-client";
   import { getAvailability, getStory } from "#lib/api/generated/wrappeds.generated.remote.js";
+  import { Button } from "#lib/components/ui/button/index.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import StoryPlayer from "#lib/components/wrapped/engine/StoryPlayer.svelte";
   import { chapterTitle } from "#lib/components/wrapped/engine/chapters.svelte.js";
@@ -138,7 +139,7 @@
     <WrappedNotice title="Could not load your year in review">
       <p>{remoteErrorMessage(error, "The server did not send your year in review. Try again.")}</p>
       {#snippet action()}
-        <button type="button" onclick={() => retry(reset)}>Try again</button>
+        <Button size="touch" onclick={() => retry(reset)}>Try again</Button>
       {/snippet}
     </WrappedNotice>
   {/snippet}

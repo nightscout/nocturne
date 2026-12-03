@@ -14,6 +14,7 @@
     mealGrid,
     walkCurves,
   } from "../formations/formations.js";
+  import SlideBody from "./SlideBody.svelte";
   import { glucoseText, numberText, storyView } from "./story-format.js";
 
   interface Props {
@@ -30,64 +31,64 @@
 {#if slide.kind === WrappedSlideKind.SteadyMeals && slide.steadyMeals}
   {@const steady = slide.steadyMeals}
   {@const curves = (steady.curves ?? []).slice(0, MEAL_GRID.columns * MEAL_GRID.rows)}
-  <div class="slide-body">
-    <span class="fig rise" use:countUp={{ to: steady.count ?? 0, ms: 2000, delay: 200 }}>{numberText(steady.count ?? 0)}</span>
-    <p class="lead rise" style:--d="200ms">meals stayed steady.</p>
+  <SlideBody>
+    <span class="text-wrapped-fig font-bold tabular-nums wrapped-rise" use:countUp={{ to: steady.count ?? 0, ms: 2000, delay: 200 }}>{numberText(steady.count ?? 0)}</span>
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise" style:--d="200ms">meals stayed steady.</p>
     <div class="plot multiples" use:plot={{ slide: entry, build: mealGrid(curves) }}>
       {#each curves as _, i (i)}
-        <div class="cell rise" style:--d="{1300 + i * 40}ms">
+        <div class="cell wrapped-rise" style:--d="{1300 + i * 40}ms">
           <div
-            class="cell-band"
-            style:top="{10 + (1 - level(view.range.high, MEAL.lo, MEAL.hi)) * 80}%"
-            style:bottom="{10 + level(view.range.low, MEAL.lo, MEAL.hi) * 80}%"
+            class="cell-band top-(--top) bottom-(--bottom)"
+            style:--top="{10 + (1 - level(view.range.high, MEAL.lo, MEAL.hi)) * 80}%"
+            style:--bottom="{10 + level(view.range.low, MEAL.lo, MEAL.hi) * 80}%"
           ></div>
         </div>
       {/each}
     </div>
-    <p class="body rise" style:--d="2000ms">
+    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="2000ms">
       That is {numberText(steady.percent ?? 0, 1)}% of the meals with enough readings. Here are {curves.length} of them. For three hours after each
       one, glucose stayed between {glucoseText(view.range.low, view.unit)} and {glucoseText(view.range.high, view.unit)}
       {view.unitLabel}.
     </p>
-  </div>
+  </SlideBody>
 {:else if slide.kind === WrappedSlideKind.PreBolus && slide.preBolus}
   {@const pre = slide.preBolus}
   {@const typical = pre.typicalMinutes ?? 0}
-  <div class="slide-body">
-    <p class="lead rise">You gave a pre-bolus for <em>{numberText(pre.count ?? 0)} meals</em>.</p>
+  <SlideBody>
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">You gave a pre-bolus for <em>{numberText(pre.count ?? 0)} meals</em>.</p>
     <div class="plot bolus" use:plot={{ slide: entry, build: bolusTiming(pre.leadMinutes ?? []) }}>
-      <div class="zero rise" style:--d="1400ms" style:left="100%"><span class="caption">Meal</span></div>
-      <div class="typical rise" style:--d="1700ms" style:left="{bolusLeadX(typical) * 100}%">
+      <div class="zero wrapped-rise left-(--left)" style:--d="1400ms" style:--left="100%"><span class="text-wrapped-caption font-medium text-(--story-ink)/64">Meal</span></div>
+      <div class="typical wrapped-rise left-(--left)" style:--d="1700ms" style:--left="{bolusLeadX(typical) * 100}%">
         <span>{numberText(typical)} min</span>
       </div>
-      <div class="axis caption rise" style:--d="1400ms">
+      <div class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1400ms">
         {#each [60, 45, 30, 15] as m (m)}
-          <span style:left="{bolusLeadX(m) * 100}%">{m === BOLUS.max ? `${m}+ min` : `${m} min`}</span>
+          <span class="left-(--left)" style:--left="{bolusLeadX(m) * 100}%">{m === BOLUS.max ? `${m}+ min` : `${m} min`}</span>
         {/each}
       </div>
     </div>
-    <p class="body rise" style:--d="1900ms">
+    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1900ms">
       Each dot is one meal, placed by the minutes before it that the insulin went in. Typically {numberText(typical)} minutes
       before you ate. That is {numberText(pre.percent ?? 0, 1)}% of the meals you gave insulin for.
     </p>
-  </div>
+  </SlideBody>
 {:else if slide.kind === WrappedSlideKind.Walks && slide.walks}
   {@const walks = slide.walks}
   {@const withWalk = walks.withWalk ?? []}
   {@const without = walks.without ?? []}
-  <div class="slide-body">
-    <p class="lead rise">You went for a walk after <em>{numberText(walks.count ?? 0)} meals</em>.</p>
+  <SlideBody>
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">You went for a walk after <em>{numberText(walks.count ?? 0)} meals</em>.</p>
     <div class="plot walks" use:plot={{ slide: entry, build: walkCurves(withWalk, without) }}>
-      <div class="hours caption rise" style:--d="1400ms"><span>Meal</span><span>1 h</span><span>2 h</span><span>3 h</span></div>
+      <div class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1400ms"><span>Meal</span><span>1 h</span><span>2 h</span><span>3 h</span></div>
     </div>
-    <div class="legend caption rise" style:--d="1500ms">
+    <div class="legend text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
       <span><i class="key walked"></i>After a walk</span>
       <span><i class="key"></i>With no walk</span>
     </div>
-    <p class="body rise" style:--d="1900ms">
+    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1900ms">
       After a walk, the rise after your meal was {glucoseText(walks.smallerRiseMgdl ?? 0, view.unit)} {view.unitLabel} smaller.
     </p>
-  </div>
+  </SlideBody>
 {/if}
 
 <style>

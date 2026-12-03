@@ -12,6 +12,7 @@
   import type { SlideEntry } from "../engine/story.js";
   import { BACK, backX, recoveries } from "../formations/formations.js";
   import { growthDotsPerPoint, growthFocus, growthWaffle } from "../formations/growth-formations.js";
+  import SlideBody from "./SlideBody.svelte";
   import { growthFigureName } from "./names.svelte.js";
   import { glucoseText, numberText, storyView } from "./story-format.js";
 
@@ -44,8 +45,8 @@
   {@const focus = growthFocus(growth.figure)}
   {@const per = growthDotsPerPoint(growth.figure)}
   {@const build = growthWaffle(growth, later)}
-  <div class="slide-body">
-    <p class="lead rise">
+  <SlideBody>
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
       {growthFigureName(growth.figure, view.unit)} went from <em>{figureText(growth.figure, from)}</em> to
       <em>{figureText(growth.figure, to)}</em>.
     </p>
@@ -53,45 +54,45 @@
     {#if focus}
       <div class="state">
         {#key later}
-          <span class="fig state-fig rise">{figureText(growth.figure, later ? to : from)}</span>
-          <span class="caption rise">{later ? "Last 90 days" : "First 90 days"}</span>
+          <span class="text-wrapped-fig font-bold tabular-nums state-fig wrapped-rise">{figureText(growth.figure, later ? to : from)}</span>
+          <span class="state-label text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise">{later ? "Last 90 days" : "First 90 days"}</span>
         {/key}
       </div>
-      <p class="body rise" style:--d="2600ms">
+      <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="2600ms">
         Each dot is 1% of your time.
         {growth.better === WrappedDirection.Up ? "More time where you want to be." : "Less time out of range."} You did that.
       </p>
     {:else}
-      <div class="pair caption rise" style:--d="1600ms">
+      <div class="pair text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1600ms">
         <span>First 90 days</span>
         <span>Last 90 days</span>
       </div>
-      <p class="body rise" style:--d="2600ms">
+      <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="2600ms">
         {per === 10 ? "Each dot is 0.1%." : "Each dot is 1%."} Lower is better, and you got it lower. You did that.
       </p>
     {/if}
-  </div>
+  </SlideBody>
 {:else if slide.kind === WrappedSlideKind.ComingBack && slide.comingBack}
   {@const back = slide.comingBack}
   {@const median = back.medianMinutes ?? 0}
-  <div class="slide-body">
-    <p class="lead rise">Lows happen. You came back from <em>{numberText(back.lows ?? 0)}</em> of them.</p>
+  <SlideBody>
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">Lows happen. You came back from <em>{numberText(back.lows ?? 0)}</em> of them.</p>
     <div class="plot back" use:plot={{ slide: entry, build: recoveries(back.recoveries ?? []) }}>
-      <div class="typical rise" style:--d="2200ms" style:left="{backX(median) * 100}%"><span>{numberText(median)} min</span></div>
-      <div class="axis caption rise" style:--d="1500ms">
+      <div class="typical wrapped-rise left-(--left)" style:--d="2200ms" style:--left="{backX(median) * 100}%"><span>{numberText(median)} min</span></div>
+      <div class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
         {#each [0, 30, 60, 90] as m (m)}
-          <span style:left="{backX(m) * 100}%">{m === BACK.max ? `${m}+ min` : `${m} min`}</span>
+          <span class="left-(--left)" style:--left="{backX(m) * 100}%">{m === BACK.max ? `${m}+ min` : `${m} min`}</span>
         {/each}
       </div>
     </div>
-    <div class="back-fig rise" style:--d="2000ms">
-      <span class="fig" use:countUp={{ to: median, ms: 1400, delay: 2000 }}>{numberText(median)}</span>
-      <span class="body">
+    <div class="back-fig wrapped-rise" style:--d="2000ms">
+      <span class="text-wrapped-fig font-bold tabular-nums" use:countUp={{ to: median, ms: 1400, delay: 2000 }}>{numberText(median)}</span>
+      <span class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82">
         minutes, typically, from the start of a low to back above {glucoseText(70, view.unit)} {view.unitLabel}. Each dot is one
         low, placed by the minutes it took.
       </span>
     </div>
-  </div>
+  </SlideBody>
 {/if}
 
 <style>
@@ -111,7 +112,7 @@
   .state > * {
     grid-area: 1 / 1;
   }
-  .state .caption {
+  .state-label {
     align-self: end;
     transform: translateY(18px);
   }

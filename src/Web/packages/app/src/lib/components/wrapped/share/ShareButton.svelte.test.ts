@@ -10,7 +10,8 @@ const drawn = vi.hoisted(() => ({
   toastError: vi.fn(),
 }));
 
-vi.mock("./share-card.js", () => ({
+vi.mock("./share-card.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./share-card.js")>()),
   renderShareCard: (...args: unknown[]) => drawn.render(...args),
 }));
 

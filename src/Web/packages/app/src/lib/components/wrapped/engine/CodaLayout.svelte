@@ -19,8 +19,8 @@
 
 <div class="coda">
   <article class="card" aria-label="Your {year} card">
-    <div class="card-sky bloom" aria-hidden="true"></div>
-    <header class="card-head rise" style:--d="300ms">
+    <div class="card-sky wrapped-bloom" aria-hidden="true"></div>
+    <header class="card-head wrapped-rise" style:--d="300ms">
       <span class="card-year">{year}</span>
       <span class="card-mark">Nocturne</span>
     </header>
@@ -30,7 +30,7 @@
   </article>
 
   {#if actions}
-    <div class="actions rise" style:--d="1400ms" role="group" aria-label="Card actions" data-story-controls>
+    <div class="actions wrapped-rise" style:--d="1400ms" role="group" aria-label="Card actions" data-story-controls>
       {@render actions()}
     </div>
   {/if}

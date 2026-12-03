@@ -523,7 +523,10 @@ const SCRIM_STOPS: readonly (readonly [number, number])[] = [
 ];
 const scrimStrength = (light: number) => Math.min(1, light / 0.25);
 
-const hexRgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
+function hexRgb(hex: string): Rgb {
+  const channel = (at: number) => parseInt(hex.slice(at, at + 2), 16);
+  return [channel(1), channel(3), channel(5)];
+}
 
 function scrimAlpha(t: number): number {
   for (let i = 1; i < SCRIM_STOPS.length; i++) {

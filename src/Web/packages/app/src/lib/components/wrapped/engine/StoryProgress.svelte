@@ -14,8 +14,8 @@
 
 <div class="progress" aria-hidden="true" data-testid="wrapped-progress">
   {#each groups as group (group[0])}
-    <span class="segment" style:flex={group.length}>
-      <i style:transform="scaleX({segmentFill(group, current, progress)})"></i>
+    <span class="segment flex-(--span)" style:--span={group.length}>
+      <i class="scale-x-(--fill)" style:--fill={segmentFill(group, current, progress)}></i>
     </span>
   {/each}
 </div>
