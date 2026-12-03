@@ -1,3 +1,5 @@
+using Nocturne.Tests.Shared.Infrastructure;
+
 namespace Nocturne.API.Tests.Infrastructure;
 
 /// <summary>
@@ -15,8 +17,8 @@ public class ConnectorProjectReferenceGuardTests
     [Fact]
     public void NoConnectorProjectReferencesTheDataProject()
     {
-        var root = RepositoryRoot();
-        var referencing = RepoSources.EnumerateFiles(Path.Combine(root, Folder), "*.csproj")
+        var root = RepoTree.Root;
+        var referencing = RepoTree.EnumerateFiles(Path.Combine(root, Folder), "*.csproj")
             .Where(path => System.Xml.Linq.XDocument.Load(path)
                 .Descendants("ProjectReference")
                 .Select(reference => (string?)reference.Attribute("Include") ?? string.Empty)
@@ -25,20 +27,5 @@ public class ConnectorProjectReferenceGuardTests
             .ToList();
 
         referencing.Should().BeEmpty("a connector reaches the data tables through a repository contract");
-    }
-
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-
-        while (directory is not null)
-        {
-            if (Directory.Exists(Path.Combine(directory.FullName, "tests", "Unit")))
-                return directory.FullName;
-
-            directory = directory.Parent;
-        }
-
-        throw new DirectoryNotFoundException($"No tests/Unit directory above {AppContext.BaseDirectory}.");
     }
 }

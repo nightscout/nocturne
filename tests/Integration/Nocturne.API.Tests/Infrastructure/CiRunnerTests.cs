@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using FluentAssertions;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
 using Xunit.Sdk;
@@ -31,7 +32,7 @@ public partial class CiRunnerTests
     [Fact]
     public void TheWorkflowRunsEveryRunner()
     {
-        var workflow = File.ReadAllText(Path.Join(RepositoryRoot(), ".github", "workflows", "tests.yml"));
+        var workflow = File.ReadAllText(Path.Join(RepoTree.Root, ".github", "workflows", "tests.yml"));
 
         var match = MatrixRunners().Match(workflow);
 
@@ -72,17 +73,6 @@ public partial class CiRunnerTests
 
         sink.TestCases.Should().NotBeEmpty();
         return [.. sink.TestCases.SelectMany(testCase => testCase.Traits[CiRunners.Trait]).Distinct()];
-    }
-
-    private static string RepositoryRoot()
-    {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-        {
-            if (Directory.Exists(Path.Join(directory.FullName, ".github", "workflows")))
-                return directory.FullName;
-        }
-
-        throw new InvalidOperationException("Repository root not found above " + AppContext.BaseDirectory);
     }
 
     [GeneratedRegex(@"^  integration-api:\s*$.*?^\s+runner: \[(?<runners>[\d, ]+)\]", RegexOptions.Multiline | RegexOptions.Singleline)]

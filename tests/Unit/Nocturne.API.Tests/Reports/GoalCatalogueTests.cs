@@ -6,6 +6,7 @@ using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Goals;
 using Nocturne.Core.Models.Goals;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Reports;
@@ -146,15 +147,6 @@ public class GoalCatalogueTests
         differing.Should().BeEmpty("each fixture fact is the API's");
     }
 
-    private static string WebFixture(string name)
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            var path = Path.Combine(dir.FullName, "src", "Web", "packages", "app", "src", "lib", "components", "reports", name);
-            if (File.Exists(path))
-                return path;
-        }
-
-        throw new FileNotFoundException($"No {name} above {AppContext.BaseDirectory}");
-    }
+    private static string WebFixture(string name) =>
+        Path.Combine(RepoTree.Root, "src", "Web", "packages", "app", "src", "lib", "components", "reports", name);
 }

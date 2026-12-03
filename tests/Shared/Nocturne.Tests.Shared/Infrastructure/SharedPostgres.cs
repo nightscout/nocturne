@@ -184,18 +184,7 @@ public static class SharedPostgres
         };
     }
 
-    internal static string RepositoryFile(string relativePath)
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Join(dir.FullName, relativePath)))
-        {
-            dir = dir.Parent;
-        }
-
-        return dir is null
-            ? throw new InvalidOperationException($"Could not locate {relativePath} above {AppContext.BaseDirectory}")
-            : Path.Join(dir.FullName, relativePath);
-    }
+    internal static string RepositoryFile(string relativePath) => Path.Join(RepoTree.Root, relativePath);
 
     /// <summary>
     /// Sets a shared server up for this process. Test processes from any worktree use one server at

@@ -1,5 +1,6 @@
 using Nocturne.API.Services.Telemetry;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Telemetry;
 
@@ -16,8 +17,8 @@ public class PageRouteIdsTests
     [Fact]
     public void Every_page_of_the_web_app_is_a_known_route_id_and_nothing_else_is()
     {
-        var root = Path.Join(RepoSources.Root, Routes);
-        var pages = RepoSources.EnumerateFiles(root, "+page*.svelte")
+        var root = Path.Join(RepoTree.Root, Routes);
+        var pages = RepoTree.EnumerateFiles(root, "+page*.svelte")
             .Where(f => Path.GetFileName(f) is var name && (name == "+page.svelte" || name.StartsWith("+page@", StringComparison.Ordinal)))
             .Select(f => "/" + Path.GetRelativePath(root, Path.GetDirectoryName(f)!).Replace(Path.DirectorySeparatorChar, '/'))
             .Select(id => id == "/." ? "/" : id)

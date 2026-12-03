@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using FluentAssertions;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Connectors.Core.Tests.Services;
@@ -109,7 +110,7 @@ public partial class ConnectorRecordIdentityRuleTests
             .Select(match => match.Groups["prefix"].Value)
             .Distinct()];
 
-    private static string Connectors() => Path.Combine(RepositoryTree.Root(), "src", "Connectors");
+    private static string Connectors() => Path.Combine(RepoTree.Root, "src", "Connectors");
 
     private static string Relative(string file) =>
         Path.GetRelativePath(Connectors(), file).Replace(Path.DirectorySeparatorChar, '/');
