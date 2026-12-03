@@ -77,6 +77,7 @@ public class PermissionAtomEnumConformanceTests
             [PermissionAtom.GoalsWrite] = Scope.GoalsWrite,
             [PermissionAtom.TherapyRead] = Scope.TherapyRead,
             [PermissionAtom.TherapyReadWrite] = Scope.TherapyReadWrite,
+            [PermissionAtom.SettingsAdmin] = Scope.SettingsAdmin,
             [PermissionAtom.AlertsRead] = Scope.AlertsRead,
             [PermissionAtom.AlertsReadWrite] = Scope.AlertsReadWrite,
             [PermissionAtom.AlertsAcknowledge] = Scope.AlertsAcknowledge,

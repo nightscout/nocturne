@@ -350,6 +350,8 @@ function alarmRoom(tenantSlug: string): string {
  * (`food` and `foods` → `/api/v3/food`), so this is used to probe per-collection
  * read authorization: a token that can read `/api/v3/entries` is authorized for
  * the `entries` room, but not necessarily for `treatments` or `settings`.
+ * `settings` probes the search, so its room needs the API's `settings.admin`: each
+ * event carries a whole settings document, AAPS pairing secrets included.
  */
 const COLLECTION_READ_ENDPOINT: Record<string, string> = {
   entries: '/api/v3/entries',

@@ -250,6 +250,7 @@ public sealed class RuntimeOpenApiDocumentTests : IClassFixture<AuthenticationTe
     public void The_security_scheme_describes_every_scope_a_client_may_request()
     {
         SecuritySchemeDefinitions.OAuth2Scopes.Keys.Should().BeEquivalentTo(Nocturne.Core.Models.Authorization.Scope.ValidRequestScopes);
+        SecuritySchemeDefinitions.OAuth2Scopes.Values.Should().NotContain(description => string.IsNullOrWhiteSpace(description));
     }
 
     [Fact]

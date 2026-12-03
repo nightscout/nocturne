@@ -15,8 +15,9 @@ namespace Nocturne.API.Controllers.V3;
 
 /// <summary>
 /// Nightscout settings, with paging, field selection, sorting and filtering. A client can list,
-/// read, create, update and delete settings. Reads need the <c>therapy.read</c> scope and writes
-/// need <c>therapy.readwrite</c>.
+/// read, create, update and delete settings. Listing needs <see cref="Scope.SettingsAdmin"/>, reading
+/// one document by its identifier needs <see cref="Scope.TherapyRead"/>, and writes need
+/// <see cref="Scope.TherapyReadWrite"/>.
 /// </summary>
 /// <remarks>
 /// Provides full V3 API compatibility with Nightscout settings endpoints, at /api/v3/settings.
@@ -43,9 +44,13 @@ public class SettingsController : BaseV3Controller<Settings>
     }
 
     /// <summary>
-    /// Get settings with V3 API features including pagination, field selection, and advanced filtering
-    /// Requires admin permissions as per legacy API v3 behavior
+    /// Get settings with V3 API features including pagination, field selection, and advanced filtering.
     /// </summary>
+    /// <remarks>
+    /// Upstream's v3 SEARCH of settings needs <c>api:settings:admin</c>, not the collection's read
+    /// permission, because AAPS keeps client-control pairing secrets there under identifiers a
+    /// reader would otherwise learn by listing them.
+    /// </remarks>
     /// <returns>V3 settings collection response</returns>
     [HttpGet]
     [NightscoutEndpoint("/api/v3/settings")]
@@ -54,14 +59,10 @@ public class SettingsController : BaseV3Controller<Settings>
     [ProducesResponseType(typeof(V3ErrorResponse), 403)]
     [ProducesResponseType(304)]
     [ProducesResponseType(500)]
-    [RequireScope(Scope.TherapyRead)]
+    [RequireScope(Scope.SettingsAdmin)]
     [ErrorEnvelope]
     public async Task<ActionResult> GetSettings(CancellationToken cancellationToken = default)
     {
-        // CHECKME: Legacy API v3 requires api:settings:admin permission for settings access
-        // This is different from other collections which use api:{collection}:read
-        // We should validate admin permissions here when authentication is implemented
-
         var parameters = ParseV3QueryParameters();
 
         // Convert V3 parameters to backend query for compatibility
@@ -96,8 +97,8 @@ public class SettingsController : BaseV3Controller<Settings>
     }
 
     /// <summary>
-    /// Get a specific settings record by ID with V3 format
-    /// Requires admin permissions as per legacy API v3 behavior
+    /// Get a specific settings record by ID with V3 format. Upstream's v3 READ needs only
+    /// <c>api:settings:read</c>.
     /// </summary>
     /// <param name="id">Settings ID</param>
     /// <param name="cancellationToken">Cancellation token</param>
@@ -121,8 +122,6 @@ public class SettingsController : BaseV3Controller<Settings>
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
-        // CHECKME: Should validate admin permissions here
-
         var settings = await _settings.GetSettingsByIdAsync(id, cancellationToken);
 
         if (settings == null)
@@ -144,8 +143,8 @@ public class SettingsController : BaseV3Controller<Settings>
     }
 
     /// <summary>
-    /// Create new settings records with V3 format and deduplication support
-    /// Requires admin permissions as per legacy API v3 behavior
+    /// Create new settings records with V3 format and deduplication support. Upstream's v3 CREATE
+    /// needs only <c>api:settings:create</c>.
     /// </summary>
     /// <param name="settingsData">Settings data to create (single object or array)</param>
     /// <param name="cancellationToken">Cancellation token</param>
@@ -164,8 +163,6 @@ public class SettingsController : BaseV3Controller<Settings>
         CancellationToken cancellationToken = default
     )
     {
-        // CHECKME: Should validate admin permissions here
-
         var settingsRecords = ParseCreateRequestFromJsonElement(settingsData);
 
         if (!settingsRecords.Any())
@@ -299,8 +296,7 @@ public class SettingsController : BaseV3Controller<Settings>
         && field.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array;
 
     /// <summary>
-    /// Delete a settings record by ID
-    /// Requires admin permissions as per legacy API v3 behavior
+    /// Delete a settings record by ID. Upstream's v3 DELETE needs only <c>api:settings:delete</c>.
     /// </summary>
     /// <param name="id">Settings ID to delete</param>
     /// <param name="cancellationToken">Cancellation token</param>
@@ -324,8 +320,6 @@ public class SettingsController : BaseV3Controller<Settings>
             id,
             HttpContext?.GetClientAddress() ?? "unknown"
         );
-
-        // CHECKME: Should validate admin permissions here
 
         var deleted = await _settings.DeleteSettingsAsync(id, cancellationToken);
 
