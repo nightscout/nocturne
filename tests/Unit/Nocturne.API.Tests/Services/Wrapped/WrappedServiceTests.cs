@@ -285,8 +285,25 @@ public class WrappedServiceTests
             kinds.Should().NotContain(WrappedSlideKind.DateMatch);
     }
 
+    [Fact]
+    public void TheNumberSlidesCarryTheYearsCountsOfEachDisplayedValue()
+    {
+        var readings = DateMatchingHalfYear();
+        var glucose = WrappedGlucoseYear.Compute(readings, HalfYear, Sydney, GlucoseUnit.Mmol, seed: 1);
+
+        var favourite = WrappedStoryBuilder.Candidates(Parts(glucose, WrappedUnit.Mmol))
+            .Single(c => c.Slide.Kind == WrappedSlideKind.Favourite).Slide.Favourite!;
+
+        favourite.Value.Should().Be(6.0);
+        favourite.HistogramFrom.Should().Be(3.0);
+        favourite.HistogramStep.Should().Be(0.1);
+        favourite.Counts.Should().HaveCount(81);
+        favourite.Counts[30].Should().Be(favourite.Times);
+        favourite.Counts.Sum().Should().Be(glucose.Readings.Count);
+    }
+
     private static WrappedSources Sources(IReadOnlyList<SensorGlucose> glucose) =>
-        new(glucose, null, [], [], null, 0, 0, [], [], [], [], null, [], null);
+        new(glucose, null, [], [], null, 0, 0, new HashSet<long>(), [], [], [], [], null, [], null);
 
     [Fact]
     public void AComposedStoryRunsFromTheCoverToTheCodaWithOnePayloadASlide()

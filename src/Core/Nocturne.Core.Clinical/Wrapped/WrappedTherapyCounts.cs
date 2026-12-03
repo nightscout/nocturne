@@ -10,12 +10,14 @@ public sealed record WrappedDecisionsResult(int Doses, int Meals);
 /// <param name="Grams">The carb amount entered most often, whole grams.</param>
 /// <param name="Times">How many entries were that amount.</param>
 /// <param name="Amounts">Every entry's amount in whole grams, in time order, at most <see cref="WrappedTherapyCounts.MaxHabitValues"/>.</param>
-public sealed record WrappedCarbNumberResult(double Grams, int Times, IReadOnlyList<double> Amounts);
+/// <param name="Total">The entries <paramref name="Amounts"/> was thinned from.</param>
+public sealed record WrappedCarbNumberResult(double Grams, int Times, IReadOnlyList<double> Amounts, int Total);
 
 /// <param name="Units">The manual bolus size given most often, rounded as <see cref="WrappedTherapyCounts.BolusStepsPerUnit"/> says.</param>
 /// <param name="Times">How many manual boluses were that size.</param>
 /// <param name="Sizes">Every manual bolus size, rounded the same, in time order, at most <see cref="WrappedTherapyCounts.MaxHabitValues"/>.</param>
-public sealed record WrappedSignatureBolusResult(double Units, int Times, IReadOnlyList<double> Sizes);
+/// <param name="Total">The manual boluses <paramref name="Sizes"/> was thinned from.</param>
+public sealed record WrappedSignatureBolusResult(double Units, int Times, IReadOnlyList<double> Sizes, int Total);
 
 /// <param name="Units">All insulin delivered in the window, whole units.</param>
 /// <param name="Millilitres">That insulin as U-100 liquid.</param>
@@ -59,7 +61,7 @@ public static class WrappedTherapyCounts
                 .Select(c => Math.Round(c.Grams, MidpointRounding.AwayFromZero)),
         ];
         return WrappedTherapyMath.Mode(amounts) is { } mode && mode.Times >= MinimumHabitTimes
-            ? new WrappedCarbNumberResult(mode.Value, mode.Times, WrappedTherapyMath.Capped(amounts, MaxHabitValues))
+            ? new WrappedCarbNumberResult(mode.Value, mode.Times, WrappedTherapyMath.Capped(amounts, MaxHabitValues), amounts.Count)
             : null;
     }
 
@@ -74,7 +76,7 @@ public static class WrappedTherapyCounts
                 .Where(u => u > 0),
         ];
         return WrappedTherapyMath.Mode(sizes) is { } mode && mode.Times >= MinimumHabitTimes
-            ? new WrappedSignatureBolusResult(mode.Value, mode.Times, WrappedTherapyMath.Capped(sizes, MaxHabitValues))
+            ? new WrappedSignatureBolusResult(mode.Value, mode.Times, WrappedTherapyMath.Capped(sizes, MaxHabitValues), sizes.Count)
             : null;
     }
 

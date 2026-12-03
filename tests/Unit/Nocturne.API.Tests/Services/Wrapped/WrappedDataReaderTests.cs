@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.Timezones;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -42,6 +43,7 @@ public class WrappedDataReaderTests
         public Mock<ITimezoneTimelineService> Timeline { get; } = new();
         public Mock<ITenantMembershipRepository> Members { get; } = new();
         public Mock<IConnectionService> Connections { get; } = new();
+        public Mock<IStateSpanRepository> StateSpans { get; } = new();
 
         public Harness()
         {
@@ -50,16 +52,20 @@ public class WrappedDataReaderTests
                     It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new List<BasalInjection>());
             Profile.Setup(p => p.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-                .Returns(AsAsync([new BasalSegment(From.AddDays(-1).ToMills(), To.AddDays(1).ToMills(), 1.0, 1.0, "Default")]));
+                .Returns((long from, long to, CancellationToken _) => AsAsync([new BasalSegment(from, to, 1.0, 1.0, "Default")]));
             Members.Setup(m => m.ListMembersAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync([Member(Viewer, "Sam"), Member(Guid.NewGuid(), "Alex")]);
+            StateSpans.Setup(s => s.GetByCategories(
+                    It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<StateSpanCategory, List<StateSpan>>());
         }
 
         public WrappedDataReader Reader()
         {
             var insulin = new InsulinDeliveryReader(
                 Boluses.Object, Mock.Of<ICarbIntakeRepository>(), Mock.Of<ITempBasalRepository>(), Injections.Object,
-                Mock.Of<IStateSpanRepository>(), Profile.Object, Mock.Of<IStatisticsService>(),
+                StateSpans.Object, Profile.Object, Mock.Of<IStatisticsService>(),
                 new FakeTimeProvider(new DateTimeOffset(To.AddDays(1))));
             return new WrappedDataReader(
                 Glucose.Object, insulin, DeviceEvents.Object, Steps.Object, HeartRate.Object, Sleep.Object,

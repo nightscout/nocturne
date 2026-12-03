@@ -189,7 +189,8 @@ public sealed class WrappedService(
             steps,
             dailySteps,
             WrappedOtherFacts.TimeZones(sources.Timeline, c.Window, c.Zone),
-            WrappedOtherFacts.Heartbeats(sources.HeartBeats, sources.HeartDays, glucose.Readings.Count),
+            WrappedOtherFacts.Heartbeats(sources.HeartBeats, sources.HeartDays, WrappedOtherFacts.ReadingsInHours(
+                sources.Glucose.Select(g => g.Mills), sources.HeartHours, fromMills, toMills)),
             WrappedOtherFacts.Compression(sources.CompressionLows, fromMills, toMills),
             WrappedOtherFacts.Crew(sources.Members, sources.Acknowledgements),
             WrappedOtherFacts.Lineup(sources.Sources, sources.FirstReadingUtc is { } first

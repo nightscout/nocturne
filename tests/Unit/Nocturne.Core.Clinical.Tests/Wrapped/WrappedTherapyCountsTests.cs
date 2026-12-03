@@ -137,4 +137,19 @@ public class WrappedTherapyCountsTests
         unknown.Teacup.Should().BeNull();
         unknown.SharedWork.Should().BeNull();
     }
+
+    [Fact]
+    public void Habits_name_the_total_they_were_thinned_from()
+    {
+        var carbs = Enumerable.Range(0, 2_000).Select(i => Carbs(From + i * 10 * Minute, 20)).ToList();
+        var doses = Enumerable.Range(0, 1_800).Select(i => Manual(From + i * 10 * Minute, 2)).ToList();
+
+        var carbNumber = WrappedTherapyCounts.CarbNumber(carbs, From, To)!;
+        var signature = WrappedTherapyCounts.SignatureBolus(doses, From, To)!;
+
+        carbNumber.Amounts.Should().HaveCount(WrappedTherapyCounts.MaxHabitValues);
+        carbNumber.Total.Should().Be(2_000);
+        signature.Sizes.Should().HaveCount(WrappedTherapyCounts.MaxHabitValues);
+        signature.Total.Should().Be(1_800);
+    }
 }

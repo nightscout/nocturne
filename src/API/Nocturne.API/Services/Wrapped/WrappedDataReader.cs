@@ -96,6 +96,7 @@ public sealed record WrappedSources(
     IReadOnlyList<WrappedStepSample>? Steps,
     double HeartBeats,
     int HeartDays,
+    IReadOnlySet<long> HeartHours,
     IReadOnlyList<SleepSession> Sleep,
     IReadOnlyList<CompressionLowSuggestion> CompressionLows,
     IReadOnlyList<TimezoneTimelineEntry> Timeline,
@@ -172,8 +173,8 @@ public sealed class WrappedDataReader(
                 .Select(WrappedTherapyRecords.StepOf).OfType<WrappedStepSample>()], null, ct))
             : Task.FromResult<List<WrappedStepSample>?>(null);
         var heartRead = access.HeartRate
-            ? Gated(() => Optional("heart rate", () => ReadHeartAsync(request, ct), (Beats: 0.0, Days: 0), ct))
-            : Task.FromResult((Beats: 0.0, Days: 0));
+            ? Gated(() => Optional("heart rate", () => ReadHeartAsync(request, ct), NoHeartRate, ct))
+            : Task.FromResult(NoHeartRate);
         var sleepRead = access.Sleep
             ? Gated(() => Optional("sleep", async () => (await sleep.GetSessionsAsync(
                 from, to, limit: MaxSleepSessions, descending: false, cancellationToken: ct)).ToList(), new List<SleepSession>(), ct))
@@ -200,7 +201,7 @@ public sealed class WrappedDataReader(
         await Task.WhenAll(
             glucoseRead, eventsRead, stepsRead, heartRead, sleepRead, compressionRead, timelineRead,
             membersRead, acknowledgementsRead, sourcesRead, firstRead);
-        var (beats, heartDays) = await heartRead;
+        var (beats, heartDays, heartHours) = await heartRead;
 
         return new WrappedSources(
             await glucoseRead,
@@ -210,6 +211,7 @@ public sealed class WrappedDataReader(
             await stepsRead,
             beats,
             heartDays,
+            heartHours,
             await sleepRead,
             await compressionRead,
             await timelineRead,
@@ -287,7 +289,9 @@ public sealed class WrappedDataReader(
     }
 
     /// <summary>The minute averages a piece at a time, added up as they arrive.</summary>
-    private async Task<(double Beats, int Days)> ReadHeartAsync(WrappedReadRequest request, CancellationToken ct)
+    private static readonly (double Beats, int Days, IReadOnlySet<long> Hours) NoHeartRate = (0.0, 0, new HashSet<long>());
+
+    private async Task<(double Beats, int Days, IReadOnlySet<long> Hours)> ReadHeartAsync(WrappedReadRequest request, CancellationToken ct)
     {
         var tally = new WrappedOtherFacts.HeartbeatTally(request.Window, request.Zone);
         var piece = TimeSpan.FromDays(WrappedLimits.ReadPieceDays);
@@ -297,7 +301,7 @@ public sealed class WrappedDataReader(
             foreach (var minute in await heartRates.GetHeartRateMinuteAveragesByDateRangeAsync(start, end, ct))
                 tally.Add(new WrappedHeartMinute(minute.Mills, minute.Bpm));
         }
-        return (tally.Beats, tally.Days);
+        return (tally.Beats, tally.Days, tally.Hours);
     }
 
     private async Task<List<WrappedAcknowledgement>?> ReadAcknowledgementsAsync(DateTime from, DateTime to, CancellationToken ct)

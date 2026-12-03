@@ -111,4 +111,38 @@ public class GlucoseNumberFactsTests
 
         Compute(readings, January).Readings.Count.Should().Be(10);
     }
+
+    [Fact]
+    public void Histograms_CountEveryReadingByDisplayedValue_InMgdl()
+    {
+        var facts = Compute(Values(Times(70, 3), Times(120, 5), Times(250, 2), Times(54, 1), Times(200, 1)), January);
+
+        facts.Histogram.From.Should().Be(54);
+        facts.Histogram.Step.Should().Be(1);
+        facts.Histogram.Counts.Should().HaveCount(147);
+        facts.Histogram.Counts[0].Should().Be(1);
+        facts.Histogram.Counts[70 - 54].Should().Be(3);
+        facts.Histogram.Counts[120 - 54].Should().Be(5);
+        facts.Histogram.Counts[^1].Should().Be(1);
+        facts.Histogram.Counts.Sum().Should().Be(10, "the readings at 250 fall past the last bin");
+        facts.InRangeHistogram.From.Should().Be(70);
+        facts.InRangeHistogram.Counts.Should().HaveCount(111);
+        facts.InRangeHistogram.Counts[0].Should().Be(3);
+    }
+
+    [Fact]
+    public void Histograms_StepByATenth_InMmol()
+    {
+        var facts = Compute(Values(Times(Mmol(3.0), 2), Times(Mmol(6.1), 4), Times(Mmol(11.0), 1)), January, GlucoseUnit.Mmol);
+
+        facts.Histogram.From.Should().Be(3.0);
+        facts.Histogram.Step.Should().Be(0.1);
+        facts.Histogram.Counts.Should().HaveCount(81);
+        facts.Histogram.Counts[0].Should().Be(2);
+        facts.Histogram.Counts[31].Should().Be(4);
+        facts.Histogram.Counts[^1].Should().Be(1);
+        facts.InRangeHistogram.From.Should().Be(3.9);
+        facts.InRangeHistogram.Counts.Should().HaveCount(62);
+        facts.InRangeHistogram.Counts[61 - 39].Should().Be(4);
+    }
 }

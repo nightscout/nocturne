@@ -138,9 +138,24 @@ public class WrappedOtherFactsTests
 
         tally.Days.Should().Be(30);
         tally.Beats.Should().Be(1_800);
+        tally.Hours.Should().HaveCount(30);
         WrappedOtherFacts.Heartbeats(36_000_000, 30, 100_000).Should().Be(new WrappedHeartbeatsPayload(36_000_000, 360));
         WrappedOtherFacts.Heartbeats(36_000_000, 29, 100_000).Should().BeNull();
     }
+
+    [Fact]
+    public void HeartbeatsAreSharedOverTheReadingsOfTheHoursWithAHeartRate()
+    {
+        var tally = new WrappedOtherFacts.HeartbeatTally(Year, Sydney);
+        tally.Add(new WrappedHeartMinute(Noon(0, Sydney), 60));
+        var readings = Enumerable.Range(0, 48).Select(i => Noon(0, Sydney) - 12 * 3_600_000L + i * 1_800_000L).ToList();
+
+        var inHours = WrappedOtherFacts.ReadingsInHours(readings, tally.Hours, Noon(0, Sydney) - Day, Noon(1, Sydney));
+
+        inHours.Should().Be(2, "two of the half-hourly readings fall in the hour of the one minute average");
+    }
+
+    private const long Day = 86_400_000;
 
     [Fact]
     public void CompressionCountsTheWindowsDetectionsThePersonKept()
@@ -208,6 +223,7 @@ public class WrappedOtherFactsTests
         var crew = WrappedOtherFacts.Crew(members, acknowledgements: null)!;
 
         crew.People.Select(p => p.Name).Should().Equal("Mum", "Sam");
+        crew.Total.Should().Be(2);
         crew.Alerts.Should().Be(0);
         crew.Hero.Should().BeNull();
     }
@@ -230,6 +246,18 @@ public class WrappedOtherFactsTests
 
         crew.Alerts.Should().Be(5);
         crew.Hero.Should().Be(new WrappedAlertHero("Sam", 3, 50));
+    }
+
+    [Fact]
+    public void TheCrewNamesEightAndCountsEveryone()
+    {
+        var members = Enumerable.Range(1, 12).Select(i => Member($"Person {i}", joinedDay: i)).ToList();
+
+        var crew = WrappedOtherFacts.Crew(members, null)!;
+
+        crew.People.Should().HaveCount(WrappedOtherFacts.MaxCrew);
+        crew.People[0].Name.Should().Be("Person 1");
+        crew.Total.Should().Be(12);
     }
 
     [Fact]

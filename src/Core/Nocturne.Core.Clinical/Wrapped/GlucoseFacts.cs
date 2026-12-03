@@ -30,7 +30,17 @@ public sealed record WrappedGlucoseFacts(
     IReadOnlyList<GlucoseDot> Dots,
     IReadOnlyList<GlucoseDayRow> Days,
     GlucoseYearSummary? Summary,
-    IReadOnlyList<double?> HourSpreadMgdl);
+    IReadOnlyList<double?> HourSpreadMgdl,
+    GlucoseHistogram Histogram,
+    GlucoseHistogram InRangeHistogram);
+
+/// <summary>
+/// How many of the window's readings showed each displayed value, from <paramref name="From"/> upwards in steps of
+/// <paramref name="Step"/>: every reading, not a sample.
+/// </summary>
+/// <param name="From">The displayed value of the first bin.</param>
+/// <param name="Step">0.1 in mmol/L, 1 in mg/dL.</param>
+public sealed record GlucoseHistogram(double From, double Step, IReadOnlyList<int> Counts);
 
 public sealed record ReadingsFact(int Count);
 
