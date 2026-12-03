@@ -143,6 +143,7 @@ describe("the reports group", () => {
     const labels = paletteReports(OWNER).map((i) => i.label);
     expect(labels).toContain("Loop analysis: Daily profile");
     expect(labels).toContain("Loop analysis: Settings evidence");
+    expect(labels).toContain("Loop analysis: Recurring events");
   });
 });
 

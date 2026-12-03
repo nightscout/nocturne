@@ -53,4 +53,9 @@ public interface ILoopAnalysisService
     /// request: the same marks every page of the request applies.
     /// </summary>
     Task<AppliedExerciseAdjustments> GetAppliedExerciseAsync(CancellationToken ct = default);
+
+    /// <remarks>Takes and returns as <see cref="GetDailyProfileAsync"/> does; lists occurrences for the primary range only.</remarks>
+    /// <param name="siteChanges">Whether to read site changes, which date a long high by its site day; false for a caller without devices.read.</param>
+    Task<RecurringEventsReport> GetRecurringEventsAsync(
+        LoopAnalysisFilter filter, TimeZoneInfo zone, bool siteChanges, CancellationToken ct = default);
 }

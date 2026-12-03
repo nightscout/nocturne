@@ -175,6 +175,15 @@ public enum LoopAnalysisSeries
     /// profile's settings, so without any of them there is nothing to serve.
     /// </summary>
     SettingsEvidence,
+
+    /// <summary>
+    /// The whole Recurring events page: every rule reads glucose and the doses or carbs around it,
+    /// and its occurrences place each one in time.
+    /// </summary>
+    RecurringEvents,
+
+    /// <summary>Recurring events: the day of the infusion site a long high started on, drawn from device events.</summary>
+    RecurringEventSiteDays,
 }
 
 /// <summary>

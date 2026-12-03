@@ -136,28 +136,29 @@ public static class MealAnnouncement
     /// The start of each meal: carb entries with carbs, each within <see cref="MealMergeMs"/> of the
     /// meal's first entry, summed, kept at <see cref="MinimumMealGrams"/> or more.
     /// </summary>
-    internal static List<long> Meals(IEnumerable<CarbEvent> carbs)
+    internal static List<long> Meals(IEnumerable<CarbEvent> carbs) =>
+        [.. GroupIntoMeals(carbs.Where(c => c.Grams > 0).OrderBy(c => c.Mills), c => c.Mills)
+            .Where(meal => meal.Sum(c => c.Grams) >= MinimumMealGrams)
+            .Select(meal => meal[0].Mills)];
+
+    /// <summary>
+    /// Carb entries grouped into meals: an entry within <see cref="MealMergeMs"/> of the open meal's
+    /// first entry joins it, and any later one starts the next meal.
+    /// </summary>
+    /// <param name="entries">In time order.</param>
+    internal static IEnumerable<List<T>> GroupIntoMeals<T>(IEnumerable<T> entries, Func<T, long> millsOf)
     {
-        var starts = new List<long>();
-        long? start = null;
-        double grams = 0;
-        foreach (var carb in carbs.Where(c => c.Grams > 0).OrderBy(c => c.Mills))
+        List<T>? meal = null;
+        foreach (var entry in entries)
         {
-            if (start is { } first && carb.Mills - first > MealMergeMs)
+            if (meal is not null && millsOf(entry) - millsOf(meal[0]) > MealMergeMs)
             {
-                if (grams >= MinimumMealGrams)
-                    starts.Add(first);
-                start = null;
+                yield return meal;
+                meal = null;
             }
-            if (start is null)
-            {
-                start = carb.Mills;
-                grams = 0;
-            }
-            grams += carb.Grams;
+            (meal ??= []).Add(entry);
         }
-        if (start is { } last && grams >= MinimumMealGrams)
-            starts.Add(last);
-        return starts;
+        if (meal is not null)
+            yield return meal;
     }
 }

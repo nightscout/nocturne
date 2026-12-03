@@ -592,6 +592,7 @@ internal static partial class LoopAnalysisReadScopeGuard
         [typeof(EventResponseReport)] = PageOf<EventResponseReport, EventResponseRange>(
             WithheldEvents, r => [r.Primary, r.Comparison], Narrow),
         [typeof(SettingsEvidenceReport)] = new(WithheldSettingsEvidence, NarrowSettingsEvidence),
+        [typeof(RecurringEventsReport)] = new(WithheldRecurringEvents, NarrowRecurringEvents),
     };
 
     private static Page PageOf<TResponse, TRange>(

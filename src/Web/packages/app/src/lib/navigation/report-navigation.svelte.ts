@@ -16,6 +16,7 @@ import Footprints from "@lucide/svelte/icons/footprints";
 import Gauge from "@lucide/svelte/icons/gauge";
 import HeartPulse from "@lucide/svelte/icons/heart-pulse";
 import Layers from "@lucide/svelte/icons/layers";
+import ListRestart from "@lucide/svelte/icons/list-restart";
 import LayoutDashboard from "@lucide/svelte/icons/layout-dashboard";
 import Moon from "@lucide/svelte/icons/moon";
 import PieChart from "@lucide/svelte/icons/chart-pie";
@@ -120,6 +121,7 @@ const ENGLISH_REPORT_KEYWORDS = {
   loopPredictionAccuracy: ["loop analysis", "predictions", "forecast", "uam", "zt"],
   loopHealth: ["loop analysis", "closed loop", "open loop", "limits", "sensitivity ratio"],
   loopSettingsEvidence: ["loop analysis", "basal", "isf", "carb ratio", "profile settings"],
+  loopRecurringEvents: ["loop analysis", "patterns", "lows", "highs", "dawn", "exercise"],
 } satisfies Record<string, string[]>;
 
 export type ReportKeywordKey = keyof typeof ENGLISH_REPORT_KEYWORDS;
@@ -184,6 +186,8 @@ export function reportKeywordWords(): Record<ReportKeywordKey, string[]> {
     loopHealth: ["loop analysis", "closed loop", "open loop", "limits", "sensitivity ratio"],
     // @wc-include
     loopSettingsEvidence: ["loop analysis", "basal", "ISF", "carb ratio", "profile settings"],
+    // @wc-include
+    loopRecurringEvents: ["loop analysis", "patterns", "lows", "highs", "dawn", "exercise"],
   };
 }
 
@@ -506,6 +510,16 @@ export function reportCategories(words: Partial<Record<ReportKeywordKey, string[
           keywords: reportKeywords("loopSettingsEvidence", words),
           scopes: [READ.glucose, READ.treatments, READ.therapy, READ.reports],
           icon: SlidersHorizontal,
+          status: "available",
+          memberOnly: true,
+        },
+        {
+          title: "Recurring events",
+          description: "Lows, highs and rises that eight fixed rules find in your data, and when they occurred",
+          href: "/reports/loop-analysis/recurring-events",
+          keywords: reportKeywords("loopRecurringEvents", words),
+          scopes: [READ.glucose, READ.treatments, READ.reports],
+          icon: ListRestart,
           status: "available",
           memberOnly: true,
         },

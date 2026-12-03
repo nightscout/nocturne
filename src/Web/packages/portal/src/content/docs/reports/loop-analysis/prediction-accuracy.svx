@@ -14,7 +14,7 @@ them, at 30, 60, 90 and 120 minutes ahead.
 
 The [Loop Analysis overview](/docs/reports/loop-analysis) tells you about the
 filters, net loop correction and how to read the charts. They are the same on
-all five pages.
+all the pages.
 
 <Screenshot id="loop-analysis-predictions" />
 
