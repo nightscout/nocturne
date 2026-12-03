@@ -16,6 +16,7 @@
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { bg, bgLabel, bgRange, formatList, formatNumber, formatShortDate } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import HourlyRangeBars from "#lib/components/reports/hourly-patterns/HourlyRangeBars.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import HourlyGlance from "#lib/components/reports/hourly-patterns/HourlyGlance.svelte";
@@ -61,7 +62,10 @@
   <div class="@container space-y-6">
     <header class="max-w-3xl space-y-2">
       <p class="text-sm text-muted-foreground print:hidden">
-        {dateRangeDisplay} • {patternsResource.date.dayCount} days
+        {dateRangeDisplay} • {plural(patternsResource.date.dayCount, [
+          "# day",
+          "# days",
+        ])}
       </p>
       <p class="text-pretty">
         This report lays every day in the range over one 24-hour clock. You can see which hours of the day tend to go well and which tend to be harder.
