@@ -40,7 +40,6 @@ public class DemoDataHostedService : BackgroundService
 
     private volatile DemoServiceState _state = DemoServiceState.Stopped;
     private volatile bool _looping;
-    private readonly SemaphoreSlim _stateLock = new(1, 1);
     private Task _following = Task.CompletedTask;
     private CancellationTokenSource? _followingStop;
     private TaskCompletionSource _resumeSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
