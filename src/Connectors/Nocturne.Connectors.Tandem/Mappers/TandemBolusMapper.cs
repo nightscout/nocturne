@@ -20,12 +20,12 @@ public sealed class TandemBolusResult
 /// <see cref="BolusCalculation"/> records, keyed by the pump's bolus id. Mirrors
 /// <c>tconnectsync</c>'s <c>process_bolus.py</c>.
 /// </summary>
-public sealed class TandemBolusMapper(ILogger logger, TandemTimeResolver time)
+public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock)
 {
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<TandemConnectorConfiguration>();
 
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-    private readonly TandemTimeResolver _time = time ?? throw new ArgumentNullException(nameof(time));
+    private readonly TandemPumpClock _clock = clock ?? throw new ArgumentNullException(nameof(clock));
 
     public TandemBolusResult Map(IEnumerable<TandemPumpEvent> events)
     {
@@ -56,7 +56,7 @@ public sealed class TandemBolusMapper(ILogger logger, TandemTimeResolver time)
             group.TryGetValue("LID_BOLUS_REQUESTED_MSG3", out var msg3);
             group.TryGetValue("LID_BOLEX_COMPLETED", out var bolex);
 
-            var (timestamp, utcOffset) = _time.Resolve(completed.RawTimestampSeconds);
+            var (timestamp, utcOffset) = _clock.Resolve(completed);
             var correlationId = Guid.CreateVersion7();
 
             // The extended (BOLEX) completion carries the extended portion's own delivered and

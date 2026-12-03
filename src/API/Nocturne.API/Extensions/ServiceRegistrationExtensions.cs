@@ -1362,6 +1362,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<PlatformSettingsService>();
         services.AddScoped<IConnectorSyncService, ConnectorSyncService>();
         services.AddScoped<IConnectorCursorResetService, ConnectorCursorResetService>();
+        services.AddScoped<Nocturne.API.Services.Connectors.Tandem.TandemRedate>();
         // One process-wide gate shared by every connector caller, so a manual sync and the
         // scheduled poller agree on which (tenant, connector) keys are in flight.
         services.TryAddSingleton<TenantRunGuard>();

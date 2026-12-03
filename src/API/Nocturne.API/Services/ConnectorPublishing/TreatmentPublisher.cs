@@ -180,67 +180,12 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             incomingLegacyIds,
             cancellationToken);
 
-        var reclassifiedCount = await ReclassifyScheduledAlgorithmicBasalsAsync(recordList, cancellationToken);
+        var reclassifiedCount = await ReportedTempBasals.SettleAsync(_basalRateResolver, recordList, cancellationToken);
         if (reclassifiedCount > 0)
             Logger.LogInformation(
                 "Reclassified {Count}/{Total} TempBasal records from Scheduled to Algorithm "
                 + "(rate differs from programmed basal schedule) for {Source}",
                 reclassifiedCount, recordList.Count, source);
-
-        foreach (var record in recordList)
-        {
-            record.AdditionalProperties = TempBasalAutomaticFlag.Keep(
-                record.AdditionalProperties, TempBasalAutomaticFlag.Of(record.Origin));
-            record.OriginEvidence = TempBasalOriginEvidence.Reported;
-        }
-    }
-
-    /// <summary>
-    /// Connectors that flatten algorithm-driven adjustments (e.g. Tandem Control-IQ via Glooko's
-    /// ScheduledBasal stream) emit <see cref="TempBasalOrigin.Scheduled"/> records whose
-    /// <see cref="TempBasal.Rate"/> reflects what the pump actually delivered, not the user's
-    /// programmed basal profile. Compare each Scheduled record's rate against the resolved
-    /// schedule rate; when they diverge, reclassify as <see cref="TempBasalOrigin.Algorithm"/>
-    /// so downstream chart code emits the correct overlay. In either case, overwrite
-    /// <see cref="TempBasal.ScheduledRate"/> with the resolved programmed rate (some connectors
-    /// copy Rate into ScheduledRate, which makes the chart's reference line track the algorithm).
-    /// A record with no schedule in force at its start is left as it is.
-    /// </summary>
-    private async Task<int> ReclassifyScheduledAlgorithmicBasalsAsync(
-        List<TempBasal> records,
-        CancellationToken cancellationToken)
-    {
-        // Floating-point noise guard. Real pump precision is ≥0.025 U/hr; algorithm-driven
-        // adjustments differ by far more.
-        const double rateTolerance = 0.005;
-
-        var scheduledRecords = records
-            .Where(r => r.Origin == TempBasalOrigin.Scheduled)
-            .ToList();
-        if (scheduledRecords.Count == 0) return 0;
-
-        var minMills = scheduledRecords.Min(r => r.StartMills);
-        var maxMills = scheduledRecords.Max(r => r.StartMills);
-
-        // The range is half-open, and the last record's own start has to fall inside it.
-        var resolve = await _basalRateResolver.BuildResolverAsync(minMills, maxMills + 1, cancellationToken);
-
-        var reclassified = 0;
-        foreach (var record in scheduledRecords)
-        {
-            if (resolve(record.StartMills) is not { } programmedRate)
-                continue;
-
-            record.ScheduledRate = programmedRate;
-
-            if (record.Rate is { } rate && Math.Abs(rate - programmedRate) > rateTolerance)
-            {
-                record.Origin = TempBasalOrigin.Algorithm;
-                reclassified++;
-            }
-        }
-
-        return reclassified;
     }
 
     public Task<bool> PublishBasalInjectionsAsync(

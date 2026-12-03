@@ -1271,6 +1271,35 @@ public class TandemE2eSyncTests
         return pumper.ToJsonString();
     }
 
+    // The pump ran an hour ahead until it was set back at 02:00 on its clock; the set comes back in
+    // clockChanges, apart from the events.
+    private const string SetBackJson = """
+        {
+        "events": [
+                {"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": 279, "sequenceGroup": 0, "sequenceNumber": 441311, "pumpDateTime": "2026-05-14T01:00:00", "eventProperties": {"commandedRateSource": 3, "commandedRate": 1279, "profileBasalRate": 1000, "algorithmRate": 1279, "tempRate": 65535}},
+                {"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": 279, "sequenceGroup": 0, "sequenceNumber": 441312, "pumpDateTime": "2026-05-14T01:30:00", "eventProperties": {"commandedRateSource": 3, "commandedRate": 1000, "profileBasalRate": 1000, "algorithmRate": 1000, "tempRate": 65535}},
+                {"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": 279, "sequenceGroup": 0, "sequenceNumber": 441314, "pumpDateTime": "2026-05-14T01:10:00", "eventProperties": {"commandedRateSource": 3, "commandedRate": 900, "profileBasalRate": 1000, "algorithmRate": 900, "tempRate": 65535}}
+            ],
+        "clockChanges": [
+                {"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": 13, "sequenceGroup": 0, "sequenceNumber": 441313, "pumpDateTime": "2026-05-14T02:00:00", "eventProperties": {"timePrior": 7200000, "timeAfter": 3600000, "rawRtcTime": 0}}
+            ]
+        }
+        """;
+
+    [Fact]
+    public async Task A_sync_dates_the_events_before_a_set_back_at_the_offset_the_pump_clock_had()
+    {
+        var fixture = new Fixture(pumpLogsJson: SetBackJson);
+
+        var result = await fixture.RunAsync();
+
+        result.Success.Should().BeTrue();
+        fixture.Publisher.TempBasals.Select(b => (b.StartTimestamp, b.EndTimestamp, b.UtcOffset)).Should().Equal(
+            (Utc(2026, 5, 14, 4, 0, 0), Utc(2026, 5, 14, 4, 30, 0), -180),
+            (Utc(2026, 5, 14, 4, 30, 0), Utc(2026, 5, 14, 5, 10, 0), -180),
+            (Utc(2026, 5, 14, 5, 10, 0), Utc(2026, 5, 18, 14, 19, 55), -240));
+    }
+
     private static DateTime Utc(int y, int mo, int d, int h, int mi, int s) =>
         new(y, mo, d, h, mi, s, DateTimeKind.Utc);
 
