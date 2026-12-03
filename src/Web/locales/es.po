@@ -9762,11 +9762,9 @@ msgstr "No hay datos para la media de 90 días"
 #~ msgid "<0/> No {0} data"
 #~ msgstr ""
 
-#. 0: days.filter((d) => (d.totalCount ?? 0) > 0).length
-#: src/lib/components/reports/year-overview/YearHeatmap.svelte
 #, python-brace-format
-msgid "{0} days with data"
-msgstr "{0} días con datos"
+#~ msgid "{0} days with data"
+#~ msgstr "{0} días con datos"
 
 #. 0: average
 #. 0: unitLabel
@@ -10146,11 +10144,9 @@ msgstr "días"
 msgid "spare"
 msgstr "de repuesto"
 
-#. 0: hintInterval
-#: src/lib/components/tools/packing/supply-item.svelte
 #, python-brace-format
-msgid "Your average change interval is {0} days"
-msgstr "Tu intervalo medio de cambio es de {0} días"
+#~ msgid "Your average change interval is {0} days"
+#~ msgstr "Tu intervalo medio de cambio es de {0} días"
 
 #: src/lib/components/tools/packing/supply-item.svelte
 msgid "u per container"
@@ -10658,22 +10654,10 @@ msgstr "Resumen <0/>"
 
 #. 0: expiresInDays
 #. 0: days
-#. 0: minutes / 1440
 #. 0: days
-#. 0: days
-#. 0: dayCount
-#. 0: dateInfo.dayCount
-#. 0: dayCount
-#. 0: dayCount
 #: src/lib/components/members/CreateInviteCard.svelte
-#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 #: src/lib/components/ui/duration-input/duration-input.svelte
 #: src/lib/components/ui/duration-input/duration-input.svelte
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-#: src/routes/(authenticated)/reports/basal-analysis/BasalAnalysisContent.svelte
-#: src/routes/(authenticated)/reports/idp/+page.svelte
-#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
 #, python-brace-format
 msgid "{0} days"
 msgstr "{0} días"
@@ -10997,11 +10981,9 @@ msgstr "tiempo de carga"
 #~ msgid "In Progress"
 #~ msgstr "En curso"
 
-#. 0: allDevices.length; 1: allDevices.length !== 1 ? "s" \\: ""; 2: reportsParams.dayCount
-#: src/routes/(authenticated)/reports/battery/+page.svelte
 #, python-brace-format
-msgid "Data collected from {0} device{1} over {2} days"
-msgstr "Datos recopilados de {0} dispositivo{1} durante {2} días"
+#~ msgid "Data collected from {0} device{1} over {2} days"
+#~ msgstr "Datos recopilados de {0} dispositivo{1} durante {2} días"
 
 #~ msgid "Error Loading Data Quality Report"
 #~ msgstr "Error al cargar el informe de calidad de datos"
@@ -11468,13 +11450,9 @@ msgstr "Comprende el uso de tu insulina de bolo"
 #~ msgid "Total Boluses"
 #~ msgstr "Bolos totales"
 
-#. 0: dayCount
-#. 0: dayCount
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
 #, python-brace-format
-msgid "Over {0} days"
-msgstr "Durante {0} días"
+#~ msgid "Over {0} days"
+#~ msgstr "Durante {0} días"
 
 #~ msgid "Meal Boluses"
 #~ msgstr "Bolos de comida"
@@ -11727,11 +11705,9 @@ msgstr "Analiza los patrones de glucosa antes y después de los cambios de zona 
 #~ msgid "<0/> Back to Reports"
 #~ msgstr "<0/> Volver a Informes"
 
-#. 0: dayCount
-#: src/routes/(authenticated)/reports/site-change-impact/+page.svelte
 #, python-brace-format
-msgid "({0} days)"
-msgstr "({0} días)"
+#~ msgid "({0} days)"
+#~ msgstr "({0} días)"
 
 #: src/routes/(authenticated)/reports/site-change-impact/+page.svelte
 msgid "site changes analyzed"
@@ -24091,11 +24067,9 @@ msgstr "Gráfico de barras apiladas con la proporción de lecturas de cada hora 
 msgid "In range means a reading between {0}."
 msgstr "En rango significa una lectura entre {0}."
 
-#. 0: dateRangeDisplay; 1: patternsResource.date.dayCount
-#: src/routes/(authenticated)/reports/hourly-stats/+page.svelte
 #, python-brace-format
-msgid "{0} • {1} days"
-msgstr "{0} • {1} días"
+#~ msgid "{0} • {1} days"
+#~ msgstr "{0} • {1} días"
 
 #~ msgid "This report lays every day in the range over one 24-hour clock, so you can see which hours of the day tend to go well and which tend to be harder. <0/>"
 #~ msgstr "Este informe superpone todos los días del intervalo sobre un reloj de 24 horas para que puedas ver qué horas del día suelen ir bien y cuáles tienden a ser más difíciles. <0/>"
@@ -27242,7 +27216,12 @@ msgstr "Tiempo no utilizado: {0}."
 #: src/lib/components/people/PersonProfile.svelte
 #: src/lib/components/people/attention-phrases.svelte.ts
 #: src/lib/components/people/flag-rule-text.svelte.ts
+#: src/lib/components/reports/custom/workspace/DayGroups.svelte
 #: src/lib/components/reports/custom/workspace/given.svelte.ts
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
+#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
+#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 #: src/lib/components/reports/loop-analysis/AggregateReadout.svelte
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 #: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
@@ -27253,6 +27232,16 @@ msgstr "Tiempo no utilizado: {0}."
 #: src/lib/teams/link-expiry.svelte.ts
 #: src/lib/teams/link-expiry.svelte.ts
 #: src/lib/teams/link-expiry.svelte.ts
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+#: src/routes/(authenticated)/reports/basal-analysis/BasalAnalysisContent.svelte
+#: src/routes/(authenticated)/reports/battery/+page.svelte
+#: src/routes/(authenticated)/reports/hourly-stats/+page.svelte
+#: src/routes/(authenticated)/reports/idp/+page.svelte
+#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
+#: src/routes/(authenticated)/reports/site-change-impact/+page.svelte
+#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
+#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
+#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 msgid "# day"
 msgid_plural "# days"
 msgstr[0] "# día"
@@ -27400,6 +27389,8 @@ msgid "{0}% of total insulin, {1}"
 msgstr "{0}% de la insulina total, {1}"
 
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
 msgid "Over # day"
 msgid_plural "Over # days"
 msgstr[0] "Durante el último # día"
@@ -32742,17 +32733,13 @@ msgstr "Reservorio {0}"
 #~ msgid "{0}: no typical wear time, so it counts the days since the last change"
 #~ msgstr ""
 
-#. 0: offer.deviceName
-#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 #, python-brace-format
-msgid "{0}: typically worn for 1 day"
-msgstr "{0}: normalmente se utiliza durante 1 día"
+#~ msgid "{0}: typically worn for 1 day"
+#~ msgstr "{0}: normalmente se utiliza durante 1 día"
 
-#. 0: offer.deviceName; 1: days
-#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 #, python-brace-format
-msgid "{0}: typically worn for {1} days"
-msgstr "{0}: normalmente se utiliza durante {1} días"
+#~ msgid "{0}: typically worn for {1} days"
+#~ msgstr "{0}: normalmente se utiliza durante {1} días"
 
 #. 0: offer.deviceName; 1: hours
 #: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
@@ -32760,11 +32747,9 @@ msgstr "{0}: normalmente se utiliza durante {1} días"
 msgid "{0}: typically worn for {1} hours"
 msgstr "{0}: normalmente se utiliza durante {1} horas"
 
-#. 0: offer.deviceName; 1: days; 2: hours
-#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 #, python-brace-format
-msgid "{0}: typically worn for {1} days and {2} hours"
-msgstr "{0}: normalmente se utiliza durante {1} días y {2} horas"
+#~ msgid "{0}: typically worn for {1} days and {2} hours"
+#~ msgstr "{0}: normalmente se utiliza durante {1} días y {2} horas"
 
 #~ msgid "Looking at what's connected..."
 #~ msgstr "Comprobando qué está conectado..."
@@ -37834,11 +37819,9 @@ msgstr "{0} g sin asociar a un bolo"
 msgid "<0>ICR check:</0> Your insulin-to-carb ratio of {0} means you use about 1 unit of insulin for every {1} grams of carbs."
 msgstr "<0>Comprobación de la relación insulina/hidratos:</0> Tu relación de {0} significa que utilizas aproximadamente 1 unidad de insulina por cada {1} gramos de hidratos de carbono."
 
-#. 0: offer.deviceName; 1: days
-#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 #, python-brace-format
-msgid "{0}: no rated wear time. The tracker uses a typical wear time of {1} days."
-msgstr "{0}: sin duración de uso establecida. El seguimiento utiliza una duración habitual de {1} días."
+#~ msgid "{0}: no rated wear time. The tracker uses a typical wear time of {1} days."
+#~ msgstr "{0}: sin duración de uso establecida. El seguimiento utiliza una duración habitual de {1} días."
 
 #: src/lib/components/settings/DashboardRailConfigurator.svelte
 msgid "Hidden legacy ages"
@@ -43893,10 +43876,8 @@ msgstr "Excluir"
 msgid "{0}: all time is shown. These signals cannot leave time out."
 msgstr "{0}: se muestra todo el intervalo. Estas variables no permiten excluir franjas de tiempo."
 
-#. 0: days.kept; 1: days.total
-#: src/lib/components/reports/custom/workspace/DayGroups.svelte
-msgid "{0} of {1} days."
-msgstr "{0} de {1} días."
+#~ msgid "{0} of {1} days."
+#~ msgstr "{0} de {1} días."
 
 #: src/lib/components/reports/custom/workspace/DayGroups.svelte
 msgid "One day is only partly in the range and is in neither group."
@@ -46200,14 +46181,11 @@ msgstr "¿Descartar tus cambios?"
 msgid "Nocturne discards the changes that are not saved, also in this browser. The report opens as it was saved."
 msgstr "Nocturne descarta los cambios sin guardar, incluidos los de este navegador. El informe se abre tal como se guardó."
 
-#: src/lib/components/auth/LoginForm.svelte
-msgid "Trust this device for 1 day"
-msgstr "Confiar en este dispositivo durante 1 día"
+#~ msgid "Trust this device for 1 day"
+#~ msgstr "Confiar en este dispositivo durante 1 día"
 
-#. 0: trustDays
-#: src/lib/components/auth/LoginForm.svelte
-msgid "Trust this device for {0} days"
-msgstr "Confiar en este dispositivo durante {0} días"
+#~ msgid "Trust this device for {0} days"
+#~ msgstr "Confiar en este dispositivo durante {0} días"
 
 #: src/lib/components/auth/LoginForm.svelte
 msgid "You will not need a code on this device during that time. Select this only on a device that only you use."
@@ -46999,8 +46977,6 @@ msgid "90 days"
 msgstr "90 días"
 
 #: src/lib/components/members/CreateInviteCard.svelte
-#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 msgid "1 day"
 msgstr "1 día"
 
@@ -47517,14 +47493,14 @@ msgid "the last carbs {0} to {1} before"
 msgstr ""
 
 #. 0: rangeLabel(preset.id)
+#. 0: plural(hours / 24, ["# day", "# days"])
+#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 msgid "over the last {0}"
 msgstr ""
 
-#. 0: hours / 24
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
-msgid "over the last {0} days"
-msgstr ""
+#~ msgid "over the last {0} days"
+#~ msgstr ""
 
 #. 0: hours
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
@@ -53036,14 +53012,14 @@ msgid "The last carbs {0} to {1} before"
 msgstr ""
 
 #. 0: rangeLabel(preset.id)
+#. 0: plural(hours / 24, ["# day", "# days"])
+#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 msgid "the last {0}"
 msgstr ""
 
-#. 0: hours / 24
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
-msgid "the last {0} days"
-msgstr ""
+#~ msgid "the last {0} days"
+#~ msgstr ""
 
 #. 0: hours
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
@@ -55917,7 +55893,9 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. 0: formatNumber(count.met); 1: plural(count.judged, ["# goal met", "# goals met"])
+#. 0: days.kept; 1: plural(days.total, ["# day", "# days"])
 #: src/lib/components/people/person-goals.svelte.ts
+#: src/lib/components/reports/custom/workspace/DayGroups.svelte
 msgid "{0} of {1}."
 msgstr ""
 
@@ -56550,4 +56528,42 @@ msgstr ""
 
 #: src/lib/components/status-pills/IOBPill.svelte
 msgid "Set a rapid-acting insulin and its action time in Devices to see insulin on board."
+msgstr ""
+
+#: src/lib/components/auth/LoginForm.svelte
+msgid "Trust this device for # day"
+msgid_plural "Trust this device for # days"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/reports/year-overview/YearHeatmap.svelte
+msgid "# day with data"
+msgid_plural "# days with data"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/tools/packing/supply-item.svelte
+msgid "Your average change interval is # day"
+msgid_plural "Your average change interval is # days"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: allDevices.length; 1: allDevices.length !== 1 ? "s" \\: ""; 2: plural(reportsParams.dayCount, ["# day", "# days"])
+#: src/routes/(authenticated)/reports/battery/+page.svelte
+msgid "Data collected from {0} device{1} over {2}"
+msgstr ""
+
+#. 0: offer.deviceName; 1: plural(days, ["# day", "# days"])
+#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
+msgid "{0}: no rated wear time. The tracker uses a typical wear time of {1}."
+msgstr ""
+
+#. 0: offer.deviceName; 1: plural(days, ["# day", "# days"])
+#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
+msgid "{0}: typically worn for {1}"
+msgstr ""
+
+#. 0: offer.deviceName; 1: plural(days, ["# day", "# days"]); 2: hours
+#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
+msgid "{0}: typically worn for {1} and {2} hours"
 msgstr ""
