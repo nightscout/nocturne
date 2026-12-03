@@ -53,7 +53,7 @@ public class ReportCatalogueTests(AuthenticationTestFactory factory) : IClassFix
         "aid_use", "alert_excursions", "alert_instances", "basal_delivery", "body_weight", "compression_lows", "current_status",
         "daily_profile", "daily_summary", "device_events", "device_status", "dnd_windows", "event_occurrence",
         "event_outcome_spread", "event_outcomes", "event_response", "glucose_distribution", "glucose_distribution_by_hour",
-        "glucose_episodes", "glucose_series", "glucose_statistics", "goals", "heart_rate", "lab_hba1c", "meter_glucose",
+        "glucose_episodes", "glucose_series", "glucose_statistics", "goals", "heart_rate", "lab_hba1c", "meal_habits", "meter_glucose",
         "period_comparison", "rolling_figures", "sensor_detail", "settings_evidence", "sleep", "sleep_biometrics",
         "sleep_nights", "sleep_stages", "state_spans", "steps", "system_events", "trackers", "treatments",
     ];

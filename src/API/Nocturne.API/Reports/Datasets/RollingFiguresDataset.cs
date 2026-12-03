@@ -32,6 +32,10 @@ internal enum ReportRollingSource
     [Description("Sleep")]
     [EnumMember(Value = SleepParameters.Name), JsonStringEnumMemberName(SleepParameters.Name)]
     Sleep,
+
+    [Description("Meal habits")]
+    [EnumMember(Value = MealHabitsParameters.Name), JsonStringEnumMemberName(MealHabitsParameters.Name)]
+    MealHabits,
 }
 
 /// <summary>How far apart the steps of a <c>rolling_figures</c> series are, on the tenant's local calendar.</summary>
@@ -118,6 +122,16 @@ internal sealed class RollingFiguresDataset : ReportDataset<RollingFiguresParame
                 await span.Cache.InsulinAsync(span, cancellationToken);
         });
 
+    private static readonly Source MealHabits = new(
+        new MealHabitsDataset(),
+        new MealHabitsParameters(),
+        async (span, cancellationToken) =>
+        {
+            await span.Cache.InsulinAsync(span, cancellationToken);
+            if (span.HasScope(Scope.GlucoseRead))
+                await span.Cache.GlucoseAsync(span, cancellationToken);
+        });
+
     /// <summary>A source the run's cache holds no read of: each window reads its own range.</summary>
     private static Source Unshared(IReportDataset dataset, ReportDatasetParameters parameters) =>
         new(dataset, parameters, (_, _) => Task.CompletedTask);
@@ -129,6 +143,7 @@ internal sealed class RollingFiguresDataset : ReportDataset<RollingFiguresParame
         [ReportRollingSource.SystemEvents] = Unshared(new SystemEventsDataset(), new SystemEventsParameters()),
         [ReportRollingSource.Steps] = Unshared(new StepsDataset(), new StepsParameters()),
         [ReportRollingSource.Sleep] = Unshared(new SleepDataset(), new SleepParameters()),
+        [ReportRollingSource.MealHabits] = MealHabits,
     };
 
     /// <summary>The datasets a series can follow, in the order of <see cref="ReportRollingSource"/>: those with period facts.</summary>
