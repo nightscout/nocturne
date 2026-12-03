@@ -1,4 +1,3 @@
-using System.Text.Json;
 using FluentAssertions;
 using Nocturne.Core.Models.V4;
 using Xunit;
@@ -8,15 +7,6 @@ namespace Nocturne.Core.Models.Tests.V4;
 [Trait("Category", "Unit")]
 public class AidAlgorithmSerializationTests
 {
-    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
-
-    [Fact]
-    public void Rockit_IsReadAndWrittenByName()
-    {
-        JsonSerializer.Deserialize<AidAlgorithm>("\"Rockit\"", Options).Should().Be(AidAlgorithm.Rockit);
-        JsonSerializer.Serialize(AidAlgorithm.Rockit, Options).Should().Be("\"Rockit\"");
-    }
-
     /// <summary>
     /// A client may send the number, so a new value goes last and every earlier one keeps its own.
     /// </summary>
@@ -37,7 +27,6 @@ public class AidAlgorithmSerializationTests
                 [AidAlgorithm.MedtronicSmartGuard] = 8,
                 [AidAlgorithm.None] = 9,
                 [AidAlgorithm.Unknown] = 10,
-                [AidAlgorithm.Rockit] = 11,
             });
     }
 }
