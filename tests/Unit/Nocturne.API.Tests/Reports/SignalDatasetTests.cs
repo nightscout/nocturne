@@ -346,6 +346,73 @@ public class SignalDatasetTests
         spans[0].Color.Should().Be(ChartColor.SystemEventWarning);
     }
 
+    [Theory]
+    [InlineData("Active")]
+    [InlineData("active")]
+    [InlineData("ACTIVE")]
+    public void A_stored_temporary_target_is_named_by_its_kind_whatever_the_case_of_its_state(string state)
+    {
+        var (from, to) = (Ms(To.AddDays(-1)), Ms(To));
+
+        var spans = StateSpansDataset.Stored(
+            [
+                new StateSpan
+                {
+                    Category = StateSpanCategory.TemporaryTarget,
+                    State = state,
+                    StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(from + 120_000).UtcDateTime,
+                },
+            ],
+            [ReportSpanKind.TemporaryTarget], from, to).ToList();
+
+        spans.Should().ContainSingle().Which.Label.Should().Be("Temporary target");
+    }
+
+    [Theory]
+    [InlineData("BluetoothOff", "Bluetooth off", ChartColor.SystemEventWarning)]
+    [InlineData("bluetoothoff", "Bluetooth off", ChartColor.SystemEventWarning)]
+    [InlineData("REMOVED", "REMOVED", ChartColor.PumpModeOff)]
+    [InlineData("connected", "connected", ChartColor.PumpModeAutomatic)]
+    public void A_stored_pump_connection_is_read_whatever_the_case_of_its_state(string state, string label, ChartColor color)
+    {
+        var (from, to) = (Ms(To.AddDays(-1)), Ms(To));
+
+        var spans = StateSpansDataset.Stored(
+            [
+                new StateSpan
+                {
+                    Category = StateSpanCategory.PumpConnectivity,
+                    State = state,
+                    StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(from + 120_000).UtcDateTime,
+                },
+            ],
+            [ReportSpanKind.PumpConnectivity], from, to).ToList();
+
+        spans.Should().ContainSingle().Which.Should().Match<StateSpansDataset.Span>(s => s.Label == label && s.Color == color);
+    }
+
+    [Theory]
+    [InlineData("Cancelled")]
+    [InlineData("cancelled")]
+    [InlineData("CANCELLED")]
+    public void A_cancelled_temporary_target_is_not_drawn(string state)
+    {
+        var (from, to) = (Ms(To.AddDays(-1)), Ms(To));
+
+        var spans = StateSpansDataset.Stored(
+            [
+                new StateSpan
+                {
+                    Category = StateSpanCategory.TemporaryTarget,
+                    State = state,
+                    StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(from + 120_000).UtcDateTime,
+                },
+            ],
+            [ReportSpanKind.TemporaryTarget], from, to).ToList();
+
+        spans.Should().BeEmpty();
+    }
+
     [Fact]
     public void A_lane_legend_and_its_tooltip_name_the_signal_and_its_unit()
     {
