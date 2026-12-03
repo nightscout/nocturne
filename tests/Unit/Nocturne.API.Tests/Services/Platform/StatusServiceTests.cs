@@ -989,7 +989,7 @@ public class StatusServiceTests
     public async Task GetSystemStatusAsync_IgnoresTheLegacyFeaturesUnitsUntilTheOwnerChooses()
     {
         _dbContext.TenantId = SettableTenantAccessor.DefaultTenantId;
-        await new UISettingsService(new TestNocturneDbContextFactory(_dbContext), TimeProvider.System, Mock.Of<ILogger<UISettingsService>>()).PatchSectionAsync<FeatureSettings>(
+        await new UISettingsService(new TestNocturneDbContextFactory(_dbContext), Mock.Of<ILogger<UISettingsService>>()).PatchSectionAsync<FeatureSettings>(
             "features", JsonDocument.Parse("""{"display":{"units":"mmol"}}""").RootElement);
         var configuration = new ConfigurationBuilder().Build();
 

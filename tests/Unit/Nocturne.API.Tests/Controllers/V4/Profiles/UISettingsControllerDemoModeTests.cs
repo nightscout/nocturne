@@ -150,7 +150,7 @@ public class UISettingsControllerDemoModeTests
     {
         var demoService = new StubDemoService(HttpStatusCode.OK, ProxiedSettings);
         var controller = NewController(
-            new UISettingsService(NewDatabase().AsFactory(), TimeProvider.System, NullLogger<UISettingsService>.Instance),
+            new UISettingsService(NewDatabase().AsFactory(), NullLogger<UISettingsService>.Instance),
             DemoMode(enabled: false, serviceUrl: "http://demo-service"),
             demoService.Factory
         );
@@ -181,7 +181,7 @@ public class UISettingsControllerDemoModeTests
     )
     {
         var controller = NewController(
-            new UISettingsService(NewDatabase().AsFactory(), TimeProvider.System, NullLogger<UISettingsService>.Instance),
+            new UISettingsService(NewDatabase().AsFactory(), NullLogger<UISettingsService>.Instance),
             DemoMode(enabled: true, serviceUrl: serviceUrl),
             demoService.Factory
         );

@@ -403,7 +403,6 @@ internal sealed class SampleDataSeeder
             await SampleDataTimeline.WriteAsync(
                 db,
                 new SampleDataTimeline(firstDay, seedEnd, seedEnd, clock.ZoneId, dataSource, archetype?.Key),
-                _time.GetUtcNow(),
                 ct);
         }
 

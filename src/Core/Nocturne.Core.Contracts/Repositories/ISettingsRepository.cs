@@ -40,7 +40,6 @@ public interface ISettingsRepository
     /// </summary>
     /// <param name="settings">The settings entries to create</param>
     /// <returns>Collection of created settings entries</returns>
-    /// <exception cref="ReservedSettingsRowException">A key or id names a row Nocturne owns</exception>
     Task<IEnumerable<Settings>> CreateSettingsAsync(
         IEnumerable<Settings> settings,
         CancellationToken cancellationToken = default
@@ -54,7 +53,6 @@ public interface ISettingsRepository
     /// <param name="id">A legacy id, row GUID, or key; a new document takes it as its key</param>
     /// <param name="settings">The whole document, with <c>srvModified</c> set</param>
     /// <returns>True when the document was inserted, false when it replaced a stored one</returns>
-    /// <exception cref="ReservedSettingsRowException">A key or id names a row Nocturne owns</exception>
     Task<bool> PutSettingsAsync(
         string id,
         Settings settings,
@@ -63,7 +61,6 @@ public interface ISettingsRepository
 
     /// <param name="settings">The updated settings data</param>
     /// <returns>The updated settings entry, or null if not found</returns>
-    /// <exception cref="ReservedSettingsRowException">A key or id names a row Nocturne owns</exception>
     Task<Settings?> UpdateSettingsAsync(
         string id,
         Settings settings,
@@ -80,33 +77,6 @@ public interface ISettingsRepository
     /// <returns>Number of settings entries matching the filter</returns>
     Task<long> CountSettingsAsync(
         string? findQuery = null,
-        CancellationToken cancellationToken = default
-    );
-
-    /// <summary>
-    /// The value of the row a connector service keeps under <paramref name="key"/>, which is not a
-    /// settings document and so is reachable through none of the methods above; null when there is
-    /// no active row.
-    /// </summary>
-    /// <param name="key">A key under <see cref="Nocturne.Core.Constants.SettingsKeys.ConnectorsPrefix"/></param>
-    /// <exception cref="ArgumentException"><paramref name="key"/> is not under that prefix</exception>
-    Task<string?> GetConnectorSettingAsync(
-        string key,
-        CancellationToken cancellationToken = default
-    );
-
-    /// <summary>
-    /// Stores <paramref name="value"/> in the row a connector service keeps under
-    /// <paramref name="key"/>, creating it, with <paramref name="notes"/>, when there is none.
-    /// </summary>
-    /// <param name="key">A key under <see cref="Nocturne.Core.Constants.SettingsKeys.ConnectorsPrefix"/></param>
-    /// <param name="now">The time the row is stamped modified at</param>
-    /// <exception cref="ArgumentException"><paramref name="key"/> is not under that prefix</exception>
-    Task SetConnectorSettingAsync(
-        string key,
-        string value,
-        string notes,
-        DateTimeOffset now,
         CancellationToken cancellationToken = default
     );
 }

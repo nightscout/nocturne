@@ -161,7 +161,14 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<UserFoodFavoriteEntity> UserFoodFavorites { get; set; }
 
+    /// <summary>The Nightscout v3 settings collection.</summary>
     public DbSet<SettingsEntity> Settings { get; set; }
+
+    public DbSet<UISettingsEntity> UISettings { get; set; }
+
+    public DbSet<MyFitnessPalMatchingSettingsEntity> MyFitnessPalMatchingSettings { get; set; }
+
+    public DbSet<SampleDataTimelineEntity> SampleDataTimelines { get; set; }
 
     public DbSet<StepCountEntity> StepCounts { get; set; }
 

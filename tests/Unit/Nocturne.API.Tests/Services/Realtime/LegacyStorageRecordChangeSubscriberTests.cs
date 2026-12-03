@@ -5,7 +5,6 @@ using Moq;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.TestDoubles;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
@@ -98,20 +97,6 @@ public class LegacyStorageRecordChangeSubscriberTests
         VerifyNothingSent();
     }
 
-    [Theory]
-    [InlineData(SettingsKeys.UiSettingsPrefix + "theme")]
-    [InlineData(SettingsKeys.ConnectorsPrefix + "dexcom")]
-    [InlineData(SettingsKeys.SampleDataPrefix + "timeline")]
-    public async Task ASettingsRowUnderAReservedKey_IsNotSent(string key)
-    {
-        var reserved = new Settings { Key = key, Value = "x" };
-
-        await PublishAsync(RecordsChanged.Of<Settings>(
-            WriteOrigin.Live, created: [reserved], updated: [reserved], deleted: [reserved]));
-
-        VerifyNothingSent();
-    }
-
     [Fact]
     public void ItIsRegisteredAsASubscriberOfTheSeam()
     {
@@ -152,19 +137,5 @@ public class LegacyStorageRecordChangeSubscriberTests
         capture.Delete.GetProperty("colName").GetString().Should().Be("devicestatus");
         capture.Delete.GetProperty("deletedCount").GetInt64().Should().Be(statuses.Count);
         capture.Delete.TryGetProperty("identifier", out _).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task AReservedSettingsRow_DoesNotHoldBackTheRestOfItsBatch()
-    {
-        var reserved = new Settings { Key = SettingsKeys.ConnectorsPrefix + "dexcom" };
-        var command = new Settings { Key = "aaps_clientcontrol_wizard_c1" };
-
-        await PublishAsync(RecordsChanged.Of<Settings>(WriteOrigin.Live, created: [reserved, command]));
-
-        _broadcast.Verify(b => b.BroadcastStorageCreateAsync(
-            "settings", It.Is<StorageDocumentEvent>(e => e.Doc == command)), Times.Once);
-        _broadcast.Verify(b => b.BroadcastStorageCreateAsync(
-            "settings", It.Is<StorageDocumentEvent>(e => e.Doc == reserved)), Times.Never);
     }
 }

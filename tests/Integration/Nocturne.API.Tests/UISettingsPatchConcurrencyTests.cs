@@ -161,7 +161,7 @@ public class UISettingsPatchConcurrencyTests : ApiIntegrationTestBase
     private async Task ClearSettingsAsync()
     {
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
-        await db.Settings.ExecuteDeleteAsync();
+        await db.UISettings.ExecuteDeleteAsync();
     }
 
     private async Task<T> StoredAsync<T>(string section)
@@ -172,7 +172,7 @@ public class UISettingsPatchConcurrencyTests : ApiIntegrationTestBase
     }
 
     private static UISettingsService Service(INocturneDbContextFactory contexts) =>
-        new(contexts, TimeProvider.System, NullLogger<UISettingsService>.Instance);
+        new(contexts, NullLogger<UISettingsService>.Instance);
 
     private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement.Clone();
 

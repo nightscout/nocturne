@@ -1,38 +1,30 @@
-using System.Text.Json;
-using Nocturne.Core.Constants;
+using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Connectors;
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Connectors;
 
 /// <summary>
-/// Manages MyFitnessPal food-matching settings stored as a JSON blob under the key
-/// <c>connectors:myfitnesspal:matching-settings</c> in the tenant settings table.
+/// Manages the tenant's MyFitnessPal food-matching settings, its <see cref="MyFitnessPalMatchingSettingsEntity"/> row.
 /// </summary>
 /// <seealso cref="IMyFitnessPalMatchingSettingsService"/>
 public class MyFitnessPalMatchingSettingsService : IMyFitnessPalMatchingSettingsService
 {
-    private const string SettingsKey = SettingsKeys.ConnectorsPrefix + "myfitnesspal:matching-settings";
+    /// <summary>First key of the advisory lock that serialises saves of one tenant's row.</summary>
+    private const int SaveLockClass = 0x4D46_504D;
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        WriteIndented = false,
-    };
-
-    private readonly ISettingsRepository _settings;
-    private readonly TimeProvider _time;
+    private readonly INocturneDbContextFactory _contexts;
     private readonly ILogger<MyFitnessPalMatchingSettingsService> _logger;
 
     public MyFitnessPalMatchingSettingsService(
-        ISettingsRepository settings,
-        TimeProvider timeProvider,
+        INocturneDbContextFactory contexts,
         ILogger<MyFitnessPalMatchingSettingsService> logger
     )
     {
-        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
-        _time = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+        _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -42,28 +34,24 @@ public class MyFitnessPalMatchingSettingsService : IMyFitnessPalMatchingSettings
     {
         try
         {
-            var value = await _settings.GetConnectorSettingAsync(SettingsKey, cancellationToken);
+            await using var db = await _contexts.CreateAsync(cancellationToken);
+            var row = await db.MyFitnessPalMatchingSettings.AsNoTracking().FirstOrDefaultAsync(cancellationToken);
 
-            if (value != null)
-            {
-                var settings = JsonSerializer.Deserialize<MyFitnessPalMatchingSettings>(
-                    value,
-                    JsonOptions
-                );
-
-                if (settings != null)
+            return row == null
+                ? new MyFitnessPalMatchingSettings()
+                : new MyFitnessPalMatchingSettings
                 {
-                    return settings;
-                }
-            }
+                    MatchTimeWindowMinutes = row.MatchTimeWindowMinutes,
+                    MatchCarbTolerancePercent = row.MatchCarbTolerancePercent,
+                    MatchCarbToleranceGrams = row.MatchCarbToleranceGrams,
+                    EnableMatchNotifications = row.EnableMatchNotifications,
+                };
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error retrieving MyFitnessPal matching settings");
             return null;
         }
-
-        return new MyFitnessPalMatchingSettings();
     }
 
     public async Task<MyFitnessPalMatchingSettings> SaveSettingsAsync(
@@ -73,11 +61,27 @@ public class MyFitnessPalMatchingSettingsService : IMyFitnessPalMatchingSettings
     {
         try
         {
-            await _settings.SetConnectorSettingAsync(
-                SettingsKey,
-                JsonSerializer.Serialize(settings, JsonOptions),
-                "MyFitnessPal matching settings",
-                _time.GetUtcNow(),
+            await using var db = await _contexts.CreateAsync(cancellationToken);
+            await db.ExecuteInTransactionAsync(
+                async token =>
+                {
+                    // A row nobody has saved yet has nothing to lock, so two first saves would both insert.
+                    await db.LockForTransactionAsync(SaveLockClass, db.TenantId, token);
+
+                    var row = await db.MyFitnessPalMatchingSettings.FirstOrDefaultAsync(token);
+                    if (row == null)
+                    {
+                        row = new MyFitnessPalMatchingSettingsEntity { TenantId = db.TenantId };
+                        db.MyFitnessPalMatchingSettings.Add(row);
+                    }
+
+                    row.MatchTimeWindowMinutes = settings.MatchTimeWindowMinutes;
+                    row.MatchCarbTolerancePercent = settings.MatchCarbTolerancePercent;
+                    row.MatchCarbToleranceGrams = settings.MatchCarbToleranceGrams;
+                    row.EnableMatchNotifications = settings.EnableMatchNotifications;
+
+                    await db.SaveChangesAsync(token);
+                },
                 cancellationToken
             );
             return settings;
