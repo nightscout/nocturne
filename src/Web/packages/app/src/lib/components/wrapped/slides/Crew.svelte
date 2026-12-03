@@ -3,6 +3,7 @@
   import { WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
   import { AvatarWash } from "water-ui";
   import type { SlideEntry } from "../engine/story.js";
+  import { crewSize } from "./headlines.svelte.js";
   import { plural } from "#lib/utils/plural.js";
   import { deviceKindLabel } from "./names.svelte.js";
   import { dayMonthText, dayMonthYearText, numberText, parseIsoDate, storyView } from "./story-format.js";
@@ -21,8 +22,9 @@
 {#if slide.kind === WrappedSlideKind.Crew && slide.crew}
   {@const crew = slide.crew}
   {@const people = crew.people ?? []}
+  {@const total = crewSize(crew)}
   <div class="slide-body">
-    <p class="lead rise"><em>{plural(people.length, ["# person", "# people"])}</em> followed along this year.</p>
+    <p class="lead rise"><em>{plural(total, ["# person", "# people"])}</em> followed along this year.</p>
     <ul class="people" class:many={people.length > 4}>
       {#each people as person, i (i)}
         <li class="bloom" style:--d="{400 + i * 200}ms">
@@ -42,7 +44,7 @@
     {/if}
     {#if (crew.alerts ?? 0) > 0}
       <p class="body rise follow" style:--d="2200ms">
-        Together they answered {plural(crew.alerts ?? 0, ["# alert", "# alerts"])}. You did not do this alone.
+        Your alerts got an answer {plural(crew.alerts ?? 0, ["# time", "# times"])}. You did not do this alone.
       </p>
     {:else}
       <p class="body rise follow" style:--d="2200ms">You did not do this alone.</p>

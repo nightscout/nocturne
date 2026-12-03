@@ -3,6 +3,7 @@
   the chapters pass, and a painted horizon that repaints in each chapter's palette.
 -->
 <script lang="ts">
+  import { prefersReducedMotion } from "svelte/motion";
   import { mountPlayer } from "water-ui";
   import { CHAPTERS, type ChapterId } from "./chapters.svelte.js";
   import { horizonScene } from "./horizon-wash.js";
@@ -10,6 +11,8 @@
   let { chapter }: { chapter: ChapterId } = $props();
 
   const look = $derived(CHAPTERS[chapter]);
+  /** Read on its own, so a chapter with the same palette leaves the wash as it is. */
+  const palette = $derived(look.palette);
 
   function horizon(palette: (typeof CHAPTERS)[ChapterId]["palette"]) {
     return (frame: HTMLElement) => {
@@ -22,6 +25,7 @@
         durationMs: 3000,
         releaseAfterFinish: true,
         liveStill: true,
+        startFinished: prefersReducedMotion.current,
       });
     };
   }
@@ -37,9 +41,9 @@
   style:--sky-light={look.sky.light}
 >
   <div class="glow"></div>
-  {#key look.palette}
+  {#key palette}
     <div class="horizon">
-      <div class="wash" data-testid="wrapped-horizon" {@attach horizon(look.palette)}>
+      <div class="wash" data-testid="wrapped-horizon" {@attach horizon(palette)}>
         <canvas class="block size-full"></canvas>
       </div>
     </div>

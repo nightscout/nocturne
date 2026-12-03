@@ -21,6 +21,7 @@
   import StoryProgress from "./StoryProgress.svelte";
   import { CHAPTERS, chapterTitle } from "./chapters.svelte.js";
   import type { FieldDot, Registry } from "./dot-field.svelte.js";
+  import { advance, frameSeconds } from "./frame-clock.js";
   import { progressGroups, storyEntries, type SlideEntry, type StoryEntry, type StorySlide } from "./story.js";
 
   interface Props {
@@ -58,7 +59,7 @@
     label = (entry) => chapterTitle(entry.chapter),
     index = $bindable(0),
     paused = $bindable(false),
-    closeHref = resolve("/"),
+    closeHref = resolve("/(authenticated)"),
     registry,
   }: Props = $props();
 
@@ -76,6 +77,8 @@
   let progress = $state(0);
   let held = $state(false);
   let hidden = $state(false);
+  /** Focus is on something inside the slide, so a keyboard or screen reader user is reading it. */
+  let reading = $state(false);
   let root: HTMLElement | undefined = $state();
   let stage: HTMLElement | undefined = $state();
 
@@ -92,6 +95,12 @@
     focusNext = !!stage && stage.contains(document.activeElement);
     index = next;
     progress = 0;
+    reading = false;
+  }
+
+  /** The slide's own section only holds focus between slides; a control inside it is being read. */
+  function readingAt(el: EventTarget | null): boolean {
+    return el instanceof Element && !!stage?.contains(el) && !el.matches(".slide");
   }
 
   function takeFocus(el: HTMLElement) {
@@ -104,11 +113,11 @@
     let frame = 0;
     let before = performance.now();
     const step = (now: number) => {
-      const dt = (now - before) / 1000;
+      const dt = frameSeconds(before, now);
       before = now;
       const at = entries[current];
-      if (at && !paused && !held && !hidden) {
-        progress = Math.min(1, progress + dt / at.seconds);
+      if (at && !paused && !held && !hidden && !reading) {
+        progress = advance(progress, dt, at.seconds);
         if (progress >= 1 && current < entries.length - 1) go(current + 1);
       }
       frame = requestAnimationFrame(step);
@@ -183,7 +192,7 @@
 <svelte:window onkeydown={keyDown} />
 <svelte:document onvisibilitychange={() => (hidden = document.hidden)} />
 
-<div class="wrapped-story dark" style:--chapter-accent={look.accent}>
+<div class="wrapped-story dark" class:dawn={look.sky.light > 0.5} style:--chapter-accent={look.accent}>
   <Sky chapter={entry?.chapter ?? "Cover"} />
   <DotField slide={entry} {dots} {days} {rangeLowMgdl} {rangeHighMgdl} light={look.sky.light} {registry} />
 
@@ -235,6 +244,8 @@
       onpointerup={pointerUp}
       onpointercancel={pointerCancel}
       onpointerleave={pointerCancel}
+      onfocusin={(event) => (reading = readingAt(event.target))}
+      onfocusout={(event) => (reading = readingAt(event.relatedTarget))}
     >
       {#if entry}
         {#key entry}
@@ -331,6 +342,12 @@
     position: absolute;
     inset: 0;
     outline: none;
+  }
+  /* A dawn sky is too light behind white text without a shade under it. */
+  .wrapped-story.dawn :global(.slide-body) {
+    text-shadow:
+      0 1px 14px rgb(7 12 32 / 0.75),
+      0 0 2px rgb(7 12 32 / 0.6);
   }
 
   /* The story's shared voice for every slide: focus, a hairline lead, a heavy figure with its

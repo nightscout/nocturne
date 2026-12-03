@@ -6,8 +6,7 @@ import {
   calendar,
   dayClock,
   daysInYear,
-  histogram,
-  HISTOGRAM,
+  dotItems,
   litStars,
   monthStarts,
   monthSwarm,
@@ -17,14 +16,32 @@ import {
   sensors,
   trace,
   waffle100,
+  wafflePer,
   waffles,
   weekdayOfIso,
   weekdaySwarm,
   yearRing,
 } from "./formations.js";
 import { busyNight, hourColumns, tower, typicalDay, walkTrail, zoneYear } from "./more-formations.js";
-import { CARBS, amountHistogram, clockMatches, heartbeats, teacup } from "./odd-formations.js";
-import { dateMatch, fineHistogram, fiveInARow, noonMidnight, sharedWork } from "./trivia-formations.js";
+import {
+  CARBS,
+  VESSELS,
+  amountHistogram,
+  clockMatches,
+  fillPercent,
+  heartbeats,
+  vessel,
+  vesselFor,
+  vesselRows,
+} from "./odd-formations.js";
+import {
+  columnQuotas,
+  countHistogram,
+  dateMatch,
+  fiveInARow,
+  noonMidnight,
+  sharedWork,
+} from "./trivia-formations.js";
 
 const MGDL_PER_MMOL = 18.0182;
 const RANGE = { low: 70, high: 180 };
@@ -54,6 +71,16 @@ function ctx(dots: FieldDot[], days = 365): BuildContext {
 
 const placed = (targets: (Target | null)[]) => targets.filter((t): t is Target => t !== null);
 const lit = (targets: (Target | null)[]) => placed(targets).filter((t) => t.c === "accent");
+
+/** Every placed dot lies in the box, `w` by `h`. */
+function expectInside(targets: (Target | null)[], w = 300, h = 200) {
+  for (const t of placed(targets)) {
+    expect(t.x).toBeGreaterThanOrEqual(0);
+    expect(t.x).toBeLessThanOrEqual(w);
+    expect(t.y).toBeGreaterThanOrEqual(0);
+    expect(t.y).toBeLessThanOrEqual(h);
+  }
+}
 
 const mmolShown = (mgdl: number) => Math.round((mgdl / MGDL_PER_MMOL) * 10) / 10;
 const mgdlShown = (mgdl: number) => Math.round(mgdl);
@@ -145,15 +172,6 @@ describe("dot formations", () => {
     expect(lit(week).length).toBeLessThan(placed(week).length);
   });
 
-  it("lights the histogram column of the favourite value in each unit", () => {
-    const dots = makeDots(10);
-    const mmol = histogram(HISTOGRAM.mmol, mmolShown, 6.1)(ctx(dots));
-    expect(placed(mmol)).toHaveLength(dots.length);
-    expect(lit(mmol)).toHaveLength(10);
-    const mgdl = histogram(HISTOGRAM.mgdl, mgdlShown, 150)(ctx(dots));
-    expect(lit(mgdl)).toHaveLength(10);
-  });
-
   it("places one dot per pre-bolused meal", () => {
     expect(placed(bolusTiming([5, 10, 15, 90])(ctx(makeDots(10))))).toHaveLength(4);
   });
@@ -201,7 +219,7 @@ describe("more formations", () => {
 
   it("places one dot per day along the walk", () => {
     const daily = [8000, undefined, 12000, 3000];
-    expect(placed(walkTrail(daily)(ctx(makeDots(10))))).toHaveLength(4);
+    expect(placed(walkTrail(daily)(ctx(makeDots(10))))).toHaveLength(3);
     expect(placed(walkTrail([])(ctx(makeDots(10))))).toHaveLength(0);
   });
 
@@ -233,15 +251,20 @@ describe("odd formations", () => {
 
   it("groups amounts into dots and lights the favourite column", () => {
     const amounts = [30, 30, 30, 30, 45, 60, 10, 10];
-    const one = amountHistogram(amounts, CARBS, 30, 1, "carbs")(ctx(makeDots(10)));
+    const one = amountHistogram(amounts, amounts.length, CARBS, 30, 1, "carbs")(ctx(makeDots(10)));
     expect(placed(one)).toHaveLength(8);
     expect(lit(one)).toHaveLength(4);
-    const two = amountHistogram(amounts, CARBS, 30, 2, "carbs")(ctx(makeDots(10)));
+    const two = amountHistogram(amounts, amounts.length, CARBS, 30, 2, "carbs")(ctx(makeDots(10)));
     expect(lit(two)).toHaveLength(2);
   });
 
-  it("fills the cup with the dots asked for", () => {
-    expect(placed(teacup(146)(ctx(makeDots(100))))).toHaveLength(146);
+  it("scales a thinned list of amounts back up to its total", () => {
+    const sample = [30, 30, 45, 60];
+    const targets = amountHistogram(sample, 400, CARBS, 30, 50, "carbs")(ctx(makeDots(100)));
+    // 400 entries at 50 a dot: the 30 g column holds half of them, so 4 dots.
+    expect(lit(targets)).toHaveLength(4);
+    expect(placed(targets)).toHaveLength(8);
+    expectInside(targets);
   });
 
   it("puts the beats between two readings", () => {
@@ -251,15 +274,6 @@ describe("odd formations", () => {
 });
 
 describe("trivia formations", () => {
-  it("spans 62 values in mmol/L and 111 in mg/dL, readings outside left out", () => {
-    const dots = makeDots(10);
-    const mmol = fineHistogram({ lo: 3.9, hi: 10, steps: 10 }, mmolShown)(ctx(dots));
-    expect(placed(mmol)).toHaveLength(20);
-    const mgdl = fineHistogram({ lo: 70, hi: 180, steps: 1 }, mgdlShown, [110])(ctx(dots));
-    expect(placed(mgdl)).toHaveLength(20);
-    expect(lit(mgdl)).toHaveLength(10);
-  });
-
   it("lights the date matches the API sent", () => {
     const days = makeDays(200);
     const targets = dateMatch(days, [126, 34, 3])(ctx(makeDots(100), days.length));
@@ -294,5 +308,179 @@ describe("trivia formations", () => {
     const targets = noonMidnight(pairs, [0, 2])(ctx(makeDots(10)));
     expect(placed(targets)).toHaveLength(3);
     expect(lit(targets)).toHaveLength(2);
+  });
+});
+
+describe("charts drawn per day", () => {
+  // Data from 1 October only: 64 days with data, four dots each, in a window of 337 days.
+  const DATA_FROM = 273;
+  const late = (i: number) => i >= DATA_FROM;
+
+  it("gives each dot an item, keeping the ones a chart must show and thinning the rest evenly", () => {
+    expect(dotItems(5, 8)).toEqual([0, 1, 2, 3, 4, undefined, undefined, undefined]);
+    expect(dotItems(10, 4, undefined, (i) => i === 9)).toEqual([0, 3, 6, 9]);
+    expect(dotItems(6, 6, (i) => i % 2 === 0)).toEqual([0, 2, 4, undefined, undefined, undefined]);
+  });
+
+  it("draws the best month when the data starts late in the year", () => {
+    const days = makeDays(337, (i) => (late(i) ? 80 : undefined));
+    const targets = monthSwarm(days, 11)(ctx(makeDots(64), days.length));
+    expect(placed(targets)).toHaveLength(64);
+    expect(lit(targets)).toHaveLength(30);
+    expectInside(targets);
+  });
+
+  it("draws the weekday swarm when the data starts late in the year", () => {
+    const days = makeDays(337, (i) => (late(i) ? 80 : undefined));
+    const targets = weekdaySwarm(days, 1)(ctx(makeDots(64), days.length));
+    expect(placed(targets)).toHaveLength(64);
+    expect(lit(targets).length).toBeGreaterThan(8);
+  });
+
+  it("draws the full days at the end of the year", () => {
+    const days = makeDays(337, (i) => (late(i) ? (i % 7 === 0 ? 100 : 80) : undefined));
+    const full = days.filter((d) => d.full).length;
+    const targets = calendar(days)(ctx(makeDots(64), days.length));
+    expect(placed(targets)).toHaveLength(64);
+    expect(lit(targets)).toHaveLength(full);
+  });
+
+  it("keeps every matched date when the window has more days than dots", () => {
+    const days = makeDays(337);
+    const targets = dateMatch(days, [300, 330])(ctx(makeDots(64), days.length));
+    expect(placed(targets)).toHaveLength(256);
+    expect(lit(targets)).toHaveLength(2);
+  });
+
+  it("keeps every matched noon and midnight when there are more days than dots", () => {
+    const pairs = Array.from({ length: 300 }, (_, day) => ({ day, midnightMgdl: 100, noonMgdl: 120 }));
+    const targets = noonMidnight(pairs, [250, 299])(ctx(makeDots(25)));
+    expect(placed(targets)).toHaveLength(100);
+    expect(lit(targets)).toHaveLength(2);
+  });
+
+  it("walks to the end of the route when the steps start late in the year", () => {
+    const daily = Array.from({ length: 337 }, (_, i) => (late(i) ? 9000 : undefined));
+    const targets = walkTrail(daily)(ctx(makeDots(64), daily.length));
+    expect(placed(targets)).toHaveLength(64);
+    expect(Math.max(...placed(targets).map((t) => t.x))).toBeCloseTo(0.94 * 300);
+  });
+});
+
+describe("waffles", () => {
+  it("keeps every dot inside its box, however tall the column", () => {
+    const dots = makeDots(366);
+    expectInside(
+      waffles(
+        [
+          { n: 1100, c: "insulin" },
+          { n: 0, c: "carbs" },
+        ],
+        16,
+      )(ctx(dots)),
+    );
+    expectInside(waffles([{ n: 1300, c: "basal" }], 30)(ctx(dots)));
+  });
+
+  it("picks a count per dot that keeps the tallest column within its rows", () => {
+    const per = wafflePer([1100, 0], 16, 1464);
+    expect(per).toBe(5);
+    expect(Math.ceil(1100 / per / 16)).toBeLessThanOrEqual(22);
+    expect(wafflePer([120, 80], 16, 1464)).toBe(1);
+    expect(wafflePer([4380, 3104], 16, 1300)).toBe(20);
+  });
+});
+
+describe("the vessel", () => {
+  it("picks the smallest vessel that holds the insulin, and the share of it filled", () => {
+    expect(vesselFor(1)).toEqual({ id: "teaspoon", ml: 5, fill: 0.2 });
+    expect(vesselFor(10)).toMatchObject({ id: "tablespoon", ml: 15 });
+    expect(vesselFor(10).fill).toBeCloseTo(2 / 3);
+    expect(vesselFor(150)).toEqual({ id: "teacup", ml: 200, fill: 0.75 });
+    expect(vesselFor(200)).toEqual({ id: "teacup", ml: 200, fill: 1 });
+    expect(vesselFor(365)).toMatchObject({ id: "teapot", ml: 1000 });
+    expect(vesselFor(50_000)).toEqual({ id: "bucket", ml: 10_000, fill: 1 });
+  });
+
+  it("lists the vessels smallest first", () => {
+    const sizes = VESSELS.map((v) => v.ml);
+    expect([...sizes].sort((a, b) => a - b)).toEqual(sizes);
+  });
+
+  it("writes the fill as a percent to 5, never 0 for some insulin", () => {
+    expect(fillPercent(0)).toBe(0);
+    expect(fillPercent(0.01)).toBe(5);
+    expect(fillPercent(0.66)).toBe(65);
+    expect(fillPercent(1)).toBe(100);
+  });
+
+  it("fills to the share of its height, at one dot size whatever the volume", () => {
+    const dots = makeDots(366);
+    const rows = vesselRows(dots.length);
+    const quarter = placed(vessel(vesselFor(50).fill)(ctx(dots)));
+    const full = placed(vessel(1)(ctx(dots)));
+    expect(full).toHaveLength(rows * 18);
+    expect(Math.abs(quarter.length - full.length / 4)).toBeLessThanOrEqual(18);
+    expect(new Set([...quarter, ...full].map((t) => t.r)).size).toBe(1);
+    expectInside(full);
+    const pitch = (Math.max(...full.map((t) => t.y)) - Math.min(...full.map((t) => t.y))) / (rows - 1);
+    const quarterRows = (Math.max(...quarter.map((t) => t.y)) - Math.min(...quarter.map((t) => t.y))) / pitch + 1;
+    expect(Math.abs(quarterRows - rows / 4)).toBeLessThanOrEqual(1);
+  });
+
+  it("shows a teaspoon of insulin as a fifth of a teaspoon, not a full vessel", () => {
+    const dots = makeDots(366);
+    const full = vesselRows(dots.length) * 18;
+    const fifth = placed(vessel(vesselFor(1).fill)(ctx(dots))).length;
+    expect(Math.abs(fifth - full / 5)).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("the count histogram", () => {
+  const MMOL = { lo: 3.9, hi: 10, steps: 10 };
+  const columnOfX = (x: number) => Math.round((x / 300) * 62 - 0.5);
+
+  /** The year's counts in mmol/L from 3.9: every value seen, but for 5.0. */
+  function yearCounts() {
+    const counts = Array.from({ length: 62 }, (_, k) => 50 + k);
+    counts[11] = 0;
+    return { histogramFrom: 3.9, histogramStep: 0.1, counts };
+  }
+
+  it("shares the dots out one for every value seen, then by count, never more than the readings", () => {
+    expect(columnQuotas([0, 10, 30, 0, 60], 20)).toEqual([0, 2, 6, 0, 12]);
+    expect(columnQuotas([0, 1, 2, 0, 1], 100)).toEqual([0, 1, 2, 0, 1]);
+    expect(columnQuotas([5, 1, 9], 2)).toEqual([1, 0, 1]);
+  });
+
+  it("draws a gap only where the year has no readings, whatever the sample holds", () => {
+    // The sample sits on two values, so only the year's counts can fill the other columns.
+    const dots = makeDots(100).map((d, i) => ({ ...d, mgdl: i % 2 === 0 ? 100 : 120 }));
+    const targets = countHistogram(MMOL, yearCounts(), mmolShown, (v) => v * MGDL_PER_MMOL)(ctx(dots));
+    const columns = new Set(placed(targets).map((t) => columnOfX(t.x)));
+    expect(columns.size).toBe(61);
+    expect(columns.has(11)).toBe(false);
+    expectInside(targets);
+  });
+
+  it("lights only the column of the value it names", () => {
+    const targets = countHistogram(MMOL, yearCounts(), mmolShown, (v) => v * MGDL_PER_MMOL, [6.1])(ctx(makeDots(100)));
+    const columns = new Set(lit(targets).map((t) => columnOfX(t.x)));
+    expect([...columns]).toEqual([22]);
+  });
+
+  it("draws each column as tall as its count", () => {
+    const targets = countHistogram(MMOL, yearCounts(), mmolShown, (v) => v * MGDL_PER_MMOL)(ctx(makeDots(366)));
+    const heightOf = (column: number) =>
+      200 - Math.min(...placed(targets).filter((t) => columnOfX(t.x) === column).map((t) => t.y));
+    const tallest = heightOf(61);
+    expect(tallest).toBeGreaterThan(190);
+    expect(heightOf(0) / tallest).toBeCloseTo(50 / 111, 1);
+  });
+
+  it("tallies the sample when a server sends no counts", () => {
+    const targets = countHistogram({ lo: 70, hi: 180, steps: 1 }, undefined, mgdlShown, (v) => v, [110])(ctx(makeDots(10)));
+    expect(placed(targets)).toHaveLength(20);
+    expect(lit(targets)).toHaveLength(10);
   });
 });

@@ -49,7 +49,7 @@
   {@const count = slide.compression.count ?? 0}
   <div class="slide-body" use:plot={{ slide: entry, build: litStars(count) }}>
     <span class="fig rise" use:countUp={{ to: count, ms: 1800, delay: 200 }}>{numberText(count)}</span>
-    <p class="lead rise" style:--d="200ms">times your sensor got pressed while you slept.</p>
+    <p class="lead rise" style:--d="200ms">times your sensor probably read low from pressure at night.</p>
     <p class="body rise sky-note" style:--d="1400ms">
       Each bright star is one of them. A sensor under you can read low when you are not.
     </p>
@@ -94,7 +94,7 @@
       </div>
     </div>
     <p class="body rise" style:--d="1800ms">
-      Each column is one hour of the day, with all the readings from that hour. The calmest is
+      Each column is one hour of the day, with a sample of the readings from that hour. The calmest is
       {hourText(hour, view.hour12)} to {hourText(hour + 1, view.hour12)}, while you were asleep.
     </p>
   </div>
@@ -110,7 +110,7 @@
       {@render nightAxis()}
     </div>
     <p class="body rise" style:--d="1800ms">
-      It changed course <strong>{numberText(changes.length)} times</strong> while you slept. You woke up at
+      It changed course <strong>{numberText(changes.length)} times</strong> overnight. You woke up at
       {glucoseText(busy.wakeMgdl ?? 0, view.unit)} {view.unitLabel}.
     </p>
   </div>

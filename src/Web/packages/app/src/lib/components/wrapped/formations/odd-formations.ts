@@ -48,14 +48,19 @@ export const amountBin = (scale: AmountScale, v: number) => {
   return Math.max(0, Math.min(bins - 1, Math.floor((v - scale.lo) / scale.bin + 1e-9)));
 };
 
+/**
+ * `amounts` may be an even sample of `total` entries (the API thins long lists); each column is
+ * scaled back up to the whole before it is divided into dots of `per` entries.
+ */
 export const amountHistogram =
-  (amounts: readonly number[], scale: AmountScale, favourite: number, per: number, paint: Paint): Build =>
+  (amounts: readonly number[], total: number, scale: AmountScale, favourite: number, per: number, paint: Paint): Build =>
   ({ w, h, dots }) => {
     const bins = Math.round((scale.hi - scale.lo) / scale.bin);
     const colW = w / bins;
     const counts = new Array<number>(bins).fill(0);
     for (const v of amounts) counts[amountBin(scale, v)]!++;
-    const columns = counts.map((n) => (n > 0 ? Math.max(1, Math.round(n / Math.max(1, per))) : 0));
+    const whole = Math.max(total, amounts.length) / Math.max(1, amounts.length);
+    const columns = counts.map((n) => (n > 0 ? Math.max(1, Math.round((n * whole) / Math.max(1, per))) : 0));
     const across = 2;
     const step = Math.min(colW / across, (h / Math.max(1, ...columns)) * across);
     const lit = amountBin(scale, favourite);
@@ -82,35 +87,67 @@ export const amountX = (scale: AmountScale, v: number) =>
   (amountBin(scale, v) + 0.5) / Math.round((scale.hi - scale.lo) / scale.bin);
 
 /* ------------------------------------------------------------------ */
-/*  The year's insulin poured into a cup, in the unit square of its box: `count` dots fill it from
- *  the bottom. */
+/*  The year's insulin poured into the smallest everyday vessel that holds it, filled to the
+ *  share of the vessel the millilitres take. The vessel is drawn straight-sided, so the height of
+ *  the fill is that share. */
 
-export const CUP = { top: 0.12, bottom: 0.94, topHalf: 0.46, bottomHalf: 0.34, centre: 0.42 };
-export const teacup =
-  (count: number): Build =>
+/** Everyday vessels by what they hold, in mL, smallest first. */
+export const VESSELS = [
+  { id: "teaspoon", ml: 5 },
+  { id: "tablespoon", ml: 15 },
+  { id: "espressoCup", ml: 60 },
+  { id: "teacup", ml: 200 },
+  { id: "mug", ml: 350 },
+  { id: "teapot", ml: 1000 },
+  { id: "kettle", ml: 1700 },
+  { id: "bucket", ml: 10_000 },
+] as const;
+
+export type VesselId = (typeof VESSELS)[number]["id"];
+
+/** The vessel for `ml` and the share of it filled, 0 to 1. Past the largest vessel, it is full. */
+export function vesselFor(ml: number): { id: VesselId; ml: number; fill: number } {
+  const vessel = VESSELS.find((v) => v.ml >= ml) ?? VESSELS[VESSELS.length - 1];
+  return { id: vessel.id, ml: vessel.ml, fill: Math.max(0, Math.min(1, ml / vessel.ml)) };
+}
+
+/** The fill as a percent rounded to 5, and never 0 for some insulin. */
+export function fillPercent(fill: number): number {
+  if (fill <= 0) return 0;
+  return Math.max(5, Math.min(100, Math.round((fill * 100) / 5) * 5));
+}
+
+/** The vessel's inside, in the unit square of its box. */
+export const VESSEL = { left: 0.22, right: 0.78, top: 0.1, bottom: 0.94, across: 18 };
+
+/** Rows of dots a full vessel holds: as many as the field has dots for, at most a square pitch. */
+export function vesselRows(dotCount: number): number {
+  const square = Math.floor((VESSEL.bottom - VESSEL.top) / ((VESSEL.right - VESSEL.left) / VESSEL.across));
+  return Math.max(1, Math.min(square, Math.floor(dotCount / VESSEL.across)));
+}
+
+export const vessel =
+  (fill: number): Build =>
   ({ w, h, dots }) => {
-    const n = Math.min(count, dots.length);
     const size = Math.min(w, h);
-    const left = (w - size) / 2;
-    const top = (h - size) / 2;
-    const halfAt = (v: number) =>
-      CUP.topHalf + (CUP.bottomHalf - CUP.topHalf) * ((v - CUP.top) / (CUP.bottom - CUP.top)) ** 1.8;
-    const points: [number, number][] = [];
-    let step = 0.03;
-    for (let tries = 0; tries < 14; tries++) {
-      points.length = 0;
-      let row = 0;
-      for (let v = CUP.bottom - step / 2; v > CUP.top; v -= step * 0.87, row++) {
-        const half = halfAt(v) - 0.02;
-        for (let u = CUP.centre - half + (row % 2) * step * 0.5; u < CUP.centre + half; u += step) points.push([u, v]);
-      }
-      if (points.length >= n) break;
-      step *= 0.94;
-    }
-    return dots.map((_, i) => {
-      const p = points[i];
-      if (!p || i >= n) return null;
-      return { x: left + p[0] * size, y: top + p[1] * size, r: step * size * 0.38, c: "insulin", a: 1, o: 1 - p[1] };
+    const left = (w - size) / 2 + VESSEL.left * size;
+    const bottom = (h - size) / 2 + VESSEL.bottom * size;
+    const rows = vesselRows(dots.length);
+    const pitchX = ((VESSEL.right - VESSEL.left) * size) / VESSEL.across;
+    const pitchY = ((VESSEL.bottom - VESSEL.top) * size) / rows;
+    const level = Math.max(0, Math.min(1, fill)) * rows;
+    const filled = Math.min(dots.length, Math.round(level * VESSEL.across));
+    return dots.map((_, i): Target | null => {
+      if (i >= filled) return null;
+      const row = Math.floor(i / VESSEL.across);
+      return {
+        x: left + (i % VESSEL.across) * pitchX + pitchX / 2,
+        y: bottom - row * pitchY - pitchY / 2,
+        r: Math.min(pitchX, pitchY) * 0.38,
+        c: "insulin",
+        a: 1,
+        o: row / rows,
+      };
     });
   };
 

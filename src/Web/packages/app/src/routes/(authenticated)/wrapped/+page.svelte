@@ -10,11 +10,13 @@
   import { getAvailability, getStory } from "#lib/api/generated/wrappeds.generated.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import StoryPlayer from "#lib/components/wrapped/engine/StoryPlayer.svelte";
+  import { chapterTitle } from "#lib/components/wrapped/engine/chapters.svelte.js";
   import type { FieldDot } from "#lib/components/wrapped/engine/dot-field.svelte.js";
   import { storyChapters, storyEntries, type SlideEntry, type StoryEntry } from "#lib/components/wrapped/engine/story.js";
   import ShareButton from "#lib/components/wrapped/share/ShareButton.svelte";
   import Slide from "#lib/components/wrapped/slides/Slide.svelte";
   import WrappedNotice from "#lib/components/wrapped/slides/WrappedNotice.svelte";
+  import { slideLabel } from "#lib/components/wrapped/slides/names.svelte.js";
   import { dayMonthYearText, parseIsoDate } from "#lib/components/wrapped/slides/story-format.js";
 
   const availability = getAvailability();
@@ -30,6 +32,21 @@
     } else {
       paused = pausedBeforeShare;
     }
+  }
+
+  /**
+   * Asks again for what failed, then draws the page again. A refresh that fails again leaves its
+   * error in the query, where the boundary shows it.
+   */
+  async function retry(reset: () => void) {
+    await availability.refresh().catch(() => undefined);
+    const year = availability.current?.year;
+    if (year) await getStory({ year }).refresh().catch(() => undefined);
+    reset();
+  }
+
+  function entryLabel(entry: StoryEntry<WrappedSlide>): string {
+    return entry.type === "card" ? chapterTitle(entry.chapter) : slideLabel(entry.slide.kind) || chapterTitle(entry.chapter);
   }
 
   function dotsOf(story: WrappedStory): FieldDot[] {
@@ -56,7 +73,11 @@
     </WrappedNotice>
   {:else if reason === WrappedUnavailableReason.NotEnoughData}
     <WrappedNotice title="Not enough data for a year in review">
-      <p>A year in review needs at least seven days of glucose readings from this year.</p>
+      {#if status.year}
+        <p>A year in review needs at least seven days of glucose readings from {status.year}.</p>
+      {:else}
+        <p>A year in review needs at least seven days of glucose readings from the year it covers.</p>
+      {/if}
     </WrappedNotice>
   {:else if reason === WrappedUnavailableReason.HistoryLimited}
     <WrappedNotice title="Your access shows only the last 24 hours">
@@ -91,6 +112,7 @@
     days={story.days?.length ?? 0}
     rangeLowMgdl={story.rangeLowMgdl ?? 70}
     rangeHighMgdl={story.rangeHighMgdl ?? 180}
+    label={entryLabel}
     bind:paused
   >
     {#snippet tools(entry: StoryEntry<WrappedSlide>)}
@@ -116,7 +138,7 @@
     <WrappedNotice title="Could not load your year in review">
       <p>{remoteErrorMessage(error, "The server did not send your year in review. Try again.")}</p>
       {#snippet action()}
-        <button type="button" onclick={reset}>Try again</button>
+        <button type="button" onclick={() => retry(reset)}>Try again</button>
       {/snippet}
     </WrappedNotice>
   {/snippet}
