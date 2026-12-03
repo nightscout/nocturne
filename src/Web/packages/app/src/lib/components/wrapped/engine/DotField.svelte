@@ -6,7 +6,6 @@
 <script lang="ts">
   import { prefersReducedMotion } from "svelte/motion";
   import {
-    PAINT_SOURCES,
     registry as sharedRegistry,
     type BuildContext,
     type FieldDot,
@@ -16,6 +15,7 @@
   } from "./dot-field.svelte.js";
   import { DotBatches, RESTING_FRAME_MS, restingColours, rgbText, settleAt } from "./dot-batch.js";
   import { makeStars, planFlight, stateAt, type DotState, type Flight, type Motion, type Rgb } from "./field.js";
+  import { readPaints } from "./paints.js";
 
   interface Props {
     /** The current story entry; the field draws its registration's formation. */
@@ -55,24 +55,6 @@
   let paints: Partial<Record<Paint, Rgb>> = {};
   /** Starts the draw loop again after it stopped at rest. */
   let wake = () => {};
-
-  function readPaints(host: Element): Record<Paint, Rgb> {
-    const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
-    const style = getComputedStyle(host);
-    const read = (css: string): Rgb => {
-      probe.clearRect(0, 0, 1, 1);
-      probe.fillStyle = "#fff";
-      probe.fillStyle = css.trim() || "#fff";
-      probe.fillRect(0, 0, 1, 1);
-      const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
-      return [r!, g!, b!];
-    };
-    const entries = (Object.entries(PAINT_SOURCES) as [Paint, string | Rgb][]).map(([paint, source]) => [
-      paint,
-      typeof source === "string" ? read(style.getPropertyValue(source)) : source,
-    ]);
-    return Object.fromEntries(entries) as Record<Paint, Rgb>;
-  }
 
   function starState(i: number): DotState {
     const s = stars[i]!;

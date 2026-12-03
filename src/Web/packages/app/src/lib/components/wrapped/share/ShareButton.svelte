@@ -1,17 +1,18 @@
 <!--
   Share for one story entry: draws the entry's 1080 x 1920 card, shows it, and offers the device's
-  share sheet when it takes image files, or a download.
+  share sheet when it takes image files, or a download. Renders nothing for an entry with no card.
 -->
 <script lang="ts">
   import { WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
   import Download from "@lucide/svelte/icons/download";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import Share2 from "@lucide/svelte/icons/share-2";
+  import { onDestroy } from "svelte";
   import { toast } from "svelte-sonner";
   import { Button, buttonVariants } from "#lib/components/ui/button/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import type { SlideEntry } from "../engine/story.js";
-  import { cardTitle } from "./card-text.svelte.js";
+  import { cardText, cardTitle } from "./card-text.svelte.js";
   import { renderShareCard } from "./share-card.js";
 
   interface Props {
@@ -28,9 +29,13 @@
   let open = $state(false);
   let file = $state<File | null>(null);
   let url = $state<string | null>(null);
+  /** The card's words, as the preview's text alternative. */
+  let alt = $state("");
   let trigger: HTMLButtonElement | undefined = $state();
 
   const coda = $derived(entry.slide.kind === WrappedSlideKind.Coda);
+  /** Every coda has a card; a slide has one when it has words for it. */
+  const hasCard = $derived(coda || cardText(entry.slide, story) !== null);
   const year = $derived(story.year ?? 0);
   const canShare = $derived(!!file && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] }));
 
@@ -45,9 +50,15 @@
       if (url) URL.revokeObjectURL(url);
       url = null;
       file = null;
+      alt = "";
     }
     onopenchange?.(next);
   }
+
+  onDestroy(() => {
+    drawing++;
+    if (url) URL.revokeObjectURL(url);
+  });
 
   async function start() {
     if (!trigger) return;
@@ -56,8 +67,9 @@
     try {
       const made = await renderShareCard(entry, story, trigger);
       if (mine !== drawing) return;
-      file = made;
-      url = URL.createObjectURL(made);
+      file = made.file;
+      alt = made.text;
+      url = URL.createObjectURL(made.file);
     } catch (err) {
       if (mine !== drawing) return;
       console.error("Failed to draw the share card:", err);
@@ -96,12 +108,12 @@
 
 <svelte:window onkeydowncapture={holdKeys} />
 
-{#if variant === "pill"}
+{#if hasCard && variant === "pill"}
   <button type="button" class="pill" bind:this={trigger} onclick={start}>
     <Share2 size={18} aria-hidden="true" />
     Share your card
   </button>
-{:else}
+{:else if hasCard}
   <button
     type="button"
     class="grid size-11 cursor-pointer place-items-center rounded-full transition-colors hover:bg-white/12"
@@ -124,12 +136,12 @@
 
     <div class="mx-auto grid aspect-[9/16] h-[min(60dvh,28rem)] place-items-center overflow-hidden rounded-md bg-muted">
       {#if url}
-        <img src={url} alt="Your {year} card" class="size-full object-contain" />
+        <img src={url} {alt} class="size-full object-contain" />
       {:else}
         <LoaderCircle class="size-6 animate-spin text-muted-foreground" aria-hidden="true" />
-        <span class="sr-only" role="status">Making the image</span>
       {/if}
     </div>
+    <span class="sr-only" role="status">{url ? "The image is ready" : "Making the image"}</span>
 
     <Dialog.Footer>
       {#if file && url}
@@ -144,7 +156,6 @@
           class={buttonVariants({ variant: canShare ? "outline" : "default" })}
           href={url}
           download={file.name}
-          onclick={() => toast.success("Image saved.")}
         >
           <Download aria-hidden="true" />
           Save image

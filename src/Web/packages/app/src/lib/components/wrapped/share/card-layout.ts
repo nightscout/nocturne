@@ -2,7 +2,7 @@
 // 2D context. Nothing here reads the DOM: the caller measures text and resolves the paints.
 import { CHAPTERS, type ChapterId } from "../engine/chapters.svelte.js";
 import type { Build, BuildContext, FieldDot, Paint } from "../engine/dot-field.svelte.js";
-import { makeStars, type Rgb } from "../engine/field.js";
+import { makeStars, mixRgb, type Rgb } from "../engine/field.js";
 import type { CardFigure, CardSummary, CardText } from "./card-text.svelte.js";
 
 export const CARD = {
@@ -24,7 +24,9 @@ const MIN_PLOT_HEIGHT = 240;
 const STAR_SIZE = 2.4;
 const WORDMARK = "Nocturne";
 
-const INK: Rgb = [248, 250, 252];
+/** The card's type: ink, and muted ink at this alpha. */
+export const INK: Rgb = [248, 250, 252];
+export const MUTED_ALPHA = 0.74;
 
 export type Family = "brand" | "body";
 export type Tone = "ink" | "muted" | "accent";
@@ -69,6 +71,8 @@ export interface CardLayout {
   height: number;
   chapter: ChapterId;
   lines: CardLine[];
+  /** The card's words in reading order, without its frame: the image's text alternative. */
+  text: string;
   /** The box the slide's chart was scaled into, or null when the card has none. */
   plot: Rect | null;
   dots: CardDot[];
@@ -132,6 +136,9 @@ interface Block {
 
 const emptyBlock = (): Block => ({ lines: [], height: 0 });
 
+/** The smallest a paragraph shrinks to fit its widest word. */
+const MIN_TEXT_SCALE = 0.25;
+
 function run(text: string, style: RunStyle, measure: Measure): TextRun {
   return { ...style, text, width: measure(text, fontOf(style)) };
 }
@@ -146,7 +153,8 @@ function closeLine(runs: TextRun[], measure: Measure): { runs: TextRun[]; width:
 
 /**
  * Words set one after another and broken into lines no wider than `maxWidth`, at the first of
- * `scales` (of the styles' sizes) that fits in `maxLines` with no word wider than the line.
+ * `scales` (of the styles' sizes) that fits in `maxLines` with no word wider than the line. Past
+ * the last scale it keeps the lines it has, made smaller until the widest word fits.
  */
 function paragraph(
   parts: readonly { text: string; style: RunStyle }[],
@@ -163,11 +171,11 @@ function paragraph(
     });
     const lines: TextRun[][] = [[]];
     let width = 0;
-    let fits = true;
+    let widest = 0;
     for (const word of words) {
       const line = lines[lines.length - 1]!;
       const bare = measure(word.text.trimEnd(), fontOf(word));
-      if (bare > maxWidth) fits = false;
+      widest = Math.max(widest, bare);
       if (line.length > 0 && width + bare > maxWidth) {
         lines.push([]);
         width = 0;
@@ -176,8 +184,13 @@ function paragraph(
       lines[lines.length - 1]!.push(word);
       width += word.width;
     }
+    const fits = widest <= maxWidth;
     const last = k === scales.length - 1;
     if (!last && (!fits || lines.length > opts.maxLines)) continue;
+    if (!fits && scale > MIN_TEXT_SCALE) {
+      const smaller = Math.max(MIN_TEXT_SCALE, scale * (maxWidth / widest) * 0.98);
+      return paragraph(parts, maxWidth, measure, { ...opts, scales: [smaller] });
+    }
 
     const block = emptyBlock();
     for (const raw of lines) {
@@ -240,9 +253,13 @@ const FIGURE_UNIT: RunStyle = { size: 56, weight: 600, family: "body", tone: "in
 const LABEL: RunStyle = { size: 42, weight: 500, family: "body", tone: "muted" };
 const OVER: RunStyle = { size: 52, weight: 220, family: "brand", tone: "muted" };
 
-function leadBlock(text: CardText, width: number, measure: Measure): Block {
+const LEAD_SCALES = [1, 0.88, 0.76, 0.66];
+/** Smaller lead sizes, tried one by one when a card's words alone overrun it. */
+const LEAD_OVERRUN_SCALES = [0.6, 0.54, 0.48, 0.42];
+
+function leadBlock(text: CardText, width: number, measure: Measure, scales: readonly number[] = LEAD_SCALES): Block {
   const parts = markParts(text.lead, text.marks).map((p) => ({ text: p.text, style: p.accent ? LEAD_MARK : LEAD }));
-  return paragraph(parts, width, measure, { lineHeight: 1.14, maxLines: 5, scales: [1, 0.88, 0.76, 0.66], align: "left" });
+  return paragraph(parts, width, measure, { lineHeight: 1.14, maxLines: 5, scales, align: "left" });
 }
 
 /** One figure: the line over it, the value with its unit beside it, and the line under it. */
@@ -291,6 +308,13 @@ function frame(title: string, chapter: ChapterId, measure: Measure): CardLine[] 
     { runs: [mark], x: (CARD.w - mark.width) / 2 + 14, y: 1838, width: mark.width },
   ];
 }
+
+/** The words of `lines`, a line at a time. */
+const spoken = (lines: readonly CardLine[]) =>
+  lines
+    .map((line) => line.runs.map((r) => r.text).join("").trim())
+    .filter(Boolean)
+    .join(" ");
 
 /** The small accent dot beside the wordmark. */
 function wordmarkDot(lines: readonly CardLine[]): CardDot {
@@ -345,15 +369,26 @@ export function placeDots(input: CardBase, rect: Rect | null, scale: number): Ca
 export function layoutSlideCard(input: SlideCardInput): CardLayout {
   const { text, measure } = input;
   const inner = CARD.w - CARD.pad * 2;
-  const lead = leadBlock(text, inner, measure);
-  const figures = figureBlock(text.figures, inner, measure);
-  const above = text.figureFirst ? stack([figures, lead], 24) : lead;
-  const below = text.figureFirst ? emptyBlock() : figures;
-
   const space = CARD.bottom - CARD.top;
+  const figures = figureBlock(text.figures, inner, measure);
+  const words = (scales: readonly number[]) => {
+    const lead = leadBlock(text, inner, measure, scales);
+    const above = text.figureFirst ? stack([figures, lead], 24) : lead;
+    const below = text.figureFirst ? emptyBlock() : figures;
+    const height = above.height + (below.height > 0 ? CARD.gap + below.height : 0);
+    return { above, below, height };
+  };
+
+  // The chart only takes the room the words leave, so only the words alone can overrun the card.
+  let set = words(LEAD_SCALES);
+  for (const scale of LEAD_OVERRUN_SCALES) {
+    if (set.height <= space) break;
+    set = words([scale]);
+  }
+  const { above, below } = set;
   const room = space - above.height - below.height - CARD.gap * 2;
   const fit = fitPlot(input.plot, { w: inner, h: room });
-  const total = above.height + (fit ? CARD.gap + fit.h : 0) + (below.height > 0 ? CARD.gap + below.height : 0);
+  const total = set.height + (fit ? CARD.gap + fit.h : 0);
 
   let y = CARD.top + Math.max(0, (space - total) / 2);
   const lines = offset(above, CARD.pad, y);
@@ -372,6 +407,7 @@ export function layoutSlideCard(input: SlideCardInput): CardLayout {
     height: CARD.h,
     chapter: input.chapter,
     lines: [...chrome, ...lines],
+    text: `${input.title}. ${spoken(lines)}`,
     plot: rect,
     dots: [...placeDots(input, rect, fit?.s ?? 1), wordmarkDot(chrome)],
   };
@@ -436,6 +472,7 @@ export function layoutSummaryCard(input: SummaryCardInput): CardLayout {
     height: CARD.h,
     chapter: input.chapter,
     lines: [...chrome, ...lines],
+    text: `${input.title}. ${spoken(lines)}`,
     plot: rect,
     dots: [...placeDots(input, rect, fit?.s ?? 1), wordmarkDot(chrome)],
   };
@@ -466,32 +503,78 @@ const css = ([r, g, b]: Rgb, a = 1) => `rgb(${r | 0} ${g | 0} ${b | 0} / ${a})`;
 
 function toneColour(tone: Tone, paints: Record<Paint, Rgb>): string {
   if (tone === "accent") return css(paints.accent);
-  return tone === "muted" ? css(INK, 0.74) : css(INK);
+  return tone === "muted" ? css(INK, MUTED_ALPHA) : css(INK);
 }
 
-/** The chapter's sky: its gradient, and the glow low on the horizon. */
+/** The sky's gradient: top, then mid at this share of the height, then low at the bottom. */
+const SKY_MID = 0.58;
+/** The glow low on the horizon: an ellipse centred below the card's bottom edge. */
+const GLOW = { x: CARD.w * 0.64, y: CARD.h * 1.06, rx: CARD.w * 0.95, ry: CARD.h * 0.42, fade: 0.65 };
+const glowAlpha = (light: number) => 0.45 + light * 0.55;
+/**
+ * The night blue laid over the sky, deeper toward the bottom, so white type holds its contrast on
+ * the light chapters. A sky gets all of it from Growth's light up, and less the darker it is.
+ */
+const SCRIM: Rgb = [14, 21, 52];
+const SCRIM_STOPS: readonly (readonly [number, number])[] = [
+  [0, 0.5],
+  [0.4, 0.5],
+  [1, 0.7],
+];
+const scrimStrength = (light: number) => Math.min(1, light / 0.25);
+
+const hexRgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
+
+function scrimAlpha(t: number): number {
+  for (let i = 1; i < SCRIM_STOPS.length; i++) {
+    const [t0, a0] = SCRIM_STOPS[i - 1]!;
+    const [t1, a1] = SCRIM_STOPS[i]!;
+    if (t <= t1) return a0 + (a1 - a0) * ((t - t0) / (t1 - t0));
+  }
+  return SCRIM_STOPS[SCRIM_STOPS.length - 1]![1];
+}
+
+/** The colour {@link drawCard} paints the sky at one point of the card, as its contrast is checked. */
+export function skyColourAt(chapter: ChapterId, x: number, y: number): Rgb {
+  const sky = CHAPTERS[chapter].sky;
+  const t = Math.min(1, Math.max(0, y / CARD.h));
+  let c = t <= SKY_MID
+    ? mixRgb(hexRgb(sky.top), hexRgb(sky.mid), t / SKY_MID)
+    : mixRgb(hexRgb(sky.mid), hexRgb(sky.low), (t - SKY_MID) / (1 - SKY_MID));
+  const d = Math.hypot(x - GLOW.x, (y - GLOW.y) * (GLOW.rx / GLOW.ry)) / GLOW.rx;
+  c = mixRgb(c, hexRgb(sky.glow), Math.max(0, 1 - d / GLOW.fade) * glowAlpha(sky.light));
+  return mixRgb(c, SCRIM, scrimAlpha(t) * scrimStrength(sky.light));
+}
+
+/** The chapter's sky: its gradient, the glow low on the horizon, and the scrim over both. */
 function drawSky(g: CardCanvas, chapter: ChapterId) {
   const sky = CHAPTERS[chapter].sky;
   const gradient = g.createLinearGradient(0, 0, 0, CARD.h);
   gradient.addColorStop(0, sky.top);
-  gradient.addColorStop(0.58, sky.mid);
+  gradient.addColorStop(SKY_MID, sky.mid);
   gradient.addColorStop(1, sky.low);
   g.fillStyle = gradient;
   g.globalAlpha = 1;
   g.fillRect(0, 0, CARD.w, CARD.h);
 
-  const rx = CARD.w * 0.95;
-  const ry = CARD.h * 0.42;
   g.save();
-  g.translate(CARD.w * 0.64, CARD.h * 1.06);
-  g.scale(1, ry / rx);
-  const glow = g.createRadialGradient(0, 0, 0, 0, 0, rx);
+  g.translate(GLOW.x, GLOW.y);
+  g.scale(1, GLOW.ry / GLOW.rx);
+  const glow = g.createRadialGradient(0, 0, 0, 0, 0, GLOW.rx);
   glow.addColorStop(0, sky.glow);
-  glow.addColorStop(0.65, `${sky.glow}00`);
-  g.globalAlpha = 0.45 + sky.light * 0.55;
+  glow.addColorStop(GLOW.fade, `${sky.glow}00`);
+  g.globalAlpha = glowAlpha(sky.light);
   g.fillStyle = glow;
-  g.fillRect(-rx, -rx, rx * 2, rx * 2);
+  g.fillRect(-GLOW.rx, -GLOW.rx, GLOW.rx * 2, GLOW.rx * 2);
   g.restore();
+
+  const strength = scrimStrength(sky.light);
+  if (strength <= 0) return;
+  const scrim = g.createLinearGradient(0, 0, 0, CARD.h);
+  for (const [at, alpha] of SCRIM_STOPS) scrim.addColorStop(at, css(SCRIM, alpha * strength));
+  g.globalAlpha = 1;
+  g.fillStyle = scrim;
+  g.fillRect(0, 0, CARD.w, CARD.h);
 }
 
 /** Draws a laid-out card. `paints` are the theme's colours, as the dot field resolves them. */

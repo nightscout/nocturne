@@ -8,9 +8,10 @@
     type WrappedStory,
   } from "@nocturne/api-client";
   import { countUp } from "../engine/count-up.js";
-  import { plot, type Paint } from "../engine/dot-field.svelte.js";
+  import { plot } from "../engine/dot-field.svelte.js";
   import type { SlideEntry } from "../engine/story.js";
-  import { BACK, backX, recoveries, waffle100, waffles } from "../formations/formations.js";
+  import { BACK, backX, recoveries } from "../formations/formations.js";
+  import { growthDotsPerPoint, growthFocus, growthWaffle } from "../formations/growth-formations.js";
   import { growthFigureName } from "./names.svelte.js";
   import { glucoseText, numberText, storyView } from "./story-format.js";
 
@@ -32,24 +33,6 @@
     return () => clearTimeout(timer);
   });
 
-  /** The colour of a share of time; null for a figure that is not a share of time. */
-  function shareFocus(figure: WrappedGrowthFigure | undefined): Paint | null {
-    switch (figure) {
-      case WrappedGrowthFigure.TimeInRange:
-        return "range";
-      case WrappedGrowthFigure.TimeAbove:
-        return "high";
-      case WrappedGrowthFigure.TimeVeryHigh:
-        return "vhigh";
-      case WrappedGrowthFigure.TimeBelow:
-        return "low";
-      default:
-        return null;
-    }
-  }
-
-  /** GMI is drawn a dot per 0.1%, CV a dot per percentage point. */
-  const dotsPerPoint = (figure: WrappedGrowthFigure | undefined) => (figure === WrappedGrowthFigure.Gmi ? 10 : 1);
   const figureText = (figure: WrappedGrowthFigure | undefined, value: number) =>
     `${numberText(value, figure === WrappedGrowthFigure.Gmi ? 1 : 0)}%`;
 </script>
@@ -58,14 +41,9 @@
   {@const growth = slide.growth}
   {@const from = growth.from ?? 0}
   {@const to = growth.to ?? 0}
-  {@const focus = shareFocus(growth.figure)}
-  {@const per = dotsPerPoint(growth.figure)}
-  {@const build = focus
-    ? waffle100(later ? to : from, focus)
-    : waffles([
-        { n: Math.round(from * per), c: "white", a: 0.45 },
-        { n: Math.round(to * per), c: "accent" },
-      ], 10)}
+  {@const focus = growthFocus(growth.figure)}
+  {@const per = growthDotsPerPoint(growth.figure)}
+  {@const build = growthWaffle(growth, later)}
   <div class="slide-body">
     <p class="lead rise">
       {growthFigureName(growth.figure, view.unit)} went from <em>{figureText(growth.figure, from)}</em> to

@@ -9,7 +9,19 @@ const remote = vi.hoisted(() => ({
   marks: [] as unknown[],
   marksFail: false,
   asked: 0,
+  marksAsked: 0,
+  /** While set, idle callbacks wait in `waiting` until the test runs them. */
+  holdIdle: false,
+  waiting: [] as (() => void)[],
   updateStatus: vi.fn(),
+}));
+
+vi.mock("#lib/utils/when-idle.js", () => ({
+  whenIdle: (callback: () => void) => {
+    if (remote.holdIdle) remote.waiting.push(callback);
+    else queueMicrotask(callback);
+    return () => {};
+  },
 }));
 
 vi.mock("#lib/api/generated/wrappeds.generated.remote.js", () => ({
@@ -20,7 +32,10 @@ vi.mock("#lib/api/generated/wrappeds.generated.remote.js", () => ({
 }));
 
 vi.mock("#lib/api/generated/coachMarks.generated.remote.js", () => ({
-  getAll: () => (remote.marksFail ? remoteQueryError(new Error("offline")) : remoteQuery(() => remote.marks)),
+  getAll: () => {
+    remote.marksAsked += 1;
+    return remote.marksFail ? remoteQueryError(new Error("offline")) : remoteQuery(() => remote.marks);
+  },
   updateStatus: (arg: unknown) => remote.updateStatus(arg),
 }));
 
@@ -42,6 +57,9 @@ beforeEach(() => {
   remote.marks = [];
   remote.marksFail = false;
   remote.asked = 0;
+  remote.marksAsked = 0;
+  remote.holdIdle = false;
+  remote.waiting = [];
   remote.updateStatus.mockReset().mockResolvedValue(undefined);
 });
 
@@ -50,7 +68,21 @@ describe("WrappedEntryCard", () => {
     render(WrappedEntryCard);
 
     await expect.element(card()).toHaveTextContent(/Your 2026 in review is ready/);
+    await expect.element(card()).toHaveTextContent(/See what went well in 2026\./);
     await expect.element(card().getByRole("link")).toHaveAttribute("href", "/wrapped");
+  });
+
+  it("asks nothing until the page is idle", async () => {
+    remote.holdIdle = true;
+    render(WrappedEntryCard);
+
+    await expect.poll(() => remote.waiting.length).toBe(1);
+    expect(remote.asked).toBe(0);
+    expect(remote.marksAsked).toBe(0);
+
+    remote.waiting.splice(0).forEach((run) => run());
+    await expect.element(card()).toBeVisible();
+    expect(remote.asked).toBe(1);
   });
 
   it("still offers it when the coach marks cannot be read", async () => {
@@ -66,6 +98,7 @@ describe("WrappedEntryCard", () => {
 
     await expect.poll(() => remote.asked).toBe(1);
     await expect.element(card()).not.toBeInTheDocument();
+    expect(remote.marksAsked).toBe(0);
   });
 
   it("stays away when there is not enough data", async () => {
@@ -89,6 +122,29 @@ describe("WrappedEntryCard", () => {
     render(WrappedEntryCard);
 
     await expect.element(card()).toHaveTextContent(/Your 2026 in review is ready/);
+  });
+
+  it("announces the final story after the year to date was dismissed", async () => {
+    remote.availability = { ...open(), final: true };
+    remote.marks = [{ id: "m1", markKey: "wrapped.entry.2026", status: "dismissed" }];
+    render(WrappedEntryCard);
+
+    await card().getByRole("button", { name: "Dismiss year in review" }).click();
+
+    await expect.element(card()).not.toBeInTheDocument();
+    expect(remote.updateStatus).toHaveBeenCalledWith({
+      key: "wrapped.entry.2026.final",
+      request: { status: "dismissed" },
+    });
+  });
+
+  it("stays away once the final story was dismissed", async () => {
+    remote.availability = { ...open(), final: true };
+    remote.marks = [{ id: "m1", markKey: "wrapped.entry.2026.final", status: "dismissed" }];
+    render(WrappedEntryCard);
+
+    await expect.poll(() => remote.marksAsked).toBe(1);
+    await expect.element(card()).not.toBeInTheDocument();
   });
 
   it("hides at once on dismissal and keeps the dismissal for that year", async () => {
@@ -119,5 +175,6 @@ describe("WrappedEntryCard", () => {
 
     await expect.element(card()).not.toBeInTheDocument();
     expect(remote.asked).toBe(0);
+    expect(remote.marksAsked).toBe(0);
   });
 });
