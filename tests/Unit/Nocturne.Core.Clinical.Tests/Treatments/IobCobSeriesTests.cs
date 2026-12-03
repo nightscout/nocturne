@@ -256,6 +256,63 @@ public class IobCobSeriesTests
         Assert.True(withoutDia[^1].Iob > 0);
     }
 
+    private static TherapySnapshot SnapshotWithDia(double? dia) => new(
+        dia: dia,
+        carbsPerHour: 30.0,
+        timezone: null,
+        ccpPercentage: null,
+        ccpTimeshiftMs: 0,
+        sensitivityEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 95.0 }],
+        carbRatioEntries: null);
+
+    private static TherapyTimeline ChangingAt(long mills, double? before, double? after) =>
+        new([
+            new TherapySegment(TimelineStart, mills, SnapshotWithDia(before)),
+            new TherapySegment(mills, Now + 1, SnapshotWithDia(after)),
+        ]);
+
+    [Fact]
+    public void AnEarlierTicksLongerDia_ReachesABolusTheDiaAtTheEndDoesNot()
+    {
+        var timeline = ChangingAt(Now - 2 * 60 * Minute, before: 6, after: 3);
+        var bolus = BolusAt(Now - 8 * 60 * Minute);
+
+        var ticks = IobCobSeries.Build(
+            Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, [bolus], [], [], PumpSuspensions.None,
+            timeline, Flat(1.0), null, Now - 4 * 60 * Minute, Now, Now, 60 * Minute);
+
+        var first = ticks[0];
+        var expected = Calculator.CalcBolus(bolus, timeline.SnapshotAt(first.Mills), first.Mills).IobContrib;
+        Assert.True(expected > 0);
+        Assert.Equal(Math.Round(expected, 3), first.Iob!.Value, 9);
+        Assert.Equal(0.0, ticks[^1].Iob);
+    }
+
+    [Fact]
+    public void ASegmentStartingAtTheLastTick_GovernsIt()
+    {
+        var timeline = ChangingAt(Now, before: 3, after: null);
+
+        var ticks = IobCobSeries.Build(
+            Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, [BolusAt(Now - 5 * 60 * Minute)], [], [],
+            PumpSuspensions.None, timeline, Flat(1.0), null, Now - 60 * Minute, Now, Now, 60 * Minute);
+
+        Assert.Null(ticks[^1].Iob);
+    }
+
+    [Fact]
+    public void ATickUnderNoDia_ReadsABolusWithoutACurveAsUnknown_WhenTheDiaAtTheEndIsShorter()
+    {
+        var timeline = ChangingAt(Now - 2 * 60 * Minute, before: null, after: 3);
+
+        var ticks = IobCobSeries.Build(
+            Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, [BolusAt(Now - 9 * 60 * Minute)], [], [],
+            PumpSuspensions.None, timeline, Flat(1.0), null, Now - 4 * 60 * Minute, Now, Now, 60 * Minute);
+
+        Assert.Null(ticks[0].Iob);
+        Assert.Equal(0.0, ticks[^1].Iob);
+    }
+
     [Fact]
     public void NoDia_ADeviceTick_KeepsTheDevicesIob()
     {

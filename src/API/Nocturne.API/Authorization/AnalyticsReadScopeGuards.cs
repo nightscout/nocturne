@@ -68,6 +68,7 @@ internal static class ChartDataReadScopeGuard
         {
             data.IobSeries = [];
             data.CobSeries = [];
+            data.NoInsulinActionTime = false;
             data.BasalSeries = [];
             data.BolusMarkers = [];
             data.CarbMarkers = [];
@@ -138,6 +139,7 @@ internal static class RetrospectiveReadScopeGuard
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead))
         {
+            data.NoInsulinActionTime = false;
             data.Iob = null;
             data.Cob = null;
             data.Basal = null;
