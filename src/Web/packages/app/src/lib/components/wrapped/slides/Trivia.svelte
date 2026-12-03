@@ -21,6 +21,7 @@
     type FineScale,
   } from "../formations/trivia-formations.js";
   import { formatList } from "#lib/utils/formatting.js";
+  import SlideBody from "./SlideBody.svelte";
   import {
     clockText,
     dateOfDay,
@@ -65,134 +66,134 @@
   {@const never = slide.neverSeen}
   {@const scale = IN_RANGE[mgdl ? "mgdl" : "mmol"]}
   {@const value = never.value ?? 0}
-  <div class="slide-body">
-    <p class="lead rise">In range, your glucose hit every number <em>but one</em>.</p>
+  <SlideBody>
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">In range, your glucose hit every number <em>but one</em>.</p>
     <div class="plot hist" use:plot={{ slide: entry, build: countHistogram(scale, never, toMgdl) }}>
-      <div class="gap rise" style:--d="1600ms" style:left="{fineX(scale, value) * 100}%">
-        <span class="caption">{shownText(value, view.unit)}</span>
+      <div class="gap wrapped-rise left-(--left)" style:--d="1600ms" style:--left="{fineX(scale, value) * 100}%">
+        <span class="text-wrapped-caption font-medium text-(--story-ink)/64">{shownText(value, view.unit)}</span>
       </div>
-      <div class="axis caption rise" style:--d="1500ms">
-        {#each scale.ticks as v (v)}<span style:left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span>{/each}
+      <div class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
+        {#each scale.ticks as v (v)}<span class="left-(--left)" style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span>{/each}
       </div>
     </div>
-    <p class="body rise" style:--d="1900ms">
+    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1900ms">
       From {shownText(scale.lo, view.unit)} to {shownText(scale.hi, view.unit)} {view.unitLabel}, there are
       {numberText(never.of ?? 0)} values. You got {numberText(never.seen ?? 0)} of them.
       <strong>{shownText(value, view.unit)} {view.unitLabel}</strong> never came up. Each column is one value, as tall as the count
       of readings that showed it. The dots are a sample of your readings.
     </p>
-  </div>
+  </SlideBody>
 {:else if slide.kind === WrappedSlideKind.DateMatch && slide.dateMatch}
   {@const match = slide.dateMatch}
   {@const example = dateOfDay(view, match.example?.day)}
-  <div class="slide-body">
-    <p class="lead rise">Your glucose hit the date <em>{numberText(match.count ?? 0)} times</em>.</p>
+  <SlideBody>
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">Your glucose hit the date <em>{numberText(match.count ?? 0)} times</em>.</p>
     <div class="plot dates" use:plot={{ slide: entry, build: dateMatch(view.days, match.days ?? []) }}>
-      <div class="date-ticks caption rise" style:--d="1500ms">
-        {#each [1, 10, 20, 31] as d (d)}<span style:left="{((d - 0.5) / 31) * 100}%">{d}</span>{/each}
+      <div class="date-ticks text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
+        {#each [1, 10, 20, 31] as d (d)}<span class="left-(--left)" style:--left="{((d - 0.5) / 31) * 100}%">{d}</span>{/each}
       </div>
-      <div class="month-letters caption rise" style:--d="1500ms">
+      <div class="month-letters text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
         {#each Array.from({ length: 12 }, (_, i) => i + 1) as m (m)}<span>{monthText(m, "narrow")}</span>{/each}
       </div>
     </div>
-    <p class="body rise" style:--d="1800ms">
+    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
       Like {shownText(match.example?.value ?? 0, view.unit)} {view.unitLabel} on {dayMonthText(example)}: day {example.getDate()},
       month {example.getMonth() + 1}. Each dot is one day of your year, a month to a row. The bright ones are the days it
       happened.
     </p>
-  </div>
+  </SlideBody>
 {:else if slide.kind === WrappedSlideKind.Milestone && slide.milestone}
   {@const milestone = slide.milestone}
   {@const at = parseLocalDateTime(milestone.at)}
-  <div class="slide-body">
-    <p class="lead rise">
+  <SlideBody>
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
       Reading number {numberText(milestone.nth ?? 0)} came at <em>{clockText(minuteOfDay(at), view.hour12)}</em> on
       {weekdayDateText(at)}.
     </p>
     <div class="plot figure" use:plot={{ slide: entry, build: digits(numberText(milestone.nth ?? 0), { weight: 700, c: "accent" }) }}></div>
-    <p class="body rise" style:--d="1800ms">
+    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
       It was <strong>{glucoseText(milestone.mgdl ?? 0, view.unit)} {view.unitLabel}</strong>.
     </p>
-  </div>
+  </SlideBody>
 {:else if slide.kind === WrappedSlideKind.RepeatedDigits && slide.repeatedDigits}
   {@const repeated = slide.repeatedDigits}
   {@const scale = REPEAT[mgdl ? "mgdl" : "mmol"]}
   {@const values = repeated.values ?? []}
   {@const labels = (repeated.labels ?? []).filter((v) => v >= scale.lo && v <= scale.hi)}
   {@const times = repeated.times ?? 0}
-  <div class="slide-body">
+  <SlideBody>
     {#if mgdl}
-      <p class="lead rise">
+      <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
         Your glucose read the same both ways
         <em><span use:countUp={{ to: times, ms: 1800, delay: 300 }}>{numberText(times)}</span> times</em>.
       </p>
     {:else}
-      <p class="lead rise">
+      <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
         <em>{formatList(values.map((v) => shownText(v, view.unit)))}</em> came up
         <span use:countUp={{ to: times, ms: 1800, delay: 300 }}>{numberText(times)}</span> times.
       </p>
     {/if}
     <div class="plot hist" use:plot={{ slide: entry, build: countHistogram(scale, repeated, toMgdl, values) }}>
       {#each labels as v (v)}
-        <span class="lit-label caption rise" style:--d="1600ms" style:left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span>
+        <span class="lit-label text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise left-(--left)" style:--d="1600ms" style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span>
       {/each}
-      <div class="axis caption rise" style:--d="1500ms">
-        {#each scale.ticks as v (v)}<span style:left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span>{/each}
+      <div class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
+        {#each scale.ticks as v (v)}<span class="left-(--left)" style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span>{/each}
       </div>
     </div>
     {#if mgdl}
-      <p class="body rise" style:--d="1900ms">
+      <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1900ms">
         Like {formatList(labels.slice(0, 2).map((v) => shownText(v, view.unit)))}. Each column is one value in {view.unitLabel}, as
         tall as the count of readings that showed it. The bright columns are the values that read the same from each end.
       </p>
     {:else}
-      <p class="body rise" style:--d="1900ms">
+      <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1900ms">
         Each column is one value in {view.unitLabel}, as tall as the count of readings that showed it. The bright columns are the
         values with the same digit two times.
       </p>
     {/if}
-  </div>
+  </SlideBody>
 {:else if slide.kind === WrappedSlideKind.FiveInARow && slide.fiveInARow}
   {@const five = slide.fiveInARow}
   {@const example = five.example}
-  <div class="slide-body">
-    <p class="lead rise">Five readings in a row, all the same. <em>{numberText(five.count ?? 0)} times</em>.</p>
+  <SlideBody>
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">Five readings in a row, all the same. <em>{numberText(five.count ?? 0)} times</em>.</p>
     <div class="plot dashes" use:plot={{ slide: entry, build: fiveInARow(five.runs ?? [], toMgdl) }}>
       <div
-        class="band rise"
+        class="band wrapped-rise top-(--top) bottom-(--bottom)"
         style:--d="1500ms"
-        style:top="{(1 - level(view.range.high, FIVE.lo, FIVE.hi)) * 100}%"
-        style:bottom="{level(view.range.low, FIVE.lo, FIVE.hi) * 100}%"
+        style:--top="{(1 - level(view.range.high, FIVE.lo, FIVE.hi)) * 100}%"
+        style:--bottom="{level(view.range.low, FIVE.lo, FIVE.hi) * 100}%"
       ></div>
-      <div class="hours caption rise" style:--d="1500ms">
+      <div class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
         {#each [0, 6, 12, 18, 24] as hour (hour)}<span>{hourText(hour, view.hour12)}</span>{/each}
       </div>
     </div>
-    <p class="body rise" style:--d="1800ms">
+    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
       Each bright dash is a run of readings with no change, at its time of day.
       {#if example}
         The longest: {numberText(example.length ?? 0)} readings at {shownText(example.value ?? 0, view.unit)} {view.unitLabel}, from
         {clockText(example.minute ?? 0, view.hour12)} on {weekdayDateText(dateOfDay(view, example.day))}.
       {/if}
     </p>
-  </div>
+  </SlideBody>
 {:else if slide.kind === WrappedSlideKind.NoonMidnight && slide.noonMidnight}
   {@const noon = slide.noonMidnight}
-  <div class="slide-body">
-    <p class="lead rise">On <em>{numberText(noon.count ?? 0)} days</em>, noon matched midnight.</p>
+  <SlideBody>
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">On <em>{numberText(noon.count ?? 0)} days</em>, noon matched midnight.</p>
     <div class="plot square" use:plot={{ slide: entry, build: noonMidnight(noon.pairs ?? [], noon.matchedDays ?? []) }}>
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" class="rise" style:--d="1500ms">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" class="wrapped-rise" style:--d="1500ms">
         <line x1="0" y1="100" x2="100" y2="0" class="diagonal" />
       </svg>
-      <span class="x-label caption rise" style:--d="1500ms">
+      <span class="x-label text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
         At {hourText(0, view.hour12)}, {glucoseText(NOON.lo, view.unit)} to {glucoseText(NOON.hi, view.unit)} {view.unitLabel}
       </span>
-      <span class="y-label caption rise" style:--d="1500ms">At {hourText(12, view.hour12)}</span>
+      <span class="y-label text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">At {hourText(12, view.hour12)}</span>
     </div>
-    <p class="body rise" style:--d="1800ms">
+    <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
       Each dot is one day, placed by its readings at midnight and at noon. On the bright ones, the two were the same.
     </p>
-  </div>
+  </SlideBody>
 {/if}
 
 <style>

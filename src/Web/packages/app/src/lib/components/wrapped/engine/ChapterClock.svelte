@@ -12,7 +12,7 @@
   {#each glyphs as glyph (glyph.key)}
     {#if glyph.digit}
       <span class="digit" aria-hidden="true">
-        <span class="reel" style:transform="translateY(-{Number(glyph.ch) * 10}%)">
+        <span class="reel translate-y-(--roll)" style:--roll="-{Number(glyph.ch) * 10}%">
           {#each reel as d (d)}<span>{d}</span>{/each}
         </span>
       </span>
@@ -40,7 +40,7 @@
   .reel {
     display: flex;
     flex-direction: column;
-    transition: transform 1.2s cubic-bezier(0.65, 0, 0.35, 1);
+    transition: translate 1.2s cubic-bezier(0.65, 0, 0.35, 1);
   }
   .reel span {
     height: 1em;

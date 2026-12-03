@@ -1,4 +1,5 @@
 import type { PaletteId } from "water-ui";
+import { isOneOf } from "#lib/utils/type-guards.js";
 
 /** The API's `WrappedChapter` names, in story order. */
 export const CHAPTER_IDS = [
@@ -118,7 +119,7 @@ export const CHAPTERS: Record<ChapterId, ChapterLook> = {
 };
 
 export function isChapterId(value: unknown): value is ChapterId {
-  return typeof value === "string" && (CHAPTER_IDS as readonly string[]).includes(value);
+  return isOneOf(CHAPTER_IDS, value);
 }
 
 /** Built per call so wuchale reads them in the current locale. */

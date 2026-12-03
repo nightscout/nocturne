@@ -19,7 +19,7 @@
   <span class="hour" use:plot={{ slide, build: digits(clock, { weight: 300 }) }}>
     <span class="sr-only">{clock}</span>
   </span>
-  <h2 class="title rise" style:--d="700ms">{chapterTitle(chapter)}</h2>
+  <h2 class="title wrapped-rise" style:--d="700ms">{chapterTitle(chapter)}</h2>
 </div>
 
 <style>
