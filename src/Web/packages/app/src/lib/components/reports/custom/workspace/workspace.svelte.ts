@@ -1240,7 +1240,6 @@ function endMinute(window: { fromMinute: number; toMinute: number }): number {
     : window.toMinute;
 }
 
-
 /** The event window as words that begin a sentence: "60 minutes before to 5 hours after". */
 export function windowText(before: number, after: number): string {
   return before === 0

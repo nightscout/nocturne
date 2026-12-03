@@ -11,7 +11,7 @@ import {
 	offeredTemplates as offeredFrom,
 	draftCondition,
 	draftIssue,
-  lifespanText,
+	lifespanText,
 	newDraft as draftOf,
 	suggestName,
 	templateDescription,
@@ -73,15 +73,15 @@ function bodyOf(draft: ReturnType<typeof newDraft>) {
 }
 
 describe("a tracker's lifespan", () => {
-  it.each([
-    [24, "1 day"],
-    [48, "2 days"],
-    [0, "0 days"],
-    [1, "1 hour"],
-    [36, "36 hours"],
-  ])("writes %i hours as %s", (hours, text) => {
-    expect(lifespanText(hours)).toBe(text);
-  });
+	it.each([
+		[24, "1 day"],
+		[48, "2 days"],
+		[0, "0 days"],
+		[1, "1 hour"],
+		[36, "36 hours"],
+	])("writes %i hours as %s", (hours, text) => {
+		expect(lifespanText(hours)).toBe(text);
+	});
 });
 
 describe("alert wizard templates", () => {

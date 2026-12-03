@@ -233,18 +233,9 @@
             <span id="{key}-about" class="block text-xs text-muted-foreground">
               <span class="block">{signalDescription(id)}</span>
               <span class="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
-                <span>
-                  Views: {formatList(
-                    lenses.map((l) => lensLabel(l)),
-                    "unit"
-                  )}
-                </span>
-                {#if e.upTo !== null}<span>
-                    Up to {wholeDaysText(e.upTo)}
-                  </span>{/if}
-                {#if presence.get(id) === "none"}<span>
-                    No data in this range
-                  </span>{/if}
+                <span>Views: {formatList(lenses.map((l) => lensLabel(l)), "unit")}</span>
+                {#if e.upTo !== null}<span>Up to {wholeDaysText(e.upTo)}</span>{/if}
+                {#if presence.get(id) === "none"}<span>No data in this range</span>{/if}
                 {#if e.accessReason}<span>{e.accessReason}</span>{/if}
               </span>
             </span>
@@ -290,9 +281,7 @@
           </div>
           {#if e.otherLenses.length > 0 && source.placeInRange(id, e.otherLenses[0]) !== null}
             <p class="text-xs text-muted-foreground">
-              The view shows at most {wholeDaysText(
-                source.placeInRange(id, e.otherLenses[0]) ?? 0
-              )} with this signal.
+              The view shows at most {wholeDaysText(source.placeInRange(id, e.otherLenses[0]) ?? 0)} with this signal.
             </p>
           {/if}
           {#if e.reason}<p class="text-xs text-muted-foreground">{e.reason}</p>{/if}
@@ -367,34 +356,25 @@
       {results === null ? "" : found.length === 1 ? "1 signal found." : `${found.length} signals found.`}
     </p>
     {#if needs.length > 0}
+    <div class="divide-y divide-border rounded-md border border-border bg-muted/50 text-sm">
+    {#each needs as need (need.hours)}
       <div
-        class="divide-y divide-border rounded-md border border-border bg-muted/50 text-sm"
+        id={needId(need.hours)}
+        class="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+        data-testid="range-need"
       >
-        {#each needs as need (need.hours)}
-          <div
-            id={needId(need.hours)}
-            class="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
-            data-testid="range-need"
-          >
-            <span>
-              {need.signals.length === 1
-                ? "1 signal needs"
-                : `${need.signals.length} signals need`}
-              {wholeDaysText(need.hours)} or less.
-            </span>
-            {#if need.preset}
-              <Button
-                variant="outline"
-                size="touch-sm"
-                onclick={() => useRange(need.preset?.hours ?? 0)}
-                data-testid="use-range"
-              >
-                Use {rangeLabel(need.preset.id)}
-              </Button>
-            {/if}
-          </div>
-        {/each}
+        <span>
+          {need.signals.length === 1 ? "1 signal needs" : `${need.signals.length} signals need`}
+          {wholeDaysText(need.hours)} or less.
+        </span>
+        {#if need.preset}
+          <Button variant="outline" size="touch-sm" onclick={() => useRange(need.preset?.hours ?? 0)} data-testid="use-range">
+            Use {rangeLabel(need.preset.id)}
+          </Button>
+        {/if}
       </div>
+    {/each}
+    </div>
     {/if}
     {#each shared as reason, i (reason)}
       <p id="catalogue-shared-{i}" class="text-xs text-muted-foreground">{reason}</p>

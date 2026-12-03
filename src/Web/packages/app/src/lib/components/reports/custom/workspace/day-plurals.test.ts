@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { minutesText } from "#lib/utils/count-phrases.svelte.js";
 import { wholeDaysText } from "./vocabulary-words.svelte.js";
 import { lastRangeText, rangeText } from "./workspace.svelte.js";
 
@@ -9,6 +10,13 @@ describe("a day count in a report phrase", () => {
     [72, "3 days"],
   ])("writes %i hours as %s", (hours, text) => {
     expect(wholeDaysText(hours)).toBe(text);
+  });
+
+  it.each([
+    [1440, "1 day"],
+    [4320, "3 days"],
+  ])("writes %i minutes as %s", (minutes, text) => {
+    expect(minutesText(minutes)).toBe(text);
   });
 
   it.each([

@@ -14,6 +14,7 @@
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Plus from "@lucide/svelte/icons/plus";
   import Trash2 from "@lucide/svelte/icons/trash-2";
+  import { minutesText } from "#lib/utils/count-phrases.svelte.js";
   import { describe } from "./describe.js";
   import {
     CALCULATED_OPS,
@@ -21,7 +22,6 @@
     WINDOWS,
     givenSources,
     opLabel,
-    windowWords,
     type CalculatedOp,
     type GivenLayer,
   } from "./given.svelte.js";
@@ -72,7 +72,7 @@
   function rangeWords(value: string): string {
     if (value === "chart") return "Same as the chart";
     const preset = report.vocab.rangePresets.find((p) => String(p.hours) === value);
-    return preset ? rangeLabel(preset.id) : windowWords(Number(value) * 60);
+    return preset ? rangeLabel(preset.id) : minutesText(Number(value) * 60);
   }
 </script>
 
@@ -214,11 +214,19 @@
         {#if windowed}
           <div class="space-y-1">
             <Label for="{id}-window" variant="option">Over</Label>
-            <Select.Root type="single" value={String(minutes)} onValueChange={(v) => v && (minutes = Number(v))}>
-              <Select.Trigger id="{id}-window" size="sm" class="w-full">{windowWords(minutes)}</Select.Trigger>
+            <Select.Root
+              type="single"
+              value={String(minutes)}
+              onValueChange={(v) => v && (minutes = Number(v))}
+            >
+              <Select.Trigger id="{id}-window" size="sm" class="w-full">
+                {minutesText(minutes)}
+              </Select.Trigger>
               <Select.Content>
                 {#each WINDOWS as w (w)}
-                  <Select.Item value={String(w)} label={windowWords(w)}>{windowWords(w)}</Select.Item>
+                  <Select.Item value={String(w)} label={minutesText(w)}>
+                    {minutesText(w)}
+                  </Select.Item>
                 {/each}
               </Select.Content>
             </Select.Root>

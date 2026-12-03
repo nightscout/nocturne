@@ -10,8 +10,11 @@ describe("minutesText", () => {
     [60, "1 hour"],
     [90, "90 minutes"],
     [120, "2 hours"],
-    [1440, "24 hours"],
-    [2880, "48 hours"],
+    [1439, "1,439 minutes"],
+    [1440, "1 day"],
+    [1500, "25 hours"],
+    [2880, "2 days"],
+    [10080, "7 days"],
   ])("writes %i minutes as %s", (minutes, text) => {
     expect(minutesText(minutes)).toBe(text);
   });

@@ -7,11 +7,7 @@ import {
 	type TrackerDefinitionDto,
 } from "@nocturne/api-client";
 import { bg, bgLabel, time } from "#lib/utils/formatting.js";
-import {
-  daysText,
-  hoursText,
-  minutesText,
-} from "#lib/utils/count-phrases.svelte.js";
+import { daysText, hoursText, minutesText } from "#lib/utils/count-phrases.svelte.js";
 import { ratePerMinuteText, summarizeCondition } from "../summarizeCondition.svelte";
 import {
 	browserTimeZone,
@@ -429,5 +425,5 @@ function clockText(hhmm: string): string {
 
 /** A tracker's lifespan: in days when it is a whole number of them. */
 export function lifespanText(hours: number): string {
-  return hours % 24 === 0 ? daysText(hours / 24) : hoursText(hours);
+	return hours % 24 === 0 ? daysText(hours / 24) : hoursText(hours);
 }
