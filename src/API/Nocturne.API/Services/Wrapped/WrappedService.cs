@@ -20,7 +20,8 @@ namespace Nocturne.API.Services.Wrapped;
 /// <param name="HasAccount">
 /// A signed-in member or their credential rather than a share or a guest link, so may see who else has access.
 /// </param>
-public sealed record WrappedCaller(Guid? SubjectId, IReadOnlySet<string> Scopes, bool HasAccount);
+/// <param name="HistoryClamped">The caller may read only the last 24 hours, so gets no year.</param>
+public sealed record WrappedCaller(Guid? SubjectId, IReadOnlySet<string> Scopes, bool HasAccount, bool HistoryClamped);
 
 public interface IWrappedService
 {
@@ -124,7 +125,7 @@ public sealed class WrappedService(
     {
         if (readContext.IsShare)
             return WrappedUnavailableReason.PublicShare;
-        if (readContext.IsHistoryClamped)
+        if (caller.HistoryClamped)
             return WrappedUnavailableReason.HistoryLimited;
         return WrappedAccess.Of(caller.Scopes, caller.HasAccount).Glucose ? null : WrappedUnavailableReason.NoGlucoseAccess;
     }

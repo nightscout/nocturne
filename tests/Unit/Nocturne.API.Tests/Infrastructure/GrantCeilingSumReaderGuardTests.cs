@@ -93,6 +93,7 @@ public class GrantCeilingSumReaderGuardTests
         ["src/API/Nocturne.API/Controllers/V4/Profiles/ProfileHistoryController.cs"] = (Reads.AccessCheck, "redacts what the caller may not read"),
         ["src/API/Nocturne.API/Controllers/V4/Profiles/UISettingsController.cs"] = (Reads.AccessCheck, "gates a settings section on its read scope"),
         ["src/API/Nocturne.API/Controllers/V4/TenantAdmin/RejectedUploadsController.cs"] = (Reads.AccessCheck, "refuses a clamped caller a history read"),
+        ["src/API/Nocturne.API/Controllers/V4/Wrapped/WrappedController.cs"] = (Reads.AccessCheck, "reads the sources the caller may read and refuses a clamped caller the year"),
         ["src/API/Nocturne.API/Extensions/HttpContextExtensions.cs"] = (Reads.Accessor, "defines the readers and the ceiling's fallback"),
         ["src/API/Nocturne.API/Hubs/HubAuthorization.cs"] = (Reads.AccessCheck, "carries the connection's scopes to its hub checks"),
         ["src/API/Nocturne.API/Hubs/OverviewHub.cs"] = (Reads.AccessCheck, "admits the caller's own overview"),

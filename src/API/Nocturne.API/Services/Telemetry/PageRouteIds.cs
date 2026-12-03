@@ -111,6 +111,7 @@ public static class PageRouteIds
         "/(authenticated)/tools/packing/list",
         "/(authenticated)/trackers",
         "/(authenticated)/trackers/new",
+        "/(authenticated)/wrapped",
         "/(fullscreen)/connect/prelude",
         "/(fullscreen)/connect/xdrip",
         "/(legal)/privacy",
