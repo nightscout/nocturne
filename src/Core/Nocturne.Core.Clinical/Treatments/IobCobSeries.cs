@@ -37,9 +37,9 @@ public readonly record struct IobCobTick(
 /// indices that advance with each tick: only boluses and temp basals within DIA hours of the tick
 /// contribute to IOB, and only carb intakes within 6 hours to COB, so the inner-loop work is
 /// O(ticks + active window) rather than O(ticks × treatments). The window is the longest DIA in
-/// play: the timeline's at <c>endTime</c> or the DIA of any bolus's or temp basal's own curve
-/// (<see cref="IobCalculator.CurveDia"/>), which the calculator reads in preference. With no DIA at
-/// <c>endTime</c> the timeline's part is <see cref="DailyProfileCalculator.ActingMs"/>, the look-back
+/// play: the timeline's longest over <c>[startTime, endTime]</c> or the DIA of any bolus's or temp basal's own curve
+/// (<see cref="IobCalculator.CurveDia"/>), which the calculator reads in preference. Where the timeline
+/// has no DIA its part is <see cref="DailyProfileCalculator.ActingMs"/>, the look-back
 /// insulin is read over, so insulin with no curve leaves every tick it could reach unknown. Temp basals and pump suspensions count as delivered
 /// (<see cref="StatisticsService.ClipOverlappingTempBasals"/>), one still running up to now or the
 /// window's end, whichever comes first,
@@ -95,12 +95,16 @@ public static class IobCobSeries
             .ToList();
         var sortedTempBasals = StatisticsService.ClipOverlappingTempBasals(tempBasals ?? [], suspensions, Math.Min(endTime, nowMills));
 
-        var timelineDia = timeline.SnapshotAt(endTime).Dia;
-        var diaHours = timelineDia ?? DailyProfileCalculator.ActingMs / 3_600_000.0;
+        const double actingHours = DailyProfileCalculator.ActingMs / 3_600_000.0;
+        var diaHours = timeline.Segments
+            .Where(s => s.EndMills > startTime && s.StartMills <= endTime)
+            .Select(s => s.Snapshot.Dia ?? actingHours)
+            .DefaultIfEmpty(timeline.SnapshotAt(endTime).Dia ?? actingHours)
+            .Max();
         foreach (var context in sortedBoluses.Select(b => b.InsulinContext)
                      .Concat(sortedTempBasals.Select(p => p.InsulinContext)))
         {
-            diaHours = Math.Max(diaHours, IobCalculator.CurveDia(context, timelineDia) ?? 0);
+            diaHours = Math.Max(diaHours, IobCalculator.CurveDia(context, null) ?? 0);
         }
         var diaMs = (long)(diaHours * 60 * 60 * 1000);
 

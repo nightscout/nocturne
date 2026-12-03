@@ -17,6 +17,9 @@ const thresholds = { low: 70, high: 180, veryLow: 54, veryHigh: 250, glucoseYMax
 const props = (style: Partial<Props["style"]> = {}, rest: Partial<Props> = {}): Props => ({
   chartData: transformChartData({
     maxBasalRate: 0,
+    maxIob: 0,
+    minIob: 0,
+    maxCob: 0,
     glucoseData: readings,
     thresholds,
   }),
@@ -60,6 +63,9 @@ describe("PlotSnapshot", () => {
         {
           chartData: transformChartData({
             maxBasalRate: 0,
+            maxIob: 0,
+            minIob: 0,
+            maxCob: 0,
             glucoseData: twoDays,
             thresholds,
           }),

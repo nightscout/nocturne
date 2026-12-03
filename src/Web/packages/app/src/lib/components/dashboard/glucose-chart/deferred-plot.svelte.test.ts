@@ -11,6 +11,9 @@ vi.mock("#lib/api/chart-data.remote.js", () => ({
   getChartData: vi.fn(async () =>
     (await import("@nocturne/charts/core")).transformChartData({
       maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
     })
   ),
 }));

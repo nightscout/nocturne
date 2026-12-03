@@ -41,6 +41,7 @@ function chartData(
     minIob: 0,
     maxCob: 0,
     maxBasalRate: 0,
+    noInsulinActionTime: false,
     ...overrides,
   };
 }
@@ -135,6 +136,60 @@ describe("replaceWindow", () => {
   const T = (iso: string) => new Date(iso);
   const start = T("2026-08-29T10:00:00Z").getTime();
   const bolus = (iso: string, insulin: number) => ({ time: T(iso), insulin }) as never;
+
+  describe("the reason an IOB is unknown", () => {
+    const point = (iso: string, value: number | null) => ({
+      time: T(iso),
+      value,
+    });
+
+    it("clears when the refreshed window has no unknown IOB", () => {
+      const current = chartData({
+        iobSeries: [
+          point("2026-08-29T09:00:00Z", 1),
+          point("2026-08-29T10:30:00Z", null),
+        ],
+        noInsulinActionTime: true,
+      });
+      const recent = chartData({
+        iobSeries: [point("2026-08-29T10:30:00Z", 1.2)],
+      });
+
+      expect(replaceWindow(current, recent, start).noInsulinActionTime).toBe(
+        false
+      );
+    });
+
+    it("holds while an older point outside the window is still unknown", () => {
+      const current = chartData({
+        iobSeries: [
+          point("2026-08-29T09:00:00Z", null),
+          point("2026-08-29T10:30:00Z", 1),
+        ],
+      });
+      const recent = chartData({
+        iobSeries: [point("2026-08-29T10:30:00Z", 1.2)],
+      });
+
+      expect(replaceWindow(current, recent, start).noInsulinActionTime).toBe(
+        true
+      );
+    });
+
+    it("is set by an unknown point the refresh brings", () => {
+      const current = chartData({
+        iobSeries: [point("2026-08-29T10:30:00Z", 1)],
+      });
+      const recent = chartData({
+        iobSeries: [point("2026-08-29T10:30:00Z", null)],
+        noInsulinActionTime: true,
+      });
+
+      expect(replaceWindow(current, recent, start).noInsulinActionTime).toBe(
+        true
+      );
+    });
+  });
 
   it("shows a bolus moved within the window once", () => {
     const current = chartData({ bolusMarkers: [bolus("2026-08-29T10:00:00Z", 2)] });

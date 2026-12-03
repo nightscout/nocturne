@@ -161,9 +161,10 @@ export interface DashboardChartDataDto {
 	cobSeries?: TimeSeriesPointDto[];
 	basalSeries?: BasalPointDto[];
 	maxBasalRate: number;
-	minIob?: number;
-	maxIob?: number;
-	maxCob?: number;
+	minIob: number;
+	maxIob: number;
+	maxCob: number;
+	noInsulinActionTime?: boolean;
 	glucoseData?: GlucosePointDto[];
 	thresholds?: ChartThresholdsDto;
 	bolusMarkers?: BolusMarkerDto[];

@@ -15,6 +15,9 @@ describe("@nocturne/charts GlucoseChart", () => {
   it("draws the plot and the legend from data and labels", async () => {
     const data = transformChartData({
       maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
       glucoseData: Array.from({ length: 36 }, (_, i) => ({
         time: start + i * 5 * 60 * 1000,
         sgv: 90 + i * 5,

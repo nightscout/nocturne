@@ -246,9 +246,12 @@ export interface ChartDataView {
   readonly basalData: ChartBasalPoint[];
   readonly scheduledBasalData: ScheduledBasalPoint[];
   readonly hasScheduledBasal: boolean;
-  readonly maxIOB: number;
-  readonly minIOB: number;
-  readonly maxBasalRate: number;
+  /** The server's axis limits; undefined until it answers. */
+  readonly maxIOB: number | undefined;
+  readonly minIOB: number | undefined;
+  readonly maxBasalRate: number | undefined;
+  /** Whether an unknown IOB in `iobData` is unknown because no insulin action time is set. */
+  readonly noInsulinActionTime: boolean;
 
   // Thresholds
   readonly thresholds: ChartThresholds;
@@ -370,9 +373,10 @@ export function createChartDataView(
   const iobData = $derived(serverChartData?.iobSeries ?? []);
   const cobData = $derived(serverChartData?.cobSeries ?? []);
   const basalData = $derived(serverChartData?.basalSeries ?? []);
-  const maxIOB = $derived(serverChartData?.maxIob ?? 3);
-  const minIOB = $derived(serverChartData?.minIob ?? 0);
-  const maxBasalRate = $derived(serverChartData?.maxBasalRate ?? 0);
+  const maxIOB = $derived(serverChartData?.maxIob);
+  const minIOB = $derived(serverChartData?.minIob);
+  const maxBasalRate = $derived(serverChartData?.maxBasalRate);
+  const noInsulinActionTime = $derived(serverChartData?.noInsulinActionTime === true);
 
   // A run that ends where no schedule covers the next point gets a closing point at
   // that time, as BasalTrack does for its delivery runs: curveStepAfter draws a step
@@ -750,6 +754,9 @@ export function createChartDataView(
     },
     get maxBasalRate() {
       return maxBasalRate;
+    },
+    get noInsulinActionTime() {
+      return noInsulinActionTime;
     },
     get thresholds() {
       return resolvedThresholds;

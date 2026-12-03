@@ -45,9 +45,10 @@ export function transformChartData(data: DashboardChartDataDto) {
       strokeColor: resolveChartColor(p.strokeColor ?? "insulin-basal"),
     })),
     maxBasalRate: data.maxBasalRate,
-    maxIob: data.maxIob ?? 5.0,
-    minIob: data.minIob ?? 0,
-    maxCob: data.maxCob ?? 100.0,
+    maxIob: data.maxIob,
+    minIob: data.minIob,
+    maxCob: data.maxCob,
+    noInsulinActionTime: data.noInsulinActionTime === true,
 
     glucoseData: (data.glucoseData ?? []).map((p) => ({
       time: new Date(p.time ?? 0),
