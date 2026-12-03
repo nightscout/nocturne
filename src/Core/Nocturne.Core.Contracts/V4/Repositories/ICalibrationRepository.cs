@@ -46,7 +46,7 @@ public interface ICalibrationRepository : ILegacyKeyedRepository<Calibration>
     /// Retrieve the timestamp of the most recently stored <see cref="Calibration"/>, optionally scoped to a data source.
     /// </summary>
     /// <param name="source">Optional data source filter. Pass <c>null</c> to search across all sources.</param>
-    /// <returns>The latest timestamp, or <c>null</c> if no records exist.</returns>
+    /// <returns>The latest timestamp, or <c>null</c> if none is at or before <paramref name="notAfter"/>.</returns>
     /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     /// <param name="ct">Cancels the read.</param>
     Task<DateTime?> GetLatestTimestampAsync(string? source, DateTime notAfter, CancellationToken ct = default);

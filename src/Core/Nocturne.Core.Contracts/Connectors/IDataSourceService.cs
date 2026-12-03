@@ -146,7 +146,7 @@ public interface IDataSourceService
     /// for a given data source, read as the source's connector resumes from it
     /// (<see cref="Nocturne.Core.Models.DeviceClockSkew.LatestCredible"/>).
     /// </summary>
-    /// <returns>The latest timestamp, or null if no records exist.</returns>
+    /// <returns>The latest timestamp, or null if none is at or before that bound.</returns>
     Task<DateTime?> GetLatestGlucoseTimestampBySourceAsync(
         string dataSource,
         CancellationToken cancellationToken = default

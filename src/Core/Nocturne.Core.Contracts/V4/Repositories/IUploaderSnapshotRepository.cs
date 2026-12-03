@@ -33,7 +33,8 @@ public interface IUploaderSnapshotRepository : ILegacyKeyedRepository<UploaderSn
 
     /// <summary>
     /// Returns the timestamp of the most recent <see cref="UploaderSnapshot"/> for the current
-    /// tenant, optionally scoped to a single connector data source, or <c>null</c> if none exist.
+    /// tenant, optionally scoped to a single connector data source, or <c>null</c> if none is at or
+    /// before <paramref name="notAfter"/>.
     /// When <paramref name="source"/> is non-null, only snapshots with a matching
     /// <see cref="UploaderSnapshot.DataSource"/> are considered.
     /// </summary>

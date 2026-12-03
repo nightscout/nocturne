@@ -100,7 +100,7 @@ public interface IObservedHealthSeriesRepository<T> : IHealthSeriesRepository<T>
     /// <summary>
     /// The latest timestamp written by <paramref name="source"/> at or before <paramref name="notAfter"/>
     /// (a connector's resume watermark, <see cref="DeviceClockSkew.LatestCredible"/>), or <see langword="null"/>
-    /// when that source has written none.
+    /// when that source has written none at or before <paramref name="notAfter"/>.
     /// </summary>
     Task<DateTime?> GetLatestTimestampAsync(string source, DateTime notAfter, CancellationToken ct = default);
 }

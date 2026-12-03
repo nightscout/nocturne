@@ -97,8 +97,8 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
 
     /// <summary>
     /// Returns the timestamp of the most recent <see cref="PumpSnapshot"/> for the current tenant,
-    /// optionally scoped to a single connector data source, or <c>null</c> if none exist. When
-    /// <paramref name="source"/> is non-null, only snapshots with a matching
+    /// optionally scoped to a single connector data source, or <c>null</c> if none is at or before
+    /// <paramref name="notAfter"/>. When <paramref name="source"/> is non-null, only snapshots with a matching
     /// <see cref="PumpSnapshot.DataSource"/> are considered.
     /// </summary>
     /// <param name="source">Optional connector data source filter.</param>

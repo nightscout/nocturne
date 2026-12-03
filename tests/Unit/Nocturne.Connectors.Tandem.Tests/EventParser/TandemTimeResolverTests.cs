@@ -437,7 +437,7 @@ public class TandemTimeResolverTests
     {
         var blob = TandemEventBuilder.ToBase64(new TandemEventBuilder(81, TwoHoursBeforeTheMove, seqNum: 1));
 
-        var statuses = new TandemDeviceStatusMapper(NullLogger.Instance, NewYorkBeforeLosAngelesFromJan15())
+        var statuses = new TandemDeviceStatusMapper(NullLogger.Instance, NewYorkBeforeLosAngelesFromJan15(), "pump")
             .Map(TandemEventDecoder.Decode(blob));
 
         statuses.Select(d => (d.Mills, d.UtcOffset)).Should().Equal((Utc(2026, 1, 15, 3, 0).ToMills(), (int?)-300));

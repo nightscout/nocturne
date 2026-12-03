@@ -125,10 +125,20 @@ public class TandemLegacyIdTests
         new TandemSystemEventMapper(NullLogger.Instance, Time).Map([reset]).Single().OriginalId.Should().Be($"tandem_sysevent_{eventKey}");
         new TandemUserModeMapper(NullLogger.Instance, Time).Map([modeStart, modeStop]).Single().OriginalId
             .Should().Be($"tandem_usermode_{eventKey}_{stopKey}");
-        new TandemDeviceStatusMapper(NullLogger.Instance, Time).Map([dailyBasal]).Single().Id.Should().Be($"tandem_devicestatus_{eventKey}");
+        new TandemDeviceStatusMapper(NullLogger.Instance, Time, "pump-a").Map([dailyBasal]).Single().Id
+            .Should().Be($"tandem_devicestatus_pump-a_{eventKey}");
         bolus.Boluses.Single().LegacyId.Should().Be($"tandem_bolus_{bolusKey}");
         bolus.CarbIntakes.Single().LegacyId.Should().Be($"tandem_carb_{bolusKey}");
         bolus.BolusCalculations.Single().LegacyId.Should().Be($"tandem_boluscalc_{bolusKey}");
+    }
+
+    [Fact]
+    public void The_same_daily_basal_sequence_on_two_pumps_gives_two_status_ids()
+    {
+        var dailyBasal = Ev("""{"eventCode": 81, "sequenceGroup": 0, "sequenceNumber": 447946, "pumpDateTime": "2026-05-18T00:00:00", "eventProperties": {}}""");
+
+        new TandemDeviceStatusMapper(NullLogger.Instance, Time, "pump-a").Map([dailyBasal]).Single().Id
+            .Should().NotBe(new TandemDeviceStatusMapper(NullLogger.Instance, Time, "pump-b").Map([dailyBasal]).Single().Id);
     }
 
     [Fact]

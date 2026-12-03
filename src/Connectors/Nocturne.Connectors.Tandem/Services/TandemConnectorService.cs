@@ -260,7 +260,7 @@ public class TandemConnectorService
         var deviceEvents = new TandemDeviceEventMapper(_logger, time);
         var systemEvents = new TandemSystemEventMapper(_logger, time);
         var userMode = new TandemUserModeMapper(_logger, time);
-        var deviceStatus = new TandemDeviceStatusMapper(_logger, time);
+        var deviceStatus = new TandemDeviceStatusMapper(_logger, time, device.AssignmentId);
 
         // Fetch and decode every window first, then map over the full event set. Bolus
         // reassembly (request messages + completion) and sleep/exercise start/stop pairing can

@@ -723,7 +723,9 @@ public class TandemE2eSyncTests
         (await fixture.RunAsync()).Success.Should().BeTrue();
 
         fixture.Publisher.DeviceStatuses.Select(s => s.Id)
-            .Should().Equal("tandem_devicestatus_447000", "tandem_devicestatus_447000");
+            .Should().Equal(
+                "tandem_devicestatus_e2e-device-assignment-id_447000",
+                "tandem_devicestatus_e2e-device-assignment-id_447000");
     }
 
     [Fact]
