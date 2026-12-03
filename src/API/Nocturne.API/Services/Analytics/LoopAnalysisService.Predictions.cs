@@ -49,7 +49,8 @@ internal sealed partial class LoopAnalysisService
         var carbTask = carbIntakeRepository.GetAsync(lookbackUtc, treatmentsEndUtc, null, null, int.MaxValue, descending: false, ct: ct);
         var spanTask = stateSpanRepository.GetByCategories(MaskCategories, fromUtc, readingsEndUtc, ct);
         var deviceTask = patientDeviceRepository.GetByDateRangeAsync(fromUtc, toUtc, ct);
-        await Task.WhenAll(predictionTask, evidenceTask, glucoseTask, bolusTask, carbTask, spanTask, deviceTask);
+        var marksTask = ExerciseMarksAsync(ct);
+        await Task.WhenAll(predictionTask, evidenceTask, glucoseTask, bolusTask, carbTask, spanTask, deviceTask, marksTask);
 
         var snapshots = LoopCycles.Distinct(await predictionTask, p => p.PredictedStart.ToMills(), p => p.Enacted)
             .Select(PredictionAccuracyCalculator.Parse)
@@ -62,6 +63,7 @@ internal sealed partial class LoopAnalysisService
             : [];
         var sources = MaskSources(
             spans,
+            await marksTask,
             await deviceTask,
             await deviceDates.ResolveAsync(ct),
             LoopStates(await evidenceTask),

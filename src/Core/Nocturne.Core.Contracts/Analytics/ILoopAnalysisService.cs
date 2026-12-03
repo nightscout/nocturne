@@ -47,4 +47,10 @@ public interface ILoopAnalysisService
     /// <param name="definition">The cohorts and window, already narrowed to the caller.</param>
     Task<EventResponseReport> GetEventResponseAsync(
         LoopAnalysisFilter filter, EventResponseDefinition definition, TimeZoneInfo zone, CancellationToken ct = default);
+
+    /// <summary>
+    /// The temporary targets and overrides this request's analysis counts as exercise, read once per
+    /// request: the same marks every page of the request applies.
+    /// </summary>
+    Task<AppliedExerciseAdjustments> GetAppliedExerciseAsync(CancellationToken ct = default);
 }

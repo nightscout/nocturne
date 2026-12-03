@@ -46,7 +46,7 @@ public partial class AnalyticsReadScopeGuardTests
             [
                 .. new[]
                 {
-                    "HistoryClamped", "RangeOutsideHistory", "NarrowerThanHistoryWindow", "TimeZoneUnavailableReason", "PrimaryRange", "ComparisonRange", "AppliedFilters",
+                    "HistoryClamped", "RangeOutsideHistory", "NarrowerThanHistoryWindow", "TimeZoneUnavailableReason", "PrimaryRange", "ComparisonRange", "AppliedFilters", "AppliedExercise",
                     "IgnoredFilters", "WithheldSeries", "UnavailableFilters", "ProfileNames", "WithheldReason", "Rules",
                     "MealAnnouncementRules",
                     "HistoryWindowHours",

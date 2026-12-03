@@ -5,6 +5,7 @@ using Nocturne.API.Controllers.Authentication;
 using Nocturne.API.Controllers.V2;
 using Nocturne.API.Controllers.V4;
 using Nocturne.API.Controllers.V4.Account;
+using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Connectors;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Controllers.V4.Profiles;
@@ -102,6 +103,7 @@ public class DemoSubjectGatedEndpointsTests
         // visitor, and the setting would follow every later one.
         { typeof(GlucoseProcessingSettingsController), nameof(GlucoseProcessingSettingsController.SetPreference) },
         { typeof(GlucoseProcessingSettingsController), nameof(GlucoseProcessingSettingsController.SetSourceDefaults) },
+        { typeof(ExerciseAdjustmentsController), nameof(ExerciseAdjustmentsController.SaveExerciseAdjustments) },
         { typeof(PasskeyController), nameof(PasskeyController.CompleteOnboarding) },
 
         // Completing the CareLink flow writes the signed-in Medtronic username and country into

@@ -123,7 +123,8 @@ public class LoopAnalysisLoopHealthZoneTests
             deviceDates: deviceDates,
             deviceEventRepository: Mock.Of<IDeviceEventRepository>(),
             treatmentFoodRepository: Mock.Of<ITreatmentFoodRepository>(),
-            sleepSessionRepository: Mock.Of<ISleepSessionRepository>());
+            sleepSessionRepository: Mock.Of<ISleepSessionRepository>(),
+            exerciseAdjustmentRepository: Mock.Of<IExerciseAdjustmentRepository>());
 
         await service.GetLoopHealthAsync(
             new LoopAnalysisFilter

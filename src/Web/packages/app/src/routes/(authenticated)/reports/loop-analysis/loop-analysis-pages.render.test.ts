@@ -56,6 +56,12 @@ vi.mock("#lib/hooks/resource-context.svelte.js", async (importOriginal) => ({
 
 import Harness from "./LoopAnalysisHarness.test.svelte";
 
+// The exercise picker reads its list only when opened; these tests never open it.
+vi.mock("#lib/api/generated/exerciseAdjustments.generated.remote.js", () => ({
+  getExerciseAdjustments: () => ({ current: undefined, error: undefined, loading: true }),
+  saveExerciseAdjustments: async () => ({}),
+}));
+
 const PAGES: Record<string, () => Promise<{ default: Component }>> = {
   "daily-profile": () => import("./daily-profile/+page.svelte"),
   "meals-and-events": () => import("./meals-and-events/+page.svelte"),

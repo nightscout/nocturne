@@ -21,6 +21,12 @@ import { loopHealthResponse } from "#lib/components/reports/loop-analysis/loop-h
 import { settingsEvidenceResponse } from "#lib/components/reports/loop-analysis/settings-evidence.test-fixtures.js";
 import Harness from "./LoopAnalysisHarness.test.svelte";
 
+// The exercise picker reads its list only when opened; these tests never open it.
+vi.mock("#lib/api/generated/exerciseAdjustments.generated.remote.js", () => ({
+  getExerciseAdjustments: () => ({ current: undefined, error: undefined, loading: true }),
+  saveExerciseAdjustments: async () => ({}),
+}));
+
 const calls = vi.hoisted(() => ({
   /** Every query each remote function was asked for, by page, or `envelope`. */
   fetched: {} as Record<string, unknown[]>,

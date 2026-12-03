@@ -118,7 +118,8 @@ public class LoopAnalysisServiceReadTests
             deviceDates: DeviceDateClockDoubles.Utc(),
             deviceEventRepository: Mock.Of<IDeviceEventRepository>(),
             treatmentFoodRepository: Mock.Of<ITreatmentFoodRepository>(),
-            sleepSessionRepository: _sleep.Object);
+            sleepSessionRepository: _sleep.Object,
+            exerciseAdjustmentRepository: Mock.Of<IExerciseAdjustmentRepository>());
     }
 
     /// <summary>The reader the CGM coverage is read through, over <see cref="_statistics"/>.</summary>

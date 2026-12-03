@@ -213,6 +213,9 @@ public class V4WriteScopeGatingTests
             ["ShareLinkController"] = NotDataCategory.IdentityAndDelegation,
 
             ["MyFitnessPalSettingsController"] = NotDataCategory.TenantSettingsScope,
+            // Which temporary targets and overrides Loop Analysis counts as exercise: one definition
+            // for the whole tenant, applied to every member's analysis.
+            ["ExerciseAdjustmentsController"] = NotDataCategory.TenantSettingsScope,
             ["WebhookSettingsController"] = NotDataCategory.TenantSettingsScope,
 
             ["CareLinkConnectController"] = NotDataCategory.ConnectorHandlerGuard,
