@@ -88,6 +88,42 @@ public partial class AnalyticsReadScopeGuardTests
             data, [typeof(EventResponseRange)], ["EventResponseRange.From", "EventResponseRange.To"]);
     }
 
+    [Theory]
+    [MemberData(nameof(ScopesWithoutGlucose))]
+    public void LoopAnalysis_Events_WithoutGlucose_WithholdTheCgmCoverageAndTheMealAnnouncement(string[] scopes)
+    {
+        var data = LoopAnalysisReadScopeGuard.Redact(RedactionCoverage.Populated<EventResponseReport>(), Granted(scopes));
+
+        foreach (var range in new[] { data.Primary, data.Comparison! })
+        {
+            range.CgmActivePercent.Should().BeNull("the coverage says where readings existed");
+            range.MealAnnouncement.Should().BeNull("its rises are read off glucose");
+        }
+    }
+
+    [Fact]
+    public void LoopAnalysis_Events_WithoutTreatments_WithholdTheMealAnnouncement_AndKeepTheCgmCoverage()
+    {
+        var data = LoopAnalysisReadScopeGuard.Redact(
+            RedactionCoverage.Populated<EventResponseReport>(), Granted(Scope.GlucoseRead, Scope.DevicesRead));
+
+        foreach (var range in new[] { data.Primary, data.Comparison! })
+        {
+            range.MealAnnouncement.Should().BeNull("it counts carb entries and manual boluses");
+            range.CgmActivePercent.Should().NotBeNull();
+        }
+    }
+
+    [Fact]
+    public void LoopAnalysis_Events_WithGlucoseAndTreatments_KeepTheCgmCoverageAndTheMealAnnouncement()
+    {
+        var data = LoopAnalysisReadScopeGuard.Redact(
+            RedactionCoverage.Populated<EventResponseReport>(), Granted(Scope.GlucoseRead, Scope.TreatmentsRead));
+
+        data.Primary.MealAnnouncement.Should().NotBeNull();
+        data.Primary.CgmActivePercent.Should().NotBeNull();
+    }
+
     [Fact]
     public void LoopAnalysis_Events_WithGlucoseAndDevices_KeepOnlyTheGlucoseSeriesAndTheCounts()
     {
