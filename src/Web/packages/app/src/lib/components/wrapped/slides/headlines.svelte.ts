@@ -3,6 +3,7 @@
 import {
   WrappedGrowthFigure,
   WrappedSlideKind,
+  type WrappedCrewPayload,
   type WrappedSlide,
   type WrappedStory,
 } from "@nocturne/api-client";
@@ -115,12 +116,20 @@ function headline(slide: WrappedSlide, story: WrappedStory): Omit<Headline, "kin
         value: `${numberText(slide.comingBack?.medianMinutes ?? 0)} min`,
       };
     case WrappedSlideKind.Crew:
-      return { label: "Your crew", value: numberText(slide.crew?.total ?? 0) };
+      return { label: "Your crew", value: numberText(crewCount(slide.crew)) };
     case WrappedSlideKind.Lineup:
       return { label: "Your setup", value: slide.lineup?.devices?.[0]?.name ?? "" };
     default:
       return null;
   }
+}
+
+/**
+ * Everyone who followed along: the API's total, which counts past the names it sends, and never
+ * fewer than those names.
+ */
+export function crewCount(crew: WrappedCrewPayload | undefined): number {
+  return Math.max(crew?.total ?? 0, crew?.people?.length ?? 0);
 }
 
 /** The coda's headline facts, in the order the API ranked them. */

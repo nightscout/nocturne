@@ -415,7 +415,7 @@ describe("the vessel", () => {
   it("fills to the share of its height, at one dot size whatever the volume", () => {
     const dots = makeDots(366);
     const rows = vesselRows(dots.length);
-    const quarter = placed(vessel(vesselFor(50).fill)(ctx(dots)));
+    const quarter = placed(vessel(vesselFor(2500).fill)(ctx(dots)));
     const full = placed(vessel(1)(ctx(dots)));
     expect(full).toHaveLength(rows * 18);
     expect(Math.abs(quarter.length - full.length / 4)).toBeLessThanOrEqual(18);

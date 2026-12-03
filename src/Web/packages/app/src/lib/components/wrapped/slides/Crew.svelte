@@ -5,6 +5,7 @@
   import type { SlideEntry } from "../engine/story.js";
   import { plural } from "#lib/utils/plural.js";
   import SlideBody from "./SlideBody.svelte";
+  import { crewCount } from "./headlines.svelte.js";
   import { deviceKindLabel } from "./names.svelte.js";
   import { dayMonthText, dayMonthYearText, numberText, parseIsoDate, storyView } from "./story-format.js";
 
@@ -22,7 +23,7 @@
 {#if slide.kind === WrappedSlideKind.Crew && slide.crew}
   {@const crew = slide.crew}
   {@const people = crew.people ?? []}
-  {@const total = crew.total ?? 0}
+  {@const total = crewCount(crew)}
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise"><em>{plural(total, ["# person", "# people"])}</em> followed along this year.</p>
     <ul class="people" class:many={people.length > 4}>

@@ -114,6 +114,7 @@ const PAYLOADS: Partial<Record<WrappedSlideKind, Omit<WrappedSlide, "kind" | "ch
   [K.Crew]: {
     crew: {
       people: [{ name: "Alex Moreno" }, { name: "Sam Okafor" }, { name: "Priya Shah" }],
+      total: 3,
       alerts: 40,
       hero: { name: "Sam Okafor", times: 30, medianSeconds: 45 },
     },
@@ -370,6 +371,12 @@ describe.each(UNITS)("what a card may show, in $unit", ({ unit, meals, hidden })
     const text = cardWords(K.Crew);
     expect(text).toContain("3 people");
     for (const name of ["Alex", "Moreno", "Sam", "Okafor", "Priya", "Shah"]) expect(text).not.toContain(name);
+  });
+
+  it("never counts fewer people than the names it holds", () => {
+    const crew = { ...PAYLOADS[K.Crew]!.crew, total: 0 } as WrappedCrewPayload;
+    const text = words(layoutSlideCard({ ...base, text: cardText({ kind: K.Crew, crew } as WrappedSlide, inUnit)!, plot: null }));
+    expect(text).toContain("3 people");
   });
 
   it("counts everyone who followed, past the names the story holds", () => {
