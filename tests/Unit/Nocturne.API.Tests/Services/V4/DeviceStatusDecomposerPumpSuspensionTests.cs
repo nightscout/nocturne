@@ -416,4 +416,44 @@ public class DeviceStatusDecomposerPumpSuspensionTests
 
         Suspensions.Should().HaveCount(2).And.OnlyContain(span => span.EndTimestamp == Noon);
     }
+
+    /// <summary>
+    /// A resume already folded ends a suspension that starts at the instant of the one it ended, when that
+    /// suspension was stored after the first fold; a suspension that starts later stays open.
+    /// </summary>
+    [Fact]
+    public async Task AResumeThatEndedASuspension_StillEndsOneStartingAtTheSameInstant()
+    {
+        Stored(Noon, suspended: true);
+        OpenSuspension("first", Noon).EndTimestamp = Noon.AddHours(1);
+        OpenSuspension("same", Noon);
+        OpenSuspension("later", Noon.AddMinutes(30));
+
+        await _decomposer.DecomposeBatchAsync(
+            [MakeDeviceStatus("legacy-resume-b", Noon.AddHours(1), suspended: false)], null, WriteOrigin.Live);
+
+        Suspensions.Select(s => (s.OriginalId, s.EndTimestamp)).Should().BeEquivalentTo(
+            [("first", (DateTime?)Noon.AddHours(1)), ("same", (DateTime?)Noon.AddHours(1)), ("later", (DateTime?)null)]);
+    }
+
+    /// <summary>
+    /// Of the suspensions a resume already ended, the latest start is the reach: an open one that starts at it
+    /// is ended too, and one that starts after it is not.
+    /// </summary>
+    [Fact]
+    public async Task AResumeThatEndedSuspensionsStartingApart_EndsAnOpenOneAtTheLatestStart()
+    {
+        var early = Noon.AddHours(-1);
+        var late = early.AddSeconds(2);
+        Stored(early, suspended: true);
+        OpenSuspension("early", early).EndTimestamp = Noon;
+        OpenSuspension("late", late).EndTimestamp = Noon;
+        OpenSuspension("late-mate", late);
+        OpenSuspension("after", late.AddSeconds(1));
+
+        await _decomposer.DecomposeBatchAsync([MakeDeviceStatus("legacy-resume-c", Noon, suspended: false)], null, WriteOrigin.Live);
+
+        Suspensions.Select(s => (s.OriginalId, s.EndTimestamp)).Should().BeEquivalentTo(
+            [("early", (DateTime?)Noon), ("late", (DateTime?)Noon), ("late-mate", (DateTime?)Noon), ("after", (DateTime?)null)]);
+    }
 }

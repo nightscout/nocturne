@@ -1263,15 +1263,19 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             return [.. overtaken, span];
         }
 
-        // A Suspended span already ending where this transition ends one means this resume was folded before.
-        if (pumpModes.Any(s => PumpModeLines.IsSuspension(s.State) && transition.Ended(s, openerOf(s))))
-            return [];
+        // A Suspended span already ending where this transition ends one means this resume was folded before:
+        // it ends only the open ones that start no later than that one.
+        var endedHere = PumpModeSpanClock.LatestEndedStart(pumpModes, PumpModeLines.IsSuspension, transition, openerOf);
 
         // Every open span the resume reaches is ended, not just one: leftover duplicates (created
         // before the open-guard above, or by concurrent decomposition) would keep the pump latched
         // "suspended".
-        DateTime? EndAt(StateSpan s) => PumpModeSpanClock.EndAt(s, transition, openerOf(s));
+        DateTime? EndAt(StateSpan s) =>
+            endedHere is { } reach && s.StartTimestamp > TimeBounds.Earlier(transitionAt, reach) ? null : PumpModeSpanClock.EndAt(s, transition, openerOf(s));
         var ended = End(PumpModeSpanClock.OpenAfterRelease(pumpModes, PumpModeLines.IsSuspension, EndAt), EndAt, spans);
+        if (endedHere is not null)
+            return ended;
+
         // One ended at its own start was overtaken, not resumed.
         if (ended.Any(s => s.StartTimestamp <= transitionAt || s.EndTimestamp > s.StartTimestamp))
             return ended;

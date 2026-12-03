@@ -155,6 +155,16 @@ internal static class PumpModeSpanClock
         return NoEarlierThanStart(open, transition.ArrivedAt!.Value);
     }
 
+    /// <summary>
+    /// The start of the latest of <paramref name="spans"/> on <paramref name="reads"/> that <paramref name="transition"/>
+    /// already ended, null when it ended none: a resume folded before. Suspensions that start at the same instant
+    /// as that one, whose opening arrived after the first fold, are still open then, and the fold ends only those
+    /// that start no later than it.
+    /// </summary>
+    public static DateTime? LatestEndedStart(
+        IEnumerable<StateSpan> spans, Func<string?, bool> reads, Transition transition, Func<StateSpan, Transition?> openerOf) =>
+        spans.Where(s => reads(s.State) && transition.Ended(s, openerOf(s))).Max(s => (DateTime?)s.StartTimestamp);
+
     private static DateTime NoEarlierThanStart(StateSpan open, DateTime end) =>
         TimeBounds.Later(end, open.StartTimestamp);
 
