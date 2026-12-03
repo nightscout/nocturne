@@ -1933,9 +1933,8 @@ msgstr "<0/> Wiederherstellungscodes kopieren"
 msgid "Last pump sync"
 msgstr "Letzte Pumpen-Synchronisierung"
 
-#: src/lib/components/reports/BasalRateChart.svelte
-msgid "BASAL"
-msgstr "BASAL"
+#~ msgid "BASAL"
+#~ msgstr "BASAL"
 
 #~ msgid "Add Element"
 #~ msgstr "Element hinzufügen"
@@ -5454,14 +5453,11 @@ msgstr "Keine Basal- oder Bolusbehandlungen in diesem Zeitraum gefunden"
 
 #. 0: basalRate.toFixed(2)
 #. 0: basalRate.toFixed(2)
-#. 0: defaultRate.toFixed(2)
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/GlucoseInspectionDialog.svelte
-#: src/lib/components/reports/BasalRateChart.svelte
 msgid "{0} U/hr"
 msgstr "{0} U/h"
 
-#: src/lib/components/reports/BasalRateChart.svelte
 #: src/lib/components/reports/BasalRatePercentileChart.svelte
 msgid "No basal data available"
 msgstr "Keine Basaldaten verfügbar"

@@ -3,7 +3,11 @@ import { page, userEvent } from "vitest/browser";
 import { describe, it, expect, vi, afterEach } from "vitest";
 
 vi.mock("#lib/api/chart-data.remote.js", () => ({
-  getChartData: vi.fn(async () => (await import("@nocturne/charts/core")).transformChartData({})),
+  getChartData: vi.fn(async () =>
+    (await import("@nocturne/charts/core")).transformChartData({
+      maxBasalRate: 0,
+    })
+  ),
 }));
 vi.mock("#lib/api/predictions.remote.js", () => ({
   getPredictions: vi.fn(async () => null),

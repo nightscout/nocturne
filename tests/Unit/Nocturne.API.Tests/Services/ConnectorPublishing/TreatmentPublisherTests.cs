@@ -937,6 +937,9 @@ public class TreatmentPublisherTests
             r => r.CreateAsync(It.Is<PatientInsulin>(pi => pi.IsPrimary == expectedPrimary),
                 It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Once);
+        _mockPatientInsulinRepository.Verify(
+            r => r.SetPrimaryAsync(records[0].InsulinContext!.PatientInsulinId, It.IsAny<CancellationToken>()),
+            expectedPrimary ? Times.Once() : Times.Never());
     }
 
     [Fact]
@@ -991,6 +994,203 @@ public class TreatmentPublisherTests
 
         // Should resolve to the existing ID
         records[0].InsulinContext!.PatientInsulinId.Should().Be(existingInsulinId);
+    }
+
+    [Fact]
+    public async Task PublishBasalInjectionsAsync_ANameMatchWithNoCurveTakesThePersonsInsulinCurve()
+    {
+        var semglee = new PatientInsulin
+        {
+            Id = Guid.NewGuid(),
+            Name = "Semglee",
+            Role = InsulinRole.Basal,
+            IsCurrent = true,
+            Dia = 20.0,
+            Peak = 300,
+            Curve = "bilinear",
+            Concentration = 200,
+        };
+        var records = await PublishSemgleeAsync(semglee, contextDia: 0);
+
+        records[0].InsulinContext.Should().BeEquivalentTo(new TreatmentInsulinContext
+        {
+            PatientInsulinId = semglee.Id,
+            InsulinName = "Semglee",
+            Dia = 20.0,
+            Peak = 300,
+            Curve = "bilinear",
+            Concentration = 200,
+        });
+    }
+
+    [Fact]
+    public async Task PublishBasalInjectionsAsync_ANameMatchHoldingTheInventedLantusCurveIsNotCopied()
+    {
+        var semglee = new PatientInsulin
+        {
+            Id = Guid.NewGuid(),
+            Name = "Semglee",
+            Role = InsulinRole.Basal,
+            IsCurrent = true,
+            Dia = 24.0,
+            Peak = 480,
+            Curve = "bilinear",
+            Concentration = 100,
+        };
+        var records = await PublishSemgleeAsync(semglee, contextDia: 0);
+
+        records[0].InsulinContext!.PatientInsulinId.Should().Be(semglee.Id);
+        records[0].InsulinContext!.Dia.Should().Be(0);
+        records[0].InsulinContext!.Peak.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_ANameMatchHoldingTheInventedHumalogCurveIsNotCopied()
+    {
+        var admelog = new PatientInsulin
+        {
+            Id = Guid.NewGuid(),
+            Name = "Admelog",
+            Role = InsulinRole.Bolus,
+            IsCurrent = true,
+            Dia = 4.0,
+            Peak = 75,
+            Curve = "rapid-acting",
+            Concentration = 100,
+        };
+        _mockPatientInsulinRepository
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([admelog]);
+        _mockBolusRepository
+            .Setup(r => r.BulkCreateAsync(It.IsAny<IEnumerable<Bolus>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Bolus> records, WriteOrigin _, CancellationToken _) => [.. records]);
+        var bolus = new Bolus
+        {
+            Id = Guid.NewGuid(),
+            Timestamp = DateTime.UtcNow,
+            Insulin = 3,
+            DataSource = "glooko-connector",
+            InsulinContext = new TreatmentInsulinContext { PatientInsulinId = Guid.Empty, InsulinName = "Admelog", Dia = 0, Peak = 0 },
+        };
+
+        await _publisher.PublishBolusesAsync([bolus], "glooko-connector", WriteOrigin.Live);
+
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(admelog.Id);
+        bolus.InsulinContext!.Dia.Should().Be(0);
+        bolus.InsulinContext!.Peak.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task PublishBasalInjectionsAsync_ANameMatchWithItsOwnCurveKeepsIt()
+    {
+        var semglee = new PatientInsulin
+        {
+            Id = Guid.NewGuid(),
+            Name = "Semglee",
+            Role = InsulinRole.Basal,
+            IsCurrent = true,
+            Dia = 20.0,
+            Peak = 300,
+            Curve = "bilinear",
+            Concentration = 200,
+        };
+        var records = await PublishSemgleeAsync(semglee, contextDia: 24.0);
+
+        records[0].InsulinContext!.PatientInsulinId.Should().Be(semglee.Id);
+        records[0].InsulinContext!.Dia.Should().Be(24.0);
+        records[0].InsulinContext!.Peak.Should().Be(480);
+        records[0].InsulinContext!.Concentration.Should().Be(100);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task PublishBasalInjectionsAsync_AnAutoCreatedInsulinIsNotPrimaryWhileACurrentPrimarySharesItsRole(
+        bool primaryIsCurrent, bool expectedPrimary)
+    {
+        _mockPatientInsulinRepository
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new PatientInsulin
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "Levemir (Insulin Detemir)",
+                    Role = InsulinRole.Basal,
+                    IsCurrent = primaryIsCurrent,
+                    IsPrimary = true,
+                    Dia = 18.0,
+                },
+            ]);
+        _mockPatientInsulinRepository
+            .Setup(r => r.CreateAsync(It.IsAny<PatientInsulin>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((PatientInsulin m, WriteOrigin _, CancellationToken _) => m);
+        _mockBasalInjectionRepository
+            .Setup(r => r.BulkCreateAsync(It.IsAny<IEnumerable<BasalInjection>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<BasalInjection> records, WriteOrigin _, CancellationToken _) => [.. records]);
+
+        var injection = new BasalInjection
+        {
+            Id = Guid.NewGuid(),
+            Timestamp = DateTime.UtcNow,
+            Units = 22,
+            DataSource = "glooko-connector",
+            InsulinContext = new TreatmentInsulinContext
+            {
+                PatientInsulinId = Guid.Empty,
+                InsulinName = "Tresiba (Insulin Degludec)",
+                Dia = 42.0,
+                Peak = 660,
+            },
+        };
+
+        await _publisher.PublishBasalInjectionsAsync([injection], "glooko-connector", WriteOrigin.Live);
+
+        _mockPatientInsulinRepository.Verify(
+            r => r.CreateAsync(It.Is<PatientInsulin>(pi => pi.IsPrimary == expectedPrimary),
+                It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        _mockPatientInsulinRepository.Verify(
+            r => r.SetPrimaryAsync(injection.InsulinContext!.PatientInsulinId, It.IsAny<CancellationToken>()),
+            expectedPrimary ? Times.Once() : Times.Never());
+    }
+
+    private async Task<List<BasalInjection>> PublishSemgleeAsync(PatientInsulin recorded, double contextDia)
+    {
+        _mockPatientInsulinRepository
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([recorded]);
+        _mockBasalInjectionRepository
+            .Setup(r => r.BulkCreateAsync(It.IsAny<IEnumerable<BasalInjection>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<BasalInjection> records, WriteOrigin _, CancellationToken _) => [.. records]);
+
+        var records = new List<BasalInjection>
+        {
+            new()
+            {
+                Id = Guid.NewGuid(),
+                Timestamp = DateTime.UtcNow,
+                Units = 22,
+                DataSource = "glooko-connector",
+                InsulinContext = contextDia > 0
+                    ? new TreatmentInsulinContext
+                    {
+                        PatientInsulinId = Guid.Empty,
+                        InsulinName = "Semglee",
+                        Dia = contextDia,
+                        Peak = 480,
+                        Curve = "bilinear",
+                        Concentration = 100,
+                    }
+                    : new TreatmentInsulinContext { PatientInsulinId = Guid.Empty, InsulinName = "Semglee", Dia = 0, Peak = 0 },
+            },
+        };
+
+        await _publisher.PublishBasalInjectionsAsync(records, "glooko-connector", WriteOrigin.Live);
+
+        _mockPatientInsulinRepository.Verify(
+            r => r.CreateAsync(It.IsAny<PatientInsulin>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        return records;
     }
 
     [Fact]

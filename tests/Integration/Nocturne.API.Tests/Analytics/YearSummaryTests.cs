@@ -28,7 +28,7 @@ public class YearSummaryTests(ApiIntegrationTestFixture fixture, ITestOutputHelp
     [InlineData("UTC", null, "", false)]
     [InlineData("UTC", null, null, true)]
     [InlineData("UTC", null, "glucose.read", true)]
-    public async Task Combined_metrics_match_standalone_reports_and_read_each_projection_once(
+    public async Task Combined_metrics_match_standalone_reports_and_share_common_projections(
         string timezone, string? source, string? categories, bool clamped)
     {
         using var scope = Fixture.Services.CreateScope();
@@ -63,10 +63,15 @@ public class YearSummaryTests(ApiIntegrationTestFixture fixture, ITestOutputHelp
         using var commands = new MetricCommands(Fixture.TenantId);
         var daily = await service.GetDailySummaryAsync(2024, sources);
         var gri = await service.GetGriTimelineAsync(2024, sources);
-        commands.Count.Should().Be(12);
+        var standaloneCommands = commands.Count;
+        standaloneCommands.Should().Be(source is null ? 15 : 14);
         commands.Reset();
         var combined = await service.GetYearSummaryAsync(2024, sources);
-        commands.Count.Should().Be(6);
+        // The five common projections are shared. The schedule read may also hit its short-lived cache.
+        if (source is null)
+            commands.Count.Should().BeInRange(standaloneCommands - 6, standaloneCommands - 5);
+        else
+            commands.Count.Should().Be(standaloneCommands - 5);
         JsonSerializer.Serialize(combined.DailySummary).Should().Be(JsonSerializer.Serialize(daily));
         JsonSerializer.Serialize(combined.GriTimeline).Should().Be(JsonSerializer.Serialize(gri));
         if (clamped || categories == "")

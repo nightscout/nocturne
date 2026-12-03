@@ -372,7 +372,7 @@ export function createChartDataView(
   const basalData = $derived(serverChartData?.basalSeries ?? []);
   const maxIOB = $derived(serverChartData?.maxIob ?? 3);
   const minIOB = $derived(serverChartData?.minIob ?? 0);
-  const maxBasalRate = $derived(serverChartData?.maxBasalRate ?? 3.0);
+  const maxBasalRate = $derived(serverChartData?.maxBasalRate ?? 0);
 
   // A run that ends where no schedule covers the next point gets a closing point at
   // that time, as BasalTrack does for its delivery runs: curveStepAfter draws a step

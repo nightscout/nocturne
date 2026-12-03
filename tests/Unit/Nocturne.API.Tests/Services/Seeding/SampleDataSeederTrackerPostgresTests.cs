@@ -10,7 +10,6 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Repositories;
@@ -92,8 +91,6 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
             entries.Object,
             treatments.Object,
             sleep.Object,
-            Mock.Of<IHeartRateService>(),
-            Mock.Of<IStepCountService>(),
             new TrackerRepository(contexts, time),
             new AlertRuleRepository(contexts, time),
             Mock.Of<IRuleScopeClassifier>(),
