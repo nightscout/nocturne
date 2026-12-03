@@ -258,7 +258,8 @@ internal static class TandemRedateCommand
 
         string[] header =
         [
-            "table", "mapped", "stored", "changed", "outside-runs", "restorable", "user-deleted", "not-stored",
+            "table", "mapped", "stored", "changed", "outside-runs", "restorable", "user-deleted", "unattributed",
+            "not-stored",
             "unmatched", "ahead-before", "ahead-after", "written", "skipped",
         ];
         output.WriteLine(Row(header));
@@ -266,7 +267,7 @@ internal static class TandemRedateCommand
             output.WriteLine(Row([
                 table.Table,
                 Count(table.Mapped), Count(table.Stored), Count(table.Changed), Count(table.OutsideRuns),
-                Count(table.Restorable), Count(table.UserDeleted), Count(table.NotStored),
+                Count(table.Restorable), Count(table.UserDeleted), Count(table.Unattributed), Count(table.NotStored),
                 Optional(table.Unmatched), Optional(table.AheadBefore), Optional(table.AheadAfter),
                 Count(table.Written), Count(table.Skipped),
             ]));

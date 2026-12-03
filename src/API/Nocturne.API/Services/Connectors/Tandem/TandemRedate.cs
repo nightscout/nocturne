@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
@@ -39,6 +40,10 @@ internal sealed record TandemRedateOptions(string? PumpSerial, DateOnly? From, D
 /// Records whose row a system actor deleted and the re-date would move, which an apply restores and re-dates.
 /// </param>
 /// <param name="UserDeleted">Records whose row a person deleted, which are left deleted.</param>
+/// <param name="Unattributed">
+/// Records whose row was deleted before the mutation audit log's horizon, so who deleted it cannot be
+/// told. They are left deleted.
+/// </param>
 /// <param name="NotStored">The rest: no live row, and none to restore.</param>
 /// <param name="Unmatched">Stored rows in the dates read that no record matched, or null where not counted.</param>
 /// <param name="AheadBefore">Stored rows timed later than now allows, or null where not counted.</param>
@@ -55,6 +60,7 @@ internal sealed record TandemRedateTable(
     int OutsideRuns,
     int Restorable,
     int UserDeleted,
+    int Unattributed,
     int NotStored,
     int? Unmatched,
     int? AheadBefore,
@@ -106,7 +112,8 @@ internal sealed record TandemRedateOutcome(TandemRedateReport? Report, string? P
 /// Re-dates a tenant's stored Tandem rows to the times the pump's clock changes give them
 /// (<see cref="TandemPumpClock"/>): reads the pump's log again, maps it as a sync does, and writes
 /// each stored row's time in place by the id a sync stores it under. It only updates rows: a row a
-/// system actor deleted is restored first when the re-date moves it, and one a person deleted is left.
+/// system actor deleted is restored first when the re-date moves it, and one a person deleted, or one
+/// whose deleter cannot be told (<see cref="IDeletionAttribution"/>), is left.
 /// </summary>
 /// <remarks>
 /// Runs in a <see cref="Nocturne.Infrastructure.Data.Services.TenantJobScope"/> of the tenant. A second
@@ -125,6 +132,7 @@ internal sealed class TandemRedate(
     ISystemEventRepository systemEvents,
     IStateSpanRepository stateSpans,
     IDeletionAttribution deletions,
+    MutationAuditHorizon auditHorizon,
     IBasalRateResolver basalRates,
     TimeProvider time)
 {
@@ -157,7 +165,8 @@ internal sealed class TandemRedate(
         var context = new PlanContext(
             DeviceClockSkew.LatestCredible(now), ClockChangeSpans(history),
             pumpDates.From.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddDays(-1),
-            pumpDates.To.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddDays(2));
+            pumpDates.To.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddDays(2),
+            await auditHorizon.CompleteSinceAsync(ct));
         var plans = await PlanAsync(history, context, ct);
         var report = Report(history, pumpDates, plans, applied: false, stopped: false, restored: 0, conflicts: 0);
 
@@ -327,13 +336,18 @@ internal sealed class TandemRedate(
             foreach (var tombstone in await repository.GetTombstonesAsync(id, ct))
                 tombstones[tombstone.Id] = id;
 
-        var systemDeleted = await deletions.SystemDeletedAsync(table, timeColumn, tombstones.Keys, ct);
-        var restorable = systemDeleted
-            .Where(pair => pair.Value != at(wanted[tombstones[pair.Key]]))
+        var attributed = await deletions.AttributeAsync(table, timeColumn, tombstones.Keys, context.AuditedSince, ct);
+        var byLegacyId = attributed
             .GroupBy(pair => tombstones[pair.Key])
-            .Select(group => group.First().Key)
+            .ToDictionary(group => group.Key, group => group.ToList());
+        var restorable = byLegacyId.Values
+            .Select(rows => rows.FirstOrDefault(pair => pair.Value.Actor == DeletionActor.System))
+            .Where(pair => pair.Value is { } row && row.At != at(wanted[tombstones[pair.Key]]))
+            .Select(pair => pair.Key)
             .ToList();
-        var userDeleted = deleted.Count(id => !tombstones.Any(pair => pair.Value == id && systemDeleted.ContainsKey(pair.Key)));
+        var userDeleted = byLegacyId.Count(pair => pair.Value.All(row => row.Value.Actor != DeletionActor.System)
+            && pair.Value.Any(row => row.Value.Actor == DeletionActor.Person));
+        var unattributed = byLegacyId.Count(pair => pair.Value.All(row => row.Value.Actor == DeletionActor.Unknown));
 
         var matched = stored.Select(pair => (Row: pair.Value, Mapped: wanted[pair.Key])).Concat(unkeyed ?? []).ToList();
         var plan = Changes(matched, at, redate, context);
@@ -354,7 +368,8 @@ internal sealed class TandemRedate(
             Stored = matched.Count,
             Restorable = restorable.Count,
             UserDeleted = userDeleted,
-            NotStored = absent.Count - restorable.Count - userDeleted,
+            Unattributed = unattributed,
+            NotStored = absent.Count - restorable.Count - userDeleted - unattributed,
             Unmatched = Math.Max(0, inRange - matchedInRange),
             AheadBefore = ahead.Count,
             AheadAfter = aheadAfter,
@@ -592,8 +607,10 @@ internal sealed class TandemRedate(
     /// <param name="ClockChangeSpans">The times the runs holding a clock change in use span.</param>
     /// <param name="RangeFrom">The earliest stored time the pump dates read can account for.</param>
     /// <param name="RangeTo">The latest stored time the pump dates read can account for.</param>
+    /// <param name="AuditedSince">The earliest time from which the mutation audit log is complete (<see cref="MutationAuditHorizon"/>).</param>
     private sealed record PlanContext(
-        DateTime Bound, IReadOnlyList<(DateTime From, DateTime To)> ClockChangeSpans, DateTime RangeFrom, DateTime RangeTo)
+        DateTime Bound, IReadOnlyList<(DateTime From, DateTime To)> ClockChangeSpans, DateTime RangeFrom, DateTime RangeTo,
+        DateTime? AuditedSince)
     {
         public bool InsideClockChangeRun(DateTime at) => ClockChangeSpans.Any(span => at >= span.From && at <= span.To);
     }
@@ -630,7 +647,7 @@ internal sealed class TandemRedate(
         {
             var ordered = _moves.OrderBy(move => move.Redated).ToList();
             return new TandemRedateTable(
-                table, 0, 0, Rows.Count, _outside, 0, 0, 0, null, null, null,
+                table, 0, 0, Rows.Count, _outside, 0, 0, 0, 0, null, null, null,
                 ordered.Count > 0 ? ordered[0] : null,
                 ordered.Count > 0 ? ordered[^1] : null,
                 0, 0);

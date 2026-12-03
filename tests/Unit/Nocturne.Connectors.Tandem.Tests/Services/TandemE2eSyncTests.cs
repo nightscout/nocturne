@@ -1330,6 +1330,14 @@ public class TandemE2eSyncTests
     ///     The real endpoint returns only the events inside it, so a test that asserts on what a
     ///     window published needs the default; the paging test wants the same events served twice.
     /// </param>
+    /// <param name="responses">The body served for each path fragment.</param>
+    /// <param name="requests">Where each request is recorded.</param>
+    /// <param name="timesOutOn">A path fragment whose request times out.</param>
+    /// <param name="cancelsOnTimeout">Cancelled when that request times out.</param>
+    /// <param name="honoursEventCodes">
+    ///     Whether a pump-logs request that names <c>eventCodes</c> gets only those events, as an endpoint
+    ///     that honours the filter would serve them.
+    /// </param>
     private sealed class CapturingHandler(
         Dictionary<string, string> responses, List<CapturedRequest> requests,
         bool servesEveryWindow = false,

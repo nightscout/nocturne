@@ -14,10 +14,10 @@ public class DeletionAttributionRepository(INocturneDbContextFactory contexts) :
     private const int Chunk = 1000;
 
     /// <inheritdoc/>
-    public async Task<IReadOnlyDictionary<Guid, DateTime>> SystemDeletedAsync(
-        string table, string timeColumn, IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    public async Task<IReadOnlyDictionary<Guid, DeletedRow>> AttributeAsync(
+        string table, string timeColumn, IReadOnlyCollection<Guid> ids, DateTime? auditedSince, CancellationToken ct)
     {
-        var found = new Dictionary<Guid, DateTime>();
+        var found = new Dictionary<Guid, DeletedRow>();
         if (ids.Count == 0)
             return found;
 
@@ -29,16 +29,17 @@ public class DeletionAttributionRepository(INocturneDbContextFactory contexts) :
             throw new ArgumentException($"'{timeColumn}' is not a column of '{table}'.", nameof(timeColumn));
 
         var sql = $"""
-            SELECT r.id, r."{timeColumn}"
-            FROM {table} r
-            WHERE r.id = ANY(@ids) AND r.deleted_at IS NOT NULL AND NOT r.deleted_by_user
-              AND NOT EXISTS (
+            SELECT r.id, r."{timeColumn}",
+              r.deleted_by_user OR EXISTS (
                 SELECT 1 FROM mutation_audit_log a
                 WHERE a.entity_type = @type
                   AND ((a.action = 'delete' AND a.entity_id = r.id)
                     OR (a.action = 'bulk_delete' AND a.entity_id IS NULL
                         AND a.created_at BETWEEN r.deleted_at - interval '1 minute' AND r.deleted_at + interval '1 minute')
-                    OR (a.action = 'allow_reimport' AND a.created_at >= r.deleted_at - interval '1 minute')))
+                    OR (a.action = 'allow_reimport' AND a.created_at >= r.deleted_at - interval '1 minute'))),
+              @since::timestamptz IS NULL OR r.deleted_at >= @since::timestamptz + interval '1 minute'
+            FROM {table} r
+            WHERE r.id = ANY(@ids) AND r.deleted_at IS NOT NULL
             """;
 
         await db.Database.OpenConnectionAsync(ct);
@@ -50,10 +51,19 @@ public class DeletionAttributionRepository(INocturneDbContextFactory contexts) :
             {
                 Value = MutationAuditInterceptor.EntityName(entity.ClrType),
             });
+            command.Parameters.Add(new NpgsqlParameter("since", NpgsqlDbType.TimestampTz)
+            {
+                Value = auditedSince is { } since ? DateTime.SpecifyKind(since, DateTimeKind.Utc) : DBNull.Value,
+            });
 
             await using var reader = await command.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))
-                found[reader.GetGuid(0)] = DateTime.SpecifyKind(reader.GetDateTime(1), DateTimeKind.Utc);
+            {
+                var actor = reader.GetBoolean(2) ? DeletionActor.Person
+                    : reader.GetBoolean(3) ? DeletionActor.System
+                    : DeletionActor.Unknown;
+                found[reader.GetGuid(0)] = new DeletedRow(actor, DateTime.SpecifyKind(reader.GetDateTime(1), DateTimeKind.Utc));
+            }
         }
 
         return found;

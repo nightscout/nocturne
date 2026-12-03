@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Connectors.Tandem;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
@@ -196,8 +197,8 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         string? pumpLogs = null,
         string pumper = PumperJson,
         TimeProvider? clock = null,
-        CancellationToken stop = default,
-        Func<ITempBasalRepository, ITempBasalRepository>? tempBasals = null)
+        Func<ITempBasalRepository, ITempBasalRepository>? tempBasals = null,
+        CancellationToken stop = default)
     {
         await using var scope = OpenScope();
         var services = scope.ServiceProvider;
@@ -218,6 +219,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             services.GetRequiredService<ISystemEventRepository>(),
             services.GetRequiredService<IStateSpanRepository>(),
             services.GetRequiredService<IDeletionAttribution>(),
+            services.GetRequiredService<MutationAuditHorizon>(),
             services.GetRequiredService<IBasalRateResolver>(),
             clock ?? TimeProvider.System);
 
@@ -296,6 +298,16 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         foreach (var (name, value) in parameters)
             command.Parameters.AddWithValue(name, value);
         (await command.ExecuteNonQueryAsync()).Should().BeGreaterThan(0);
+    }
+
+    /// <summary>Empties the tenant's mutation audit log, which the fixture's cleanup between tests keeps.</summary>
+    private async Task ClearAuditLogAsync()
+    {
+        await using var connection = await OpenPostgresAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM mutation_audit_log WHERE tenant_id = @tenant";
+        command.Parameters.AddWithValue("tenant", Fixture.TenantId);
+        await command.ExecuteNonQueryAsync();
     }
 
     private Task DeleteAsync(string table, Guid id, bool byUser) =>
@@ -379,6 +391,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     public async Task A_row_the_system_deleted_is_restored_and_redated_and_one_a_person_deleted_is_left()
     {
         await SyncWithoutTheSetAsync();
+        await ClearAuditLogAsync();
         var swept = (await RowsAsync("temp_basals")).Single(b => b.PumpRecordId == "102");
         var discarded = (await RowsAsync("sensor_glucose")).Single(g => g.At == Utc(12, 1, 28));
         await DeleteAsync("temp_basals", swept.Id, byUser: false);
@@ -386,7 +399,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
 
         var dryRun = await RedateAsync(apply: false);
 
-        Table(dryRun, "temp_basals").Should().Match<TandemRedateTable>(t => t.Restorable == 1 && t.UserDeleted == 0);
+        Table(dryRun, "temp_basals").Should().Match<TandemRedateTable>(t => t.Restorable == 1 && t.UserDeleted == 0 && t.Unattributed == 0);
         Table(dryRun, "sensor_glucose").Should().Match<TandemRedateTable>(t => t.Restorable == 0 && t.UserDeleted == 1);
         (await RowsAsync("temp_basals")).Single(b => b.Id == swept.Id).DeletedAt.Should().NotBeNull();
 
@@ -400,27 +413,85 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         stillDeleted.Should().Match<StoredRow>(g => g.DeletedAt != null && g.DeletedByUser && g.At == Utc(12, 1, 28));
     }
 
-    [Fact]
-    public async Task A_person_delete_released_for_reimport_is_not_restored()
+    /// <summary>
+    /// A tombstone without <c>deleted_by_user</c> that one audit row of a person covers. Each case holds
+    /// only the row its clause reads: a per-row delete; a bulk delete recorded as the row was deleted;
+    /// an allow re-import recorded after it, whose delete row retention has purged; and the bulk delete
+    /// and allow re-import a person's release of a connector's rows leaves.
+    /// </summary>
+    [Theory]
+    [InlineData("delete")]
+    [InlineData("bulk_delete")]
+    [InlineData("allow_reimport")]
+    [InlineData("bulk_delete", "allow_reimport")]
+    public async Task A_delete_a_person_audit_row_covers_is_not_restored(params string[] actions)
     {
         await SyncWithoutTheSetAsync();
+        await ClearAuditLogAsync();
         var deleted = (await RowsAsync("temp_basals")).Single(b => b.PumpRecordId == "102");
         await DeleteAsync("temp_basals", deleted.Id, byUser: false);
+        foreach (var action in actions)
+            await ExecuteAsync(
+                """
+                INSERT INTO mutation_audit_log (id, tenant_id, entity_type, entity_id, action, actor_name, created_at)
+                SELECT gen_random_uuid(), @tenant, 'TempBasal', CASE WHEN @action = 'delete' THEN @id END, @action, 'Person',
+                       CASE WHEN @action = 'allow_reimport' THEN r.deleted_at + interval '1 hour' ELSE r.deleted_at END
+                FROM temp_basals r WHERE r.id = @id
+                """,
+                ("tenant", Fixture.TenantId), ("id", deleted.Id), ("action", action));
+        try
+        {
+            var dryRun = await RedateAsync(apply: false);
+            var applied = await RedateAsync(apply: true);
+
+            Table(dryRun, "temp_basals").Should().Match<TandemRedateTable>(t =>
+                t.Restorable == 0 && t.UserDeleted == 1 && t.Unattributed == 0);
+            applied.Restored.Should().Be(0);
+            (await RowsAsync("temp_basals")).Single(b => b.Id == deleted.Id)
+                .Should().Match<StoredRow>(b => b.DeletedAt != null && b.At == Utc(13, 30));
+        }
+        finally
+        {
+            await ClearAuditLogAsync();
+        }
+    }
+
+    [Fact]
+    public async Task A_delete_older_than_the_tenant_keeps_its_audit_rows_is_counted_and_not_restored()
+    {
+        await SyncWithoutTheSetAsync();
+        await ClearAuditLogAsync();
+        var deleted = (await RowsAsync("temp_basals")).Single(b => b.PumpRecordId == "102");
+        await ExecuteAsync("UPDATE temp_basals SET deleted_at = now() - interval '3 days', deleted_by_user = false WHERE id = @id",
+            ("id", deleted.Id));
+        var configs = Fixture.Services.GetRequiredService<ITenantAuditConfigCache>();
         await ExecuteAsync(
             """
-            INSERT INTO mutation_audit_log (id, tenant_id, entity_type, entity_id, action, actor_name, created_at)
-            VALUES (gen_random_uuid(), @tenant, 'TempBasal', @id, 'delete', 'Person', now() - interval '1 hour'),
-                   (gen_random_uuid(), @tenant, 'TempBasal', NULL, 'allow_reimport', 'Person', now())
+            INSERT INTO tenant_audit_config (id, tenant_id, read_audit_enabled, mutation_audit_retention_days)
+            VALUES (gen_random_uuid(), @tenant, false, 2)
             """,
-            ("tenant", Fixture.TenantId), ("id", deleted.Id));
+            ("tenant", Fixture.TenantId));
+        configs.Invalidate(Fixture.TenantId);
+        try
+        {
+            var dryRun = await RedateAsync(apply: false);
+            var applied = await RedateAsync(apply: true);
 
-        var dryRun = await RedateAsync(apply: false);
-        var applied = await RedateAsync(apply: true);
+            Table(dryRun, "temp_basals").Should().Match<TandemRedateTable>(t =>
+                t.Restorable == 0 && t.UserDeleted == 0 && t.Unattributed == 1);
+            applied.Restored.Should().Be(0);
+            (await RowsAsync("temp_basals")).Single(b => b.Id == deleted.Id)
+                .Should().Match<StoredRow>(b => b.DeletedAt != null && b.At == Utc(13, 30));
+        }
+        finally
+        {
+            await ExecuteAsync("DELETE FROM tenant_audit_config WHERE tenant_id = @tenant", ("tenant", Fixture.TenantId));
+            configs.Invalidate(Fixture.TenantId);
+        }
 
-        Table(dryRun, "temp_basals").Should().Match<TandemRedateTable>(t => t.Restorable == 0 && t.UserDeleted == 1);
-        applied.Restored.Should().Be(0);
-        (await RowsAsync("temp_basals")).Single(b => b.Id == deleted.Id)
-            .Should().Match<StoredRow>(b => b.DeletedAt != null && b.At == Utc(13, 30));
+        var underTheDefault = await RedateAsync(apply: false);
+
+        Table(underTheDefault, "temp_basals").Should().Match<TandemRedateTable>(t => t.Restorable == 1 && t.Unattributed == 0);
     }
 
     [Fact]
