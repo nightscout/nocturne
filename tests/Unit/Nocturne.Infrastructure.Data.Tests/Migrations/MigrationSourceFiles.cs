@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Nocturne.Infrastructure.Data.Security;
+using Nocturne.Tests.Shared.Infrastructure;
 using Match = System.Text.RegularExpressions.Match;
 
 namespace Nocturne.Infrastructure.Data.Tests.Migrations;
@@ -279,21 +280,6 @@ internal static class MigrationSourceFiles
         @"/\*.*?\*/|//[^\r\n]*|--[^\r\n]*",
         RegexOptions.Singleline | RegexOptions.Compiled);
 
-    private static string Location()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-
-        while (directory is not null)
-        {
-            var candidate = Path.Combine(
-                directory.FullName, "src", "Infrastructure", "Nocturne.Infrastructure.Data.Migrations", "Migrations");
-
-            if (Directory.Exists(candidate))
-                return candidate;
-
-            directory = directory.Parent;
-        }
-
-        throw new DirectoryNotFoundException($"No migrations directory above {AppContext.BaseDirectory}.");
-    }
+    private static string Location() =>
+        Path.Combine(RepoTree.Root, "src", "Infrastructure", "Nocturne.Infrastructure.Data.Migrations", "Migrations");
 }
