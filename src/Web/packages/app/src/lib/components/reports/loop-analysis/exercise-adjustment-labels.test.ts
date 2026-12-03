@@ -4,14 +4,14 @@ import { adjustmentName, adjustmentUse, exerciseDefinition } from "./exercise-ad
 
 describe("exerciseDefinition", () => {
   it("names the exercise records alone when the request applied no marks", () => {
-    const sourcesOnly = "Exercise is the time of activity records from Nightscout or Glooko and Tandem exercise mode.";
+    const sourcesOnly = "Exercise is the time of exercise records from connected apps and devices.";
     expect(exerciseDefinition({ markedTemporaryTargets: 0, markedOverrides: 0 })).toBe(sourcesOnly);
     expect(exerciseDefinition({})).toBe(sourcesOnly);
   });
 
   it("counts the marked temporary targets and overrides, and leaves out a kind with none marked", () => {
     expect(exerciseDefinition({ markedTemporaryTargets: 1, markedOverrides: 0 })).toMatch(
-      /^Exercise is the time of activity records from Nightscout or Glooko, Tandem exercise mode,? and 1 marked temporary target\.$/
+      /^Exercise is the time of exercise records from connected apps and devices and 1 marked temporary target\.$/
     );
   });
 });

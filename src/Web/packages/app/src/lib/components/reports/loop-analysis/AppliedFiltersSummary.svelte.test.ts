@@ -44,7 +44,7 @@ describe("AppliedFiltersSummary", () => {
     await expect
       .element(page.getByTestId("loop-analysis-exercise-definition"))
       .toHaveTextContent(
-        /Exercise is the time of activity records from Nightscout or Glooko, Tandem exercise mode, 2 marked temporary targets,? and 1 marked override\./
+        /Exercise is the time of exercise records from connected apps and devices, 2 marked temporary targets,? and 1 marked override\./
       );
   });
 
@@ -57,7 +57,7 @@ describe("AppliedFiltersSummary", () => {
     });
 
     const line = page.getByTestId("loop-analysis-exercise-definition");
-    await expect.element(line).toHaveTextContent(/Exercise is the time of activity records from Nightscout or Glooko and Tandem exercise mode\./);
+    await expect.element(line).toHaveTextContent(/Exercise is the time of exercise records from connected apps and devices\./);
     await expect.element(line).not.toHaveTextContent(/marked/);
   });
 

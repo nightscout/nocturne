@@ -86,6 +86,18 @@ describe("ExerciseAdjustmentPicker", () => {
     expect(page.getByRole("button", { name: "Save" }).elements()).toHaveLength(0);
   });
 
+  it("tells a member limited to the most recent history, before Save, that it cannot change the choice", async () => {
+    pageState.data = { effectivePermissions: ["tenant.settings"], limitTo24Hours: true };
+
+    await open();
+
+    await expect
+      .element(page.getByTestId("exercise-adjustment-read-only"))
+      .toHaveTextContent("You cannot change this, because you can see only the most recent history.");
+    await expect.element(page.getByRole("checkbox", { name: "Activity" })).toBeDisabled();
+    expect(page.getByRole("button", { name: "Save" }).elements()).toHaveLength(0);
+  });
+
   it("tells the demo visitor it cannot change the choice", async () => {
     pageState.data = { effectivePermissions: ["tenant.settings"], refusedAsDemoSubject: true };
 

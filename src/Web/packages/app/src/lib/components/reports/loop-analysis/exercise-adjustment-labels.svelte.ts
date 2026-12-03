@@ -35,19 +35,16 @@ export function adjustmentUse(row: ExerciseAdjustmentRow): string {
   return `${plural(uses, ["Used # time", "Used # times"])}, ${total} in total`;
 }
 
-/**
- * Where the exercise records come from: the activity records Nightscout and Glooko send, and the
- * exercise mode of a Tandem pump.
- */
-export function exerciseSources(): string[] {
-  return ["activity records from Nightscout or Glooko", "Tandem exercise mode"];
+/** The exercise spans, whatever app, device or entry wrote them. */
+export function exerciseRecords(): string {
+  return "exercise records from connected apps and devices";
 }
 
 /** What a Loop Analysis request counted as exercise, as one fact line. */
 export function exerciseDefinition(applied: AppliedExerciseAdjustments | null | undefined): string {
   const targets = applied?.markedTemporaryTargets ?? 0;
   const overrides = applied?.markedOverrides ?? 0;
-  const parts = exerciseSources();
+  const parts = [exerciseRecords()];
   if (targets > 0) parts.push(plural(targets, ["# marked temporary target", "# marked temporary targets"]));
   if (overrides > 0) parts.push(plural(overrides, ["# marked override", "# marked overrides"]));
   return `Exercise is the time of ${formatList(parts)}.`;

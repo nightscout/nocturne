@@ -7,8 +7,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import ExerciseAdjustmentChoice from "./ExerciseAdjustmentChoice.svelte";
-  import { exerciseSources } from "./exercise-adjustment-labels.svelte";
-  import { formatList } from "#lib/utils/formatting.js";
+  import { exerciseRecords } from "./exercise-adjustment-labels.svelte";
 
   let open = $state(false);
   const offered = $derived(page.data.isShareHost !== true && page.data.isGuestSession !== true);
@@ -25,7 +24,7 @@
       <Dialog.Header>
         <Dialog.Title>What counts as exercise</Dialog.Title>
         <Dialog.Description>
-          Loop Analysis counts the time of {formatList(exerciseSources())} as exercise. Exercise entries from the careportal
+          Loop Analysis counts the time of {exerciseRecords()} as exercise. Exercise entries from the careportal
           or from Trio are kept as notes without a duration, and are not counted. Select the temporary targets and overrides
           that you also use for exercise.
         </Dialog.Description>

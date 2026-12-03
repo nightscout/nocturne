@@ -28,7 +28,10 @@
   const rows = $derived(list.current?.adjustments ?? []);
 
   const demo = $derived(page.data.refusedAsDemoSubject === true);
-  const canSave = $derived(canChangeTenantSettings(page.data.effectivePermissions, page.data.refusedAsDemoSubject));
+  const clamped = $derived(page.data.limitTo24Hours === true);
+  const canSave = $derived(
+    !clamped && canChangeTenantSettings(page.data.effectivePermissions, page.data.refusedAsDemoSubject)
+  );
 
   const keyOf = (row: ExerciseAdjustmentRow) => row.identity?.key ?? "";
   const initial = (value: ExerciseAdjustmentList | undefined) =>
@@ -52,9 +55,9 @@
         .filter((row) => row.identity && selected.includes(keyOf(row)))
         .map((row) => row.identity!);
       await saveExerciseAdjustments({ marked });
-      onsaved();
       // eslint-disable-next-line svelte/no-navigation-without-resolve -- reloads the current page's URL, already resolved
       await goto(page.url.toString(), { refreshAll: true, noScroll: true, keepFocus: true });
+      onsaved();
     } catch (err) {
       saveError = remoteErrorMessage(err, "The change is not saved. Try again.");
     } finally {
@@ -67,6 +70,8 @@
   <p class="text-sm text-muted-foreground" data-testid="exercise-adjustment-read-only">
     {#if demo}
       You cannot change this in the demo.
+    {:else if clamped}
+      You cannot change this, because you can see only the most recent history.
     {:else}
       Only members who can manage this site's settings can change this.
     {/if}
