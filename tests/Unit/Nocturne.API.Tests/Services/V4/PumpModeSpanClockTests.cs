@@ -178,6 +178,22 @@ public class PumpModeSpanClockTests
     }
 
     /// <summary>A transition the pump dated <paramref name="at"/>, sent then too, arriving 45 minutes after <see cref="Arrived"/>.</summary>
+    [Fact]
+    public void ATransitionDatedAhead_HasEndedSpansAtItsTimeAndAtItsArrival_ItsLatestStartAndEndAreThoseOfTheLatest()
+    {
+        var at = Arrived.AddDays(1);
+        var transition = new PumpModeSpanClock.Transition(at, Arrived);
+        var endedAtArrival = Span(Arrived.AddMinutes(-10), Arrived);
+        endedAtArrival.EndTimestamp = Arrived;
+        var endedAtItsTime = Span(Arrived.AddMinutes(-5), Arrived);
+        endedAtItsTime.EndTimestamp = at;
+        var open = Span(Arrived.AddMinutes(-1), Arrived);
+
+        PumpModeSpanClock.LatestEnded([endedAtArrival, endedAtItsTime, open], PumpModeLines.IsSuspension, transition, _ => null)
+            .Should().Be(new PumpModeSpanClock.AlreadyEnded(Arrived.AddMinutes(-5), at));
+        PumpModeSpanClock.LatestEnded([open], PumpModeLines.IsSuspension, transition, _ => null).Should().BeNull();
+    }
+
     private static PumpModeSpanClock.Transition Next(DateTime at) => new(at, Arrived.AddMinutes(45), at);
 
     /// <summary>A span of <paramref name="state"/> from <see cref="Arrived"/> to 30 minutes after.</summary>

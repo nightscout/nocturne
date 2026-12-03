@@ -2269,9 +2269,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// A suspend opens a span keyed to it, which the store ends at the next suspension after it and
     /// which ends every open suspension before it; a suspend whose span a resume has already ended does
     /// not open it again. A resume ends every open suspension that started at or before it, newest first, at the
-    /// end <see cref="PumpModeSpanClock.EndAt"/> gives. One where a suspension already ends was folded before, and
-    /// ends only the open suspensions that start no later than the latest of those
-    /// (<see cref="PumpModeSpanClock.LatestEndedStart"/>). Either ends an open suspension that starts after it only as that rule says. The store ends no span at
+    /// end <see cref="PumpModeSpanClock.EndAt"/> gives. One where a suspension already ends was folded before,
+    /// and does not end the open suspensions that start after the end it gave: it ends those that start before the
+    /// earlier of its own time and the latest end it gave, and those that start no later than the latest
+    /// suspension it ended, so a suspension stored since at the resume's instant is not ended at its own start.
+    /// Either ends an open suspension that starts after it only as that rule says. The store ends no span at
     /// one ended at its own start, so a suspension the store ended there, or would end there on this batch's
     /// insert, ends at the next suspension that ends something, or stays open to the resume.
     /// </remarks>
@@ -2359,13 +2361,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 continue;
             }
 
-            var endedHere = PumpModeSpanClock.LatestEndedStart(pumpModes, PumpModeLines.IsSuspension, transition, _ => null);
+            var endedHere = PumpModeSpanClock.LatestEnded(pumpModes, PumpModeLines.IsSuspension, transition, _ => null);
             if (endedHere is null)
                 EndOvertaken(transition, batched);
-            var reach = TimeBounds.Earlier(at, endedHere);
             StateSpan? Closable() => pumpModes
-                .Where(s => PumpModeLines.IsSuspension(s.State) && EndOf(s) == null && s.StartTimestamp <= reach
-                    && PumpModeSpanClock.EndAt(s, transition) is not null)
+                .Where(s => PumpModeLines.IsSuspension(s.State) && EndOf(s) == null && s.StartTimestamp <= at
+                    && PumpModeSpanClock.ReachedAgain(s, at, endedHere) && PumpModeSpanClock.EndAt(s, transition) is not null)
                 .MaxBy(s => s.StartTimestamp);
             var closable = Closable();
             if (closable is null)
