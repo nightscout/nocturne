@@ -260,35 +260,37 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     /// <remarks>The v1 <c>treatments</c> collection spans every decomposed treatment type.</remarks>
     public Task<DateTime?> GetLatestTreatmentTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default)
         => LatestTimestampAsync(
-            () => _bolusRepository.GetLatestTimestampAsync(source, cancellationToken),
-            () => _carbIntakeRepository.GetLatestTimestampAsync(source, cancellationToken),
-            () => _bgCheckRepository.GetLatestTimestampAsync(source, cancellationToken),
-            () => _bolusCalculationRepository.GetLatestTimestampAsync(source, cancellationToken),
-            () => _tempBasalRepository.GetLatestTimestampAsync(source, cancellationToken),
-            () => _basalInjectionRepository.GetLatestTimestampAsync(source, cancellationToken),
-            () => _noteRepository.GetLatestTimestampAsync(source, cancellationToken),
-            () => _deviceEventRepository.GetLatestTimestampAsync(source, cancellationToken));
+            () => _bolusRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            () => _carbIntakeRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            () => _bgCheckRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            () => _bolusCalculationRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            () => _tempBasalRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            () => _basalInjectionRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            () => _noteRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            () => _deviceEventRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken));
 
     /// <inheritdoc />
     public Task<DateTime?> GetLatestTreatmentTimestampAsync(
         SyncDataType type,
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default)
         => type switch
         {
-            SyncDataType.Boluses => _bolusRepository.GetLatestTimestampAsync(source, cancellationToken),
-            SyncDataType.CarbIntake => _carbIntakeRepository.GetLatestTimestampAsync(source, cancellationToken),
+            SyncDataType.Boluses => _bolusRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            SyncDataType.CarbIntake => _carbIntakeRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
             SyncDataType.ManualBG or SyncDataType.BGChecks =>
-                _bgCheckRepository.GetLatestTimestampAsync(source, cancellationToken),
+                _bgCheckRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
             SyncDataType.BolusCalculations =>
-                _bolusCalculationRepository.GetLatestTimestampAsync(source, cancellationToken),
-            SyncDataType.TempBasals => _tempBasalRepository.GetLatestTimestampAsync(source, cancellationToken),
+                _bolusCalculationRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            SyncDataType.TempBasals => _tempBasalRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
             SyncDataType.BasalInjections =>
-                _basalInjectionRepository.GetLatestTimestampAsync(source, cancellationToken),
-            SyncDataType.Notes => _noteRepository.GetLatestTimestampAsync(source, cancellationToken),
-            SyncDataType.DeviceEvents => _deviceEventRepository.GetLatestTimestampAsync(source, cancellationToken),
+                _basalInjectionRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            SyncDataType.Notes => _noteRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            SyncDataType.DeviceEvents => _deviceEventRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
             _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Not a treatment type."),
         };
 

@@ -1649,14 +1649,14 @@ public class NocturneRemoteConnectorServiceCrawlTests
                     (batch, _, _, _) => PublishedGlucose.AddRange(batch))
                 .ReturnsAsync(true);
             glucose
-                .Setup(p => p.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Setup(p => p.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => glucoseWatermarkFollowsPublishes && PublishedGlucose.Count > 0
                     ? PublishedGlucose.Max(g => g.Timestamp)
                     : latestGlucose);
 
             var device = new Mock<IDevicePublisher>();
             device
-                .Setup(p => p.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Setup(p => p.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(latestDeviceStatus);
             device
                 .Setup(p => p.PublishDeviceStatusAsync(
@@ -1671,9 +1671,9 @@ public class NocturneRemoteConnectorServiceCrawlTests
 
             var treatments = new Mock<ITreatmentPublisher>();
             var watermark = treatments.Setup(p => p.GetLatestTreatmentTimestampAsync(
-                It.IsAny<string>(), It.IsAny<CancellationToken>()));
+                It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()));
             var typeWatermark = treatments.Setup(p => p.GetLatestTreatmentTimestampAsync(
-                It.IsAny<SyncDataType>(), It.IsAny<string>(), It.IsAny<CancellationToken>()));
+                It.IsAny<SyncDataType>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()));
             if (treatmentWatermarkFails)
             {
                 watermark.ThrowsAsync(new HttpRequestException("the API did not answer"));
@@ -1682,7 +1682,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             else
             {
                 watermark.ReturnsAsync(latestTreatment);
-                typeWatermark.ReturnsAsync((SyncDataType type, string _, CancellationToken _) =>
+                typeWatermark.ReturnsAsync((SyncDataType type, string _, DateTime _, CancellationToken _) =>
                     latestByType is not null && latestByType.TryGetValue(type, out var latest)
                         ? latest
                         : latestTreatment);
@@ -1691,7 +1691,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             var metadata = new Mock<IMetadataPublisher>();
             State = new InMemoryConnectorStateStore { BeforeWrite = _ => MarkWrites++ };
             metadata
-                .Setup(p => p.GetLatestActivityTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Setup(p => p.GetLatestActivityTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(latestActivity);
             metadata
                 .Setup(p => p.PublishActivityAsync(
@@ -1706,7 +1706,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
                     })
                 .ReturnsAsync(true);
             metadata
-                .Setup(p => p.GetLatestStateSpanTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Setup(p => p.GetLatestStateSpanTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(latestStateSpan);
             metadata
                 .Setup(p => p.PublishStateSpansAsync(

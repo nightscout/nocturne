@@ -23,13 +23,13 @@ public class StateSpanLatestStartPlanTests(RlsCompletenessFixture fx)
     [Fact]
     public Task Activity_ProbesTheIndexOncePerCategory() =>
         AssertProbesAsync(
-            (repository, source) => repository.GetLatestActivityTimestampAsync(source),
+            (repository, source) => repository.GetLatestActivityTimestampAsync(source, DateTime.UtcNow.AddHours(-1)),
             arms: 4);
 
     [Fact]
     public Task NonActivity_ProbesTheIndexOncePerCategory() =>
         AssertProbesAsync(
-            (repository, source) => repository.GetLatestNonActivityTimestampAsync(source),
+            (repository, source) => repository.GetLatestNonActivityTimestampAsync(source, DateTime.UtcNow.AddHours(-1)),
             arms: 6);
 
     private async Task AssertProbesAsync(

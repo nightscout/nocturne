@@ -1306,11 +1306,14 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         return entities.Select(e => new HistoryRecord<TModel>(ToDomain(e), e.DeletedAt is not null)).ToList();
     }
 
-    /// <summary>Latest stored record timestamp, optionally scoped to a data source (connector watermark).</summary>
-    public async Task<DateTime?> GetLatestTimestampAsync(string? source = null, CancellationToken ct = default)
+    /// <summary>
+    /// The newest stored record timestamp at or before <paramref name="notAfter"/>, optionally scoped
+    /// to a data source (connector watermark).
+    /// </summary>
+    public async Task<DateTime?> GetLatestTimestampAsync(string? source, DateTime notAfter, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var query = ctx.Set<TEntity>().AsNoTracking().AsQueryable();
+        var query = ctx.Set<TEntity>().AsNoTracking().Where(e => e.Timestamp <= notAfter);
         if (source != null) query = query.Where(e => e.DataSource == source);
         return await query.MaxAsync(e => (DateTime?)e.Timestamp, ct);
     }

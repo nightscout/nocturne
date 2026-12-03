@@ -83,6 +83,6 @@ public sealed class TandemSystemEventMapper(ILogger logger, TandemTimeResolver t
             Code = code?.ToString(),
             Description = description,
             Mills = _time.ToUtc(ev.RawTimestampSeconds).ToMills(),
-            OriginalId = LegacyIds.Of("sysevent", ev.SeqNum),
+            OriginalId = LegacyIds.Of("sysevent", TandemMapHelpers.EventKey(ev)),
         };
 }

@@ -59,8 +59,8 @@ public sealed class TandemDeviceEventMapper(ILogger logger, TandemTimeResolver t
                 Timestamp = timestamp,
                 UtcOffset = utcOffset,
                 Device = TandemMapHelpers.Source,
-                SyncIdentifier = LegacyIds.Of("devent", ev.SeqNum),
-                LegacyId = LegacyIds.Of("devent", ev.SeqNum),
+                SyncIdentifier = LegacyIds.Of("devent", TandemMapHelpers.EventKey(ev)),
+                LegacyId = LegacyIds.Of("devent", TandemMapHelpers.EventKey(ev)),
                 EventType = mapped.Value.Item1,
                 Notes = mapped.Value.Item2,
             });

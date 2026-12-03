@@ -206,16 +206,16 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
     /// </remarks>
     public Task<DateTime?> GetLatestEntryTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default)
         => LatestTimestampAsync(
-            () => _sensorGlucoseRepository.GetLatestTimestampAsync(source, cancellationToken),
-            () => _meterGlucoseRepository.GetLatestTimestampAsync(source, cancellationToken));
+            () => _sensorGlucoseRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            () => _meterGlucoseRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken));
 
-    public async Task<DateTime?> GetLatestSensorGlucoseTimestampAsync(
+    public Task<DateTime?> GetLatestSensorGlucoseTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default)
-    {
-        return await _sensorGlucoseRepository.GetLatestTimestampAsync(source, cancellationToken);
-    }
+        => _sensorGlucoseRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken);
 
 }

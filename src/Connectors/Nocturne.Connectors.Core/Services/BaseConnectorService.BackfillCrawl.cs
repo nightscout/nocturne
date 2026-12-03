@@ -64,9 +64,7 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
         string collection, DateTime? stored, CancellationToken cancellationToken)
     {
         var point = TimeBounds.Later(stored, TryCalculateCatchUpSince(
-            (await ResumeStateAsync(cancellationToken)).TryGetValue(ThroughKey(collection), out var through)
-                ? through
-                : null,
+            ReachedThrough(await ResumeStateAsync(cancellationToken), collection),
             collection));
         if (point is { } at)
             (_resumedFrom ??= [])[collection] = at;
@@ -143,7 +141,7 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
             return await CrawlFullAsync(collection, to, mark, gap, crawl, reachesNow: to is null);
 
         var outcome = await CatchUpAsync(
-            collection, floor, to, gap, marks.TryGetValue(ThroughKey(collection), out var through) ? through : null, crawl);
+            collection, floor, to, gap, ReachedThrough(marks, collection), crawl);
 
         // A store that is failing right now shouldn't be hammered with the deep history too.
         if (outcome.Success && gap is not null)
@@ -317,10 +315,12 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
 
             progress.Pages++;
             progress.LastPageLength = page.Length;
+            var latestCredible = WatermarkCeiling();
             foreach (var at in page.Select(crawl.TimeOf).OfType<DateTime>())
             {
                 progress.Lowest = TimeBounds.Earlier(progress.Lowest, at);
-                progress.Newest = TimeBounds.Later(progress.Newest, at);
+                if (at <= latestCredible)
+                    progress.Newest = TimeBounds.Later(progress.Newest, at);
             }
 
             if (afterPage is not null)
@@ -387,6 +387,14 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     private static string GapFromKey(string collection) => $"{collection}.GapFrom";
     private static string GapToKey(string collection) => $"{collection}.GapTo";
     private static string ThroughKey(string collection) => $"{collection}.Through";
+
+    /// <summary>
+    ///     How far the crawls of <paramref name="collection"/> reached, or null when that is after
+    ///     <see cref="WatermarkCeiling"/>: a mark a crawl wrote from a record dated ahead is read as
+    ///     absent, as the stored watermark is (<see cref="DeviceClockSkew.LatestCredible"/>).
+    /// </summary>
+    private DateTime? ReachedThrough(IReadOnlyDictionary<string, DateTime> marks, string collection) =>
+        marks.TryGetValue(ThroughKey(collection), out var through) && through <= WatermarkCeiling() ? through : null;
 
     private static Dictionary<string, DateTime?> AddGap(Dictionary<string, DateTime?> changes, string collection, Gap? gap)
     {

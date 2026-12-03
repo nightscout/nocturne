@@ -1,5 +1,7 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.EventParser;
 using Nocturne.Core.Models;
 
@@ -10,8 +12,10 @@ namespace Nocturne.Connectors.Tandem.Mappers;
 /// carrying pump battery and IOB. Mirrors <c>tconnectsync</c>'s <c>process_device_status.py</c>,
 /// including its battery-charge-percent computation.
 /// </summary>
-public sealed class TandemDeviceStatusMapper(ILogger logger, TandemTimeResolver time)
+public sealed class TandemDeviceStatusMapper(ILogger logger, TandemTimeResolver time, string pump)
 {
+    private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<TandemConnectorConfiguration>();
+
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     private readonly TandemTimeResolver _time = time ?? throw new ArgumentNullException(nameof(time));
 
@@ -31,6 +35,9 @@ public sealed class TandemDeviceStatusMapper(ILogger logger, TandemTimeResolver 
 
         var status = new DeviceStatus
         {
+            // A status is stored under its id across the tenant, and two pumps can write the same
+            // sequence numbers, so the id names the pump (its assignment id) as well as the event.
+            Id = LegacyIds.Of("devicestatus", pump, TandemMapHelpers.EventKey(latest)),
             Device = TandemMapHelpers.Source,
             Mills = utc.ToMills(),
             CreatedAt = utc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),

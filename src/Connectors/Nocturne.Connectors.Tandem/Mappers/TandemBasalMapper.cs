@@ -67,7 +67,7 @@ public sealed class TandemBasalMapper(ILogger logger, TandemTimeResolver time)
                 EndTimestamp = end > start ? end : null,
                 UtcOffset = utcOffset,
                 Device = TandemMapHelpers.Source,
-                LegacyId = LegacyIds.Of("basal", ev.SeqNum),
+                LegacyId = LegacyIds.Of("basal", TandemMapHelpers.EventKey(ev)),
                 PumpRecordId = ev.SeqNum.ToString(),
                 Rate = rate,
                 Origin = MapOrigin(ev.EnumName("Commanded Rate Source")),

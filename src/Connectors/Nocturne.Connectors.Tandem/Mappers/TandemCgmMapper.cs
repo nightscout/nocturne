@@ -44,8 +44,8 @@ public sealed class TandemCgmMapper(ILogger logger, TandemTimeResolver time)
                 Timestamp = timestamp,
                 UtcOffset = utcOffset,
                 Device = TandemMapHelpers.Source,
-                SyncIdentifier = LegacyIds.Of("cgm", ev.SeqNum),
-                LegacyId = LegacyIds.Of("cgm", ev.SeqNum),
+                SyncIdentifier = LegacyIds.Of("cgm", TandemMapHelpers.EventKey(ev)),
+                LegacyId = LegacyIds.Of("cgm", TandemMapHelpers.EventKey(ev)),
                 Mgdl = mgdl.Value,
                 TrendRate = ev.Num("Rate"),
             });
