@@ -269,6 +269,15 @@ public class EventResponseRange
     /// range only.
     /// </summary>
     public List<EventResponseEvent> Events { get; set; } = [];
+
+    /// <summary>
+    /// The meals logged and the rises with no carbs logged, in the analysed time, whatever the
+    /// cohorts ask for; see <see cref="SettingsEvidenceRange.MealAnnouncement"/>.
+    /// </summary>
+    public MealAnnouncementProfile? MealAnnouncement { get; set; }
+
+    /// <inheritdoc cref="SettingsEvidenceRange.CgmActivePercent"/>
+    public double? CgmActivePercent { get; set; }
 }
 
 public class EventCohortResult

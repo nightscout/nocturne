@@ -1,0 +1,45 @@
+using System.Text.Json.Serialization;
+
+namespace Nocturne.Core.Models.LoopAnalysis;
+
+/// <summary>How a range's meals reached the loop, read off its logged meals per day.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<MealAnnouncementStyle>))]
+public enum MealAnnouncementStyle
+{
+    /// <summary>Most meals are logged with carbs.</summary>
+    Announced,
+
+    /// <summary>Some meals are logged with carbs, and many are not.</summary>
+    Partial,
+
+    /// <summary>Meals are almost never logged with carbs: the loop meets them by glucose alone.</summary>
+    Unannounced,
+}
+
+/// <summary>
+/// The logged meals and the meal-like rises with no logged carbs in a range's analysed time, as
+/// <c>MealAnnouncement.Profile</c> counts them.
+/// </summary>
+public sealed class MealAnnouncementProfile
+{
+    /// <summary>Carb entries within 30 minutes of each other taken as one meal, kept at 10 g or more.</summary>
+    public int LoggedMeals { get; init; }
+
+    /// <summary>Meal-like glucose rises no carb entry announced (<c>UnannouncedRises</c>), corroborated or not.</summary>
+    public int UnannouncedRises { get; init; }
+
+    /// <summary>
+    /// Of <see cref="UnannouncedRises"/>, those with a manual bolus from 60 minutes before the rise
+    /// starts to 15 minutes after it.
+    /// </summary>
+    public int UnannouncedRisesWithManualBolus { get; init; }
+
+    /// <summary>The analysed time, in days.</summary>
+    public double Days { get; init; }
+
+    public double LoggedMealsPerDay { get; init; }
+
+    public double UnannouncedRisesPerDay { get; init; }
+
+    public MealAnnouncementStyle Style { get; init; }
+}

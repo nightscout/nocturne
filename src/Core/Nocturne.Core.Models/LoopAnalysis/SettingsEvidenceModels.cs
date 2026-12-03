@@ -439,6 +439,33 @@ public class SettingsEvidenceRange
 
     /// <summary>One per <see cref="SettingsEvidenceBlock"/>, in its order.</summary>
     public List<CarbRatioEvidenceBlock> CarbRatio { get; set; } = [];
+
+    /// <summary>The meals logged and the rises with no carbs logged, in the analysed time; null where none is analysed.</summary>
+    public MealAnnouncementProfile? MealAnnouncement { get; set; }
+
+    /// <summary>
+    /// The share of the range's expected CGM readings present, 0 to 100, as Loop health's
+    /// <see cref="LoopHealthActivity.CgmActivePercent"/> counts it: over the whole range, without the
+    /// filter's masks. Null where no reading came.
+    /// </summary>
+    public double? CgmActivePercent { get; set; }
+
+    /// <summary>
+    /// The DIA a calculated IOB used over each stretch of the range, oldest first; neighbouring
+    /// stretches with the same DIA are one. An IOB the device reported used the device's own.
+    /// </summary>
+    public List<SettingsEvidenceDiaSpan> DiaSpans { get; set; } = [];
+}
+
+/// <summary>A stretch of the range over which one DIA was in force.</summary>
+public class SettingsEvidenceDiaSpan
+{
+    public DateTime From { get; set; }
+
+    public DateTime To { get; set; }
+
+    /// <summary>Null where no profile, external profile or recorded insulin set a DIA.</summary>
+    public double? Hours { get; set; }
 }
 
 /// <summary>The Settings evidence page: the primary range and, when asked for, a comparison.</summary>
