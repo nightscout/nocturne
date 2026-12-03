@@ -289,6 +289,23 @@ describe("slide cards", () => {
     expect(accent).toContain("120 sites");
   });
 
+  it("leaves the sites off the kit card when none were changed, as the slide does", () => {
+    const text = cardText({ kind: K.Kit, seconds: 7, kit: { sensors: 12, sites: 0 } } as WrappedSlide, story)!;
+    expect(text.lead).toBe("You changed 12 sensors.");
+    expect(text.marks).toEqual(["12 sensors"]);
+  });
+
+  it("counts one sensor and one site in the singular", () => {
+    const text = cardText({ kind: K.Kit, seconds: 7, kit: { sensors: 1, sites: 1 } } as WrappedSlide, story)!;
+    expect(text.lead).toBe("You changed 1 sensor and 1 site.");
+  });
+
+  it("gives the repeated digits their unit once, after the list", () => {
+    const text = cardText(slideOf(K.RepeatedDigits), story)!;
+    expect(text.lead).toBe("5.5, 6.6, and 7.7 mmol/L came up 150 times.");
+    expect(text.marks).toEqual(["5.5, 6.6, and 7.7"]);
+  });
+
   it.each([
     [K.SharedWork, "You and your loop shared the work.", "shared the work"],
     [K.NeverSeen, "In range, your glucose hit every number but one.", "but one"],
