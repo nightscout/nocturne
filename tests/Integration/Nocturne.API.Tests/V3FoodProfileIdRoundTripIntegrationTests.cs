@@ -113,7 +113,7 @@ public class V3FoodProfileIdRoundTripIntegrationTests : ApiIntegrationTestBase
 
         await AssertDeletedAsync(await client.DeleteAsync($"/api/v3/food/{id}"));
         (await ListAsync(client, "food")).Should().BeEmpty();
-        (await client.GetAsync($"/api/v3/food/{identifier}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.GetAsync($"/api/v3/food/{identifier}")).StatusCode.Should().Be(HttpStatusCode.Gone);
     }
 
     [Theory]
@@ -211,7 +211,7 @@ public class V3FoodProfileIdRoundTripIntegrationTests : ApiIntegrationTestBase
 
         await AssertDeletedAsync(await client.DeleteAsync($"/api/v3/profile/{id}"));
         (await ListAsync(client, "profile")).Should().BeEmpty();
-        (await client.GetAsync($"/api/v3/profile/{identifier}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.GetAsync($"/api/v3/profile/{identifier}")).StatusCode.Should().Be(HttpStatusCode.Gone);
     }
 
     public static TheoryData<Seed, Address> Cases()

@@ -36,6 +36,9 @@ internal interface IDeviceStatusStore
     /// <summary>The status <paramref name="id"/> names: its stored id, or the ObjectId its wire form carries.</summary>
     Task<DeviceStatus?> GetByIdAsync(string id, CancellationToken ct);
 
+    /// <summary>The deleted snapshots and extras <paramref name="id"/> names, resolved as <see cref="GetByIdAsync"/> resolves it.</summary>
+    Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct);
+
     /// <summary>
     /// Returns <see cref="DeviceStatus"/> documents modified since the given Unix millisecond
     /// threshold. Used for AAPS incremental sync. A deleted status projects with <c>isValid: false</c>.

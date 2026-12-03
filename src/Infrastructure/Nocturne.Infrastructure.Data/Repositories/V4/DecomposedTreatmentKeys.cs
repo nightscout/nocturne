@@ -47,6 +47,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             .Where(s => s.DeletedAt != null && s.LegacyId != null && ids.Contains(s.LegacyId))
             .Select(s => s.LegacyId!)
             .ToListAsync(ct));
+        deleted.UnionWith(await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, ids, ct));
         return deleted;
     }
 

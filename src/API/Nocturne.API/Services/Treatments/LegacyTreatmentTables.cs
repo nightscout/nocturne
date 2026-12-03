@@ -197,8 +197,9 @@ internal abstract class LegacyKeyedRecords
     /// <summary>The record <paramref name="key"/> names in this table, or none.</summary>
     internal abstract Task<IV4Record?> FindAsync(LegacyTreatmentRepositories repositories, LegacyRecordKey key, CancellationToken ct);
 
-    /// <summary>Whether the user deleted the record this table held under <paramref name="id"/>.</summary>
-    internal abstract Task<bool> IsDeletedByUserAsync(LegacyTreatmentRepositories repositories, string id, CancellationToken ct);
+    /// <summary>The deleted records this table holds under <paramref name="id"/>.</summary>
+    internal abstract Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(
+        LegacyTreatmentRepositories repositories, string id, CancellationToken ct);
 
     internal abstract Task DeleteAsync(LegacyTreatmentRepositories repositories, IV4Record record, CancellationToken ct);
 
@@ -239,9 +240,9 @@ internal sealed class LegacyKeyedRecords<TRecord>(
             ? record
             : null;
 
-    internal override Task<bool> IsDeletedByUserAsync(
+    internal override Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(
         LegacyTreatmentRepositories repositories, string id, CancellationToken ct) =>
-        repository(repositories).IsDeletedByUserAsync(id, ct);
+        repository(repositories).GetTombstonesAsync(id, ct);
 
     internal override Task DeleteAsync(LegacyTreatmentRepositories repositories, IV4Record record, CancellationToken ct) =>
         repository(repositories).DeleteAsync(record.Id, WriteOrigin.Live, ct);
@@ -475,9 +476,10 @@ internal sealed class LegacyStateSpanTable(
     private IQueryable<StateSpanEntity> Served(IQueryable<StateSpanEntity> spans) =>
         spans.Where(s => s.Category == _category).Where(fromTreatment);
 
-    /// <summary>The served spans of this category whose latest delete was the user's.</summary>
-    internal IQueryable<StateSpanEntity> UserTombstones(NocturneDbContext context) =>
-        context.StateSpans.UserTombstones().Where(s => s.Category == _category).Where(fromTreatment);
+    /// <summary>The deleted served spans of this category.</summary>
+    internal IQueryable<StateSpanEntity> Tombstones(NocturneDbContext context) =>
+        context.StateSpans.IncludingDeleted().AsNoTracking()
+            .Where(s => s.DeletedAt != null && s.Category == _category).Where(fromTreatment);
 
     /// <summary>Served spans starting inside the window, bounds inclusive, duplicate copies included.</summary>
     internal IQueryable<StateSpanEntity> InWindow(NocturneDbContext context, DateTime? from, DateTime? to) =>

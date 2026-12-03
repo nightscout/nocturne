@@ -740,7 +740,7 @@ public class TreatmentsIntegrationTests : ApiIntegrationTestBase
         patched.GetProperty("carbs").GetDouble().Should().Be(18);
 
         (await client.DeleteAsync($"/api/v3/treatments/{identifier}")).IsSuccessStatusCode.Should().BeTrue();
-        (await client.GetAsync($"/api/v3/treatments/{identifier}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.GetAsync($"/api/v3/treatments/{identifier}")).StatusCode.Should().Be(HttpStatusCode.Gone);
     }
 
 

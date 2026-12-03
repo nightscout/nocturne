@@ -367,6 +367,11 @@ internal class EntryService : IEntryService
     }
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<StoredTombstone>> GetEntryTombstonesAsync(
+        string id, CancellationToken cancellationToken = default)
+        => _store.GetTombstonesAsync(id, cancellationToken);
+
+    /// <inheritdoc />
     /// <returns>The number of entries deleted.</returns>
     public async Task<long> DeleteEntriesAsync(
         string? find = null,

@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V3;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Legacy;
@@ -50,7 +51,7 @@ public class V3ErrorDescriptionTests
                 treatments.Object,
                 NullLogger<TreatmentsController>.Instance));
 
-        var body = BodyOf(await controller.DeleteTreatment("abc"), 404);
+        var body = BodyOf(await controller.DeleteTreatment("abc", null, TombstoneStoreDoubles.LiveOnly()), 404);
 
         body["status"]!.GetValue<int>().Should().Be(404);
         body["message"]!.GetValue<string>().Should().Be("Treatment not found");
@@ -60,9 +61,13 @@ public class V3ErrorDescriptionTests
     [Fact]
     public async Task ErrorWithoutDescription_CarriesNoDescriptionKey()
     {
+        var deviceStatuses = new Mock<IDeviceStatusService>();
+        deviceStatuses
+            .Setup(s => s.GetDeviceStatusTombstonesAsync("abc", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
         var controller = WithContext(
             new DeviceStatusController(
-                Mock.Of<IDeviceStatusService>(),
+                deviceStatuses.Object,
                 Mock.Of<IDocumentProcessingService>(),
                 NullLogger<DeviceStatusController>.Instance));
 

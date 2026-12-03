@@ -115,6 +115,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [NightscoutEndpoint("/api/v3/treatments/:id")]
     [ProducesResponseType(typeof(V3Envelope<Treatment>), 200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
     [ProducesResponseType(500)]
     [RequireScope(Scope.TreatmentsRead)]
     [ErrorEnvelope]
@@ -127,16 +128,8 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
         var treatment = await _treatmentService.GetTreatmentByIdAsync(id, cancellationToken);
 
-        // NIGHTSCOUT-COMPAT: Nightscout answers 410 for a deleted document (isValid: false); a deleted
-        // treatment is answered 404, as one never stored is.
         if (treatment == null)
-        {
-            return CreateV3ErrorResponse(
-                404,
-                "Treatment not found",
-                $"No treatment found with ID: {id}"
-            );
-        }
+            return await TreatmentMissingAsync(id, cancellationToken);
 
         // Set appropriate headers
         Response.Headers["ETag"] = FormatCursorETag(treatment.SrvModified ?? treatment.Mills);
@@ -295,6 +288,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     /// <response code="200">Treatment replaced.</response>
     /// <response code="400">The treatment is invalid, or holds a value the store can never keep; the refusal is kept in the rejected uploads.</response>
     /// <response code="404">Treatment not found.</response>
+    /// <response code="410">The treatment was deleted.</response>
     /// <response code="500">Internal server error.</response>
     [HttpPut("{id}")]
     [Authorize]
@@ -302,6 +296,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [NightscoutEndpoint("/api/v3/treatments/:id")]
     [ProducesResponseType(200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
@@ -337,13 +332,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             );
 
             if (updatedTreatment == null)
-            {
-                return CreateV3ErrorResponse(
-                    404,
-                    "Treatment not found",
-                    $"No treatment found with ID: {id}"
-                );
-            }
+                return await TreatmentMissingAsync(id, cancellationToken);
 
             _logger.LogDebug("Successfully updated V3 treatment {Id}", id);
 
@@ -359,8 +348,12 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     /// Delete a treatment via V3 API
     /// </summary>
     /// <param name="id">Treatment ID</param>
+    /// <param name="permanent"><c>true</c> to erase the treatment rather than keep it as deleted.</param>
+    /// <param name="tombstones">The tombstones of deleted documents.</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200}</c> on success</returns>
+    /// <response code="200">The treatment was deleted, deleted again, or erased.</response>
+    /// <response code="404">No treatment was stored under the id, or it was erased.</response>
     [HttpDelete("{id}")]
     [Authorize]
     [RequireScope(Scope.TreatmentsReadWrite)]
@@ -369,28 +362,21 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
-    public async Task<ActionResult> DeleteTreatment(
+    public Task<ActionResult> DeleteTreatment(
         string id,
+        [FromQuery] string? permanent,
+        [FromServices] ITombstoneStore tombstones,
         CancellationToken cancellationToken = default
-    )
-    {
-        _logger.LogDebug("V3 treatment deletion requested for {Id}", id);
-
-        var deleted = await _treatmentService.DeleteTreatmentAsync(id, cancellationToken);
-
-        if (!deleted)
-        {
-            return CreateV3ErrorResponse(
-                404,
-                "Treatment not found",
-                $"No treatment found with ID: {id}"
-            );
-        }
-
-        _logger.LogDebug("Successfully deleted V3 treatment {Id}", id);
-
-        return CreateV3DeleteResponse();
-    }
+    ) =>
+        V3DeleteAsync(
+            tombstones,
+            V3Collection.Treatments,
+            permanent,
+            ct => _treatmentService.DeleteTreatmentAsync(id, ct),
+            ct => _treatmentService.GetTreatmentTombstonesAsync(id, ct),
+            "Treatment not found",
+            $"No treatment found with ID: {id}",
+            cancellationToken);
 
     /// <summary>
     /// Get treatments modified since a given timestamp (for AAPS incremental sync).
@@ -438,6 +424,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     /// <response code="200">Treatment patched successfully.</response>
     /// <response code="400">The patch sets <c>isValid: false</c>, or leaves a value the store can never keep; the refusal is kept in the rejected uploads.</response>
     /// <response code="404">Treatment not found.</response>
+    /// <response code="410">The treatment was deleted.</response>
     /// <response code="500">Internal server error.</response>
     [HttpPatch("{id}")]
     [Authorize]
@@ -446,6 +433,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [ProducesResponseType(200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
     public async Task<ActionResult> PatchTreatment(
@@ -470,13 +458,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         }
 
         if (result == null)
-        {
-            return CreateV3ErrorResponse(
-                404,
-                "Treatment not found",
-                $"No treatment found with ID: {id}"
-            );
-        }
+            return await TreatmentMissingAsync(id, cancellationToken);
 
         _logger.LogDebug("Successfully patched V3 treatment {Id}", id);
 
@@ -484,6 +466,12 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     }
 
     #region Helper Methods
+
+    private Task<ActionResult> TreatmentMissingAsync(string id, CancellationToken ct) =>
+        V3MissingAsync(
+            _treatmentService.GetTreatmentTombstonesAsync(id, ct),
+            "Treatment not found",
+            $"No treatment found with ID: {id}");
 
     private ActionResult TreatmentRefused(string reason) =>
         CreateV3ErrorResponse(400, reason);

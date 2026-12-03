@@ -164,6 +164,9 @@ public interface IEntryService
     /// <returns>True if deleted successfully, false otherwise</returns>
     Task<bool> DeleteEntryAsync(string id, CancellationToken cancellationToken = default);
 
+    /// <summary>The deleted readings, meter readings and calibrations <paramref name="id"/> names, under any key a read by id resolves.</summary>
+    Task<IReadOnlyList<StoredTombstone>> GetEntryTombstonesAsync(string id, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Delete multiple entries with optional filtering
     /// </summary>

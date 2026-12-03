@@ -491,6 +491,47 @@ public abstract class BaseV3Controller<T> : ControllerBase
     }
 
     /// <summary>
+    /// The V3 answer to a read or update of a document that is not live: <c>410</c> with
+    /// <c>{"status": 410}</c>, as Nightscout v15.0.9 answers a deleted document, when the id names a
+    /// tombstone; otherwise the 404 a document never stored gets.
+    /// </summary>
+    /// <param name="tombstones">The tombstones the id names.</param>
+    /// <param name="message">The 404's short title.</param>
+    /// <param name="description">The 404's description.</param>
+    protected async Task<ActionResult> V3MissingAsync(
+        Task<IReadOnlyList<StoredTombstone>> tombstones, string message, string? description = null) =>
+        (await tombstones).Count > 0
+            ? StatusCode(StatusCodes.Status410Gone, new { status = StatusCodes.Status410Gone })
+            : CreateV3ErrorResponse(404, message, description);
+
+    /// <summary>
+    /// A V3 DELETE, as Nightscout v15.0.9 answers it (<see cref="ITombstoneStore.DeleteAsync"/>):
+    /// <c>{"status": 200}</c> for a live document and for one already deleted, which is deleted again;
+    /// with <c>permanent=true</c> the document is erased. A document never stored, or already erased,
+    /// is a 404.
+    /// </summary>
+    /// <param name="store">The tombstones of the collection's documents.</param>
+    /// <param name="collection">The collection the document belongs to.</param>
+    /// <param name="permanent">The <c>permanent</c> query value; only the exact string <c>true</c> erases.</param>
+    /// <param name="deleteLive">Deletes the document's live rows; whether there were any.</param>
+    /// <param name="tombstones">The tombstones the id names.</param>
+    /// <param name="message">The 404's short title.</param>
+    /// <param name="description">The 404's description.</param>
+    /// <param name="ct">Cancels the delete.</param>
+    protected async Task<ActionResult> V3DeleteAsync(
+        ITombstoneStore store,
+        V3Collection collection,
+        string? permanent,
+        Func<CancellationToken, Task<bool>> deleteLive,
+        Func<CancellationToken, Task<IReadOnlyList<StoredTombstone>>> tombstones,
+        string message,
+        string description,
+        CancellationToken ct) =>
+        await store.DeleteAsync(collection, string.Equals(permanent, "true", StringComparison.Ordinal), deleteLive, tombstones, ct)
+            ? CreateV3DeleteResponse()
+            : CreateV3ErrorResponse(404, message, description);
+
+    /// <summary>
     /// The V3 answer to a create that stored a new document: 201 with the document's wire
     /// identifier and the server's write time as <c>lastModified</c>, <c>Location</c> pointing at
     /// <paramref name="getAction"/>, and <c>Last-Modified</c>.

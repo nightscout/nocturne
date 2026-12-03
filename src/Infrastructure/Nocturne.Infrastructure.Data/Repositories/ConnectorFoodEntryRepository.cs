@@ -234,7 +234,9 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                         f => f.ExternalSource == connectorSource && f.ExternalId == foodExternalId);
                     var blocking = await stored.WhereBlocksRecreation().FirstOrDefaultAsync(ct);
 
-                    if (blocking is { DeletedAt: not null })
+                    if (blocking is { DeletedAt: not null }
+                        || (blocking is null && (await db.HeldKeysAsync<FoodEntity>(
+                            RecreationBlockKind.ExternalKey, [$"{connectorSource}|{foodExternalId}"], ct)).Count > 0))
                     {
                         foodEntity = null;
                     }

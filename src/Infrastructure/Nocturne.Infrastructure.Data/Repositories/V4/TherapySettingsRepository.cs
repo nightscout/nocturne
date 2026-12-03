@@ -108,8 +108,10 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
     /// The rows decomposed from profile documents, each with the id of its document computed in SQL
     /// as <see cref="TherapySettings.DocumentIdOf"/> computes it.
     /// </summary>
-    private static IQueryable<DocumentRow> DocumentRows(NocturneDbContext ctx) =>
-        ctx.TherapySettings.AsNoTracking()
+    private static IQueryable<DocumentRow> DocumentRows(NocturneDbContext ctx) => DocumentRows(ctx.TherapySettings);
+
+    private static IQueryable<DocumentRow> DocumentRows(IQueryable<TherapySettingsEntity> rows) =>
+        rows.AsNoTracking()
             .Select(e => new DocumentRow
             {
                 DocumentId = e.LegacyId == null
@@ -166,6 +168,49 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
                 : e.Id == rowId)
             .ToListAsync(ct);
         return entities.Select(TherapySettingsMapper.ToDomainModel).ToList();
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// An ObjectId that names no deleted row by key is matched last against the served
+    /// <see cref="Core.Models.MongoObjectId.Coerce"/> form of each deleted document's id, as the live
+    /// lookup's last step matches a live one, so a document stored under an id that is not an ObjectId
+    /// is found by the identifier it was served under.
+    /// </remarks>
+    public async Task<IReadOnlyList<Core.Models.StoredTombstone>> GetDocumentTombstonesAsync(
+        string id, CancellationToken ct = default)
+    {
+        var found = await DocumentTombstonesAsync(id, ct);
+        if (found.Count > 0 || !Core.Models.MongoObjectId.TryGetGuidPrefixRange(id, out _, out _))
+            return found;
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var deletedDocuments = await DocumentRows(ctx.TherapySettings.IncludingDeleted().Where(e => e.DeletedAt != null))
+            .Select(d => d.DocumentId)
+            .Distinct()
+            .ToListAsync(ct);
+        return deletedDocuments.FirstOrDefault(d => Core.Models.MongoObjectId.Coerce(d) == id) is { } documentId
+            ? await DocumentTombstonesAsync(documentId, ct)
+            : [];
+    }
+
+    private async Task<IReadOnlyList<Core.Models.StoredTombstone>> DocumentTombstonesAsync(
+        string id, CancellationToken ct)
+    {
+        var prefix = id + ":";
+        Guid? rowId = Guid.TryParse(id, out var parsed) ? parsed : null;
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var table = ctx.Model.FindEntityType(typeof(TherapySettingsEntity))!.GetTableName()!;
+        var rows = await ctx.TherapySettings.IncludingDeleted().AsNoTracking()
+            .Where(e => e.DeletedAt != null)
+            .Where(e => e.LegacyId != null
+                ? e.LegacyId.StartsWith(prefix) || e.LegacyId == id
+                : e.Id == rowId)
+            .Select(e => new Core.Models.StoredTombstone(
+                table, e.Id, e.CorrelationId, EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty)))
+            .ToListAsync(ct);
+        return [.. rows.Concat(await GetTombstonesAsync(id, ct)).DistinctBy(t => t.Id)];
     }
 
     /// <inheritdoc />

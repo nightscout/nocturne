@@ -2781,6 +2781,10 @@ internal class MigrationJob
     {
         var held = dbContext.Foods.IncludingDeleted().WhereBlocksRecreation();
         return (originalId is not null && await held.AnyAsync(RecordIdKey.Matching<FoodEntity>(originalId), ct))
+            || (!string.IsNullOrEmpty(originalId)
+                && ((await dbContext.HeldKeysAsync<FoodEntity>(RecreationBlockKind.OriginalId, [originalId], ct)).Count > 0
+                    || (await dbContext.HeldKeysAsync<FoodEntity>(
+                        RecreationBlockKind.Id, [RecordIdKey.ParseIdToGuid(originalId).ToString()], ct)).Count > 0))
             || await held.AnyAsync(f => f.Name == name && f.Type == type, ct);
     }
 

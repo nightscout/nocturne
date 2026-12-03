@@ -125,6 +125,7 @@ public class EntriesController : BaseV3Controller<Entry>
     [NightscoutEndpoint("/api/v3/entries/:id")]
     [ProducesResponseType(typeof(V3Envelope<EntryV3Response>), 200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
     [ProducesResponseType(500)]
     [RequireScope(Scope.GlucoseRead)]
     [ErrorEnvelope]
@@ -138,13 +139,7 @@ public class EntriesController : BaseV3Controller<Entry>
         var entry = await _entryService.GetEntryByIdAsync(id, cancellationToken);
 
         if (entry == null)
-        {
-            return CreateV3ErrorResponse(
-                404,
-                "Entry not found",
-                $"No entry found with ID: {id}"
-            );
-        }
+            return await EntryMissingAsync(id, cancellationToken);
 
         // Set appropriate headers
         Response.Headers["ETag"] = FormatCursorETag(entry.Mills);
@@ -308,6 +303,7 @@ public class EntriesController : BaseV3Controller<Entry>
     [NightscoutEndpoint("/api/v3/entries/:id")]
     [ProducesResponseType(200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
@@ -341,13 +337,7 @@ public class EntriesController : BaseV3Controller<Entry>
         );
 
         if (updatedEntry == null)
-        {
-            return CreateV3ErrorResponse(
-                404,
-                "Entry not found",
-                $"No entry found with ID: {id}"
-            );
-        }
+            return await EntryMissingAsync(id, cancellationToken);
 
         _logger.LogDebug("Successfully updated V3 entry {Id}", id);
 
@@ -371,6 +361,7 @@ public class EntriesController : BaseV3Controller<Entry>
     [NightscoutEndpoint("/api/v3/entries/:id")]
     [ProducesResponseType(200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
@@ -388,13 +379,7 @@ public class EntriesController : BaseV3Controller<Entry>
         var patchedEntry = await _entryService.PatchEntryAsync(id, patchData, cancellationToken);
 
         if (patchedEntry == null)
-        {
-            return CreateV3ErrorResponse(
-                404,
-                "Entry not found",
-                $"No entry found with ID: {id}"
-            );
-        }
+            return await EntryMissingAsync(id, cancellationToken);
 
         _logger.LogDebug("Successfully patched V3 entry {Id}", id);
 
@@ -405,8 +390,12 @@ public class EntriesController : BaseV3Controller<Entry>
     /// Delete an entry via V3 API
     /// </summary>
     /// <param name="id">Entry ID</param>
+    /// <param name="permanent"><c>true</c> to erase the entry rather than keep it as deleted.</param>
+    /// <param name="tombstones">The tombstones of deleted documents.</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200}</c> on success</returns>
+    /// <response code="200">The entry was deleted, deleted again, or erased.</response>
+    /// <response code="404">No entry was stored under the id, or it was erased.</response>
     [HttpDelete("{id}")]
     [Authorize]
     [RequireScope(Scope.GlucoseReadWrite)]
@@ -415,28 +404,24 @@ public class EntriesController : BaseV3Controller<Entry>
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
-    public async Task<ActionResult> DeleteEntry(
+    public Task<ActionResult> DeleteEntry(
         string id,
+        [FromQuery] string? permanent,
+        [FromServices] ITombstoneStore tombstones,
         CancellationToken cancellationToken = default
-    )
-    {
-        _logger.LogDebug("V3 entry deletion requested for {Id}", id);
+    ) =>
+        V3DeleteAsync(
+            tombstones,
+            V3Collection.Entries,
+            permanent,
+            ct => _entryService.DeleteEntryAsync(id, ct),
+            ct => _entryService.GetEntryTombstonesAsync(id, ct),
+            "Entry not found",
+            $"No entry found with ID: {id}",
+            cancellationToken);
 
-        var deleted = await _entryService.DeleteEntryAsync(id, cancellationToken);
-
-        if (!deleted)
-        {
-            return CreateV3ErrorResponse(
-                404,
-                "Entry not found",
-                $"No entry found with ID: {id}"
-            );
-        }
-
-        _logger.LogDebug("Successfully deleted V3 entry {Id}", id);
-
-        return CreateV3DeleteResponse();
-    }
+    private Task<ActionResult> EntryMissingAsync(string id, CancellationToken ct) =>
+        V3MissingAsync(_entryService.GetEntryTombstonesAsync(id, ct), "Entry not found", $"No entry found with ID: {id}");
 
     /// <summary>
     /// Get entries modified since a given timestamp (for AAPS incremental sync).

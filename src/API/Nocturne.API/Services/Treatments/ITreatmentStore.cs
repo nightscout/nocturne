@@ -27,12 +27,12 @@ internal interface ITreatmentStore
     Task<Treatment?> GetLatestOfTypeAsync(string eventType, long fromMills, long toMills, CancellationToken ct = default);
 
     /// <summary>
-    /// Whether <paramref name="id"/> names a treatment record the user deleted, under any key
+    /// The deleted treatment records <paramref name="id"/> names, under any key
     /// <see cref="GetByIdAsync"/> resolves.
     /// </summary>
     /// <param name="id">The identifier as received from the client.</param>
     /// <param name="ct">The cancellation token.</param>
-    Task<bool> IsDeletedByUserAsync(string id, CancellationToken ct = default);
+    Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default);
 
     /// <param name="id">The treatment identifier (GUID or legacy MongoDB ObjectId).</param>
     /// <param name="ct">The cancellation token.</param>

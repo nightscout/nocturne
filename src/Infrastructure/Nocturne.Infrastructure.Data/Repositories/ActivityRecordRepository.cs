@@ -174,6 +174,28 @@ public sealed class ActivityRecordRepository(INocturneDbContextFactory contexts,
             set,
             [.. records.Where(r => r.Model.Id == null).Select(r => r.Entity.SyncIdentifier).OfType<string>().Distinct(StringComparer.Ordinal)],
             ct);
+
+        var withId = records.Where(r => r.Model.Id != null).ToList();
+        var heldKeys = await db.HeldKeysAsync<TEntity>(RecreationBlockKind.Id, withId.Select(r => r.Entity.Id.ToString()), ct);
+        var heldIds = (await db.HeldKeysAsync<TEntity>(RecreationBlockKind.OriginalId, withId.Select(r => r.Model.Id!), ct))
+            .Concat(withId.Where(r => heldKeys.Contains(r.Entity.Id.ToString())).Select(r => r.Model.Id!));
+        foreach (var id in heldIds)
+        {
+            if (byId.TryGetValue(id, out var row) && row.DeletedAt == null)
+                continue;
+            byId.Remove(id);
+            userDeletedIds.Add(id);
+        }
+
+        var keyed = records.Where(r => r.Model.Id == null).Select(r => r.Entity).ToList();
+        var blockedKeys = await db.GetStoredSyncKeyBlocksAsync(keyed, ct);
+        foreach (var entity in keyed)
+        {
+            var key = (entity.DataSource, entity.SyncIdentifier!);
+            if (entity.SyncKey() is { } held && blockedKeys.Contains(held) && !byKey.ContainsKey(key))
+                userDeletedKeys.Add(key);
+        }
+
         return (byId, userDeletedIds, byKey, userDeletedKeys);
     }
 
