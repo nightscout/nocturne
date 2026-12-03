@@ -7,6 +7,7 @@ export const DEFAULT_SLIDE_SECONDS = 7;
 
 /** What the player needs of an API slide. The generated client makes every field optional. */
 export interface StorySlide {
+  kind?: string | null;
   chapter?: string | null;
   seconds?: number | null;
 }

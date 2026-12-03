@@ -1,6 +1,7 @@
 import { WrappedSlideKind } from "@nocturne/api-client";
 import type { PaletteId } from "water-ui";
 import { isOneOf } from "#lib/utils/type-guards.js";
+import { CREW_CHAPTER } from "./chapter-ids.js";
 
 /** The API's `WrappedChapter` names, in story order. */
 export const CHAPTER_IDS = [
@@ -145,6 +146,6 @@ export function chapterTitles(): Record<ChapterId, string> {
  * sends no crew slide: the Crew chapter holds only their setup and is named for it.
  */
 export function chapterTitle(id: ChapterId, slides: readonly { kind?: string | null }[]): string {
-  if (id === "Crew" && !slides.some((slide) => slide.kind === WrappedSlideKind.Crew)) return "Your setup";
+  if (id === CREW_CHAPTER && !slides.some((slide) => slide.kind === WrappedSlideKind.Crew)) return "Your setup";
   return chapterTitles()[id];
 }
