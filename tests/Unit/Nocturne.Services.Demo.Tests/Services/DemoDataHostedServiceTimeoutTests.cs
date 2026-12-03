@@ -206,6 +206,7 @@ public class DemoDataHostedServiceTimeoutTests
         run.Service.Publish(DemoDataHostedService.RegenerationRequested);
         await run.AdvanceUntilAsync(
             "the loop to take the request", () => api.CountOf(Reset) >= 1 || run.Logger.Messages.Contains(ignored));
+        await Task.Delay(TimeSpan.FromMilliseconds(300));
 
         api.CountOf(Reset).Should().Be(0);
         run.Service.State.Should().Be(DemoServiceState.Stopped);
