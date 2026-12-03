@@ -2268,8 +2268,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <remarks>
     /// A suspend opens a span keyed to it, which the store ends at the next suspension after it and
     /// which ends every open suspension before it; a suspend whose span a resume has already ended does
-    /// not open it again. A resume ends the newest open suspension that started at or before it, at the end
-    /// <see cref="PumpModeSpanClock.EndAt"/> gives; one where a suspension already ends was folded before.
+    /// not open it again. A resume ends every open suspension that started at or before it, newest first, at the
+    /// end <see cref="PumpModeSpanClock.EndAt"/> gives; one where a suspension already ends was folded before.
     /// Either ends an open suspension that starts after it only as that rule says. The store ends no span at
     /// one ended at its own start, so a suspension the store ended there, or would end there on this batch's
     /// insert, ends at the next suspension that ends something, or stays open to the resume.
@@ -2375,14 +2375,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 continue;
             }
 
-            while (closable is not null)
-            {
-                var end = PumpModeSpanClock.EndAt(closable, transition)!.Value;
-                End(closable, end, batched);
-
-                // One that ends where it starts ends nothing, so a suspension the store ended at it is open again.
-                closable = StateSpanSuccessionRule.EndsNothing(category, closable.StartTimestamp, end) ? Closable() : null;
-            }
+            // One that ends where it starts ends nothing, so a suspension the store ended at it is open again,
+            // and suspensions that start at one instant are all open, since none follows another.
+            for (; closable is not null; closable = Closable())
+                End(closable, PumpModeSpanClock.EndAt(closable, transition)!.Value, batched);
         }
     }
 
