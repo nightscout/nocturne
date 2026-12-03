@@ -18,7 +18,11 @@
     fineX,
     fiveInARow,
     noonMidnight,
+    columnWidth,
     countScale,
+    valueScale,
+    windowScale,
+    ticksEvery,
     ticksOn,
   } from "../formations/trivia-formations.js";
   import { formatList } from "#lib/utils/formatting.js";
@@ -52,15 +56,15 @@
   const mgdl = $derived(isMgdl(view.unit));
   const toMgdl = $derived((v: number) => shownToMgdl(v, view.unit));
 
-  /** The histograms' axes, where the API's counts reach. */
-  const IN_RANGE_TICKS = { mmol: [3.9, 5, 6, 7, 8, 9, 10], mgdl: [70, 100, 130, 160, 180] };
+  /** The repeated-digits histogram's axis, where the API's counts reach. */
   const REPEAT_TICKS = { mmol: [4, 6, 8, 10], mgdl: [60, 100, 140, 180] };
 </script>
 
 {#if slide.kind === WrappedSlideKind.NeverSeen && slide.neverSeen}
   {@const never = slide.neverSeen}
-  {@const scale = countScale(never, mgdl ? 1 : 10)}
+  {@const all = valueScale(never, mgdl ? 1 : 10)}
   {@const value = never.value ?? 0}
+  {@const scale = windowScale(never, mgdl ? 1 : 10, value)}
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">In range, your glucose hit every number <em>but one</em>.</p>
     <div class="plot hist" use:plot={{ slide: entry, build: countHistogram(scale, never, toMgdl) }}>
@@ -68,14 +72,14 @@
         <span class="text-wrapped-caption font-medium text-(--story-ink)/64">{shownText(value, view.unit)}</span>
       </div>
       <div class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
-        {#each ticksOn(scale, IN_RANGE_TICKS[mgdl ? "mgdl" : "mmol"]) as v (v)}<span class="left-(--left)" style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span>{/each}
+        {#each ticksEvery(scale, mgdl ? 10 : 1).filter((v) => v !== value) as v (v)}<span class="left-(--left)" style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span>{/each}
       </div>
     </div>
     <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1900ms">
-      From {shownText(scale.lo, view.unit)} to {shownText(scale.hi, view.unit)} {view.unitLabel}, there are
+      From {shownText(all.lo, view.unit)} to {shownText(all.hi, view.unit)} {view.unitLabel}, there are
       {numberText(never.of ?? 0)} values. You got {numberText(never.seen ?? 0)} of them.
-      <strong>{shownText(value, view.unit)} {view.unitLabel}</strong> never came up. Each column is one value, as tall as the count
-      of readings that showed it. The dots are a sample of your readings.
+      <strong>{shownText(value, view.unit)} {view.unitLabel}</strong> never came up. Each column is one value near it, as tall as
+      the count of readings that showed it. The dots are a sample of your readings.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.DateMatch && slide.dateMatch}
@@ -128,7 +132,7 @@
         <span use:countUp={{ to: times, ms: 1800, delay: 300 }}>{numberText(times)}</span> times.
       </p>
     {/if}
-    <div class="plot hist" use:plot={{ slide: entry, build: countHistogram(scale, repeated, toMgdl, values) }}>
+    <div class="plot hist" use:plot={{ slide: entry, build: countHistogram(scale, repeated, toMgdl, values, "readings") }}>
       {#each labels as v (v)}
         <span class="lit-label text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise left-(--left)" style:--d="1600ms" style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span>
       {/each}
@@ -138,13 +142,24 @@
     </div>
     {#if mgdl}
       <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1900ms">
-        Like {formatList(labels.slice(0, 2).map((v) => shownText(v, view.unit)))}. Each column is one value in {view.unitLabel}, as
-        tall as the count of readings that showed it. The bright columns are the values that read the same from each end.
+        Like {formatList(labels.slice(0, 2).map((v) => shownText(v, view.unit)))}.
+        {#if (scale.fold ?? 1) > 1}
+          Each column is {shownText(columnWidth(scale), view.unit)} {view.unitLabel} wide, as tall as the count of readings in it.
+          The bright part of a column is the readings that read the same from each end.
+        {:else}
+          Each column is one value in {view.unitLabel}, as tall as the count of readings that showed it. The bright columns are
+          the values that read the same from each end.
+        {/if}
       </p>
     {:else}
       <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1900ms">
-        Each column is one value in {view.unitLabel}, as tall as the count of readings that showed it. The bright columns are the
-        values with the same digit two times.
+        {#if (scale.fold ?? 1) > 1}
+          Each column is {shownText(columnWidth(scale), view.unit)} {view.unitLabel} wide, as tall as the count of readings in it.
+          The bright part of a column is the readings with the same digit two times.
+        {:else}
+          Each column is one value in {view.unitLabel}, as tall as the count of readings that showed it. The bright columns are
+          the values with the same digit two times.
+        {/if}
       </p>
     {/if}
   </SlideBody>

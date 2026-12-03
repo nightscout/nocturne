@@ -127,3 +127,9 @@ export type StoryView = ReturnType<typeof storyView>;
 
 /** The date of day `day` of the window. */
 export const dateOfDay = (view: StoryView, day: number | undefined) => parseIsoDate(view.days[day ?? 0]?.date);
+
+/** The first day with readings, when it comes after the year's first week: the story counts from it. */
+export function dataSince(view: StoryView): Date | undefined {
+  const first = view.days.findIndex((d) => (d.coverage ?? 0) > 0);
+  return first >= 7 ? dateOfDay(view, first) : undefined;
+}

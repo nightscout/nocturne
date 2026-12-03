@@ -35,13 +35,17 @@ import {
   vesselRows,
 } from "./odd-formations.js";
 import {
+  columnCounts,
   columnQuotas,
   countHistogram,
   countScale,
   dateMatch,
+  fineX,
   fiveInARow,
   noonMidnight,
   sharedWork,
+  ticksEvery,
+  windowScale,
 } from "./trivia-formations.js";
 
 const MGDL_PER_MMOL = 18.0182;
@@ -116,6 +120,15 @@ describe("dot formations", () => {
   it("places every dot on the year ring", () => {
     const dots = makeDots(10);
     expect(placed(yearRing(365)(ctx(dots)))).toHaveLength(dots.length);
+  });
+
+  it("spreads a month of data around the whole ring when it fits the ring to the data", () => {
+    const dots = makeDots(30).map((d) => ({ ...d, day: d.day + 306 }));
+    const angles = (targets: (Target | null)[]) =>
+      placed(targets).map((t) => Math.atan2(t.y - 100, t.x - 150));
+    const spread = (a: number[]) => Math.max(...a) - Math.min(...a);
+    expect(spread(angles(yearRing(365)(ctx(dots))))).toBeLessThan(1);
+    expect(spread(angles(yearRing(365, 1.5, true)(ctx(dots))))).toBeGreaterThan(6);
   });
 
   it("lights only the golden hour on the day clock", () => {
@@ -487,17 +500,85 @@ describe("the count histogram", () => {
     expect(lit(targets)).toHaveLength(5);
   });
 
-  it("takes its scale from the counts the API sent", () => {
-    expect(countScale({ histogramFrom: 2.2, histogramStep: 0.1, counts: new Array<number>(145).fill(0) }, 10)).toEqual({
-      lo: 2.2,
-      hi: 16.6,
+  it("takes its scale from the counts the API sent, a column per value while they fit", () => {
+    expect(countScale({ histogramFrom: 3.9, histogramStep: 0.1, counts: new Array<number>(30).fill(0) }, 10)).toEqual({
+      lo: 3.9,
+      hi: 6.8,
       steps: 10,
     });
-    expect(countScale({ histogramFrom: 54, histogramStep: 1, counts: new Array<number>(147).fill(0) }, 1)).toEqual({
-      lo: 54,
-      hi: 200,
-      steps: 1,
+  });
+
+  it("puts several values in a column when the counts hold more than fit, on round values", () => {
+    expect(countScale({ histogramFrom: 2.2, histogramStep: 0.1, counts: new Array<number>(145).fill(0) }, 10)).toEqual({
+      lo: 2,
+      hi: 16.9,
+      steps: 10,
+      fold: 5,
     });
+    const mgdl = countScale({ histogramFrom: 40, histogramStep: 1, counts: new Array<number>(261).fill(0) }, 1);
+    expect(mgdl).toEqual({ lo: 40, hi: 309, steps: 1, fold: 10 });
+    expect(columnCounts(mgdl, { histogramFrom: 40, histogramStep: 1, counts: new Array<number>(261).fill(1) })).toHaveLength(
+      27,
+    );
+  });
+
+  it("puts the favourite in the middle of its column", () => {
+    const year = { histogramFrom: 40, histogramStep: 1, counts: new Array<number>(261).fill(0) };
+    expect(countScale(year, 1, 110)).toEqual({ lo: 35, hi: 304, steps: 1, fold: 10 });
+  });
+
+  it("sums the values of a folded column and keeps the axis true to the values", () => {
+    const counts = new Array<number>(261).fill(1);
+    counts[110 - 40] = 162;
+    const year = { histogramFrom: 40, histogramStep: 1, counts };
+    const scale = countScale(year, 1, 110);
+    const columns = columnCounts(scale, year);
+    // 35 to 44 holds 40 to 44 only; 105 to 114 holds the favourite.
+    expect(columns[0]).toBe(5);
+    expect(columns[7]).toBe(9 + 162);
+    expect(fineX(scale, 35)).toBeCloseTo(0.5 / 270);
+    expect(fineX(scale, 110)).toBeCloseTo(75.5 / 270);
+  });
+
+  it("lights the whole column that holds the favourite, the tallest on the chart", () => {
+    const counts = Array.from({ length: 261 }, (_, k) => 20 + (k % 9));
+    counts[110 - 40] = 400;
+    const year = { histogramFrom: 40, histogramStep: 1, counts };
+    const scale = countScale(year, 1, 110);
+    const targets = countHistogram(scale, year, (v) => v, [110])(ctx(makeDots(64)));
+    const columnOfX = (x: number) => Math.floor((x / 300) * 27);
+    const bright = lit(targets);
+    expect(new Set(bright.map((t) => columnOfX(t.x)))).toEqual(new Set([7]));
+    const top = Math.min(...placed(targets).map((t) => t.y));
+    expect(Math.min(...bright.map((t) => t.y))).toBe(top);
+    expect(bright.every((t) => t.r > 3)).toBe(true);
+  });
+
+  it("lights only the lit values' share of a folded column for repeated digits", () => {
+    const counts = new Array<number>(147).fill(10);
+    const year = { histogramFrom: 54, histogramStep: 1, counts };
+    const scale = countScale(year, 1);
+    expect(scale.fold).toBe(5);
+    const targets = countHistogram(scale, year, (v) => v, [101], "readings")(ctx(makeDots(64)));
+    const columnOfX = (x: number) => Math.floor((x / 300) * columnCounts(scale, year).length);
+    const column = Math.floor((101 - scale.lo) / 5);
+    const inColumn = placed(targets).filter((t) => columnOfX(t.x) === column);
+    const bright = lit(targets);
+    expect(bright.length).toBeGreaterThan(0);
+    expect(bright.length).toBeLessThan(inColumn.length);
+    expect(bright.every((t) => columnOfX(t.x) === column)).toBe(true);
+    // The bright dots sit at the bottom of their column.
+    const lowestUnlit = Math.max(...inColumn.filter((t) => t.c !== "accent").map((t) => t.y));
+    expect(Math.min(...bright.map((t) => t.y))).toBeGreaterThan(lowestUnlit);
+  });
+
+  it("shows a one-value column for each value around the one never seen", () => {
+    const year = { histogramFrom: 70, histogramStep: 1, counts: new Array<number>(111).fill(3) };
+    expect(windowScale(year, 1, 150)).toEqual({ lo: 130, hi: 169, steps: 1 });
+    expect(windowScale(year, 1, 175)).toEqual({ lo: 141, hi: 180, steps: 1 });
+    expect(windowScale(year, 1, 72)).toEqual({ lo: 70, hi: 109, steps: 1 });
+    expect(ticksEvery({ lo: 130, hi: 169, steps: 1 }, 10)).toEqual([130, 140, 150, 160]);
+    expect(ticksEvery({ lo: 4.6, hi: 8.5, steps: 10 }, 1)).toEqual([5, 6, 7, 8]);
   });
 
   it("lights a favourite above 11.0 mmol/L with dots in its column", () => {
@@ -505,11 +586,10 @@ describe("the count histogram", () => {
     const counts = Array.from({ length: 95 }, (_, k) => 20 + (k % 7));
     counts[84] = 400;
     const year = { histogramFrom: 3, histogramStep: 0.1, counts };
-    const scale = countScale(year, 10);
-    expect(scale.hi).toBe(12.4);
+    const scale = countScale(year, 10, 11.4);
+    expect(scale).toEqual({ lo: 2.7, hi: 12.6, steps: 10, fold: 5 });
     const targets = countHistogram(scale, year, (v) => v * MGDL_PER_MMOL, [11.4])(ctx(makeDots(100)));
-    const columnOf = (x: number) => Math.round((x / 300) * counts.length - 0.5);
     expect(lit(targets).length).toBeGreaterThan(0);
-    expect(new Set(lit(targets).map((t) => columnOf(t.x)))).toEqual(new Set([84]));
+    for (const t of lit(targets)) expect(t.x).toBeCloseTo(fineX(scale, 11.4) * 300);
   });
 });

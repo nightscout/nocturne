@@ -22,7 +22,7 @@
     vessel,
     vesselFor,
   } from "../formations/odd-formations.js";
-  import { countHistogram, countScale, fineX, ticksOn } from "../formations/trivia-formations.js";
+  import { columnWidth, countHistogram, countScale, fineX, ticksOn } from "../formations/trivia-formations.js";
   import SlideBody from "./SlideBody.svelte";
   import { landmarkName, routeName, vesselName, zonePlace } from "./names.svelte.js";
   import {
@@ -73,7 +73,7 @@
 
 {#if slide.kind === WrappedSlideKind.Favourite && slide.favourite}
   {@const fav = slide.favourite}
-  {@const scale = countScale(fav, mgdl ? 1 : 10)}
+  {@const scale = countScale(fav, mgdl ? 1 : 10, fav.value ?? 0)}
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">Your glucose's favorite number was <em>{shownText(fav.value ?? 0, view.unit)} {view.unitLabel}</em>.</p>
     <div class="plot hist" use:plot={{ slide: entry, build: countHistogram(scale, fav, toMgdl, [fav.value ?? 0]) }}>
@@ -82,8 +82,14 @@
       </div>
     </div>
     <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1700ms">
-      It came up <strong>{numberText(fav.times ?? 0)} times</strong>, more than any other number. Each column is one value, as
-      tall as the count of readings that showed it. The dots are a sample of your readings.
+      It came up <strong>{numberText(fav.times ?? 0)} times</strong>, more than any other number.
+      {#if (scale.fold ?? 1) > 1}
+        Each column is {shownText(columnWidth(scale), view.unit)} {view.unitLabel} wide, as tall as the count of readings in it.
+        The bright column holds {shownText(fav.value ?? 0, view.unit)}.
+      {:else}
+        Each column is one value, as tall as the count of readings that showed it.
+      {/if}
+      The dots are a sample of your readings.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.ClockMatch && slide.clockMatch}

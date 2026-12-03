@@ -7,19 +7,21 @@
   const glyphs = $derived(time.split("").map((ch, i) => ({ ch, key: i, digit: DIGITS.includes(ch) })));
 </script>
 
-<span class="clock">
+<span>
   <span class="sr-only">{time}</span>
-  {#each glyphs as glyph (glyph.key)}
-    {#if glyph.digit}
-      <span class="digit" aria-hidden="true">
-        <span class="reel translate-y-(--roll)" style:--roll="-{Number(glyph.ch) * 10}%">
-          {#each reel as d (d)}<span>{d}</span>{/each}
+  <span class="clock" aria-hidden="true">
+    {#each glyphs as glyph (glyph.key)}
+      {#if glyph.digit}
+        <span class="digit">
+          <span class="reel translate-y-(--roll)" style:--roll="-{Number(glyph.ch) * 10}%">
+            {#each reel as d (d)}<span>{d}</span>{/each}
+          </span>
         </span>
-      </span>
-    {:else}
-      <span class="sep" aria-hidden="true">{glyph.ch}</span>
-    {/if}
-  {/each}
+      {:else}
+        <span class="sep">{glyph.ch}</span>
+      {/if}
+    {/each}
+  </span>
 </span>
 
 <style>

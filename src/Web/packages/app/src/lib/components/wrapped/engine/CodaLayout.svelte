@@ -101,8 +101,5 @@
     justify-content: center;
     gap: 10px;
     margin-top: 18px;
-    padding: 8px;
-    border-radius: 30px;
-    background: rgb(10 14 36 / 0.62);
   }
 </style>
