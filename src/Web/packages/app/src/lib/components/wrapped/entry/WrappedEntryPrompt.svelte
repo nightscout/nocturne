@@ -50,7 +50,7 @@
 
 {#if shown}
   <section class="flex items-center gap-3 rounded-lg border bg-card p-3 @md:p-4" data-testid="wrapped-entry">
-    <a href={resolve("/wrapped")} class="group flex min-w-0 flex-1 items-center gap-4">
+    <a href={resolve("/(authenticated)/wrapped")} class="group flex min-w-0 flex-1 items-center gap-4">
       <span class="relative h-16 w-9 shrink-0 overflow-hidden rounded-md" style:background={sky} aria-hidden="true">
         <svg viewBox="0 0 36 64" class="absolute inset-0 size-full">
           {#each stars as star, i (i)}
