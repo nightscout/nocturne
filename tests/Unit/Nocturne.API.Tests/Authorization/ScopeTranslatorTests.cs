@@ -248,11 +248,31 @@ public class ScopeTranslatorTests
     [Theory]
     [InlineData("api:settings:admin")]
     [InlineData("api:settings:*")]
+    [InlineData("api:*:admin")]
+    [InlineData("*:*:admin")]
     [InlineData("*")]
     [InlineData("admin")]
     public void FromPermissions_NightscoutSettingsAdmin_GrantsSettingsAdmin(string permission)
     {
         Assert.Contains(Scope.SettingsAdmin, ScopeTranslator.FromPermissions([permission]));
+    }
+
+    [Theory]
+    [InlineData("api:*:admin")]
+    [InlineData("*:*:admin")]
+    public void FromPermissions_WildcardAdmin_GrantsTheAdminTierAlone(string permission)
+    {
+        Assert.Equal(new[] { Scope.SettingsAdmin }, ScopeTranslator.FromPermissions([permission]));
+    }
+
+    /// <summary>
+    /// A role imported from Nightscout holding the wildcard admin verb carries settings.admin, so it
+    /// is not a role a team may be given.
+    /// </summary>
+    [Fact]
+    public void FromPermissions_WildcardAdminRole_IsNotDataOnly()
+    {
+        Assert.False(Scope.IsDataOnly(ScopeTranslator.FromPermissions(["api:*:read", "api:*:admin"])));
     }
 
     [Fact]

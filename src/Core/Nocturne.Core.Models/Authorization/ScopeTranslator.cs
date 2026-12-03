@@ -157,6 +157,11 @@ public static class ScopeTranslator
             }
         }
 
+        // Nightscout's trie matches a wildcard resource, so these reach every collection's admin tier.
+        string[] everyAdmin = [.. Collections.SelectMany(collection => collection.Admin)];
+        map["api:*:admin"] = everyAdmin;
+        map["*:*:admin"] = everyAdmin;
+
         return map;
     }
 
