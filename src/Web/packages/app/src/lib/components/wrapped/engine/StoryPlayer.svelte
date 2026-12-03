@@ -192,7 +192,7 @@
 <svelte:window onkeydown={keyDown} />
 <svelte:document onvisibilitychange={() => (hidden = document.hidden)} />
 
-<div class="wrapped-story dark" style:--chapter-accent={look.accent}>
+<div class="wrapped-story dark" class:dawn={look.sky.light > 0.5} style:--chapter-accent={look.accent}>
   <Sky chapter={entry?.chapter ?? "Cover"} />
   <DotField slide={entry} {dots} {days} {rangeLowMgdl} {rangeHighMgdl} light={look.sky.light} {registry} />
 
@@ -342,6 +342,12 @@
     position: absolute;
     inset: 0;
     outline: none;
+  }
+  /* A dawn sky is too light behind white text without a shade under it. */
+  .wrapped-story.dawn :global(.slide-body) {
+    text-shadow:
+      0 1px 14px rgb(7 12 32 / 0.75),
+      0 0 2px rgb(7 12 32 / 0.6);
   }
 
   /* The story's shared voice for every slide: focus, a hairline lead, a heavy figure with its

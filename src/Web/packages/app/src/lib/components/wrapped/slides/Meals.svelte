@@ -12,9 +12,7 @@
     bolusTiming,
     level,
     mealGrid,
-    peakOf,
     walkCurves,
-    walkScale,
   } from "../formations/formations.js";
   import { glucoseText, numberText, storyView } from "./story-format.js";
 
@@ -47,7 +45,7 @@
       {/each}
     </div>
     <p class="body rise" style:--d="2000ms">
-      That is {numberText(steady.percent ?? 0, 1)}% of your meals. Here are {curves.length} of them. For three hours after each
+      That is {numberText(steady.percent ?? 0, 1)}% of the meals with enough readings. Here are {curves.length} of them. For three hours after each
       one, glucose stayed between {glucoseText(view.range.low, view.unit)} and {glucoseText(view.range.high, view.unit)}
       {view.unitLabel}.
     </p>
@@ -77,14 +75,9 @@
   {@const walks = slide.walks}
   {@const withWalk = walks.withWalk ?? []}
   {@const without = walks.without ?? []}
-  {@const scale = walkScale(withWalk, without)}
-  {@const at = (v: number) => (1 - level(v, scale.lo, scale.hi)) * 100}
   <div class="slide-body">
     <p class="lead rise">You went for a walk after <em>{numberText(walks.count ?? 0)} meals</em>.</p>
     <div class="plot walks" use:plot={{ slide: entry, build: walkCurves(withWalk, without) }}>
-      <div class="gap rise" style:--d="1700ms" style:top="{at(peakOf(without))}%" style:bottom="{100 - at(peakOf(withWalk))}%">
-        <span>{glucoseText(walks.smallerRiseMgdl ?? 0, view.unit)} {view.unitLabel} smaller</span>
-      </div>
       <div class="hours caption rise" style:--d="1400ms"><span>Meal</span><span>1 h</span><span>2 h</span><span>3 h</span></div>
     </div>
     <div class="legend caption rise" style:--d="1500ms">
@@ -164,20 +157,6 @@
   .walks {
     height: 200px;
     margin: 34px 0 34px;
-  }
-  .gap {
-    position: absolute;
-    left: 40%;
-    border-left: 1px solid var(--story-ink);
-  }
-  .gap span {
-    position: absolute;
-    left: 8px;
-    top: 50%;
-    transform: translateY(-50%);
-    white-space: nowrap;
-    font-size: 12px;
-    font-weight: 600;
   }
   .hours {
     position: absolute;

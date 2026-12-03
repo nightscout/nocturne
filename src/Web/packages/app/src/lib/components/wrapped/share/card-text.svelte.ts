@@ -10,7 +10,7 @@ import {
 } from "@nocturne/api-client";
 import { plural } from "#lib/utils/plural.js";
 import { formatList } from "#lib/utils/formatting.js";
-import { headlines } from "../slides/headlines.svelte.js";
+import { crewSize, headlines } from "../slides/headlines.svelte.js";
 import { archetypeLine, archetypeName, deviceKindLabel, growthFigureName } from "../slides/names.svelte.js";
 import {
   clockText,
@@ -26,6 +26,7 @@ import {
   parseLocalDateTime,
   shownText,
   storyView,
+  towerText,
   weekdayDateText,
   weekdayText,
 } from "../slides/story-format.js";
@@ -169,7 +170,7 @@ export function cardText(slide: WrappedSlide, story: WrappedStory): CardText | n
       return text(`Your most typical day was ${date}.`, [date]);
     }
     case WrappedSlideKind.Archetype: {
-      if (!slide.archetype) return null;
+      if (!slide.archetype || !archetypeName(slide.archetype.archetype)) return null;
       const id = slide.archetype.archetype;
       return text(archetypeLine(id), [], [{ value: archetypeName(id), over: "You are" }], true);
     }
@@ -258,7 +259,7 @@ export function cardText(slide: WrappedSlide, story: WrappedStory): CardText | n
     case WrappedSlideKind.Tower: {
       if (!slide.tower) return null;
       const metres = slide.tower.metres ?? 0;
-      const height = `${numberText(metres, metres < 10 ? 1 : 0)} m`;
+      const height = `${towerText(metres)} m`;
       return text(`Stacked 1 mm each, your readings would stand ${height} tall.`, [height]);
     }
     case WrappedSlideKind.Steps: {
@@ -273,14 +274,14 @@ export function cardText(slide: WrappedSlide, story: WrappedStory): CardText | n
     }
     case WrappedSlideKind.Heartbeats: {
       if (!slide.heartbeats) return null;
-      const times = `${compactText(slide.heartbeats.total ?? 0)} times`;
-      return text(`Your heart beat about ${times} this year.`, [times]);
+      const beats = `${compactText(slide.heartbeats.total ?? 0)} heartbeats`;
+      return text(`Your watch counted about ${beats} this year.`, [beats]);
     }
 
     case WrappedSlideKind.Compression: {
       if (!slide.compression) return null;
       const count = numberText(slide.compression.count ?? 0);
-      return opensWith(count, `${count} times your sensor got pressed while you slept.`);
+      return opensWith(count, `${count} times your sensor probably read low from pressure at night.`);
     }
     case WrappedSlideKind.BestNight: {
       if (!slide.bestNight) return null;
@@ -315,7 +316,7 @@ export function cardText(slide: WrappedSlide, story: WrappedStory): CardText | n
 
     case WrappedSlideKind.Crew: {
       if (!slide.crew) return null;
-      const people = plural(slide.crew.people?.length ?? 0, ["# person", "# people"]);
+      const people = plural(crewSize(slide.crew), ["# person", "# people"]);
       return text(`${people} followed along this year.`, [people]);
     }
     case WrappedSlideKind.Lineup: {
@@ -340,7 +341,7 @@ export function cardText(slide: WrappedSlide, story: WrappedStory): CardText | n
 export function summaryText(coda: WrappedCodaPayload, story: WrappedStory): CardSummary {
   return {
     you: "You are",
-    archetype: coda.archetype ? archetypeName(coda.archetype) : undefined,
+    archetype: archetypeName(coda.archetype) || undefined,
     facts: [
       { label: "Readings", value: numberText(coda.readings ?? 0) },
       ...headlines(coda.headlines ?? [], story).map(({ label, value }) => ({ label, value })),

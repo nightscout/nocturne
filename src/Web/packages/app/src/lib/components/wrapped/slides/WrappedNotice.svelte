@@ -34,7 +34,7 @@
     {#if !busy}
       <div class="actions">
         {#if action}{@render action()}{/if}
-        <a class="back" href={resolve("/")}>
+        <a class="back" href={resolve("/(authenticated)")}>
           <ArrowLeft size={18} aria-hidden="true" />
           Back to the dashboard
         </a>

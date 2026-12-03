@@ -431,9 +431,6 @@ export function walkScale(...curves: readonly (readonly (number | null | undefin
   };
 }
 
-/** The highest point of a curve, for the gap the slide draws between two peaks. */
-export const peakOf = (curve: readonly (number | null | undefined)[]) => Math.max(...curve.filter(isNumber));
-
 export const walkCurves =
   (withWalk: readonly (number | null | undefined)[], without: readonly (number | null | undefined)[]): Build =>
   ({ w, h, dots }) => {

@@ -39,7 +39,7 @@
     </li>
   </ol>
 
-  <p class="start rise" style:--d="1700ms">Tap to start</p>
+  <p class="start rise" style:--d="1700ms">Your story plays by itself.</p>
 </div>
 
 <style>

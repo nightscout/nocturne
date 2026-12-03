@@ -6,12 +6,62 @@ import {
   WrappedGrowthFigure,
   WrappedLandmark,
   WrappedRoute,
+  WrappedSlideKind,
   WrappedTraitId,
   type WrappedTrait,
   type WrappedUnit,
 } from "@nocturne/api-client";
 import type { VesselId } from "../formations/odd-formations.js";
 import { glucoseText, hourText, numberText, unitLabel } from "./story-format.js";
+
+/** Each slide's accessible name: what a screen reader hears as the story moves on. */
+export function slideLabel(kind: WrappedSlideKind | undefined): string {
+  const labels: Record<WrappedSlideKind, string> = {
+    [WrappedSlideKind.Cover]: "Your year",
+    [WrappedSlideKind.Readings]: "Your readings",
+    [WrappedSlideKind.Kit]: "Your sensors and sites",
+    [WrappedSlideKind.Decisions]: "Your doses and meals",
+    [WrappedSlideKind.Loop]: "Your loop",
+    [WrappedSlideKind.SharedWork]: "Who gave the insulin",
+    [WrappedSlideKind.BestDay]: "Your best day",
+    [WrappedSlideKind.LongestRun]: "Your longest time in range",
+    [WrappedSlideKind.FullDays]: "Your full days in range",
+    [WrappedSlideKind.BestMonth]: "Your best month",
+    [WrappedSlideKind.GoldenHour]: "Your best hour",
+    [WrappedSlideKind.Weekday]: "Your best weekday",
+    [WrappedSlideKind.TypicalDay]: "Your most typical day",
+    [WrappedSlideKind.Archetype]: "Your type",
+    [WrappedSlideKind.SteadyMeals]: "Steady meals",
+    [WrappedSlideKind.PreBolus]: "Insulin before meals",
+    [WrappedSlideKind.Walks]: "Walks after meals",
+    [WrappedSlideKind.Favourite]: "Your favorite number",
+    [WrappedSlideKind.NeverSeen]: "The number you never saw",
+    [WrappedSlideKind.RepeatedDigits]: "Repeated digits",
+    [WrappedSlideKind.DateMatch]: "Glucose that matched the date",
+    [WrappedSlideKind.ClockMatch]: "Glucose that matched the clock",
+    [WrappedSlideKind.NoonMidnight]: "Noon and midnight",
+    [WrappedSlideKind.FiveInARow]: "Five in a row",
+    [WrappedSlideKind.Milestone]: "Your milestone reading",
+    [WrappedSlideKind.FlattestHour]: "Your flattest hour",
+    [WrappedSlideKind.CarbNumber]: "Your favorite carb number",
+    [WrappedSlideKind.SignatureBolus]: "Your signature dose",
+    [WrappedSlideKind.Teacup]: "Your insulin by volume",
+    [WrappedSlideKind.Tower]: "Your readings, stacked",
+    [WrappedSlideKind.Steps]: "Your steps",
+    [WrappedSlideKind.TimeZones]: "Your time zones",
+    [WrappedSlideKind.Heartbeats]: "Your heartbeats",
+    [WrappedSlideKind.Compression]: "Compression lows",
+    [WrappedSlideKind.BestNight]: "Your best night",
+    [WrappedSlideKind.SleptSteady]: "Your calmest hour",
+    [WrappedSlideKind.BusyNight]: "Your loop's busiest night",
+    [WrappedSlideKind.Growth]: "How you grew",
+    [WrappedSlideKind.ComingBack]: "Coming back from lows",
+    [WrappedSlideKind.Crew]: "Your crew",
+    [WrappedSlideKind.Lineup]: "Your devices",
+    [WrappedSlideKind.Coda]: "Your card",
+  };
+  return kind ? labels[kind] : "";
+}
 
 export function archetypeName(id: WrappedArchetype | undefined): string {
   switch (id) {

@@ -35,8 +35,9 @@ export function columnCounts(scale: FineScale, data: ValueCounts): number[] {
 }
 
 /**
- * Dots per column for `budget` dots: one for every column with readings, the rest shared by
- * count, never more dots than readings. With fewer dots than such columns, the tallest get one.
+ * Dots per column for `budget` dots, in proportion to the counts, with at least one for every
+ * column with readings and never more dots than readings. With fewer dots than such columns,
+ * the tallest get one.
  */
 export function columnQuotas(counts: readonly number[], budget: number): number[] {
   const out = counts.map(() => 0);
@@ -47,17 +48,23 @@ export function columnQuotas(counts: readonly number[], budget: number): number[
     return out;
   }
   const total = seen.reduce((sum, b) => sum + counts[b]!, 0);
-  const spare = Math.min(budget, total) - seen.length;
-  const share = (b: number) => ((counts[b]! - 1) / Math.max(1, total - seen.length)) * spare;
-  for (const b of seen) out[b] = 1 + Math.floor(share(b));
-  let left = Math.min(budget, total) - out.reduce((sum, m) => sum + m, 0);
-  const byRemainder = [...seen].sort((x, y) => (share(y) % 1) - (share(x) % 1) || x - y);
+  const dots = Math.min(budget, total);
+  const ideal = (b: number) => (counts[b]! / total) * dots;
+  for (const b of seen) out[b] = Math.max(1, Math.floor(ideal(b)));
+  let left = dots - out.reduce((sum, m) => sum + m, 0);
+  const byRemainder = [...seen].sort((x, y) => (ideal(y) % 1) - (ideal(x) % 1) || x - y);
   for (const b of byRemainder) {
     if (left <= 0) break;
     if (out[b]! < counts[b]!) {
       out[b]!++;
       left--;
     }
+  }
+  while (left < 0) {
+    const fullest = seen.reduce((best, b) => (out[b]! > out[best]! ? b : best), seen[0]!);
+    if (out[fullest]! <= 1) break;
+    out[fullest]!--;
+    left++;
   }
   return out;
 }

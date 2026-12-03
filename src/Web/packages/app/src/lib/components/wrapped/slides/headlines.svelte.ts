@@ -1,6 +1,12 @@
 // The coda card's facts: the slide kinds the API ranks as the story's headlines, each named and
 // given its figure from the story's slide of that kind.
-import { WrappedGrowthFigure, WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
+import {
+  WrappedGrowthFigure,
+  WrappedSlideKind,
+  type WrappedCrewPayload,
+  type WrappedSlide,
+  type WrappedStory,
+} from "@nocturne/api-client";
 import { growthFigureName } from "./names.svelte.js";
 import {
   clockText,
@@ -110,12 +116,17 @@ function headline(slide: WrappedSlide, story: WrappedStory): Omit<Headline, "kin
         value: `${numberText(slide.comingBack?.medianMinutes ?? 0)} min`,
       };
     case WrappedSlideKind.Crew:
-      return { label: "Your crew", value: numberText(slide.crew?.people?.length ?? 0) };
+      return { label: "Your crew", value: numberText(crewSize(slide.crew)) };
     case WrappedSlideKind.Lineup:
       return { label: "Your setup", value: slide.lineup?.devices?.[0]?.name ?? "" };
     default:
       return null;
   }
+}
+
+/** The people who followed along: the API's total, past the names it sends. */
+export function crewSize(crew: (WrappedCrewPayload & { total?: number }) | undefined): number {
+  return Math.max(crew?.total ?? 0, crew?.people?.length ?? 0);
 }
 
 /** The coda's headline facts, in the order the API ranked them. */
