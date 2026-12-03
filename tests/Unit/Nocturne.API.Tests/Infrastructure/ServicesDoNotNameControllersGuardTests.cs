@@ -17,7 +17,7 @@ public class ServicesDoNotNameControllersGuardTests
     public void NoServiceFileNamesAControllerNamespace()
     {
         var root = RepositoryRoot();
-        var namers = Directory.EnumerateFiles(Path.Combine(root, Folder), "*.cs", SearchOption.AllDirectories)
+        var namers = RepoSources.Files(Path.Combine(root, Folder), "*.cs")
             .Where(path => File.ReadLines(path)
                 .Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal))
                 .Any(ControllerNamespace.IsMatch))

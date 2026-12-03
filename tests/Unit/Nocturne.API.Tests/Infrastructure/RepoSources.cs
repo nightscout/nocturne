@@ -42,7 +42,7 @@ internal static class RepoSources
     }
 
     private static List<SourceFile> Read(string tree) =>
-        CsFiles(Path.Combine(Root, tree))
+        Files(Path.Combine(Root, tree), "*.cs")
             .Select(path => (Absolute: path, Relative: Path.GetRelativePath(Root, path).Replace('\\', '/')))
             .Where(file => !IsGeneratedMigration(file.Relative))
             .ToList()
@@ -52,20 +52,22 @@ internal static class RepoSources
             .ToList();
 
     /// <summary>
-    /// The <c>.cs</c> files under <paramref name="directory"/>, never entering a link, build output, a package
-    /// install or a dot directory. A pnpm install under <c>src/Web</c> is a maze of junctions that a plain
-    /// recursive enumeration walks without end.
+    /// The files matching <paramref name="pattern"/> under the absolute <paramref name="directory"/>, as absolute
+    /// paths. The one recursive walk of the checkout every test uses: it never enters a link, build output
+    /// (<c>bin</c>, <c>obj</c>), a package install (<c>node_modules</c>) or a dot directory. A pnpm install under
+    /// <c>src/Web</c> (its <c>node_modules</c> and a local <c>.pnpm-store</c>) is a web of links that point at one
+    /// another, which <see cref="SearchOption.AllDirectories"/> follows without end.
     /// </summary>
-    private static IEnumerable<string> CsFiles(string directory)
+    public static IEnumerable<string> Files(string directory, string pattern)
     {
-        foreach (var file in Directory.EnumerateFiles(directory, "*.cs", NoLinks))
+        foreach (var file in Directory.EnumerateFiles(directory, pattern, NoLinks))
             yield return file;
         foreach (var child in Directory.EnumerateDirectories(directory, "*", NoLinks))
         {
             var name = Path.GetFileName(child);
             if (name.StartsWith('.') || SkippedDirectories.Contains(name))
                 continue;
-            foreach (var file in CsFiles(child))
+            foreach (var file in Files(child, pattern))
                 yield return file;
         }
     }

@@ -189,7 +189,7 @@ public class V4ErrorBodyGuardTests
     private static List<(string Path, string Source)> V4Sources()
     {
         var root = RepositoryRoot();
-        return Directory.EnumerateFiles(Path.Join(root, Folder), "*.cs", SearchOption.AllDirectories)
+        return RepoSources.Files(Path.Join(root, Folder), "*.cs")
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
             .Select(path => (path, string.Join('\n', File.ReadLines(Path.Join(root, path))
                 .Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal)))))

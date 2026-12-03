@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Nocturne.API.Tests.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Middleware;
@@ -58,9 +59,7 @@ public class ClientAddressSourceCoverageTests
         var root = RepositoryRoot();
         var api = Path.Combine(root, "src", "API", "Nocturne.API");
 
-        return Directory.EnumerateFiles(api, "*.cs", SearchOption.AllDirectories)
-            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
-                        && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
+        return RepoSources.Files(api, "*.cs")
             .Select(path => new SourceFile(
                 Path.GetRelativePath(root, path).Replace('\\', '/'),
                 File.ReadAllText(path)))
