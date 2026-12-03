@@ -1,6 +1,7 @@
 <!-- The year in review: availability first, then the story for that year, played full screen. -->
 <script lang="ts">
   import {
+    WrappedSlideKind,
     WrappedUnavailableReason,
     type WrappedAvailability,
     type WrappedSlide,
@@ -10,12 +11,26 @@
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import StoryPlayer from "#lib/components/wrapped/engine/StoryPlayer.svelte";
   import type { FieldDot } from "#lib/components/wrapped/engine/dot-field.svelte.js";
-  import { storyChapters, storyEntries, type SlideEntry } from "#lib/components/wrapped/engine/story.js";
+  import { storyChapters, storyEntries, type SlideEntry, type StoryEntry } from "#lib/components/wrapped/engine/story.js";
+  import ShareButton from "#lib/components/wrapped/share/ShareButton.svelte";
   import Slide from "#lib/components/wrapped/slides/Slide.svelte";
   import WrappedNotice from "#lib/components/wrapped/slides/WrappedNotice.svelte";
   import { dayMonthYearText, parseIsoDate } from "#lib/components/wrapped/slides/story-format.js";
 
   const availability = getAvailability();
+
+  let paused = $state(false);
+  /** Whether the story was paused before the share view opened, to leave it that way after. */
+  let pausedBeforeShare = false;
+
+  function sharing(open: boolean) {
+    if (open) {
+      pausedBeforeShare = paused;
+      paused = true;
+    } else {
+      paused = pausedBeforeShare;
+    }
+  }
 
   function dotsOf(story: WrappedStory): FieldDot[] {
     return (story.dots ?? []).map((d) => ({ day: d.day ?? 0, minute: d.minute ?? 0, mgdl: d.mgdl ?? 0 }));
@@ -76,9 +91,19 @@
     days={story.days?.length ?? 0}
     rangeLowMgdl={story.rangeLowMgdl ?? 70}
     rangeHighMgdl={story.rangeHighMgdl ?? 180}
+    bind:paused
   >
+    {#snippet tools(entry: StoryEntry<WrappedSlide>)}
+      {#if entry.type === "slide" && entry.slide.kind !== WrappedSlideKind.Coda}
+        <ShareButton {entry} {story} onopenchange={sharing} />
+      {/if}
+    {/snippet}
     {#snippet slide(entry: SlideEntry<WrappedSlide>)}
-      <Slide {entry} {story} {chapters} />
+      <Slide {entry} {story} {chapters}>
+        {#snippet codaActions()}
+          <ShareButton {entry} {story} variant="pill" onopenchange={sharing} />
+        {/snippet}
+      </Slide>
     {/snippet}
   </StoryPlayer>
 {/snippet}
