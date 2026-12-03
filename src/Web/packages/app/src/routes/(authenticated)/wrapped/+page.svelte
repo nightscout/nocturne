@@ -1,0 +1,110 @@
+<!-- The year in review: availability first, then the story for that year, played full screen. -->
+<script lang="ts">
+  import {
+    WrappedUnavailableReason,
+    type WrappedAvailability,
+    type WrappedSlide,
+    type WrappedStory,
+  } from "@nocturne/api-client";
+  import { getAvailability, getStory } from "#lib/api/generated/wrappeds.generated.remote.js";
+  import { remoteErrorMessage } from "#lib/api/remote-error.js";
+  import StoryPlayer from "#lib/components/wrapped/engine/StoryPlayer.svelte";
+  import type { FieldDot } from "#lib/components/wrapped/engine/dot-field.svelte.js";
+  import { storyChapters, storyEntries, type SlideEntry } from "#lib/components/wrapped/engine/story.js";
+  import Slide from "#lib/components/wrapped/slides/Slide.svelte";
+  import WrappedNotice from "#lib/components/wrapped/slides/WrappedNotice.svelte";
+  import { dayMonthYearText, parseIsoDate } from "#lib/components/wrapped/slides/story-format.js";
+
+  const availability = getAvailability();
+
+  function dotsOf(story: WrappedStory): FieldDot[] {
+    return (story.dots ?? []).map((d) => ({ day: d.day ?? 0, minute: d.minute ?? 0, mgdl: d.mgdl ?? 0 }));
+  }
+
+  function windowDates(status: WrappedAvailability) {
+    return {
+      opens: dayMonthYearText(parseIsoDate(status.opensOn)),
+      closes: dayMonthYearText(parseIsoDate(status.closesOn)),
+    };
+  }
+</script>
+
+<svelte:head>
+  <title>Your year in review - Nocturne</title>
+</svelte:head>
+
+{#snippet unavailable(reason: WrappedUnavailableReason | undefined, status: WrappedAvailability)}
+  {#if reason === WrappedUnavailableReason.NotInWindow}
+    {@const dates = windowDates(status)}
+    <WrappedNotice title="Your year in review is not open">
+      <p>Your {status.year} review opens on {dates.opens} and stays open until {dates.closes}.</p>
+    </WrappedNotice>
+  {:else if reason === WrappedUnavailableReason.NotEnoughData}
+    <WrappedNotice title="Not enough data for a year in review">
+      <p>A year in review needs at least seven days of glucose readings from this year.</p>
+    </WrappedNotice>
+  {:else if reason === WrappedUnavailableReason.HistoryLimited}
+    <WrappedNotice title="Your access shows only the last 24 hours">
+      <p>A year in review needs the full year of data. To see it, ask the account owner for full history.</p>
+    </WrappedNotice>
+  {:else if reason === WrappedUnavailableReason.PublicShare}
+    <WrappedNotice title="Not available on a shared link">
+      <p>A year in review is only for the account owner and the people they invite.</p>
+    </WrappedNotice>
+  {:else if reason === WrappedUnavailableReason.NoGlucoseAccess}
+    <WrappedNotice title="You cannot see glucose data">
+      <p>A year in review is made from glucose readings. To see it, ask the account owner for access to glucose data.</p>
+    </WrappedNotice>
+  {:else if reason === WrappedUnavailableReason.NoTimeZone}
+    <WrappedNotice title="No time zone is set">
+      <p>A year in review needs a time zone to find the start and end of each day. Set a time zone in the settings.</p>
+    </WrappedNotice>
+  {:else}
+    <WrappedNotice title="Your year in review is not available">
+      <p>There is no year in review to show now.</p>
+    </WrappedNotice>
+  {/if}
+{/snippet}
+
+{#snippet player(story: WrappedStory)}
+  {@const slides = story.slides ?? []}
+  {@const chapters = storyChapters(storyEntries(slides))}
+  <StoryPlayer
+    {slides}
+    year={story.year ?? 0}
+    dots={dotsOf(story)}
+    days={story.days?.length ?? 0}
+    rangeLowMgdl={story.rangeLowMgdl ?? 70}
+    rangeHighMgdl={story.rangeHighMgdl ?? 180}
+  >
+    {#snippet slide(entry: SlideEntry<WrappedSlide>)}
+      <Slide {entry} {story} {chapters} />
+    {/snippet}
+  </StoryPlayer>
+{/snippet}
+
+<svelte:boundary>
+  {#snippet pending()}
+    <WrappedNotice title="Loading your year" busy />
+  {/snippet}
+  {#snippet failed(error, reset)}
+    <WrappedNotice title="Could not load your year in review">
+      <p>{remoteErrorMessage(error, "The server did not send your year in review. Try again.")}</p>
+      {#snippet action()}
+        <button type="button" onclick={reset}>Try again</button>
+      {/snippet}
+    </WrappedNotice>
+  {/snippet}
+
+  {@const status = await availability}
+  {#if status.available && status.year}
+    {@const story = await getStory({ year: status.year })}
+    {#if story.reason || !story.slides?.length}
+      {@render unavailable(story.reason, status)}
+    {:else}
+      {@render player(story)}
+    {/if}
+  {:else}
+    {@render unavailable(status.reason, status)}
+  {/if}
+</svelte:boundary>
