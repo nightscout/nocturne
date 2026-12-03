@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -72,5 +73,5 @@ public class MyFitnessPalMatchingSettingsConcurrencyTests : ApiIntegrationTestBa
         new() { MatchTimeWindowMinutes = windowMinutes };
 
     private static MyFitnessPalMatchingSettingsService Service(INocturneDbContextFactory contexts) =>
-        new(contexts, NullLogger<MyFitnessPalMatchingSettingsService>.Instance);
+        new(new MyFitnessPalMatchingSettingsRepository(contexts), NullLogger<MyFitnessPalMatchingSettingsService>.Instance);
 }

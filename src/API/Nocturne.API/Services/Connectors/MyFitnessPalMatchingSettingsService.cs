@@ -1,30 +1,24 @@
-using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models.Configuration;
-using Nocturne.Infrastructure.Data.Entities;
-using Nocturne.Infrastructure.Data.Extensions;
-using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Connectors;
 
 /// <summary>
-/// Manages the tenant's MyFitnessPal food-matching settings, its <see cref="MyFitnessPalMatchingSettingsEntity"/> row.
+/// Manages the tenant's MyFitnessPal food-matching settings; a tenant that has saved none uses the defaults.
 /// </summary>
 /// <seealso cref="IMyFitnessPalMatchingSettingsService"/>
 public class MyFitnessPalMatchingSettingsService : IMyFitnessPalMatchingSettingsService
 {
-    /// <summary>First key of the advisory lock that serialises saves of one tenant's row.</summary>
-    private const int SaveLockClass = 0x4D46_504D;
-
-    private readonly INocturneDbContextFactory _contexts;
+    private readonly IMyFitnessPalMatchingSettingsRepository _settings;
     private readonly ILogger<MyFitnessPalMatchingSettingsService> _logger;
 
     public MyFitnessPalMatchingSettingsService(
-        INocturneDbContextFactory contexts,
+        IMyFitnessPalMatchingSettingsRepository settings,
         ILogger<MyFitnessPalMatchingSettingsService> logger
     )
     {
-        _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -34,18 +28,7 @@ public class MyFitnessPalMatchingSettingsService : IMyFitnessPalMatchingSettings
     {
         try
         {
-            await using var db = await _contexts.CreateAsync(cancellationToken);
-            var row = await db.MyFitnessPalMatchingSettings.AsNoTracking().FirstOrDefaultAsync(cancellationToken);
-
-            return row == null
-                ? new MyFitnessPalMatchingSettings()
-                : new MyFitnessPalMatchingSettings
-                {
-                    MatchTimeWindowMinutes = row.MatchTimeWindowMinutes,
-                    MatchCarbTolerancePercent = row.MatchCarbTolerancePercent,
-                    MatchCarbToleranceGrams = row.MatchCarbToleranceGrams,
-                    EnableMatchNotifications = row.EnableMatchNotifications,
-                };
+            return await _settings.GetAsync(cancellationToken) ?? new MyFitnessPalMatchingSettings();
         }
         catch (Exception ex)
         {
@@ -61,29 +44,7 @@ public class MyFitnessPalMatchingSettingsService : IMyFitnessPalMatchingSettings
     {
         try
         {
-            await using var db = await _contexts.CreateAsync(cancellationToken);
-            await db.ExecuteInTransactionAsync(
-                async token =>
-                {
-                    // A row nobody has saved yet has nothing to lock, so two first saves would both insert.
-                    await db.LockForTransactionAsync(SaveLockClass, db.TenantId, token);
-
-                    var row = await db.MyFitnessPalMatchingSettings.FirstOrDefaultAsync(token);
-                    if (row == null)
-                    {
-                        row = new MyFitnessPalMatchingSettingsEntity { TenantId = db.TenantId };
-                        db.MyFitnessPalMatchingSettings.Add(row);
-                    }
-
-                    row.MatchTimeWindowMinutes = settings.MatchTimeWindowMinutes;
-                    row.MatchCarbTolerancePercent = settings.MatchCarbTolerancePercent;
-                    row.MatchCarbToleranceGrams = settings.MatchCarbToleranceGrams;
-                    row.EnableMatchNotifications = settings.EnableMatchNotifications;
-
-                    await db.SaveChangesAsync(token);
-                },
-                cancellationToken
-            );
+            await _settings.SaveAsync(settings, cancellationToken);
             return settings;
         }
         catch (Exception ex)
