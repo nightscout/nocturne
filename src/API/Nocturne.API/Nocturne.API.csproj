@@ -214,4 +214,15 @@
       <Content Include="@(_NocturneMigrationsAssembly)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>
   </Target>
+  <!-- PublishReadyToRun compiles only the publish items marked PostprocessAssembly, and a Content
+       item cannot carry the mark: the publish copy keeps none of its metadata. Left as IL, a fresh
+       database JIT-compiles every migration's BuildTargetModel and its lambdas, about 50 MB of
+       tier-0 code the runtime never frees. -->
+  <Target Name="ReadyToRunNocturneMigrations" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(PublishReadyToRun)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Condition="'%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'Nocturne.Infrastructure.Data.Migrations.dll'">
+        <PostprocessAssembly>true</PostprocessAssembly>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 </Project>
