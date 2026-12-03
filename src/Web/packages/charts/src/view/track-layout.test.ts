@@ -39,6 +39,32 @@ describe("computeTrackLayout with a limit the server has not sent", () => {
     expect(computeTrackLayout(300, 400, 1, maxIOB, visible, noSwimLanes, minIOB).iobCob).toBeNull();
   });
 
+  it.each([
+    ["basal", { basal: true }, [undefined, 2, 0]],
+    ["IOB", { iob: true }, [1, undefined, undefined]],
+    ["COB", { cob: true }, [1, 2, undefined]],
+    ["all", { basal: true, iob: true, cob: true }, [undefined, undefined, undefined]],
+  ] as const)(
+    "keeps the space the legend gives the %s track, so the glucose track does not move when the limit arrives",
+    (_name, visibility, unknown) => {
+      const known = computeTrackLayout(300, 400, 1.7, 2, visibility, noSwimLanes, -1);
+      const before = computeTrackLayout(300, 400, unknown[0], unknown[1], visibility, noSwimLanes, unknown[2]);
+
+      expect(before.ratios).toEqual(known.ratios);
+      expect(before.glucose.top).toBe(known.glucose.top);
+      expect(before.glucose.bottom).toBe(known.glucose.bottom);
+      expect(before.glucose.height).toBe(known.glucose.height);
+      expect(before.glucose.height).toBeLessThan(300);
+    }
+  );
+
+  it("gives a track with an unknown limit no axis, scale or marks to draw", () => {
+    const layout = computeTrackLayout(300, 400, undefined, undefined, visible, noSwimLanes, undefined);
+
+    expect(layout.basal).toBeNull();
+    expect(layout.iobCob).toBeNull();
+  });
+
   it("draws only the tracks the legend shows, whatever limits it has", () => {
     const shown = (visibility: { basal?: boolean; iob?: boolean; cob?: boolean }) => {
       const layout = computeTrackLayout(300, 400, 1, 2, visibility, noSwimLanes, 0);

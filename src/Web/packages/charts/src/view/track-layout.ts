@@ -65,13 +65,13 @@ export function computeTrackLayout(
   swimLaneData: SwimLaneData,
   minIOB: number | undefined
 ): TrackLayout {
-  const basalLimit = visibility.basal ? maxBasalRate : undefined;
+  const showBasalTrack = visibility.basal ?? false;
+  const showIobTrack = (visibility.iob ?? false) || (visibility.cob ?? false);
+  const basalLimit = showBasalTrack ? maxBasalRate : undefined;
   const iobLimits =
-    (visibility.iob || visibility.cob) && maxIOB !== undefined && minIOB !== undefined
+    showIobTrack && maxIOB !== undefined && minIOB !== undefined
       ? { min: minIOB, max: maxIOB }
       : undefined;
-  const showBasalTrack = basalLimit !== undefined;
-  const showIobTrack = iobLimits !== undefined;
 
   const visibleSwimLaneCount = Object.values(swimLaneData).filter(Boolean).length;
   const swimLanesRatio = visibleSwimLaneCount * SWIM_LANE_HEIGHT;
