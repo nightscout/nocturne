@@ -8,8 +8,9 @@ namespace Nocturne.Core.Clinical.Wrapped;
 /// shown always differ by at least the step.
 /// </summary>
 /// <remarks>
-/// A gain in time in range or GMI is not reported when time below range rose by
-/// <see cref="TimeBelowStep"/> or more: a tighter range bought with more lows is not an improvement.
+/// A gain in time in range, time above range, time very high or GMI is not reported when time below range rose by
+/// <see cref="TimeBelowStep"/> or more: each can be bought with more lows, which is not an improvement. CV stays: a
+/// lower CV is less spread both ways, and more lows widen the spread rather than narrow it.
 /// </remarks>
 internal static class GlucoseGrowthFacts
 {
@@ -45,9 +46,11 @@ internal static class GlucoseGrowthFacts
         var lowsRose = last.Below - first.Below >= TimeBelowStep - 1e-9;
 
         if (!lowsRose)
+        {
             Add(GrowthFigure.TimeInRange, first.Tir, last.Tir, TimeInRangeStep, GrowthDirection.Up);
-        Add(GrowthFigure.TimeAbove, first.Above, last.Above, TimeAboveStep, GrowthDirection.Down);
-        Add(GrowthFigure.TimeVeryHigh, first.VeryHigh, last.VeryHigh, TimeVeryHighStep, GrowthDirection.Down);
+            Add(GrowthFigure.TimeAbove, first.Above, last.Above, TimeAboveStep, GrowthDirection.Down);
+            Add(GrowthFigure.TimeVeryHigh, first.VeryHigh, last.VeryHigh, TimeVeryHighStep, GrowthDirection.Down);
+        }
         Add(GrowthFigure.TimeBelow, first.Below, last.Below, TimeBelowStep, GrowthDirection.Down);
         if (!lowsRose)
             Add(GrowthFigure.Gmi, first.Gmi, last.Gmi, GmiStep, GrowthDirection.Down);

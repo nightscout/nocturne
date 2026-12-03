@@ -265,16 +265,17 @@ public class WrappedOtherFactsTests
         WrappedOtherFacts.Crew([Member("Rhys", RoleSeeds.Owner)], null).Should().BeNull();
 
     [Fact]
-    public void TheLineupPutsTheCgmFirstAndLeavesOutDemoData()
+    public void TheLineupPutsTheCgmFirstAndLeavesOutDemoDataAndRawDeviceNames()
     {
         WrappedOtherFacts.SourceSeen[] sources =
         [
             new("Trio", "aid-system", 50_000),
             new("Omnipod", "pump", 2_000),
             new("Dexcom", "cgm", 100_000),
-            new("Apple Health", "unknown", 9_000),
+            new("Mums Iphone", "unknown", 9_000),
             new("Demo Data", "demo", 1_000_000),
             new("dexcom", "cgm", 5),
+            new("Nightscout", "uploader", 300),
         ];
 
         var lineup = WrappedOtherFacts.Lineup(sources, new DateOnly(2024, 2, 4))!;
@@ -283,8 +284,16 @@ public class WrappedOtherFactsTests
             new WrappedDevice("Dexcom", WrappedDeviceKind.Cgm),
             new WrappedDevice("Omnipod", WrappedDeviceKind.Pump),
             new WrappedDevice("Trio", WrappedDeviceKind.AidApp),
-            new WrappedDevice("Apple Health", WrappedDeviceKind.Other));
+            new WrappedDevice("Nightscout", WrappedDeviceKind.Other));
         lineup.Since.Should().Be(new DateOnly(2024, 2, 4));
+    }
+
+    [Fact]
+    public void TheLineupNamesTheYearsSetupNotTheOlderOne()
+    {
+        WrappedOtherFacts.SourceSeen[] sources = [new("xDrip+", "cgm", 0), new("Juggluco", "cgm", 80_000), new("Libre", "cgm", 20_000)];
+
+        WrappedOtherFacts.Lineup(sources, null)!.Devices.Select(d => d.Name).Should().Equal("Juggluco", "Libre");
     }
 
     [Fact]

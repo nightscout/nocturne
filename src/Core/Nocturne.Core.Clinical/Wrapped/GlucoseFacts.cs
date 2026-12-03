@@ -31,7 +31,8 @@ public sealed record WrappedGlucoseFacts(
     IReadOnlyList<GlucoseDayRow> Days,
     GlucoseYearSummary? Summary,
     IReadOnlyList<double?> HourSpreadMgdl,
-    GlucoseHistogram Histogram,
+    GlucoseHistogram FavouriteHistogram,
+    GlucoseHistogram RepeatedDigitsHistogram,
     GlucoseHistogram InRangeHistogram);
 
 /// <summary>

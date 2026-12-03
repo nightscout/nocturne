@@ -57,16 +57,16 @@ public sealed class WrappedService(
     public async Task<WrappedAvailability> GetAvailabilityAsync(WrappedCaller caller, CancellationToken ct)
     {
         var zone = (await tenantClock.ResolveAsync(ct)).Zone;
-        var opening = zone is null ? WrappedCalendar.On(DateOnly.FromDateTime(calendar.UtcNow)) : calendar.Now(zone);
+        var opening = Opening(zone);
         WrappedAvailability Result(WrappedUnavailableReason? reason) =>
             new(reason is null, opening.Year, opening.Final, opening.OpensOn, opening.ClosesOn, reason);
 
         if (Refusal(caller) is { } refused)
             return Result(refused);
-        if (zone is null)
-            return Result(WrappedUnavailableReason.NoTimeZone);
         if (!opening.Open)
             return Result(WrappedUnavailableReason.NotInWindow);
+        if (zone is null)
+            return Result(WrappedUnavailableReason.NoTimeZone);
 
         var key = string.Join(':', WrappedLimits.CacheFamily, "data", ZoneIdOf(zone), DateKey(calendar.Today(zone)));
         var check = await cache.GetOrSetAsync(
@@ -93,6 +93,13 @@ public sealed class WrappedService(
             hour12 is { } twelve ? (twelve ? "12" : "24") : "-", zoneId, DateKey(today), subject.ToString("N"), access.Key,
             region ?? "-");
 
+    /// <summary>
+    /// The window as of today in <paramref name="zone"/>, or as of the UTC date without one, so a closed window says
+    /// so before a missing zone does.
+    /// </summary>
+    private WrappedOpening Opening(TimeZoneInfo? zone) =>
+        zone is null ? WrappedCalendar.On(DateOnly.FromDateTime(calendar.UtcNow)) : calendar.Now(zone);
+
     private static string DateKey(DateOnly date) => date.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
 
     private static string ZoneIdOf(TimeZoneInfo zone) => TimeZoneHelper.ToIanaIdOrNull(zone.Id) ?? zone.Id;
@@ -101,11 +108,12 @@ public sealed class WrappedService(
     {
         if (Refusal(caller) is { } refused)
             return Unavailable(year, refused);
-        if ((await tenantClock.ResolveAsync(ct)).Zone is not { } zone)
-            return Unavailable(year, WrappedUnavailableReason.NoTimeZone);
-        var opening = calendar.Now(zone);
+        var zone = (await tenantClock.ResolveAsync(ct)).Zone;
+        var opening = Opening(zone);
         if (!opening.Open || opening.Year != year)
             return Unavailable(year, WrappedUnavailableReason.NotInWindow);
+        if (zone is null)
+            return Unavailable(year, WrappedUnavailableReason.NoTimeZone);
 
         var unit = await glucoseUnits.UsesMmolAsync(ct) ? WrappedUnit.Mmol : WrappedUnit.Mgdl;
         var (hour12, region) = await PresentationAsync(caller, ct);

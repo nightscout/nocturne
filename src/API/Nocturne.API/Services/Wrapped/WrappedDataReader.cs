@@ -15,7 +15,6 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
-using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -128,7 +127,7 @@ public sealed class WrappedDataReader(
     ITimezoneTimelineService timeline,
     ITenantMembershipRepository memberships,
     ITenantAccessor tenant,
-    IConnectionService connections,
+    ISourceOwnedDataReader sourceData,
     INocturneDbContextFactory contexts,
     ILogger<WrappedDataReader> logger)
 {
@@ -195,7 +194,7 @@ public sealed class WrappedDataReader(
             ? Gated(() => Optional<List<WrappedAcknowledgement>?>("alert acknowledgements", () => ReadAcknowledgementsAsync(from, to, ct), null, ct))
             : Task.FromResult<List<WrappedAcknowledgement>?>(null);
         var sourcesRead = access.Devices
-            ? Gated(() => Optional("connections", () => ReadSourcesAsync(request.ViewerSubjectId, ct), new List<WrappedOtherFacts.SourceSeen>(), ct))
+            ? Gated(() => Optional("sources", () => ReadSourcesAsync(from, to, ct), new List<WrappedOtherFacts.SourceSeen>(), ct))
             : Task.FromResult(new List<WrappedOtherFacts.SourceSeen>());
         var firstRead = Gated(() => Optional<DateTime?>("first reading", () => ReadFirstReadingAsync(ct), null, ct));
 
@@ -225,20 +224,28 @@ public sealed class WrappedDataReader(
     /// <summary>
     /// The schedule over the time the records leave to it, as <c>StatisticsController</c> adds it: none when
     /// long-acting injections were delivered in the window, since a profile basal on top of them would count the
-    /// basal twice. Null when the basal delivered cannot be known: no <c>therapy.read</c>, a failed read, or time
-    /// with no schedule (<see cref="ScheduledBasalFill.Uncounted"/>).
+    /// basal twice. Null when the basal delivered cannot be known: no <c>therapy.read</c>, a failed read, time
+    /// with no schedule (<see cref="ScheduledBasalFill.Uncounted"/>), or a window that holds both injections and
+    /// pump records (a move from pens to a pump, or back), where neither rule covers the whole year.
     /// </summary>
     private async Task<IReadOnlyList<TempBasal>?> ScheduledFillAsync(
         InsulinRecords records, WrappedAccess access, DateTime from, DateTime to, CancellationToken ct)
     {
         var until = to.ToMills();
         if (StatisticsService.BasalInjectionsDeliveredWithin(records.BasalInjections, from, until).Count > 0)
-            return [];
+            return HoldsPumpRecords(records, from, until) ? null : [];
         if (!access.Therapy)
             return null;
         var fill = await Optional<ScheduledBasalFill?>("scheduled basal", async () => await insulin.ScheduledBasalFillAsync(
             records.TempBasals, records.AlgorithmBoluses, records.Suspensions, from, to, until, ct), null, ct);
         return fill is { Uncounted: false } ? fill.Pieces : null;
+    }
+
+    private static bool HoldsPumpRecords(InsulinRecords records, DateTime from, long until)
+    {
+        var fromMills = from.ToMills();
+        return records.AlgorithmBoluses.Any(b => b.Mills >= fromMills && b.Mills < until)
+            || StatisticsService.DeliveredWithin(records.TempBasals, records.Suspensions, from, until).Any();
     }
 
     private static async Task<T> GatedAsync<T>(SemaphoreSlim gate, Func<Task<T>> read, CancellationToken ct)
@@ -327,29 +334,32 @@ public sealed class WrappedDataReader(
     }
 
     /// <summary>
-    /// Every stream the connections list shows, each with the category the data-source catalogue gives it, and each
-    /// connector by its name.
+    /// Every stream with a record in the window, named and classed as the connections list names its streams
+    /// (<see cref="DataSourceService.DescribeStream"/>), with its records in the window.
     /// </summary>
-    private async Task<List<WrappedOtherFacts.SourceSeen>> ReadSourcesAsync(Guid? viewer, CancellationToken ct)
+    /// <remarks>
+    /// The buckets run from the window's start on; each counts apart the rows from its second bound on, which is
+    /// the window's end here, so those are taken off.
+    /// </remarks>
+    private async Task<List<WrappedOtherFacts.SourceSeen>> ReadSourcesAsync(DateTime from, DateTime to, CancellationToken ct)
     {
-        var overview = await connections.GetConnectionsAsync(viewer, viewerMayKeep: false, ct);
-        var seen = new List<WrappedOtherFacts.SourceSeen>();
-        foreach (var connection in overview.Connections)
-        {
-            var categories = connection.Streams.Select(CategoryOf).ToList();
-            if (connection.Kind == ConnectionKind.Connector && !string.IsNullOrWhiteSpace(connection.Name))
-                seen.Add(new(connection.Name, categories.FirstOrDefault(c => c is "cgm" or "pump" or "aid-system") ?? "connector", connection.TotalRecords));
-            else
-                seen.AddRange(connection.Streams.Select((s, i) => new WrappedOtherFacts.SourceSeen(s.Name, categories[i], s.TotalRecords)));
-        }
-        seen.AddRange(overview.OtherSources.Select(s => new WrappedOtherFacts.SourceSeen(s.Name, CategoryOf(s), s.TotalRecords)));
-        return seen;
+        var buckets = await sourceData.WriterBucketsAsync(from, to, ct);
+        var androidAps = (await sourceData.ApsSnapshotDevicesAsync(from, ct))
+            .Where(d => DataSourceService.IsAndroidAps(d.AidAlgorithm))
+            .Select(d => d.Device)
+            .ToHashSet();
+        return
+        [
+            .. buckets
+                .GroupBy(b => (b.DataSource, b.Device))
+                .Select(g =>
+                {
+                    var described = DataSourceService.DescribeStream(g.Key.DataSource, g.Key.Device, androidAps);
+                    return new WrappedOtherFacts.SourceSeen(described.Name, described.Category, g.Sum(b => b.Count - b.CountLast24Hours));
+                })
+                .Where(s => s.Records > 0),
+        ];
     }
-
-    private static string CategoryOf(ConnectionStream stream) =>
-        stream.SourceType == "aaps"
-            ? "aid-system"
-            : DataSourceService.CreateDataSourceInfo(stream.Device ?? stream.Key, stream.DataSource, SourceHandle.Unknown).Category;
 
     /// <summary>An extra source's read, or <paramref name="fallback"/> when it fails for any reason but the caller's cancellation.</summary>
     private async Task<T> Optional<T>(string source, Func<Task<T>> read, T fallback, CancellationToken ct)

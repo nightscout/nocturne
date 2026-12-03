@@ -117,17 +117,21 @@ public class GlucoseNumberFactsTests
     {
         var facts = Compute(Values(Times(70, 3), Times(120, 5), Times(250, 2), Times(54, 1), Times(200, 1)), January);
 
-        facts.Histogram.From.Should().Be(54);
-        facts.Histogram.Step.Should().Be(1);
-        facts.Histogram.Counts.Should().HaveCount(147);
-        facts.Histogram.Counts[0].Should().Be(1);
-        facts.Histogram.Counts[70 - 54].Should().Be(3);
-        facts.Histogram.Counts[120 - 54].Should().Be(5);
-        facts.Histogram.Counts[^1].Should().Be(1);
-        facts.Histogram.Counts.Sum().Should().Be(10, "the readings at 250 fall past the last bin");
+        facts.RepeatedDigitsHistogram.From.Should().Be(54);
+        facts.RepeatedDigitsHistogram.Step.Should().Be(1);
+        facts.RepeatedDigitsHistogram.Counts.Should().HaveCount(147);
+        facts.RepeatedDigitsHistogram.Counts[0].Should().Be(1);
+        facts.RepeatedDigitsHistogram.Counts[70 - 54].Should().Be(3);
+        facts.RepeatedDigitsHistogram.Counts[120 - 54].Should().Be(5);
+        facts.RepeatedDigitsHistogram.Counts[^1].Should().Be(1);
+        facts.RepeatedDigitsHistogram.Counts.Sum().Should().Be(10, "the readings at 250 fall past the last bin");
         facts.InRangeHistogram.From.Should().Be(70);
         facts.InRangeHistogram.Counts.Should().HaveCount(111);
         facts.InRangeHistogram.Counts[0].Should().Be(3);
+        facts.FavouriteHistogram.From.Should().Be(40);
+        facts.FavouriteHistogram.Counts.Should().HaveCount(261);
+        facts.FavouriteHistogram.Counts[250 - 40].Should().Be(2);
+        facts.FavouriteHistogram.Counts.Sum().Should().Be(12, "40 to 300 mg/dL holds every reading here");
     }
 
     [Fact]
@@ -135,14 +139,48 @@ public class GlucoseNumberFactsTests
     {
         var facts = Compute(Values(Times(Mmol(3.0), 2), Times(Mmol(6.1), 4), Times(Mmol(11.0), 1)), January, GlucoseUnit.Mmol);
 
-        facts.Histogram.From.Should().Be(3.0);
-        facts.Histogram.Step.Should().Be(0.1);
-        facts.Histogram.Counts.Should().HaveCount(81);
-        facts.Histogram.Counts[0].Should().Be(2);
-        facts.Histogram.Counts[31].Should().Be(4);
-        facts.Histogram.Counts[^1].Should().Be(1);
+        facts.RepeatedDigitsHistogram.From.Should().Be(3.0);
+        facts.RepeatedDigitsHistogram.Step.Should().Be(0.1);
+        facts.RepeatedDigitsHistogram.Counts.Should().HaveCount(81);
+        facts.RepeatedDigitsHistogram.Counts[0].Should().Be(2);
+        facts.RepeatedDigitsHistogram.Counts[31].Should().Be(4);
+        facts.RepeatedDigitsHistogram.Counts[^1].Should().Be(1);
         facts.InRangeHistogram.From.Should().Be(3.9);
         facts.InRangeHistogram.Counts.Should().HaveCount(62);
         facts.InRangeHistogram.Counts[61 - 39].Should().Be(4);
+    }
+
+    [Fact]
+    public void FavouriteHistogram_WidensToAFavouriteAboveTheSlidesRange_InMgdl()
+    {
+        var facts = Compute(Values(Times(320, 6), Times(100, 2)), January);
+
+        facts.Favourite!.Value.Should().Be(320);
+        facts.FavouriteHistogram.From.Should().Be(40);
+        facts.FavouriteHistogram.Counts.Should().HaveCount(281);
+        facts.FavouriteHistogram.Counts[^1].Should().Be(6, "the favourite's column is the last one");
+    }
+
+    [Fact]
+    public void FavouriteHistogram_WidensToAFavouriteBelowTheSlidesRange_InMmol()
+    {
+        var facts = Compute(Values(Times(Mmol(1.8), 6), Times(Mmol(6.0), 2)), January, GlucoseUnit.Mmol);
+
+        facts.Favourite!.Value.Should().Be(1.8);
+        facts.FavouriteHistogram.From.Should().Be(1.8);
+        facts.FavouriteHistogram.Step.Should().Be(0.1);
+        facts.FavouriteHistogram.Counts.Should().HaveCount(166 - 18 + 1);
+        facts.FavouriteHistogram.Counts[0].Should().Be(6, "the favourite's column is the first one");
+    }
+
+    [Fact]
+    public void FavouriteHistogram_SpansTheSlidesRange_InMmol()
+    {
+        var facts = Compute(Values(Times(Mmol(6.0), 4), Times(Mmol(14.0), 3)), January, GlucoseUnit.Mmol);
+
+        facts.FavouriteHistogram.From.Should().Be(2.2);
+        facts.FavouriteHistogram.Counts.Should().HaveCount(166 - 22 + 1);
+        facts.FavouriteHistogram.Counts[140 - 22].Should().Be(3, "readings above 11.0 mmol/L reach the favourite's chart");
+        facts.RepeatedDigitsHistogram.Counts.Sum().Should().Be(4, "repeated digits keeps 3.0 to 11.0 mmol/L");
     }
 }

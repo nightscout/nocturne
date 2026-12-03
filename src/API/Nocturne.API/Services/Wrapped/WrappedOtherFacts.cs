@@ -428,14 +428,18 @@ public static class WrappedOtherFacts
     public readonly record struct SourceSeen(string Name, string Category, long Records);
 
     /// <summary>
-    /// The devices and apps that sent data, CGM first, then pumps, AID apps and the rest, the busiest first within
-    /// each; and the date of the first reading Nocturne holds. Null when there is neither.
+    /// The devices and apps that sent data in the window, CGM first, then pumps, AID apps and the rest, the busiest
+    /// in the window first within each; and the date of the first reading Nocturne holds. Null when there is neither.
     /// </summary>
-    /// <remarks><paramref name="sources"/>: each with the category the data-source catalogue gives it (<c>cgm</c>, <c>pump</c>, <c>aid-system</c>, ...).</remarks>
+    /// <remarks>
+    /// <paramref name="sources"/>: each with its records in the window and the category the data-source catalogue
+    /// gives it (<c>cgm</c>, <c>pump</c>, <c>aid-system</c>, ...). An <c>unknown</c> source is named by the raw
+    /// device string its uploader sent, which may name a person or a phone, so it is left out, as demo data is.
+    /// </remarks>
     public static WrappedLineupPayload? Lineup(IEnumerable<SourceSeen> sources, DateOnly? since)
     {
         var devices = sources
-            .Where(s => !string.IsNullOrWhiteSpace(s.Name) && s.Category != "demo")
+            .Where(s => !string.IsNullOrWhiteSpace(s.Name) && s.Records > 0 && s.Category is not ("demo" or "unknown"))
             .GroupBy(s => s.Name.Trim(), StringComparer.OrdinalIgnoreCase)
             .Select(g => (Device: new WrappedDevice(g.First().Name.Trim(), KindOf(g.Select(s => s.Category))), Records: g.Sum(s => s.Records)))
             .OrderBy(d => d.Device.Kind)

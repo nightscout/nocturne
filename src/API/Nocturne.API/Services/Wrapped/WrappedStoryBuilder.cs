@@ -129,15 +129,15 @@ public static class WrappedStoryBuilder
         Add(WrappedSlideKind.PreBolus, t?.PreBolus is { } pb ? new WrappedPreBolusPayload(pb.Count, pb.Percent, pb.TypicalMinutes, pb.LeadMinutes) : null, (s, p) => s with { PreBolus = p });
         Add(WrappedSlideKind.Walks, t?.Walks is { } w ? new WrappedWalksPayload(w.Count, w.Percent, w.SmallerRiseMgdl, w.WithWalk, w.Without) : null, (s, p) => s with { Walks = p });
 
-        var (wide, inRange) = (g.Histogram, g.InRangeHistogram);
+        var (favourites, repeats, inRange) = (g.FavouriteHistogram, g.RepeatedDigitsHistogram, g.InRangeHistogram);
         Add(WrappedSlideKind.Favourite, g.Favourite is { } fav
-            ? new WrappedFavouritePayload(fav.Value, fav.Times, wide.From, wide.Step, wide.Counts)
+            ? new WrappedFavouritePayload(fav.Value, fav.Times, favourites.From, favourites.Step, favourites.Counts)
             : null, (s, p) => s with { Favourite = p });
         Add(WrappedSlideKind.NeverSeen, g.NeverSeen is { } ns
             ? new WrappedNeverSeenPayload(ns.Value, ns.Seen, ns.Of, inRange.From, inRange.Step, inRange.Counts)
             : null, (s, p) => s with { NeverSeen = p });
         Add(WrappedSlideKind.RepeatedDigits, g.RepeatedDigits is { } rd
-            ? new WrappedRepeatedDigitsPayload(rd.Values, rd.Counts, rd.Labels, rd.Times, wide.From, wide.Step, wide.Counts)
+            ? new WrappedRepeatedDigitsPayload(rd.Values, rd.Counts, rd.Labels, rd.Times, repeats.From, repeats.Step, repeats.Counts)
             : null, (s, p) => s with { RepeatedDigits = p });
         Add(WrappedSlideKind.DateMatch, parts.Unit == WrappedUnit.Mmol && g.DateMatch is { } dm
             ? new WrappedDateMatchPayload(dm.Count, dm.Days, new WrappedDayValue(dm.Example.Day, dm.Example.Value)) : null, (s, p) => s with { DateMatch = p });

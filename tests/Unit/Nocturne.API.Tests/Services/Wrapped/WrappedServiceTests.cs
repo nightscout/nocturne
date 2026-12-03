@@ -86,7 +86,7 @@ public class WrappedServiceTests
                 Glucose.Object, insulin, Mock.Of<IDeviceEventRepository>(), Mock.Of<IStepCountService>(),
                 Mock.Of<IHeartRateService>(), Mock.Of<ISleepSessionRepository>(), Mock.Of<ICompressionLowRepository>(),
                 Mock.Of<ITimezoneTimelineService>(), Mock.Of<ITenantMembershipRepository>(), Mock.Of<ITenantAccessor>(),
-                Mock.Of<IConnectionService>(), Mock.Of<INocturneDbContextFactory>(), NullLogger<WrappedDataReader>.Instance);
+                Mock.Of<ISourceOwnedDataReader>(), Mock.Of<INocturneDbContextFactory>(), NullLogger<WrappedDataReader>.Instance);
 
             return new WrappedService(
                 new WrappedCalendar(Time),
@@ -238,6 +238,18 @@ public class WrappedServiceTests
         harness.Therapy.Setup(t => t.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync((string?)null);
 
         (await harness.Service().GetStoryAsync(2026, Member(), default)).Reason.Should().Be(WrappedUnavailableReason.NoTimeZone);
+        (await harness.Service().GetAvailabilityAsync(Member(), default)).Reason.Should().Be(WrappedUnavailableReason.NoTimeZone);
+    }
+
+    [Fact]
+    public async Task OutsideTheWindowATenantWithoutATimezoneHearsTheWindowIsClosed()
+    {
+        var harness = new Harness(new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero));
+        harness.Therapy.Setup(t => t.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync((string?)null);
+        var service = harness.Service();
+
+        (await service.GetAvailabilityAsync(Member(), default)).Reason.Should().Be(WrappedUnavailableReason.NotInWindow);
+        (await service.GetStoryAsync(2026, Member(), default)).Reason.Should().Be(WrappedUnavailableReason.NotInWindow);
     }
 
     private static readonly WrappedWindow HalfYear = new(new DateOnly(2026, 1, 1), new DateOnly(2026, 6, 30));
@@ -295,10 +307,10 @@ public class WrappedServiceTests
             .Single(c => c.Slide.Kind == WrappedSlideKind.Favourite).Slide.Favourite!;
 
         favourite.Value.Should().Be(6.0);
-        favourite.HistogramFrom.Should().Be(3.0);
+        favourite.HistogramFrom.Should().Be(2.2);
         favourite.HistogramStep.Should().Be(0.1);
-        favourite.Counts.Should().HaveCount(81);
-        favourite.Counts[30].Should().Be(favourite.Times);
+        favourite.Counts.Should().HaveCount(145);
+        favourite.Counts[60 - 22].Should().Be(favourite.Times, "the favourite's column holds its count");
         favourite.Counts.Sum().Should().Be(glucose.Readings.Count);
     }
 
