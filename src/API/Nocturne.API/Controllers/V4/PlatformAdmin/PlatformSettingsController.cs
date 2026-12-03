@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Services;
 using Nocturne.API.Services.Health.GoogleHealth;
 using OpenApi.Remote.Attributes;
@@ -62,11 +63,8 @@ public class PlatformSettingsController : ControllerBase
     {
         var (success, errors) = await _service.UpsertAsync(category, request.Enabled, request.Fields);
         if (!success)
-            return ValidationProblem(new ValidationProblemDetails(
-                (errors ?? []).ToDictionary(error => error.Key, error => new[] { error.Value }))
-            {
-                Status = StatusCodes.Status400BadRequest,
-            });
+            return this.BadRequestValidationProblem(
+                (errors ?? []).ToDictionary(error => error.Key, error => new[] { error.Value }));
         return Ok(new { restartRequired = category != GoogleHealthPlatformSettings.Category });
     }
 

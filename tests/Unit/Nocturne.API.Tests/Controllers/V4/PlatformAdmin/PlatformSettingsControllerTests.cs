@@ -39,6 +39,13 @@ public sealed class PlatformSettingsControllerTests : IDisposable
             .Should().BeOfType<ValidationProblemDetails>().Subject;
         problem.Errors.Should().ContainSingle().Which.Should().BeEquivalentTo(
             new KeyValuePair<string, string[]>("clientId", ["invalid_client_id"]));
+        problem.ShouldSerializeTo("""
+            {
+              "title": "One or more validation errors occurred.",
+              "status": 400,
+              "errors": { "clientId": ["invalid_client_id"] }
+            }
+            """);
         (await _db.PlatformSettings.ToListAsync()).Should().BeEmpty();
     }
 
