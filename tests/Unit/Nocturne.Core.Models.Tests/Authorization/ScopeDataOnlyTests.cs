@@ -67,4 +67,12 @@ public class ScopeDataOnlyTests
     [Fact]
     public void A_role_carrying_settings_admin_is_not_data_only() =>
         Scope.IsDataOnly([.. DataPermissions, Scope.SettingsAdmin]).Should().BeFalse();
+
+    /// <summary>
+    /// A client may request no administrative atom but <see cref="Scope.SettingsAdmin"/>, which
+    /// Nightscout tokens carry; see the remarks on <see cref="Scope"/>.
+    /// </summary>
+    [Fact]
+    public void Settings_admin_is_the_only_administrative_atom_a_client_may_request() =>
+        Scope.AdministrativePermissions.Intersect(Scope.AllScopes).Should().Equal(Scope.SettingsAdmin);
 }

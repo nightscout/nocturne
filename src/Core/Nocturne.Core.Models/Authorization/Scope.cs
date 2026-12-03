@@ -19,6 +19,8 @@ namespace Nocturne.Core.Models.Authorization;
 /// <see cref="MemberGrantableScopes"/> is the wider set a tenant role may confer. The
 /// tenant-administration atoms sit only in the second, because there is no per-client scope ceiling
 /// to bound a request for them and no consent screen that could meaningfully describe them.
+/// <see cref="SettingsAdmin"/> is the one administrative atom a client may request: Nightscout
+/// tokens carry it as <c>api:settings:admin</c>, and AAPS needs it on its own key.
 /// </summary>
 /// <seealso cref="RoleSeeds"/>
 /// <seealso cref="ScopeTranslator"/>
