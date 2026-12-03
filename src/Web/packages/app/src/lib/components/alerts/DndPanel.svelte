@@ -24,6 +24,7 @@
     isDndScheduleActiveNow,
     isDndScheduleConfigured,
   } from "./dnd";
+  import { minutesText } from "#lib/utils/count-phrases.svelte.js";
   import { refreshOnReturn } from "#lib/utils/refresh-on-return.svelte.js";
   import { fresh } from "#lib/api/fresh-query.js";
 
@@ -147,7 +148,7 @@
           </div>
           {#each [30, 60, 120, 240] as mins (mins)}
             <DropdownMenu.Item disabled={saving} onSelect={() => setActive(true, mins)}>
-              {mins < 60 ? `${mins} minutes` : `${mins / 60} hour${mins > 60 ? "s" : ""}`}
+              {minutesText(mins)}
             </DropdownMenu.Item>
           {/each}
           <DropdownMenu.Item disabled={saving} onSelect={() => setActive(true)}>

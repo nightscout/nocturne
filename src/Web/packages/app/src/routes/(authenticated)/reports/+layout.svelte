@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { daysText } from "#lib/utils/count-phrases.svelte.js";
     import { Key } from "@nocturne/ui/keys";
     import {page} from "$app/state";
     import {formatMediumDateRange} from "#lib/utils/formatting.js";
@@ -143,7 +144,7 @@
     // hydration never reaches the URL, which would otherwise read as no range.
     const dateRangeDisplay = $derived.by(() => {
         const {days} = params.dateRangeInput;
-        if (days) return days === 1 ? "Today" : `Last ${days} days`;
+        if (days) return days === 1 ? "Today" : `Last ${daysText(days)}`;
         return formatMediumDateRange(params.startDate, params.endDate);
     });
 </script>
