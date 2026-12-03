@@ -136,6 +136,27 @@ public class TreatmentClientIdTests
     }
 
     [Fact]
+    public void Sanitizing_a_field_that_is_not_a_client_id_sets_the_property()
+    {
+        var treatment = JsonSerializer.Deserialize<Treatment>("""{"eventType":"Note","notes":"<b>x</b>","NSCLIENT_ID":"n1"}""")!;
+
+        treatment.SetSanitizedField(nameof(Treatment.Notes), "x");
+
+        treatment.Notes.Should().Be("x");
+        TreatmentClientId.NsClientIdOf(treatment).Should().Be("n1");
+    }
+
+    [Fact]
+    public void A_client_id_sanitized_to_nothing_is_kept_empty()
+    {
+        var treatment = JsonSerializer.Deserialize<Treatment>("""{"eventType":"Note","NSCLIENT_ID":"<script></script>"}""")!;
+
+        TreatmentClientId.SetTextId(treatment, TreatmentClientId.NsClientIdField, null).Should().BeTrue();
+
+        treatment.AdditionalProperties![TreatmentClientId.NsClientIdField].Should().Be(string.Empty);
+    }
+
+    [Fact]
     public void A_client_id_sent_as_a_number_is_not_text_to_sanitize()
     {
         var treatment = JsonSerializer.Deserialize<Treatment>("""{"eventType":"Note","NSCLIENT_ID":1764759600123}""")!;

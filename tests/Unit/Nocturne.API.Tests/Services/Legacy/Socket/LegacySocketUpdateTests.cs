@@ -33,6 +33,16 @@ public class LegacySocketUpdateTests
     }
 
     [Fact]
+    public void Unset_that_names_the_id_among_other_fields_fails_and_leaves_the_document_as_it_was()
+    {
+        var document = Doc("""{"_id":"a","notes":"x"}""");
+
+        LegacySocketUpdate.Unset(document, ["notes", "_id"]).Should().BeFalse();
+
+        document.ToJsonString().Should().Be("""{"_id":"a","notes":"x"}""");
+    }
+
+    [Fact]
     public void Unset_removes_fields_and_passes_over_missing_ones_and_the_server_times()
     {
         var document = Doc("""{"_id":"a","notes":"x","boluscalc":{"bg":120,"carbs":30},"srvModified":5,"srvCreated":4}""");

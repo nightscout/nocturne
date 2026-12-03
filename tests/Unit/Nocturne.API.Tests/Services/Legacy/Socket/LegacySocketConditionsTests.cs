@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Nocturne.API.Services.Legacy.Socket;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Tests.Services.Legacy.Socket;
 
@@ -55,6 +56,31 @@ public class LegacySocketConditionsTests
             .Should().Be("Not permitted");
     }
 
+    [Theory]
+    [InlineData("entries")]
+    [InlineData("devicestatus")]
+    [InlineData("profile")]
+    [InlineData("food")]
+    [InlineData("activity")]
+    public void Each_collection_upstreams_socket_writes_is_written_with_the_write_permission(string collection)
+    {
+        Refusal(LegacySocketEvent.DbAdd, $$$"""{"collection":"{{{collection}}}","data":{}}""").Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Only_an_authenticated_caller_has_scopes_to_write_with(bool authenticated)
+    {
+        var granted = Scope.Normalize([Scope.FullAccess]);
+
+        var permissions = LegacySocketPermissions.Of(granted, authenticated);
+
+        permissions.WriteScopes.Should().BeEquivalentTo(authenticated ? granted : new HashSet<string>());
+        permissions.Write.Should().Be(authenticated);
+        permissions.WriteTreatment.Should().Be(authenticated);
+    }
+
     [Fact]
     public void Treatments_need_only_the_treatment_write()
     {
@@ -79,7 +105,10 @@ public class LegacySocketConditionsTests
     [InlineData("""{"collection":"treatments","data":{"created_at":"not a date"}}""")]
     [InlineData("""{"collection":"treatments","data":{"created_at":8640000000000001}}""")]
     [InlineData("""{"collection":"treatments","data":{"created_at":-8640000000000001}}""")]
+    [InlineData("""{"collection":"treatments","data":{"created_at":{"$gt":""}}}""")]
     [InlineData("""{"collection":"devicestatus","data":{"created_at":{"$gt":""}}}""")]
+    [InlineData("""{"collection":"devicestatus","data":{"NSCLIENT_ID":{"$ne":null}}}""")]
+    [InlineData("""{"collection":"profile","data":{"NSCLIENT_ID":{"$ne":null}}}""")]
     [InlineData("""{"collection":"profile","data":{"startDate":{"$exists":true}}}""")]
     [InlineData("""{"collection":"food","data":{"_id":{"$ne":null}}}""")]
     public void A_dbAdd_whose_dedup_fields_are_not_scalars_is_invalid_data(string message)

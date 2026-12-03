@@ -55,6 +55,26 @@ public class StoredLegacySocketCollectionsTests
     }
 
     [Fact]
+    public async Task A_document_sent_with_an_id_that_names_nothing_is_stored_under_it()
+    {
+        var foods = new Mock<IFoodService>();
+        var created = new List<Food>();
+        foods
+            .Setup(f => f.CreateFoodAsync(It.IsAny<IEnumerable<Food>>(), FoodWriteMode.Legacy, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Food> sent, FoodWriteMode _, CancellationToken _) =>
+            {
+                var batch = sent.ToList();
+                created.AddRange(batch);
+                return new BulkWrite<Food>(batch, 0);
+            });
+
+        await new FoodSocketCollection(foods.Object).AddAsync(
+            JsonNode.Parse("""{"_id":"5f0c00000000000000000009","name":"Toast"}""")!.AsObject(), CancellationToken.None);
+
+        created.Should().ContainSingle().Which.Id.Should().Be("5f0c00000000000000000009");
+    }
+
+    [Fact]
     public async Task An_activity_id_that_names_nothing_finds_nothing()
     {
         var activities = new Mock<IActivityService>();
