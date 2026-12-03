@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using FluentAssertions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -10,7 +9,6 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
-using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Realtime;
 
@@ -64,6 +62,18 @@ public class LegacySocketControllerTests
         _treatments.Added.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData("dbAdd", """{"collection":"treatments","data":{"eventType":"Note"}}""", "added")]
+    [InlineData("dbUpdate", """{"collection":"treatments","_id":"a","data":{"y":3}}""", """replaced {"_id":"a","x":1,"y":3}""")]
+    [InlineData("dbUpdateUnset", """{"collection":"treatments","_id":"a","data":{"y":1}}""", """replaced {"_id":"a","x":1}""")]
+    [InlineData("dbRemove", """{"collection":"treatments","_id":"a"}""", "removed a")]
+    public async Task Each_event_makes_its_own_write(string socketEvent, string message, string write)
+    {
+        await Write(socketEvent, message, scopes: Scope.FullAccess);
+
+        _treatments.Writes.Should().Equal(write);
+    }
+
     [Fact]
     public async Task An_event_the_socket_does_not_write_with_is_a_bad_request()
     {
@@ -90,20 +100,30 @@ public class LegacySocketControllerTests
     {
         public int Added { get; private set; }
 
+        public List<string> Writes { get; } = [];
+
         public string Name => LegacySocketConditions.Treatments;
 
         public Task<JsonObject?> FindAsync(string id, CancellationToken cancellationToken) =>
-            Task.FromResult<JsonObject?>(null);
+            Task.FromResult(JsonNode.Parse($$"""{"_id":"{{id}}","x":1,"y":2}""")?.AsObject());
 
         public Task<IReadOnlyList<LegacySocketStored>> AddAsync(JsonObject document, CancellationToken cancellationToken)
         {
             Added++;
+            Writes.Add("added");
             return Task.FromResult<IReadOnlyList<LegacySocketStored>>([new LegacySocketStored(document, Written: true)]);
         }
 
-        public Task<bool> ReplaceAsync(string id, JsonObject document, CancellationToken cancellationToken) =>
-            Task.FromResult(true);
+        public Task<bool> ReplaceAsync(string id, JsonObject document, CancellationToken cancellationToken)
+        {
+            Writes.Add($"replaced {document.ToJsonString()}");
+            return Task.FromResult(true);
+        }
 
-        public Task RemoveAsync(string id, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task RemoveAsync(string id, CancellationToken cancellationToken)
+        {
+            Writes.Add($"removed {id}");
+            return Task.CompletedTask;
+        }
     }
 }

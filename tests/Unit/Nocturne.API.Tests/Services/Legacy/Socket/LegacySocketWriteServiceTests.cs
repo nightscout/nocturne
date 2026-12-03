@@ -1,10 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Legacy.Socket;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Legacy.Socket;
 
@@ -88,7 +86,7 @@ public class LegacySocketWriteServiceTests
     [Fact]
     public async Task DbAdd_answers_a_match_with_only_the_stored_id_to_a_socket_that_may_not_read()
     {
-        _treatments.Answer = _ => [new LegacySocketStored(JsonNode.Parse("""{"_id":"abc","notes":"stored"}""")!.AsObject(), Written: false)];
+        _treatments.Answer = _ => [new LegacySocketStored(JsonNode.Parse("""{"_id":"abc","notes":"stored","srvCreated":1,"srvModified":2}""")!.AsObject(), Written: false)];
 
         var answer = await Handle(
             LegacySocketEvent.DbAdd, """{"collection":"treatments","data":{"eventType":"Note"}}""", WritesOnly);

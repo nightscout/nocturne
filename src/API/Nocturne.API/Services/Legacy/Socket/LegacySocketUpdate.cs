@@ -49,12 +49,13 @@ public static class LegacySocketUpdate
         var current = document;
         foreach (var segment in segments[..^1])
         {
-            switch (current[segment])
+            var present = current.TryGetPropertyValue(segment, out var node);
+            switch (node)
             {
                 case JsonObject next:
                     current = next;
                     break;
-                case null when create:
+                case null when create && !present:
                     var created = new JsonObject();
                     current[segment] = created;
                     current = created;

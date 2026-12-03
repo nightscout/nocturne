@@ -1191,6 +1191,30 @@ describe('SocketIOServer classic writes', () => {
     await server.stop();
   });
 
+  it('acks the failure, not the body, when the API answers with an error', async () => {
+    const fetchMock = vi.fn((url: URL) => Promise.resolve(url.pathname === '/api/v4/legacy-socket'
+      ? { ok: false, status: 503, json: () => Promise.resolve({ result: 'success' }) }
+      : { ok: true, status: 200, json: () => Promise.resolve(GRANT) }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { server, client } = await connected({ client: 'AndroidAPS', secret: 'sha1hash' });
+
+    const ack = await client.emitWithAck('dbUpdate', { collection: 'treatments', _id: 'a', data: {} });
+
+    expect(ack).toEqual({ result: 'Unable to process update' });
+    await server.stop();
+  });
+
+  it('writes a message sent with no callback without failing', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: () => Promise.resolve([]) });
+    vi.stubGlobal('fetch', fetchMock);
+    const server = servingTenant(new SocketIOServer(createServer(), {}, 'nocturne.run', null, SECRET, 'http://api.internal'));
+
+    await expect(server.handleLegacyWrite(
+      { id: 'sock1', data: { tenantSlug: 'rhys' } } as never, 'dbAdd', { collection: 'treatments', data: {} }))
+      .resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
   it('acks the failure when the seam cannot be reached', async () => {
     api();
     const { server, client } = await connected({ client: 'AndroidAPS', secret: 'sha1hash' });
@@ -1254,6 +1278,19 @@ describe('SocketIOServer.handleAuthorize', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('acks a socket its ticket authorized read alone, and acks nothing it was not asked for', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const socket = { ...pendingSocket(), data: { tenantSlug: 'rhys' } as Record<string, unknown> };
+    const callback = vi.fn();
+
+    await makeApiServer().handleAuthorize(socket as never, { secret: 'sha1hash' }, callback);
+    await makeApiServer().handleAuthorize(socket as never, { secret: 'sha1hash' });
+
+    expect(callback).toHaveBeenCalledWith({ read: true, write: false, write_treatment: false });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   function admission(body: unknown) {

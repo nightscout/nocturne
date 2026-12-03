@@ -1,17 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using FluentAssertions;
-using Moq;
 using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
-
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Legacy.Socket;
 
@@ -104,6 +99,16 @@ public class DeviceStatusAndProfileSocketCollectionTests
             1000, 0, It.IsAny<CancellationToken>(), false, It.IsAny<ReadSortField>()), Times.Once);
     }
 
+    [Fact]
+    public async Task A_status_without_an_NSCLIENT_ID_does_not_match_one_stored_at_another_time()
+    {
+        var (collection, _, created) = DeviceStatuses(Status("2026-12-03T04:00:01.000Z"));
+
+        await collection.AddAsync(Doc($$"""{"created_at":"{{At}}","device":"x"}"""), CancellationToken.None);
+
+        created.Should().ContainSingle().Which.Device.Should().Be("x");
+    }
+
     private static Profile Profile(string id, string startDate, string? nsClientId = null) => new()
     {
         Id = id,
@@ -167,5 +172,29 @@ public class DeviceStatusAndProfileSocketCollectionTests
 
         writes.Verify(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()), Times.Once);
         answer.Should().ContainSingle().Which.Document["NSCLIENT_ID"]!.GetValue<string>().Should().Be("n1");
+    }
+
+    [Fact]
+    public async Task A_profile_with_an_NSCLIENT_ID_and_no_startDate_replaces_the_stored_one_with_it()
+    {
+        var (collection, writes) = Profiles(Profile(StoredId, "2025-01-01T00:00:00.000Z", nsClientId: "n1"));
+
+        await collection.AddAsync(Doc("""{"defaultProfile":"Default","NSCLIENT_ID":"n1"}"""), CancellationToken.None);
+
+        writes.Verify(w => w.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_profile_without_an_NSCLIENT_ID_replaces_only_the_one_with_its_startDate()
+    {
+        var (collection, writes) = Profiles(
+            Profile("5f0c00000000000000000003", "2025-01-01T00:00:00.000Z"),
+            Profile(StoredId, "2026-12-03T00:00:00.000Z"));
+
+        await collection.AddAsync(
+            Doc("""{"startDate":"2026-12-03T00:00:00.000Z","defaultProfile":"Default"}"""), CancellationToken.None);
+
+        writes.Verify(w => w.UpdateProfileAsync(It.IsAny<string>(), It.IsAny<Profile>(), It.IsAny<CancellationToken>()), Times.Once);
+        writes.Verify(w => w.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 }

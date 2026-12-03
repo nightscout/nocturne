@@ -1,6 +1,5 @@
 using System.Text.Json;
 using FluentAssertions;
-using Nocturne.Core.Models;
 using Xunit;
 
 namespace Nocturne.Core.Models.Tests;

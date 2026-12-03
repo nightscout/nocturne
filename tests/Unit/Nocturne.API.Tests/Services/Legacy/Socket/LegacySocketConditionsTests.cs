@@ -1,7 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
 using Nocturne.API.Services.Legacy.Socket;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Legacy.Socket;
 
@@ -74,6 +72,8 @@ public class LegacySocketConditionsTests
     [InlineData("""{"collection":"treatments","data":{"NSCLIENT_ID":{"$ne":null}}}""")]
     [InlineData("""{"collection":"treatments","data":{"insulin":[1]}}""")]
     [InlineData("""{"collection":"treatments","data":{"created_at":"not a date"}}""")]
+    [InlineData("""{"collection":"treatments","data":{"created_at":8640000000000001}}""")]
+    [InlineData("""{"collection":"treatments","data":{"created_at":-8640000000000001}}""")]
     [InlineData("""{"collection":"devicestatus","data":{"created_at":{"$gt":""}}}""")]
     [InlineData("""{"collection":"profile","data":{"startDate":{"$exists":true}}}""")]
     [InlineData("""{"collection":"food","data":{"_id":{"$ne":null}}}""")]
@@ -85,6 +85,7 @@ public class LegacySocketConditionsTests
     [Theory]
     [InlineData("""{"collection":"treatments","data":[]}""")]
     [InlineData("""{"collection":"treatments","data":{"created_at":1764759600000,"insulin":null}}""")]
+    [InlineData("""{"collection":"treatments","data":{"created_at":8640000000000000}}""")]
     [InlineData("""{"collection":"food","data":{"name":{"en":"Toast"}}}""")]
     [InlineData("""{"collection":"devicestatus","data":[{"NSCLIENT_ID":12},{"_id":"5f"}]}""")]
     public void A_dbAdd_of_documents_with_scalar_dedup_fields_passes(string message)

@@ -110,6 +110,17 @@ public class TreatmentClientIdTests
     }
 
     [Fact]
+    public void A_replace_of_a_treatment_that_holds_no_client_id_is_left_as_sent()
+    {
+        var update = Uploaded(ClientId);
+
+        TreatmentClientId.KeepStored(update, new Treatment());
+
+        TreatmentClientId.Of(update).Should().Be(ClientId);
+        TreatmentClientId.NsClientIdOf(update).Should().BeNull();
+    }
+
+    [Fact]
     public void An_NSCLIENT_ID_round_trips_through_the_treatment_json()
     {
         var treatment = JsonSerializer.Deserialize<Treatment>("""{"eventType":"Note","NSCLIENT_ID":"n1"}""")!;
