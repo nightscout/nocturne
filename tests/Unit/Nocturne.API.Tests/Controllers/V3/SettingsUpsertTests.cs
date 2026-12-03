@@ -84,7 +84,6 @@ public class SettingsUpsertTests : IDisposable
             Id = Guid.CreateVersion7(),
             Key = "aaps",
             SrvCreated = created,
-            SrvModified = created,
             AdditionalPropertiesJson = """{"stale":true}""",
         });
         await _context.SaveChangesAsync();

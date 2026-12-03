@@ -40,6 +40,8 @@ public static class V3CollectionTables
                     typeof(SensitivityScheduleEntity), typeof(TargetRangeScheduleEntity),
                 ],
                 ErasureLeavesBlock: true),
+            // AAPS erases a client-control pairing secret and then writes the same identifier again.
+            [V3Collection.Settings] = new([typeof(SettingsEntity)], ErasureLeavesBlock: false),
         };
 
     /// <summary>The table of every entity in <see cref="Collections"/>.</summary>

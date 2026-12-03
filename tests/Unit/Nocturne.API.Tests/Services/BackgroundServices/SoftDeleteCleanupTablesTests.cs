@@ -23,8 +23,8 @@ public class SoftDeleteCleanupTablesTests
         "aps_snapshots", "basal_schedules", "bg_checks", "bolus_calculations", "boluses", "calibrations",
         "carb_intakes", "carb_ratio_schedules", "device_events", "device_status_extras", "foods",
         "meter_glucose", "notes", "profile_activations", "pump_snapshots", "sensitivity_schedules",
-        "sensor_glucose", "state_spans", "target_range_schedules", "temp_basals", "therapy_settings",
-        "uploader_snapshots",
+        "sensor_glucose", "settings", "state_spans", "target_range_schedules", "temp_basals",
+        "therapy_settings", "uploader_snapshots",
     ];
 
     private static NocturneDbContext Context() =>
@@ -39,7 +39,7 @@ public class SoftDeleteCleanupTablesTests
     }
 
     [Fact]
-    public void V3CollectionTables_AreTheTablesBehindTheFiveCollections()
+    public void V3CollectionTables_AreTheTablesBehindTheV3Collections()
     {
         using var context = Context();
 
