@@ -57,7 +57,7 @@
     rangeHighMgdl,
     slide,
     tools,
-    label = (entry) => chapterTitle(entry.chapter),
+    label = (entry) => chapterTitle(entry.chapter, slides),
     index = $bindable(0),
     paused = $bindable(false),
     closeHref = resolve("/(authenticated)"),
@@ -253,7 +253,7 @@
             out:fade={{ duration: prefersReducedMotion.current ? 0 : 280 }}
           >
             {#if entry.type === "card"}
-              <ChapterCard chapter={entry.chapter} slide={entry} />
+              <ChapterCard chapter={entry.chapter} title={chapterTitle(entry.chapter, slides)} slide={entry} />
             {:else}
               {@render slide(entry)}
             {/if}

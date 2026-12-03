@@ -8,13 +8,15 @@
     year: number;
     /** The chapters this story runs through, in order (`storyChapters`). */
     chapters: readonly ChapterId[];
+    /** The story's slides, which name some chapters (`chapterTitle`). */
+    slides: readonly { kind?: string | null }[];
     /** The story entry the cover is, the key its formation registers under. */
     slide: object;
   }
 
-  let { year, chapters, slide }: Props = $props();
+  let { year, chapters, slides, slide }: Props = $props();
 
-  const rows = $derived(chapters.map((id) => ({ id, clock: CHAPTERS[id].clock, title: chapterTitle(id) })));
+  const rows = $derived(chapters.map((id) => ({ id, clock: CHAPTERS[id].clock, title: chapterTitle(id, slides) })));
 </script>
 
 <div class="cover">

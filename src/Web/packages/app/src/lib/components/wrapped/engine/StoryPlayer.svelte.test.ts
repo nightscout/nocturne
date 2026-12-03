@@ -61,6 +61,20 @@ describe("StoryPlayer", () => {
     await expect.element(page.getByRole("region", { name: "Your year" })).toBeInTheDocument();
   });
 
+  it("titles the Crew chapter by the story: the crew, or the setup alone", async () => {
+    const alone: TestSlide[] = [
+      { kind: "cover", chapter: "Cover", seconds: 10 },
+      { kind: "lineup", chapter: "Crew", seconds: 10 },
+    ];
+    const shown = player({ slides: alone, index: 1, paused: true });
+    await expect.element(page.getByRole("heading", { name: "Your setup" })).toBeVisible();
+    await expect.element(page.getByRole("region", { name: "Your setup" })).toBeInTheDocument();
+    shown.unmount();
+
+    player({ slides: [alone[0]!, { kind: "crew", chapter: "Crew", seconds: 10 }, alone[1]!], index: 1, paused: true });
+    await expect.element(page.getByRole("heading", { name: "Your crew" })).toBeVisible();
+  });
+
   it("puts a chapter card where the chapter changes, then the chapter's slides", async () => {
     player();
     await expect.element(page.getByText("Slide cover")).toBeVisible();

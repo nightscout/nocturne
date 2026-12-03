@@ -1,16 +1,18 @@
 <!-- Opens a chapter: its hour drawn in the story's dots, and its title. -->
 <script lang="ts">
-  import { CHAPTERS, chapterTitle, type ChapterId } from "./chapters.svelte.js";
+  import { CHAPTERS, type ChapterId } from "./chapters.svelte.js";
   import { digits } from "./digits.js";
   import { plot } from "./dot-field.svelte.js";
 
   interface Props {
     chapter: ChapterId;
+    /** The chapter's title in this story (`chapterTitle`). */
+    title: string;
     /** The story entry this card is, the key its formation registers under. */
     slide: object;
   }
 
-  let { chapter, slide }: Props = $props();
+  let { chapter, title, slide }: Props = $props();
 
   const clock = $derived(CHAPTERS[chapter].clock);
 </script>
@@ -19,7 +21,7 @@
   <span class="hour" use:plot={{ slide, build: digits(clock, { weight: 300 }) }}>
     <span class="sr-only">{clock}</span>
   </span>
-  <h2 class="title wrapped-rise" style:--d="700ms">{chapterTitle(chapter)}</h2>
+  <h2 class="title wrapped-rise" style:--d="700ms">{title}</h2>
 </div>
 
 <style>

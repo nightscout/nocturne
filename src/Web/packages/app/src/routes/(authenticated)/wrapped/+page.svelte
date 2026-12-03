@@ -46,8 +46,9 @@
     reset();
   }
 
-  function entryLabel(entry: StoryEntry<WrappedSlide>): string {
-    return entry.type === "card" ? chapterTitle(entry.chapter) : slideLabel(entry.slide.kind) || chapterTitle(entry.chapter);
+  function entryLabel(entry: StoryEntry<WrappedSlide>, slides: readonly WrappedSlide[]): string {
+    const chapter = chapterTitle(entry.chapter, slides);
+    return entry.type === "card" ? chapter : slideLabel(entry.slide.kind) || chapter;
   }
 
   function dotsOf(story: WrappedStory): FieldDot[] {
@@ -113,7 +114,7 @@
     days={story.days?.length ?? 0}
     rangeLowMgdl={story.rangeLowMgdl ?? 70}
     rangeHighMgdl={story.rangeHighMgdl ?? 180}
-    label={entryLabel}
+    label={(entry) => entryLabel(entry, slides)}
     bind:paused
   >
     {#snippet tools(entry: StoryEntry<WrappedSlide>)}
