@@ -32,9 +32,6 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class ExerciseAdjustmentsController(IExerciseAdjustmentService service) : ControllerBase
 {
-    /// <summary>The most identities one save may mark.</summary>
-    public const int MaxMarked = 500;
-
     /// <summary>
     /// Every temporary target and override identity used, with how often and for how long, the Loop
     /// override presets that never ran, and which are marked as exercise.
@@ -67,11 +64,6 @@ public class ExerciseAdjustmentsController(IExerciseAdjustmentService service) :
     {
         if (HttpContext.IsCallerHistoryClamped())
             return Forbid();
-
-        if (request.Marked.Count > MaxMarked)
-            return Problem(statusCode: StatusCodes.Status400BadRequest, detail: $"Mark at most {MaxMarked} temporary targets and overrides.");
-        if (request.Marked.Any(i => i is null || i.Name?.Length > AdjustmentIdentity.MaxNameLength || !Enum.IsDefined(i.Kind)))
-            return Problem(statusCode: StatusCodes.Status400BadRequest, detail: "Each marked item needs a kind and a name no longer than 200 characters.");
 
         return Ok(await service.SaveAsync(request.Marked, cancellationToken));
     }

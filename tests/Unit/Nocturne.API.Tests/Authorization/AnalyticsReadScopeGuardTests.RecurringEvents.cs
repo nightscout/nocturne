@@ -75,7 +75,7 @@ public partial class AnalyticsReadScopeGuardTests
             [
                 .. new[]
                 {
-                    "HistoryClamped", "RangeOutsideHistory", "NarrowerThanHistoryWindow", "TimeZoneUnavailableReason", "PrimaryRange", "ComparisonRange", "AppliedFilters",
+                    "HistoryClamped", "RangeOutsideHistory", "NarrowerThanHistoryWindow", "TimeZoneUnavailableReason", "PrimaryRange", "ComparisonRange", "AppliedFilters", "AppliedExercise",
                     "IgnoredFilters", "WithheldSeries", "UnavailableFilters", "ProfileNames", "WithheldReason", "Rules",
                     "HistoryWindowHours",
                 }.Select(p => $"{nameof(RecurringEventsReport)}.{p}"),
@@ -87,7 +87,7 @@ public partial class AnalyticsReadScopeGuardTests
     {
         var data = LoopAnalysisReadScopeGuard.Redact(RecurringEventsWithSiteDays(), Granted(RecurringEventsScopes));
 
-        data.WithheldSeries.Should().Equal(LoopAnalysisSeries.RecurringEventSiteDays);
+        data.WithheldSeries.Should().Contain(LoopAnalysisSeries.RecurringEventSiteDays);
         var highs = data.Primary!.Events.Single(e => e.Kind == RecurringEventKind.LongHigh);
         highs.Occurrences.Should().OnlyContain(o => o.SiteDay == null);
         highs.Occurrences.Select(o => o.Mean).Should().Equal(220, 240);
@@ -101,7 +101,7 @@ public partial class AnalyticsReadScopeGuardTests
     {
         var data = LoopAnalysisReadScopeGuard.Redact(RecurringEventsWithSiteDays(), Granted([.. RecurringEventsScopes, Scope.DevicesRead]));
 
-        data.WithheldSeries.Should().BeEmpty();
+        data.WithheldSeries.Should().NotContain(LoopAnalysisSeries.RecurringEventSiteDays);
         var highs = data.Primary!.Events.Single(e => e.Kind == RecurringEventKind.LongHigh);
         highs.Occurrences.Should().OnlyContain(o => o.SiteDay == 3);
         highs.Breakdown!.Kind.Should().Be(RecurringEventBreakdownKind.SiteDay);

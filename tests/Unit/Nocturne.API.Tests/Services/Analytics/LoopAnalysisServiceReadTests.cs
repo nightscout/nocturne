@@ -237,7 +237,7 @@ public class LoopAnalysisServiceReadTests
 
         evidence.Primary!.MealAnnouncement.Should().BeEquivalentTo(new MealAnnouncementProfile
         {
-            Days = 1, Style = MealAnnouncementStyle.Unannounced,
+            Days = 1, LoggedMealsPerDay = 0, UnannouncedRisesPerDay = 0, Style = MealAnnouncementStyle.Unannounced,
         });
         events.Primary.MealAnnouncement.Should().BeEquivalentTo(evidence.Primary.MealAnnouncement);
     }

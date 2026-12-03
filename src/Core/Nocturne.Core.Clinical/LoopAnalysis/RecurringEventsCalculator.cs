@@ -563,7 +563,6 @@ internal sealed class RecurringEventsContext
 
     private static double? Sum(IEnumerable<double?> grams) =>
         grams.Any(g => g is not null) ? grams.Sum(g => g ?? 0) : null;
-    }
 }
 
 /// <summary>Builds the breakdowns the detectors share.</summary>

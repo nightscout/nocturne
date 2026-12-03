@@ -11,6 +11,7 @@ using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.API.Validators.V4;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.LoopAnalysis;
@@ -64,18 +65,19 @@ public sealed class ExerciseAdjustmentsControllerTests
     }
 
     [Fact]
-    public async Task TooManyMarks_OrALongName_AreRefused()
+    public void TooManyMarks_ALongName_OrAnUnknownKind_AreRefused()
     {
-        var many = Enumerable.Range(0, ExerciseAdjustmentsController.MaxMarked + 1)
+        var validator = new ExerciseAdjustmentsUpdateValidator();
+        var many = Enumerable.Range(0, ExerciseAdjustmentsUpdateValidator.MaxMarked + 1)
             .Select(i => AdjustmentIdentity.Create(AdjustmentKind.Override, $"Preset {i}", null, null, null))
             .ToArray();
         var longName = new AdjustmentIdentity { Kind = AdjustmentKind.Override, Name = new string('a', AdjustmentIdentity.MaxNameLength + 1) };
+        var unknownKind = new AdjustmentIdentity { Kind = (AdjustmentKind)99, Name = "Activity" };
 
-        (await Controller(false).SaveExerciseAdjustments(Marking(many), CancellationToken.None)).Result
-            .Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
-        (await Controller(false).SaveExerciseAdjustments(Marking(longName), CancellationToken.None)).Result
-            .Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
-        _service.Verify(s => s.SaveAsync(It.IsAny<IReadOnlyList<AdjustmentIdentity>>(), It.IsAny<CancellationToken>()), Times.Never);
+        validator.Validate(Marking(many)).IsValid.Should().BeFalse();
+        validator.Validate(Marking(longName)).IsValid.Should().BeFalse();
+        validator.Validate(Marking(unknownKind)).IsValid.Should().BeFalse();
+        validator.Validate(Marking(many[..ExerciseAdjustmentsUpdateValidator.MaxMarked])).IsValid.Should().BeTrue();
     }
 
     [Fact]
