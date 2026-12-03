@@ -1,0 +1,102 @@
+using Nocturne.Core.Models.LoopAnalysis;
+using static Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents.RecurringEventsScenario;
+
+namespace Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents;
+
+public class EarlyMorningRiseDetectorTests
+{
+    /// <summary>Glucose at 100 from midnight, climbing from 04:00 to 170 at 05:00 and held to 09:00.</summary>
+    private static RecurringEventsScenario Rise(RecurringEventsScenario scenario, int day) =>
+        scenario.Glucose(Local(day, 0), Local(day, 4, 5), 100).Ramp(Local(day, 4), Local(day, 5), 100, 170, Local(day, 9));
+
+    private static RecurringEventResult Result(RecurringEventsScenario scenario) => scenario.Result(RecurringEventKind.EarlyMorningRise);
+
+    [Fact]
+    public void ARiseOfSeventyBeforeBreakfast_IsFound_FromTheLastLowestReading()
+    {
+        var result = Result(Rise(new RecurringEventsScenario { Days = 1 }, 0));
+
+        result.Count.Should().Be(1);
+        var occurrence = result.Occurrences.Single();
+        occurrence.Time.Should().Be("04:00");
+        occurrence.StartGlucose.Should().Be(100);
+        occurrence.Peak.Should().Be(170);
+        occurrence.Rise.Should().Be(70);
+    }
+
+    [Fact]
+    public void ARiseOfFiftyOrLess_IsNotFound()
+    {
+        var scenario = new RecurringEventsScenario { Days = 1 }
+            .Glucose(Local(0, 0), Local(0, 4, 5), 100).Ramp(Local(0, 4), Local(0, 5), 100, 150, Local(0, 9));
+
+        Result(scenario).Count.Should().Be(0);
+    }
+
+    [Fact]
+    public void ALowAfterMidnight_ExcludesTheNight_ButTheNightStillCounts()
+    {
+        var scenario = new RecurringEventsScenario { Days = 2 };
+        Rise(scenario, 0).Glucose(Local(0, 0, 30), Local(0, 1), 60);
+        Rise(scenario, 1);
+
+        var result = Result(scenario);
+
+        result.Count.Should().Be(1);
+        result.Breakdown!.Of.Should().Be(2, "the night with the low had enough readings to be checked");
+        result.Breakdown.Buckets.Single().Share.Should().Be(0.5);
+    }
+
+    [Fact]
+    public void CarbsBeforeTwoHoursOfWindow_SkipTheNight()
+    {
+        var scenario = Rise(new RecurringEventsScenario { Days = 1 }, 0).Meal(Local(0, 4, 30), 30);
+
+        Result(scenario).Count.Should().Be(0);
+    }
+
+    [Fact]
+    public void ABreakfastAfterTheRise_EndsTheWindowWithoutHidingIt()
+    {
+        var scenario = Rise(new RecurringEventsScenario { Days = 1 }, 0).Meal(Local(0, 6), 30).Ramp(Local(0, 6), Local(0, 7), 170, 260, Local(0, 9));
+
+        var occurrence = Result(scenario).Occurrences.Single();
+
+        occurrence.Rise.Should().Be(70, "the climb after the meal is past the window's end");
+    }
+
+    [Fact]
+    public void ABolusOrARiseFromOneInTheMorning_EndsTheWindowToo()
+    {
+        Result(Rise(new RecurringEventsScenario { Days = 1 }, 0).Bolus(Local(0, 4, 30), 2)).Count.Should().Be(0);
+        Result(Rise(new RecurringEventsScenario { Days = 1 }, 0).Rise(Local(0, 2))).Count.Should().Be(0);
+    }
+
+    [Fact]
+    public void ANightWithTooFewReadings_IsSkipped()
+    {
+        var scenario = Rise(new RecurringEventsScenario { Days = 1 }, 0);
+        scenario.Gaps.Add(new MillsInterval(Local(0, 3, 5), Local(0, 6)));
+
+        Result(scenario).Count.Should().Be(0);
+    }
+
+    [Fact]
+    public void TheBreakdown_IsTheMedianStart_AndTheShareOfNightsChecked()
+    {
+        var scenario = new RecurringEventsScenario { Days = 4 };
+        Rise(scenario, 0);
+        Rise(scenario, 1);
+        scenario.Glucose(Local(2, 0), Local(2, 5, 5), 100).Ramp(Local(2, 5), Local(2, 6), 100, 170, Local(2, 9));
+
+        var result = Result(scenario);
+
+        result.Count.Should().Be(3);
+        result.Breakdown!.Kind.Should().Be(RecurringEventBreakdownKind.MedianStart);
+        result.Breakdown.Of.Should().Be(4, "the fourth night is flat and still has data");
+        var bucket = result.Breakdown.Buckets.Single();
+        bucket.MinuteOfDay.Should().Be(4 * 60);
+        bucket.Count.Should().Be(3);
+        bucket.Share.Should().Be(0.75);
+    }
+}

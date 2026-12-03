@@ -18,6 +18,7 @@ vi.mock("#lib/api/generated/loopAnalysis.generated.remote.js", () => {
     getPredictionAccuracy: remote("prediction-accuracy"),
     getLoopHealth: remote("loop-health"),
     getSettingsEvidence: remote("settings-evidence"),
+    getRecurringEvents: remote("recurring-events"),
   };
 });
 
@@ -38,6 +39,9 @@ vi.mock("#lib/components/reports/loop-analysis/LoopHealthBody.svelte", async () 
   default: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
 }));
 vi.mock("#lib/components/reports/loop-analysis/SettingsEvidenceBody.svelte", async () => ({
+  default: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
+}));
+vi.mock("#lib/components/reports/loop-analysis/RecurringEventsBody.svelte", async () => ({
   default: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
 }));
 
@@ -62,6 +66,7 @@ const PAGES: Record<string, () => Promise<{ default: Component }>> = {
   "prediction-accuracy": () => import("./prediction-accuracy/+page.svelte"),
   "loop-health": () => import("./loop-health/+page.svelte"),
   "settings-evidence": () => import("./settings-evidence/+page.svelte"),
+  "recurring-events": () => import("./recurring-events/+page.svelte"),
 };
 
 describe("Loop Analysis pages on the server", () => {

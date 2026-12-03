@@ -10,6 +10,7 @@ import {
   type LoopAnalysisResponse,
   type LoopHealthResponse,
   type PredictionAccuracyResponse,
+  type RecurringEventsReport,
   type SettingsEvidenceReport,
 } from "#lib/api/index.js";
 import { releaseWatercolour, resetWatercolour } from "#lib/test-stubs/watercolour-deferral.svelte.js";
@@ -19,6 +20,7 @@ import { eventResponse } from "#lib/components/reports/loop-analysis/event-respo
 import { predictionResponse } from "#lib/components/reports/loop-analysis/prediction-accuracy.test-fixtures.js";
 import { loopHealthResponse } from "#lib/components/reports/loop-analysis/loop-health.test-fixtures.js";
 import { settingsEvidenceResponse } from "#lib/components/reports/loop-analysis/settings-evidence.test-fixtures.js";
+import { recurringEventsResponse } from "#lib/components/reports/loop-analysis/recurring-events.test-fixtures.js";
 import Harness from "./LoopAnalysisHarness.test.svelte";
 
 const calls = vi.hoisted(() => ({
@@ -48,6 +50,7 @@ let eventsFor: ((query: Record<string, unknown>) => EventResponseReport) | undef
 let predictions: PredictionAccuracyResponse | undefined;
 let health: LoopHealthResponse;
 let evidence: SettingsEvidenceReport;
+let recurring: RecurringEventsReport;
 let stale = false;
 
 vi.mock("#lib/api/generated/loopAnalysis.generated.remote.js", () => {
@@ -62,6 +65,7 @@ vi.mock("#lib/api/generated/loopAnalysis.generated.remote.js", () => {
     getPredictionAccuracy: remote("prediction-accuracy", () => predictions),
     getLoopHealth: remote("loop-health", () => health),
     getSettingsEvidence: remote("settings-evidence", () => evidence),
+    getRecurringEvents: remote("recurring-events", () => recurring),
   };
 });
 
@@ -112,6 +116,7 @@ const PAGES = {
   "prediction-accuracy": () => import("./prediction-accuracy/+page.svelte"),
   "loop-health": () => import("./loop-health/+page.svelte"),
   "settings-evidence": () => import("./settings-evidence/+page.svelte"),
+  "recurring-events": () => import("./recurring-events/+page.svelte"),
 };
 type PageName = keyof typeof PAGES;
 const PAGE_NAMES: PageName[] = [
@@ -120,6 +125,7 @@ const PAGE_NAMES: PageName[] = [
   "prediction-accuracy",
   "loop-health",
   "settings-evidence",
+  "recurring-events",
 ];
 
 const ENVELOPE_ERROR = "Cannot load Loop analysis";
@@ -175,6 +181,7 @@ describe("Loop Analysis pages", () => {
     predictions = predictionResponse();
     health = loopHealthResponse();
     evidence = settingsEvidenceResponse();
+    recurring = recurringEventsResponse();
     stale = false;
   });
 
@@ -199,7 +206,7 @@ describe("Loop Analysis pages", () => {
     releaseWatercolour();
     await vi.waitFor(() => expect(document.querySelector("[data-report-root] canvas")).toBeTruthy());
 
-    const labels = ["Daily profile", "Meals and events", "Prediction accuracy", "Loop health", "Settings evidence"];
+    const labels = ["Daily profile", "Meals and events", "Prediction accuracy", "Loop health", "Settings evidence", "Recurring events"];
     for (const [i, name] of labels.entries()) {
       const href = hrefOf(switcher().getByRole("link", { name }));
       expect(href.pathname).toBe(`/reports/loop-analysis/${PAGE_NAMES[i]}`);

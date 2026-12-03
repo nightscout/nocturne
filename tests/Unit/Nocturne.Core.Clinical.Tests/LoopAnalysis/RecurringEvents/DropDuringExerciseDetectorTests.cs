@@ -1,0 +1,111 @@
+using Nocturne.Core.Models.LoopAnalysis;
+using static Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents.RecurringEventsScenario;
+
+namespace Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents;
+
+public class DropDuringExerciseDetectorTests
+{
+    /// <summary>
+    /// Exercise from local <paramref name="hour"/> for an hour on <paramref name="day"/>, glucose at
+    /// <paramref name="from"/> as it starts and falling to <paramref name="to"/> over fifty minutes.
+    /// </summary>
+    private static RecurringEventsScenario Workout(
+        RecurringEventsScenario scenario, int day, int hour, double from = 180, double to = 110)
+    {
+        var start = Local(day, hour);
+        scenario.Exercise.Add(new MillsInterval(start, start + Hour));
+        return scenario.Ramp(start, start + 50 * Minute, from, to, start + 2 * Hour);
+    }
+
+    private static RecurringEventResult Result(RecurringEventsScenario scenario) => scenario.Result(RecurringEventKind.DropDuringExercise);
+
+    [Fact]
+    public void ADropOfSeventyWithinAnHour_IsFound_WithItsDropAndIob()
+    {
+        var scenario = Workout(new RecurringEventsScenario(), 0, 17);
+        scenario.IobAt = _ => 2.5;
+
+        var result = Result(scenario);
+
+        result.Count.Should().Be(1);
+        var occurrence = result.Occurrences.Single();
+        occurrence.Time.Should().Be("17:00");
+        occurrence.StartGlucose.Should().Be(180);
+        occurrence.Drop.Should().Be(70);
+        occurrence.Minutes.Should().Be(50);
+        occurrence.Iob.Should().Be(2.5);
+    }
+
+    [Fact]
+    public void ADropOfFiftyOrLess_IsNotFound()
+    {
+        Result(Workout(new RecurringEventsScenario(), 0, 17, from: 160, to: 120)).Count.Should().Be(0);
+    }
+
+    [Fact]
+    public void ADropInTheHourAfterExercise_IsFound()
+    {
+        var scenario = new RecurringEventsScenario().Ramp(Local(0, 17), Local(0, 17, 50), 180, 110, Local(0, 19));
+        scenario.Exercise.Add(new MillsInterval(Local(0, 16), Local(0, 16, 50)));
+
+        Result(scenario).Count.Should().Be(1);
+    }
+
+    [Fact]
+    public void ADropMoreThanAnHourAfterExercise_IsNotFound()
+    {
+        var scenario = new RecurringEventsScenario().Ramp(Local(0, 17), Local(0, 17, 50), 180, 110, Local(0, 19));
+        scenario.Exercise.Add(new MillsInterval(Local(0, 15), Local(0, 15, 30)));
+
+        Result(scenario).Count.Should().Be(0);
+    }
+
+    [Fact]
+    public void ExerciseThatStartsWithinHalfAnHourAfterALow_IsSkipped()
+    {
+        var withoutLow = new RecurringEventsScenario().Ramp(Local(0, 17), Local(0, 17, 50), 180, 110, Local(0, 19));
+        withoutLow.Exercise.Add(new MillsInterval(Local(0, 16, 45), Local(0, 17, 45)));
+        Result(withoutLow).Count.Should().Be(1);
+
+        var afterLow = new RecurringEventsScenario()
+            .Glucose(Local(0, 16), Local(0, 16, 30), 60)
+            .Ramp(Local(0, 17), Local(0, 17, 50), 180, 110, Local(0, 19));
+        afterLow.Exercise.Add(new MillsInterval(Local(0, 16, 45), Local(0, 17, 45)));
+
+        Result(afterLow).Count.Should().Be(0);
+    }
+
+    [Fact]
+    public void TheBreakdown_IsTheShareAboveTwoUnits_WhenIobIsKnownForAtLeastHalf()
+    {
+        var scenario = new RecurringEventsScenario();
+        Workout(scenario, 0, 17);
+        Workout(scenario, 1, 17);
+        Workout(scenario, 2, 8);
+        scenario.IobAt = at => at < Local(1, 0) ? 3 : 1;
+
+        var result = Result(scenario);
+
+        result.Breakdown!.Kind.Should().Be(RecurringEventBreakdownKind.IobAbove);
+        result.Breakdown.Of.Should().Be(3);
+        var bucket = result.Breakdown.Buckets.Single();
+        bucket.Count.Should().Be(1);
+        bucket.Share.Should().Be(0.333);
+    }
+
+    [Fact]
+    public void TheBreakdown_IsByTimeOfDay_WhenIobIsNotKnown()
+    {
+        var scenario = new RecurringEventsScenario();
+        Workout(scenario, 0, 17);
+        Workout(scenario, 1, 17);
+        Workout(scenario, 2, 8);
+
+        var result = Result(scenario);
+
+        result.Breakdown!.Kind.Should().Be(RecurringEventBreakdownKind.TimeOfDay);
+        result.Breakdown.Buckets.Select(b => (b.TimeOfDay, b.Count)).Should().Equal(
+            (RecurringEventTimeOfDay.Afternoon, 2),
+            (RecurringEventTimeOfDay.Morning, 1));
+    }
+}
