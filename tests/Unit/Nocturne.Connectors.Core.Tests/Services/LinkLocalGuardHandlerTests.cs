@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Infrastructure.Outbound;
@@ -271,42 +272,10 @@ public class LinkLocalGuardHandlerTests
     }
 
     [Fact]
-    public async Task DropsACredentialContentHeader_WhenARedirectCrossesOrigin()
-    {
-        // Content headers travel on the reused HttpContent instance, so the request-header
-        // allowlist never sees them. A signature on one is still a credential: the webhook sender
-        // signs exactly this way, and a connector doing the same must not hand it to a host the
-        // tenant did not configure.
-        var transport = new ScriptedHandler
-        {
-            Redirects =
-            {
-                ["https://ns.example/push"] =
-                    (HttpStatusCode.TemporaryRedirect, "https://elsewhere.example/push"),
-            },
-        };
-        var client = BuildClient(ResolvesTo("93.184.216.34"), transport);
-
-        var request = new HttpRequestMessage(HttpMethod.Post, "https://ns.example/push")
-        {
-            Content = new StringContent("{}", Encoding.UTF8, "application/json"),
-        };
-        request.Content.Headers.TryAddWithoutValidation("X-Nocturne-Signature", "the-shared-secret");
-
-        await client.SendAsync(request);
-
-        var followUp = transport.ContentHeaders["https://elsewhere.example/push"];
-        followUp.Should().NotContainKey("X-Nocturne-Signature");
-        followUp.Should().ContainKey("Content-Type", "the body still has to describe itself");
-        transport.Bodies["https://elsewhere.example/push"].Should().Be(
-            "{}", "a 307 preserves the body");
-    }
-
-    [Fact]
     public async Task KeepsACredentialContentHeader_WhenARedirectStaysOnTheSameOrigin()
     {
-        // Positive control for the test above: same-origin is the ordinary trailing-slash or
-        // path-rewrite redirect, and stripping there would break signed posts to a configured host.
+        // Same-origin is the ordinary trailing-slash or path-rewrite redirect, and stripping there
+        // would break signed posts to a configured host.
         var transport = new ScriptedHandler
         {
             Redirects =
@@ -393,20 +362,20 @@ public class LinkLocalGuardHandlerTests
         {
             Redirects =
             {
-                ["https://a.example/"] = (HttpStatusCode.TemporaryRedirect, "https://b.example/"),
-                ["https://b.example/"] = (HttpStatusCode.TemporaryRedirect, "https://c.example/"),
+                ["https://a.example/1"] = (HttpStatusCode.TemporaryRedirect, "https://a.example/2"),
+                ["https://a.example/2"] = (HttpStatusCode.TemporaryRedirect, "https://a.example/3"),
             },
         };
         var client = BuildClient(ResolvesTo("93.184.216.34"), transport);
 
         var content = new FormUrlEncodedContent(
             new Dictionary<string, string> { ["grant_type"] = "refresh_token" });
-        var request = new HttpRequestMessage(HttpMethod.Post, "https://a.example/") { Content = content };
+        var request = new HttpRequestMessage(HttpMethod.Post, "https://a.example/1") { Content = content };
 
         var response = await client.SendAsync(request);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        transport.Requested.Should().Equal("https://a.example/", "https://b.example/", "https://c.example/");
+        transport.Requested.Should().Equal("https://a.example/1", "https://a.example/2", "https://a.example/3");
         transport.Bodies.Values.Should().AllBe("grant_type=refresh_token",
             "the body has to survive every hop, not be disposed with the previous request");
     }
@@ -416,12 +385,12 @@ public class LinkLocalGuardHandlerTests
     {
         var transport = new ScriptedHandler
         {
-            Redirects = { ["https://a.example/"] = (HttpStatusCode.TemporaryRedirect, "https://b.example/") },
+            Redirects = { ["https://a.example/1"] = (HttpStatusCode.TemporaryRedirect, "https://a.example/2") },
         };
         var client = BuildClient(ResolvesTo("93.184.216.34"), transport);
 
         var content = new StringContent("payload");
-        var request = new HttpRequestMessage(HttpMethod.Post, "https://a.example/") { Content = content };
+        var request = new HttpRequestMessage(HttpMethod.Post, "https://a.example/1") { Content = content };
 
         await client.SendAsync(request);
 
@@ -429,6 +398,363 @@ public class LinkLocalGuardHandlerTests
         var act = async () => await content.ReadAsStringAsync();
         await act.Should().NotThrowAsync("the caller owns its content; we must not dispose it");
     }
+
+    #endregion
+
+    #region What a redirect carries
+
+    private const string Body = """{"note":"body-text"}""";
+
+    /// <summary>
+    /// Hops that stay on the origin, an <c>http</c>-to-<c>https</c> redirect on the default ports of
+    /// one host among them. A host and its punycode form are one host.
+    /// </summary>
+    public static TheoryData<string, string> HopsThatStayOnTheOrigin => new()
+    {
+        { "https://ns.example/push", "https://ns.example/api/push" },
+        { "https://ns.example/push", "/api/push" },
+        { "https://ns.example/push", "HTTPS://NS.EXAMPLE:443/api/push" },
+        { "http://ns.example/push", "https://ns.example/push" },
+        { "http://ns.example:80/push", "https://ns.example:443/push" },
+        { "http://NS.example/push", "https://ns.EXAMPLE/api/push" },
+        { "https://bücher.example/push", "https://xn--bcher-kva.example/api/push" },
+        { "https://xn--bcher-kva.example/push", "https://bücher.example/api/push" },
+        { "http://bücher.example/push", "https://xn--bcher-kva.example/push" },
+    };
+
+    /// <summary>
+    /// Hops to another origin. The <c>http</c>-to-<c>https</c> redirect stays on the origin in that
+    /// direction and on ports 80 and 443 alone. A name with a trailing dot is another host, as it is
+    /// to a browser.
+    /// </summary>
+    public static TheoryData<string, string> HopsToAnotherOrigin => new()
+    {
+        { "https://ns.example/push", "https://elsewhere.example/push" },
+        { "https://ns.example/push", "https://sub.ns.example/push" },
+        { "https://ns.example/push", "https://ns.example:8443/push" },
+        { "https://ns.example/push", "http://ns.example/push" },
+        { "https://ns.example:8443/push", "http://ns.example:8080/push" },
+        { "http://ns.example/push", "https://elsewhere.example/push" },
+        { "http://ns.example:8080/push", "https://ns.example/push" },
+        { "http://ns.example/push", "https://ns.example:8443/push" },
+        { "http://ns.example:8080/push", "https://ns.example:8443/push" },
+        { "http://192.168.1.50:1337/push", "http://192.168.1.50:8080/push" },
+        { "https://ns.example/push", "https://ns.example./push" },
+        { "http://ns.example/push", "https://ns.example./push" },
+    };
+
+    [Theory]
+    [InlineData(HttpStatusCode.TemporaryRedirect, "POST")]
+    [InlineData(HttpStatusCode.TemporaryRedirect, "PUT")]
+    [InlineData(HttpStatusCode.TemporaryRedirect, "PATCH")]
+    [InlineData(HttpStatusCode.TemporaryRedirect, "DELETE")]
+    [InlineData(HttpStatusCode.PermanentRedirect, "POST")]
+    [InlineData(HttpStatusCode.PermanentRedirect, "PUT")]
+    [InlineData(HttpStatusCode.PermanentRedirect, "PATCH")]
+    [InlineData(HttpStatusCode.PermanentRedirect, "DELETE")]
+    public async Task Refuses_ARedirectToAnotherOrigin_ForARequestWithABody(HttpStatusCode status, string method)
+    {
+        var transport = new ScriptedHandler
+        {
+            Redirects = { ["https://vendor.example/session"] = (status, "https://elsewhere.example/session") },
+        };
+        var client = BuildClient(ResolvesTo("93.184.216.34"), transport);
+
+        var act = async () => await client.SendAsync(WithBody(new HttpMethod(method), "https://vendor.example/session"));
+
+        await act.Should().ThrowAsync<OutboundRefusedException>();
+        transport.Requested.Should().Equal("https://vendor.example/session");
+        transport.Bodies.Keys.Should().Equal("https://vendor.example/session");
+    }
+
+    [Theory]
+    [MemberData(nameof(HopsToAnotherOrigin))]
+    public async Task AHopToAnotherOrigin_IsRefusedForARequestWithABody(string from, string to)
+    {
+        var first = new Uri(from).AbsoluteUri;
+        var transport = new ScriptedHandler
+        {
+            Redirects = { [first] = (HttpStatusCode.TemporaryRedirect, to) },
+        };
+        var client = BuildClient(ResolvesTo("93.184.216.34"), transport);
+
+        var act = async () => await client.SendAsync(WithBody(HttpMethod.Post, from));
+
+        await act.Should().ThrowAsync<OutboundRefusedException>();
+        transport.Requested.Should().Equal(first);
+    }
+
+    [Theory]
+    [MemberData(nameof(HopsToAnotherOrigin))]
+    public async Task AHopToAnotherOrigin_CarriesOnlyTheHeadersAnyHostMaySee(string from, string to)
+    {
+        var first = new Uri(from).AbsoluteUri;
+        var landed = new Uri(new Uri(from), to).AbsoluteUri;
+        var transport = new ScriptedHandler
+        {
+            Redirects = { [first] = (HttpStatusCode.TemporaryRedirect, to) },
+        };
+        var client = BuildClient(ResolvesTo("93.184.216.34"), transport);
+
+        var request = new HttpRequestMessage(HttpMethod.Get, from);
+        request.Headers.TryAddWithoutValidation("api-secret", "the-tenant-secret");
+        request.Headers.TryAddWithoutValidation("Authorization", "Bearer the-token");
+        request.Headers.TryAddWithoutValidation("Accept", "application/json");
+
+        var response = await client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        transport.Requested.Should().Equal(first, landed);
+        transport.Headers[landed].Should().NotContainKey("api-secret").And.NotContainKey("Authorization");
+        transport.Headers[landed].Should().ContainKey("Accept");
+    }
+
+    [Theory]
+    [MemberData(nameof(HopsThatStayOnTheOrigin))]
+    public async Task AHopThatStaysOnTheOrigin_CarriesTheMethodBodyAndHeaders(string from, string to)
+    {
+        var first = new Uri(from).AbsoluteUri;
+        var landed = new Uri(new Uri(from), to).AbsoluteUri;
+
+        foreach (var status in new[] { HttpStatusCode.TemporaryRedirect, HttpStatusCode.PermanentRedirect })
+        {
+            var transport = new ScriptedHandler { Redirects = { [first] = (status, to) } };
+            var client = BuildClient(ResolvesTo("93.184.216.34"), transport);
+
+            var request = WithBody(HttpMethod.Put, from);
+            request.Headers.TryAddWithoutValidation("api-secret", "the-tenant-secret");
+            request.Headers.TryAddWithoutValidation("Authorization", "Bearer the-token");
+            request.Content!.Headers.TryAddWithoutValidation("X-Content-Mark", "content-header-value");
+
+            var response = await client.SendAsync(request);
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            transport.Requested.Should().Equal(first, landed);
+            transport.Methods[landed].Should().Be("PUT");
+            transport.Bodies[landed].Should().Be(Body);
+            transport.ContentHeaders[landed].Should().ContainKey("Content-Type").And.ContainKey("X-Content-Mark");
+            transport.Headers[landed].Should().ContainKey("api-secret").And.ContainKey("Authorization");
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(HopsThatStayOnTheOrigin))]
+    public async Task AHopThatStaysOnTheOrigin_CarriesTheHeadersOfARead(string from, string to)
+    {
+        var first = new Uri(from).AbsoluteUri;
+        var landed = new Uri(new Uri(from), to).AbsoluteUri;
+        var transport = new ScriptedHandler
+        {
+            Redirects = { [first] = (HttpStatusCode.MovedPermanently, to) },
+        };
+        var client = BuildClient(ResolvesTo("93.184.216.34"), transport);
+
+        var request = new HttpRequestMessage(HttpMethod.Get, from);
+        request.Headers.TryAddWithoutValidation("api-secret", "the-tenant-secret");
+
+        var response = await client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        transport.Requested.Should().Equal(first, landed);
+        transport.Headers[landed].Should().ContainKey("api-secret");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.MovedPermanently)]
+    [InlineData(HttpStatusCode.Found)]
+    [InlineData(HttpStatusCode.SeeOther)]
+    public async Task Follows_ARedirectThatDropsTheBody_ToAnotherOrigin_AsAGet(HttpStatusCode status)
+    {
+        var transport = new ScriptedHandler
+        {
+            Redirects = { ["https://vendor.example/session"] = (status, "https://elsewhere.example/landing") },
+        };
+        var client = BuildClient(ResolvesTo("93.184.216.34"), transport);
+
+        var request = WithBody(HttpMethod.Post, "https://vendor.example/session");
+        request.Headers.TryAddWithoutValidation("Authorization", "Bearer the-token");
+        request.Headers.TryAddWithoutValidation("Accept", "application/json");
+
+        var response = await client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        transport.Requested.Should().Equal("https://vendor.example/session", "https://elsewhere.example/landing");
+        transport.Methods["https://elsewhere.example/landing"].Should().Be("GET");
+        transport.Bodies.Should().NotContainKey("https://elsewhere.example/landing");
+        transport.Headers["https://elsewhere.example/landing"].Should().NotContainKey("Authorization");
+        transport.Headers["https://elsewhere.example/landing"].Should().ContainKey("Accept");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.TemporaryRedirect, "GET")]
+    [InlineData(HttpStatusCode.PermanentRedirect, "GET")]
+    [InlineData(HttpStatusCode.TemporaryRedirect, "POST")]
+    [InlineData(HttpStatusCode.PermanentRedirect, "DELETE")]
+    public async Task Follows_ARedirectToAnotherOrigin_ForARequestWithoutABody(HttpStatusCode status, string method)
+    {
+        // A read, and a write that says everything in its address and headers: a SignalR negotiate
+        // is a POST with no body.
+        var transport = new ScriptedHandler
+        {
+            Redirects = { ["https://ns.example/x"] = (status, "https://elsewhere.example/x") },
+        };
+        var client = BuildClient(ResolvesTo("93.184.216.34"), transport);
+
+        var request = new HttpRequestMessage(new HttpMethod(method), "https://ns.example/x");
+        request.Headers.TryAddWithoutValidation("api-secret", "the-tenant-secret");
+        request.Headers.TryAddWithoutValidation("Accept", "application/json");
+
+        var response = await client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        transport.Requested.Should().Equal("https://ns.example/x", "https://elsewhere.example/x");
+        transport.Methods["https://elsewhere.example/x"].Should().Be(method);
+        transport.Bodies.Should().BeEmpty();
+        transport.Headers["https://elsewhere.example/x"].Should().NotContainKey("api-secret");
+        transport.Headers["https://elsewhere.example/x"].Should().ContainKey("Accept");
+    }
+
+    [Fact]
+    public async Task TheRefusal_NamesBothOriginsAndNothingElseOfTheRequest()
+    {
+        var transport = new ScriptedHandler
+        {
+            Redirects =
+            {
+                ["https://ns.example/site-path/api/v1/treatments?mark=query-value"] = (
+                    HttpStatusCode.TemporaryRedirect,
+                    "https://location-user:location-word@elsewhere.example:8443/collect?copy=other-query"),
+            },
+        };
+        var logger = new RecordingLogger();
+        var client = BuildClient(ResolvesTo("93.184.216.34"), transport, logger);
+
+        var request = WithBody(HttpMethod.Post, "https://ns.example/site-path/api/v1/treatments?mark=query-value");
+        request.Headers.TryAddWithoutValidation("X-Request-Mark", "header-value");
+        request.Content!.Headers.TryAddWithoutValidation("X-Content-Mark", "content-header-value");
+
+        var act = async () => await client.SendAsync(request);
+
+        var refusal = (await act.Should().ThrowAsync<OutboundRefusedException>()).Which;
+        refusal.Message.Should().Be(
+            "Refusing to follow a redirect from 'https://ns.example' to 'https://elsewhere.example:8443': " +
+            "the POST request has a body, and a request with a body is not sent on to another origin. " +
+            "If the site has moved, use its new address.");
+
+        var logged = logger.Messages.Should().ContainSingle().Which;
+        logged.Should().Contain("https://ns.example").And.Contain("https://elsewhere.example:8443");
+
+        foreach (var said in new[] { refusal.ToString(), logged })
+        {
+            said.Should().NotContainAny(
+                "body-text", "site-path", "query-value", "location-user", "location-word", "other-query",
+                "header-value", "content-header-value");
+        }
+    }
+
+    [Fact]
+    public async Task Refuses_ARedirectToAnotherOrigin_AfterOneWithinTheOrigin()
+    {
+        var transport = new ScriptedHandler
+        {
+            Redirects =
+            {
+                ["https://vendor.example/session"] =
+                    (HttpStatusCode.TemporaryRedirect, "https://vendor.example/v2/session"),
+                ["https://vendor.example/v2/session"] =
+                    (HttpStatusCode.PermanentRedirect, "https://elsewhere.example/session"),
+            },
+        };
+        var client = BuildClient(ResolvesTo("93.184.216.34"), transport);
+
+        var content = new StringContent(Body, Encoding.UTF8, "application/json");
+        var request = new HttpRequestMessage(HttpMethod.Post, "https://vendor.example/session") { Content = content };
+
+        var act = async () => await client.SendAsync(request);
+
+        await act.Should().ThrowAsync<OutboundRefusedException>()
+            .WithMessage("*'https://vendor.example' to 'https://elsewhere.example'*");
+        transport.Requested.Should().Equal("https://vendor.example/session", "https://vendor.example/v2/session");
+
+        var read = async () => await content.ReadAsStringAsync();
+        (await read.Should().NotThrowAsync("the caller owns its content, refused or not")).Which.Should().Be(Body);
+    }
+
+    [Theory]
+    [InlineData("https://elsewhere.example/push")]
+    [InlineData("http://ns.example/push")]
+    [InlineData("https://ns.example:8443/push")]
+    public async Task Refuses_ARedirectToAnotherOrigin_AfterTheRedirectToHttps(string third)
+    {
+        var transport = new ScriptedHandler
+        {
+            Redirects =
+            {
+                ["http://ns.example/push"] = (HttpStatusCode.TemporaryRedirect, "https://ns.example/push"),
+                ["https://ns.example/push"] = (HttpStatusCode.PermanentRedirect, third),
+            },
+        };
+        var client = BuildClient(ResolvesTo("93.184.216.34"), transport);
+
+        var request = WithBody(HttpMethod.Post, "http://ns.example/push");
+        request.Headers.TryAddWithoutValidation("api-secret", "the-tenant-secret");
+
+        var act = async () => await client.SendAsync(request);
+
+        await act.Should().ThrowAsync<OutboundRefusedException>()
+            .WithMessage($"*'https://ns.example' to '{new Uri(third).GetLeftPart(UriPartial.Authority)}'*");
+        transport.Requested.Should().Equal("http://ns.example/push", "https://ns.example/push");
+        transport.Bodies["https://ns.example/push"].Should().Be(Body);
+        transport.Headers["https://ns.example/push"].Should().ContainKey("api-secret");
+    }
+
+    [Fact]
+    public async Task Refuses_ARedirectToAnotherOrigin_ThatWouldComeBack()
+    {
+        // The body does not travel through another origin on its way back to the first.
+        var transport = new ScriptedHandler
+        {
+            Redirects =
+            {
+                ["https://vendor.example/session"] =
+                    (HttpStatusCode.TemporaryRedirect, "https://elsewhere.example/session"),
+                ["https://elsewhere.example/session"] =
+                    (HttpStatusCode.TemporaryRedirect, "https://vendor.example/v2/session"),
+            },
+        };
+        var client = BuildClient(ResolvesTo("93.184.216.34"), transport);
+
+        var act = async () => await client.SendAsync(WithBody(HttpMethod.Post, "https://vendor.example/session"));
+
+        await act.Should().ThrowAsync<OutboundRefusedException>();
+        transport.Requested.Should().Equal("https://vendor.example/session");
+    }
+
+    [Fact]
+    public async Task Follows_AChainToAnotherOrigin_OnceARedirectHasDroppedTheBody()
+    {
+        var transport = new ScriptedHandler
+        {
+            Redirects =
+            {
+                ["https://vendor.example/session"] = (HttpStatusCode.SeeOther, "https://vendor.example/done"),
+                ["https://vendor.example/done"] =
+                    (HttpStatusCode.TemporaryRedirect, "https://elsewhere.example/done"),
+            },
+        };
+        var client = BuildClient(ResolvesTo("93.184.216.34"), transport);
+
+        var response = await client.SendAsync(WithBody(HttpMethod.Post, "https://vendor.example/session"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        transport.Requested.Should().Equal(
+            "https://vendor.example/session", "https://vendor.example/done", "https://elsewhere.example/done");
+        transport.Methods["https://elsewhere.example/done"].Should().Be("GET");
+        transport.Bodies.Keys.Should().Equal("https://vendor.example/session");
+    }
+
+    private static HttpRequestMessage WithBody(HttpMethod method, string url) =>
+        new(method, url) { Content = new StringContent(Body, Encoding.UTF8, "application/json") };
 
     #endregion
 
@@ -463,14 +789,33 @@ public class LinkLocalGuardHandlerTests
     }
 
     private static HttpClient BuildClient(
-        OutboundDestination.AddressResolver resolver, ScriptedHandler transport)
+        OutboundDestination.AddressResolver resolver,
+        ScriptedHandler transport,
+        ILogger<LinkLocalGuardHandler>? logger = null)
     {
-        var guard = new LinkLocalGuardHandler(NullLogger<LinkLocalGuardHandler>.Instance, resolver)
+        var guard = new LinkLocalGuardHandler(logger ?? NullLogger<LinkLocalGuardHandler>.Instance, resolver)
         {
             InnerHandler = transport,
         };
 
         return new HttpClient(guard);
+    }
+
+    private sealed class RecordingLogger : ILogger<LinkLocalGuardHandler>
+    {
+        public List<string> Messages { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter) =>
+            Messages.Add(formatter(state, exception));
     }
 
     /// <summary>
@@ -484,6 +829,8 @@ public class LinkLocalGuardHandlerTests
         public string? RedirectEverythingTo { get; init; }
 
         public List<string> Requested { get; } = [];
+
+        public Dictionary<string, string> Methods { get; } = [];
 
         public Dictionary<string, Dictionary<string, string>> Headers { get; } = [];
 
@@ -501,6 +848,7 @@ public class LinkLocalGuardHandlerTests
         {
             var uri = request.RequestUri!.AbsoluteUri;
             Requested.Add(uri);
+            Methods[uri] = request.Method.Method;
             Headers[uri] = request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value));
 
             if (request.Content is not null)
