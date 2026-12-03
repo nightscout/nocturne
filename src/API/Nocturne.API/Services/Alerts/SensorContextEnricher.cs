@@ -607,7 +607,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             _logger.LogDebug(
                 "IOB compute @ {Now}: boluses={BolusCount}, tempBasals={TempBasalCount}, result.Iob={Iob}, source={Source}",
                 now, inputs.Boluses.Count, inputs.TempBasals.Count, result.Iob, result.Source ?? "(none)");
-            return result.Iob.ToDecimal();
+            return result.Iob?.ToDecimal();
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
@@ -624,8 +624,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                 inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now.ToMills(), live: live, ct: ct);
             _logger.LogDebug(
                 "COB compute @ {Now}: carbIntakes={CarbCount}, result.Cob={Cob}, source={Source}",
-                now, inputs.CarbIntakes.Count, result.Cob, result.Source ?? "(none)");
-            return result.Cob.ToDecimal();
+                now, inputs.CarbIntakes.Count, result?.Cob, result?.Source ?? "(none)");
+            return result?.Cob.ToDecimal();
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {

@@ -149,70 +149,92 @@ export function replaceWindow(
 	recent: TransformedChartData,
 	startTime: number
 ): TransformedChartData {
-	const ms = (value: unknown) => (value instanceof Date ? value.getTime() : Number(value));
-	const swap = <T,>(
-		older: T[],
-		fresh: T[],
-		timeOf: (item: T) => unknown,
-		idOf?: (item: T) => unknown
-	): T[] => {
-		const keptFresh = fresh
-			.filter((item) => ms(timeOf(item)) >= startTime)
-			.sort((a, b) => ms(timeOf(a)) - ms(timeOf(b)));
-		const freshIds = new Set(idOf ? keptFresh.map((item) => idOf(item)).filter(hasId) : []);
-		return [
-			...older.filter((item) => {
-				if (ms(timeOf(item)) >= startTime) return false;
-				const id = idOf?.(item);
-				return !(hasId(id) && freshIds.has(id));
-			}),
-			...keptFresh,
-		];
-	};
-	// An offset marker sits on its meal's side of the window, because the server sends it
-	// only with its meal, so it is kept or replaced along with that meal whatever its own time.
-	const swapCarbMarkers = (
-		older: TransformedChartData['carbMarkers'],
-		fresh: TransformedChartData['carbMarkers']
-	) => {
-		const anchorOf = (rows: typeof older) => {
-			const mealTimes = new Map(
-				rows.filter((m) => !m.isOffset && hasId(m.treatmentId)).map((m) => [m.treatmentId, ms(m.time)])
-			);
-			return (m: (typeof rows)[number]) =>
-				(m.isOffset ? mealTimes.get(m.treatmentId) : undefined) ?? ms(m.time);
-		};
-		const freshAnchor = anchorOf(fresh);
-		const keptFresh = fresh
-			.filter((m) => freshAnchor(m) >= startTime)
-			.sort((a, b) => ms(a.time) - ms(b.time));
-		const freshMeals = new Set(
-			keptFresh.filter((m) => !m.isOffset).map((m) => m.treatmentId).filter(hasId)
-		);
-		const olderAnchor = anchorOf(older);
-		return [
-			...older.filter((m) => olderAnchor(m) < startTime && !(hasId(m.treatmentId) && freshMeals.has(m.treatmentId))),
-			...keptFresh,
-		];
-	};
-	// A span that began before the window and is still running comes back in the
-	// fresh fetch under the same id, so ids in the fresh set replace the old row too.
-	const swapSpans = <T extends { id?: unknown; startTime: Date }>(
-		older: T[],
-		fresh: T[]
-	): T[] => {
-		const freshIds = new Set(fresh.map((s) => s.id).filter(hasId));
-		return [
-			...older.filter(
-				(s) => s.startTime.getTime() < startTime && !(hasId(s.id) && freshIds.has(s.id))
-			),
-			...[...fresh].sort((a, b) => a.startTime.getTime() - b.startTime.getTime()),
-		];
-	};
-	const peak = (floor: number, values: Iterable<number | undefined>) =>
-		Math.max(floor, ...Array.from(values, (v) => v ?? 0));
-	const trough = (ceiling: number, values: Iterable<number | undefined>) =>
-		Array.from(values, (v) => v ?? 0).reduce((low, v) => Math.min(low, v), ceiling);
+  const ms = (value: unknown) =>
+    value instanceof Date ? value.getTime() : Number(value);
+  const swap = <T>(
+    older: T[],
+    fresh: T[],
+    timeOf: (item: T) => unknown,
+    idOf?: (item: T) => unknown
+  ): T[] => {
+    const keptFresh = fresh
+      .filter((item) => ms(timeOf(item)) >= startTime)
+      .sort((a, b) => ms(timeOf(a)) - ms(timeOf(b)));
+    const freshIds = new Set(
+      idOf ? keptFresh.map((item) => idOf(item)).filter(hasId) : []
+    );
+    return [
+      ...older.filter((item) => {
+        if (ms(timeOf(item)) >= startTime) return false;
+        const id = idOf?.(item);
+        return !(hasId(id) && freshIds.has(id));
+      }),
+      ...keptFresh,
+    ];
+  };
+  // An offset marker sits on its meal's side of the window, because the server sends it
+  // only with its meal, so it is kept or replaced along with that meal whatever its own time.
+  const swapCarbMarkers = (
+    older: TransformedChartData["carbMarkers"],
+    fresh: TransformedChartData["carbMarkers"]
+  ) => {
+    const anchorOf = (rows: typeof older) => {
+      const mealTimes = new Map(
+        rows
+          .filter((m) => !m.isOffset && hasId(m.treatmentId))
+          .map((m) => [m.treatmentId, ms(m.time)])
+      );
+      return (m: (typeof rows)[number]) =>
+        (m.isOffset ? mealTimes.get(m.treatmentId) : undefined) ?? ms(m.time);
+    };
+    const freshAnchor = anchorOf(fresh);
+    const keptFresh = fresh
+      .filter((m) => freshAnchor(m) >= startTime)
+      .sort((a, b) => ms(a.time) - ms(b.time));
+    const freshMeals = new Set(
+      keptFresh
+        .filter((m) => !m.isOffset)
+        .map((m) => m.treatmentId)
+        .filter(hasId)
+    );
+    const olderAnchor = anchorOf(older);
+    return [
+      ...older.filter(
+        (m) =>
+          olderAnchor(m) < startTime &&
+          !(hasId(m.treatmentId) && freshMeals.has(m.treatmentId))
+      ),
+      ...keptFresh,
+    ];
+  };
+  // A span that began before the window and is still running comes back in the
+  // fresh fetch under the same id, so ids in the fresh set replace the old row too.
+  const swapSpans = <T extends { id?: unknown; startTime: Date }>(
+    older: T[],
+    fresh: T[]
+  ): T[] => {
+    const freshIds = new Set(fresh.map((s) => s.id).filter(hasId));
+    return [
+      ...older.filter(
+        (s) =>
+          s.startTime.getTime() < startTime &&
+          !(hasId(s.id) && freshIds.has(s.id))
+      ),
+      ...[...fresh].sort(
+        (a, b) => a.startTime.getTime() - b.startTime.getTime()
+      ),
+    ];
+  };
+  const peak = (floor: number, values: Iterable<number | null | undefined>) =>
+    Math.max(floor, ...Array.from(values, (v) => v ?? 0));
+  const trough = (
+    ceiling: number,
+    values: Iterable<number | null | undefined>
+  ) =>
+    Array.from(values, (v) => v ?? 0).reduce(
+      (low, v) => Math.min(low, v),
+      ceiling
+    );
 
 	const glucoseData = swap(current.glucoseData, recent.glucoseData, (p) => p.time);
 	// Mirrors the server's sizing: 20 over the highest reading, between 300 and 400.

@@ -390,14 +390,14 @@ public class CompressionLowDetectionService
         CancellationToken cancellationToken)
     {
         var observedDrop = candidate.PreDropGlucose - candidate.LowestGlucose;
-        if (!onBoard.HasIob || onBoard.Iob.Iob <= 0 || observedDrop <= 0)
+        if (onBoard is not { HasIob: true, Iob.Iob: > 0 and var iob } || observedDrop <= 0)
             return 0;
 
         var isf = await sensitivityResolver.GetSensitivityAsync(candidate.StartMills, ct: cancellationToken);
         if (isf <= 0)
             return 0;
 
-        var explainedDrop = onBoard.Iob.Iob * isf;
+        var explainedDrop = iob * isf;
         return Math.Min(1, explainedDrop / observedDrop) * InsulinPenaltyWeight;
     }
 

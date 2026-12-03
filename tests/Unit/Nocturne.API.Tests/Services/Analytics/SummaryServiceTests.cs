@@ -47,7 +47,7 @@ public class SummaryServiceTests
             .Setup(x => x.GetStoreIndexAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _mockLogger = new Mock<ILogger<SummaryService>>();
-        Reading(NoInputs(), new IobResult(), new CobResult());
+        Reading(NoInputs(), new IobResult { Iob = 0 }, new CobResult());
         _mockDDataService
             .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DData());
@@ -666,7 +666,7 @@ public class SummaryServiceTests
         _mockPropertiesService
             .Setup(x => x.GetAllPropertiesAsync(It.IsAny<DData>(), It.IsAny<IobCobReading?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, object> { ["profile"] = new Dictionary<string, object?>() });
-        Reading(NoInputs(), new IobResult(), new CobResult());
+        Reading(NoInputs(), new IobResult { Iob = 0 }, new CobResult());
 
         var json = await StateJsonAsync();
 

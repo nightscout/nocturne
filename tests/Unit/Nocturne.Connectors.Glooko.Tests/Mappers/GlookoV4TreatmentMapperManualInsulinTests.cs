@@ -258,34 +258,33 @@ public class GlookoV4TreatmentMapperManualInsulinTests
 
     #endregion
 
-    #region ResolveInsulinContext — unknown insulin fallback
+    #region ResolveInsulinContext: an insulin Glooko does not name
 
     [Fact]
-    public void MapV3ManualInsulin_UnknownInsulinName_FallsBackWithRawName()
+    public void MapV3ManualInsulin_AnInsulinNotInTheCatalog_HasNoInsulinContext()
     {
-        var graphData = BuildGraphData(gkInsulinBasal: [
-            new GlookoV3InsulinDataPoint { X = 1714300000, Value = 10, Name = "SomeNewInsulin" }
-        ]);
+        var graphData = BuildGraphData(
+            gkInsulinBasal: [new GlookoV3InsulinDataPoint { X = 1714300000, Value = 10, Name = "SomeNewInsulin" }],
+            gkInsulinBolus: [new GlookoV3InsulinDataPoint { X = 1714300000, Value = 3, Name = "SomeNewInsulin" }]);
 
-        var (basalInjections, _) = _mapper.MapV3ManualInsulin(graphData);
+        var (basalInjections, boluses) = _mapper.MapV3ManualInsulin(graphData);
 
-        var context = basalInjections[0].InsulinContext!;
-        context.InsulinName.Should().Be("SomeNewInsulin");
-        context.PatientInsulinId.Should().Be(Guid.Empty);
-        // Should use long-acting defaults since primaryCategory is LongActing
-        context.Curve.Should().Be("bilinear");
+        basalInjections[0].InsulinContext.Should().BeNull();
+        boluses[0].InsulinContext.Should().BeNull();
+        boluses[0].InsulinType.Should().Be("SomeNewInsulin");
     }
 
     [Fact]
-    public void MapV3ManualInsulin_NullInsulinName_FallsBackToUnknown()
+    public void MapV3ManualInsulin_NullInsulinName_HasNoInsulinContext()
     {
-        var graphData = BuildGraphData(gkInsulinBasal: [
-            new GlookoV3InsulinDataPoint { X = 1714300000, Value = 10, Name = null }
-        ]);
+        var graphData = BuildGraphData(
+            gkInsulinBasal: [new GlookoV3InsulinDataPoint { X = 1714300000, Value = 10, Name = null }],
+            gkInsulinBolus: [new GlookoV3InsulinDataPoint { X = 1714300000, Value = 3, Name = null }]);
 
-        var (basalInjections, _) = _mapper.MapV3ManualInsulin(graphData);
+        var (basalInjections, boluses) = _mapper.MapV3ManualInsulin(graphData);
 
-        basalInjections[0].InsulinContext!.InsulinName.Should().Be("Unknown");
+        basalInjections[0].InsulinContext.Should().BeNull();
+        boluses[0].InsulinContext.Should().BeNull();
     }
 
     #endregion

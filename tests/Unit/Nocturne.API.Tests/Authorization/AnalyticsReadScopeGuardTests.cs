@@ -413,7 +413,7 @@ public partial class AnalyticsReadScopeGuardTests
                 It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(),
                 It.IsAny<PumpSuspensions>(),
                 It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IobResult());
+            .ReturnsAsync(new IobResult { Iob = 0 });
 
         var cob = new Mock<ICobCalculator>();
         cob
@@ -627,6 +627,18 @@ public partial class AnalyticsReadScopeGuardTests
         data.Predictions.Should().BeNull();
         data.Iob.Should().Be(0);
         data.BasalInjection.Should().BeNull();
+    }
+
+    [Fact]
+    public void WidgetSummary_GlucoseOnlyGrant_DropsTheNoInsulinSetReason()
+    {
+        var summary = Summary();
+        summary.IobKnown = false;
+        summary.NoInsulinSet = true;
+
+        var data = WidgetSummaryReadScopeGuard.Redact(summary, Granted(Scope.GlucoseRead));
+
+        data.NoInsulinSet.Should().BeFalse();
     }
 
     [Fact]

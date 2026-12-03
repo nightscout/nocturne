@@ -321,7 +321,7 @@ public class ProfileProjectionService : IProfileProjectionService
 
         var profileData = new ProfileData
         {
-            Dia = settings.Dia,
+            Dia = settings.Dia > 0 ? settings.Dia : null,
             CarbsHr = settings.CarbsHr,
             Delay = settings.Delay,
             Timezone = settings.Timezone,

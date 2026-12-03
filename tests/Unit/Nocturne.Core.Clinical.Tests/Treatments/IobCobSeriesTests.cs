@@ -64,7 +64,7 @@ public class IobCobSeriesTests
         // sum (0.001323 x^2 - 0.054233 x + 0.55556) for x = 0..20 = 4.07484, so -16.0006 / 12 = -1.333.
         var tick = TickAtNow([], [Temp(Now - 240 * Minute, end: null, rate: 0, TempBasalOrigin.Suspended)], Flat(1.0));
 
-        Assert.Equal(-1.333, tick.Iob, 9);
+        Assert.Equal(-1.333, tick.Iob!.Value, 9);
         Assert.Equal(-1.333, tick.BasalIob);
     }
 
@@ -83,7 +83,7 @@ public class IobCobSeriesTests
 
         var tick = TickAtNow([], [Temp(Now - 30 * Minute, Now, rate: 1.0)], scheduled);
 
-        Assert.Equal(-0.156, tick.Iob, 9);
+        Assert.Equal(-0.156, tick.Iob!.Value, 9);
     }
 
     [Fact]
@@ -98,7 +98,7 @@ public class IobCobSeriesTests
 
         Assert.Equal(0.461, tick.BolusIob);
         Assert.Equal(-0.483, tick.BasalIob);
-        Assert.Equal(-0.022, tick.Iob, 9);
+        Assert.Equal(-0.022, tick.Iob!.Value, 9);
         Assert.Equal(IobCobSource.Calculated, tick.IobSource);
     }
 
@@ -194,5 +194,95 @@ public class IobCobSeriesTests
         var tick = TickAtNow([], [temp], Flat(1.0));
 
         Assert.True(tick.BasalIob > 0);
+    }
+
+    private static TherapyTimeline TimelineWithoutDia() =>
+        new([new TherapySegment(TimelineStart, Now + 1, new TherapySnapshot(
+            dia: null,
+            carbsPerHour: 30.0,
+            timezone: null,
+            ccpPercentage: null,
+            ccpTimeshiftMs: 0,
+            sensitivityEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 95.0 }],
+            carbRatioEntries: null))]);
+
+    private static Bolus BolusAt(long mills, TreatmentInsulinContext? context = null) => new()
+    {
+        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime,
+        Insulin = 1,
+        InsulinContext = context,
+    };
+
+    [Fact]
+    public void NoDia_ABolusWithoutACurve_MakesEveryTickItCanReachUnknown()
+    {
+        // With no DIA its reach is the look-back the live reader reads it over.
+        var ticks = IobCobSeries.Build(
+            Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, [BolusAt(Now - 7 * 60 * Minute)], [], [],
+            PumpSuspensions.None, TimelineWithoutDia(), Flat(1.0), null, Now - 8 * 60 * Minute, Now, Now, 60 * Minute);
+
+        Assert.Equal(0.0, ticks[0].Iob);
+        Assert.All(ticks.Skip(1), tick =>
+        {
+            Assert.Null(tick.Iob);
+            Assert.Null(tick.BolusIob);
+            Assert.Equal(IobCobSource.Calculated, tick.IobSource);
+        });
+    }
+
+    [Fact]
+    public void NoDia_ABolusWithoutACurve_LeavesATickPastItsReachKnown()
+    {
+        var ticks = IobCobSeries.Build(
+            Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, [BolusAt(Now - 10 * 60 * Minute)], [], [],
+            PumpSuspensions.None, TimelineWithoutDia(), Flat(1.0), null, Now - 60 * Minute, Now, Now, 60 * Minute);
+
+        Assert.All(ticks, tick => Assert.Equal(0.0, tick.Iob));
+    }
+
+    [Fact]
+    public void NoDia_ABolusWithItsOwnCurve_IsKnownAtEveryTick()
+    {
+        var bolus = BolusAt(Now - 60 * Minute, new TreatmentInsulinContext { Dia = 5, Peak = 55 });
+
+        var withoutDia = IobCobSeries.Build(
+            Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, [bolus], [], [], PumpSuspensions.None,
+            TimelineWithoutDia(), Flat(1.0), null, Now - 120 * Minute, Now, Now, 5 * Minute);
+        var withDia = IobCobSeries.Build(
+            Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, [bolus], [], [], PumpSuspensions.None,
+            Timeline(), Flat(1.0), null, Now - 120 * Minute, Now, Now, 5 * Minute);
+
+        Assert.Equal(withDia.Select(t => t.Iob), withoutDia.Select(t => t.Iob));
+        Assert.True(withoutDia[^1].Iob > 0);
+    }
+
+    [Fact]
+    public void NoDia_ADeviceTick_KeepsTheDevicesIob()
+    {
+        var device = DeviceReadings.Of([new ApsIobCobPoint(At(-1), 2.5, 20, null)], null);
+
+        var tick = IobCobSeries.Build(
+            Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, [BolusAt(Now - 60 * Minute)], [], [],
+            PumpSuspensions.None, TimelineWithoutDia(), Flat(1.0), device, Now, Now, Now, 5 * Minute).Single();
+
+        Assert.Equal((2.5, IobCobSource.Device), (tick.Iob, tick.IobSource));
+    }
+
+    [Fact]
+    public void AnUnknownCob_IsAnUnknownTick()
+    {
+        var cob = new Mock<ICobCalculator>();
+        cob.Setup(c => c.FromCarbIntakes(
+                It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(),
+                It.IsAny<TherapySnapshot>(), It.IsAny<Func<TempBasal, long, double?>>(), It.IsAny<long>()))
+            .Returns((CobResult?)null);
+        var carbs = new CarbIntake { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Now - 30 * Minute).UtcDateTime, Carbs = 40 };
+
+        var tick = IobCobSeries.Build(
+            Calculator, cob.Object, [], [carbs], [], PumpSuspensions.None, TimelineWithoutDia(), Flat(1.0), null,
+            Now, Now, Now, 5 * Minute).Single();
+
+        Assert.Null(tick.Cob);
+        Assert.Equal(IobCobSource.Calculated, tick.CobSource);
     }
 }

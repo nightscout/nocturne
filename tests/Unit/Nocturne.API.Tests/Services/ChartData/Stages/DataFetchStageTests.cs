@@ -619,7 +619,7 @@ public class DataFetchStageTests
 
         var fetched = await _stage.ExecuteAsync(Window(includeHealthSeries: false), CancellationToken.None);
         var computed = await IobStage().ExecuteAsync(fetched with { DefaultBasalRate = 1.0 }, CancellationToken.None);
-        return [.. computed.IobSeries.Select(p => p.Value)];
+        return [.. computed.IobSeries.Select(p => p.Value!.Value)];
     }
 
     [Fact]

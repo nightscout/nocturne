@@ -8,9 +8,9 @@ public interface ITherapySettingsResolver
 {
     /// <summary>
     /// Returns the Duration of Insulin Action in hours. Priority: ExternallyManaged DIA,
-    /// then PatientInsulin primary bolus DIA, then TherapySettings DIA, then default (3.0).
+    /// then PatientInsulin primary bolus DIA, then TherapySettings DIA. Null when none sets one.
     /// </summary>
-    Task<double> GetDIAAsync(long timeMills, string? specProfile = null, CancellationToken ct = default);
+    Task<double?> GetDIAAsync(long timeMills, string? specProfile = null, CancellationToken ct = default);
 
     /// <summary>
     /// The value <see cref="GetDIAAsync"/> returns, with where it comes from and the current

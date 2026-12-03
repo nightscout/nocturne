@@ -36,6 +36,13 @@ public class V4SummaryResponse
     public bool IobKnown { get; set; }
 
     /// <summary>
+    /// Whether <see cref="IobKnown"/> is false because no insulin is set: insulin with no curve of
+    /// its own is on board and there is no insulin action time to read it with.
+    /// </summary>
+    [JsonPropertyName("noInsulinSet")]
+    public bool NoInsulinSet { get; set; }
+
+    /// <summary>
     /// Current carbs on board in grams. 0 when <see cref="CobKnown"/> is false.
     /// </summary>
     [JsonPropertyName("cob")]

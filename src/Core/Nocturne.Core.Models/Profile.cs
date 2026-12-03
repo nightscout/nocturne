@@ -194,11 +194,11 @@ public class Profile
 public class ProfileData
 {
     /// <summary>
-    /// Duration of insulin action in hours
+    /// Duration of insulin action in hours; null when the profile does not set one
     /// </summary>
     [JsonPropertyName("dia")]
-    [JsonConverter(typeof(FlexibleDoubleConverter))]
-    public double Dia { get; set; } = 3.0;
+    [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
+    public double? Dia { get; set; }
 
     /// <summary>
     /// Carbs absorption rate in grams per hour

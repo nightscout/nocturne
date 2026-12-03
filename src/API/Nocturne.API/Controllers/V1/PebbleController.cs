@@ -139,6 +139,9 @@ public class PebbleController : ControllerBase
                     );
 
                     bg.Battery = battery;
+                    // NIGHTSCOUT-COMPAT: Nightscout reads insulin on board at a 3 hour DIA when no
+                    // profile sets one. With no insulin set it is unknown here, so `iob` is left out,
+                    // as Nightscout leaves it out with its iob plugin off.
                     bg.Iob = iobCob?.Iob.Display;
                     bg.Cob = iobCob?.Cob?.Display;
                 }
@@ -299,8 +302,9 @@ public class PebbleBg
     public string? Battery { get; set; }
 
     /// <summary>
-    /// Insulin on board (formatted string)
+    /// Insulin on board (formatted string); left out while it is unknown
     /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Iob { get; set; }
 
     /// <summary>
@@ -314,8 +318,9 @@ public class PebbleBg
     public double? Bwpo { get; set; }
 
     /// <summary>
-    /// Carbs on board
+    /// Carbs on board; left out while it is unknown
     /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? Cob { get; set; }
 }
 

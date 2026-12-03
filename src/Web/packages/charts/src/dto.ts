@@ -27,7 +27,7 @@ export interface ChartThresholdsDto {
 
 export interface TimeSeriesPointDto {
 	timestamp?: number;
-	value?: number;
+	value?: number | null;
 }
 
 export interface BasalPointDto {

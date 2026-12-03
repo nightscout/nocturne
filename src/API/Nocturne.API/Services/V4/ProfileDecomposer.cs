@@ -451,7 +451,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             ProfileName = storeName,
             Timezone = profileData.Timezone,
             Units = profileData.Units ?? profile.Units,
-            Dia = profileData.Dia,
+            Dia = profileData.Dia ?? 0,
             CarbsHr = profileData.CarbsHr,
             Delay = profileData.Delay,
             PerGIValues = profileData.PerGIValues,

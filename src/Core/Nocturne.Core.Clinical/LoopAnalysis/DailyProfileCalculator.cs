@@ -37,14 +37,15 @@ public sealed record DailyProfileInputs
     public long? HistoryVisibleFrom { get; init; }
 
     /// <summary>
-    /// Whether a tick's IOB and COB are values: both reported by the device, or calculated where
-    /// <see cref="CalculatedIobCobTime"/> holds the tick and the history it reads is visible. A
-    /// tick half device and half calculated is a calculated one.
+    /// Whether a tick's IOB and COB are values: both known, and both reported by the device, or
+    /// calculated where <see cref="CalculatedIobCobTime"/> holds the tick and the history it reads is
+    /// visible. A tick half device and half calculated is a calculated one.
     /// </summary>
     public bool Stands(IobCobTick tick) =>
-        tick.IobSource == IobCobSource.Device && tick.CobSource == IobCobSource.Device
-        || CalculatedIobCobTime.Contains(tick.Mills)
-        && tick.Mills >= VisibleHistory.ReadableFrom(HistoryVisibleFrom, DailyProfileCalculator.ActingMs);
+        tick is { Iob: not null, Cob: not null }
+        && (tick.IobSource == IobCobSource.Device && tick.CobSource == IobCobSource.Device
+            || CalculatedIobCobTime.Contains(tick.Mills)
+            && tick.Mills >= VisibleHistory.ReadableFrom(HistoryVisibleFrom, DailyProfileCalculator.ActingMs));
 
     /// <summary>The target range in force at an instant, mg/dL; null where none is.</summary>
     public Func<long, (double Low, double High)?>? TargetAt { get; init; }
@@ -217,8 +218,8 @@ public static class DailyProfileCalculator
                 {
                     if (index(local) is not (var i and >= 0)) return;
                     var slot = i % SlotsPerDay;
-                    acc.IobW[i] += tick.Iob * ms;
-                    acc.CobW[i] += tick.Cob * ms;
+                    acc.IobW[i] += tick.Iob!.Value * ms;
+                    acc.CobW[i] += tick.Cob!.Value * ms;
                     acc.IobCobMs[i] += ms;
                     (tick.IobSource == IobCobSource.Device ? acc.IobDeviceMs : acc.IobCalculatedMs)[slot] += ms;
                     (tick.CobSource == IobCobSource.Device ? acc.CobDeviceMs : acc.CobCalculatedMs)[slot] += ms;

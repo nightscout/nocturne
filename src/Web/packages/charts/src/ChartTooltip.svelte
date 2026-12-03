@@ -137,7 +137,7 @@
           class="font-medium"
         />
       {/if}
-      {#if showIob && activeIob}
+      {#if showIob && activeIob?.value != null}
         <Tooltip.Item
           label={labels.iob}
           value={activeIob.value}
@@ -145,7 +145,7 @@
           color="var(--iob-basal)"
         />
       {/if}
-      {#if showCob && activeCob && activeCob.value > 0}
+      {#if showCob && activeCob?.value != null && activeCob.value > 0}
         <Tooltip.Item
           label={labels.cob}
           value={labels.carbAmount(activeCob.value.toFixed(0))}

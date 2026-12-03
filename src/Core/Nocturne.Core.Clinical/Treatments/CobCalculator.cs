@@ -29,7 +29,7 @@ public class CobCalculator(
     private const double DEFAULT_CARB_RATIO = 18.0;
 
     /// <inheritdoc />
-    public async Task<CobResult> CalculateTotalAsync(
+    public async Task<CobResult?> CalculateTotalAsync(
         List<CarbIntake> carbIntakes,
         List<Bolus>? boluses,
         List<TempBasal>? tempBasals,
@@ -49,6 +49,8 @@ public class CobCalculator(
             carbIntakes?.Any() == true
                 ? await FromCarbIntakesAsync(carbIntakes, boluses, tempBasals, suspensions, time, ct)
                 : new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0 };
+        if (treatmentCOB is null)
+            return null;
 
         var result = new CobResult
         {
@@ -66,7 +68,7 @@ public class CobCalculator(
         return result;
     }
 
-    internal async Task<CobResult> FromCarbIntakesAsync(
+    internal async Task<CobResult?> FromCarbIntakesAsync(
         List<CarbIntake> carbIntakes,
         List<Bolus>? boluses,
         List<TempBasal>? tempBasals,
@@ -78,8 +80,8 @@ public class CobCalculator(
         // Insulin activity for the dynamic carb-delay calc comes from the full IOB total
         // (boluses + temp basals + device snapshots). Carbs still absorbing ask for times after the
         // requested one, and a temp still running has delivered nothing past it.
-        async Task<double> ActivityAt(long t) =>
-            (
+        async Task<double?> ActivityAt(long t) =>
+            ActivityOf(
                 await iobCalculator.CalculateTotalAsync(
                     boluses ?? [],
                     tempBasals,
@@ -88,7 +90,7 @@ public class CobCalculator(
                     deliveredUntil: time,
                     ct: ct
                 )
-            )?.Activity ?? 0.0;
+            );
 
         var acc = new Accumulator();
         foreach (var carbIntake in SortedByTime(carbIntakes))
@@ -100,8 +102,9 @@ public class CobCalculator(
             var (cCalc, decaysInHr) = step;
             if (decaysInHr > -10)
             {
-                var actStart = await ActivityAt(acc.LastDecayedBy);
-                var actEnd = await ActivityAt(cCalc.DecayedBy.ToUnixTimeMilliseconds());
+                if (await ActivityAt(acc.LastDecayedBy) is not { } actStart
+                    || await ActivityAt(cCalc.DecayedBy.ToUnixTimeMilliseconds()) is not { } actEnd)
+                    return null;
                 decaysInHr = ApplyDelay(
                     cCalc,
                     decaysInHr,
@@ -125,7 +128,7 @@ public class CobCalculator(
     }
 
     /// <inheritdoc />
-    public CobResult FromCarbIntakes(
+    public CobResult? FromCarbIntakes(
         List<CarbIntake> carbIntakes,
         List<Bolus>? boluses,
         List<TempBasal>? tempBasals,
@@ -143,9 +146,9 @@ public class CobCalculator(
             snapshot.CarbRatioAt(t) is var c && c > 0 ? c : DEFAULT_CARB_RATIO;
 
         // The bolus plus net basal activity the async IOB total gives, computed in-memory.
-        double ActivityAt(long t) =>
-            (iobCalculator.FromBoluses(boluses ?? [], snapshot, t).Activity ?? 0.0)
-            + (iobCalculator.FromTempBasals(tempBasals ?? [], snapshot, scheduledUnder, t, deliveredUntil: time).Activity ?? 0);
+        double? ActivityAt(long t) =>
+            ActivityOf(iobCalculator.FromBoluses(boluses ?? [], snapshot, t))
+            + ActivityOf(iobCalculator.FromTempBasals(tempBasals ?? [], snapshot, scheduledUnder, t, deliveredUntil: time));
 
         var acc = new Accumulator();
         foreach (var carbIntake in SortedByTime(carbIntakes))
@@ -157,8 +160,9 @@ public class CobCalculator(
             var (cCalc, decaysInHr) = step;
             if (decaysInHr > -10)
             {
-                var actStart = ActivityAt(acc.LastDecayedBy);
-                var actEnd = ActivityAt(cCalc.DecayedBy.ToUnixTimeMilliseconds());
+                if (ActivityAt(acc.LastDecayedBy) is not { } actStart
+                    || ActivityAt(cCalc.DecayedBy.ToUnixTimeMilliseconds()) is not { } actEnd)
+                    return null;
                 decaysInHr = ApplyDelay(
                     cCalc,
                     decaysInHr,
@@ -177,6 +181,12 @@ public class CobCalculator(
     }
 
     #region Private Helpers
+
+    /// <summary>
+    /// The insulin activity behind the carb delay; null while the IOB is unknown. A device total
+    /// carries no activity, which counts as none.
+    /// </summary>
+    private static double? ActivityOf(IobResult iob) => iob.Iob is null ? null : iob.Activity ?? 0.0;
 
     private sealed class Accumulator
     {

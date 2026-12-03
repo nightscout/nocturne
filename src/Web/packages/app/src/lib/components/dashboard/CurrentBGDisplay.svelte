@@ -202,7 +202,10 @@
             />
           </span>
           {#if railItems.includes(RailItemId.Iob)}
-            <IOBPill data={realtimeStore.pillsData.iob} />
+            <IOBPill
+              data={realtimeStore.pillsData.iob}
+              noInsulinSet={realtimeStore.noInsulinSet}
+            />
           {/if}
         </div>
         <div class="ns-minor-pills">

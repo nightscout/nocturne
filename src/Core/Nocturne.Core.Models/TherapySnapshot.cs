@@ -31,15 +31,13 @@ public sealed class TherapySnapshot
 {
     public const double DefaultSensitivity = 50.0;
     public const double DefaultCarbRatio = 30.0;
-    public const double DefaultDia = 3.0;
-    public const int DefaultPeakMinutes = 75;
     public const double DefaultCarbsPerHour = 30.0;
 
     private readonly IReadOnlyList<TimedValue>? _sensitivityEntries;
     private readonly IReadOnlyList<TimedValue>? _carbRatioEntries;
 
     public TherapySnapshot(
-        double dia,
+        double? dia,
         double carbsPerHour,
         TimeZoneInfo? timezone,
         double? ccpPercentage,
@@ -65,8 +63,8 @@ public sealed class TherapySnapshot
             .OrderBy(e => e.Seconds)
             .ToList();
 
-    /// <summary>Duration of Insulin Action (hours).</summary>
-    public double Dia { get; }
+    /// <summary>Duration of Insulin Action (hours); null when nothing sets one.</summary>
+    public double? Dia { get; }
 
     /// <summary>Carb absorption rate (g/hr). Profile-level constant; no schedule variation.</summary>
     public double CarbsPerHour { get; }
@@ -98,7 +96,7 @@ public sealed class TherapySnapshot
     /// </summary>
     public void AppendFingerprint(StringBuilder sb)
     {
-        sb.Append(Dia).Append(':')
+        sb.Append(Dia?.ToString() ?? "~").Append(':')
             .Append(CarbsPerHour).Append(':')
             .Append(Timezone?.Id ?? "~").Append(':')
             .Append(CcpPercentage?.ToString() ?? "~").Append(':')

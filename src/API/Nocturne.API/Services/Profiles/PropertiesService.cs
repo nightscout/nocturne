@@ -231,7 +231,11 @@ public class PropertiesService : IPropertiesService
             var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
             if (iobCob is not null)
             {
-                SetIobProperties(properties, iobCob.Iob, ddata, now);
+                // NIGHTSCOUT-COMPAT: Nightscout reads insulin on board at a 3 hour DIA when no
+                // profile sets one. With no insulin set it is unknown here, so the property is left
+                // out, as Nightscout leaves it out with its iob plugin off.
+                if (iobCob.Iob.Iob is not null)
+                    SetIobProperties(properties, iobCob.Iob, ddata, now);
                 if (iobCob.Cob is not null)
                     SetCobProperties(properties, iobCob.Cob, await CarbsPerHourAsync(iobCob.Cob, now, cancellationToken), ddata, now);
             }
@@ -988,7 +992,7 @@ public class PropertiesService : IPropertiesService
             var sandbox = new BwpSandbox(
                 now,
                 ddata.Sgvs?.MaxBy(s => s.Mills),
-                iobCob?.Iob,
+                iobCob?.Iob is { Iob: not null } iob ? iob : null,
                 iobCob?.Inputs.CarbIntakes ?? [],
                 profile);
 

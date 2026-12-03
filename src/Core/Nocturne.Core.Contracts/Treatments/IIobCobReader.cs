@@ -37,7 +37,7 @@ public sealed record IobCobInputs(
 
 /// <summary>The totals at an instant and the treatments they were calculated from.</summary>
 /// <param name="Cob">Null when the COB calculation failed, so a COB failure does not take the IOB
-/// with it.</param>
+/// with it, or when it is unknown (<see cref="ICobCalculator.CalculateTotalAsync"/>).</param>
 /// <remarks>A live reading is shared through the cache: read it, never change it.</remarks>
 /// <param name="Iob">The IOB total.</param>
 /// <param name="Inputs">The treatments the totals were calculated from.</param>
@@ -51,10 +51,10 @@ public sealed record IobCobReading(IobResult Iob, CobResult? Cob, IobCobInputs I
     public bool InsulinInWindow { get; init; }
 
     /// <summary>
-    /// Whether anything stood behind <see cref="Iob"/>: a device total, or insulin in the window.
-    /// Without it the total is unknown, not zero.
+    /// Whether anything stood behind <see cref="Iob"/>: a device total, or insulin in the window, and
+    /// the total is known (<see cref="IobResult.Iob"/>). Without it the total is unknown, not zero.
     /// </summary>
-    public bool HasIob => Iob.ReportedByDevice || InsulinInWindow;
+    public bool HasIob => Iob.Iob is not null && (Iob.ReportedByDevice || InsulinInWindow);
 
     /// <summary>
     /// Whether anything stood behind <see cref="Cob"/>: a device total, or a carb intake in the window.

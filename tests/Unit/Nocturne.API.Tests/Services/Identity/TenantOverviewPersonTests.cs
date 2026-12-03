@@ -503,7 +503,7 @@ public class TenantOverviewPersonTests
 
         /// <summary>What the reader totals for every person.</summary>
         public IobCobReading OnBoard { get; set; } =
-            new(new IobResult(), new CobResult(), new IobCobInputs([], [], [], PumpSuspensions.None)) { InsulinInWindow = false };
+            new(new IobResult { Iob = 0 }, new CobResult(), new IobCobInputs([], [], [], PumpSuspensions.None)) { InsulinInWindow = false };
 
         private int _onBoardReads;
 

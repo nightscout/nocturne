@@ -91,3 +91,33 @@ describe("IOBPill last bolus time", () => {
     await expect.element(page.getByText(/@ 2:30\s?PM/i)).toBeVisible();
   });
 });
+
+describe("IOBPill with no insulin set", () => {
+  it("shows no number and gives the reason", async () => {
+    const { container } = render(IOBPill, { data: null, noInsulinSet: true });
+
+    await expect.element(page.getByText("--", { exact: true })).toBeVisible();
+    expect(container.textContent).not.toMatch(/\d/);
+    await page.getByRole("button", { name: /IOB/ }).click();
+    await expect.element(page.getByText("No insulin is set")).toBeVisible();
+    await expect
+      .element(page.getByText(/Set a rapid-acting insulin in Devices/))
+      .toBeVisible();
+  });
+
+  it("gives no reason when there is simply no data", async () => {
+    render(IOBPill, { data: null });
+
+    await expect.element(page.getByText("---U")).toBeVisible();
+    expect(page.getByRole("button", { name: /IOB/ }).elements()).toHaveLength(
+      0
+    );
+    expect(page.getByText("No insulin is set").elements()).toHaveLength(0);
+  });
+
+  it("shows a device's own IOB, which does not need an insulin set", async () => {
+    render(IOBPill, { data: withNulls({}), noInsulinSet: true });
+
+    await expect.element(page.getByText("1.25U")).toBeVisible();
+  });
+});

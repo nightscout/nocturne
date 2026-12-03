@@ -277,7 +277,7 @@ public class CobCalculatorTests
                     It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(),
                     It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((List<Bolus> _, List<TempBasal>? _, PumpSuspensions _, long t, long? _, bool _, CancellationToken _) =>
-                    new IobResult { Activity = activityAt(t) });
+                    new IobResult { Iob = 0, Activity = activityAt(t) });
             return new CobCalculator(
                 Mock.Of<ILogger<CobCalculator>>(),
                 iob.Object,
@@ -475,6 +475,134 @@ public class CobCalculatorTests
         var result = await _calculator.CalculateTotalAsync(new List<CarbIntake>(), null, null, PumpSuspensions.None, historical);
 
         Assert.Equal(25.0, result.Cob);
+    }
+
+    #endregion
+
+    #region No insulin action time
+
+    private const long Minute = 60 * 1000;
+    private const long Now = 1_750_000_200_000;
+
+    private static readonly TreatmentInsulinContext FiveHourContext = new() { Dia = 5.0, Peak = 55 };
+
+    private static CobCalculator CalculatorWithDia(double? dia)
+    {
+        var sensitivity = new Mock<ISensitivityResolver>();
+        sensitivity
+            .Setup(s => s.GetSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(DefaultSensitivity);
+        var carbRatio = new Mock<ICarbRatioResolver>();
+        carbRatio
+            .Setup(c => c.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(DefaultCarbRatio);
+        var therapySettings = new Mock<ITherapySettingsResolver>();
+        therapySettings
+            .Setup(t => t.GetCarbAbsorptionRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(DefaultCarbAbsorptionRate);
+        therapySettings
+            .Setup(t => t.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(dia);
+        var aps = new Mock<IApsSnapshotRepository>();
+        aps
+            .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Enumerable.Empty<ApsSnapshot>());
+        var pump = new Mock<IPumpSnapshotRepository>();
+        pump
+            .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Enumerable.Empty<PumpSnapshot>());
+
+        var iob = new IobCalculator(
+            therapySettings.Object, sensitivity.Object, MockBasalSegments.Flat(DefaultBasalRate).Object,
+            aps.Object, pump.Object, MockStateSpans.Empty().Object);
+        return new CobCalculator(
+            new Mock<ILogger<CobCalculator>>().Object, iob, sensitivity.Object, carbRatio.Object, therapySettings.Object, aps.Object);
+    }
+
+    private static TherapySnapshot SnapshotWithoutDia() => new(
+        dia: null,
+        carbsPerHour: DefaultCarbAbsorptionRate,
+        timezone: null,
+        ccpPercentage: null,
+        ccpTimeshiftMs: 0,
+        sensitivityEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = DefaultSensitivity }],
+        carbRatioEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = DefaultCarbRatio }]);
+
+    private static List<CarbIntake> CarbsAt(long mills, double grams) =>
+        [new() { Carbs = grams, Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime }];
+
+    private static Bolus BolusAt(long mills, double units, TreatmentInsulinContext? context = null) => new()
+    {
+        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime,
+        Insulin = units,
+        InsulinContext = context,
+    };
+
+    [Fact]
+    public async Task NoDia_CarbsBesideABolusWithoutACurve_AreUnknown()
+    {
+        var result = await CalculatorWithDia(null).CalculateTotalAsync(
+            CarbsAt(Now - 30 * Minute, 40), [BolusAt(Now - 30 * Minute, 3.0)], null, PumpSuspensions.None, Now);
+
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task NoDia_CarbsBesideAZeroTempUnderASchedule_AreUnknown()
+    {
+        var temp = new TempBasal
+        {
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(Now - 30 * Minute).UtcDateTime,
+            EndTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(Now).UtcDateTime,
+            Rate = 0,
+            Origin = TempBasalOrigin.Algorithm,
+        };
+
+        var result = await CalculatorWithDia(null).CalculateTotalAsync(
+            CarbsAt(Now - 30 * Minute, 40), [], [temp], PumpSuspensions.None, Now);
+
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task NoDia_CarbsBesideABolusWithItsOwnCurve_AreTheSameAsWithADia()
+    {
+        var carbs = CarbsAt(Now - 30 * Minute, 40);
+        List<Bolus> boluses = [BolusAt(Now - 30 * Minute, 3.0, FiveHourContext)];
+
+        var withoutDia = await CalculatorWithDia(null).CalculateTotalAsync(carbs, boluses, null, PumpSuspensions.None, Now);
+        var withDia = await CalculatorWithDia(3.0).CalculateTotalAsync(carbs, boluses, null, PumpSuspensions.None, Now);
+
+        Assert.NotNull(withoutDia);
+        Assert.True(withoutDia!.Cob > 0, "40 g eaten 30 minutes ago are still on board");
+        Assert.Equal(withDia!.Cob, withoutDia.Cob);
+    }
+
+    [Fact]
+    public async Task NoDia_CarbsWithNoInsulin_AreKnown()
+    {
+        var withoutDia = await CalculatorWithDia(null).CalculateTotalAsync(
+            CarbsAt(Now - 30 * Minute, 40), [], null, PumpSuspensions.None, Now);
+        var withDia = await CalculatorWithDia(3.0).CalculateTotalAsync(
+            CarbsAt(Now - 30 * Minute, 40), [], null, PumpSuspensions.None, Now);
+
+        Assert.NotNull(withoutDia);
+        Assert.Equal(withDia!.Cob, withoutDia!.Cob);
+    }
+
+    [Fact]
+    public void NoDia_TheSnapshotPath_IsUnknownBesideInsulinWithoutACurve_AndKnownBesideOneWithIt()
+    {
+        var carbs = CarbsAt(Now - 30 * Minute, 40);
+
+        var unknown = _calculator.FromCarbIntakes(
+            carbs, [BolusAt(Now - 30 * Minute, 3.0)], null, SnapshotWithoutDia(), (_, _) => DefaultBasalRate, Now);
+        var known = _calculator.FromCarbIntakes(
+            carbs, [BolusAt(Now - 30 * Minute, 3.0, FiveHourContext)], null, SnapshotWithoutDia(), (_, _) => DefaultBasalRate, Now);
+
+        Assert.Null(unknown);
+        Assert.NotNull(known);
+        Assert.True(known!.Cob > 0);
     }
 
     #endregion

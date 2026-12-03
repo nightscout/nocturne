@@ -244,10 +244,10 @@ public class RetrospectiveController : ControllerBase
                 TimeLabel = timestamp.ToString("HH:mm", CultureInfo.InvariantCulture),
                 Glucose = glucose?.Value,
                 GlucoseDirection = glucose?.Direction,
-                Iob = ScaledRounding.Round(tick.Iob, 3),
-                BolusIob = ScaledRounding.Round(tick.BolusIob ?? 0, 3),
-                BasalIob = ScaledRounding.Round(tick.BasalIob ?? 0, 3),
-                Cob = ScaledRounding.Round(tick.Cob, 1),
+                Iob = tick.Iob is { } iob ? ScaledRounding.Round(iob, 3) : null,
+                BolusIob = tick.Iob is null ? null : ScaledRounding.Round(tick.BolusIob ?? 0, 3),
+                BasalIob = tick.Iob is null ? null : ScaledRounding.Round(tick.BasalIob ?? 0, 3),
+                Cob = tick.Cob is { } cob ? ScaledRounding.Round(cob, 1) : null,
                 BasalRate = basal?.Rate,
                 IsTemp = basal?.IsTemp ?? false
             });
@@ -457,7 +457,8 @@ public class GlucoseData
 /// </summary>
 public class IobData
 {
-    public double Total { get; set; }
+    /// <summary>Null while the IOB is unknown (<see cref="IobResult.Iob"/>), and so are its parts.</summary>
+    public double? Total { get; set; }
 
     /// <summary>The bolus part of <see cref="Total"/>; null when a device reported the total without it.</summary>
     public double? Bolus { get; set; }
@@ -524,10 +525,13 @@ public class RetrospectiveDataPoint
     public string? TimeLabel { get; set; }
     public int? Glucose { get; set; }
     public string? GlucoseDirection { get; set; }
-    public double Iob { get; set; }
-    public double BolusIob { get; set; }
-    public double BasalIob { get; set; }
-    public double Cob { get; set; }
+    /// <summary>Null while the IOB is unknown, and so are its parts.</summary>
+    public double? Iob { get; set; }
+    public double? BolusIob { get; set; }
+    public double? BasalIob { get; set; }
+
+    /// <summary>Null while the COB is unknown.</summary>
+    public double? Cob { get; set; }
 
     /// <summary>The temp basal rate in force, else the scheduled rate; null when there is neither.</summary>
     public double? BasalRate { get; set; }
