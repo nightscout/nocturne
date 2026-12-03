@@ -162,6 +162,10 @@ internal sealed class GoalCatalogue(IReportDatasetRegistry registry, ReportSpecV
             [(StepsParameters.Name, StepsDataset.CoverageField)] = 100,
             [(SleepParameters.Name, "overnightSleep")] = 12,
             [(SleepParameters.Name, SleepDataset.CoverageField)] = 100,
+            [(MealHabitsParameters.Name, MealHabitsDataset.CoverageField)] = 100,
+            [(MealHabitsParameters.Name, MealHabitsDataset.SteadyField)] = 100,
+            [(MealHabitsParameters.Name, MealHabitsDataset.PreBolusField)] = 100,
+            [(MealHabitsParameters.Name, MealHabitsDataset.WalkField)] = 100,
         };
 
     /// <summary>The top of <paramref name="condition"/>'s pin bar: its entry in <see cref="ScaleMaxes"/>, else 100 for a percent.</summary>
