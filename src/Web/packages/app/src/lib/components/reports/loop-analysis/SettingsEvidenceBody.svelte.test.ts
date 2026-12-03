@@ -1,7 +1,12 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { afterEach, describe, expect, it } from "vitest";
-import { SettingsEvidenceConfidence, SettingsEvidenceWithheldReason, TimeZoneUnavailableReason } from "#lib/api/index.js";
+import {
+  MealAnnouncementStyle,
+  SettingsEvidenceConfidence,
+  SettingsEvidenceWithheldReason,
+  TimeZoneUnavailableReason,
+} from "#lib/api/index.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.svelte";
 import SettingsEvidenceBody from "./SettingsEvidenceBody.svelte";
@@ -281,5 +286,63 @@ describe("SettingsEvidenceBody", () => {
     const chart = page.getByRole("slider", { name: "Basal by time of day" });
     await expect.element(chart).toHaveAccessibleDescription(/Use Home and End/);
     await expect.element(chart).not.toHaveAccessibleDescription(/Enter/);
+  });
+
+  it("states the meals logged, the rises with no carbs logged and the CGM coverage of the range", async () => {
+    const primary = {
+      ...settingsEvidenceRange(),
+      mealAnnouncement: {
+        loggedMeals: 14,
+        unannouncedRises: 23,
+        unannouncedRisesWithManualBolus: 9,
+        days: 7,
+        loggedMealsPerDay: 2,
+        unannouncedRisesPerDay: 23 / 7,
+        style: MealAnnouncementStyle.Announced,
+      },
+      cgmActivePercent: 82.4,
+    };
+    renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
+
+    const meals = page.getByTestId("loop-analysis-meal-announcement");
+    await expect
+      .element(meals)
+      .toHaveTextContent(/In this range: 14 logged meals and\s+23 rises with no logged carbs\.\s+9 of these rises have a manual bolus/);
+    await expect.element(meals).toHaveTextContent(/Rises with no logged carbs each day:\s+3\.3/);
+    await expect.element(page.getByTestId("loop-analysis-cgm-coverage")).toHaveTextContent("CGM readings cover 82% of this range.");
+  });
+
+  it("states the one DIA that calculated insulin on board used", async () => {
+    const primary = {
+      ...settingsEvidenceRange(),
+      diaSpans: [{ from: "2026-06-09T14:00:00Z", to: "2026-06-16T14:00:00Z", hours: 5 }],
+    };
+    renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
+
+    await expect
+      .element(page.getByTestId("loop-analysis-dia"))
+      .toHaveTextContent(/Insulin on board that Nocturne calculates uses a DIA of 5 hours from your settings\./);
+  });
+
+  it("states each DIA with its dates when the range had more than one", async () => {
+    const primary = {
+      ...settingsEvidenceRange(),
+      diaSpans: [
+        { from: "2026-06-09T14:00:00Z", to: "2026-06-12T08:00:00Z", hours: 5 },
+        { from: "2026-06-12T08:00:00Z", to: "2026-06-16T14:00:00Z", hours: 6.5 },
+      ],
+    };
+    renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
+
+    const dia = page.getByTestId("loop-analysis-dia");
+    await expect.element(dia).toHaveTextContent(/This range has 2 DIA periods:/);
+    await expect.element(dia).toHaveTextContent(/:\s*5 hours/);
+    await expect.element(dia).toHaveTextContent(/:\s*6\.5 hours/);
+  });
+
+  it("states no fact line where the range has none of the facts", async () => {
+    renderBody({ props: { response: settingsEvidenceResponse() } });
+
+    await expect.element(page.getByTestId("loop-analysis-range-facts")).not.toBeInTheDocument();
   });
 });

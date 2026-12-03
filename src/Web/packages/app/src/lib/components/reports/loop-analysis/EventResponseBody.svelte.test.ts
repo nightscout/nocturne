@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { describe, expect, it } from "vitest";
-import { DayOfWeek, LoopAnalysisSeries, TimeZoneUnavailableReason } from "#lib/api/index.js";
+import { DayOfWeek, LoopAnalysisSeries, MealAnnouncementStyle, TimeZoneUnavailableReason } from "#lib/api/index.js";
 import EventResponseBody from "./EventResponseBody.svelte";
 import { eventResponse, TREATMENT_SERIES } from "./event-response.test-fixtures";
 import { time } from "#lib/utils/formatting.js";
@@ -255,5 +255,29 @@ describe("EventResponseBody", () => {
     render(EventResponseBody, { props: { response } });
 
     expect(Math.min(...(await iobTickValues()))).toBeLessThanOrEqual(-1.5);
+  });
+
+  it("states the meals logged, the rises with no carbs logged and the CGM coverage above the cohorts", async () => {
+    const response = eventResponse();
+    response.primary = {
+      ...response.primary,
+      mealAnnouncement: {
+        loggedMeals: 1,
+        unannouncedRises: 1,
+        unannouncedRisesWithManualBolus: 0,
+        days: 7,
+        loggedMealsPerDay: 1 / 7,
+        unannouncedRisesPerDay: 1 / 7,
+        style: MealAnnouncementStyle.Unannounced,
+      },
+      cgmActivePercent: 61,
+    };
+    render(EventResponseBody, { props: { response } });
+
+    await expect
+      .element(page.getByTestId("loop-analysis-meal-announcement"))
+      .toHaveTextContent(/In this range: 1 logged meal and\s+1 rise with no logged carbs\.\s+0 of these rises have a manual bolus/);
+    await expect.element(page.getByTestId("loop-analysis-cgm-coverage")).toHaveTextContent("CGM readings cover 61% of this range.");
+    await expect.element(page.getByTestId("loop-analysis-dia")).not.toBeInTheDocument();
   });
 });
