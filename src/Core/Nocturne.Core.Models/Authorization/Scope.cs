@@ -20,7 +20,7 @@ namespace Nocturne.Core.Models.Authorization;
 /// tenant-administration atoms sit only in the second, because there is no per-client scope ceiling
 /// to bound a request for them and no consent screen that could meaningfully describe them.
 /// <see cref="SettingsAdmin"/> is the one administrative atom a client may request: Nightscout
-/// tokens carry it as <c>api:settings:admin</c>, and AAPS needs it on its own key.
+/// tokens carry it as <c>api:settings:admin</c>, and the AAPS phone that controls others needs it.
 /// </summary>
 /// <seealso cref="RoleSeeds"/>
 /// <seealso cref="ScopeTranslator"/>
