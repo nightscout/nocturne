@@ -74,6 +74,8 @@ vi.mock("$app/navigation", () => ({
     return Promise.resolve();
   },
   beforeNavigate: (guard: (navigation: Navigation) => void) => guards.push(guard),
+  // The page drops a hand-off's parameters from its URL once it has read them; no hand-off here asks for one.
+  replaceState: () => {},
 }));
 
 /** Runs the page's latest navigation guard, as SvelteKit does before a navigation; true when it cancels it. */
