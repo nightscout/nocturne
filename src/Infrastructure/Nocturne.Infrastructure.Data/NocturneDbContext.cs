@@ -1101,17 +1101,20 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
         return wasEnabled;
     }
 
+    private void UpdateTimestamps() => StampForSave(ChangeTracker.Entries());
+
     /// <summary>
-    /// Update system tracking timestamps before saving, and enforce tenant ownership.
+    /// Writes what a save writes on <paramref name="entries"/> before it sends them: system tracking
+    /// timestamps, tenant ownership, and the other per-row stamps.
     /// </summary>
-    private void UpdateTimestamps()
+    internal void StampForSave(IEnumerable<EntityEntry> entries)
     {
         var utcNow = NowAtStoredPrecision();
         // Column types are a relational concept: asking the InMemory provider for one throws.
         var isRelational = Database.IsRelational();
         var stampedUpdated = new Dictionary<Type, int>();
 
-        foreach (var entry in ChangeTracker.Entries())
+        foreach (var entry in entries)
         {
             var isAdded = entry.State == EntityState.Added;
 

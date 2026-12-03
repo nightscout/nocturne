@@ -87,8 +87,12 @@ public sealed class DemoCoverageIntegrationTests(
             };
             dbContext.CompressionLowSuggestions.Add(realSuggestion);
             await dbContext.SaveChangesAsync();
-            await ActivatorUtilities.CreateInstance<SampleDataSeeder>(scope.ServiceProvider, time)
-                .SeedAsync(tenant, 14, Fixture.OwnerSubjectId, DataSources.DemoService);
+            // The seed runs as its job does, in a system-attributed scope, which its array insert requires.
+            await using (var seedScope = TenantJobScope.Open(Fixture.Services, tenant, "service:sample-data-seeder"))
+            {
+                await ActivatorUtilities.CreateInstance<SampleDataSeeder>(seedScope.ServiceProvider, time)
+                    .SeedAsync(tenant, 14, Fixture.OwnerSubjectId, DataSources.DemoService);
+            }
 
             var devices = await dbContext.PatientDevices.AsNoTracking()
                 .Where(d => d.DeviceCategory == nameof(DeviceCategory.CGM))

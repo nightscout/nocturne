@@ -350,9 +350,16 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         // 6. Bulk insert
         if (newLinks.Count > 0)
         {
-            db.LinkedRecords.AddRange(newLinks);
-            await db.SaveChangesAsync(ct);
-            db.ChangeTracker.Clear();
+            if (ArrayInsertScope.IsOpen)
+            {
+                await db.InsertByArraysAsync(newLinks, ct);
+            }
+            else
+            {
+                db.LinkedRecords.AddRange(newLinks);
+                await db.SaveChangesAsync(ct);
+                db.ChangeTracker.Clear();
+            }
             await DuplicateGroupPrimaries.FlagInsertedLinksAsync(
                 db, recordType, [.. newLinks.Where(l => !l.IsPrimary).Select(l => l.RecordId)], ct);
         }
