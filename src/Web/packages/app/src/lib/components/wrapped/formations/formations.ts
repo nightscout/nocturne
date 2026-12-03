@@ -53,6 +53,35 @@ export const daysInYear = (year: number) => (new Date(Date.UTC(year, 1, 29)).get
 export const monthStarts = (year: number) =>
   Array.from({ length: 12 }, (_, m) => Math.round((Date.UTC(year, m, 1) - Date.UTC(year, 0, 1)) / 86_400_000));
 
+/**
+ * Which item each dot draws, for a chart with one dot per item (a day, a pair, a date). The dots
+ * never come from an item's index, since the field holds four dots per day with data and the
+ * window can hold many more days. `keep` names the items the chart draws; `first` names those it
+ * must not lose. When the kept items outnumber the dots, the rest are thinned evenly across the
+ * window. Items come back in their own order.
+ */
+export function dotItems(
+  length: number,
+  dotCount: number,
+  keep: (i: number) => boolean = () => true,
+  first: (i: number) => boolean = () => false,
+): (number | undefined)[] {
+  const must: number[] = [];
+  const rest: number[] = [];
+  for (let i = 0; i < length; i++) {
+    if (keep(i)) (first(i) ? must : rest).push(i);
+  }
+  const picked = must.slice(0, dotCount);
+  const room = dotCount - picked.length;
+  if (rest.length <= room) picked.push(...rest);
+  else for (let k = 0; k < room; k++) picked.push(rest[Math.floor((k * rest.length) / room)]!);
+  picked.sort((a, b) => a - b);
+  return Array.from({ length: dotCount }, (_, k) => picked[k]);
+}
+
+/** A day the API has glucose for. */
+export const hasData = (day: WrappedDay | undefined) => !!day && (!!day.full || isNumber(day.tirPercent));
+
 /** The smallest round number of things per dot that fits `total` things into `capacity` dots. */
 export function perDot(total: number, capacity: number): number {
   const room = Math.max(1, capacity);
@@ -127,17 +156,32 @@ export const sensors =
 /* ------------------------------------------------------------------ */
 /*  Waffles: side-by-side columns of dots, each dot a fixed number of events. */
 
+/** The most rows a waffle column holds before its dots get smaller than a slide can show. */
+export const WAFFLE_ROWS = 22;
+
+/**
+ * Things per dot for a waffle: a round number that keeps the tallest column within
+ * `WAFFLE_ROWS` and every column within the field's dots.
+ */
+export function wafflePer(totals: readonly number[], across: number, dotCount: number): number {
+  const tallest = Math.max(0, ...totals);
+  const all = totals.reduce((sum, n) => sum + n, 0);
+  return Math.max(perDot(tallest, across * WAFFLE_ROWS), perDot(all, dotCount));
+}
+
+/** Columns of `n` dots, `across` wide, filled from the bottom. A tall column shrinks every dot to fit the box. */
 export const waffles =
   (columns: { n: number; c: Paint; a?: number }[], across = 12): Build =>
   ({ w, h, dots }) => {
     const gap = w * 0.08;
     const colW = (w - gap * (columns.length - 1)) / columns.length;
-    const s = colW / across;
+    const rows = Math.max(1, ...columns.map((col) => Math.ceil(col.n / across)));
+    const s = Math.min(colW / across, h / rows);
     const out: (Target | null)[] = dots.map(() => null);
     let i = 0;
     columns.forEach((col, ci) => {
       for (let k = 0; k < col.n && i < dots.length; k++, i++) {
-        const x = ci * (colW + gap) + (k % across) * s + s / 2;
+        const x = ci * (colW + gap) + (colW - across * s) / 2 + (k % across) * s + s / 2;
         const y = h - Math.floor(k / across) * s - s / 2;
         out[i] = { x, y, r: s * 0.36, c: col.c, a: col.a ?? 1, o: ci * 0.3 + (k / Math.max(1, col.n)) * 0.7 };
       }
@@ -195,9 +239,11 @@ export const calendar =
   (days: readonly WrappedDay[]): Build =>
   ({ w, h, dots }) => {
     const { lead, cell, left, top } = calendarGrid(days, w, h);
-    return dots.map((_, i) => {
-      const day = days[i];
-      if (!day) return null;
+    const items = dotItems(days.length, dots.length, (i) => hasData(days[i]), (i) => !!days[i]!.full);
+    return dots.map((_, k) => {
+      const i = items[k];
+      if (i === undefined) return null;
+      const day = days[i]!;
       const slot = i + lead;
       const x = left + Math.floor(slot / 7) * cell + cell / 2;
       const y = top + (slot % 7) * cell + cell / 2;
@@ -217,9 +263,16 @@ export const swarm =
   ({ w, h, dots }) => {
     const random = seeded(groups * 31);
     const colW = w / groups;
-    return dots.map((_, i) => {
-      const day = days[i];
+    const items = dotItems(
+      days.length,
+      dots.length,
+      (i) => isNumber(days[i]!.tirPercent),
+      (i) => groupOf(days[i]!) === best,
+    );
+    return dots.map((_, k) => {
+      const i = items[k];
       const jitter = random() - 0.5;
+      const day = i === undefined ? undefined : days[i];
       if (!day || !isNumber(day.tirPercent)) return null;
       const g = groupOf(day);
       const on = g === best;
@@ -298,44 +351,6 @@ export const yearScatter =
         o: d.day / Math.max(1, days),
       };
     });
-
-/* ------------------------------------------------------------------ */
-/*  A dot histogram of every reading by the value it showed, in the story's unit. */
-
-export const HISTOGRAM = {
-  mmol: { lo: 2.4, hi: 16, bin: 0.2 },
-  mgdl: { lo: 40, hi: 290, bin: 4 },
-};
-
-export const histogram =
-  (scale: { lo: number; hi: number; bin: number }, shown: (mgdl: number) => number, favourite: number): Build =>
-  ({ w, h, dots, range }) => {
-    const bins = Math.round((scale.hi - scale.lo) / scale.bin);
-    const colW = w / bins;
-    const binOf = (v: number) => Math.max(0, Math.min(bins - 1, Math.floor((v - scale.lo) / scale.bin + 1e-9)));
-    const heights = new Array<number>(bins).fill(0);
-    const placed = dots.map((d) => binOf(shown(d.mgdl)));
-    for (const b of placed) heights[b]!++;
-    const step = Math.min(colW, h / Math.max(1, ...heights));
-    const filled = new Array<number>(bins).fill(0);
-    const favouriteBin = binOf(favourite);
-    const order = dots.map((d, i) => ({ d, i })).sort((a, b) => a.d.mgdl - b.d.mgdl);
-    const out: (Target | null)[] = dots.map(() => null);
-    for (const { d, i } of order) {
-      const b = placed[i]!;
-      const k = filled[b]!++;
-      const on = b === favouriteBin;
-      out[i] = {
-        x: b * colW + colW / 2,
-        y: h - k * step - step / 2,
-        r: Math.min(colW, step) * 0.4,
-        c: on ? "accent" : paintOf(d.mgdl, range),
-        a: on ? 1 : 0.8,
-        o: b / bins,
-      };
-    }
-    return out;
-  };
 
 /* ------------------------------------------------------------------ */
 /*  Small multiples of the three hours after a meal. */

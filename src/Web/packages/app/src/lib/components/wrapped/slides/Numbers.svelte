@@ -4,7 +4,7 @@
   import { countUp } from "../engine/count-up.js";
   import { plot } from "../engine/dot-field.svelte.js";
   import type { SlideEntry } from "../engine/story.js";
-  import { daysInYear, monthStarts, perDot, ringRadius, sensors, waffles, yearRing } from "../formations/formations.js";
+  import { daysInYear, monthStarts, ringRadius, sensors, wafflePer, waffles, yearRing } from "../formations/formations.js";
   import { sharedWork } from "../formations/trivia-formations.js";
   import { glucoseText, hourText, monthText, numberText, storyView } from "./story-format.js";
 
@@ -48,14 +48,18 @@
 {:else if slide.kind === WrappedSlideKind.Kit && slide.kit}
   {@const kit = slide.kit}
   <div class="slide-body">
-    <p class="lead rise">You changed <em>{numberText(kit.sensors ?? 0)} sensors</em> and <em>{numberText(kit.sites ?? 0)} sites</em>.</p>
+    {#if (kit.sites ?? 0) > 0}
+      <p class="lead rise">You changed <em>{numberText(kit.sensors ?? 0)} sensors</em> and <em>{numberText(kit.sites ?? 0)} sites</em>.</p>
+    {:else}
+      <p class="lead rise">You changed <em>{numberText(kit.sensors ?? 0)} sensors</em>.</p>
+    {/if}
     <div class="plot discs" use:plot={{ slide: entry, build: sensors(kit.sensors ?? 0) }}></div>
     <p class="body rise" style:--d="1600ms">Each circle is one sensor. Your readings fill them in the order of the year.</p>
   </div>
 {:else if slide.kind === WrappedSlideKind.Decisions && slide.decisions}
   {@const doses = slide.decisions.doses ?? 0}
   {@const meals = slide.decisions.meals ?? 0}
-  {@const per = perDot(doses + meals, Math.floor(view.dotCount * 0.9))}
+  {@const per = wafflePer([doses, meals], 16, view.dotCount)}
   <div class="slide-body">
     <p class="lead rise">You made a lot of choices this year.</p>
     <div
@@ -77,7 +81,7 @@
 {:else if slide.kind === WrappedSlideKind.Loop && slide.loop}
   {@const changes = slide.loop.changes ?? 0}
   {@const unannounced = slide.loop.unannounced ?? 0}
-  {@const per = perDot(changes, Math.floor(view.dotCount * 0.9))}
+  {@const per = wafflePer([changes], 30, view.dotCount)}
   <div class="slide-body">
     <span class="fig rise" use:countUp={{ to: changes, ms: 2200, delay: 200 }}>{numberText(changes)}</span>
     <p class="lead rise loop-lead" style:--d="300ms">changes your loop made, so you did not have to.</p>

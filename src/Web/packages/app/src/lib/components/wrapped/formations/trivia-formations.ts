@@ -2,12 +2,14 @@
 // who gave the insulin.
 import type { WrappedDay, WrappedNoonMidnightPair, WrappedSameValueRun } from "@nocturne/api-client";
 import type { Build, Target } from "../engine/dot-field.svelte.js";
-import { level, monthDayOfIso, paintOf } from "./formations.js";
+import { dotItems, level, monthDayOfIso, paintOf } from "./formations.js";
 
 /* ------------------------------------------------------------------ */
-/*  A histogram to the finest step the unit shows: 0.1 mmol/L or 1 mg/dL. `lo`, `hi` and `lit`
- *  are in the story's unit and `shown` turns a dot's mg/dL into it; `steps` is how many columns a
- *  whole unit spans (10 or 1). Readings outside `lo`..`hi` go back to the sky. */
+/*  A histogram of the whole year to the finest step the unit shows (0.1 mmol/L or 1 mg/dL): a
+ *  column per value from `lo` to `hi`, in the story's unit, as tall as the readings that showed
+ *  that value. The heights are the API's counts; the dots are the sample, flown into the columns
+ *  in order of value, so a column with readings always holds at least one dot while the dots
+ *  last. `steps` is how many columns a whole unit spans (10 or 1). */
 
 export interface FineScale {
   lo: number;
@@ -15,39 +17,121 @@ export interface FineScale {
   steps: number;
 }
 
+/** Readings per shown value over the whole year: `counts[k]` is for the value `from + k * step`. */
+export interface ValueCounts {
+  from: number;
+  step: number;
+  counts: readonly number[];
+}
+
 const columnsOf = (scale: FineScale) => Math.round((scale.hi - scale.lo) * scale.steps) + 1;
 const columnOf = (scale: FineScale, v: number) => Math.round((v - scale.lo) * scale.steps);
+const valueOf = (scale: FineScale, column: number) => scale.lo + column / scale.steps;
 
-export const fineHistogram =
-  (scale: FineScale, shown: (mgdl: number) => number, lit: readonly number[] = []): Build =>
+/** The readings each column of `scale` holds, from the API's counts. */
+export function columnCounts(scale: FineScale, data: ValueCounts): number[] {
+  const step = data.step > 0 ? data.step : 1 / scale.steps;
+  return Array.from({ length: columnsOf(scale) }, (_, b) => data.counts[Math.round((valueOf(scale, b) - data.from) / step)] ?? 0);
+}
+
+/**
+ * Dots per column for `budget` dots: one for every column with readings, the rest shared by
+ * count, never more dots than readings. With fewer dots than such columns, the tallest get one.
+ */
+export function columnQuotas(counts: readonly number[], budget: number): number[] {
+  const out = counts.map(() => 0);
+  const seen = counts.flatMap((c, b) => (c > 0 ? [b] : []));
+  if (seen.length === 0 || budget <= 0) return out;
+  if (seen.length >= budget) {
+    for (const b of [...seen].sort((x, y) => counts[y]! - counts[x]! || x - y).slice(0, budget)) out[b] = 1;
+    return out;
+  }
+  const total = seen.reduce((sum, b) => sum + counts[b]!, 0);
+  const spare = Math.min(budget, total) - seen.length;
+  const share = (b: number) => ((counts[b]! - 1) / Math.max(1, total - seen.length)) * spare;
+  for (const b of seen) out[b] = 1 + Math.floor(share(b));
+  let left = Math.min(budget, total) - out.reduce((sum, m) => sum + m, 0);
+  const byRemainder = [...seen].sort((x, y) => (share(y) % 1) - (share(x) % 1) || x - y);
+  for (const b of byRemainder) {
+    if (left <= 0) break;
+    if (out[b]! < counts[b]!) {
+      out[b]!++;
+      left--;
+    }
+  }
+  return out;
+}
+
+/**
+ * `shown` turns a dot's mg/dL into the story's unit, for a payload without counts; `toMgdl` turns
+ * a column's value back, for its colour. `lit` values are drawn bright.
+ */
+export const countHistogram =
+  (
+    scale: FineScale,
+    payload: ApiHistogram | undefined,
+    shown: (mgdl: number) => number,
+    toMgdl: (value: number) => number,
+    lit: readonly number[] = [],
+  ): Build =>
   ({ w, h, dots, range }) => {
     const bins = columnsOf(scale);
+    const counts = columnCounts(scale, valueCounts(payload, scale, dots, shown));
+    const quotas = columnQuotas(counts, dots.length);
+    const most = Math.max(1, ...counts);
     const colW = w / bins;
-    const placed = dots.map((d) => {
-      const b = columnOf(scale, shown(d.mgdl));
-      return b < 0 || b >= bins ? null : b;
-    });
-    const counts = new Array<number>(bins).fill(0);
-    for (const b of placed) if (b !== null) counts[b]!++;
-    const step = Math.min(colW, h / Math.max(1, ...counts));
-    const filled = new Array<number>(bins).fill(0);
+    const r = Math.max(0.6, Math.min(3, colW * 0.42));
     const on = new Set(lit.map((v) => columnOf(scale, v)));
-    const r = Math.min(colW, step) * 0.42;
-    return dots.map((d, i): Target | null => {
-      const b = placed[i];
-      if (b === null || b === undefined) return null;
+    const slots = quotas.flatMap((m, b) => Array.from({ length: m }, () => b));
+    const byValue = dots.map((d, i) => ({ mgdl: d.mgdl, i })).sort((a, b) => a.mgdl - b.mgdl || a.i - b.i);
+    const filled = new Array<number>(bins).fill(0);
+    const out: (Target | null)[] = dots.map(() => null);
+    slots.forEach((b, j) => {
+      const i = byValue[Math.floor(((j + 0.5) * dots.length) / slots.length)]!.i;
       const k = filled[b]!++;
+      const top = (counts[b]! / most) * h;
       const bright = on.has(b);
-      return {
+      out[i] = {
         x: b * colW + colW / 2,
-        y: h - k * step - step / 2,
+        y: h - ((k + 0.5) / quotas[b]!) * top,
         r: bright ? r * 1.5 : r,
-        c: bright ? "accent" : paintOf(d.mgdl, range),
+        c: bright ? "accent" : paintOf(toMgdl(valueOf(scale, b)), range),
         a: bright ? 1 : on.size ? 0.3 : 0.85,
         o: b / bins,
       };
     });
+    return out;
   };
+
+/** The histogram fields of the favourite, never-seen and repeated-digits payloads. */
+export interface ApiHistogram {
+  /** The shown value of `counts[0]`, in the story's unit. */
+  histogramFrom?: number;
+  /** 0.1 mmol/L or 1 mg/dL. */
+  histogramStep?: number;
+  counts?: number[];
+}
+
+/**
+ * The year's counts as the API sends them on a payload, or, from a server that does not send
+ * them, a tally of the sample in the story's unit.
+ */
+export function valueCounts(
+  payload: ApiHistogram | undefined,
+  scale: FineScale,
+  sample: readonly { mgdl: number }[],
+  shown: (mgdl: number) => number,
+): ValueCounts {
+  if (payload?.counts?.length && payload.histogramFrom !== undefined && payload.histogramStep) {
+    return { from: payload.histogramFrom, step: payload.histogramStep, counts: payload.counts };
+  }
+  const counts = new Array<number>(columnsOf(scale)).fill(0);
+  for (const d of sample) {
+    const b = columnOf(scale, shown(d.mgdl));
+    if (b >= 0 && b < counts.length) counts[b]!++;
+  }
+  return { from: scale.lo, step: 1 / scale.steps, counts };
+}
 
 /** Where value `v` sits across a fine histogram, as a fraction of its width. */
 export const fineX = (scale: FineScale, v: number) => (columnOf(scale, v) + 0.5) / columnsOf(scale);
@@ -66,9 +150,11 @@ export const dateMatch =
   ({ w, h, dots }) => {
     const { cell, left, top } = dateGrid(w, h);
     const lit = new Set(matched);
-    return dots.map((_, i): Target | null => {
-      const day = days[i];
-      if (!day) return null;
+    const items = dotItems(days.length, dots.length, undefined, (i) => lit.has(days[i]!.day ?? i));
+    return dots.map((_, k): Target | null => {
+      const i = items[k];
+      if (i === undefined) return null;
+      const day = days[i]!;
       const { month, date } = monthDayOfIso(day.date);
       const x = left + (date - 1) * cell + cell / 2;
       const y = top + month * cell + cell / 2;
@@ -160,9 +246,11 @@ export const noonMidnight =
     const left = (w - side) / 2;
     const top = (h - side) / 2;
     const match = new Set(matchedDays);
-    return dots.map((_, i): Target | null => {
-      const p = pairs[i];
-      if (!p) return null;
+    const items = dotItems(pairs.length, dots.length, undefined, (i) => match.has(pairs[i]!.day ?? -1));
+    return dots.map((_, k): Target | null => {
+      const i = items[k];
+      if (i === undefined) return null;
+      const p = pairs[i]!;
       const on = match.has(p.day ?? -1);
       return {
         x: left + level(p.midnightMgdl ?? 0, NOON.lo, NOON.hi) * side,

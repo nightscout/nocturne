@@ -10,6 +10,7 @@ import {
   type WrappedTrait,
   type WrappedUnit,
 } from "@nocturne/api-client";
+import type { VesselId } from "../formations/odd-formations.js";
 import { glucoseText, hourText, numberText, unitLabel } from "./story-format.js";
 
 export function archetypeName(id: WrappedArchetype | undefined): string {
@@ -29,7 +30,7 @@ export function archetypeName(id: WrappedArchetype | undefined): string {
     case WrappedArchetype.Climber:
       return "The Climber";
     default:
-      return "The Night Owl";
+      return "";
   }
 }
 
@@ -61,13 +62,13 @@ export function traitText(trait: WrappedTrait, hour12: boolean): string {
   const tenth = numberText(value, 1);
   switch (trait.id) {
     case WrappedTraitId.NightTir:
-      return `${whole}% in range from 00:00 to 06:00`;
+      return `${whole}% in range from ${hourText(0, hour12)} to ${hourText(6, hour12)}`;
     case WrappedTraitId.QuietNights:
       return `${whole}% of nights in range from start to end`;
     case WrappedTraitId.CalmestHour:
       return `Calmest hour: ${hourText(value, hour12)}`;
     case WrappedTraitId.MorningTir:
-      return `${whole}% in range from 06:00 to 10:00`;
+      return `${whole}% in range from ${hourText(6, hour12)} to ${hourText(10, hour12)}`;
     case WrappedTraitId.WeekendTir:
       return `${whole}% in range on weekends`;
     case WrappedTraitId.WeekdayTir:
@@ -83,7 +84,7 @@ export function traitText(trait: WrappedTrait, hour12: boolean): string {
     case WrappedTraitId.LeadMinutes:
       return `Insulin typically ${whole} minutes before a meal`;
     case WrappedTraitId.SteadyMealPercent:
-      return `${whole}% of meals stayed in range`;
+      return `${whole}% of the meals with enough readings stayed in range`;
     case WrappedTraitId.WalkPercent:
       return `A walk after ${whole}% of meals`;
     case WrappedTraitId.TirFrom:
@@ -92,6 +93,28 @@ export function traitText(trait: WrappedTrait, hour12: boolean): string {
       return `${whole}% in range in your last 90 days`;
     default:
       return whole;
+  }
+}
+
+/** A vessel as the end of "That fills about 40% of ...". */
+export function vesselName(id: VesselId): string {
+  switch (id) {
+    case "teaspoon":
+      return "a teaspoon";
+    case "tablespoon":
+      return "a tablespoon";
+    case "espressoCup":
+      return "an espresso cup";
+    case "teacup":
+      return "a teacup";
+    case "mug":
+      return "a mug";
+    case "teapot":
+      return "a teapot";
+    case "kettle":
+      return "a kettle";
+    case "bucket":
+      return "a bucket";
   }
 }
 

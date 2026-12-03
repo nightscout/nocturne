@@ -14,6 +14,7 @@ import {
   parseIsoDate,
   shownText,
   storyView,
+  towerText,
   weekdayText,
 } from "./story-format.js";
 
@@ -80,7 +81,7 @@ function headline(slide: WrappedSlide, story: WrappedStory): Omit<Headline, "kin
     case WrappedSlideKind.Teacup:
       return { label: "Insulin", value: `${numberText(slide.teacup?.millilitres ?? 0, 1)} mL` };
     case WrappedSlideKind.Tower:
-      return { label: "Readings, stacked", value: `${numberText(slide.tower?.metres ?? 0)} m` };
+      return { label: "Readings, stacked", value: `${towerText(slide.tower?.metres ?? 0)} m` };
     case WrappedSlideKind.Steps:
       return { label: "Steps", value: compactText(slide.steps?.total ?? 0) };
     case WrappedSlideKind.TimeZones:
