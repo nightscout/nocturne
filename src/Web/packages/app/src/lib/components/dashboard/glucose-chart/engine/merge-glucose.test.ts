@@ -28,7 +28,10 @@ describe("mergeRealtimeGlucose", () => {
   });
 
   it("colours the readings it adds by the server's thresholds when none are given", () => {
-    const chartData = transformChartData({ thresholds: { ...thresholds, high: 100 } });
+    const chartData = transformChartData({
+      maxBasalRate: 0,
+      thresholds: { ...thresholds, high: 100 },
+    });
 
     const points = mergeRealtimeGlucose(chartData, entries, 2_000, 2_000);
 
@@ -37,6 +40,7 @@ describe("mergeRealtimeGlucose", () => {
 
   it("adds the live tail past the end of the server series and keeps the server's own points", () => {
     const chartData = transformChartData({
+      maxBasalRate: 0,
       thresholds,
       glucoseData: [
         { time: 1_000, sgv: 90, direction: "Flat" },

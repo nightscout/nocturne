@@ -106,6 +106,7 @@ const pageData: HarnessProps["data"] = {
     permissions: [],
   },
   initialChartData: transformChartData({
+    maxBasalRate: 0,
     glucoseData: [{ time: Date.now(), sgv: 120 }],
   }),
   plotSnapshot: null,

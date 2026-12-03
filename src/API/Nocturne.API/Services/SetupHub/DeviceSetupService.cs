@@ -196,7 +196,7 @@ public partial class DeviceSetupService(
                 ? InsulinRole.Both
                 : InsulinRole.Bolus;
 
-        var created = await insulins.CreateAsync(new PatientInsulin
+        var insulin = new PatientInsulin
         {
             InsulinCategory = formulation.Category,
             Name = formulation.Name,
@@ -207,8 +207,9 @@ public partial class DeviceSetupService(
             Concentration = formulation.Concentration,
             Role = role,
             IsCurrent = true,
-            IsPrimary = !current.Any(i => i.IsPrimary && RolesOverlap(i.Role, role)),
-        }, WriteOrigin.Live, ct);
+        };
+        insulin.IsPrimary = insulin.TakesPrimaryAmong(current);
+        var created = await insulins.CreateAsync(insulin, WriteOrigin.Live, ct);
         if (created.IsPrimary)
             await insulins.SetPrimaryAsync(created.Id, ct);
 
@@ -387,9 +388,6 @@ public partial class DeviceSetupService(
         record.TakesNoInsulin = value;
         await db.SaveChangesAsync(ct);
     }
-
-    private static bool RolesOverlap(InsulinRole a, InsulinRole b) =>
-        a == b || a == InsulinRole.Both || b == InsulinRole.Both;
 
     private static IReadOnlyList<(InsulinGroup Group, IReadOnlyList<InsulinFormulation> Formulations)> ShortList()
     {

@@ -160,6 +160,38 @@ public class TherapySettingsResolverTests : IDisposable
             .Should().Be(new InsulinActionTime(InsulinActionTimeSource.PrimaryInsulin, 3.5, "Fiasp"));
     }
 
+    [Theory]
+    [InlineData(InsulinRole.Bolus, 0.0, "Insulin Lispro")]
+    [InlineData(InsulinRole.Both, 0.0, "Insulin Lispro")]
+    [InlineData(InsulinRole.Basal, 0.0, null)]
+    [InlineData(InsulinRole.Bolus, 4.0, null)]
+    public async Task GetActionTime_WithNoPrimaryAndNothingSet_NamesACurrentBolusInsulinWithNoActionTime(
+        InsulinRole role, double dia, string? expectedName)
+    {
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
+            .ReturnsAsync(Array.Empty<TherapySettings>());
+        _insulinRepo.Setup(r => r.GetCurrentAsync(default))
+            .ReturnsAsync([
+                new PatientInsulin { Name = "Lantus", Role = InsulinRole.Basal, Dia = 24, IsCurrent = true },
+                new PatientInsulin { Name = "Insulin Lispro", Role = role, Dia = dia, IsCurrent = true },
+            ]);
+
+        (await _sut.GetActionTimeAsync(NoonMills))
+            .Should().Be(new InsulinActionTime(InsulinActionTimeSource.Unset, null, expectedName));
+    }
+
+    [Fact]
+    public async Task GetActionTime_FromTheProfile_DoesNotNameAnInsulinThatIsNotPrimary()
+    {
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
+            .ReturnsAsync(new[] { MakeSettings(dia: 5.0) });
+        _insulinRepo.Setup(r => r.GetCurrentAsync(default))
+            .ReturnsAsync([new PatientInsulin { Name = "Insulin Lispro", Role = InsulinRole.Bolus, IsCurrent = true }]);
+
+        (await _sut.GetActionTimeAsync(NoonMills))
+            .Should().Be(new InsulinActionTime(InsulinActionTimeSource.Profile, 5.0, null));
+    }
+
     [Fact]
     public async Task GetDIA_ReturnsPrimaryInsulinDia_WhenNoSettingsExist()
     {

@@ -308,7 +308,6 @@
           {#if inlineConcentration != null}
             <input {...insulinList.createForm.fields.concentration.as("hidden", inlineConcentration)} />
           {/if}
-          <input {...insulinList.createForm.fields.isPrimary.as("hidden", insulinList.items.length === 0)} />
           {#if inlineFormulationId}
             <input {...insulinList.createForm.fields.formulationId.as("hidden", inlineFormulationId)} />
           {/if}

@@ -440,7 +440,9 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     /// <summary>
     /// Finds an existing <see cref="PatientInsulin"/> by name and compatible role, or creates one
     /// from the <see cref="TreatmentInsulinContext"/> catalog data. Returns a new context with the
-    /// real <c>PatientInsulinId</c> populated.
+    /// real <c>PatientInsulinId</c> populated. A context with no curve of its own takes the found
+    /// insulin's, so a record reads the action time the person set for that insulin, unless that
+    /// curve is one an earlier release invented (<see cref="PatientInsulin.HoldsAnInventedGlookoCurve"/>).
     /// </summary>
     private async Task<TreatmentInsulinContext> ResolveOrCreatePatientInsulinAsync(
         TreatmentInsulinContext context,
@@ -459,15 +461,20 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             (i.Role == role || i.Role == InsulinRole.Both));
 
         if (existing != null)
-            return context with { PatientInsulinId = existing.Id };
+            return context.Dia > 0 || existing.HoldsAnInventedGlookoCurve()
+                ? context with { PatientInsulinId = existing.Id }
+                : context with
+                {
+                    PatientInsulinId = existing.Id,
+                    Dia = existing.Dia,
+                    Peak = existing.Peak,
+                    Curve = existing.Curve,
+                    Concentration = existing.Concentration,
+                };
 
         // Auto-create a PatientInsulin from the catalog data in the context
         var formulation = InsulinCatalog.GetAll()
             .FirstOrDefault(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-
-        // Check if a primary already exists for this role (including Role.Both entries)
-        var hasPrimary = cache.Any(i =>
-            i.IsPrimary && (i.Role == role || i.Role == InsulinRole.Both));
 
         var newInsulin = new PatientInsulin
         {
@@ -483,11 +490,12 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             Concentration = context.Concentration,
             Role = role == InsulinRole.Basal ? InsulinRole.Basal : InsulinRole.Bolus,
             IsCurrent = true,
-            // A primary insulin gives IOB its DIA, so one with no action time of its own never becomes it.
-            IsPrimary = !hasPrimary && context.Dia > 0,
         };
+        newInsulin.IsPrimary = newInsulin.TakesPrimaryAmong(cache);
 
         var created = await _patientInsulinRepository.CreateAsync(newInsulin, origin, ct);
+        if (created.IsPrimary)
+            await _patientInsulinRepository.SetPrimaryAsync(created.Id, ct);
         cache.Add(created);
 
         Logger.LogInformation(

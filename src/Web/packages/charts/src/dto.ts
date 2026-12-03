@@ -160,8 +160,7 @@ export interface DashboardChartDataDto {
 	iobSeries?: TimeSeriesPointDto[];
 	cobSeries?: TimeSeriesPointDto[];
 	basalSeries?: BasalPointDto[];
-	defaultBasalRate?: number;
-	maxBasalRate?: number;
+	maxBasalRate: number;
 	minIob?: number;
 	maxIob?: number;
 	maxCob?: number;
