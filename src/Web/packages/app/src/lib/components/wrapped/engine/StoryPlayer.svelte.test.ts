@@ -2,7 +2,7 @@ import { createRawSnippet } from "svelte";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { describe, expect, it, vi } from "vitest";
-import type { SlideEntry } from "./story.js";
+import type { SlideEntry, StorySlide } from "./story.js";
 
 vi.mock("water-ui", async () => {
   const fake = await import("#lib/test-stubs/Watercolour.test-stub.svelte");
@@ -18,8 +18,14 @@ interface TestSlide {
   seconds: number;
 }
 
-const slide_snippet = createRawSnippet((entry: () => SlideEntry<TestSlide>) => ({
-  render: () => `<div style="position:absolute;inset:0"><p>Slide ${entry().slide.kind}</p></div>`,
+const kindOf = (entry: SlideEntry<StorySlide>) => (entry.slide as TestSlide).kind;
+
+const slide_snippet = createRawSnippet((entry: () => SlideEntry<StorySlide>) => ({
+  render: () => `<div style="position:absolute;inset:0"><p>Slide ${kindOf(entry())}</p></div>`,
+}));
+
+const linked_snippet = createRawSnippet((entry: () => SlideEntry<StorySlide>) => ({
+  render: () => `<div><p>Slide ${kindOf(entry())}</p><a href="#more">More about it</a></div>`,
 }));
 
 const story: TestSlide[] = [
@@ -29,7 +35,9 @@ const story: TestSlide[] = [
   { kind: "coda", chapter: "Coda", seconds: 30 },
 ];
 
-function player(props: Partial<{ slides: TestSlide[]; paused: boolean; index: number }> = {}) {
+function player(
+  props: Partial<{ slides: TestSlide[]; paused: boolean; index: number; slide: typeof slide_snippet }> = {},
+) {
   return render(StoryPlayer, {
     slides: story,
     year: 2026,
@@ -150,5 +158,46 @@ describe("StoryPlayer", () => {
     player();
 
     await expect.element(page.getByRole("link", { name: "Close" })).toHaveAttribute("href", "/");
+  });
+
+  it("does not skip the slide when frames stop while the tab is hidden", async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const frame = (now: number) => frames.splice(0).forEach((callback) => callback(now));
+    try {
+      player({ index: 2 });
+      await expect.element(page.getByText("Slide readings")).toBeVisible();
+
+      const start = performance.now();
+      frame(start + 16);
+      // No frames run for ten seconds, then the tab comes back.
+      frame(start + 10_016);
+      frame(start + 10_032);
+
+      await expect.element(page.getByText("Slide readings")).toBeVisible();
+      expect(page.getByText("Slide kit").query()).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("waits while focus is on a control in the slide", async () => {
+    player({
+      slide: linked_snippet,
+      slides: [
+        { kind: "cover", chapter: "Cover", seconds: 0.2 },
+        { kind: "coda", chapter: "Coda", seconds: 30 },
+      ],
+    });
+    const link = page.getByRole("link", { name: "More about it" });
+    await expect.element(link).toBeVisible();
+    (link.element() as HTMLElement).focus();
+
+    await new Promise((done) => setTimeout(done, 600));
+    await expect.element(page.getByText("Slide cover")).toBeVisible();
+
+    (page.getByRole("main").element() as HTMLElement).focus();
+    await expect.element(page.getByText("Slide coda")).toBeVisible();
   });
 });
