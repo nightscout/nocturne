@@ -97,7 +97,7 @@ with the most highs. If not, it shows the time of day.
 
 **Rise after a meal.** A meal of 10 g of carbs or more, then an increase of
 more than 60 mg/dL (3.3 mmol/L) to above 180 mg/dL (10.0 mmol/L) in the 2 hours
-after it. Carbs logged in the 30 minutes after the first entry of a meal are
+after it. Carb entries in the 30 minutes after the first entry of a meal are
 part of that meal. The card shows the meal time with the most rises.
 
 **Late rise after a meal.** A meal of 20 g of carbs or more, with glucose in

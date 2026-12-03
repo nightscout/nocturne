@@ -263,7 +263,7 @@ describe("EventResponseBody", () => {
     await expect
       .element(page.getByTestId("loop-analysis-meal-announcement"))
       .toHaveTextContent(
-        /In the analysed time \(7 days\):\s+1 logged meal and\s+1 rise with no logged carbs\.\s+The rise has no manual bolus near its start\./,
+        /In the analyzed time \(7 days\):\s+1 logged meal and\s+1 rise with no logged carbs\.\s+The rise has no manual bolus near its start\./,
       );
     await expect.element(page.getByTestId("loop-analysis-cgm-coverage")).toHaveTextContent("CGM readings cover 61% of this range.");
     await expect.element(page.getByTestId("loop-analysis-dia")).not.toBeInTheDocument();

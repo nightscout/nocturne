@@ -60,7 +60,7 @@
       <li class="flex items-start gap-2" data-testid="loop-analysis-meal-announcement">
         <Info class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
         <span>
-          {plural(shownDays(meals.days ?? 0), ["In the analysed time (# day):", "In the analysed time (# days):"])}
+          {plural(shownDays(meals.days ?? 0), ["In the analyzed time (# day):", "In the analyzed time (# days):"])}
           {plural(meals.loggedMeals ?? 0, ["# logged meal", "# logged meals"])} and
           {plural(rises, ["# rise with no logged carbs", "# rises with no logged carbs"])}.
           {#if rises === 1}

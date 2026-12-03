@@ -323,7 +323,7 @@ describe("SettingsEvidenceBody", () => {
     await expect
       .element(meals)
       .toHaveTextContent(
-        /In the analysed time \(7 days\):\s+14 logged meals and\s+23 rises with no logged carbs\.\s+9 of these rises have a manual bolus near their start\./,
+        /In the analyzed time \(7 days\):\s+14 logged meals and\s+23 rises with no logged carbs\.\s+9 of these rises have a manual bolus near their start\./,
       );
     await expect.element(meals).toHaveTextContent(/Rises with no logged carbs each day:\s+3\.3/);
     await expect.element(meals).toHaveTextContent(/A logged meal has 10 g of carbs or more\./);
@@ -349,7 +349,7 @@ describe("SettingsEvidenceBody", () => {
     renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
 
     const meals = page.getByTestId("loop-analysis-meal-announcement");
-    await expect.element(meals).toHaveTextContent(/In the analysed time \(1\.5 days\):/);
+    await expect.element(meals).toHaveTextContent(/In the analyzed time \(1\.5 days\):/);
     await expect.element(meals).toHaveTextContent(/1 rise with no logged carbs\.\s+The rise has no manual bolus near its start\./);
     await expect.element(meals).not.toHaveTextContent(/of these rises/);
   });
@@ -362,7 +362,7 @@ describe("SettingsEvidenceBody", () => {
     renderBody({ props: { response: settingsEvidenceResponse({ primary }) } });
 
     const meals = page.getByTestId("loop-analysis-meal-announcement");
-    await expect.element(meals).toHaveTextContent(/In the analysed time \(0\.8 days\):\s+2 logged meals and\s+0 rises with no logged carbs\./);
+    await expect.element(meals).toHaveTextContent(/In the analyzed time \(0\.8 days\):\s+2 logged meals and\s+0 rises with no logged carbs\./);
     await expect.element(meals).not.toHaveTextContent(/each day/);
   });
 

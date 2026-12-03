@@ -17,7 +17,7 @@
   <Dialog.Root bind:open>
     <Dialog.Trigger>
       {#snippet child({ props }: { props: Record<string, unknown> })}
-        <Button {...props} variant="link" size="sm" class="h-auto p-0">Select what counts as exercise</Button>
+        <Button {...props} variant="link" size="inline">Select what counts as exercise</Button>
       {/snippet}
     </Dialog.Trigger>
     <Dialog.Content class="flex max-h-[min(85dvh,40rem)] flex-col sm:max-w-lg" data-testid="exercise-adjustment-picker">

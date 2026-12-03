@@ -56,7 +56,7 @@
         .map((row) => row.identity!);
       await saveExerciseAdjustments({ marked });
       // eslint-disable-next-line svelte/no-navigation-without-resolve -- reloads the current page's URL, already resolved
-      await goto(page.url.toString(), { refreshAll: true, noScroll: true, keepFocus: true });
+      await goto(page.url.toString(), { refreshAll: true, reset: false });
       onsaved();
     } catch (err) {
       saveError = remoteErrorMessage(err, "The change is not saved. Try again.");
@@ -82,8 +82,8 @@
   <p class="text-sm text-muted-foreground">
     No selection is saved. Until a selection is saved, no temporary target or override counts as exercise.
     {#if canSave && list.current.raisedTargetMgdl != null}
-      At the start, the selected items are temporary targets of {bgText(list.current.raisedTargetMgdl)}
-      {bgLabel()} or higher that are not for a low, and overrides with less than 100% insulin.
+      At the start, the list selects temporary targets of {bgText(list.current.raisedTargetMgdl)}
+      {bgLabel()} or higher that are not for a low. It also selects overrides with less than 100% insulin.
     {/if}
   </p>
 {/if}
