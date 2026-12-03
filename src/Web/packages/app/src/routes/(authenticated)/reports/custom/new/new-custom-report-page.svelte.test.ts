@@ -633,7 +633,13 @@ describe("a ready-made report handed off to the new report page", () => {
       .getByTestId("draft-conflict")
       .getByRole("button", { name: "Keep my changes" })
       .click();
-    expect(page.getByTestId("draft-conflict").elements()).toHaveLength(0);
+    await expect
+      .element(page.getByTestId("draft-conflict"))
+      .not.toBeInTheDocument();
+    await new Promise((settled) => setTimeout(settled, 500));
+    expect(calls.runs.some((run) => layerIds(run.spec).includes("iob"))).toBe(
+      false
+    );
     await expect
       .element(page.getByLabelText("Report title"))
       .toHaveValue("Mornings, unsaved");
