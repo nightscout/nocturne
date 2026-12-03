@@ -25,7 +25,7 @@
 </script>
 
 <CodaLayout year={view.year} {actions}>
-  <div class="card-ring" use:plot={{ slide: entry, build: yearRing(daysInYear(view.year), 0.9, true) }}></div>
+  <div class="card-ring" use:plot={{ slide: entry, build: yearRing(daysInYear(view.year), 1.5, true), over: true }}></div>
   {#if archetypeName(coda.archetype)}
     <div class="card-name">
       <span class="card-you">You are</span>

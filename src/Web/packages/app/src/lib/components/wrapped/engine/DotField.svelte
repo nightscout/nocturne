@@ -39,6 +39,7 @@
 
   /** The current entry's registration. Another slide's coming or going leaves it as it is. */
   const current = $derived(slide ? registry.for(slide) : undefined);
+  const over = $derived(current?.over ?? false);
 
   let flights: Flight[] = [];
   let startedAt = 0;
@@ -224,4 +225,8 @@
   });
 </script>
 
-<canvas bind:this={canvas} class="pointer-events-none fixed inset-0 z-[1] size-full" aria-hidden="true"></canvas>
+<canvas
+  bind:this={canvas}
+  class={["pointer-events-none fixed inset-0 size-full", over ? "z-[3]" : "z-[1]"]}
+  aria-hidden="true"
+></canvas>

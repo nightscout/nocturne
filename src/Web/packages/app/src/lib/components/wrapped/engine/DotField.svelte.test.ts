@@ -64,4 +64,18 @@ describe("DotField", () => {
     action.update({ slide, build: after });
     await vi.waitFor(() => expect(after).toHaveBeenCalledTimes(1));
   });
+
+  it("draws over the slides only while the current formation asks to", async () => {
+    const registry = new Registry();
+    const card = {};
+    const plain = {};
+    plot(box(), { slide: card, build: () => [], over: true }, registry);
+    plot(box(), { slide: plain, build: () => [] }, registry);
+    const view = field(registry, card);
+    const canvas = () => document.querySelector("canvas")!;
+    await vi.waitFor(() => expect(getComputedStyle(canvas()).zIndex).toBe("3"));
+
+    await view.rerender({ slide: plain });
+    await vi.waitFor(() => expect(getComputedStyle(canvas()).zIndex).toBe("1"));
+  });
 });
