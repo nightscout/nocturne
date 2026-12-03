@@ -119,7 +119,7 @@ public class PeriodComparisonTests
     /// <summary>The dataset's rows over the calculator's comparison of two periods, by figure key.</summary>
     private static Dictionary<string, IReadOnlyDictionary<string, object?>> Rows(
         PeriodComparisonCalculator.PeriodFigures a, PeriodComparisonCalculator.PeriodFigures b, bool treatments, bool useMmol = false) =>
-        PeriodComparisonDataset.Rows(PeriodComparisonCalculator.Build(a, b, useMmol ? GlucoseUnit.Mmol : GlucoseUnit.MgDl), treatments)
+        PeriodComparisonDataset.Rows(PeriodComparisonCalculator.Build(a, b, useMmol ? GlucoseUnit.Mmol : GlucoseUnit.MgDl), treatments, basalEstimated: false)
             .ToDictionary(r => (string)r["metric"]!);
 
     [Fact]
@@ -150,7 +150,7 @@ public class PeriodComparisonTests
         var b = Side(70, 150.6, 34, insulin, veryLow: 2, gmi: 6.91, ownRange: 61.2);
         var comparison = PeriodComparisonCalculator.Build(a, b, GlucoseUnit.MgDl);
 
-        var rows = PeriodComparisonDataset.Rows(comparison, treatments: true);
+        var rows = PeriodComparisonDataset.Rows(comparison, treatments: true, basalEstimated: false);
 
         var figures = PeriodComparisonDataset.Figures.ToDictionary(f => f.Key, f => f.Metric);
         foreach (var row in rows)
@@ -159,6 +159,23 @@ public class PeriodComparisonTests
             (row["a"], row["b"], row["delta"]).Should().Be(((object?)metric.ValueA, (object?)metric.ValueB, (object?)metric.Delta), (string)row["metric"]!);
         }
         rows.Should().HaveCount(comparison.Metrics.Count, "each figure the calculator compares has one row");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_figure_that_counts_basal_says_whether_the_basal_of_either_period_is_not_exact(bool basalEstimated)
+    {
+        var insulin = new InsulinDeliveryStatistics { InsulinEventCount = 30, Tdd = 42.04, TotalBasalPerDay = 20, BasalPercent = 48, IcRatio = 9.876, CarbCount = 12, CarbsPerDay = 180.4 };
+        var comparison = PeriodComparisonCalculator.Build(Side(60, 160.4, 38, insulin), Side(70, 150.6, 34, insulin), GlucoseUnit.MgDl);
+
+        var rows = PeriodComparisonDataset.Rows(comparison, treatments: true, basalEstimated).ToDictionary(r => (string)r["metric"]!);
+
+        rows["insulinPerDay"]["basalEstimated"].Should().Be(basalEstimated);
+        rows["basalPerDay"]["basalEstimated"].Should().Be(basalEstimated);
+        rows["basalPercent"]["basalEstimated"].Should().Be(basalEstimated);
+        rows["icr"]["basalEstimated"].Should().BeNull("the carb ratio counts no basal");
+        rows["inRange"]["basalEstimated"].Should().BeNull();
     }
 
     [Fact]
@@ -272,6 +289,76 @@ public class PeriodComparisonTests
         panel.Rows.Select(r => r["metric"]).Should().Contain("insulinPerDay");
         panel.Summary.Should().NotContain("not shown");
         readLog.Datasets.Should().Equal("glucose", "treatments");
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task The_basal_rows_say_the_basal_is_not_exact_unless_the_schedule_was_counted(bool therapy, bool expected)
+    {
+        var harness = new Harness();
+        harness.WithBoluses((Now.AddDays(-2), 4), (Now.AddDays(-9), 5));
+        harness.WithBasalSchedule(1.0);
+        string[] scopes = therapy ? [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead] : [Scope.GlucoseRead, Scope.TreatmentsRead];
+
+        var rows = await RunRowsAsync(harness, scopes);
+
+        rows["basalPerDay"]["basalEstimated"].Should().Be(expected);
+        rows["insulinPerDay"]["basalEstimated"].Should().Be(expected);
+        rows["basalPercent"]["basalEstimated"].Should().Be(expected);
+        rows["icr"]["basalEstimated"].Should().BeNull();
+        harness.BasalScheduleReads.Should().Be(therapy ? 2 : 0, "each period's range is read once");
+    }
+
+    private static async Task<Dictionary<string, IReadOnlyDictionary<string, object?>>> RunRowsAsync(Harness harness, string[] scopes, bool useMmol = false)
+    {
+        var services = harness.Arrange(scopes).Context.Services;
+        var request = new ReportDatasetRequest(
+            new PeriodComparisonParameters { Preset = ReportComparisonPreset.Last7Prior7 }, ReportPanelKind.Comparison,
+            Now.AddDays(-14), Now, useMmol, new HashSet<string>(scopes), services, new ReportReadLog(), Now: Now, Zone: TimeZoneInfo.Utc);
+
+        return (await new PeriodComparisonDataset().RunAsync(request, CancellationToken.None)).Rows
+            .ToDictionary(r => (string)r["metric"]!);
+    }
+
+    [Fact]
+    public async Task A_basal_row_says_the_basal_is_not_exact_when_either_period_is_not()
+    {
+        var harness = new Harness();
+        harness.WithBoluses((Now.AddDays(-2), 4), (Now.AddDays(-9), 5));
+        harness.Injections.Setup(i => i.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), It.IsAny<int>(),
+                It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int _, int _, bool _, CancellationToken _) =>
+                from <= Now.AddDays(-2).UtcDateTime && Now.AddDays(-2).UtcDateTime <= to
+                    ? [new BasalInjection { Timestamp = Now.AddDays(-2).UtcDateTime, Units = 20 }]
+                    : []);
+
+        var rows = await RunRowsAsync(harness, [Scope.GlucoseRead, Scope.TreatmentsRead]);
+
+        rows["basalPerDay"]["basalEstimated"].Should().Be(true, "period A has no injection and no schedule is read; B's injections give its basal");
+    }
+
+    [Theory]
+    [InlineData(false, "mg/dL")]
+    [InlineData(true, "mmol/L")]
+    public async Task The_rows_are_in_the_requests_glucose_unit(bool useMmol, string unit)
+    {
+        var harness = new Harness();
+
+        var rows = await RunRowsAsync(harness, [Scope.GlucoseRead], useMmol);
+
+        rows["mean"]["unit"].Should().Be(unit);
+    }
+
+    [Fact]
+    public void The_figures_that_count_basal_are_the_insulin_total_basal_and_basal_share()
+    {
+        PeriodComparisonDataset.Figures.Where(f => f.Basal)
+            .Select(f => (f.Key, f.Group, f.Label, f.Unit, f.Description))
+            .Should().Equal(
+                ("insulinPerDay", "Insulin and carbs", "Total insulin per day", "U", null),
+                ("basalPerDay", "Insulin and carbs", "Basal per day", "U", "Basal insulin over the range, per day."),
+                ("basalPercent", "Insulin and carbs", "Basal share of insulin", "%", null));
     }
 
     [Fact]

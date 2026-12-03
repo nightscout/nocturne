@@ -692,7 +692,7 @@ public class StatisticsController : ControllerBase
                 filteredEntries,
                 filteredBoluses,
                 algorithmBoluses,
-                [.. tempBasals, .. fill.Pieces],
+                fill.AddedTo(tempBasals),
                 insulin.Suspensions,
                 basalInjections,
                 filteredCarbs,
@@ -789,7 +789,7 @@ public class StatisticsController : ControllerBase
         var result = _statisticsService.CalculateDailyBasalBolusRatios(
             boluses,
             algorithmBoluses,
-            [.. tempBasals, .. fill.Pieces],
+            fill.AddedTo(tempBasals),
             suspensions,
             startDt,
             UntilMills(endDt),
@@ -832,7 +832,7 @@ public class StatisticsController : ControllerBase
             return Ok(new PunchCardResponse { TimeZoneUnavailableReason = clock.Reason });
 
         var treatmentsAllowed = StatisticsReadScopeGuard.AllowsTreatmentAggregates(HttpContext.GetGrantedScopes());
-        return Ok((await _punchCard.ReadAsync(startDate, endDate, tz, treatmentsAllowed, cancellationToken)).Card);
+        return Ok((await _punchCard.ReadAsync(startDate, endDate, tz, treatmentsAllowed, schedule: true, cancellationToken)).Card);
     }
 
     /// <summary>
@@ -898,11 +898,11 @@ public class StatisticsController : ControllerBase
 
         await _insulinDelivery.FillMissingScheduledRatesAsync(tempBasals, startUtc, endUtc, cancellationToken);
 
-        tempBasals.AddRange((await _insulinDelivery.ScheduledBasalFillUnlessInjectedAsync(
-            tempBasals, await algorithmBolusTask, suspensions, startUtc, endUtc, basalInjections, cancellationToken)).Pieces);
+        var fill = await _insulinDelivery.ScheduledBasalFillUnlessInjectedAsync(
+            tempBasals, await algorithmBolusTask, suspensions, startUtc, endUtc, basalInjections, cancellationToken);
 
         var result = _statisticsService.CalculateBasalAnalysis(
-            tempBasals,
+            fill.AddedTo(tempBasals),
             suspensions,
             startUtc,
             endUtc,
@@ -911,6 +911,7 @@ public class StatisticsController : ControllerBase
             basalInjections
         );
         result.TimeZoneUnavailableReason = clock.Reason;
+        result.IsBasalEstimated = fill.Uncounted;
         return Ok(result);
     }
 
@@ -957,11 +958,11 @@ public class StatisticsController : ControllerBase
             await _insulinDelivery.ReadRecordsForRatesAsync(startUtc, endUtc, cancellationToken, profileSegmentsTask);
 
         var profileSegments = await profileSegmentsTask;
-        tempBasals.AddRange((await _insulinDelivery.ScheduledBasalFillUnlessInjectedAsync(
-            tempBasals, algorithmBoluses, suspensions, startUtc, endUtc, basalInjections, cancellationToken, profileSegments)).Pieces);
+        var fill = await _insulinDelivery.ScheduledBasalFillUnlessInjectedAsync(
+            tempBasals, algorithmBoluses, suspensions, startUtc, endUtc, basalInjections, cancellationToken, profileSegments);
 
         var result = _statisticsService.CalculateHourlyInsulinDelivery(
-            tempBasals,
+            fill.AddedTo(tempBasals),
             suspensions,
             boluses,
             algorithmBoluses,
@@ -972,6 +973,7 @@ public class StatisticsController : ControllerBase
             basalInjections,
             profileSegments
         );
+        result.IsBasalEstimated = fill.Uncounted;
         return Ok(result);
     }
 

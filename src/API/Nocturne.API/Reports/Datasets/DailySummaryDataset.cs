@@ -55,13 +55,14 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
         new("totalInsulin", "Insulin", ReportFieldKind.Number, "U", "The day's insulin, bolus and basal.", Scope.TreatmentsRead, ChartColor.InsulinBolus, Aggregate: ReportAggregate.Sum),
         new("totalBolus", "Bolus", ReportFieldKind.Number, "U", "The day's bolus insulin, the algorithm's included.", Scope.TreatmentsRead, ChartColor.InsulinBolus, Aggregate: ReportAggregate.Sum),
         new("totalBasal", "Basal", ReportFieldKind.Number, "U", "The day's basal insulin.", Scope.TreatmentsRead, ChartColor.InsulinBasal, Aggregate: ReportAggregate.Sum),
+        GlucoseStatisticsDataset.BasalEstimatedField,
         new("totalCarbs", "Carbs", ReportFieldKind.Number, "g", "The day's carbs.", Scope.TreatmentsRead, ChartColor.Carbs, Aggregate: ReportAggregate.Sum),
         new("partial", "Partial day", ReportFieldKind.Category, null,
             "true for a day that starts before the last 24 hours a history-limited token reads: its row covers only part of the day."),
     ];
 
     /// <summary>The fields read from insulin and carb records.</summary>
-    internal static readonly IReadOnlyList<string> TreatmentFields = ["totalInsulin", "totalBolus", "totalBasal", "totalCarbs"];
+    internal static readonly IReadOnlyList<string> TreatmentFields = ["totalInsulin", "totalBolus", "totalBasal", GlucoseStatisticsDataset.BasalEstimatedField.Name, "totalCarbs"];
 
     public override ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
     {
@@ -101,13 +102,16 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
 
         var startDate = LocalSlotBinning.LocalDay(request.From.ToUnixTimeMilliseconds(), zone);
         var endDate = LocalSlotBinning.LocalDay(request.To.ToUnixTimeMilliseconds() - 1, zone);
-        var read = await services.GetRequiredService<PunchCardReader>().ReadAsync(startDate, endDate, zone, treatments, cancellationToken);
+        var read = await services.GetRequiredService<PunchCardReader>().ReadAsync(
+            startDate, endDate, zone, treatments, schedule: request.HasScope(Scope.TherapyRead), cancellationToken);
         var glucose = read.Glucose;
 
         if (glucose.Count > 0)
             request.ReadLog.Record(ReportReadCategory.Glucose, glucose.Count);
         if (read.TreatmentRecordCount > 0)
             request.ReadLog.Record(ReportReadCategory.Treatments, read.TreatmentRecordCount);
+        if (read.ScheduleRead)
+            request.ReadLog.Record(ReportReadCategory.Profiles, 0);
 
         var useMmol = request.UseMmol;
         var days = read.Card.Months.SelectMany(m => m.Days).OrderBy(d => d.Timestamp).ToList();
@@ -138,6 +142,7 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
                 row["totalInsulin"] = ScaledRounding.Round(d.TotalInsulin, 1);
                 row["totalBolus"] = ScaledRounding.Round(d.TotalBolus, 1);
                 row["totalBasal"] = ScaledRounding.Round(d.TotalBasal, 1);
+                row[GlucoseStatisticsDataset.BasalEstimatedField.Name] = read.Card.IsBasalEstimated;
                 row["totalCarbs"] = ScaledRounding.Round(d.TotalCarbs, 0);
             }
             return (IReadOnlyDictionary<string, object?>)row;

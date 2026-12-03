@@ -60,6 +60,14 @@ public class ScheduledBasalFillTests
     }
 
     [Fact]
+    public async Task ASchedule_ReadOverMoreThanTheWindow_IsCutToIt()
+    {
+        var fill = await FillAsync([], PumpSuspensions.None, 6, 6, Schedule(-2, 3, 1.0), Schedule(3, 9, 2.0));
+
+        Hours(fill.Pieces).Should().Equal((0, 3, 1.0), (3, 6, 2.0));
+    }
+
+    [Fact]
     public async Task UncoveredTimeWithNoSchedule_IsUncounted()
     {
         var fill = await FillAsync([Temp(0, 1, 3.0)], PumpSuspensions.None, 6, 6, Schedule(0, 3, 1.0));

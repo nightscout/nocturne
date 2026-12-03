@@ -20,7 +20,8 @@ internal sealed record GlucoseStatisticsParameters : ReportDatasetParameters
 /// One row of glucose statistics over the range, computed as <c>GET /api/v4/statistics/range-analytics</c>
 /// computes them: the canonical stream, <see cref="IStatisticsService.AnalyzeGlucoseDataExtended"/>,
 /// the population's target range. With treatments.read, the insulin and carbs per day as
-/// <c>GET /api/v4/statistics/insulin-delivery-stats</c> computes them. From the same analysis and insulin figures,
+/// <c>GET /api/v4/statistics/insulin-delivery-stats</c> computes them, where the token also reads therapy settings
+/// (<see cref="ReportRunCache.InsulinFiguresAsync"/>). From the same analysis and insulin figures,
 /// the other figures of the comparison report, each as <see cref="PeriodComparisonCalculator"/> gives one period's
 /// (<see cref="ComparisonFigures"/>).
 /// </summary>
@@ -112,10 +113,24 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
             Scope.TreatmentsRead, ChartColor.InsulinBolus) { FlagFact = ReportFlagFact.Period },
         new("basalPercent", "Basal share", ReportFieldKind.Percent, "%", "Basal insulin as a percent of all insulin delivered.",
             Scope.TreatmentsRead, ChartColor.InsulinBasal) { FlagFact = ReportFlagFact.Period },
+        BasalEstimatedField,
         new("carbsPerDay", "Carbs per day", ReportFieldKind.Number, "g", "Carbs entered over the range, per day.",
             Scope.TreatmentsRead, ChartColor.Carbs) { FlagFact = ReportFlagFact.Period },
         .. ComparisonFigures.Select(ComparisonField),
     ];
+
+    /// <summary>
+    /// Says the basal behind the insulin figures of a row may be less than the pump delivered, so they are not exact.
+    /// A row has it with each of them; a panel shows it only by name.
+    /// </summary>
+    internal static readonly ReportField BasalEstimatedField = new(
+        "basalEstimated", "Basal not exact", ReportFieldKind.Category, null,
+        "true when the basal insulin may be less than the pump delivered: some time has no basal schedule to count, "
+        + "or the token does not read therapy settings, so the schedule is not counted.",
+        Scope.TreatmentsRead)
+    {
+        OnRequest = true,
+    };
 
     /// <summary>
     /// The figures of the comparison report served as fields here, each under its row key there, with that report's
@@ -159,7 +174,7 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
     /// The fields read from insulin and carb records, left out without <see cref="Scope.TreatmentsRead"/>. The records are
     /// read only for a read that names one of them, or names no fields (<see cref="WantsInsulin"/>).
     /// </summary>
-    internal static readonly IReadOnlyList<string> InsulinFields = ["tdd", "basalPercent", "carbsPerDay"];
+    internal static readonly IReadOnlyList<string> InsulinFields = ["tdd", "basalPercent", BasalEstimatedField.Name, "carbsPerDay"];
 
     /// <summary>
     /// The <see cref="ComparisonFigures"/> read from insulin and carb records. Without <see cref="Scope.TreatmentsRead"/>,
@@ -270,6 +285,7 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
         {
             row["tdd"] = insulin is null ? null : ScaledRounding.Round(insulin.Tdd, 1);
             row["basalPercent"] = insulin is null || insulin.TotalInsulin <= 0 ? null : ScaledRounding.Round(insulin.BasalPercent, 1);
+            row[BasalEstimatedField.Name] = insulin?.IsBasalEstimated;
             row["carbsPerDay"] = insulin is null ? null : ScaledRounding.Round(insulin.CarbsPerDay, 0);
         }
 
@@ -334,22 +350,16 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
     }
 
     /// <summary>
-    /// The insulin delivery figures over the range as <c>GET /api/v4/statistics/insulin-delivery-stats</c>
-    /// computes them (<see cref="InsulinDeliveryReader.Calculate"/>), or null when no insulin or carb record is in it.
-    /// The records are read through the run's cache (<see cref="ReportRunCache.InsulinAsync"/>), which records them for
-    /// the audit. For a caller holding <see cref="Scope.TreatmentsRead"/> only.
+    /// The insulin delivery figures over the range (<see cref="ReportRunCache.InsulinFiguresAsync"/>), or null when no
+    /// insulin or carb record is in it. For a caller holding <see cref="Scope.TreatmentsRead"/> only.
     /// </summary>
     /// <remarks>
-    /// The profile's basal schedule is not read: it changes only the scheduled and additional parts of
-    /// the basal total, which no dataset serves, and it is therapy data.
+    /// The basal schedule is therapy data: it counts toward the basal only for a token that holds
+    /// <see cref="Scope.TherapyRead"/>, and a read of it is recorded as a read of the profile. The scheduled and additional
+    /// parts of the basal are not served, so the schedule's rates under each temp are not read.
     /// </remarks>
-    internal static async Task<InsulinDeliveryStatistics?> InsulinAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
-    {
-        var records = await request.Cache.InsulinAsync(request, cancellationToken);
-        return records.Count == 0
-            ? null
-            : request.Services.GetRequiredService<InsulinDeliveryReader>().Calculate(records, request.From.UtcDateTime, request.To.UtcDateTime);
-    }
+    internal static Task<InsulinDeliveryStatistics?> InsulinAsync(ReportDatasetRequest request, CancellationToken cancellationToken) =>
+        request.Cache.InsulinFiguresAsync(request, cancellationToken);
 
     /// <summary>Time in range, below, above, mean, GMI and CV, where the range has readings.</summary>
     internal static IReadOnlyList<ReportFact> FactsOf(IReadOnlyDictionary<string, object?> row, bool useMmol)

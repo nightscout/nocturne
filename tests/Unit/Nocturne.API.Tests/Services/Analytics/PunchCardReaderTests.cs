@@ -73,7 +73,7 @@ public class PunchCardReaderTests
             .ReturnsAsync(temps);
 
     private async Task<PunchCardRead> ReadDayAsync(Mock<IBasalSegmentService> schedule) =>
-        await ReaderOver(schedule).ReadAsync(Day, Day, Zone, treatments: true, CancellationToken.None);
+        await ReaderOver(schedule).ReadAsync(Day, Day, Zone, treatments: true, schedule: true, CancellationToken.None);
 
     private static PunchCardDay TheDay(PunchCardRead read) =>
         read.Card.Months.Should().ContainSingle().Subject.Days.Should().ContainSingle().Subject;
@@ -81,7 +81,7 @@ public class PunchCardReaderTests
     [Fact]
     public async Task ReadAsync_WithTreatments_ReadsTheRecordsOfTheLocalDaysAndCountsThem()
     {
-        var read = await ReaderOver(MockBasalSegments.None()).ReadAsync(Day, Day, Zone, treatments: true, CancellationToken.None);
+        var read = await ReaderOver(MockBasalSegments.None()).ReadAsync(Day, Day, Zone, treatments: true, schedule: true, CancellationToken.None);
 
         var day = read.Card.Months.Should().ContainSingle().Subject.Days.Should().ContainSingle().Subject;
         day.TotalReadings.Should().Be(2);
@@ -98,9 +98,11 @@ public class PunchCardReaderTests
     public async Task ReadAsync_WithoutTreatments_ReadsNoInsulinOrCarbRecord_AndTheirFiguresAreZero()
     {
         var schedule = MockBasalSegments.Flat(1.0);
-        var read = await ReaderOver(schedule).ReadAsync(Day, Day, Zone, treatments: false, CancellationToken.None);
+        var read = await ReaderOver(schedule).ReadAsync(Day, Day, Zone, treatments: false, schedule: true, CancellationToken.None);
 
         schedule.Invocations.Should().BeEmpty();
+        read.ScheduleRead.Should().BeFalse();
+        read.Card.IsBasalEstimated.Should().BeFalse("no basal is counted, so none is inexact");
         _boluses.Invocations.Should().BeEmpty();
         _carbs.Invocations.Should().BeEmpty();
         _tempBasals.Invocations.Should().BeEmpty();
@@ -122,6 +124,7 @@ public class PunchCardReaderTests
         TheDay(read).TotalBasal.Should().BeApproximately(25, 0.001);
         TheDay(read).TotalInsulin.Should().BeApproximately(29, 0.001);
         read.Card.IsBasalEstimated.Should().BeFalse();
+        read.ScheduleRead.Should().BeTrue();
         read.Insulin.TempBasals.Should().HaveCount(2, "the fill is not a record read");
     }
 
@@ -157,6 +160,35 @@ public class PunchCardReaderTests
         var read = await ReadDayAsync(MockBasalSegments.Flat(1.0));
 
         TheDay(read).TotalBasal.Should().Be(22);
+        read.Card.IsBasalEstimated.Should().BeFalse();
+        read.ScheduleRead.Should().BeFalse("the injections give the basal, so the schedule is not read");
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithoutTheSchedule_CountsOnlyTheDeliveredBasal_ReadsNoSchedule_AndSaysItIsNotExact()
+    {
+        ServeTemps(Temp(0, 2, 2.0), Temp(12, 13, 0));
+        var schedule = MockBasalSegments.Flat(1.0);
+
+        var read = await ReaderOver(schedule).ReadAsync(Day, Day, Zone, treatments: true, schedule: false, CancellationToken.None);
+
+        TheDay(read).TotalBasal.Should().Be(4);
+        read.Card.IsBasalEstimated.Should().BeTrue();
+        read.ScheduleRead.Should().BeFalse();
+        schedule.Invocations.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithoutTheSchedule_WithBasalInjections_IsExact()
+    {
+        _injections
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, int.MaxValue, 0, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new BasalInjection { Timestamp = Window.Start.AddHours(1), Units = 22 }]);
+
+        var read = await ReaderOver(MockBasalSegments.Flat(1.0))
+            .ReadAsync(Day, Day, Zone, treatments: true, schedule: false, CancellationToken.None);
+
         read.Card.IsBasalEstimated.Should().BeFalse();
     }
 }

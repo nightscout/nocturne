@@ -15,10 +15,13 @@ public partial class StatisticsControllerTests
         _therapySettingsResolverMock
             .Setup(r => r.HasDataAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
+        ReplaceSchedule(segments);
+    }
+
+    private void ReplaceSchedule(params BasalSegment[] segments) =>
         _basalSegmentsMock
             .Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .Returns(() => AsAsync(segments));
-    }
 
     private void SetupFlatSchedule(DateTime start, int days, double rate) =>
         SetupSchedule(new BasalSegment(Mills(start), Mills(start.AddDays(days)), rate, rate, "Default"));
@@ -205,5 +208,77 @@ public partial class StatisticsControllerTests
 
         passed[1].Should().Equal(atTheStart, recent);
         passed[3].Should().Equal(older, atTheStart, recent);
+    }
+
+    [Fact]
+    public async Task GetInsulinDeliveryStatistics_ForAPumpThatRecordsNoTemps_CountsNoFillPieceAsABasalRecord()
+    {
+        SetupSchedule(
+            new BasalSegment(Mills(TotalsDay), Mills(TotalsDay.AddHours(6)), 0.8, 0.8, "Default"),
+            new BasalSegment(Mills(TotalsDay.AddHours(6)), Mills(TotalsDay.AddHours(18)), 1.2, 1.2, "Default"),
+            new BasalSegment(Mills(TotalsDay.AddHours(18)), Mills(TotalsDay.AddDays(1)), 0.9, 0.9, "Default"));
+        SetupBoluses(BolusKind.Manual, [new() { Timestamp = TotalsDay.AddHours(2), Insulin = 4.5 }]);
+
+        var delivery = await InsulinDeliveryOverAsync(TotalsDay, 1);
+
+        delivery.TotalBasal.Should().Be(24.6);
+        delivery.BasalCount.Should().Be(0);
+        delivery.InsulinEventCount.Should().Be(1, "the bolus");
+    }
+
+    [Fact]
+    public async Task GetPunchCardData_ForAPumpThatRecordsNoTemps_CountsTheSchedule()
+    {
+        SetupFlatSchedule(TotalsDay, 2, 1.0);
+        SetupGlucose([]);
+
+        var card = await PunchCard(new DateOnly(2026, 4, 1), new DateOnly(2026, 4, 1));
+
+        card.Months.Single().Days.Single().TotalBasal.Should().BeApproximately(24, 0.001);
+        card.IsBasalEstimated.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetBasalAnalysis_SaysWhetherTheScheduleLeftTimeUncounted()
+    {
+        SetupFlatSchedule(TotalsDay, 1, 1.0);
+        SetupTempBasals(TempsSeparatedByScheduledTime(TotalsDay));
+        var counted = await BasalAnalysisOverAsync();
+
+        ReplaceSchedule();
+        var uncounted = await BasalAnalysisOverAsync();
+
+        counted.IsBasalEstimated.Should().BeFalse();
+        uncounted.IsBasalEstimated.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GetHourlyInsulinDelivery_SaysWhetherTheScheduleLeftTimeUncounted()
+    {
+        SetupFlatSchedule(TotalsDay, 1, 1.0);
+        SetupTempBasals(TempsSeparatedByScheduledTime(TotalsDay));
+        var counted = await HourlyDeliveryOverAsync();
+
+        ReplaceSchedule();
+        var uncounted = await HourlyDeliveryOverAsync();
+
+        counted.IsBasalEstimated.Should().BeFalse();
+        uncounted.IsBasalEstimated.Should().BeTrue();
+    }
+
+    private async Task<BasalAnalysisResponse> BasalAnalysisOverAsync()
+    {
+        var result = await CreateController(statisticsService: new StatisticsService(TimeProvider.System))
+            .GetBasalAnalysis(TotalsDay, TotalsDay.AddDays(1));
+        return result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<BasalAnalysisResponse>().Subject;
+    }
+
+    private async Task<HourlyInsulinDeliveryResponse> HourlyDeliveryOverAsync()
+    {
+        var result = await CreateController(statisticsService: new StatisticsService(TimeProvider.System))
+            .GetHourlyInsulinDelivery(TotalsDay, TotalsDay.AddDays(1));
+        return result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<HourlyInsulinDeliveryResponse>().Subject;
     }
 }
