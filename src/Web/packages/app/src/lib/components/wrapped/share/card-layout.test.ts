@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   WrappedArchetype,
   WrappedGrowthFigure,
@@ -7,22 +7,35 @@ import {
   WrappedSlideKind,
   WrappedTraitId,
   WrappedUnit,
+  type WrappedCrewPayload,
   type WrappedSlide,
   type WrappedStory,
 } from "@nocturne/api-client";
+import { CHAPTERS, type ChapterId } from "../engine/chapters.svelte.js";
 import type { Build, FieldDot } from "../engine/dot-field.svelte.js";
+import { mixRgb, type Rgb } from "../engine/field.js";
 import { litStars, sensors, waffles, yearRing } from "../formations/formations.js";
 import {
   CARD,
+  INK,
+  MUTED_ALPHA,
   drawCard,
   layoutSlideCard,
   layoutSummaryCard,
   markParts,
+  skyColourAt,
   type CardCanvas,
   type CardLayout,
   type CardPlot,
 } from "./card-layout.js";
 import { cardText, summaryText, yourYear } from "./card-text.svelte.js";
+
+// Numbers are formatted in the viewer's locale; the expectations here are written in en-US.
+vi.mock("#lib/stores/appearance-store.svelte.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#lib/stores/appearance-store.svelte.js")>()),
+  regionFormat: { current: "en-US" },
+  preferredLanguage: { current: "en" },
+}));
 
 /** A width for text that grows with its length and its size, like a real face. */
 const measure = (text: string, font: string) => text.length * Number(font.match(/(\d+)px/)?.[1] ?? 16) * 0.56;
@@ -137,6 +150,9 @@ const base = {
 /** The card's text, its lines run together as a reader takes them. */
 const words = (layout: CardLayout) => layout.lines.map((line) => line.runs.map((r) => r.text).join("")).join(" ");
 
+/** The title, the chapter's hour and the wordmark, which sit outside the card's body. */
+const FRAME_LINES = 3;
+
 function expectInsideCard(layout: CardLayout) {
   expect(layout.width).toBe(1080);
   expect(layout.height).toBe(1920);
@@ -146,6 +162,13 @@ function expectInsideCard(layout: CardLayout) {
     expect(line.x + line.width).toBeLessThanOrEqual(CARD.w + 0.5);
     expect(line.y - size * 0.8).toBeGreaterThanOrEqual(0);
     expect(line.y).toBeLessThanOrEqual(CARD.h);
+  }
+  for (const line of layout.lines.slice(FRAME_LINES)) {
+    const size = Math.max(...line.runs.map((r) => r.size));
+    expect(line.y - size * 0.8).toBeGreaterThanOrEqual(CARD.top - 0.5);
+    expect(line.y).toBeLessThanOrEqual(CARD.bottom + 0.5);
+    expect(line.x).toBeGreaterThanOrEqual(CARD.pad - 0.5);
+    expect(line.x + line.width).toBeLessThanOrEqual(CARD.w - CARD.pad + 0.5);
   }
   for (const dot of layout.dots) {
     expect(dot.x).toBeGreaterThanOrEqual(0);
@@ -223,6 +246,36 @@ describe("slide cards", () => {
     expectInsideCard(layout);
   });
 
+  it("keeps a long lead and long labels off the wordmark", () => {
+    const long = "This lead runs on and on as a long translation might, with many words in it that all need room ".repeat(4);
+    const label = "A label under the figure that also runs on for a long while as a translation might ".repeat(3);
+    const text = {
+      lead: `${long}and ends here.`,
+      marks: ["ends here"],
+      figures: [
+        { value: "98,765", label },
+        { value: "54,321", label },
+      ],
+      figureFirst: false,
+    };
+    for (const box of BOXES) {
+      const layout = layoutSlideCard({ ...base, text, plot: { build: spread, box } });
+      expectInsideCard(layout);
+      expect(words(layout)).toContain("and ends here.");
+    }
+  });
+
+  it("shrinks a word wider than the card until it fits", () => {
+    const text = { lead: `Supercalifragilistic${"x".repeat(60)} is one word.`, marks: [], figures: [], figureFirst: false };
+    expectInsideCard(layoutSlideCard({ ...base, text, plot: null }));
+  });
+
+  it("gives the image's words in reading order, without the frame", () => {
+    const layout = layoutSlideCard({ ...base, text: cardText(slideOf(K.Kit), story)!, plot: null });
+    expect(layout.text).toBe("Your 2026. You changed 36 sensors and 120 sites.");
+    expect(layout.text).not.toContain("Nocturne");
+  });
+
   it("sets the slide's emphasis in the accent", () => {
     const text = cardText(slideOf(K.Kit), story)!;
     const layout = layoutSlideCard({ ...base, text, plot: null });
@@ -233,6 +286,25 @@ describe("slide cards", () => {
       .join(" ");
     expect(accent).toContain("36 sensors");
     expect(accent).toContain("120 sites");
+  });
+
+  it.each([
+    [K.SharedWork, "You and your loop shared the work.", "shared the work"],
+    [K.NeverSeen, "In range, your glucose hit every number but one.", "but one"],
+    [K.SleptSteady, "Your steadiest hour of the year was one you slept through.", "slept through"],
+  ])("takes the %s card's emphasis from the span its lead marks", (kind, lead, mark) => {
+    const text = cardText(slideOf(kind), story)!;
+    expect(text.lead).toBe(lead);
+    expect(text.marks).toEqual([mark]);
+
+    const layout = layoutSlideCard({ ...base, text, plot: null });
+    const accent = layout.lines
+      .flatMap((l) => l.runs)
+      .filter((r) => r.tone === "accent")
+      .map((r) => r.text.trim())
+      .join(" ");
+    expect(accent).toBe(mark);
+    expect(words(layout)).not.toContain("*");
   });
 });
 
@@ -263,9 +335,36 @@ describe("the coda's card", () => {
   });
 });
 
-describe("what a card may show", () => {
+/**
+ * The glucose figures a card must leave off, as each unit shows them: the meal cards' rise after a
+ * walk (36 mg/dL), the milestone reading (99), the flattest hour's movement (4) and the busy
+ * night's wake reading (110). In mg/dL the flattest hour's 4 is left to the unit check, as its
+ * date holds a 4.
+ */
+const UNITS = [
+  {
+    unit: WrappedUnit.Mmol,
+    meals: "2.0",
+    hidden: [
+      [K.Milestone, "5.5"],
+      [K.FlattestHour, "0.2"],
+      [K.BusyNight, "6.1"],
+    ],
+  },
+  {
+    unit: WrappedUnit.Mgdl,
+    meals: "36",
+    hidden: [
+      [K.Milestone, "99"],
+      [K.BusyNight, "110"],
+    ],
+  },
+] as const;
+
+describe.each(UNITS)("what a card may show, in $unit", ({ unit, meals, hidden }) => {
+  const inUnit: WrappedStory = { ...story, unit };
   const cardWords = (kind: WrappedSlideKind) =>
-    words(layoutSlideCard({ ...base, text: cardText(slideOf(kind), story)!, plot: { build: spread, box: BOXES[0]! } }));
+    words(layoutSlideCard({ ...base, text: cardText(slideOf(kind), inUnit)!, plot: { build: spread, box: BOXES[0]! } }));
 
   it("counts the crew and names nobody", () => {
     const text = cardWords(K.Crew);
@@ -273,36 +372,110 @@ describe("what a card may show", () => {
     for (const name of ["Alex", "Moreno", "Sam", "Okafor", "Priya", "Shah"]) expect(text).not.toContain(name);
   });
 
+  it("counts everyone who followed, past the names the story holds", () => {
+    const crew = { ...PAYLOADS[K.Crew]!.crew, total: 12 } as WrappedCrewPayload;
+    const text = words(layoutSlideCard({ ...base, text: cardText({ kind: K.Crew, crew } as WrappedSlide, inUnit)!, plot: null }));
+    expect(text).toContain("12 people");
+  });
+
   it("shows no glucose figure on the meal cards", () => {
     for (const kind of [K.SteadyMeals, K.PreBolus, K.Walks]) {
       const text = cardWords(kind);
       expect(text, kind).not.toMatch(/mmol\/L|mg\/dL/);
-      expect(text, kind).not.toContain("2.0");
+      expect(text, kind).not.toContain(meals);
     }
   });
 
   it("shows no glucose figure where the slide's fact is not one", () => {
-    const facts: [WrappedSlideKind, string][] = [
-      [K.Milestone, "5.5"],
-      [K.FlattestHour, "0.2"],
-      [K.BusyNight, "6.1"],
+    const facts: (readonly [WrappedSlideKind, string])[] = [
+      ...hidden,
       [K.Archetype, "79"],
       [K.GoldenHour, "87"],
       [K.Weekday, "83"],
     ];
-    for (const [kind, hidden] of facts) {
-      const text = cardWords(kind);
-      expect(text, kind).not.toMatch(/mmol\/L|mg\/dL/);
-      expect(text, kind).not.toContain(hidden);
+    for (const kind of [K.FlattestHour, ...facts.map(([k]) => k)]) {
+      expect(cardWords(kind), kind).not.toMatch(/mmol\/L|mg\/dL/);
     }
+    for (const [kind, figure] of facts) expect(cardWords(kind), kind).not.toContain(figure);
   });
 
   it("shows the change on the growth card, the slide's fact", () => {
     expect(cardWords(K.Growth)).toContain("58% to 70%");
   });
+});
+
+describe("the figures a card shows", () => {
+  const cardWords = (kind: WrappedSlideKind) =>
+    words(layoutSlideCard({ ...base, text: cardText(slideOf(kind), story)!, plot: { build: spread, box: BOXES[0]! } }));
 
   it("shows the glucose value on the favorite number card, with its unit", () => {
     expect(cardWords(K.Favourite)).toContain("5.8 mmol/L");
+  });
+});
+
+/** WCAG 2 relative luminance and contrast ratio. */
+const luminance = ([r, g, b]: Rgb) => {
+  const lin = (c: number) => (c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+};
+const contrast = (a: Rgb, b: Rgb) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+};
+const hexRgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
+
+/**
+ * Each run's lowest contrast against the sky behind it, sampled over the box its glyphs fill. The
+ * accent is the chapter's, as the story sets it on the element the card reads its paints from.
+ */
+function runContrasts(layout: CardLayout, chapter: ChapterId) {
+  const accent = hexRgb(CHAPTERS[chapter].accent);
+  const out: { ratio: number; need: number; text: string }[] = [];
+  for (const line of layout.lines) {
+    let x0 = line.x;
+    for (const run of line.runs) {
+      let ratio = Infinity;
+      for (let x = x0; x <= x0 + run.width; x += 12) {
+        for (let y = line.y - run.size * 0.8; y <= line.y; y += 6) {
+          const sky = skyColourAt(chapter, x, y);
+          const ink = run.tone === "accent" ? accent : run.tone === "muted" ? mixRgb(sky, INK, MUTED_ALPHA) : INK;
+          ratio = Math.min(ratio, contrast(ink, sky));
+        }
+      }
+      out.push({ ratio, need: run.size >= 56 ? 3 : 4.5, text: run.text });
+      x0 += run.width;
+    }
+  }
+  return out;
+}
+
+describe("contrast on every chapter's sky", () => {
+  const chapters = Object.keys(CHAPTERS) as ChapterId[];
+  const kinds = [K.Kit, K.BestDay, K.SharedWork, K.Archetype, K.ComingBack, K.Crew];
+
+  it.each(chapters)("keeps every run on %s legible, the wordmark too", (chapter) => {
+    const layouts = kinds.map((kind) =>
+      layoutSlideCard({ ...base, chapter, text: cardText(slideOf(kind), story)!, plot: { build: spread, box: BOXES[0]! } }),
+    );
+    layouts.push(
+      layoutSummaryCard({
+        ...base,
+        chapter,
+        summary: summaryText({ archetype: WrappedArchetype.SteadyHand, readings: 98_765, headlines: [K.FullDays, K.Growth] }, story),
+        plot: null,
+      }),
+    );
+    for (const layout of layouts) {
+      expect(layout.lines.some((l) => l.runs.some((r) => r.text === "Nocturne"))).toBe(true);
+      for (const { ratio, need, text } of runContrasts(layout, chapter)) {
+        expect(ratio, `${chapter}: "${text}"`).toBeGreaterThanOrEqual(need);
+      }
+    }
+  });
+
+  it("darkens a light chapter's sky with the scrim and leaves full night alone", () => {
+    expect(luminance(skyColourAt("Coda", 0, 0))).toBeLessThan(luminance(hexRgb(CHAPTERS.Coda.sky.top)));
+    expect(skyColourAt("Nights", 0, 0)).toEqual(hexRgb(CHAPTERS.Nights.sky.top));
   });
 });
 
@@ -366,9 +539,14 @@ describe("drawCard", () => {
 
     drawCard(g, layout, paints);
 
-    expect(calls.fillRect).toBeGreaterThanOrEqual(2);
+    // The odd hours are full night: the gradient and the glow, no scrim.
+    expect(calls.fillRect).toBe(2);
     expect(calls.arc).toBe(layout.dots.length);
     expect(calls.fillText).toEqual(layout.lines.flatMap((l) => l.runs.map((r) => r.text)));
     expect(calls.fillText).toContain("Nocturne");
+
+    calls.fillRect = 0;
+    drawCard(g, { ...layout, chapter: "Coda" }, paints);
+    expect(calls.fillRect).toBe(3);
   });
 });
