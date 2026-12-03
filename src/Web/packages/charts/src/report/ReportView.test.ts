@@ -135,6 +135,25 @@ describe("a report view", () => {
     expect(html({ report: report([grouped(a, "g"), grouped(b, "g")]) }).match(/data-testid="report-sentence"/g)).toHaveLength(1);
   });
 
+  it("draws only the drawings, figures and warnings when embedded in a host's page", () => {
+    const titled: ReportResult = {
+      ...report([{ ...panel("a", [layer("g", [100])]), context: "Last 14 days", summary: "The long summary." }]),
+      spec: { version: 1, title: "Ambulatory glucose profile" },
+      warnings: ["Two days have no readings."],
+    };
+
+    const body = html({ report: titled, embedded: true });
+    const full = html({ report: titled });
+
+    expect(body).toContain('data-testid="report-layered-chart"');
+    expect(body).toContain('data-testid="report-facts"');
+    expect(body).toContain("Two days have no readings.");
+    for (const text of ["Ambulatory glucose profile", 'id="panel-a"', 'data-testid="report-context"', 'data-testid="report-sentence"', 'data-testid="report-summary"'])
+      expect(body).not.toContain(text);
+    for (const text of ["Ambulatory glucose profile", 'id="panel-a"', 'data-testid="report-context"', 'data-testid="report-sentence"', 'data-testid="report-summary"'])
+      expect(full).toContain(text);
+  });
+
   it("heads each panel with the host's words in place of the engine's title", () => {
     const panels = report([panel("engine name", [layer("g", [100])])]);
     const heading = createRawSnippet((p: () => ReportPanel) => ({ render: () => `<span>Group A: ${p().id.length} letters</span>` }));
