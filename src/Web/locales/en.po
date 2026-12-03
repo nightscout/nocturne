@@ -55586,3 +55586,11 @@ msgstr "Nocturne could not open the ready-made report \"{0}\"."
 #: src/routes/(authenticated)/reports/custom/new/+page.svelte
 msgid "Your new report"
 msgstr "Your new report"
+
+#: src/lib/constants/scope-labels.svelte.ts
+msgid "View the list of all Nightscout settings, including app pairing keys"
+msgstr "View the list of all Nightscout settings, including app pairing keys"
+
+#: src/lib/constants/scope-labels.svelte.ts
+msgid "Nightscout settings"
+msgstr "Nightscout settings"

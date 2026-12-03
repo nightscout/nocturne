@@ -56525,3 +56525,11 @@ msgstr ""
 #: src/routes/(authenticated)/reports/custom/new/+page.svelte
 msgid "Your new report"
 msgstr ""
+
+#: src/lib/constants/scope-labels.svelte.ts
+msgid "View the list of all Nightscout settings, including app pairing keys"
+msgstr ""
+
+#: src/lib/constants/scope-labels.svelte.ts
+msgid "Nightscout settings"
+msgstr ""
