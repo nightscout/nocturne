@@ -1214,11 +1214,7 @@ msgstr "<0/> Acknowledge"
 msgid "No condition configured"
 msgstr "No condition configured"
 
-#. 0: mins
-#. 0: minutes
 #. 0: toleranceMinutes
-#: src/lib/components/alerts/DndPanel.svelte
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 #: src/routes/(authenticated)/reports/data-quality/cgm-comparison/+page.svelte
 msgid "{0} minutes"
 msgstr "{0} minutes"
@@ -2034,14 +2030,8 @@ msgstr "Show units"
 msgid "Hours"
 msgstr "Hours"
 
-#. 0: mins / 60; 1: mins > 60 ? "s" \\: ""
-#. 0: h; 1: h > 1 ? "s" \\: ""
-#. 0: h; 1: h > 1 ? "s" \\: ""
-#: src/lib/components/alerts/DndPanel.svelte
-#: src/lib/components/clock-builder/ElementInspector.svelte
-#: src/lib/components/clock-builder/ElementInspector.svelte
-msgid "{0} hour{1}"
-msgstr "{0} hour{1}"
+#~ msgid "{0} hour{1}"
+#~ msgstr "{0} hour{1}"
 
 #~ msgid "Format"
 #~ msgstr "Format"
@@ -3413,7 +3403,6 @@ msgid "30 min"
 msgstr "30 min"
 
 #: src/lib/components/dashboard/PredictionSettings.svelte
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 msgid "1 hour"
 msgstr "1 hour"
 
@@ -8547,9 +8536,7 @@ msgstr "Coming soon"
 #~ msgid "<0>{0} readings</0> from {0} to {1} <1/> Last updated {2}"
 #~ msgstr "<0>{0} readings</0> from {0} to {1} <1/> Last updated {2}"
 
-#. 0: days
 #. 0: span
-#: src/routes/(authenticated)/reports/+layout.svelte
 #: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 msgid "Last {0} days"
 msgstr "Last {0} days"
@@ -10445,11 +10432,7 @@ msgid "Summary <0/>"
 msgstr "Summary <0/>"
 
 #. 0: expiresInDays
-#. 0: days
-#. 0: days
 #: src/lib/components/members/CreateInviteCard.svelte
-#: src/lib/components/ui/duration-input/duration-input.svelte
-#: src/lib/components/ui/duration-input/duration-input.svelte
 msgid "{0} days"
 msgstr "{0} days"
 
@@ -12044,18 +12027,8 @@ msgstr "Configure chart display preferences"
 msgid "Default chart range"
 msgstr "Default chart range"
 
-#. 0: minutes / 60
-#. 0: Math.abs(hoursUntil).toFixed(1)
-#. 0: absHours
 #. 0: focusHours
-#. 0: therapy.dia ?? "-"
-#. 0: therapy.dia ?? "-"
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
-#: src/lib/components/trackers/TrackerStartDialog.svelte
-#: src/lib/components/ui/duration-input/duration-input.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/profile/+page.svelte
-#: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "{0} hours"
 msgstr "{0} hours"
 
@@ -16667,10 +16640,8 @@ msgstr "Sign in to Nocturne with an external identity provider such as Google, M
 
 #. 0: data.tempBasal.duration
 #. 0: data.tempBasal.remaining
-#. 0: Math.abs(Math.round(hoursUntil * 60))
 #: src/lib/components/status-pills/BasalPill.svelte
 #: src/lib/components/status-pills/BasalPill.svelte
-#: src/lib/components/trackers/TrackerStartDialog.svelte
 msgid "{0} mins"
 msgstr "{0} mins"
 
@@ -17671,10 +17642,8 @@ msgstr "<0/> Units (U)"
 msgid "Search event types..."
 msgstr "Search event types..."
 
-#. 0: days; 1: remainingHours
-#: src/lib/components/ui/duration-input/duration-input.svelte
-msgid "{0} days {1} hours"
-msgstr "{0} days {1} hours"
+#~ msgid "{0} days {1} hours"
+#~ msgstr "{0} days {1} hours"
 
 #~ msgid "{0}={1}; path=/; max-age={2}"
 #~ msgstr "{0}={1}; path=/; max-age={2}"
@@ -22411,10 +22380,8 @@ msgstr "Scheduled basal"
 msgid "Not reported by pump"
 msgstr "Not reported by pump"
 
-#. 0: range; 1: days
-#: src/lib/components/reports/print/ReportPrintHeader.svelte
-msgid "{0} ({1} days)"
-msgstr "{0} ({1} days)"
+#~ msgid "{0} ({1} days)"
+#~ msgstr "{0} ({1} days)"
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/reports/print/ReportPrintHeader.svelte
@@ -26625,8 +26592,6 @@ msgstr "Profile: {0}."
 msgid "Time not used: {0}."
 msgstr "Time not used: {0}."
 
-#: src/lib/components/alerts/summarizeCondition.svelte.ts
-#: src/lib/components/alerts/wizard/templates.svelte.ts
 #: src/lib/components/goals/GoalEditorForm.svelte
 #: src/lib/components/goals/GoalEditorForm.svelte
 #: src/lib/components/goals/GoalEditorForm.svelte
@@ -26638,24 +26603,13 @@ msgstr "Time not used: {0}."
 #: src/lib/components/people/PeoplePage.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/people/PersonProfile.svelte
-#: src/lib/components/people/attention-phrases.svelte.ts
-#: src/lib/components/people/flag-rule-text.svelte.ts
 #: src/lib/components/reports/custom/workspace/DayGroups.svelte
-#: src/lib/components/reports/custom/workspace/given.svelte.ts
-#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 #: src/lib/components/reports/loop-analysis/AggregateReadout.svelte
-#: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
-#: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
-#: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
-#: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
-#: src/lib/components/trackers/age.svelte.ts
 #: src/lib/teams/link-expiry.svelte.ts
 #: src/lib/teams/link-expiry.svelte.ts
 #: src/lib/teams/link-expiry.svelte.ts
 #: src/lib/teams/link-expiry.svelte.ts
+#: src/lib/utils/count-phrases.svelte.ts
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/basal-analysis/BasalAnalysisContent.svelte
 #: src/routes/(authenticated)/reports/battery/+page.svelte
@@ -26663,9 +26617,6 @@ msgstr "Time not used: {0}."
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 #: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
 #: src/routes/(authenticated)/reports/site-change-impact/+page.svelte
-#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
-#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
-#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 msgid "# day"
 msgid_plural "# days"
 msgstr[0] "# day"
@@ -26820,12 +26771,12 @@ msgstr[1] "Over # days"
 msgid "Median {0} {1}, {2}"
 msgstr "Median {0} {1}, {2}"
 
-#. 0: u2(series.meanPerDay ?? 0); 1: unit; 2: daysText(series.n)
+#. 0: u2(series.meanPerDay ?? 0); 1: unit; 2: daysText(series.n ?? 0)
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 msgid "{0} {1} per day, {2}"
 msgstr "{0} {1} per day, {2}"
 
-#. 0: signed(value.mean ?? 0); 1: daysText(value.rate?.n)
+#. 0: signed(value.mean ?? 0); 1: daysText(value.rate?.n ?? 0)
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 msgid "Net loop correction {0} U/h, {1}"
 msgstr "Net loop correction {0} U/h, {1}"
@@ -26834,7 +26785,7 @@ msgstr "Net loop correction {0} U/h, {1}"
 msgid "No data in this hour"
 msgstr "No data in this hour"
 
-#. 0: signed(hour.mean); 1: daysText(hour.n)
+#. 0: signed(hour.mean); 1: daysText(hour.n ?? 0)
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 msgid "Net loop correction {0} U, {1}"
 msgstr "Net loop correction {0} U, {1}"
@@ -27620,10 +27571,8 @@ msgstr "Max IOB"
 msgid "This figure shows only when the loop reports that max IOB limited a dose. The loop did not report this in this range."
 msgstr "This figure shows only when the loop reports that max IOB limited a dose. The loop did not report this in this range."
 
-#: src/lib/components/alerts/summarizeCondition.svelte.ts
-#: src/lib/components/alerts/wizard/templates.svelte.ts
-#: src/lib/components/reports/custom/workspace/given.svelte.ts
 #: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
+#: src/lib/utils/count-phrases.svelte.ts
 msgid "# minute"
 msgid_plural "# minutes"
 msgstr[0] "# minute"
@@ -27947,7 +27896,7 @@ msgstr "Override, temporary target or exercise includes low \"eating soon\" temp
 msgid "The bias, MAE and n do not include interrupted predictions."
 msgstr "The bias, MAE and n do not include interrupted predictions."
 
-#. 0: hoursText(response.contextLookbackMs)
+#. 0: spanHoursText( response.contextLookbackMs )
 #: src/lib/components/reports/loop-analysis/PredictionAccuracyBody.svelte
 msgid "The context of a prediction is what occurred in the {0} before it. <0/> <1/>"
 msgstr "The context of a prediction is what occurred in the {0} before it. <0/> <1/>"
@@ -28198,7 +28147,7 @@ msgstr "A higher basal rate means more insulin every hour."
 msgid "Insulin sensitivity (ISF)"
 msgstr "Insulin sensitivity (ISF)"
 
-#. 0: (rules?.isfMinimumWindowMs ?? 0) / 3_600_000; 1: hoursText(rules?.isfWindowMs)
+#. 0: (rules?.isfMinimumWindowMs ?? 0) / 3_600_000; 1: spanHoursText(rules?.isfWindowMs)
 #: src/lib/components/reports/loop-analysis/SettingsEvidenceBody.svelte
 msgid "Correction boluses given when glucose was high and steady, with no carbs logged near them. The figure is the glucose decrease in the next {0} to {1}, per unit of insulin that acted."
 msgstr "Correction boluses given when glucose was high and steady, with no carbs logged near them. The figure is the glucose decrease in the next {0} to {1}, per unit of insulin that acted."
@@ -28215,7 +28164,7 @@ msgstr "A higher ISF means that each unit decreases glucose more, so less insuli
 msgid "Carb ratio"
 msgstr "Carb ratio"
 
-#. 0: hoursText(rules?.carbRatioWindowMs)
+#. 0: spanHoursText(rules?.carbRatioWindowMs)
 #: src/lib/components/reports/loop-analysis/SettingsEvidenceBody.svelte
 msgid "Meals logged with carbs and no other event near them. The figure is the grams for each unit of insulin that the meal needed in {0}."
 msgstr "Meals logged with carbs and no other event near them. The figure is the grams for each unit of insulin that the meal needed in {0}."
@@ -28553,12 +28502,12 @@ msgstr "Fasting"
 msgid "An override, temporary target or exercise was active"
 msgstr "An override, temporary target or exercise was active"
 
-#. 0: hoursText(lookbackMs)
+#. 0: spanHoursText(lookbackMs)
 #: src/lib/components/reports/loop-analysis/prediction-labels.svelte.ts
 msgid "Carbs were entered in the {0} before"
 msgstr "Carbs were entered in the {0} before"
 
-#. 0: hoursText(lookbackMs)
+#. 0: spanHoursText(lookbackMs)
 #: src/lib/components/reports/loop-analysis/prediction-labels.svelte.ts
 msgid "A manual bolus in the {0} before, no carbs"
 msgstr "A manual bolus in the {0} before, no carbs"
@@ -28593,12 +28542,7 @@ msgstr "This page shows how much of the time the loop was closed, why it stopped
 msgid "This page compares your profile settings with observations from your data. Speak to your diabetes care team before you change a setting."
 msgstr "This page compares your profile settings with observations from your data. Speak to your diabetes care team before you change a setting."
 
-#: src/lib/components/alerts/summarizeCondition.svelte.ts
-#: src/lib/components/alerts/wizard/templates.svelte.ts
-#: src/lib/components/alerts/wizard/templates.svelte.ts
-#: src/lib/components/reports/custom/workspace/given.svelte.ts
-#: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
-#: src/lib/components/trackers/age.svelte.ts
+#: src/lib/utils/count-phrases.svelte.ts
 msgid "# hour"
 msgid_plural "# hours"
 msgstr[0] "# hour"
@@ -28759,17 +28703,17 @@ msgstr "Outside the report's filters"
 msgid "Not fully inside the range"
 msgstr "Not fully inside the range"
 
-#. 0: hoursText(rules?.basalCarbFreeMs)
+#. 0: spanHoursText(rules?.basalCarbFreeMs)
 #: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
 msgid "Carbs within {0} before, or during"
 msgstr "Carbs within {0} before, or during"
 
-#. 0: hoursText(rules?.basalCarbFreeMs)
+#. 0: spanHoursText(rules?.basalCarbFreeMs)
 #: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
 msgid "Glucose rose as after a meal, within {0} before or during"
 msgstr "Glucose rose as after a meal, within {0} before or during"
 
-#. 0: hoursText(rules?.basalManualBolusFreeMs)
+#. 0: spanHoursText(rules?.basalManualBolusFreeMs)
 #: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
 msgid "A manual bolus within {0} before, or during"
 msgstr "A manual bolus within {0} before, or during"
@@ -28786,7 +28730,7 @@ msgstr "A manual temp basal or a suspend"
 msgid "The pump did not record the basal delivery, and it was different from the schedule"
 msgstr "The pump did not record the basal delivery, and it was different from the schedule"
 
-#. 0: hoursText(rules?.isfCarbFreeBeforeMs); 1: hoursText(rules?.isfMinimumWindowMs)
+#. 0: spanHoursText(rules?.isfCarbFreeBeforeMs); 1: spanHoursText(rules?.isfMinimumWindowMs)
 #: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
 msgid "Carbs from {0} before to {1} after"
 msgstr "Carbs from {0} before to {1} after"
@@ -30908,12 +30852,8 @@ msgstr "You do not have permission to change Do not disturb. Contact your tenant
 msgid "Active alerts"
 msgstr "Active alerts"
 
-#. 0: minutes
-#. 0: minutes
-#: src/lib/components/alerts/AlertBanner.svelte
-#: src/lib/components/alerts/CriticalAlertTakeover.svelte
-msgid "Snooze for {0} minutes"
-msgstr "Snooze for {0} minutes"
+#~ msgid "Snooze for {0} minutes"
+#~ msgstr "Snooze for {0} minutes"
 
 #: src/lib/components/alerts/AlertBanner.svelte
 #: src/lib/components/alerts/CriticalAlertTakeover.svelte
@@ -31182,35 +31122,23 @@ msgstr "We will connect to the Nightscout site and copy its history across. The 
 msgid "What can they do?"
 msgstr "What can they do?"
 
-#. 0: insulin; 1: hours
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
-msgid "Nocturne uses the action time of {0}, {1} hours, for insulin on board and predictions, in place of the value in your profile. It does not change your pump or AID app. You can change the time in <0>patient settings</0>. Check it with your care team."
-msgstr "Nocturne uses the action time of {0}, {1} hours, for insulin on board and predictions, in place of the value in your profile. It does not change your pump or AID app. You can change the time in <0>patient settings</0>. Check it with your care team."
+#~ msgid "Nocturne uses the action time of {0}, {1} hours, for insulin on board and predictions, in place of the value in your profile. It does not change your pump or AID app. You can change the time in <0>patient settings</0>. Check it with your care team."
+#~ msgstr "Nocturne uses the action time of {0}, {1} hours, for insulin on board and predictions, in place of the value in your profile. It does not change your pump or AID app. You can change the time in <0>patient settings</0>. Check it with your care team."
 
-#. 0: insulin; 1: hours; 2: voice.name; 3: voice.name
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
-msgid "Nocturne uses the action time of {0}, {1} hours, for insulin on board and predictions, in place of the value in {2}'s profile. It does not change {3}'s pump or AID app. You can change the time in <0>patient settings</0>. Check it with the care team."
-msgstr "Nocturne uses the action time of {0}, {1} hours, for insulin on board and predictions, in place of the value in {2}'s profile. It does not change {3}'s pump or AID app. You can change the time in <0>patient settings</0>. Check it with the care team."
+#~ msgid "Nocturne uses the action time of {0}, {1} hours, for insulin on board and predictions, in place of the value in {2}'s profile. It does not change {3}'s pump or AID app. You can change the time in <0>patient settings</0>. Check it with the care team."
+#~ msgstr "Nocturne uses the action time of {0}, {1} hours, for insulin on board and predictions, in place of the value in {2}'s profile. It does not change {3}'s pump or AID app. You can change the time in <0>patient settings</0>. Check it with the care team."
 
-#. 0: insulin; 1: hours
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
-msgid "Nocturne uses the action time of {0}, {1} hours, for insulin on board and predictions, in place of the profile's value. It does not change the pump or AID app. You can change the time in <0>patient settings</0>. Check it with the care team."
-msgstr "Nocturne uses the action time of {0}, {1} hours, for insulin on board and predictions, in place of the profile's value. It does not change the pump or AID app. You can change the time in <0>patient settings</0>. Check it with the care team."
+#~ msgid "Nocturne uses the action time of {0}, {1} hours, for insulin on board and predictions, in place of the profile's value. It does not change the pump or AID app. You can change the time in <0>patient settings</0>. Check it with the care team."
+#~ msgstr "Nocturne uses the action time of {0}, {1} hours, for insulin on board and predictions, in place of the profile's value. It does not change the pump or AID app. You can change the time in <0>patient settings</0>. Check it with the care team."
 
-#. 0: hours
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
-msgid "Your profile is managed by another app, so Nocturne uses its action time, {0} hours, for insulin on board and predictions."
-msgstr "Your profile is managed by another app, so Nocturne uses its action time, {0} hours, for insulin on board and predictions."
+#~ msgid "Your profile is managed by another app, so Nocturne uses its action time, {0} hours, for insulin on board and predictions."
+#~ msgstr "Your profile is managed by another app, so Nocturne uses its action time, {0} hours, for insulin on board and predictions."
 
-#. 0: voice.name; 1: hours
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
-msgid "{0}'s profile is managed by another app, so Nocturne uses its action time, {1} hours, for insulin on board and predictions."
-msgstr "{0}'s profile is managed by another app, so Nocturne uses its action time, {1} hours, for insulin on board and predictions."
+#~ msgid "{0}'s profile is managed by another app, so Nocturne uses its action time, {1} hours, for insulin on board and predictions."
+#~ msgstr "{0}'s profile is managed by another app, so Nocturne uses its action time, {1} hours, for insulin on board and predictions."
 
-#. 0: hours
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
-msgid "The profile is managed by another app, so Nocturne uses its action time, {0} hours, for insulin on board and predictions."
-msgstr "The profile is managed by another app, so Nocturne uses its action time, {0} hours, for insulin on board and predictions."
+#~ msgid "The profile is managed by another app, so Nocturne uses its action time, {0} hours, for insulin on board and predictions."
+#~ msgstr "The profile is managed by another app, so Nocturne uses its action time, {0} hours, for insulin on board and predictions."
 
 #. 0: insulin
 #: src/lib/components/patient/InsulinActionTimeNote.svelte
@@ -31226,20 +31154,14 @@ msgstr "That value is used instead of the action time of {0}."
 #~ msgid "No action time is set in the profile, so Nocturne uses the default of {0} hours for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
 #~ msgstr "No action time is set in the profile, so Nocturne uses the default of {0} hours for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
 
-#. 0: hours
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
-msgid "Nocturne uses the action time in your profile, {0} hours, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
-msgstr "Nocturne uses the action time in your profile, {0} hours, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
+#~ msgid "Nocturne uses the action time in your profile, {0} hours, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
+#~ msgstr "Nocturne uses the action time in your profile, {0} hours, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
 
-#. 0: voice.name; 1: hours
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
-msgid "Nocturne uses the action time in {0}'s profile, {1} hours, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
-msgstr "Nocturne uses the action time in {0}'s profile, {1} hours, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
+#~ msgid "Nocturne uses the action time in {0}'s profile, {1} hours, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
+#~ msgstr "Nocturne uses the action time in {0}'s profile, {1} hours, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
 
-#. 0: hours
-#: src/lib/components/patient/InsulinActionTimeNote.svelte
-msgid "Nocturne uses the action time in the profile, {0} hours, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
-msgstr "Nocturne uses the action time in the profile, {0} hours, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
+#~ msgid "Nocturne uses the action time in the profile, {0} hours, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
+#~ msgstr "Nocturne uses the action time in the profile, {0} hours, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
 
 #~ msgid "Until your therapy settings are set up, Nocturne uses the default of {0} hours for insulin on board and predictions, not the action time of {1}."
 #~ msgstr "Until your therapy settings are set up, Nocturne uses the default of {0} hours for insulin on board and predictions, not the action time of {1}."
@@ -31968,10 +31890,8 @@ msgstr "{0} reservoir"
 #~ msgid "{0}: typically worn for {1} days"
 #~ msgstr "{0}: typically worn for {1} days"
 
-#. 0: offer.deviceName; 1: hours
-#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
-msgid "{0}: typically worn for {1} hours"
-msgstr "{0}: typically worn for {1} hours"
+#~ msgid "{0}: typically worn for {1} hours"
+#~ msgstr "{0}: typically worn for {1} hours"
 
 #~ msgid "{0}: typically worn for {1} days and {2} hours"
 #~ msgstr "{0}: typically worn for {1} days and {2} hours"
@@ -36908,10 +36828,8 @@ msgstr "This downloads {0} from {1} up to now. It runs while you wait and can ta
 msgid "Days of data are counted on UTC days."
 msgstr "Days of data are counted on UTC days."
 
-#. 0: daysOfData; 1: daysOfData === 1 ? "day" \\: "days"; 2: reliability.recommendedMinimumDays ?? 14
-#: src/lib/components/reports/ReliabilityBadge.svelte
-msgid "Based on {0} {1} of data ({2} recommended) <0/>"
-msgstr "Based on {0} {1} of data ({2} recommended) <0/>"
+#~ msgid "Based on {0} {1} of data ({2} recommended) <0/>"
+#~ msgstr "Based on {0} {1} of data ({2} recommended) <0/>"
 
 #: src/routes/(authenticated)/reports/+page.svelte
 msgid "Time in a personal target range that changes through the day is not shown. Days of data are counted on UTC days."
@@ -37138,7 +37056,7 @@ msgstr "Glucose rising at least {0}"
 #~ msgid "Glucose changing at least {0}"
 #~ msgstr "Glucose changing at least {0}"
 
-#. 0: opSymbol(p.operator); 1: formatDuration(p.minutes ?? 0)
+#. 0: opSymbol(p.operator); 1: minutesText(p.minutes ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "Sensor data age {0} {1}"
 msgstr "Sensor data age {0} {1}"
@@ -37166,22 +37084,22 @@ msgstr "Carbs on board {0} {1} g"
 msgid "Reservoir {0} {1} U"
 msgstr "Reservoir {0} {1} U"
 
-#. 0: opSymbol(p.operator); 1: formatDuration(p.minutes ?? 0)
+#. 0: opSymbol(p.operator); 1: minutesText(p.minutes ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "Site age {0} {1}"
 msgstr "Site age {0} {1}"
 
-#. 0: opSymbol(p.operator); 1: formatDuration(p.minutes ?? 0)
+#. 0: opSymbol(p.operator); 1: minutesText(p.minutes ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "Sensor age {0} {1}"
 msgstr "Sensor age {0} {1}"
 
-#. 0: opSymbol(p.operator); 1: formatMinutes(p.minutes ?? 0)
+#. 0: opSymbol(p.operator); 1: minutesText(p.minutes ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "Loop stale {0} {1}"
 msgstr "Loop stale {0} {1}"
 
-#. 0: opSymbol(p.operator); 1: formatMinutes(p.minutes ?? 0)
+#. 0: opSymbol(p.operator); 1: minutesText(p.minutes ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "Loop enaction stale {0} {1}"
 msgstr "Loop enaction stale {0} {1}"
@@ -37228,7 +37146,7 @@ msgstr "Do not disturb on"
 msgid "Do not disturb off"
 msgstr "Do not disturb off"
 
-#. 0: formatMinutes(p.timeout_minutes ?? 0)
+#. 0: minutesText(p.timeout_minutes ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "No data for at least {0}"
 msgstr "No data for at least {0}"
@@ -37238,12 +37156,12 @@ msgstr "No data for at least {0}"
 msgid "Glucose range: {0}"
 msgstr "Glucose range: {0}"
 
-#. 0: opSymbol(p.operator); 1: formatMinutes(p.minutes ?? 0)
+#. 0: opSymbol(p.operator); 1: minutesText(p.minutes ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "Time since last carb {0} {1}"
 msgstr "Time since last carb {0} {1}"
 
-#. 0: opSymbol(p.operator); 1: formatMinutes(p.minutes ?? 0)
+#. 0: opSymbol(p.operator); 1: minutesText(p.minutes ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "Time since last bolus {0} {1}"
 msgstr "Time since last bolus {0} {1}"
@@ -37266,7 +37184,7 @@ msgstr "No sleep session active"
 msgid "Tracker age {0} {1}"
 msgstr "Tracker age {0} {1}"
 
-#. 0: chip; 1: formatMinutes(minutes)
+#. 0: chip; 1: minutesText(minutes)
 #. 0: name; 1: minutesText(draft.waitMinutes)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 #: src/lib/components/alerts/wizard/templates.svelte.ts
@@ -40938,7 +40856,7 @@ msgstr "Transmitter voltage B {0} {1}"
 msgid "Transmitter resistance {0} {1}"
 msgstr "Transmitter resistance {0} {1}"
 
-#. 0: opSymbol(operator); 1: formatDays(value ?? 0)
+#. 0: opSymbol(operator); 1: daysText(value ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "Transmitter age {0} {1}"
 msgstr "Transmitter age {0} {1}"
@@ -43492,7 +43410,7 @@ msgstr "{0} is on the chart."
 msgid "{0} is off the chart."
 msgstr "{0} is off the chart."
 
-#. 0: daysText(e.upTo)
+#. 0: wholeDaysText(e.upTo)
 #: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
 msgid "Up to {0}"
 msgstr "Up to {0}"
@@ -43511,7 +43429,7 @@ msgstr "Star {0}"
 msgid "Add as a new chart"
 msgstr "Add as a new chart"
 
-#. 0: daysText(source.placeInRange(id, e.otherLenses[0]) ?? 0)
+#. 0: wholeDaysText(source.placeInRange(id, e.otherLenses[0]) ?? 0)
 #: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
 msgid "The view shows at most {0} with this signal."
 msgstr "The view shows at most {0} with this signal."
@@ -43551,7 +43469,7 @@ msgstr "{0} signals need"
 msgid "Use {0}"
 msgstr "Use {0}"
 
-#. 0: need.signals.length === 1 ? "1 signal needs" \\: `${need.signals.length} signals need`; 1: daysText(need.hours)
+#. 0: need.signals.length === 1 ? "1 signal needs" \\: `${need.signals.length} signals need`; 1: wholeDaysText(need.hours)
 #: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
 msgid "{0} {1} or less."
 msgstr "{0} {1} or less."
@@ -43912,14 +43830,14 @@ msgstr "You cannot read the data for a table."
 msgid "You cannot read the data for a comparison."
 msgstr "You cannot read the data for a comparison."
 
-#. 0: signalLabel(id); 1: daysText(limit); 2: lastRangeText(own, this.#vocab.rangePresets)
+#. 0: signalLabel(id); 1: wholeDaysText(limit); 2: lastRangeText(own, this.#vocab.rangePresets)
 #: src/lib/components/reports/custom/workspace/report.svelte.ts
 msgid "{0} covers at most {1}, so this chart shows {2}."
 msgstr "{0} covers at most {1}, so this chart shows {2}."
 
-#. 0: this.blockTitle(block).trim() || this.caption(block); 1: daysText(max)
-#. 0: this.sourceLabel(block); 1: daysText(dataset.maxRangeHours)
-#. 0: signalLabel(limit.by); 1: daysText(limit.hours)
+#. 0: this.blockTitle(block).trim() || this.caption(block); 1: wholeDaysText(max)
+#. 0: this.sourceLabel(block); 1: wholeDaysText(dataset.maxRangeHours)
+#. 0: signalLabel(limit.by); 1: wholeDaysText(limit.hours)
 #: src/lib/components/reports/custom/workspace/report.svelte.ts
 #: src/lib/components/reports/custom/workspace/report.svelte.ts
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
@@ -44016,7 +43934,7 @@ msgstr "Undo"
 msgid "As saved"
 msgstr "As saved"
 
-#. 0: daysText(max)
+#. 0: wholeDaysText(max)
 #: src/lib/components/reports/custom/workspace/viewer-range.svelte.ts
 msgid "This report shows at most {0}."
 msgstr "This report shows at most {0}."
@@ -44033,7 +43951,7 @@ msgstr "Nothing in the saved report changes."
 msgid "There is no data after today. Choose a first date of today or before."
 msgstr "There is no data after today. Choose a first date of today or before."
 
-#. 0: daysText(max)
+#. 0: wholeDaysText(max)
 #: src/lib/components/reports/custom/workspace/viewer-range.svelte.ts
 msgid "This report shows at most {0}. Choose fewer days."
 msgstr "This report shows at most {0}. Choose fewer days."
@@ -45064,7 +44982,7 @@ msgstr "A chart has at most {0} groups of events."
 msgid "A chart has at most {0} groups of days."
 msgstr "A chart has at most {0} groups of days."
 
-#. 0: daysText(limit.hours)
+#. 0: wholeDaysText(limit.hours)
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 msgid "A report covers at most {0}."
 msgstr "A report covers at most {0}."
@@ -46515,7 +46433,9 @@ msgid "the last carbs {0} to {1} before"
 msgstr "the last carbs {0} to {1} before"
 
 #. 0: rangeLabel(preset.id)
-#. 0: plural(hours / 24, ["# day", "# days"])
+#. 0: daysText(hours / 24)
+#. 0: hoursText(hours)
+#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 msgid "over the last {0}"
@@ -46524,10 +46444,8 @@ msgstr "over the last {0}"
 #~ msgid "over the last {0} days"
 #~ msgstr "over the last {0} days"
 
-#. 0: hours
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
-msgid "over the last {0} hours"
-msgstr "over the last {0} hours"
+#~ msgid "over the last {0} hours"
+#~ msgstr "over the last {0} hours"
 
 #. 0: formatList(left)
 #. 0: formatList(left)
@@ -48531,7 +48449,7 @@ msgstr "Glucose below {0}"
 msgid "Glucose above {0}"
 msgstr "Glucose above {0}"
 
-#. 0: forecastChip(p); 1: opSymbol(p.operator); 2: limitPhrase(p); 3: formatMinutes(p.within_minutes ?? 0)
+#. 0: forecastChip(p); 1: opSymbol(p.operator); 2: limitPhrase(p); 3: minutesText(p.within_minutes ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "{0} {1} {2} in {3}"
 msgstr "{0} {1} {2} in {3}"
@@ -49003,12 +48921,8 @@ msgstr "Select the pills that show next to the glucose value. Drag a pill to cha
 msgid "Show fewer"
 msgstr "Show fewer"
 
-#. 0: daysOption
-#. 0: days
-#: src/lib/components/ui/date-range-picker.svelte
-#: src/routes/(authenticated)/time-spans/+page.svelte
-msgid "{0}d<0/>"
-msgstr "{0}d<0/>"
+#~ msgid "{0}d<0/>"
+#~ msgstr "{0}d<0/>"
 
 #: src/routes/(authenticated)/time-spans/+page.svelte
 msgid "See when your profile changed."
@@ -52034,7 +51948,9 @@ msgid "The last carbs {0} to {1} before"
 msgstr "The last carbs {0} to {1} before"
 
 #. 0: rangeLabel(preset.id)
-#. 0: plural(hours / 24, ["# day", "# days"])
+#. 0: daysText(hours / 24)
+#. 0: hoursText(hours)
+#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 msgid "the last {0}"
@@ -52043,10 +51959,8 @@ msgstr "the last {0}"
 #~ msgid "the last {0} days"
 #~ msgstr "the last {0} days"
 
-#. 0: hours
-#: src/lib/components/reports/custom/workspace/workspace.svelte.ts
-msgid "the last {0} hours"
-msgstr "the last {0} hours"
+#~ msgid "the last {0} hours"
+#~ msgstr "the last {0} hours"
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "Historical sync is not supported for this connector."
@@ -52251,7 +52165,7 @@ msgstr "The number or percent of readings in a time window that are above or bel
 msgid "Recent glucose readings"
 msgstr "Recent glucose readings"
 
-#. 0: formatMinutes(p.window_minutes ?? 0); 1: opSymbol(p.operator); 2: bgDelta(p.value ?? 0); 3: bgLabel()
+#. 0: minutesText(p.window_minutes ?? 0); 1: opSymbol(p.operator); 2: bgDelta(p.value ?? 0); 3: bgLabel()
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "Glucose change in {0} {1} {2} {3}"
 msgstr "Glucose change in {0} {1} {2} {3}"
@@ -54065,19 +53979,15 @@ msgstr "Let viewers snooze alerts"
 msgid "The clock did not do this. Try again."
 msgstr "The clock did not do this. Try again."
 
-#. 0: minutes
-#: src/lib/components/clock/ClockAlertBand.svelte
-msgid "Snoozed for all people for {0} minutes."
-msgstr "Snoozed for all people for {0} minutes."
+#~ msgid "Snoozed for all people for {0} minutes."
+#~ msgstr "Snoozed for all people for {0} minutes."
 
 #: src/lib/components/clock/ClockAlertBand.svelte
 msgid "Acknowledged for all people."
 msgstr "Acknowledged for all people."
 
-#. 0: minutes
-#: src/lib/components/clock/ClockAlertBand.svelte
-msgid "Hold to snooze for {0} minutes"
-msgstr "Hold to snooze for {0} minutes"
+#~ msgid "Hold to snooze for {0} minutes"
+#~ msgstr "Hold to snooze for {0} minutes"
 
 #: src/lib/components/clock/ClockAlertBand.svelte
 msgid "Hold to acknowledge"
@@ -54104,10 +54014,8 @@ msgstr "Set up a screen"
 msgid "A person at this clock can hold a button to snooze an alert. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
 msgstr "A person at this clock can hold a button to snooze an alert. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
 
-#. 0: snoozeMinutes
-#: src/lib/components/clock-builder/DisplaySettings.svelte
-msgid "A person at this clock can hold a button to snooze an alert for {0} minutes. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
-msgstr "A person at this clock can hold a button to snooze an alert for {0} minutes. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
+#~ msgid "A person at this clock can hold a button to snooze an alert for {0} minutes. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
+#~ msgstr "A person at this clock can hold a button to snooze an alert for {0} minutes. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
 
 #: src/lib/components/clock-builder/DisplaySettings.svelte
 msgid "It cannot stop an alert."
@@ -54170,10 +54078,8 @@ msgstr "The clock does not offer acknowledge now. {0}"
 msgid "A person can hold a button to snooze the alert."
 msgstr "A person can hold a button to snooze the alert."
 
-#. 0: snoozeMinutes
-#: src/lib/components/clock/ClockScreenSetupDialog.svelte
-msgid "A person can hold a button to snooze the alert for {0} minutes for each press."
-msgstr "A person can hold a button to snooze the alert for {0} minutes for each press."
+#~ msgid "A person can hold a button to snooze the alert for {0} minutes for each press."
+#~ msgstr "A person can hold a button to snooze the alert for {0} minutes for each press."
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "<0/> Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed."
@@ -55576,20 +55482,20 @@ msgstr[1] "Your average change interval is # days"
 msgid "Data collected from {0} device{1} over {2}"
 msgstr "Data collected from {0} device{1} over {2}"
 
-#. 0: offer.deviceName; 1: plural(days, ["# day", "# days"])
+#. 0: offer.deviceName; 1: daysText(days)
 #: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 msgid "{0}: no rated wear time. The tracker uses a typical wear time of {1}."
 msgstr "{0}: no rated wear time. The tracker uses a typical wear time of {1}."
 
-#. 0: offer.deviceName; 1: plural(days, ["# day", "# days"])
+#. 0: offer.deviceName; 1: daysText(days)
+#. 0: offer.deviceName; 1: hoursText(hours)
+#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 #: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 msgid "{0}: typically worn for {1}"
 msgstr "{0}: typically worn for {1}"
 
-#. 0: offer.deviceName; 1: plural(days, ["# day", "# days"]); 2: hours
-#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
-msgid "{0}: typically worn for {1} and {2} hours"
-msgstr "{0}: typically worn for {1} and {2} hours"
+#~ msgid "{0}: typically worn for {1} and {2} hours"
+#~ msgstr "{0}: typically worn for {1} and {2} hours"
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 msgid "Meter readings"
@@ -55598,3 +55504,97 @@ msgstr "Meter readings"
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 msgid "Nocturne alerts"
 msgstr "Nocturne alerts"
+
+#. 0: daysText(days)
+#: src/routes/(authenticated)/reports/+layout.svelte
+msgid "Last {0}"
+msgstr "Last {0}"
+
+#. 0: daysOption
+#. 0: days
+#: src/lib/components/ui/date-range-picker.svelte
+#: src/routes/(authenticated)/time-spans/+page.svelte
+msgid "{0}d <0/>"
+msgstr "{0}d <0/>"
+
+#. 0: minutesText(minutes)
+#. 0: minutesText(minutes)
+#: src/lib/components/alerts/AlertBanner.svelte
+#: src/lib/components/alerts/CriticalAlertTakeover.svelte
+msgid "Snooze for {0}"
+msgstr "Snooze for {0}"
+
+#. 0: minutesText(minutes)
+#: src/lib/components/clock/ClockAlertBand.svelte
+msgid "Snoozed for all people for {0}."
+msgstr "Snoozed for all people for {0}."
+
+#. 0: minutesText(minutes)
+#: src/lib/components/clock/ClockAlertBand.svelte
+msgid "Hold to snooze for {0}"
+msgstr "Hold to snooze for {0}"
+
+#. 0: minutesText( snoozeMinutes )
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "A person can hold a button to snooze the alert for {0} for each press."
+msgstr "A person can hold a button to snooze the alert for {0} for each press."
+
+#. 0: minutesText(snoozeMinutes)
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "A person at this clock can hold a button to snooze an alert for {0}. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
+msgstr "A person at this clock can hold a button to snooze an alert for {0}. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock."
+
+#. 0: insulin; 1: duration
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "Nocturne uses the action time of {0}, {1}, for insulin on board and predictions, in place of the value in your profile. It does not change your pump or AID app. You can change the time in <0>patient settings</0>. Check it with your care team."
+msgstr "Nocturne uses the action time of {0}, {1}, for insulin on board and predictions, in place of the value in your profile. It does not change your pump or AID app. You can change the time in <0>patient settings</0>. Check it with your care team."
+
+#. 0: insulin; 1: duration; 2: voice.name; 3: voice.name
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "Nocturne uses the action time of {0}, {1}, for insulin on board and predictions, in place of the value in {2}'s profile. It does not change {3}'s pump or AID app. You can change the time in <0>patient settings</0>. Check it with the care team."
+msgstr "Nocturne uses the action time of {0}, {1}, for insulin on board and predictions, in place of the value in {2}'s profile. It does not change {3}'s pump or AID app. You can change the time in <0>patient settings</0>. Check it with the care team."
+
+#. 0: insulin; 1: duration
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "Nocturne uses the action time of {0}, {1}, for insulin on board and predictions, in place of the profile's value. It does not change the pump or AID app. You can change the time in <0>patient settings</0>. Check it with the care team."
+msgstr "Nocturne uses the action time of {0}, {1}, for insulin on board and predictions, in place of the profile's value. It does not change the pump or AID app. You can change the time in <0>patient settings</0>. Check it with the care team."
+
+#. 0: duration
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "Your profile is managed by another app, so Nocturne uses its action time, {0}, for insulin on board and predictions."
+msgstr "Your profile is managed by another app, so Nocturne uses its action time, {0}, for insulin on board and predictions."
+
+#. 0: voice.name; 1: duration
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "{0}'s profile is managed by another app, so Nocturne uses its action time, {1}, for insulin on board and predictions."
+msgstr "{0}'s profile is managed by another app, so Nocturne uses its action time, {1}, for insulin on board and predictions."
+
+#. 0: duration
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "The profile is managed by another app, so Nocturne uses its action time, {0}, for insulin on board and predictions."
+msgstr "The profile is managed by another app, so Nocturne uses its action time, {0}, for insulin on board and predictions."
+
+#. 0: duration
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "Nocturne uses the action time in your profile, {0}, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
+msgstr "Nocturne uses the action time in your profile, {0}, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
+
+#. 0: voice.name; 1: duration
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "Nocturne uses the action time in {0}'s profile, {1}, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
+msgstr "Nocturne uses the action time in {0}'s profile, {1}, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
+
+#. 0: duration
+#: src/lib/components/patient/InsulinActionTimeNote.svelte
+msgid "Nocturne uses the action time in the profile, {0}, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
+msgstr "Nocturne uses the action time in the profile, {0}, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
+
+#. 0: daysText(daysOfData); 1: reliability.recommendedMinimumDays ?? 14
+#: src/lib/components/reports/ReliabilityBadge.svelte
+msgid "Based on {0} of data ({1} recommended) <0/>"
+msgstr "Based on {0} of data ({1} recommended) <0/>"
+
+#. 0: offer.deviceName; 1: daysText(days); 2: hoursText(hours)
+#: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
+msgid "{0}: typically worn for {1} and {2}"
+msgstr "{0}: typically worn for {1} and {2}"
