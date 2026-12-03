@@ -37,6 +37,7 @@ import {
 import {
   columnQuotas,
   countHistogram,
+  countScale,
   dateMatch,
   fiveInARow,
   noonMidnight,
@@ -484,5 +485,31 @@ describe("the count histogram", () => {
     const targets = countHistogram({ lo: 70, hi: 180, steps: 1 }, year, (v) => v, [110])(ctx(makeDots(10)));
     expect(placed(targets)).toHaveLength(8);
     expect(lit(targets)).toHaveLength(5);
+  });
+
+  it("takes its scale from the counts the API sent", () => {
+    expect(countScale({ histogramFrom: 2.2, histogramStep: 0.1, counts: new Array<number>(145).fill(0) }, 10)).toEqual({
+      lo: 2.2,
+      hi: 16.6,
+      steps: 10,
+    });
+    expect(countScale({ histogramFrom: 54, histogramStep: 1, counts: new Array<number>(147).fill(0) }, 1)).toEqual({
+      lo: 54,
+      hi: 200,
+      steps: 1,
+    });
+  });
+
+  it("lights a favourite above 11.0 mmol/L with dots in its column", () => {
+    // Counts from 3.0 to 12.4 mmol/L, the most of them at 11.4.
+    const counts = Array.from({ length: 95 }, (_, k) => 20 + (k % 7));
+    counts[84] = 400;
+    const year = { histogramFrom: 3, histogramStep: 0.1, counts };
+    const scale = countScale(year, 10);
+    expect(scale.hi).toBe(12.4);
+    const targets = countHistogram(scale, year, (v) => v * MGDL_PER_MMOL, [11.4])(ctx(makeDots(100)));
+    const columnOf = (x: number) => Math.round((x / 300) * counts.length - 0.5);
+    expect(lit(targets).length).toBeGreaterThan(0);
+    expect(new Set(lit(targets).map((t) => columnOf(t.x)))).toEqual(new Set([84]));
   });
 });

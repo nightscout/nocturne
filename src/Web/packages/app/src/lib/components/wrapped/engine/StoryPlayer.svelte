@@ -187,7 +187,7 @@
 <svelte:window onkeydown={keyDown} />
 <svelte:document onvisibilitychange={() => (hidden = document.hidden)} />
 
-<div class="wrapped-story dark" data-sky={look.sky.light > 0.5 ? "dawn" : "night"} style:--chapter-accent={look.accent}>
+<div class="wrapped-story dark" data-sky={look.sky.light >= 0.25 ? "dawn" : "night"} style:--chapter-accent={look.accent}>
   <Sky chapter={entry?.chapter ?? "Cover"} />
   <DotField slide={entry} {dots} {days} {rangeLowMgdl} {rangeHighMgdl} light={look.sky.light} {registry} />
 

@@ -13,7 +13,7 @@
   import { BACK, backX, recoveries } from "../formations/formations.js";
   import { growthDotsPerPoint, growthFocus, growthWaffle } from "../formations/growth-formations.js";
   import SlideBody from "./SlideBody.svelte";
-  import { growthFigureName } from "./names.svelte.js";
+  import { growthFigureName, minutesText } from "./names.svelte.js";
   import { glucoseText, numberText, storyView } from "./story-format.js";
 
   interface Props {
@@ -78,10 +78,10 @@
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">Lows happen. You came back from <em>{numberText(back.lows ?? 0)}</em> of them.</p>
     <div class="plot back" use:plot={{ slide: entry, build: recoveries(back.recoveries ?? []) }}>
-      <div class="typical wrapped-rise left-(--left)" style:--d="2200ms" style:--left="{backX(median) * 100}%"><span>{numberText(median)} min</span></div>
+      <div class="typical wrapped-rise left-(--left)" style:--d="2200ms" style:--left="{backX(median) * 100}%"><span>{minutesText(median)}</span></div>
       <div class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
         {#each [0, 30, 60, 90] as m (m)}
-          <span class="left-(--left)" style:--left="{backX(m) * 100}%">{m === BACK.max ? `${m}+ min` : `${m} min`}</span>
+          <span class="left-(--left)" style:--left="{backX(m) * 100}%">{minutesText(m, m === BACK.max)}</span>
         {/each}
       </div>
     </div>

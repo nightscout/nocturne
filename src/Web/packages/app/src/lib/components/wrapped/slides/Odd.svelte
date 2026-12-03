@@ -22,7 +22,7 @@
     vessel,
     vesselFor,
   } from "../formations/odd-formations.js";
-  import { countHistogram, fineX, type FineScale } from "../formations/trivia-formations.js";
+  import { countHistogram, countScale, fineX, ticksOn } from "../formations/trivia-formations.js";
   import SlideBody from "./SlideBody.svelte";
   import { landmarkName, routeName, vesselName, zonePlace } from "./names.svelte.js";
   import {
@@ -54,11 +54,8 @@
   const mgdl = $derived(isMgdl(view.unit));
   const toMgdl = $derived((v: number) => shownToMgdl(v, view.unit));
 
-  /** The favourite's histogram: every value the unit shows across the usual sensor range. */
-  const FAVOURITE: Record<"mmol" | "mgdl", FineScale & { ticks: number[] }> = {
-    mmol: { lo: 2.2, hi: 16.6, steps: 10, ticks: [3.9, 6, 10, 14] },
-    mgdl: { lo: 40, hi: 300, steps: 1, ticks: [70, 100, 180, 250] },
-  };
+  /** The favourite histogram's axis, where the API's counts reach. */
+  const FAVOURITE_TICKS = { mmol: [3.9, 6, 10, 14, 18], mgdl: [70, 100, 180, 250, 300] };
 
   /** The vessel's sides and bottom, just outside the box its dots fill. */
   const vesselPath = (() => {
@@ -76,12 +73,12 @@
 
 {#if slide.kind === WrappedSlideKind.Favourite && slide.favourite}
   {@const fav = slide.favourite}
-  {@const scale = FAVOURITE[mgdl ? "mgdl" : "mmol"]}
+  {@const scale = countScale(fav, mgdl ? 1 : 10)}
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">Your glucose's favorite number was <em>{shownText(fav.value ?? 0, view.unit)} {view.unitLabel}</em>.</p>
     <div class="plot hist" use:plot={{ slide: entry, build: countHistogram(scale, fav, toMgdl, [fav.value ?? 0]) }}>
       <div class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
-        {#each scale.ticks as v (v)}<span class="left-(--left)" style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span>{/each}
+        {#each ticksOn(scale, FAVOURITE_TICKS[mgdl ? "mgdl" : "mmol"]) as v (v)}<span class="left-(--left)" style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span>{/each}
       </div>
     </div>
     <p class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1700ms">

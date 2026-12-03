@@ -28,6 +28,23 @@ export interface FineScale {
  */
 export type YearCounts = Pick<WrappedFavouritePayload, "histogramFrom" | "histogramStep" | "counts">;
 
+/**
+ * The scale of the counts the API sent: a column per value from `histogramFrom`, one
+ * `histogramStep` apart, to the last count. `steps` is the unit's columns per whole unit (10 or 1),
+ * for a payload without a step.
+ */
+export function countScale(year: YearCounts | undefined, steps: number): FineScale {
+  const step = year?.histogramStep || 1 / steps;
+  const per = Math.round(1 / step);
+  const lo = year?.histogramFrom ?? 0;
+  const columns = Math.max(1, year?.counts?.length ?? 0);
+  return { lo, hi: Math.round((lo + (columns - 1) * step) * per) / per, steps: per };
+}
+
+/** The ticks of `candidates` that fall on the scale. */
+export const ticksOn = (scale: FineScale, candidates: readonly number[]) =>
+  candidates.filter((v) => v >= scale.lo && v <= scale.hi);
+
 const columnsOf = (scale: FineScale) => Math.round((scale.hi - scale.lo) * scale.steps) + 1;
 const columnOf = (scale: FineScale, v: number) => Math.round((v - scale.lo) * scale.steps);
 const valueOf = (scale: FineScale, column: number) => scale.lo + column / scale.steps;
