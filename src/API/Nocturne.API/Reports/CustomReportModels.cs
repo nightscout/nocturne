@@ -34,6 +34,25 @@ public sealed record CustomReport(
     IReadOnlyList<CustomReportSpecError> Errors,
     bool CanEdit);
 
+/// <summary>
+/// A run of one of the server's templates (<see cref="ReportTemplates"/>) over a range in place of its own: the last
+/// <paramref name="Hours"/>, or <paramref name="From"/> to <paramref name="To"/>; neither keeps the template's.
+/// </summary>
+/// <param name="Units">The glucose unit to write values in, <c>mg/dl</c> or <c>mmol</c>: the viewer's; the tenant's when null.</param>
+public sealed record CustomReportTemplateRun(int? Hours, DateTimeOffset? From, DateTimeOffset? To, string? Units)
+{
+    /// <summary>The units a template run may be asked for, as the web app names them.</summary>
+    public static readonly IReadOnlyList<string> UnitNames = ["mg/dl", "mmol"];
+
+    /// <summary>Whether the run is in mmol/L, false for mg/dL, null for the tenant's unit or a unit not known.</summary>
+    internal bool? UseMmol => Units switch
+    {
+        "mmol" => true,
+        "mg/dl" => false,
+        _ => null,
+    };
+}
+
 /// <summary>A spec to run.</summary>
 public sealed record CustomReportRunRequest
 {
