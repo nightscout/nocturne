@@ -38,7 +38,7 @@
     units: "mg/dL",
     icon: DEFAULT_PROFILE_ICON,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    dia: 4,
+    dia: null,
     carbs_hr: 20,
   });
 

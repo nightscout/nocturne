@@ -301,6 +301,50 @@ public class IobCobSeriesTests
     }
 
     [Fact]
+    public void ADiaOverTheActingLookback_ReachesABolusPastIt()
+    {
+        var timeline = new TherapyTimeline([new TherapySegment(TimelineStart, Now + 1, SnapshotWithDia(10))]);
+        var bolus = BolusAt(Now - 8 * 60 * Minute - 30 * Minute);
+
+        var tick = IobCobSeries.Build(
+                Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, [bolus], [], [], PumpSuspensions.None,
+                timeline, Flat(1.0), null, Now, Now, Now, 5 * Minute)
+            .Single();
+
+        var expected = Calculator.CalcBolus(bolus, timeline.SnapshotAt(Now), Now).IobContrib;
+        Assert.True(expected > 0);
+        Assert.Equal(Math.Round(expected, 3), tick.Iob!.Value, 9);
+    }
+
+    [Fact]
+    public void WhenNoSegmentOverlapsTheRange_TheLastSegmentsDiaSizesTheLookback()
+    {
+        var rangeStart = Now - 60 * Minute;
+        var timeline = new TherapyTimeline([new TherapySegment(TimelineStart, rangeStart, SnapshotWithDia(10))]);
+        var bolus = BolusAt(Now - 8 * 60 * Minute - 30 * Minute);
+
+        var tick = IobCobSeries.Build(
+                Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, [bolus], [], [], PumpSuspensions.None,
+                timeline, Flat(1.0), null, Now, Now, Now, 5 * Minute)
+            .Single();
+
+        Assert.True(tick.Iob > 0);
+    }
+
+    [Fact]
+    public void ASegmentEndingAtTheFirstTick_DoesNotWidenTheLookbackOfANoDiaTick()
+    {
+        var timeline = ChangingAt(Now - 2 * 60 * Minute, before: 10, after: null);
+
+        var ticks = IobCobSeries.Build(
+            Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, [BolusAt(Now - 11 * 60 * Minute)], [], [],
+            PumpSuspensions.None, timeline, Flat(1.0), null, Now - 2 * 60 * Minute, Now, Now, 60 * Minute);
+
+        Assert.Equal(0.0, ticks[0].Iob);
+        Assert.Equal(0.0, ticks[^1].Iob);
+    }
+
+    [Fact]
     public void ATickUnderNoDia_ReadsABolusWithoutACurveAsUnknown_WhenTheDiaAtTheEndIsShorter()
     {
         var timeline = ChangingAt(Now - 2 * 60 * Minute, before: null, after: 3);

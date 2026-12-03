@@ -264,7 +264,7 @@ export function replaceWindow(
 		maxIob: peak(recent.maxIob, iobSeries.map((p) => p.value)),
 		minIob: trough(recent.minIob, iobSeries.map((p) => p.value)),
 		maxCob: peak(recent.maxCob, cobSeries.map((p) => p.value)),
-		noInsulinActionTime: current.noInsulinActionTime || recent.noInsulinActionTime,
+		noInsulinActionTime: iobSeries.some((p) => p.value === null),
 		maxBasalRate: peak(recent.maxBasalRate, basalSeries.map((p) => p.rate ?? undefined)),
 	};
 }
