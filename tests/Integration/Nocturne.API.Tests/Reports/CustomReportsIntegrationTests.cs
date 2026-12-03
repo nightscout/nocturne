@@ -740,6 +740,65 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task A_share_host_and_a_guest_run_the_servers_agp_template_but_no_spec_of_their_own()
+    {
+        await PostGlucoseAsync(_slugA, _sessionA, 140, TimeSpan.FromMinutes(5));
+        string shareHost;
+        using (var scope = Fixture.Services.CreateScope())
+        {
+            var link = await scope.ServiceProvider.GetRequiredService<IShareLinkService>().RotateAsync(_tenantAId);
+            shareHost = new Uri(link.Url!).Host;
+        }
+
+        using var share = Fixture.CreateHttpClient("nocturne-api", "http");
+        share.DefaultRequestHeaders.Host = $"{shareHost.Split('.')[0]}.share.{_baseDomain}";
+        var shared = await ReadAsync(await share.GetAsync($"{Route}/templates/agp/run?hours=336"), HttpStatusCode.OK);
+        shared.GetProperty("errors").GetArrayLength().Should().Be(0);
+        shared.GetProperty("result").GetProperty("panels")[1].GetProperty("status").GetString().Should().Be("ok", "the profile reads glucose, which the share grants");
+        (await share.PostAsJsonAsync($"{Route}/run", new { spec = Spec() })).StatusCode.Should().Be(HttpStatusCode.Forbidden, "a spec of its own is still refused");
+
+        using var owner = Session(_slugA, _sessionA);
+        var created = await ReadAsync(await owner.PostAsJsonAsync("/api/v4/guest-links", new { label = "AGP", scopes = new[] { "glucose.read" } }), HttpStatusCode.OK);
+        using var anonymous = AuthTestHelpers.CreateTenantClient(Fixture, _slugA, _baseDomain);
+        var activated = await anonymous.PostAsJsonAsync("/api/v4/guest-links/activate", new { code = created.GetProperty("code").GetString() });
+        activated.StatusCode.Should().Be(HttpStatusCode.OK, await activated.Content.ReadAsStringAsync());
+        var cookie = activated.Headers.GetValues("Set-Cookie").First(c => c.StartsWith("nocturne-guest-session", StringComparison.Ordinal)).Split(';')[0];
+        using var guest = AuthTestHelpers.CreateTenantClient(Fixture, _slugA, _baseDomain);
+        guest.DefaultRequestHeaders.Add("Cookie", cookie);
+        var guestRun = await ReadAsync(await guest.GetAsync($"{Route}/templates/agp/run"), HttpStatusCode.OK);
+        guestRun.GetProperty("errors").GetArrayLength().Should().Be(0);
+        (await guest.PostAsJsonAsync($"{Route}/run", new { spec = Spec() })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task A_template_runs_over_the_range_and_in_the_unit_it_is_asked_for()
+    {
+        await PostGlucoseAsync(_slugA, _sessionA, 140, TimeSpan.FromMinutes(5));
+        using var owner = Session(_slugA, _sessionA);
+        static double TargetLow(JsonElement run) => run.GetProperty("result").GetProperty("panels")[1].GetProperty("tracks")[0]
+            .GetProperty("layers")[0].GetProperty("rows")[0].GetProperty("targetLow").GetDouble();
+
+        var mmol = await ReadAsync(await owner.GetAsync($"{Route}/templates/agp/run?hours=48&units=mmol"), HttpStatusCode.OK);
+        var mgdl = await ReadAsync(await owner.GetAsync($"{Route}/templates/agp/run?hours=48&units=mg/dl"), HttpStatusCode.OK);
+        TargetLow(mmol).Should().Be(3.9);
+        TargetLow(mgdl).Should().Be(70);
+        mmol.GetProperty("result").GetProperty("units").GetString().Should().Be("mmol");
+        mmol.GetProperty("spec").GetProperty("panels").EnumerateArray().Should()
+            .OnlyContain(p => p.GetProperty("range").GetProperty("hours").GetInt32() == 48, "the asked range replaces the template's 14 days");
+
+        var to = DateTimeOffset.UtcNow.Date;
+        var dated = await ReadAsync(await owner.GetAsync(
+            $"{Route}/templates/agp/run?from={Uri.EscapeDataString(to.AddDays(-7).ToString("o"))}&to={Uri.EscapeDataString(to.ToString("o"))}"), HttpStatusCode.OK);
+        dated.GetProperty("errors").GetArrayLength().Should().Be(0);
+
+        var badUnits = await ReadAsync(await owner.GetAsync($"{Route}/templates/agp/run?units=furlongs"), HttpStatusCode.OK);
+        badUnits.GetProperty("errors")[0].GetProperty("path").GetString().Should().Be("units");
+        badUnits.GetProperty("result").ValueKind.Should().Be(JsonValueKind.Null);
+
+        (await owner.GetAsync($"{Route}/templates/nope/run")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task No_assistant_endpoint_or_protected_resource_document_is_served()
     {
         using var owner = Session(_slugA, _sessionA);

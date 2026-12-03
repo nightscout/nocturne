@@ -23,11 +23,18 @@ internal sealed class ReportRenderer(
     ISubjectRepository subjects)
 {
     /// <summary>The report, with each panel's built-in web report link on the request's host.</summary>
-    public async Task<ReportResult> RunAsync(ReportSpec spec, CancellationToken cancellationToken)
+    public Task<ReportResult> RunAsync(ReportSpec spec, CancellationToken cancellationToken) =>
+        RunAsync(spec, null, cancellationToken);
+
+    /// <summary>
+    /// The report in <paramref name="useMmol"/>'s unit (a viewer's own choice), else the tenant's, with each panel's
+    /// built-in web report link on the request's host.
+    /// </summary>
+    public async Task<ReportResult> RunAsync(ReportSpec spec, bool? useMmol, CancellationToken cancellationToken)
     {
         var http = httpContextAccessor.HttpContext
             ?? throw new InvalidOperationException("A report ran outside an HTTP request.");
-        var useMmol = await UsesMmolAsync(cancellationToken);
+        var mmol = useMmol ?? await UsesMmolAsync(cancellationToken);
         var tenantZone = (await tenantClock.ResolveAsync(cancellationToken)).Zone;
         var look = await appearance.GetTenantAppearanceAsync(tenant.TenantId, cancellationToken);
         var own = await CallerPreferencesAsync(http, cancellationToken);
@@ -37,7 +44,7 @@ internal sealed class ReportRenderer(
 
         var report = await runner.RunAsync(
             spec,
-            new ReportRunContext(useMmol, http.GetGrantedScopes(), services, readLog, http.IsCallerHistoryClamped(), tenantZone, hour12,
+            new ReportRunContext(mmol, http.GetGrantedScopes(), services, readLog, http.IsCallerHistoryClamped(), tenantZone, hour12,
                 string.IsNullOrWhiteSpace(regionFormat) ? null : regionFormat),
             cancellationToken);
 
