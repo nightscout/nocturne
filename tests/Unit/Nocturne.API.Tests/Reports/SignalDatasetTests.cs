@@ -361,11 +361,16 @@ public class SignalDatasetTests
     }
 
     [Fact]
-    public void Meter_checks_per_day_are_a_period_fact_of_the_stat_tiles_only()
+    public void Meter_checks_alerts_and_compression_lows_per_day_are_period_facts_of_the_stat_tiles_only()
     {
         FlagFacts.Of(new MeterGlucoseDataset()).Select(f => f.Name).Should().Equal("checksPerDay");
         new MeterGlucoseDataset().FieldsFor(ReportPanelKind.Table).Select(f => f.Name).Should().Equal("time", "meterGlucose");
-        new MeterGlucoseDataset().PanelKinds.Should().Equal(ReportPanelKind.StatTiles, ReportPanelKind.Table);
+        FlagFacts.Of(new AlertInstancesDataset()).Select(f => f.Name).Should().Equal("alertsPerDay");
+        FlagFacts.Of(new CompressionLowsDataset()).Select(f => f.Name).Should().Equal("compressionLowsPerDay");
+        foreach (var lanes in new IReportDataset[] { new AlertInstancesDataset(), new CompressionLowsDataset() })
+            lanes.FieldsFor(ReportPanelKind.Table).Select(f => f.Name).Should().Equal("kind", "label", "start", "end", "color");
+        new IReportDataset[] { new MeterGlucoseDataset(), new AlertInstancesDataset(), new CompressionLowsDataset() }
+            .Should().OnlyContain(d => d.PanelKinds.SequenceEqual(new[] { ReportPanelKind.StatTiles, ReportPanelKind.Table }));
     }
 
     [Fact]
