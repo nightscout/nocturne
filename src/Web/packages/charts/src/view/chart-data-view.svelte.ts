@@ -27,10 +27,10 @@ export interface GlucosePoint {
   color: string;
 }
 
-/** A time-series point with a numeric value (IOB, COB) */
+/** A time-series point with a numeric value (IOB, COB); null where the value is unknown, drawn as a gap */
 export interface SeriesPoint {
   time: Date;
-  value: number;
+  value: number | null;
 }
 
 /** A bolus marker from the chart data */

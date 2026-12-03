@@ -164,11 +164,11 @@ internal sealed class IobCobComputeStage(
             iobSeries.Add(new TimeSeriesPoint { Timestamp = tick.Mills, Value = tick.Iob });
             cobSeries.Add(new TimeSeriesPoint { Timestamp = tick.Mills, Value = tick.Cob });
             if (tick.Iob > maxIob)
-                maxIob = tick.Iob;
+                maxIob = tick.Iob.Value;
             if (tick.Iob < minIob)
-                minIob = tick.Iob;
+                minIob = tick.Iob.Value;
             if (tick.Cob > maxCob)
-                maxCob = tick.Cob;
+                maxCob = tick.Cob.Value;
         }
 
         var result = (iobSeries, cobSeries, minIob, maxIob, maxCob);

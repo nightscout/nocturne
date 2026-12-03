@@ -73,7 +73,7 @@ public class IobController : ControllerBase
 
         var reading = await _iobCobReader.ReadTotalAsync(calculationTime, live: time is null, cancellationToken);
 
-        return Ok(reading.Iob);
+        return Ok(Shown(reading.Iob));
     }
 
     /// <summary>
@@ -101,8 +101,14 @@ public class IobController : ControllerBase
         var iobResult = await _iobCalculator.CalculateFromTreatmentsAsync(
             boluses, tempBasals, suspensions, calculationTime, cancellationToken);
 
-        return Ok(iobResult);
+        return Ok(Shown(iobResult));
     }
+
+    /// <summary>
+    /// <paramref name="result"/>, or an empty body while its IOB is unknown: Nightscout's sandbox
+    /// offers no <c>iob</c> property at all when it has none, so no part of one is sent.
+    /// </summary>
+    private static IobResult Shown(IobResult result) => result.Iob is null ? new IobResult() : result;
 
     /// <summary>
     /// Calculate hourly IOB breakdown for charts and analysis
@@ -158,8 +164,8 @@ public class IobController : ControllerBase
                 Minute = timeStamp.Minute,
                 TimeLabel = timeStamp.ToString("HH:mm", CultureInfo.InvariantCulture),
                 TotalIOB = tick.Iob,
-                BolusIOB = tick.BolusIob ?? 0,
-                BasalIOB = tick.BasalIob ?? 0,
+                BolusIOB = tick.Iob is null ? null : tick.BolusIob ?? 0,
+                BasalIOB = tick.Iob is null ? null : tick.BasalIob ?? 0,
             };
         }).ToList();
 
@@ -197,7 +203,8 @@ public class HourlyIobData
     public int Hour { get; set; }
     public int Minute { get; set; }
     public string TimeLabel { get; set; } = string.Empty;
-    public double TotalIOB { get; set; }
-    public double BolusIOB { get; set; }
-    public double BasalIOB { get; set; }
+    /// <summary>Null while the tick's IOB is unknown, and so are its parts.</summary>
+    public double? TotalIOB { get; set; }
+    public double? BolusIOB { get; set; }
+    public double? BasalIOB { get; set; }
 }

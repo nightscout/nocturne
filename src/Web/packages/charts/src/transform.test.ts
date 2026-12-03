@@ -21,6 +21,16 @@ describe("transformChartData", () => {
     expect(data.iobSeries).toEqual([{ time: new Date(1_700_000_300_000), value: 1.5 }]);
   });
 
+  it("keeps an unknown IOB or COB as null so the lane draws a gap, never 0", () => {
+    const data = transformChartData({
+      iobSeries: [{ timestamp: 1, value: null }, { timestamp: 2, value: 0 }],
+      cobSeries: [{ timestamp: 1, value: null }, { timestamp: 2, value: 20 }],
+    });
+
+    expect(data.iobSeries.map((p) => p.value)).toEqual([null, 0]);
+    expect(data.cobSeries.map((p) => p.value)).toEqual([null, 20]);
+  });
+
   it("colours each reading by the payload's own thresholds", () => {
     const data = transformChartData({
       thresholds: { veryLow: 54, low: 80, high: 160, veryHigh: 250 },

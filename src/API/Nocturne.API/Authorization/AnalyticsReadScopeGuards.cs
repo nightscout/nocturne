@@ -270,6 +270,7 @@ internal static class WidgetSummaryReadScopeGuard
         {
             data.Iob = 0;
             data.IobKnown = false;
+            data.NoInsulinActionTime = false;
             data.Cob = 0;
             data.CobKnown = false;
             data.BasalInjection = null;

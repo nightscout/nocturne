@@ -8,10 +8,11 @@ namespace Nocturne.API.Tests.Integration.Parity;
 /// the status and body kind Nocturne answers with instead, so they stay tested.
 /// </summary>
 /// <remarks>
-/// Five kinds: Nightscout has no such route (A), Nightscout fails with a 500 (B), Nocturne
+/// Six kinds: Nightscout has no such route (A), Nightscout fails with a 500 (B), Nocturne
 /// accepts or validates input Nightscout treats otherwise, which is out of scope for #1746 (C),
-/// Nightscout answers a bug's output Nocturne does not reproduce (D), and the pinned Nightscout
-/// version answers differently from the current one Nocturne follows (E).
+/// Nightscout answers a bug's output Nocturne does not reproduce (D), the pinned Nightscout
+/// version answers differently from the current one Nocturne follows (E), and Nightscout
+/// calculates with a default Nocturne does not have (F).
 /// A difference that is a Nocturne bug belongs in <c>tests/quarantine.txt</c>, not here.
 /// </remarks>
 public static class ParityDivergences
@@ -54,6 +55,9 @@ public static class ParityDivergences
 
     private const string SummaryHoursValidated =
         "(C) Nocturne rejects an invalid hours value (400) where Nightscout answers an empty summary. Out of scope for #1746, behaviour unchanged.";
+
+    private const string NoInsulinActionTime =
+        "(F) Nightscout reads insulin on board at a 3 hour DIA when no profile sets one; with no insulin action time, Nocturne leaves iob out and the bolus wizard reports the missing IOB, as Nightscout does with its iob plugin off.";
 
     /// <summary>A divergence: the test and request it applies to, and what Nocturne answers.</summary>
     /// <param name="Test">The test, as <c>{version}.{class}.{method}</c>.</param>
@@ -144,6 +148,7 @@ public static class ParityDivergences
         new("V2.NotificationsParityTests.PostNotification_Simple_ReturnsSameShape", "POST /api/v2/notifications", 200, JsonValueKind.Object, NoNightscoutRoute),
         new("V2.NotificationsParityTests.PostNotification_WithGroup_ReturnsSameShape", "POST /api/v2/notifications", 200, JsonValueKind.Object, NoNightscoutRoute),
         new("V2.NotificationsParityTests.PostNotification_WithPlugin_ReturnsSameShape", "POST /api/v2/notifications", 200, JsonValueKind.Object, NoNightscoutRoute),
+        new("V2.PropertiesParityTests.GetAllProperties_WithData_ReturnsSameShape", "GET /api/v2/properties", 200, JsonValueKind.Object, NoInsulinActionTime),
         new("V2.SummaryParityTests.GetSummary_InvalidHours_Negative_ReturnsSameShape", "GET /api/v2/summary", 400, JsonValueKind.Object, SummaryHoursValidated),
         new("V2.SummaryParityTests.GetSummary_InvalidHours_String_ReturnsSameShape", "GET /api/v2/summary", 400, JsonValueKind.Object, SummaryHoursValidated),
         new("V2.SummaryParityTests.GetSummary_InvalidHours_Zero_ReturnsSameShape", "GET /api/v2/summary", 400, JsonValueKind.Object, SummaryHoursValidated),

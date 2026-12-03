@@ -351,6 +351,22 @@ public class DailyProfileCalculatorTests
     }
 
     [Fact]
+    public void AnUnknownIob_IsAbsentNotZero()
+    {
+        var from = Local(Darwin, 2024, 6, 3, 0);
+        var to = Local(Darwin, 2024, 6, 4, 0);
+        var ticks = new List<IobCobTick>();
+        for (var t = from; t < to; t += 5 * Minute)
+            ticks.Add(new IobCobTick(t, t < from + 12 * Hour ? null : 1.5, IobCobSource.Calculated, 0, IobCobSource.Calculated));
+
+        var result = Calculate(Darwin, from, to, iobCob: ticks, calculatedIobCobTime: IntervalSet.Of(from, to));
+
+        result.Slots[SlotAt(6, 0)].Iob.Should().BeNull();
+        result.Slots[SlotAt(6, 0)].Cob.Should().BeNull("a tick's IOB and COB stand together");
+        result.Slots[SlotAt(18, 0)].Iob!.P50.Should().Be(1.5);
+    }
+
+    [Fact]
     public void ATickWithDeviceCobButCalculatedIob_StandsOnlyWhereACalculatedValueWould()
     {
         var from = Local(Darwin, 2024, 6, 3, 0);

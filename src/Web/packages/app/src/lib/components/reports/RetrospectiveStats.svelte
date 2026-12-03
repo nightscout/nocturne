@@ -142,10 +142,10 @@
             <Syringe class="h-4 w-4 text-insulin" />
             <span class="text-xs font-medium">IOB</span>
           </div>
-          {#if data?.iob}
+          {#if data?.iob?.total != null}
             <div class="flex items-center gap-1">
               <span class="text-lg font-semibold tabular-nums">
-                {(data.iob.total ?? 0).toFixed(2)}
+                {data.iob.total.toFixed(2)}
               </span>
               <span class="text-sm text-muted-foreground">U</span>
             </div>

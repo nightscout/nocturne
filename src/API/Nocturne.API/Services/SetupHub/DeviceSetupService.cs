@@ -394,7 +394,7 @@ public partial class DeviceSetupService(
     private static IReadOnlyList<(InsulinGroup Group, IReadOnlyList<InsulinFormulation> Formulations)> ShortList()
     {
         // Diluted and custom formulations stay in the full insulin editor; this is the short list.
-        var all = InsulinCatalog.GetAll().Where(f => f.Id != "custom" && f.Concentration >= 100).ToList();
+        var all = InsulinCatalog.GetAll().Where(f => f.Id != InsulinCatalog.CustomId && f.Concentration >= 100).ToList();
         return
         [
             (InsulinGroup.RapidActing, all.Where(f => f.Category == InsulinCategory.RapidActing).ToList()),

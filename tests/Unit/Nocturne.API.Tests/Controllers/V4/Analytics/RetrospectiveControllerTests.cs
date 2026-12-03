@@ -296,7 +296,7 @@ public class RetrospectiveControllerTests
                 It.IsAny<long?>(),
                 It.IsAny<bool>(),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IobResult());
+            .ReturnsAsync(new IobResult { Iob = 0 });
 
         _cobCalculatorMock
             .Setup(s => s.CalculateTotalAsync(
@@ -336,7 +336,7 @@ public class RetrospectiveControllerTests
             .Setup(s => s.CalculateTotalAsync(
                 It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long?>(),
                 It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IobResult());
+            .ReturnsAsync(new IobResult { Iob = 0 });
         _cobCalculatorMock
             .Setup(s => s.CalculateTotalAsync(
                 It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(),
@@ -376,7 +376,7 @@ public class RetrospectiveControllerTests
             .Setup(s => s.FromTempBasals(
                 It.IsAny<List<TempBasal>>(), It.IsAny<TherapySnapshot>(), It.IsAny<Func<TempBasal, long, double?>>(),
                 It.IsAny<long>(), It.IsAny<long>()))
-            .Returns(new IobResult());
+            .Returns(new IobResult { Iob = 0 });
         var dayStart = new DateTimeOffset(2024, 1, 15, 0, 0, 0, TimeSpan.Zero);
         MockStateSpans.Hold(_stateSpans, MockStateSpans.Suspension(dayStart.AddHours(8).ToUnixTimeMilliseconds(), null));
 
@@ -396,7 +396,7 @@ public class RetrospectiveControllerTests
             .Setup(s => s.CalculateTotalAsync(
                 It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long?>(),
                 It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IobResult());
+            .ReturnsAsync(new IobResult { Iob = 0 });
         _cobCalculatorMock
             .Setup(s => s.CalculateTotalAsync(
                 It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(),
@@ -468,7 +468,7 @@ public class RetrospectiveControllerTests
             .Setup(s => s.CalculateTotalAsync(
                 It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long?>(),
                 It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IobResult());
+            .ReturnsAsync(new IobResult { Iob = 0 });
         _cobCalculatorMock
             .Setup(s => s.CalculateTotalAsync(
                 It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(),
@@ -502,6 +502,105 @@ public class RetrospectiveControllerTests
                 ReadEnd = dayStart + 24 * 60 * 60 * 1000L - 1,
             },
             now.ToUnixTimeMilliseconds(), true, cts.Token), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetRetrospectiveTimeline_AnUnknownTick_IsNullAndNeverZero()
+    {
+        SetupTimelineDependencies();
+        var dayStart = new DateTimeOffset(2024, 1, 15, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var reader = new Mock<IIobCobSeriesReader>();
+        reader
+            .Setup(r => r.ReadSeriesAsync(It.IsAny<IobCobSeriesWindow>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IobCobSeriesReading(
+                [new IobCobTick(dayStart, null, IobCobSource.Calculated, null, IobCobSource.Calculated)],
+                [], [], [], PumpSuspensions.None, new TherapyTimeline([new TherapySegment(0, 1, Therapy())]), new ScheduledBasal([], [])));
+
+        var result = await CreateController(reader.Object).GetRetrospectiveTimeline("2024-01-15", 5, CancellationToken.None);
+
+        var point = ((RetrospectiveTimelineResponse)((OkObjectResult)result.Result!).Value!).Data!.Single();
+        point.Iob.Should().BeNull();
+        point.BolusIob.Should().BeNull();
+        point.BasalIob.Should().BeNull();
+        point.Cob.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetRetrospectiveData_AnUnknownIob_IsNullAndNeverZero()
+    {
+        SetupTimelineDependencies();
+        _iobCalculatorMock
+            .Setup(s => s.CalculateTotalAsync(
+                It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(),
+                It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IobResult());
+        _cobCalculatorMock
+            .Setup(s => s.CalculateTotalAsync(
+                It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(),
+                It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((CobResult?)null);
+
+        var result = await CreateController().GetRetrospectiveData(
+            new DateTimeOffset(2024, 1, 15, 7, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds());
+
+        var response = (RetrospectiveDataResponse)((OkObjectResult)result.Result!).Value!;
+        response.Iob!.Total.Should().BeNull();
+        response.Cob.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetRetrospectiveData_AKnownBolusBesideAnUnknownTemp_HasNoPartOfTheUnknownTotal()
+    {
+        var time = new DateTimeOffset(2024, 1, 15, 7, 0, 0, TimeSpan.Zero);
+        SetupTimelineDependencies();
+        _bolusRepoMock
+            .Setup(s => s.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<BolusKind?>(),
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<Bolus>
+            {
+                new()
+                {
+                    Timestamp = time.AddMinutes(-60).UtcDateTime,
+                    Insulin = 2.0,
+                    InsulinContext = new TreatmentInsulinContext { Dia = 5.0, Peak = 55 },
+                },
+            });
+        _tempBasalRepoMock
+            .Setup(s => s.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<TempBasal>
+            {
+                new() { StartTimestamp = time.AddMinutes(-30).UtcDateTime, EndTimestamp = time.UtcDateTime, Rate = 0 },
+            });
+        var noDia = new Mock<ITherapySettingsResolver>();
+        noDia.Setup(t => t.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((double?)null);
+        var sensitivity = new Mock<ISensitivityResolver>();
+        sensitivity.Setup(s => s.GetSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(50.0);
+        var calculator = new IobCalculator(noDia.Object, sensitivity.Object, _basalSegments.Object,
+            Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(), _stateSpans.Object);
+        _iobCalculatorMock
+            .Setup(s => s.CalculateTotalAsync(
+                It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(),
+                It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Returns((List<Bolus> b, List<TempBasal>? t, PumpSuspensions s, long at, long? until, bool live, CancellationToken ct) =>
+                calculator.CalculateTotalAsync(b, t, s, at, until, live, ct));
+        _cobCalculatorMock
+            .Setup(s => s.CalculateTotalAsync(
+                It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(),
+                It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((CobResult?)null);
+
+        var result = await CreateController().GetRetrospectiveData(time.ToUnixTimeMilliseconds());
+
+        var iob = ((RetrospectiveDataResponse)((OkObjectResult)result.Result!).Value!).Iob!;
+        iob.Total.Should().BeNull();
+        iob.Bolus.Should().BeNull();
+        iob.Basal.Should().BeNull();
     }
 
     [Fact]

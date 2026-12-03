@@ -215,7 +215,7 @@ public class TotalIobAgreementTests
         v1Hourly.BasalIOB.Should().Be(BasalPart);
         retrospective.Bolus.Should().Be(BolusPart);
         retrospective.Basal.Should().Be(BasalPart);
-        (retrospective.Bolus!.Value + retrospective.Basal!.Value).Should().BeApproximately(retrospective.Total, 1e-9);
+        (retrospective.Bolus!.Value + retrospective.Basal!.Value).Should().BeApproximately(retrospective.Total!.Value, 1e-9);
         retrospectiveTimeline.BolusIob.Should().Be(BolusPart);
         retrospectiveTimeline.BasalIob.Should().Be(BasalPart);
         (retrospectiveTimeline.BolusIob + retrospectiveTimeline.BasalIob).Should().BeApproximately(retrospectiveTimeline.Iob, 1e-9);
@@ -401,7 +401,7 @@ public class TotalIobAgreementTests
             PumpIobPointList = PumpPoints(DateTime.MinValue, DateTime.MaxValue),
         }, CancellationToken.None);
 
-        return result.IobSeries.Single().Value;
+        return result.IobSeries.Single().Value!.Value;
     }
 
     private async Task<decimal?> AlertsAsync()

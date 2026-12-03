@@ -155,7 +155,9 @@ public record ChartThresholdsDto
 public class TimeSeriesPoint
 {
     public long Timestamp { get; set; }
-    public double Value { get; set; }
+
+    /// <summary>Null while the value is unknown, which the chart draws as a gap.</summary>
+    public double? Value { get; set; }
 }
 
 /// <summary>

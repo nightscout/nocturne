@@ -340,8 +340,8 @@ public class SummaryService : ISummaryService
             var state = new SummaryState();
 
             // Nightscout's summary uses Math.round, not the display's toFixed: 0.015 is 0.02 here and "0.01" there.
-            if (reading?.HasIob == true)
-                state.Iob = Math.Floor(reading.Iob.Iob * 100 + 0.5) / 100;
+            if (reading is { HasIob: true, Iob.Iob: { } iob })
+                state.Iob = Math.Floor(iob * 100 + 0.5) / 100;
             if (reading?.Cob is { } cob && (reading.HasCob || (properties.ContainsKey("profile") && HasTreatments(reading.Inputs))))
                 state.Cob = (int)Math.Floor(cob.Cob + 0.5);
 

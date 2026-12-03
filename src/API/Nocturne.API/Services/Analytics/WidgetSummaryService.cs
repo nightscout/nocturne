@@ -212,6 +212,7 @@ public class WidgetSummaryService : IWidgetSummaryService
             var reading = await _iobCobReader.ReadTotalAsync(now, live: true, cancellationToken);
             var onBoard = OnBoardFigures.Of(reading);
             response.IobKnown = onBoard.Insulin is not null;
+            response.NoInsulinActionTime = reading.Iob.Iob is null;
             response.Iob = onBoard.Insulin ?? 0;
             response.CobKnown = onBoard.Carbs is not null;
             response.Cob = onBoard.Carbs ?? 0;

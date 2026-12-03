@@ -30,11 +30,11 @@ export function transformChartData(data: DashboardChartDataDto) {
   return {
     iobSeries: (data.iobSeries ?? []).map((p) => ({
       time: new Date(p.timestamp ?? 0),
-      value: p.value ?? 0,
+      value: p.value ?? null,
     })),
     cobSeries: (data.cobSeries ?? []).map((p) => ({
       time: new Date(p.timestamp ?? 0),
-      value: p.value ?? 0,
+      value: p.value ?? null,
     })),
     basalSeries: (data.basalSeries ?? []).map((p) => ({
       timestamp: p.timestamp,

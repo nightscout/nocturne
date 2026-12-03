@@ -1,9 +1,10 @@
+using System.Data.Common;
+using Microsoft.EntityFrameworkCore.Storage;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Oref;
 using OrefModels = Nocturne.Core.Oref.Models;
 
@@ -196,15 +197,17 @@ public class PredictionService : IPredictionService
     /// active segment at that instant rather than at wall-clock now. The basal schedule is read whether
     /// or not therapy settings exist, as live IOB reads it. Where no basal
     /// schedule is in force the current basal is 0, so a zero temp withholds nothing and the zero-temp
-    /// curve follows the IOB curve.
+    /// curve follows the IOB curve. With no insulin action time there is no forecast, so it throws.
     /// </summary>
     private async Task<(OrefModels.OrefProfile Profile, bool HasScheduledBasal)> GetProfileAsync(
         string? profileId, long nowMills, CancellationToken cancellationToken)
     {
         // Resolve insulin pharmacokinetics from active bolus insulin
         var bolusInsulin = await ResolveBolusInsulinAsync();
-        var peak = bolusInsulin?.Peak;
+        var peak = bolusInsulin is { Peak: > 0 } ? bolusInsulin.Peak : (int?)null;
         var curve = bolusInsulin?.Curve;
+        var dia = await _therapySettings.GetDIAAsync(nowMills, profileId, cancellationToken)
+            ?? throw new InvalidOperationException("No insulin action time is set, so there is no forecast.");
         double? basal = null;
 
         try
@@ -213,7 +216,6 @@ public class PredictionService : IPredictionService
             var hasData = await _therapySettings.HasDataAsync(cancellationToken);
             if (hasData)
             {
-                var dia = await _therapySettings.GetDIAAsync(nowMills, profileId, cancellationToken);
                 var sens = await _sensitivity.GetSensitivityAsync(nowMills, profileId, cancellationToken);
                 var carbs = await _carbRatio.GetCarbRatioAsync(nowMills, profileId, cancellationToken);
                 var minBg = await _targetRange.GetLowBGTargetAsync(nowMills, profileId, cancellationToken);
@@ -238,14 +240,18 @@ public class PredictionService : IPredictionService
                 return (orefProfile, basal is not null);
             }
         }
-        catch (Exception ex)
+        catch (DbException ex)
         {
-            _logger.LogWarning(ex, "Failed to resolve profile from V4 resolvers, using defaults");
+            LogProfileFallback(ex);
+        }
+        catch (RetryLimitExceededException ex)
+        {
+            LogProfileFallback(ex);
         }
 
         return (new OrefModels.OrefProfile
         {
-            Dia = await ResolveFallbackDiaAsync(profileId, nowMills, cancellationToken),
+            Dia = dia,
             CurrentBasal = basal ?? 0,
             Sens = 50.0,
             CarbRatio = 10.0,
@@ -257,18 +263,8 @@ public class PredictionService : IPredictionService
         }, basal is not null);
     }
 
-    private async Task<double> ResolveFallbackDiaAsync(string? profileId, long nowMills, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await _therapySettings.GetDIAAsync(nowMills, profileId, cancellationToken);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogWarning(ex, "Failed to resolve DIA, using the default");
-            return TherapySnapshot.DefaultDia;
-        }
-    }
+    private void LogProfileFallback(Exception ex) =>
+        _logger.LogWarning(ex, "Failed to resolve profile from V4 resolvers, using defaults");
 
     private async Task<Core.Models.V4.PatientInsulin?> ResolveBolusInsulinAsync()
     {
@@ -276,12 +272,20 @@ public class PredictionService : IPredictionService
         {
             return await _insulins.GetPrimaryBolusInsulinAsync();
         }
-        catch (Exception ex)
+        catch (DbException ex)
         {
-            _logger.LogWarning(ex, "Failed to resolve primary bolus insulin, falling back to defaults");
-            return null;
+            LogInsulinFallback(ex);
         }
+        catch (RetryLimitExceededException ex)
+        {
+            LogInsulinFallback(ex);
+        }
+
+        return null;
     }
+
+    private void LogInsulinFallback(Exception ex) =>
+        _logger.LogWarning(ex, "Failed to resolve primary bolus insulin, falling back to defaults");
 
     /// <summary>
     /// The loaded oref library's version, or null when it is not loaded. A seam over the static

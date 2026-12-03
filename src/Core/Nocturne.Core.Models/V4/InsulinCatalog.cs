@@ -5,6 +5,9 @@ namespace Nocturne.Core.Models.V4;
 /// </summary>
 public static class InsulinCatalog
 {
+    /// <summary>The entry a person picks for an insulin the catalogue does not hold; it names no formulation.</summary>
+    public const string CustomId = "custom";
+
     private static readonly IReadOnlyList<InsulinFormulation> _formulations =
     [
         // Rapid-acting
@@ -41,7 +44,7 @@ public static class InsulinCatalog
         new() { Id = "toujeo",       Name = "Toujeo (Insulin Glargine)",       Category = InsulinCategory.UltraLongActing, DefaultDia = 36.0, DefaultPeak = 720, Curve = "bilinear", Concentration = 300 },
 
         // Custom
-        new() { Id = "custom", Name = "Custom", Category = InsulinCategory.RapidActing, DefaultDia = 4.0, DefaultPeak = 75, Curve = "rapid-acting", Concentration = 100 },
+        new() { Id = CustomId, Name = "Custom", Category = InsulinCategory.RapidActing, DefaultDia = 4.0, DefaultPeak = 75, Curve = "rapid-acting", Concentration = 100 },
     ];
 
     /// <summary>

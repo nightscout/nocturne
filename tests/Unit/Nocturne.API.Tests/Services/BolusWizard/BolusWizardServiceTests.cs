@@ -284,6 +284,18 @@ public class BolusWizardServiceTests
     }
 
     [Fact]
+    public void Calculate_WithAnUnknownIob_ReportsTheMissingIobAndSuggestsNoBolus()
+    {
+        var sandbox = CreateMockSandbox(currentBG: 200, iob: 0);
+        sandbox.Setup(s => s.Iob).Returns(new Nocturne.Core.Models.IobResult { Source = "Care Portal" });
+
+        var result = _service.Calculate(sandbox.Object);
+
+        Assert.Contains("Missing IOB property", result.Errors);
+        Assert.Equal(0, result.BolusEstimate);
+    }
+
+    [Fact]
     public void HighSnoozedByIOB_WithHighBGAndLowBolusEstimate_ShouldReturnTrue()
     {
         // Arrange

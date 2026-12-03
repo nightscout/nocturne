@@ -109,6 +109,30 @@ public class ReportSpecRunnerTests
     }
 
     [Fact]
+    public async Task An_unknown_iob_and_cob_are_null_at_each_reading_and_never_zero()
+    {
+        var (runner, context, _, chart) = Arrange(Registry, Scope.GlucoseRead, Scope.TreatmentsRead);
+        chart
+            .Setup(c => c.GetDashboardChartDataAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long from, long to, int _, bool _, CancellationToken _) =>
+            {
+                var data = ChartData(from, to);
+                foreach (var point in data.IobSeries.Concat(data.CobSeries))
+                    point.Value = null;
+                return data;
+            });
+        var spec = Spec("""
+            { "version": 1, "range": { "hours": 1 }, "panels": [
+              { "kind": "table", "dataset": { "name": "glucose_series" }, "bindings": { "columns": ["glucose", "iob", "cob"] } } ] }
+            """);
+
+        var panel = (await runner.RunAsync(spec, context, CancellationToken.None)).Panels.Single();
+
+        panel.Rows.Should().NotBeEmpty().And.OnlyContain(r =>
+            r.ContainsKey("iob") && r["iob"] == null && r.ContainsKey("cob") && r["cob"] == null);
+    }
+
+    [Fact]
     public async Task Each_track_carries_its_own_axis_and_the_panel_its_first_tracks()
     {
         var (runner, context, _, _) = Arrange(Registry, Scope.GlucoseRead, Scope.TreatmentsRead);

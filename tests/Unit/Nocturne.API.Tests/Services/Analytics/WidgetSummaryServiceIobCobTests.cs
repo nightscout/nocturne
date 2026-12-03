@@ -65,6 +65,24 @@ public class WidgetSummaryServiceIobCobTests
     }
 
     [Fact]
+    public async Task Iob_withInsulinInTheWindowAndNoInsulinActionTime_isUnknownAndSaysWhy()
+    {
+        var summary = await Summary(Reading(new IobResult(), new CobResult(), insulin: true));
+
+        summary.Iob.Should().Be(0);
+        summary.IobKnown.Should().BeFalse();
+        summary.NoInsulinActionTime.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AKnownIob_isNotForWantOfAnInsulin()
+    {
+        var summary = await Summary(Reading(new IobResult { Iob = 0 }, new CobResult(), insulin: false));
+
+        summary.NoInsulinActionTime.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Cob_withNoCarbsInTheWindowAndNoDevice_isUnknown()
     {
         var summary = await Summary(Reading(new IobResult { Iob = 1 }, new CobResult { Cob = 0 }, insulin: true));
@@ -78,7 +96,7 @@ public class WidgetSummaryServiceIobCobTests
     public async Task Cob_reportedByADevice_isKnownWithNoCarbsInTheWindow()
     {
         var summary = await Summary(
-            Reading(new IobResult(), new CobResult { Cob = 9, ReportedByDevice = true }, insulin: false));
+            Reading(new IobResult { Iob = 0 }, new CobResult { Cob = 9, ReportedByDevice = true }, insulin: false));
 
         summary.Cob.Should().Be(9);
         summary.CobKnown.Should().BeTrue();

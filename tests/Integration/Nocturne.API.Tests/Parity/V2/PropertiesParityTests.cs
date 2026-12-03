@@ -242,7 +242,8 @@ public class PropertiesParityTests : ParityTestBase
     [Fact]
     public async Task GetSpecificProperty_Iob_ReturnsSameShape()
     {
-        // Seed insulin treatments for IOB calculation
+        // Seed insulin treatments for IOB calculation, and a profile that sets their DIA
+        await SeedProfileForTestAsync();
         var treatments = new[]
         {
             TestDataFactory.CreateTreatment(

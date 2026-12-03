@@ -34,6 +34,12 @@ public class UploadedInvalidTreatmentIntegrationTests : ApiIntegrationTestBase
     public UploadedInvalidTreatmentIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
         : base(fixture, output) { }
 
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        await SetPrimaryBolusInsulinAsync();
+    }
+
     private static readonly string[] Kinds =
     [
         "Correction Bolus", "Meal Bolus", "Temp Basal", "Profile Switch", "Temporary Target",

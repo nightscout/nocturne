@@ -65,16 +65,16 @@ public class PatientInsulin
     public string? FormulationId { get; set; }
 
     /// <summary>
-    /// Duration of Insulin Action in hours (default 4.0).
+    /// Duration of Insulin Action in hours; 0 when it is not set.
     /// Overrides the <see cref="InsulinFormulation.DefaultDia"/> from the catalog when changed.
     /// </summary>
-    public double Dia { get; set; } = 4.0;
+    public double Dia { get; set; }
 
     /// <summary>
-    /// Peak activity time in minutes (default 75).
+    /// Peak activity time in minutes; 0 when it is not set.
     /// Overrides the <see cref="InsulinFormulation.DefaultPeak"/> from the catalog when changed.
     /// </summary>
-    public int Peak { get; set; } = 75;
+    public int Peak { get; set; }
 
     /// <summary>
     /// Activity curve model name used by APS algorithms (e.g., "rapid-acting", "ultra-rapid", "bilinear").

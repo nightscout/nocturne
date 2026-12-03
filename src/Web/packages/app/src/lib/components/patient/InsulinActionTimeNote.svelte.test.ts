@@ -42,26 +42,51 @@ describe("InsulinActionTimeNote", () => {
     await expect.element(note).not.toHaveTextContent(/default/);
   });
 
-  it("says the default wins over a picked insulin until therapy settings exist", async () => {
+  it.each([
+    [
+      { kind: "self" } as const,
+      /You have not set an insulin, so Nocturne cannot calculate your insulin on board/,
+    ],
+    [
+      sam,
+      /No insulin is set for Sam, so Nocturne cannot calculate Sam's insulin on board/,
+    ],
+    [
+      { kind: "neutral" } as const,
+      /No insulin is set, so Nocturne cannot calculate insulin on board/,
+    ],
+  ])(
+    "says insulin on board is unknown when nothing sets an action time",
+    async (voice, text) => {
+      render(InsulinActionTimeNote, {
+        actionTime: { source: InsulinActionTimeSource.Unset },
+        voice,
+      });
+
+      const note = page.getByTestId("action-time");
+      await expect.element(note).toHaveTextContent(text);
+      await expect
+        .element(note)
+        .toHaveTextContent(/rapid-acting insulin in Devices/);
+      await expect.element(note).not.toHaveTextContent(/default|hours/);
+    }
+  );
+
+  it("says a set insulin has no action time when it has none", async () => {
     render(InsulinActionTimeNote, {
-      actionTime: { source: InsulinActionTimeSource.Default, hours: 3, primaryInsulinName: "Fiasp" },
+      actionTime: {
+        source: InsulinActionTimeSource.Unset,
+        primaryInsulinName: "Fiasp",
+      },
       voice: sam,
     });
 
     const note = page.getByTestId("action-time");
-    await expect.element(note).toHaveTextContent(
-      /Until Sam's therapy settings are set up, Nocturne uses the default of 3 hours/
-    );
-    await expect.element(note).toHaveTextContent(/not the action time of Fiasp/);
-    await expect.element(note).not.toHaveTextContent(/No action time is set/);
-  });
-
-  it("names the default only when nothing sets a time", async () => {
-    render(InsulinActionTimeNote, {
-      actionTime: { source: InsulinActionTimeSource.Default, hours: 3 },
-      voice: sam,
-    });
-
-    await expect.element(page.getByTestId("action-time")).toHaveTextContent(/default of 3 hours/);
+    await expect
+      .element(note)
+      .toHaveTextContent(
+        /Fiasp has no action time, so Nocturne cannot calculate insulin on board/
+      );
+    await expect.element(note).not.toHaveTextContent(/No insulin is set/);
   });
 });

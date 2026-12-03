@@ -7,14 +7,9 @@
     /** From the server's resolver, so the note names the value insulin on board really uses. */
     actionTime: InsulinActionTime;
     voice: PatientVoice;
-    /**
-     * The profile's action time is only the model default, not a value anyone set, as for a
-     * profile entered in the setup hub, which does not ask for one.
-     */
-    profileHasNoActionTime?: boolean;
   }
 
-  let { actionTime, voice, profileHasNoActionTime = false }: Props = $props();
+  let { actionTime, voice }: Props = $props();
 
   const hours = $derived(actionTime.hours);
   const insulin = $derived(actionTime.primaryInsulinName);
@@ -51,20 +46,6 @@
     {#if insulin}
       That value is used instead of the action time of {insulin}.
     {/if}
-  {:else if actionTime.source === InsulinActionTimeSource.Profile && profileHasNoActionTime}
-    {#if voice.kind === "self"}
-      No action time is set in your profile, so Nocturne uses the default of {hours} hours for insulin
-      on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used
-      instead.
-    {:else if voice.kind === "named"}
-      No action time is set in {voice.name}'s profile, so Nocturne uses the default of {hours} hours for
-      insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is
-      used instead.
-    {:else}
-      No action time is set in the profile, so Nocturne uses the default of {hours} hours for insulin on
-      board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used
-      instead.
-    {/if}
   {:else if actionTime.source === InsulinActionTimeSource.Profile}
     {#if voice.kind === "self"}
       Nocturne uses the action time in your profile, {hours} hours, for insulin on board and predictions.
@@ -77,18 +58,17 @@
       Once a rapid-acting insulin is set in Devices, its action time is used instead.
     {/if}
   {:else if insulin}
-    {#if voice.kind === "self"}
-      Until your therapy settings are set up, Nocturne uses the default of {hours} hours for insulin on
-      board and predictions, not the action time of {insulin}.
-    {:else if voice.kind === "named"}
-      Until {voice.name}'s therapy settings are set up, Nocturne uses the default of {hours} hours for
-      insulin on board and predictions, not the action time of {insulin}.
-    {:else}
-      Until therapy settings are set up, Nocturne uses the default of {hours} hours for insulin on board
-      and predictions, not the action time of {insulin}.
-    {/if}
+    {insulin} has no action time, so Nocturne cannot calculate insulin on board or
+    predictions. Set its action time in Devices.
+  {:else if voice.kind === "self"}
+    You have not set an insulin, so Nocturne cannot calculate your insulin on
+    board or predictions. Set your rapid-acting insulin in Devices.
+  {:else if voice.kind === "named"}
+    No insulin is set for {voice.name}, so Nocturne cannot calculate {voice.name}'s
+    insulin on board or predictions. Set {voice.name}'s rapid-acting insulin in
+    Devices.
   {:else}
-    No action time is set, so Nocturne uses the default of {hours} hours for insulin on board and
-    predictions.
+    No insulin is set, so Nocturne cannot calculate insulin on board or
+    predictions. Set a rapid-acting insulin in Devices.
   {/if}
 </p>

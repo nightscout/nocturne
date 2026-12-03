@@ -73,6 +73,15 @@ export function calculatedIob(): number | undefined {
 }
 
 /**
+ * Whether the server has no IOB because no insulin action time is set, as of
+ * the summary's last refresh. Callers still check the treatments scope before
+ * showing it.
+ */
+export function noInsulinActionTime(): boolean {
+  return getSummary().current?.noInsulinActionTime === true;
+}
+
+/**
  * The COB the server calculated from treatments, as of the summary's last refresh (once per
  * new reading). Undefined when the server has no COB to report (a failed calculation or
  * redacted), so a 0 here is a real zero. Callers still check the treatments
