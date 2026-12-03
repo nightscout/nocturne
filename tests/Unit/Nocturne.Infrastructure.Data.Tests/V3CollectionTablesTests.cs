@@ -3,8 +3,7 @@ namespace Nocturne.Infrastructure.Data.Tests;
 /// <summary>
 /// A permanent delete in each of the five Nightscout v3 collections of records leaves a re-creation
 /// block, so a re-upload of an erased document is held back as a user-deleted one is (owner decision on
-/// #1827). An erased setting leaves none, so AAPS can write a pairing secret's identifier again (owner
-/// decision on #4941).
+/// #1827). An erased setting leaves none (<see cref="V3CollectionTables.Collections"/>).
 /// </summary>
 [Trait("Category", "Unit")]
 public class V3CollectionTablesTests

@@ -420,8 +420,7 @@ public class SettingsController : BaseV3Controller<Settings>
     /// with <c>permanent=true</c> too.
     /// </summary>
     /// <remarks>
-    /// An erased setting leaves no re-creation block (<see cref="Nocturne.Infrastructure.Data.V3CollectionTables"/>):
-    /// AAPS erases a client-control pairing secret and then writes the same identifier again.
+    /// An erased setting leaves no re-creation block (<see cref="Nocturne.Infrastructure.Data.V3CollectionTables"/>).
     /// </remarks>
     /// <param name="id">Settings ID to delete</param>
     /// <param name="permanent"><c>true</c> to erase the setting rather than keep it as deleted.</param>
@@ -490,18 +489,8 @@ public class SettingsController : BaseV3Controller<Settings>
         // Legacy API v3 behavior: Settings don't have date fallback fields
         // Unlike other collections, settings collection in legacy API doesn't use fallbackGetDate
 
-        // Set server timestamps if not present
-        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-
-        if (!settings.SrvModified.HasValue)
-        {
-            settings.SrvModified = now;
-        }
-
-        if (!settings.SrvCreated.HasValue)
-        {
-            settings.SrvCreated = settings.SrvModified;
-        }
+        // The server's to set, as upstream's insert sets it; a replace keeps the stored one.
+        settings.SrvCreated = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         // Generate identifier if not present (legacy behavior)
         if (string.IsNullOrEmpty(settings.Id))

@@ -19,7 +19,7 @@ public class SettingsTombstonePostgresTests(SettingsTombstonePostgresTests.Datab
 
     private const string PairingKey = "aaps_clientcontrol_key_c1";
 
-    private static readonly IAuditContext User = Mock.Of<IAuditContext>(a => a.IsSystem == false && a.SubjectName == "tester");
+    private static readonly IAuditContext User = new TestAuditActor { SubjectName = "tester" };
 
     private NocturneDbContext Context(Guid tenant) =>
         TestContexts.Context(database.AppConnectionString, tenant).AttributedTo(User);
@@ -109,6 +109,7 @@ public class SettingsTombstonePostgresTests(SettingsTombstonePostgresTests.Datab
     {
         var tenant = await SeedTenantAsync();
         await Settings(tenant).PutSettingsAsync(PairingKey, Secret("s1"));
+        (await Settings(tenant).PutSettingsAsync(PairingKey, Secret("s2"))).Should().Be(SettingsPutOutcome.Replaced);
         Guid id;
         await using (var seeded = Context(tenant))
             id = (await seeded.Settings.SingleAsync()).Id;
@@ -119,7 +120,7 @@ public class SettingsTombstonePostgresTests(SettingsTombstonePostgresTests.Datab
         (await db.Settings.IncludingDeleted().AnyAsync()).Should().BeFalse();
         var audit = await db.MutationAuditLog.Where(a => a.EntityId == id)
             .Select(a => new { a.Action, a.ChangesJson }).ToListAsync();
-        audit.Select(a => a.Action).Should().BeEquivalentTo(["create", "delete", TombstoneStore.PermanentDeleteAction]);
+        audit.Select(a => a.Action).Should().BeEquivalentTo(["create", "update", "delete", TombstoneStore.PermanentDeleteAction]);
         audit.Should().OnlyContain(a => a.ChangesJson == null);
         (await db.RecreationBlocks.AnyAsync()).Should().BeFalse();
         (await DeleteAsync(tenant, permanent: false)).Should().BeFalse("an erased setting is no longer stored");

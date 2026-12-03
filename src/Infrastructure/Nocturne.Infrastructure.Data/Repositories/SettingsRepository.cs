@@ -186,8 +186,10 @@ public class SettingsRepository : ISettingsRepository
                 // own primary key, which the derived one need not match.
                 if (existingEntity.DeletedAt == null)
                     replaced.Add(existingEntity);
+                setting.SrvCreated = existingEntity.SrvCreated?.ToUnixTimeMilliseconds() ?? setting.SrvCreated;
                 SettingsMapper.UpdateEntity(existingEntity, setting);
                 existingEntity.DeletedAt = null;
+                Touch(db, existingEntity);
                 resultEntities.Add(existingEntity);
             }
             else
@@ -261,6 +263,7 @@ public class SettingsRepository : ISettingsRepository
         settings.Key = entity.Key;
         settings.SrvCreated = entity.SrvCreated?.ToUnixTimeMilliseconds() ?? settings.SrvModified;
         SettingsMapper.UpdateEntity(entity, settings);
+        Touch(db, entity);
         await db.SaveChangesAsync(cancellationToken);
         await PublishAsync(updated: [SettingsMapper.ToDomainModel(entity)]);
         return SettingsPutOutcome.Replaced;
@@ -288,6 +291,7 @@ public class SettingsRepository : ISettingsRepository
         }
 
         SettingsMapper.UpdateEntity(entity, settings);
+        Touch(db, entity);
         await db.SaveChangesAsync(cancellationToken);
 
         var updated = SettingsMapper.ToDomainModel(entity);
@@ -369,6 +373,14 @@ public class SettingsRepository : ISettingsRepository
             entities.Count > 0 ? entities[^1].SysUpdatedAt.ToMills() : null
         );
     }
+
+    /// <summary>
+    /// Moves the row's <c>sys_updated_at</c>, which a read serves as <c>srvModified</c>, even when the
+    /// write changes nothing else: upstream moves <c>srvModified</c> on every replace and patch, and
+    /// the save stamps only a row with a real change.
+    /// </summary>
+    private static void Touch(NocturneDbContext db, SettingsEntity entity) =>
+        entity.SysUpdatedAt = db.NowAtStoredPrecision();
 
     /// <summary>The deleted setting <paramref name="id"/> names, tracked.</summary>
     private static Task<SettingsEntity?> FindDeletedAsync(

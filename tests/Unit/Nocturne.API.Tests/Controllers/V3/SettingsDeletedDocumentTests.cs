@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V3;
-using Nocturne.Core.Contracts.Legacy;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -184,6 +184,42 @@ public class SettingsDeletedDocumentTests : IDisposable
         stored.GetProperty("srvCreated").GetInt64().Should().Be(created);
         stored.TryGetProperty("isValid", out _).Should().BeFalse();
         (await _context.Settings.SingleAsync()).AdditionalPropertiesJson.Should().NotContain("identifier");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_write_that_changes_nothing_still_moves_srvModified(bool patch)
+    {
+        await PutAsync("aaps", """{"pump":"Dana-i"}""");
+        var row = await _context.Settings.SingleAsync();
+        var earlier = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        row.SysUpdatedAt = earlier;
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        var result = patch
+            ? await _controller.PatchSettings("aaps", Json("""{"app":"AAPS"}"""))
+            : await _controller.UpdateSettings("aaps", Json(Document("""{"pump":"Dana-i"}""")));
+
+        StatusOf(result).Should().Be(200);
+        (await ReadAsync("aaps")).GetProperty("srvModified").GetInt64()
+            .Should().BeGreaterThan(earlier.ToMills(), "upstream moves srvModified on every replace and patch");
+    }
+
+    [Fact]
+    public async Task A_create_takes_srvCreated_from_the_server_and_a_replace_keeps_the_stored_one()
+    {
+        StatusOf(await _controller.CreateSettings(Json("""{"key":"units","value":"mg/dl","srvCreated":1,"srvModified":1}""")))
+            .Should().Be(201);
+        var created = (await ReadAsync("units")).GetProperty("srvCreated").GetInt64();
+        created.Should().BeGreaterThan(1);
+
+        await _controller.CreateSettings(Json("""{"key":"units","value":"mmol","srvCreated":2}"""));
+
+        var replaced = await ReadAsync("units");
+        replaced.GetProperty("srvCreated").GetInt64().Should().Be(created);
+        replaced.GetProperty("value").GetString().Should().Be("mmol");
     }
 
     [Theory]
