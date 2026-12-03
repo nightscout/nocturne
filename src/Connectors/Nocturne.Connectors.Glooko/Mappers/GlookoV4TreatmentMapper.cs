@@ -1123,9 +1123,10 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     /// Resolves a Glooko insulin name (e.g., "Tresiba®U100", "Admelog®") to a
     /// <see cref="TreatmentInsulinContext"/> by the catalogue id it contains. Only an id names a
     /// formulation: the words of a name do not, as "Insulin" is in every generic name and "Humulin"
-    /// is both Humulin R and Humulin N. A name the catalogue does not hold keeps its name as Glooko sent it, marks included, so it
-    /// matches an insulin created from it before, with no curve (<c>Dia</c> and <c>Peak</c> 0), so the tenant's insulin action time applies, as it does
-    /// to a record with no context. Null when Glooko names no insulin.
+    /// is both Humulin R and Humulin N. A name the catalogue does not hold has no curve (<c>Dia</c>
+    /// and <c>Peak</c> 0), so the tenant's insulin action time applies, as it does to a record with
+    /// no context. It keeps its name as Glooko sent it, marks included, to match an insulin created
+    /// from it before. Null when Glooko names no insulin.
     /// </summary>
     private static TreatmentInsulinContext? ResolveInsulinContext(string? glookoName)
     {
