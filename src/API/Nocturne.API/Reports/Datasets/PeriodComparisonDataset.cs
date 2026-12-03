@@ -43,6 +43,10 @@ internal sealed record ReportDayPeriod
     [Description("The last day, yyyy-MM-dd, counted.")]
     [JsonRequired]
     public DateOnly To { get; init; }
+
+    [Description("The period's name, as the report shows it. Optional; 'Period A' or 'Period B' when missing.")]
+    [System.ComponentModel.DataAnnotations.StringLength(ReportSpec.MaxTitleLength)]
+    public string? Label { get; init; }
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -152,7 +156,7 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
     internal static (Period A, Period B) Periods(PeriodComparisonParameters parameters, DateOnly today)
     {
         if (parameters.A is { } a && parameters.B is { } b)
-            return (new Period("Period A", a.From, a.To), new Period("Period B", b.From, b.To));
+            return (new Period(Named(a.Label, "Period A"), a.From, a.To), new Period(Named(b.Label, "Period B"), b.From, b.To));
 
         if (parameters.Preset == ReportComparisonPreset.ThisMonthLastMonth)
         {
@@ -170,6 +174,8 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
         var aTo = bFrom.AddDays(-1);
         return (new Period($"Prior {span} days", aTo.AddDays(-(span - 1)), aTo), new Period($"Last {span} days", bFrom, today));
     }
+
+    private static string Named(string? label, string fallback) => string.IsNullOrWhiteSpace(label) ? fallback : label.Trim();
 
     /// <summary>Which way a figure is better, or neither.</summary>
     internal enum Better { Neither, Higher, Lower }
