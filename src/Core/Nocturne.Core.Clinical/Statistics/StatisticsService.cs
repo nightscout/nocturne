@@ -2706,6 +2706,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// <summary>
     /// Calculate daily basal/bolus ratio breakdown. Algorithm boluses count as bolus, alongside manual boluses.
     /// Each day also carries its carbohydrate total when <paramref name="carbIntakes"/> is given.
+    /// A delivered temp basal that runs across local midnight counts to each day it runs in, by the
+    /// time it ran there.
     /// </summary>
     public DailyBasalBolusRatioResponse CalculateDailyBasalBolusRatios(
         IEnumerable<Bolus> boluses,
@@ -2747,7 +2749,14 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             if (GetTempBasalInsulin(tb) is not { } basalInsulin || basalInsulin <= 0)
                 continue;
 
-            Accumulate(tb.StartMills, basalInsulin, 0, 0);
+            var (start, end) = (tb.StartMills, tb.EndMills!.Value);
+            for (var cursor = start; cursor < end;)
+            {
+                var dayEnd = Math.Min(
+                    end, LocalSlotBinning.DayStartMills(LocalSlotBinning.LocalDay(cursor, tz).AddDays(1), tz));
+                Accumulate(cursor, basalInsulin * (dayEnd - cursor) / (end - start), 0, 0);
+                cursor = dayEnd;
+            }
         }
 
         foreach (var ab in algorithmBoluses)

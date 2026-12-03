@@ -220,7 +220,7 @@ public class RangeAnalyticsReaderTests
 
         var filled = (await _insulinDelivery.ReadAsync(Start, End, CancellationToken.None)).Statistics;
         _schedule.Verify(
-            r => r.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Once);
+            r => r.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
         _schedule.Invocations.Clear();
         _stateSpans.Invocations.Clear();
 
@@ -236,6 +236,7 @@ public class RangeAnalyticsReaderTests
             .Excluding(s => s.AdditionalBasal)
             .Excluding(s => s.ScheduledBasalPerDay));
         unfilled.TotalBasal.Should().Be(2);
+        unfilled.IsBasalEstimated.Should().BeTrue();
     }
 
     [Fact]
@@ -251,7 +252,7 @@ public class RangeAnalyticsReaderTests
     }
 
     [Fact]
-    public async Task ReadAsync_WithABasalSchedule_CountsItUnderATemp()
+    public async Task ReadAsync_WithABasalSchedule_CountsItUnderATempAndBetweenTemps()
     {
         SetupTempBasalWithoutAScheduledRate();
         _schedule
@@ -261,8 +262,10 @@ public class RangeAnalyticsReaderTests
 
         var statistics = (await _insulinDelivery.ReadAsync(Start, End, CancellationToken.None)).Statistics;
 
-        statistics.ScheduledBasal.Should().Be(0.5);
+        statistics.ScheduledBasal.Should().Be(79, "the temp's hour and the 157 hours after it, at 0.5 U/h");
         statistics.AdditionalBasal.Should().Be(1.5);
+        statistics.TotalBasal.Should().Be(80.5);
+        statistics.IsBasalEstimated.Should().BeFalse();
     }
 
     private void SetupTempBasalWithoutAScheduledRate()

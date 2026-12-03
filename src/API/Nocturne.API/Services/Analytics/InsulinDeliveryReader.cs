@@ -24,7 +24,11 @@ public readonly record struct InsulinRecords(
 /// <param name="Uncounted">
 /// Whether some of that time has no schedule either, so the basal the pump delivered then is not counted.
 /// </param>
-public sealed record ScheduledBasalFill(List<TempBasal> Pieces, bool Uncounted);
+public sealed record ScheduledBasalFill(List<TempBasal> Pieces, bool Uncounted)
+{
+    /// <summary>A fill that adds nothing and leaves nothing uncounted.</summary>
+    public static ScheduledBasalFill None => new([], Uncounted: false);
+}
 
 /// <summary>The records <see cref="InsulinDeliveryReader.Calculate"/> computes the insulin delivery figures from.</summary>
 public sealed record InsulinDeliveryRecords(InsulinRecords Insulin, List<CarbIntake> Carbs)
@@ -235,6 +239,38 @@ public sealed class InsulinDeliveryReader(
         return new ScheduledBasalFill(pieces, uncounted);
     }
 
+    /// <summary>
+    /// <see cref="ScheduledBasalFillAsync"/> over <c>[startUtc, endUtc]</c> up to now, unless <paramref name="recordedBasal"/>
+    /// holds an injection that reaches the window. A profile baseline on top of MDI injections would double-count the day's
+    /// coverage, so the fill is then empty and not <see cref="ScheduledBasalFill.Uncounted"/>. The rule every basal total
+    /// shares: a caller adds <see cref="ScheduledBasalFill.Pieces"/> to the temp basals it totals.
+    /// </summary>
+    /// <remarks>
+    /// <paramref name="recordedBasal"/> is basal delivered by a route other than temp basals. Time with no schedule is
+    /// left <see cref="ScheduledBasalFill.Uncounted"/>, and the total is then not exact. <paramref name="profileSegments"/>
+    /// and <paramref name="overrides"/> are the schedule and the override scale factors when the caller already read them.
+    /// </remarks>
+    public async Task<ScheduledBasalFill> ScheduledBasalFillUnlessInjectedAsync(
+        IEnumerable<TempBasal> tempBasals,
+        IEnumerable<Bolus> algorithmBoluses,
+        PumpSuspensions suspensions,
+        DateTime startUtc,
+        DateTime endUtc,
+        IReadOnlyCollection<BasalInjection> recordedBasal,
+        CancellationToken ct,
+        IReadOnlyList<BasalSegment>? profileSegments = null,
+        IReadOnlyList<ScaleFactorInterval>? overrides = null)
+    {
+        var untilMills = StatisticsService.UntilMills(endUtc, timeProvider.GetUtcNow());
+        return InjectionsReach(recordedBasal, startUtc, untilMills)
+            ? ScheduledBasalFill.None
+            : await ScheduledBasalFillAsync(
+                tempBasals, algorithmBoluses, suspensions, startUtc, endUtc, untilMills, ct, profileSegments, overrides);
+    }
+
+    private static bool InjectionsReach(IEnumerable<BasalInjection> basalInjections, DateTime startUtc, long untilMills) =>
+        StatisticsService.BasalInjectionsDeliveredWithin(basalInjections, startUtc, untilMills).Count > 0;
+
     /// <summary>Reads the profile's basal schedule over the window, as <see cref="IBasalSegmentService"/> gives it.</summary>
     public async Task<IReadOnlyList<BasalSegment>> ReadProfileBasalSegmentsAsync(
         DateTime startUtc, DateTime endUtc, CancellationToken ct) =>
@@ -270,9 +306,11 @@ public sealed class InsulinDeliveryReader(
     /// <paramref name="treatments"/> holds the window's manual boluses and carbs when the caller has
     /// already started them for another reader; they are read here when <c>null</c>.
     /// <see cref="FillMissingScheduledRatesAsync"/> reads the profile's basal schedule and the override spans for the
-    /// split of <see cref="InsulinDeliveryStatistics.TotalBasal"/> into scheduled and additional basal. A caller that
-    /// serves neither part, and may not read therapy settings, computes over
-    /// <see cref="ReadDeliveryRecordsAsync(DateTime, DateTime, CancellationToken)"/> with <see cref="Calculate"/>.
+    /// split of <see cref="InsulinDeliveryStatistics.TotalBasal"/> into scheduled and additional basal, and
+    /// <see cref="ScheduledBasalFillUnlessInjectedAsync"/> adds the schedule over the time no delivery covers to that
+    /// total. A caller that serves neither part, and may not read therapy settings, computes over
+    /// <see cref="ReadDeliveryRecordsAsync(DateTime, DateTime, CancellationToken)"/> with <see cref="Calculate"/>,
+    /// which leaves the fill out and says the basal total is not exact.
     /// </remarks>
     public async Task<InsulinDeliveryRead> ReadAsync(
         DateTime startDate,
@@ -287,8 +325,12 @@ public sealed class InsulinDeliveryReader(
 
         var records = await ReadDeliveryRecordsAsync(startDt, endDt, treatments, ct);
         await FillMissingScheduledRatesAsync(records.Insulin.TempBasals, startDt, endDt, ct);
+        var insulin = records.Insulin;
+        var fill = await ScheduledBasalFillUnlessInjectedAsync(
+            insulin.TempBasals, insulin.AlgorithmBoluses, insulin.Suspensions, startDt, endDt, insulin.BasalInjections, ct);
+        var filled = records with { Insulin = insulin with { TempBasals = [.. insulin.TempBasals, .. fill.Pieces] } };
 
-        return new InsulinDeliveryRead(Calculate(records, startDate, endDate), records.Insulin.ManualBoluses);
+        return new InsulinDeliveryRead(Calculate(filled, startDate, endDate, fill), insulin.ManualBoluses);
     }
 
     /// <summary>
@@ -302,8 +344,18 @@ public sealed class InsulinDeliveryReader(
     /// <see cref="IStatisticsService.CalculateInsulinDeliveryStatistics"/> over <paramref name="records"/>, a temp basal
     /// still running counted up to now.
     /// </summary>
-    public InsulinDeliveryStatistics Calculate(InsulinDeliveryRecords records, DateTime startDate, DateTime endDate) =>
-        statisticsService.CalculateInsulinDeliveryStatistics(
+    /// <param name="records">The records to compute over.</param>
+    /// <param name="startDate">Start of the window.</param>
+    /// <param name="endDate">End of the window.</param>
+    /// <param name="fill">
+    /// The fill whose pieces <paramref name="records"/> already hold. Null when the schedule was not read: the basal
+    /// total is then not exact (<see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>), unless injections give it.
+    /// </param>
+    public InsulinDeliveryStatistics Calculate(
+        InsulinDeliveryRecords records, DateTime startDate, DateTime endDate, ScheduledBasalFill? fill = null)
+    {
+        var untilMills = StatisticsService.UntilMills(DateTime.SpecifyKind(endDate, DateTimeKind.Utc), timeProvider.GetUtcNow());
+        var statistics = statisticsService.CalculateInsulinDeliveryStatistics(
             records.Insulin.ManualBoluses,
             records.Insulin.AlgorithmBoluses,
             records.Insulin.TempBasals,
@@ -311,8 +363,12 @@ public sealed class InsulinDeliveryReader(
             records.Carbs,
             startDate,
             endDate,
-            StatisticsService.UntilMills(DateTime.SpecifyKind(endDate, DateTimeKind.Utc), timeProvider.GetUtcNow()),
+            untilMills,
             records.Insulin.BasalInjections);
+        statistics.IsBasalEstimated = fill?.Uncounted
+            ?? !InjectionsReach(records.Insulin.BasalInjections, DateTime.SpecifyKind(startDate, DateTimeKind.Utc), untilMills);
+        return statistics;
+    }
 
     private async Task<InsulinDeliveryRecords> ReadDeliveryRecordsAsync(
         DateTime startUtc, DateTime endUtc, TreatmentRangeReads treatments, CancellationToken ct)

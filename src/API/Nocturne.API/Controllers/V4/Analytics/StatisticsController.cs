@@ -18,7 +18,6 @@ using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
-using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 using OpenApi.Remote.Attributes;
 
@@ -104,38 +103,6 @@ public class StatisticsController : ControllerBase
 
     private long UntilMills(DateTime endUtc) =>
         StatisticsService.UntilMills(endUtc, _timeProvider.GetUtcNow());
-
-    /// <summary>
-    /// Appends <see cref="InsulinDeliveryReader.ScheduledBasalFillAsync"/>, the schedule over the time no temp
-    /// basal or suspension covers, unless the caller holds basal injections. Time with no schedule either is
-    /// counted as no delivery: no figure here says it is not exact.
-    /// </summary>
-    /// <remarks>
-    /// <paramref name="recordedBasal"/> is basal delivered by a route other than TempBasals. One
-    /// whose <see cref="StatisticsService.BasalInjectionsDeliveredWithin"/> reaches the window
-    /// suppresses the fill: a profile baseline on top of MDI injections would double-count the
-    /// day's coverage.
-    /// <paramref name="profileSegments"/> is the schedule when the caller already read it, and
-    /// <paramref name="overrides"/> the override scale factors when it already read those.
-    /// </remarks>
-    private async Task AddScheduledBasalFallbackAsync(
-        List<TempBasal> tempBasals,
-        IEnumerable<Bolus> algorithmBoluses,
-        PumpSuspensions suspensions,
-        DateTime startUtc,
-        DateTime endUtc,
-        IReadOnlyCollection<BasalInjection> recordedBasal,
-        CancellationToken ct,
-        IReadOnlyList<BasalSegment>? profileSegments = null,
-        IReadOnlyList<ScaleFactorInterval>? overrides = null)
-    {
-        var untilMills = UntilMills(endUtc);
-        if (StatisticsService.BasalInjectionsDeliveredWithin(recordedBasal, startUtc, untilMills).Count > 0)
-            return;
-
-        tempBasals.AddRange((await _insulinDelivery.ScheduledBasalFillAsync(
-            tempBasals, algorithmBoluses, suspensions, startUtc, endUtc, untilMills, ct, profileSegments, overrides)).Pieces);
-    }
 
     /// <summary>
     /// Calculate basic glucose statistics from provided glucose values
@@ -652,7 +619,7 @@ public class StatisticsController : ControllerBase
     /// entry for each of the five standard periods.</returns>
     /// <remarks>
     /// Profile basal stands in for the time a period's temp basals leave uncovered; see
-    /// <see cref="AddScheduledBasalFallbackAsync"/> for the rest of the gate.
+    /// <see cref="InsulinDeliveryReader.ScheduledBasalFillUnlessInjectedAsync"/> for the rest of the gate.
     /// GMI reliability is assessed per-period using context-appropriate recommended-day minimums
     /// (e.g., 1-day periods cannot require 14 days of data).
     /// The cached value holds every category; <see cref="StatisticsReadScopeGuard"/> narrows each
@@ -713,30 +680,28 @@ public class StatisticsController : ControllerBase
             var filteredEntries  = allGlucose.Where(g => g.Timestamp >= startDate).ToList();
             var filteredCarbs    = allCarbs.Where(c => c.Timestamp >= startDate).ToList();
 
-            if (StatisticsService.HasSufficientPeriodData(filteredEntries.Count))
-                await AddScheduledBasalFallbackAsync(
-                    tempBasals, algorithmBoluses, insulin.Suspensions, startDate, endDate, basalInjections, cancellationToken, overrides: overrides);
+            var fill = StatisticsService.HasSufficientPeriodData(filteredEntries.Count)
+                ? await _insulinDelivery.ScheduledBasalFillUnlessInjectedAsync(
+                    tempBasals, algorithmBoluses, insulin.Suspensions, startDate, endDate, basalInjections, cancellationToken, overrides: overrides)
+                : ScheduledBasalFill.None;
 
-            periodResults.Add(
-                (
-                    days,
-                    _statisticsService.CalculatePeriodStatistics(
-                        days,
-                        startDate,
-                        endDate,
-                        filteredEntries,
-                        filteredBoluses,
-                        algorithmBoluses,
-                        tempBasals,
-                        insulin.Suspensions,
-                        basalInjections,
-                        filteredCarbs,
-                        allDeviceEvents.Where(e => e.Timestamp >= startDate).ToList(),
-                        UntilMills(endDate),
-                        clock.Zone
-                    )
-                )
-            );
+            var statistics = _statisticsService.CalculatePeriodStatistics(
+                days,
+                startDate,
+                endDate,
+                filteredEntries,
+                filteredBoluses,
+                algorithmBoluses,
+                [.. tempBasals, .. fill.Pieces],
+                insulin.Suspensions,
+                basalInjections,
+                filteredCarbs,
+                allDeviceEvents.Where(e => e.Timestamp >= startDate).ToList(),
+                UntilMills(endDate),
+                clock.Zone);
+            if (statistics.InsulinDelivery is { } delivery)
+                delivery.IsBasalEstimated = fill.Uncounted;
+            periodResults.Add((days, statistics));
         }
 
         // Map results to the response object
@@ -791,7 +756,9 @@ public class StatisticsController : ControllerBase
     }
 
     /// <summary>
-    /// Calculate daily basal/bolus ratio statistics for a date range, with each day's carbs
+    /// Calculate daily basal/bolus ratio statistics for a date range, with each day's carbs. The profile's
+    /// schedule stands in for the time no temp basal or suspension covers
+    /// (<see cref="InsulinDeliveryReader.ScheduledBasalFillUnlessInjectedAsync"/>).
     /// </summary>
     /// <returns>Daily basal/bolus ratio breakdown and carb totals, with averages; no days and the reason when the tenant has no timezone</returns>
     [HttpGet("daily-basal-bolus-ratios")]
@@ -817,10 +784,12 @@ public class StatisticsController : ControllerBase
             await _insulinDelivery.ReadRecordsAsync(startDt, endDt, cancellationToken, carbTask);
         var carbs = await carbTask;
 
+        var fill = await _insulinDelivery.ScheduledBasalFillUnlessInjectedAsync(
+            tempBasals, algorithmBoluses, suspensions, startDt, endDt, basalInjections, cancellationToken);
         var result = _statisticsService.CalculateDailyBasalBolusRatios(
             boluses,
             algorithmBoluses,
-            tempBasals,
+            [.. tempBasals, .. fill.Pieces],
             suspensions,
             startDt,
             UntilMills(endDt),
@@ -828,6 +797,7 @@ public class StatisticsController : ControllerBase
             basalInjections,
             carbs
         );
+        result.IsBasalEstimated = fill.Uncounted;
         return Ok(result);
     }
 
@@ -928,8 +898,8 @@ public class StatisticsController : ControllerBase
 
         await _insulinDelivery.FillMissingScheduledRatesAsync(tempBasals, startUtc, endUtc, cancellationToken);
 
-        await AddScheduledBasalFallbackAsync(
-            tempBasals, await algorithmBolusTask, suspensions, startUtc, endUtc, basalInjections, cancellationToken);
+        tempBasals.AddRange((await _insulinDelivery.ScheduledBasalFillUnlessInjectedAsync(
+            tempBasals, await algorithmBolusTask, suspensions, startUtc, endUtc, basalInjections, cancellationToken)).Pieces);
 
         var result = _statisticsService.CalculateBasalAnalysis(
             tempBasals,
@@ -987,8 +957,8 @@ public class StatisticsController : ControllerBase
             await _insulinDelivery.ReadRecordsForRatesAsync(startUtc, endUtc, cancellationToken, profileSegmentsTask);
 
         var profileSegments = await profileSegmentsTask;
-        await AddScheduledBasalFallbackAsync(
-            tempBasals, algorithmBoluses, suspensions, startUtc, endUtc, basalInjections, cancellationToken, profileSegments);
+        tempBasals.AddRange((await _insulinDelivery.ScheduledBasalFillUnlessInjectedAsync(
+            tempBasals, algorithmBoluses, suspensions, startUtc, endUtc, basalInjections, cancellationToken, profileSegments)).Pieces);
 
         var result = _statisticsService.CalculateHourlyInsulinDelivery(
             tempBasals,

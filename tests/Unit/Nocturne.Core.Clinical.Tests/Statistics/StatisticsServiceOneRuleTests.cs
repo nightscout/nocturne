@@ -151,6 +151,30 @@ public class StatisticsServiceOneRuleTests
         delivery.WindowDays.Should().Be(7);
     }
 
+    [Fact]
+    public void DailyBasalBolusRatios_ATempAcrossLocalMidnight_CountsToEachDayByTheTimeItRanThere()
+    {
+        var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = start.AddDays(3);
+        var tempBasals = new[] { TempBasalAt(2.0, start.AddHours(17).AddMinutes(15), start.AddHours(19).AddMinutes(15)) };
+
+        var ratios = _sut.CalculateDailyBasalBolusRatios([], [], tempBasals, PumpSuspensions.None, start, Mills(end), Kathmandu);
+
+        ratios.DailyData.Select(d => (d.Date, d.Basal)).Should().Equal(("2024-01-01", 2.0), ("2024-01-02", 2.0));
+    }
+
+    [Fact]
+    public void DailyBasalBolusRatios_APieceOverSeveralDays_CountsEachDayItsOwnHours()
+    {
+        var start = new DateTime(2024, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        var end = start.AddHours(60);
+        var tempBasals = new[] { TempBasalAt(1.0, start, end) };
+
+        var ratios = _sut.CalculateDailyBasalBolusRatios([], [], tempBasals, PumpSuspensions.None, start, Mills(end), TimeZoneInfo.Utc);
+
+        ratios.DailyData.Select(d => (d.Date, d.Basal)).Should().Equal(("2024-01-01", 12.0), ("2024-01-02", 24.0), ("2024-01-03", 24.0));
+    }
+
     [Theory]
     [InlineData(599.9, true)]
     [InlineData(GlucoseConstants.MaxPlausibleMgdl, false)]

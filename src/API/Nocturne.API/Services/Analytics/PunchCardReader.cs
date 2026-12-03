@@ -24,7 +24,8 @@ public sealed record PunchCardRead(
 /// <summary>
 /// Reads the canonical glucose and, where the caller may see them, the insulin and carb records of a
 /// span of the tenant's calendar days (<see cref="StatisticsService.PunchCardRange"/>) in one batch,
-/// and runs <see cref="IStatisticsService.CalculatePunchCard"/> over them.
+/// and runs <see cref="IStatisticsService.CalculatePunchCard"/> over them, the basal schedule counted for the time no
+/// delivery covers (<see cref="InsulinDeliveryReader.ScheduledBasalFillUnlessInjectedAsync"/>).
 /// </summary>
 public sealed class PunchCardReader(
     ISensorGlucoseRepository sensorGlucoseRepository,
@@ -58,12 +59,17 @@ public sealed class PunchCardReader(
         var glucose = (await glucoseTask).ToList();
         var carbs = (await carbTask).ToList();
 
+        var fill = treatments
+            ? await insulinDelivery.ScheduledBasalFillUnlessInjectedAsync(
+                insulin.TempBasals, insulin.AlgorithmBoluses, insulin.Suspensions, startUtc, endUtc, insulin.BasalInjections, ct)
+            : ScheduledBasalFill.None;
+
         var card = statisticsService.CalculatePunchCard(
             glucose,
             insulin.ManualBoluses,
             insulin.AlgorithmBoluses,
             carbs,
-            insulin.TempBasals,
+            [.. insulin.TempBasals, .. fill.Pieces],
             insulin.Suspensions,
             insulin.BasalInjections,
             startDate,
@@ -71,6 +77,7 @@ public sealed class PunchCardReader(
             timeZone,
             timeProvider.GetUtcNow(),
             ct);
+        card.IsBasalEstimated = fill.Uncounted;
 
         return new PunchCardRead(card, glucose, insulin, carbs);
     }
