@@ -2,8 +2,6 @@
 <script lang="ts">
   import {
     WrappedSlideKind,
-    type WrappedNeverSeenPayload,
-    type WrappedRepeatedDigitsPayload,
     type WrappedSlide,
     type WrappedStory,
   } from "@nocturne/api-client";
@@ -20,7 +18,6 @@
     fineX,
     fiveInARow,
     noonMidnight,
-    type ApiHistogram,
     type FineScale,
   } from "../formations/trivia-formations.js";
   import { formatList } from "#lib/utils/formatting.js";
@@ -35,7 +32,6 @@
     monthText,
     numberText,
     parseLocalDateTime,
-    shownOf,
     shownText,
     shownToMgdl,
     storyView,
@@ -52,7 +48,6 @@
   const slide = $derived(entry.slide);
   const view = $derived(storyView(story));
   const mgdl = $derived(isMgdl(view.unit));
-  const shown = $derived((v: number) => shownOf(v, view.unit));
   const toMgdl = $derived((v: number) => shownToMgdl(v, view.unit));
 
   /** The in-range values the never-seen count is out of: the consensus range, as the API counts it. */
@@ -67,12 +62,12 @@
 </script>
 
 {#if slide.kind === WrappedSlideKind.NeverSeen && slide.neverSeen}
-  {@const never = slide.neverSeen as WrappedNeverSeenPayload & ApiHistogram}
+  {@const never = slide.neverSeen}
   {@const scale = IN_RANGE[mgdl ? "mgdl" : "mmol"]}
   {@const value = never.value ?? 0}
   <div class="slide-body">
     <p class="lead rise">In range, your glucose hit every number <em>but one</em>.</p>
-    <div class="plot hist" use:plot={{ slide: entry, build: countHistogram(scale, never, shown, toMgdl) }}>
+    <div class="plot hist" use:plot={{ slide: entry, build: countHistogram(scale, never, toMgdl) }}>
       <div class="gap rise" style:--d="1600ms" style:left="{fineX(scale, value) * 100}%">
         <span class="caption">{shownText(value, view.unit)}</span>
       </div>
@@ -120,7 +115,7 @@
     </p>
   </div>
 {:else if slide.kind === WrappedSlideKind.RepeatedDigits && slide.repeatedDigits}
-  {@const repeated = slide.repeatedDigits as WrappedRepeatedDigitsPayload & ApiHistogram}
+  {@const repeated = slide.repeatedDigits}
   {@const scale = REPEAT[mgdl ? "mgdl" : "mmol"]}
   {@const values = repeated.values ?? []}
   {@const labels = (repeated.labels ?? []).filter((v) => v >= scale.lo && v <= scale.hi)}
@@ -137,7 +132,7 @@
         <span use:countUp={{ to: times, ms: 1800, delay: 300 }}>{numberText(times)}</span> times.
       </p>
     {/if}
-    <div class="plot hist" use:plot={{ slide: entry, build: countHistogram(scale, repeated, shown, toMgdl, values) }}>
+    <div class="plot hist" use:plot={{ slide: entry, build: countHistogram(scale, repeated, toMgdl, values) }}>
       {#each labels as v (v)}
         <span class="lit-label caption rise" style:--d="1600ms" style:left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span>
       {/each}

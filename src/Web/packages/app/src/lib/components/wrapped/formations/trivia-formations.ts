@@ -1,6 +1,11 @@
 // Formations for values that never came up or came up in patterns, the milestone reading, and
 // who gave the insulin.
-import type { WrappedDay, WrappedNoonMidnightPair, WrappedSameValueRun } from "@nocturne/api-client";
+import type {
+  WrappedDay,
+  WrappedFavouritePayload,
+  WrappedNoonMidnightPair,
+  WrappedSameValueRun,
+} from "@nocturne/api-client";
 import type { Build, Target } from "../engine/dot-field.svelte.js";
 import { dotItems, level, monthDayOfIso, paintOf } from "./formations.js";
 
@@ -17,21 +22,22 @@ export interface FineScale {
   steps: number;
 }
 
-/** Readings per shown value over the whole year: `counts[k]` is for the value `from + k * step`. */
-export interface ValueCounts {
-  from: number;
-  step: number;
-  counts: readonly number[];
-}
+/**
+ * Readings per shown value over the whole year, as the favourite, never-seen and repeated-digits
+ * payloads send them: `counts[k]` is for the value `histogramFrom + k * histogramStep`.
+ */
+export type YearCounts = Pick<WrappedFavouritePayload, "histogramFrom" | "histogramStep" | "counts">;
 
 const columnsOf = (scale: FineScale) => Math.round((scale.hi - scale.lo) * scale.steps) + 1;
 const columnOf = (scale: FineScale, v: number) => Math.round((v - scale.lo) * scale.steps);
 const valueOf = (scale: FineScale, column: number) => scale.lo + column / scale.steps;
 
 /** The readings each column of `scale` holds, from the API's counts. */
-export function columnCounts(scale: FineScale, data: ValueCounts): number[] {
-  const step = data.step > 0 ? data.step : 1 / scale.steps;
-  return Array.from({ length: columnsOf(scale) }, (_, b) => data.counts[Math.round((valueOf(scale, b) - data.from) / step)] ?? 0);
+export function columnCounts(scale: FineScale, year: YearCounts | undefined): number[] {
+  const from = year?.histogramFrom ?? scale.lo;
+  const step = year?.histogramStep || 1 / scale.steps;
+  const counts = year?.counts ?? [];
+  return Array.from({ length: columnsOf(scale) }, (_, b) => counts[Math.round((valueOf(scale, b) - from) / step)] ?? 0);
 }
 
 /**
@@ -69,21 +75,12 @@ export function columnQuotas(counts: readonly number[], budget: number): number[
   return out;
 }
 
-/**
- * `shown` turns a dot's mg/dL into the story's unit, for a payload without counts; `toMgdl` turns
- * a column's value back, for its colour. `lit` values are drawn bright.
- */
+/** `toMgdl` turns a column's value back to mg/dL, for its colour. `lit` values are drawn bright. */
 export const countHistogram =
-  (
-    scale: FineScale,
-    payload: ApiHistogram | undefined,
-    shown: (mgdl: number) => number,
-    toMgdl: (value: number) => number,
-    lit: readonly number[] = [],
-  ): Build =>
+  (scale: FineScale, year: YearCounts | undefined, toMgdl: (value: number) => number, lit: readonly number[] = []): Build =>
   ({ w, h, dots, range }) => {
     const bins = columnsOf(scale);
-    const counts = columnCounts(scale, valueCounts(payload, scale, dots, shown));
+    const counts = columnCounts(scale, year);
     const quotas = columnQuotas(counts, dots.length);
     const most = Math.max(1, ...counts);
     const colW = w / bins;
@@ -109,36 +106,6 @@ export const countHistogram =
     });
     return out;
   };
-
-/** The histogram fields of the favourite, never-seen and repeated-digits payloads. */
-export interface ApiHistogram {
-  /** The shown value of `counts[0]`, in the story's unit. */
-  histogramFrom?: number;
-  /** 0.1 mmol/L or 1 mg/dL. */
-  histogramStep?: number;
-  counts?: number[];
-}
-
-/**
- * The year's counts as the API sends them on a payload, or, from a server that does not send
- * them, a tally of the sample in the story's unit.
- */
-export function valueCounts(
-  payload: ApiHistogram | undefined,
-  scale: FineScale,
-  sample: readonly { mgdl: number }[],
-  shown: (mgdl: number) => number,
-): ValueCounts {
-  if (payload?.counts?.length && payload.histogramFrom !== undefined && payload.histogramStep) {
-    return { from: payload.histogramFrom, step: payload.histogramStep, counts: payload.counts };
-  }
-  const counts = new Array<number>(columnsOf(scale)).fill(0);
-  for (const d of sample) {
-    const b = columnOf(scale, shown(d.mgdl));
-    if (b >= 0 && b < counts.length) counts[b]!++;
-  }
-  return { from: scale.lo, step: 1 / scale.steps, counts };
-}
 
 /** Where value `v` sits across a fine histogram, as a fraction of its width. */
 export const fineX = (scale: FineScale, v: number) => (columnOf(scale, v) + 0.5) / columnsOf(scale);

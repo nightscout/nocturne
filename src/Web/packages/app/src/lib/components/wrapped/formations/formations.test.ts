@@ -82,8 +82,6 @@ function expectInside(targets: (Target | null)[], w = 300, h = 200) {
   }
 }
 
-const mmolShown = (mgdl: number) => Math.round((mgdl / MGDL_PER_MMOL) * 10) / 10;
-const mgdlShown = (mgdl: number) => Math.round(mgdl);
 
 describe("paintOf", () => {
   it("bands a reading against the person's range", () => {
@@ -456,7 +454,7 @@ describe("the count histogram", () => {
   it("draws a gap only where the year has no readings, whatever the sample holds", () => {
     // The sample sits on two values, so only the year's counts can fill the other columns.
     const dots = makeDots(100).map((d, i) => ({ ...d, mgdl: i % 2 === 0 ? 100 : 120 }));
-    const targets = countHistogram(MMOL, yearCounts(), mmolShown, (v) => v * MGDL_PER_MMOL)(ctx(dots));
+    const targets = countHistogram(MMOL, yearCounts(), (v) => v * MGDL_PER_MMOL)(ctx(dots));
     const columns = new Set(placed(targets).map((t) => columnOfX(t.x)));
     expect(columns.size).toBe(61);
     expect(columns.has(11)).toBe(false);
@@ -464,13 +462,13 @@ describe("the count histogram", () => {
   });
 
   it("lights only the column of the value it names", () => {
-    const targets = countHistogram(MMOL, yearCounts(), mmolShown, (v) => v * MGDL_PER_MMOL, [6.1])(ctx(makeDots(100)));
+    const targets = countHistogram(MMOL, yearCounts(), (v) => v * MGDL_PER_MMOL, [6.1])(ctx(makeDots(100)));
     const columns = new Set(lit(targets).map((t) => columnOfX(t.x)));
     expect([...columns]).toEqual([22]);
   });
 
   it("draws each column as tall as its count", () => {
-    const targets = countHistogram(MMOL, yearCounts(), mmolShown, (v) => v * MGDL_PER_MMOL)(ctx(makeDots(366)));
+    const targets = countHistogram(MMOL, yearCounts(), (v) => v * MGDL_PER_MMOL)(ctx(makeDots(366)));
     const heightOf = (column: number) =>
       200 - Math.min(...placed(targets).filter((t) => columnOfX(t.x) === column).map((t) => t.y));
     const tallest = heightOf(61);
@@ -478,9 +476,13 @@ describe("the count histogram", () => {
     expect(heightOf(0) / tallest).toBeCloseTo(50 / 111, 1);
   });
 
-  it("tallies the sample when a server sends no counts", () => {
-    const targets = countHistogram({ lo: 70, hi: 180, steps: 1 }, undefined, mgdlShown, (v) => v, [110])(ctx(makeDots(10)));
-    expect(placed(targets)).toHaveLength(20);
-    expect(lit(targets)).toHaveLength(10);
+  it("reads mg/dL counts that start below the chart's range", () => {
+    const counts = Array.from({ length: 261 }, () => 0);
+    counts[110 - 40] = 5;
+    counts[150 - 40] = 3;
+    const year = { histogramFrom: 40, histogramStep: 1, counts };
+    const targets = countHistogram({ lo: 70, hi: 180, steps: 1 }, year, (v) => v, [110])(ctx(makeDots(10)));
+    expect(placed(targets)).toHaveLength(8);
+    expect(lit(targets)).toHaveLength(5);
   });
 });

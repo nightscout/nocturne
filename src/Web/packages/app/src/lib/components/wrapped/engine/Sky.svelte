@@ -3,7 +3,6 @@
   the chapters pass, and a painted horizon that repaints in each chapter's palette.
 -->
 <script lang="ts">
-  import { prefersReducedMotion } from "svelte/motion";
   import { mountPlayer } from "water-ui";
   import { CHAPTERS, type ChapterId } from "./chapters.svelte.js";
   import { horizonScene } from "./horizon-wash.js";
@@ -25,7 +24,6 @@
         durationMs: 3000,
         releaseAfterFinish: true,
         liveStill: true,
-        startFinished: prefersReducedMotion.current,
       });
     };
   }
