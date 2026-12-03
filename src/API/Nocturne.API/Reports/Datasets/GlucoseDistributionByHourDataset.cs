@@ -53,6 +53,12 @@ internal sealed class GlucoseDistributionByHourDataset : ReportDataset<GlucoseDi
         new("aboveTightRange", "Above tight range", ReportFieldKind.Percent, "%", "Percent of the hour's covered time above the tight range but in range.", Aggregate: ReportAggregate.Mean),
         new("high", "High", ReportFieldKind.Percent, "%", "Percent of the hour's covered time high.", Color: ChartColor.GlucoseHigh, Aggregate: ReportAggregate.Mean),
         new("veryHigh", "Very high", ReportFieldKind.Percent, "%", "Percent of the hour's covered time very high.", Color: ChartColor.GlucoseVeryHigh, Aggregate: ReportAggregate.Mean),
+        new("targetLow", "Consensus target range low", ReportFieldKind.Number, ReportField.GlucoseUnit,
+            "The lower limit of the in-range band, 70 mg/dL (3.9 mmol/L), the clinical consensus limit the reports use, the same every hour: an AGP shades the range behind its bands. Not the user's profile target.",
+            Color: ChartColor.MutedForeground, Aggregate: ReportAggregate.Mean, Setting: ReportSetting.FixedLimit) { OnRequest = true },
+        new("targetHigh", "Consensus target range high", ReportFieldKind.Number, ReportField.GlucoseUnit,
+            "The upper limit of the in-range band, 180 mg/dL (10.0 mmol/L), the clinical consensus limit the reports use, the same every hour. Not the user's profile target.",
+            Color: ChartColor.MutedForeground, Aggregate: ReportAggregate.Mean, Setting: ReportSetting.FixedLimit) { OnRequest = true },
         new(ReportField.SentenceField, "Sentence", ReportFieldKind.Category, null,
             "One sentence that states the hour's glucose figures; the chart shows it for the hour under the pointer.", Companion: true),
     ];
@@ -98,6 +104,7 @@ internal sealed class GlucoseDistributionByHourDataset : ReportDataset<GlucoseDi
         var hours = services.GetRequiredService<IStatisticsService>().CalculateAveragedStats(entries, clock.Zone).ToList();
 
         var useMmol = request.UseMmol;
+        var consensus = ReportThresholds.Of(null, useMmol);
         var rows = hours.Select(h =>
         {
             var any = h.Count > 0;
@@ -120,6 +127,8 @@ internal sealed class GlucoseDistributionByHourDataset : ReportDataset<GlucoseDi
                 ["aboveTightRange"] = P(h.TimeInRange.AboveTightTarget),
                 ["high"] = P(h.TimeInRange.High),
                 ["veryHigh"] = P(h.TimeInRange.VeryHigh),
+                ["targetLow"] = consensus.Low,
+                ["targetHigh"] = consensus.High,
                 [ReportField.SentenceField] = HourSentence(h, useMmol),
             };
         }).ToList();
