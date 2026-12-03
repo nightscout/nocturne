@@ -129,6 +129,15 @@ public class SystemEventRepository : ISystemEventRepository
         CancellationToken cancellationToken = default)
         => (await UpsertBatchAsync(events.ToList(), cancellationToken)).Count;
 
+    /// <inheritdoc />
+    public async Task<int> UpdateStoredAsync(
+        IEnumerable<SystemEvent> events,
+        CancellationToken cancellationToken = default)
+    {
+        var batch = events.ToList();
+        return batch.Count == 0 ? 0 : (await SaveBatchAsync(batch, insertMissing: false, cancellationToken)).Count;
+    }
+
     /// <summary>
     /// Upserts <paramref name="events"/> by <c>OriginalId</c> with one save, leaving the rows a save
     /// per event in input order would: a repeated <c>OriginalId</c> updates the row its first
@@ -145,7 +154,7 @@ public class SystemEventRepository : ISystemEventRepository
         {
             try
             {
-                return await SaveBatchAsync(events, cancellationToken);
+                return await SaveBatchAsync(events, insertMissing: true, cancellationToken);
             }
             catch (DbUpdateException ex) when (attempt < MaxUpsertAttempts && ex.IsUniqueViolation())
             {
@@ -157,6 +166,7 @@ public class SystemEventRepository : ISystemEventRepository
 
     private async Task<List<SystemEvent>> SaveBatchAsync(
         IReadOnlyList<SystemEvent> events,
+        bool insertMissing,
         CancellationToken cancellationToken)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
@@ -184,6 +194,10 @@ public class SystemEventRepository : ISystemEventRepository
             if (hasOriginalId && existingByOriginalId.TryGetValue(systemEvent.OriginalId!, out var entity))
             {
                 SystemEventMapper.UpdateEntity(entity, systemEvent);
+            }
+            else if (!insertMissing)
+            {
+                continue;
             }
             else
             {

@@ -13,6 +13,7 @@ using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.BackgroundServices;
+using Nocturne.API.Services.Connectors.Tandem;
 using Nocturne.API.Services.Demo;
 using Nocturne.API.Services.DevOnly;
 using Nocturne.API.Services.Docs;
@@ -48,7 +49,9 @@ using FluentValidation.AspNetCore;
 using JwtOptions = Nocturne.Core.Models.Configuration.JwtOptions;
 
 var builder = WebApplication.CreateBuilder(
-    Nocturne.API.Services.Connectors.Tandem.TandemRedateCommand.IsInvoked(args) ? [] : args);
+    TandemRedateCommand.IsInvoked(args) ? [] : args);
+if (TandemRedateCommand.IsInvoked(args))
+    TandemRedateCommand.QuietLogging(builder.Services);
 
 // Try to find appsettings.json in solution root first, fallback to current directory
 var configPath = Directory.GetCurrentDirectory();
@@ -337,9 +340,9 @@ builder.Services.AddOptions<CorsOptions>().Configure<IConfiguration>((options, c
 
 var app = builder.Build();
 
-if (Nocturne.API.Services.Connectors.Tandem.TandemRedateCommand.IsInvoked(args))
+if (TandemRedateCommand.IsInvoked(args))
 {
-    Environment.ExitCode = await Nocturne.API.Services.Connectors.Tandem.TandemRedateCommand.RunAsync(
+    Environment.ExitCode = await TandemRedateCommand.RunAsync(
         app.Services, args, Console.Out, CancellationToken.None);
     return;
 }

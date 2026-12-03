@@ -1,8 +1,11 @@
 using System.Net;
+using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.Connectors.Tandem;
 using Nocturne.API.Tests.Integration.Infrastructure;
@@ -11,10 +14,13 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.Services;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
@@ -23,10 +29,12 @@ using Xunit.Abstractions;
 namespace Nocturne.API.Tests.Integration;
 
 /// <summary>
-/// A pump in New York whose clock was not moved when daylight saving ended, set back an hour on
-/// 2026-11-03. A sync that did not read the set stored the hour before it an hour late, so the
-/// basal span before the set ran past the one after it. The re-date reads the log again with the
-/// set and moves the stored rows in place.
+/// Two pumps in New York. The first was not moved when daylight saving ended, and was set back an hour
+/// on 2026-11-03: a sync that did not read the set stored the hour before it an hour late, so the basal
+/// span before the set ran past the one after it. The second had its date set a month ahead on
+/// 2026-11-03 and back again five hours later: a sync that did not read the sets stored that stretch a
+/// month ahead, beside one pump snapshot without an id per sync. The re-date reads the log again with
+/// the sets and moves the stored rows in place.
 /// </summary>
 [Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
@@ -35,8 +43,14 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
 {
     private static readonly DateTime TandemEpoch = new(2008, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
+    private const string Source = "tconnectsync-connector";
+
     private const string PumperJson = """
         {"pumps": [{"assignmentId": "redate-assignment", "serialNumber": "1111111", "modelNumber": "0", "modelName": "Tandem Mobi", "softwareVersion": "1.0", "maxDateOfEvents": "2026-11-03T10:30:00", "availableDataRange": {"start": "2026-11-03T06:00:00", "end": "2026-11-03T10:30:00"}}]}
+        """;
+
+    private const string AheadPumperJson = """
+        {"pumps": [{"assignmentId": "redate-assignment", "serialNumber": "1111111", "modelNumber": "0", "modelName": "Tandem Mobi", "softwareVersion": "1.0", "maxDateOfEvents": "2026-12-04T08:00:00", "availableDataRange": {"start": "2026-11-03T06:00:00", "end": "2026-12-04T08:00:00"}}]}
         """;
 
     private static readonly string ClockChange = Event(13, 104, "2026-11-03T09:00:00",
@@ -44,8 +58,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
 
     private static readonly string[] Events =
     [
-        Event(81, 99, "2026-11-03T06:00:00",
-            """{"dailyTotalBasal": 10.5, "lastBasalRate": 0.8, "iob": 1.5, "batteryChargePercentMSBRaw": 15, "batteryChargePercentLSBRaw": 0, "batteryLipoMilliVolts": 4000}"""),
+        DailyBasal(99, "2026-11-03T06:00:00"),
         Basal(100, "2026-11-03T07:00:00"),
         Cgm(101, "2026-11-03T07:01:31", "2026-11-03T07:01:28", 140),
         Basal(102, "2026-11-03T08:30:00"),
@@ -56,8 +69,30 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         Basal(108, "2026-11-03T10:00:00"),
     ];
 
+    private static readonly string[] DateSets =
+    [
+        Event(14, 302, "2026-11-03T07:30:00", """{"datePrior": 6881, "dateAfter": 6912}"""),
+        Event(14, 306, "2026-12-04T08:00:00", """{"datePrior": 6912, "dateAfter": 6881}"""),
+    ];
+
+    private static readonly string[] AheadEvents =
+    [
+        DailyBasal(300, "2026-11-03T06:00:00"),
+        Basal(301, "2026-11-03T07:00:00"),
+        Basal(303, "2026-12-04T07:40:00"),
+        Cgm(304, "2026-12-04T07:41:31", "2026-12-04T07:41:28", 150),
+        DailyBasal(305, "2026-12-04T07:50:00"),
+        Basal(307, "2026-11-03T08:01:00"),
+        Basal(308, "2026-11-03T09:00:00"),
+    ];
+
+    private static readonly string StrayCgm = Cgm(320, "2026-11-03T10:00:31", "2026-11-03T10:00:28", 160);
+
     private static readonly DateOnly From = new(2026, 11, 2);
     private static readonly DateOnly To = new(2026, 11, 4);
+
+    private static readonly FakeTimeProvider AfterTheBlock = new(new DateTimeOffset(2026, 12, 10, 0, 0, 0, TimeSpan.Zero));
+    private static readonly FakeTimeProvider BeforeTheBlock = new(new DateTimeOffset(2026, 11, 10, 12, 0, 0, TimeSpan.Zero));
 
     private readonly TandemConnectorConfiguration _config = new()
     {
@@ -71,6 +106,10 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     private static string Event(int code, uint seq, string wall, string properties) =>
         $$"""{"eventCode": {{code}}, "sequenceGroup": 7, "sequenceNumber": {{seq}}, "pumpDateTime": "{{wall}}", "eventProperties": {{properties}}}""";
 
+    private static string DailyBasal(uint seq, string wall) =>
+        Event(81, seq, wall,
+            """{"dailyTotalBasal": 10.5, "lastBasalRate": 0.8, "iob": 1.5, "batteryChargePercentMSBRaw": 15, "batteryChargePercentLSBRaw": 0, "batteryLipoMilliVolts": 4000}""");
+
     private static string Basal(uint seq, string wall) =>
         Event(279, seq, wall, """{"commandedRateSource": 3, "commandedRate": 800, "profileBasalRate": 800, "algorithmRate": 800, "tempRate": 65535}""");
 
@@ -81,8 +120,10 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             $$"""{"glucoseValueStatus": 0, "cgmDataType": [0], "rate": 0, "algorithmState": 32, "rssi": -78, "currentGlucoseDisplayValue": {{mgdl}}, "egvTimeStamp": {{egv}}, "egvInfoBitmask": [0], "interval": 0}""");
     }
 
-    private static string PumpLogs(bool withClockChange) =>
-        $$"""{"events": [{{string.Join(",", Events)}}], "clockChanges": [{{(withClockChange ? ClockChange : "")}}]}""";
+    private static string PumpLogs(IEnumerable<string> events, IEnumerable<string> clockChanges) =>
+        $$"""{"events": [{{string.Join(",", events)}}], "clockChanges": [{{string.Join(",", clockChanges)}}]}""";
+
+    private static string SetBackLog(bool withClockChange) => PumpLogs(Events, withClockChange ? [ClockChange] : []);
 
     private static DateTime Utc(int hour, int minute, int second = 0) =>
         new(2026, 11, 3, hour, minute, second, DateTimeKind.Utc);
@@ -92,17 +133,19 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         new TenantContext(Fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, false),
         "test:tandem-redate");
 
-    private static TandemConnectorService Connector(bool withClockChange, IConnectorPublisher? publisher = null) =>
+    private static TandemConnectorService Connector(
+        string pumpLogs, string pumper, TimeProvider? clock = null, IConnectorPublisher? publisher = null) =>
         new(
-            new HttpClient(new TandemSource(PumpLogs(withClockChange))),
+            new HttpClient(new TandemSource(pumper, pumpLogs)),
             new ConnectorServerResolver<TandemConnectorConfiguration>(null, null, null),
             NullLogger<TandemConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             new SignedInTokens(),
-            publisher);
+            publisher,
+            clock);
 
-    /// <summary>Stores the log as a sync that did not read the set did: every time in the zone.</summary>
-    private async Task SyncWithoutTheSetAsync()
+    /// <summary>Stores <paramref name="pumpLogs"/> as a sync that read no clock change did: every time in the zone.</summary>
+    private async Task SyncAsync(string pumpLogs, string pumper, DateOnly from, DateOnly to, TimeProvider? clock = null)
     {
         await using var scope = OpenScope();
         var store = scope.ServiceProvider.GetRequiredService<IConnectorPublisher>();
@@ -114,44 +157,99 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         publisher.Setup(p => p.Metadata).Returns(store.Metadata);
         publisher.Setup(p => p.State).Returns(new InMemoryConnectorStateStore());
 
-        var result = await Connector(withClockChange: false, publisher.Object).SyncDataAsync(
-            new SyncRequest { From = From.ToDateTime(TimeOnly.MinValue), To = To.ToDateTime(TimeOnly.MinValue) },
+        var result = await Connector(pumpLogs, pumper, clock, publisher.Object).SyncDataAsync(
+            new SyncRequest { From = from.ToDateTime(TimeOnly.MinValue), To = to.ToDateTime(TimeOnly.MinValue) },
             _config, CancellationToken.None);
         result.Success.Should().BeTrue();
     }
 
-    private async Task<TandemRedateReport> RedateAsync(bool apply)
+    private Task SyncWithoutTheSetAsync() => SyncAsync(SetBackLog(withClockChange: false), PumperJson, From, To);
+
+    /// <summary>
+    /// Stores the month-ahead log as a sync that did not read the date sets did, with three snapshots
+    /// without an id at the time it gave the newest status, and <paramref name="stray"/> after a gap.
+    /// </summary>
+    private async Task SyncTheBlockAheadAsync(bool stray = false)
+    {
+        await SyncAsync(
+            PumpLogs([.. AheadEvents, .. stray ? [StrayCgm] : Array.Empty<string>()], []), AheadPumperJson,
+            new DateOnly(2026, 11, 2), new DateOnly(2026, 12, 6), AfterTheBlock);
+
+        await using var scope = OpenScope();
+        var snapshots = scope.ServiceProvider.GetRequiredService<IPumpSnapshotRepository>();
+        for (var i = 0; i < 3; i++)
+            await snapshots.CreateAsync(
+                new PumpSnapshot
+                {
+                    Timestamp = new DateTime(2026, 12, 4, 12, 50, 0, DateTimeKind.Utc),
+                    UtcOffset = -300,
+                    DataSource = Source,
+                },
+                WriteOrigin.Backfill);
+    }
+
+    private static string AheadLog(bool stray = false) =>
+        PumpLogs([.. AheadEvents, .. stray ? [StrayCgm] : Array.Empty<string>(), .. DateSets], DateSets);
+
+    private async Task<TandemRedateOutcome> RunRedateAsync(
+        TandemRedateOptions options,
+        string? pumpLogs = null,
+        string pumper = PumperJson,
+        TimeProvider? clock = null,
+        CancellationToken stop = default,
+        Func<ITempBasalRepository, ITempBasalRepository>? tempBasals = null)
     {
         await using var scope = OpenScope();
         var services = scope.ServiceProvider;
         var configurations = new Mock<IConnectorConfigurationLoader<TandemConnectorConfiguration>>();
         configurations.Setup(c => c.LoadForTenantAsync(It.IsAny<CancellationToken>())).ReturnsAsync(_config);
+        var basals = services.GetRequiredService<ITempBasalRepository>();
 
         var redate = new TandemRedate(
-            Connector(withClockChange: true),
+            Connector(pumpLogs ?? SetBackLog(withClockChange: true), pumper, clock),
             configurations.Object,
             services.GetRequiredService<ISensorGlucoseRepository>(),
             services.GetRequiredService<IBolusRepository>(),
             services.GetRequiredService<ICarbIntakeRepository>(),
             services.GetRequiredService<IBolusCalculationRepository>(),
-            services.GetRequiredService<ITempBasalRepository>(),
+            tempBasals?.Invoke(basals) ?? basals,
             services.GetRequiredService<IDeviceEventRepository>(),
             services.GetRequiredService<IPumpSnapshotRepository>(),
             services.GetRequiredService<ISystemEventRepository>(),
             services.GetRequiredService<IStateSpanRepository>(),
+            services.GetRequiredService<IDeletionAttribution>(),
             services.GetRequiredService<IBasalRateResolver>(),
-            TimeProvider.System);
+            clock ?? TimeProvider.System);
 
-        var outcome = await redate.RunAsync(new TandemRedateOptions(null, From, To, apply), CancellationToken.None);
+        var outcome = await redate.RunAsync(options, stop, CancellationToken.None);
+        if (outcome.Report is { } report)
+        {
+            var writer = new StringWriter();
+            TandemRedateCommand.Write(report, ApiIntegrationTestFixture.TenantSlug, writer);
+            Output.WriteLine(writer.ToString());
+        }
+
+        Output.WriteLine(outcome.Problem ?? string.Empty);
+        return outcome;
+    }
+
+    private async Task<TandemRedateReport> RedateAsync(bool apply)
+    {
+        var outcome = await RunRedateAsync(new TandemRedateOptions(null, From, To, apply));
         outcome.Problem.Should().BeNull();
-        var writer = new StringWriter();
-        TandemRedateCommand.Write(outcome.Report!, ApiIntegrationTestFixture.TenantSlug, writer);
-        Output.WriteLine(writer.ToString());
+        return outcome.Report!;
+    }
+
+    private async Task<TandemRedateReport> RedateTheBlockAsync(bool apply, bool stray = false)
+    {
+        var outcome = await RunRedateAsync(
+            new TandemRedateOptions(null, null, null, apply), AheadLog(stray), AheadPumperJson, BeforeTheBlock);
+        outcome.Problem.Should().BeNull();
         return outcome.Report!;
     }
 
     private sealed record StoredRow(
-        Guid Id, string LegacyId, string? PumpRecordId, DateTime At, DateTime? End, DateTime? DeletedAt, bool DeletedByUser,
+        Guid Id, string? LegacyId, string? PumpRecordId, DateTime At, DateTime? End, DateTime? DeletedAt, bool DeletedByUser,
         DateTime UpdatedAt);
 
     private async Task<List<StoredRow>> RowsAsync(string table)
@@ -163,15 +261,16 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         await using var command = connection.CreateCommand();
         command.CommandText =
             $"SELECT id, legacy_id, {record}, {at}, {end}, deleted_at, deleted_by_user, sys_updated_at FROM {table} " +
-            $"WHERE tenant_id = @tenant AND legacy_id LIKE 'tandem%' ORDER BY {at}, legacy_id";
+            $"WHERE tenant_id = @tenant AND data_source = @source ORDER BY {at}, legacy_id, id";
         command.Parameters.AddWithValue("tenant", Fixture.TenantId);
+        command.Parameters.AddWithValue("source", Source);
 
         var rows = new List<StoredRow>();
         await using var reader = await command.ExecuteReaderAsync();
         while (await reader.ReadAsync())
             rows.Add(new StoredRow(
                 reader.GetGuid(0),
-                reader.GetString(1),
+                reader.IsDBNull(1) ? null : reader.GetString(1),
                 reader.IsDBNull(2) ? null : reader.GetString(2),
                 reader.GetDateTime(3),
                 reader.IsDBNull(4) ? null : reader.GetDateTime(4),
@@ -189,15 +288,19 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         return tables;
     }
 
-    private async Task DeleteAsync(string table, Guid id, bool byUser)
+    private async Task ExecuteAsync(string sql, params (string Name, object Value)[] parameters)
     {
         await using var connection = await OpenPostgresAsync();
         await using var command = connection.CreateCommand();
-        command.CommandText = $"UPDATE {table} SET deleted_at = now(), deleted_by_user = @byUser WHERE id = @id";
-        command.Parameters.AddWithValue("byUser", byUser);
-        command.Parameters.AddWithValue("id", id);
-        (await command.ExecuteNonQueryAsync()).Should().Be(1);
+        command.CommandText = sql;
+        foreach (var (name, value) in parameters)
+            command.Parameters.AddWithValue(name, value);
+        (await command.ExecuteNonQueryAsync()).Should().BeGreaterThan(0);
     }
+
+    private Task DeleteAsync(string table, Guid id, bool byUser) =>
+        ExecuteAsync($"UPDATE {table} SET deleted_at = now(), deleted_by_user = @byUser WHERE id = @id",
+            ("byUser", byUser), ("id", id));
 
     private static TandemRedateTable Table(TandemRedateReport report, string table) =>
         report.Tables.Single(t => t.Table == table);
@@ -224,7 +327,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
 
         var report = await RedateAsync(apply: true);
 
-        Table(report, "temp_basals").Should().Match<TandemRedateTable>(t => t.Changed == 2 && t.Written == 2);
+        Table(report, "temp_basals").Should().Match<TandemRedateTable>(t => t.Changed == 2 && t.Written == 2 && t.Skipped == 0);
         report.ClockChanges.Should().ContainSingle().Which.Shift.Should().Be(TimeSpan.FromHours(-1));
 
         var after = await AllRowsAsync();
@@ -251,16 +354,21 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     }
 
     [Fact]
-    public async Task A_dry_run_reports_the_moves_and_writes_nothing()
+    public async Task A_dry_run_reports_the_moves_and_the_rows_no_event_matched_and_writes_nothing()
     {
         await SyncWithoutTheSetAsync();
+        await using (var scope = OpenScope())
+            await scope.ServiceProvider.GetRequiredService<ISensorGlucoseRepository>().CreateAsync(
+                new SensorGlucose { LegacyId = "tandem_cgm_7_999", DataSource = Source, Timestamp = Utc(12, 20), Mgdl = 100 },
+                WriteOrigin.Backfill);
         var before = await AllRowsAsync();
 
         var report = await RedateAsync(apply: false);
 
         report.Applied.Should().BeFalse();
-        Table(report, "temp_basals").Should().Match<TandemRedateTable>(t => t.Stored == 5 && t.Changed == 2 && t.Written == 0);
-        Table(report, "sensor_glucose").Changed.Should().Be(1);
+        Table(report, "temp_basals").Should().Match<TandemRedateTable>(t =>
+            t.Stored == 5 && t.Changed == 2 && t.OutsideRuns == 0 && t.Unmatched == 0 && t.Written == 0);
+        Table(report, "sensor_glucose").Should().Match<TandemRedateTable>(t => t.Changed == 1 && t.Unmatched == 1);
         Table(report, "device_events").Changed.Should().Be(1);
         Table(report, "pump_snapshots").Changed.Should().Be(1);
         Table(report, "temp_basals").First.Should().Be(new TandemRedateMove(Utc(12, 0), Utc(11, 0)));
@@ -285,6 +393,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         var applied = await RedateAsync(apply: true);
 
         applied.Restored.Should().Be(1);
+        Table(applied, "temp_basals").Should().Match<TandemRedateTable>(t => t.Changed == 2 && t.Written == 2);
         var restored = (await RowsAsync("temp_basals")).Single(b => b.Id == swept.Id);
         restored.Should().Match<StoredRow>(b => b.DeletedAt == null && b.At == Utc(12, 30) && b.End == Utc(13, 10));
         var stillDeleted = (await RowsAsync("sensor_glucose")).Single(g => g.Id == discarded.Id);
@@ -292,20 +401,77 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     }
 
     [Fact]
+    public async Task A_person_delete_released_for_reimport_is_not_restored()
+    {
+        await SyncWithoutTheSetAsync();
+        var deleted = (await RowsAsync("temp_basals")).Single(b => b.PumpRecordId == "102");
+        await DeleteAsync("temp_basals", deleted.Id, byUser: false);
+        await ExecuteAsync(
+            """
+            INSERT INTO mutation_audit_log (id, tenant_id, entity_type, entity_id, action, actor_name, created_at)
+            VALUES (gen_random_uuid(), @tenant, 'TempBasal', @id, 'delete', 'Person', now() - interval '1 hour'),
+                   (gen_random_uuid(), @tenant, 'TempBasal', NULL, 'allow_reimport', 'Person', now())
+            """,
+            ("tenant", Fixture.TenantId), ("id", deleted.Id));
+
+        var dryRun = await RedateAsync(apply: false);
+        var applied = await RedateAsync(apply: true);
+
+        Table(dryRun, "temp_basals").Should().Match<TandemRedateTable>(t => t.Restorable == 0 && t.UserDeleted == 1);
+        applied.Restored.Should().Be(0);
+        (await RowsAsync("temp_basals")).Single(b => b.Id == deleted.Id)
+            .Should().Match<StoredRow>(b => b.DeletedAt != null && b.At == Utc(13, 30));
+    }
+
+    [Fact]
+    public async Task A_row_deleted_between_the_plan_and_the_write_is_not_inserted_again()
+    {
+        await SyncWithoutTheSetAsync();
+        var racing = (RacingTempBasals)DispatchProxy.Create<ITempBasalRepository, RacingTempBasals>();
+
+        var outcome = await RunRedateAsync(new TandemRedateOptions(null, From, To, Apply: true),
+            tempBasals: real => racing.Over(real));
+
+        var basals = Table(outcome.Report!, "temp_basals");
+        (basals.Written + basals.Skipped).Should().Be(basals.Changed);
+        var rows = await RowsAsync("temp_basals");
+        rows.Should().HaveCount(5);
+        rows.Where(b => b.LegacyId == racing.Deleted).Should().ContainSingle().Which.DeletedAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task An_apply_told_to_stop_writes_nothing_and_says_so()
+    {
+        await SyncWithoutTheSetAsync();
+        var before = await AllRowsAsync();
+
+        var outcome = await RunRedateAsync(new TandemRedateOptions(null, From, To, Apply: true), stop: new CancellationToken(true));
+
+        outcome.Report!.Should().Match<TandemRedateReport>(r => r.Applied && r.Stopped);
+        outcome.Report!.Tables.Should().AllSatisfy(t => t.Written.Should().Be(0));
+        (await AllRowsAsync()).Should().BeEquivalentTo(before);
+    }
+
+    [Fact]
+    public async Task A_pump_the_connector_does_not_follow_is_refused()
+    {
+        await SyncWithoutTheSetAsync();
+
+        var outcome = await RunRedateAsync(new TandemRedateOptions("2222222", From, To, Apply: true));
+
+        outcome.Should().Match<TandemRedateOutcome>(o => o.Refused && o.Report == null);
+        outcome.Problem.Should().Contain("1111111").And.Contain("Nothing was written.");
+    }
+
+    [Fact]
     public async Task A_snapshot_stored_under_the_status_id_without_the_pump_is_redated()
     {
         await SyncWithoutTheSetAsync();
         var snapshot = (await RowsAsync("pump_snapshots")).Single();
-        var withoutPump = snapshot.LegacyId.Replace("redate-assignment_", "", StringComparison.Ordinal);
+        var withoutPump = snapshot.LegacyId!.Replace("redate-assignment_", "", StringComparison.Ordinal);
         withoutPump.Should().NotBe(snapshot.LegacyId);
-        await using (var connection = await OpenPostgresAsync())
-        await using (var command = connection.CreateCommand())
-        {
-            command.CommandText = "UPDATE pump_snapshots SET legacy_id = @legacyId WHERE id = @id";
-            command.Parameters.AddWithValue("legacyId", withoutPump);
-            command.Parameters.AddWithValue("id", snapshot.Id);
-            (await command.ExecuteNonQueryAsync()).Should().Be(1);
-        }
+        await ExecuteAsync("UPDATE pump_snapshots SET legacy_id = @legacyId WHERE id = @id",
+            ("legacyId", withoutPump), ("id", snapshot.Id));
 
         var report = await RedateAsync(apply: true);
 
@@ -314,12 +480,108 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             .Which.Should().Match<StoredRow>(r => r.Id == snapshot.Id && r.LegacyId == withoutPump && r.At == Utc(10, 0));
     }
 
-    private sealed class TandemSource(string pumpLogs) : HttpMessageHandler
+    [Fact]
+    public async Task A_block_stored_a_month_ahead_by_a_date_set_and_its_reverse_returns_to_its_day()
+    {
+        await SyncTheBlockAheadAsync();
+        var before = await AllRowsAsync();
+        before["pump_snapshots"].Should().HaveCount(4).And
+            .AllSatisfy(s => s.At.Should().Be(new DateTime(2026, 12, 4, 12, 50, 0, DateTimeKind.Utc)));
+
+        var report = await RedateTheBlockAsync(apply: true);
+
+        report.PumpDates.Should().Equal((new DateOnly(2026, 11, 2), new DateOnly(2026, 12, 5)));
+        report.ClockChanges.Select(c => c.Shift).Should().Equal(TimeSpan.FromDays(31), TimeSpan.FromDays(-31));
+        Table(report, "pump_snapshots").Should().Match<TandemRedateTable>(t =>
+            t.AheadBefore == 4 && t.AheadAfter == 0 && t.Changed == 4 && t.Written == 4);
+        Table(report, "sensor_glucose").Should().Match<TandemRedateTable>(t => t.AheadBefore == 1 && t.AheadAfter == 0);
+        Table(report, "temp_basals").Should().Match<TandemRedateTable>(t => t.AheadBefore == 1 && t.AheadAfter == 0);
+        report.Tables.Should().AllSatisfy(t => t.OutsideRuns.Should().Be(0));
+
+        var after = await AllRowsAsync();
+        after["pump_snapshots"].Should().HaveCount(4).And.AllSatisfy(s => s.At.Should().Be(Utc(12, 50)));
+        after["sensor_glucose"].Should().ContainSingle().Which.At.Should().Be(Utc(12, 41, 28));
+        after["temp_basals"].Select(b => (b.PumpRecordId, b.At, b.End)).Should().Equal(
+            ("301", Utc(12, 0), Utc(12, 40)),
+            ("303", Utc(12, 40), Utc(13, 1)),
+            ("307", Utc(13, 1), Utc(14, 0)),
+            ("308", Utc(14, 0), after["temp_basals"][^1].End));
+
+        var again = await RedateTheBlockAsync(apply: true);
+
+        again.Tables.Should().AllSatisfy(t => t.Should().Match<TandemRedateTable>(x => x.Changed == 0 && x.Written == 0));
+        (await AllRowsAsync()).Should().BeEquivalentTo(after);
+    }
+
+    [Fact]
+    public async Task An_unbounded_apply_that_would_move_rows_outside_the_clock_change_runs_is_refused()
+    {
+        await SyncTheBlockAheadAsync(stray: true);
+        var stray = (await RowsAsync("sensor_glucose")).Single(g => g.At == Utc(15, 0, 28));
+        await ExecuteAsync("UPDATE sensor_glucose SET \"timestamp\" = @at WHERE id = @id",
+            ("at", Utc(15, 30, 28)), ("id", stray.Id));
+        var before = await AllRowsAsync();
+
+        var dryRun = await RedateTheBlockAsync(apply: false, stray: true);
+        var refused = await RunRedateAsync(new TandemRedateOptions(null, null, null, Apply: true),
+            AheadLog(stray: true), AheadPumperJson, BeforeTheBlock);
+
+        Table(dryRun, "sensor_glucose").OutsideRuns.Should().Be(1);
+        refused.Should().Match<TandemRedateOutcome>(o => o.Refused && o.Report != null && !o.Report.Applied);
+        refused.Problem.Should().Contain("--from and --to");
+        (await AllRowsAsync()).Should().BeEquivalentTo(before);
+
+        var bounded = await RunRedateAsync(
+            new TandemRedateOptions(null, new DateOnly(2026, 11, 2), new DateOnly(2026, 12, 5), Apply: true),
+            AheadLog(stray: true), AheadPumperJson, BeforeTheBlock);
+
+        bounded.Problem.Should().BeNull();
+        (await RowsAsync("sensor_glucose")).Select(g => g.At).Should().Equal(Utc(12, 41, 28), Utc(15, 0, 28));
+    }
+
+    /// <summary>Forwards to the real repository, and deletes the first row it is asked to update just before updating it.</summary>
+    public class RacingTempBasals : DispatchProxy
+    {
+        private ITempBasalRepository _real = null!;
+
+        public string? Deleted { get; private set; }
+
+        public ITempBasalRepository Over(ITempBasalRepository real)
+        {
+            _real = real;
+            return (ITempBasalRepository)(object)this;
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod!.Name == nameof(ITempBasalRepository.UpdateAsync) && Deleted is null)
+                return DeleteThenUpdateAsync((Guid)args![0]!, (TempBasal)args[1]!, (CancellationToken)args[3]!);
+
+            try
+            {
+                return targetMethod.Invoke(_real, args);
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException is { } inner)
+            {
+                ExceptionDispatchInfo.Capture(inner).Throw();
+                throw;
+            }
+        }
+
+        private async Task<TempBasal> DeleteThenUpdateAsync(Guid id, TempBasal row, CancellationToken ct)
+        {
+            Deleted = row.LegacyId;
+            await _real.DeleteAsync(id, WriteOrigin.Backfill, ct);
+            return await _real.UpdateAsync(id, row, WriteOrigin.Backfill, ct);
+        }
+    }
+
+    private sealed class TandemSource(string pumper, string pumpLogs) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri?.AbsolutePath ?? string.Empty;
-            var body = path.Contains("/api/reports/bff/pumper/", StringComparison.OrdinalIgnoreCase) ? PumperJson
+            var body = path.Contains("/api/reports/bff/pumper/", StringComparison.OrdinalIgnoreCase) ? pumper
                 : path.Contains("/api/reports/bff/pump-logs/", StringComparison.OrdinalIgnoreCase) ? pumpLogs
                 : null;
             return Task.FromResult(body is null

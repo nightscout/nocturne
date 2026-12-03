@@ -263,13 +263,23 @@ public class TandemConnectorService
 
         // Fetch and decode every window first, then map over the full event set. Bolus
         // reassembly (request messages + completion) and sleep/exercise start/stop pairing can
-        // straddle a window boundary, so — like tconnectsync, which processes the whole requested
-        // range in one pass — the connector must not map each window in isolation. The pump's
-        // clock changes are read over the same set.
+        // straddle a window boundary, so the connector must not map each window in isolation, like
+        // tconnectsync, which processes the whole requested range in one pass. The pump's clock
+        // changes are read over the same set.
+        var windows = Chunk(fetchFrom, fetchTo).ToList();
         var (allEvents, clockChanges) = await FetchEventsAsync(
-            region, pumperId, device.AssignmentId, Chunk(fetchFrom, fetchTo), eventIdsFilter, config, session,
-            cancellationToken);
+            region, pumperId, device.AssignmentId, windows, eventIdsFilter, config, session, cancellationToken);
         var clock = TandemPumpClock.Of(time, allEvents, clockChanges);
+
+        // The filter leaves gaps in the sequence, and a clock change is used only across an unbroken
+        // run, so a log with a change is read whole for the clock and filtered again for the mapping.
+        if (eventIdsFilter is not null && clock.Changes.Count > 0)
+        {
+            var (whole, wholeChanges) = await FetchEventsAsync(
+                region, pumperId, device.AssignmentId, windows, eventIdsFilter: null, config, session, cancellationToken);
+            clock = TandemPumpClock.Of(time, whole, wholeChanges);
+            allEvents = [.. whole.Where(e => eventIdsFilter.Contains(e.Id))];
+        }
 
         var latestCredible = DeviceClockSkew.LatestCredible(now);
         var ahead = allEvents.RemoveAll(e => clock.ToUtc(e) > latestCredible);
@@ -295,9 +305,8 @@ public class TandemConnectorService
     }
 
     /// <summary>
-    /// Reads the log of the pump named by <paramref name="pumpSerial"/> (the one a sync follows when it is
-    /// <c>null</c>) over <paramref name="pumpDates"/>, dates as the pump clock read them, and maps it as a
-    /// sync does, without publishing anything or recording any state.
+    /// Reads the log of the pump a sync follows over <paramref name="pumpDates"/>, dates as the pump clock
+    /// read them, and maps it as a sync does, without publishing anything or recording any state.
     /// </summary>
     /// <remarks>
     /// The sync fetches by the dates it expects the events at, which stops at now. A stretch the pump
@@ -307,7 +316,7 @@ public class TandemConnectorService
     /// The history, or <c>null</c> when the source refused the sign-in or the account has no such pump.
     /// </returns>
     public async Task<TandemPumpHistory?> ReadPumpHistoryAsync(
-        TandemConnectorConfiguration config, string? pumpSerial,
+        TandemConnectorConfiguration config,
         IReadOnlyList<(DateOnly From, DateOnly To)> pumpDates, CancellationToken cancellationToken)
     {
         if (await SignInAsync(config, cancellationToken) is not { } session)
@@ -320,7 +329,7 @@ public class TandemConnectorService
 
         var region = TandemConstants.ForRegion(config.Region);
         var pumper = await _apiClient.GetPumperAsync(region, session.Token, pumperId, cancellationToken);
-        if (ChooseDevice(pumper?.Pumps ?? [], pumpSerial ?? config.PumpSerialNumber) is not { } device)
+        if (ChooseDevice(pumper?.Pumps ?? [], config.PumpSerialNumber) is not { } device)
             return null;
 
         var time = await ReadTimeAsync(config, cancellationToken);

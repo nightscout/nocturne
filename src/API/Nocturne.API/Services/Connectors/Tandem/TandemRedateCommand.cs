@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Globalization;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.Connectors.Tandem.Configurations;
@@ -13,7 +14,7 @@ namespace Nocturne.API.Services.Connectors.Tandem;
 /// </summary>
 /// <remarks>
 /// An apply holds the tenant's Tandem sync lease while it writes, so the sync neither reads rows
-/// halfway re-dated nor writes over them.
+/// halfway re-dated nor writes over them. Once the lease cannot be renewed the apply writes nothing more.
 /// </remarks>
 internal static class TandemRedateCommand
 {
@@ -23,6 +24,7 @@ internal static class TandemRedateCommand
     public const int UsageError = 1;
     public const int SyncHeld = 2;
     public const int Unresolved = 3;
+    public const int LeaseLost = 4;
 
     public const string Usage =
         "Usage: tandem-redate --tenant <slug> (--dry-run | --apply) [--pump <serial>] [--from yyyy-MM-dd] [--to yyyy-MM-dd]";
@@ -35,6 +37,14 @@ internal static class TandemRedateCommand
     private static readonly TimeSpan LeasePoll = TimeSpan.FromSeconds(15);
 
     public static bool IsInvoked(IReadOnlyList<string> args) => args.Count > 0 && args[0] == Verb;
+
+    /// <summary>Keeps the host's information logs out of the report the command prints.</summary>
+    public static void QuietLogging(IServiceCollection services) =>
+        services.PostConfigure<LoggerFilterOptions>(options =>
+        {
+            options.Rules.Clear();
+            options.MinLevel = LogLevel.Warning;
+        });
 
     /// <summary>The tenant and what to do for it.</summary>
     internal sealed record Arguments(string Tenant, TandemRedateOptions Options);
@@ -129,18 +139,29 @@ internal static class TandemRedateCommand
         }
 
         using var renewal = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var renewing = lease is null ? Task.CompletedTask : RenewAsync(ledger, lease, time, output, renewal.Token);
+        using var leaseLost = new CancellationTokenSource();
+        var renewing = lease is null
+            ? Task.CompletedTask
+            : RenewAsync(ledger, lease, time, output, leaseLost, renewal.Token);
         try
         {
             await using var scope = TenantJobScope.Open(services, tenant.ToContext(), Actor);
-            var outcome = await scope.ServiceProvider.GetRequiredService<TandemRedate>().RunAsync(parsed.Options, ct);
-            if (outcome.Report is not { } report)
+            var outcome = await scope.ServiceProvider.GetRequiredService<TandemRedate>()
+                .RunAsync(parsed.Options, leaseLost.Token, ct);
+            if (outcome.Report is { } report)
+                Write(report, parsed.Tenant, output);
+            if (outcome.Problem is { } problem)
             {
-                output.WriteLine(outcome.Problem);
-                return Unresolved;
+                output.WriteLine(problem);
+                return outcome.Refused ? UsageError : Unresolved;
             }
 
-            Write(report, parsed.Tenant, output);
+            if (outcome.Report!.Stopped)
+            {
+                output.WriteLine("The Tandem sync lease could not be renewed, so the apply stopped before its next write.");
+                return LeaseLost;
+            }
+
             return Succeeded;
         }
         finally
@@ -175,18 +196,38 @@ internal static class TandemRedateCommand
         }
     }
 
-    private static async Task RenewAsync(
-        IJobLedger ledger, JobLease lease, TimeProvider time, TextWriter output, CancellationToken ct)
+    /// <summary>Renews <paramref name="lease"/> until <paramref name="ct"/>, cancelling <paramref name="lost"/> when a renewal fails.</summary>
+    internal static async Task RenewAsync(
+        IJobLedger ledger, JobLease lease, TimeProvider time, TextWriter output, CancellationTokenSource lost,
+        CancellationToken ct)
     {
         using var timer = new PeriodicTimer(LeaseRenewal, time);
         try
         {
             while (await timer.WaitForNextTickAsync(ct))
                 if (!await ledger.ExtendLeaseAsync(lease, time.GetUtcNow() + LeaseLength, ct))
-                    output.WriteLine("The Tandem sync lease was lost. A sync may run before the re-date ends.");
+                {
+                    output.WriteLine("The Tandem sync lease was lost.");
+                    await lost.CancelAsync();
+                    return;
+                }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+        }
+        catch (DbException ex)
+        {
+            await LoseAsync(ex.Message);
+        }
+        catch (TimeoutException ex)
+        {
+            await LoseAsync(ex.Message);
+        }
+
+        async Task LoseAsync(string reason)
+        {
+            output.WriteLine($"The Tandem sync lease could not be renewed: {reason}");
+            await lost.CancelAsync();
         }
     }
 
@@ -215,16 +256,19 @@ internal static class TandemRedateCommand
         output.WriteLine($"CGM readings timed by the pump, their sensor time being ahead: {report.EgvRejected}");
         output.WriteLine();
 
-        string[] header = ["table", "mapped", "stored", "changed", "restorable", "user-deleted", "not-stored", "ahead-before", "ahead-after", "written"];
+        string[] header =
+        [
+            "table", "mapped", "stored", "changed", "outside-runs", "restorable", "user-deleted", "not-stored",
+            "unmatched", "ahead-before", "ahead-after", "written", "skipped",
+        ];
         output.WriteLine(Row(header));
         foreach (var table in report.Tables)
             output.WriteLine(Row([
                 table.Table,
-                Count(table.Mapped), Count(table.Stored), Count(table.Changed), Count(table.Restorable),
-                Count(table.UserDeleted), Count(table.NotStored),
-                table.AheadBefore is { } before ? Count(before) : "-",
-                table.AheadAfter is { } after ? Count(after) : "-",
-                Count(table.Written),
+                Count(table.Mapped), Count(table.Stored), Count(table.Changed), Count(table.OutsideRuns),
+                Count(table.Restorable), Count(table.UserDeleted), Count(table.NotStored),
+                Optional(table.Unmatched), Optional(table.AheadBefore), Optional(table.AheadAfter),
+                Count(table.Written), Count(table.Skipped),
             ]));
 
         output.WriteLine();
@@ -240,6 +284,8 @@ internal static class TandemRedateCommand
         $"{cells[0],-20}" + string.Concat(cells.Skip(1).Select(cell => $"{cell,13}"));
 
     private static string Count(int value) => value.ToString(CultureInfo.InvariantCulture);
+
+    private static string Optional(int? value) => value is { } count ? Count(count) : "-";
 
     private static string Day(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 

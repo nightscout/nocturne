@@ -1,0 +1,61 @@
+using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Audit;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Interceptors;
+using Nocturne.Infrastructure.Data.Services;
+using Npgsql;
+using NpgsqlTypes;
+
+namespace Nocturne.Infrastructure.Data.Repositories;
+
+/// <inheritdoc cref="IDeletionAttribution"/>
+public class DeletionAttributionRepository(INocturneDbContextFactory contexts) : IDeletionAttribution
+{
+    private const int Chunk = 1000;
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyDictionary<Guid, DateTime>> SystemDeletedAsync(
+        string table, string timeColumn, IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    {
+        var found = new Dictionary<Guid, DateTime>();
+        if (ids.Count == 0)
+            return found;
+
+        await using var db = await contexts.CreateAsync(ct);
+        var entity = db.Model.GetEntityTypes().FirstOrDefault(type => type.GetTableName() == table
+                && typeof(ISoftDeletable).IsAssignableFrom(type.ClrType))
+            ?? throw new ArgumentException($"'{table}' is not a soft-deletable table.", nameof(table));
+        if (!entity.GetProperties().Any(property => property.GetColumnName() == timeColumn))
+            throw new ArgumentException($"'{timeColumn}' is not a column of '{table}'.", nameof(timeColumn));
+
+        var sql = $"""
+            SELECT r.id, r."{timeColumn}"
+            FROM {table} r
+            WHERE r.id = ANY(@ids) AND r.deleted_at IS NOT NULL AND NOT r.deleted_by_user
+              AND NOT EXISTS (
+                SELECT 1 FROM mutation_audit_log a
+                WHERE a.entity_type = @type
+                  AND ((a.action = 'delete' AND a.entity_id = r.id)
+                    OR (a.action = 'bulk_delete' AND a.entity_id IS NULL
+                        AND a.created_at BETWEEN r.deleted_at - interval '1 minute' AND r.deleted_at + interval '1 minute')
+                    OR (a.action = 'allow_reimport' AND a.created_at >= r.deleted_at - interval '1 minute')))
+            """;
+
+        await db.Database.OpenConnectionAsync(ct);
+        foreach (var chunk in ids.Chunk(Chunk))
+        {
+            await using var command = new NpgsqlCommand(sql, (NpgsqlConnection)db.Database.GetDbConnection());
+            command.Parameters.Add(new NpgsqlParameter("ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = chunk });
+            command.Parameters.Add(new NpgsqlParameter("type", NpgsqlDbType.Text)
+            {
+                Value = MutationAuditInterceptor.EntityName(entity.ClrType),
+            });
+
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+                found[reader.GetGuid(0)] = DateTime.SpecifyKind(reader.GetDateTime(1), DateTimeKind.Utc);
+        }
+
+        return found;
+    }
+}

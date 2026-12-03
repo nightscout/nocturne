@@ -1300,6 +1300,26 @@ public class TandemE2eSyncTests
             (Utc(2026, 5, 14, 5, 10, 0), Utc(2026, 5, 18, 14, 19, 55), -240));
     }
 
+    [Fact]
+    public async Task A_filtered_sync_reads_the_clock_over_the_whole_log_when_the_filter_breaks_the_run()
+    {
+        var log = SetBackJson.Replace(
+            """{"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": 279, "sequenceGroup": 0, "sequenceNumber": 441312, "pumpDateTime": "2026-05-14T01:30:00", "eventProperties": {"commandedRateSource": 3, "commandedRate": 1000, "profileBasalRate": 1000, "algorithmRate": 1000, "tempRate": 65535}}""",
+            """{"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": 81, "sequenceGroup": 0, "sequenceNumber": 441312, "pumpDateTime": "2026-05-14T01:30:00", "eventProperties": {"dailyTotalBasal": 10.5, "lastBasalRate": 0.8, "iob": 1.5, "batteryChargePercentMSBRaw": 15, "batteryChargePercentLSBRaw": 0, "batteryLipoMilliVolts": 4000}}""",
+            StringComparison.Ordinal);
+        log.Should().NotBe(SetBackJson);
+        var fixture = new Fixture(pumpLogsJson: log, honoursEventCodes: true);
+
+        var result = await fixture.RunAsync(new SyncRequest { DataTypes = [SyncDataType.TempBasals] });
+
+        result.Success.Should().BeTrue();
+        fixture.Requests.Where(r => r.Path.Contains("/pump-logs/"))
+            .Select(r => r.Path.Contains("eventCodes=229", StringComparison.Ordinal)).Should().Equal(true, false);
+        fixture.Publisher.TempBasals.Select(b => (b.StartTimestamp, b.UtcOffset)).Should().Equal(
+            (Utc(2026, 5, 14, 4, 0, 0), -180),
+            (Utc(2026, 5, 14, 5, 10, 0), -240));
+    }
+
     private static DateTime Utc(int y, int mo, int d, int h, int mi, int s) =>
         new(y, mo, d, h, mi, s, DateTimeKind.Utc);
 
@@ -1314,7 +1334,8 @@ public class TandemE2eSyncTests
         Dictionary<string, string> responses, List<CapturedRequest> requests,
         bool servesEveryWindow = false,
         string? timesOutOn = null,
-        CancellationTokenSource? cancelsOnTimeout = null)
+        CancellationTokenSource? cancelsOnTimeout = null,
+        bool honoursEventCodes = false)
         : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(
@@ -1340,6 +1361,8 @@ public class TandemE2eSyncTests
                     var body = key.Contains("pump-logs", StringComparison.Ordinal) && !servesEveryWindow
                         ? WithinWindow(json, pathAndQuery)
                         : json;
+                    if (honoursEventCodes && key.Contains("pump-logs", StringComparison.Ordinal))
+                        body = OfCodes(body, pathAndQuery);
 
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                     {
@@ -1376,15 +1399,24 @@ public class TandemE2eSyncTests
             return payload.ToJsonString();
         }
 
+        /// <summary>The payload's events whose code the query's <c>eventCodes</c> names, or all of them when it names none.</summary>
+        private static string OfCodes(string json, string pathAndQuery)
+        {
+            var codes = QueryValue(pathAndQuery, "eventCodes")?
+                .Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToHashSet();
+            if (codes is not { Count: > 0 })
+                return json;
+
+            var payload = JsonNode.Parse(json)!;
+            payload["events"] = new JsonArray([.. payload["events"]!.AsArray()
+                .Where(node => codes.Contains(node!["eventCode"]!.GetValue<int>()))
+                .Select(node => node!.DeepClone())]);
+            return payload.ToJsonString();
+        }
+
         private static DateTime? QueryDate(string pathAndQuery, string key)
         {
-            var value = pathAndQuery
-                .Split('?', 2).Last()
-                .Split('&', StringSplitOptions.RemoveEmptyEntries)
-                .Select(pair => pair.Split('=', 2))
-                .Where(pair => pair.Length == 2 && pair[0] == key)
-                .Select(pair => Uri.UnescapeDataString(pair[1]))
-                .FirstOrDefault();
+            var value = QueryValue(pathAndQuery, key);
 
             return DateTime.TryParse(
                 value, CultureInfo.InvariantCulture,
@@ -1392,6 +1424,15 @@ public class TandemE2eSyncTests
                 ? parsed
                 : null;
         }
+
+        private static string? QueryValue(string pathAndQuery, string key) =>
+            pathAndQuery
+                .Split('?', 2).Last()
+                .Split('&', StringSplitOptions.RemoveEmptyEntries)
+                .Select(pair => pair.Split('=', 2))
+                .Where(pair => pair.Length == 2 && pair[0] == key)
+                .Select(pair => Uri.UnescapeDataString(pair[1]))
+                .FirstOrDefault();
     }
 
     /// <summary>Skips the real OIDC dance, mirroring upstream's <c>_fake_login</c>.</summary>
@@ -1594,7 +1635,8 @@ public class TandemE2eSyncTests
             string? timeZoneId = null,
             ITherapySettingsResolver? therapySettings = null,
             ILogger<TandemConnectorService>? logger = null,
-            ITimezoneTimelineService? timezoneTimeline = null)
+            ITimezoneTimelineService? timezoneTimeline = null,
+            bool honoursEventCodes = false)
         {
             _cancellation = cancellation;
             // Default watermarks put the catch-up start just before the pump's available range so
@@ -1634,7 +1676,7 @@ public class TandemE2eSyncTests
                 ["/api/reports/bff/pumper/"] = pumperJson,
                 ["/api/reports/bff/pump-logs/"] = pumpLogsJson,
             };
-            var handler = new CapturingHandler(_responses, Requests, servesEveryWindow, timesOutOn, cancellation);
+            var handler = new CapturingHandler(_responses, Requests, servesEveryWindow, timesOutOn, cancellation, honoursEventCodes);
 
             _service = new TandemConnectorService(
                 new HttpClient(handler),

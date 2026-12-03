@@ -189,6 +189,29 @@ public class TandemPumpClockTests
     }
 
     [Fact]
+    public void A_date_set_ahead_and_then_back_returns_the_stretch_between_to_its_day_and_the_events_before_to_the_zone()
+    {
+        List<TandemPumpEvent> events =
+        [
+            Basal(300, "2026-11-03T07:00:00"),
+            DateChanged(301, "2026-11-03T07:30:00", 6881, 6912),
+            Basal(302, "2026-12-04T07:40:00"),
+            DateChanged(303, "2026-12-04T08:00:00", 6912, 6881),
+            Basal(304, "2026-11-03T08:01:00"),
+        ];
+
+        var clock = TandemPumpClock.Of(Zone, events, []);
+
+        clock.Changes.Select(c => c.Shift).Should().Equal(TimeSpan.FromDays(31), TimeSpan.FromDays(-31));
+        events.Where(e => e.Name == "LID_BASAL_DELIVERY").Select(clock.ToUtc).Should().Equal(
+            Utc(11, 3, 12, 0), Utc(11, 3, 12, 40), Utc(11, 3, 13, 1));
+        clock.Resolve(events[0]).OffsetMinutes.Should().Be(-300);
+        clock.ReadingOf(events[0]).Should().Be(TandemClockReading.ClockChange);
+        clock.ReadingOf(events[2]).Should().Be(TandemClockReading.ClockChange);
+        clock.ReadingOf(events[4]).Should().Be(TandemClockReading.Zone);
+    }
+
+    [Fact]
     public void The_reading_does_not_cross_a_gap_in_the_sequence()
     {
         List<TandemPumpEvent> events =
