@@ -1,0 +1,305 @@
+using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.Connectors;
+using Nocturne.Core.Clinical.Devices;
+using Nocturne.Core.Clinical.LoopAnalysis;
+using Nocturne.Core.Clinical.Wrapped;
+using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Health;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.Timezones;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
+using Nocturne.Core.Models.Services;
+using Nocturne.Core.Models.Timezones;
+using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Services;
+
+namespace Nocturne.API.Services.Wrapped;
+
+/// <summary>
+/// Which sources the caller may read, by their read scopes. A story is computed only from what its caller may
+/// read, and its cache key names this (<see cref="Key"/>), since <c>ITenantCache</c> shares a partition across
+/// scopes.
+/// </summary>
+/// <remarks><paramref name="Members"/>: the caller has an account, so may see who else has access and who acknowledged an alert.</remarks>
+public sealed record WrappedAccess(
+    bool Glucose,
+    bool Treatments,
+    bool Devices,
+    bool Steps,
+    bool HeartRate,
+    bool Sleep,
+    bool Alerts,
+    bool Therapy,
+    bool Members)
+{
+    public static WrappedAccess Of(IReadOnlySet<string> scopes, bool members) => new(
+        Scope.Satisfies(scopes, Scope.GlucoseRead),
+        Scope.Satisfies(scopes, Scope.TreatmentsRead),
+        Scope.Satisfies(scopes, Scope.DevicesRead),
+        Scope.Satisfies(scopes, Scope.StepCountRead),
+        Scope.Satisfies(scopes, Scope.HeartRateRead),
+        Scope.Satisfies(scopes, Scope.SleepRead),
+        Scope.Satisfies(scopes, Scope.AlertsRead),
+        Scope.Satisfies(scopes, Scope.TherapyRead),
+        members);
+
+    public string Key => string.Concat(
+        new[] { Glucose, Treatments, Devices, Steps, HeartRate, Sleep, Alerts, Therapy, Members }.Select(b => b ? '1' : '0'));
+}
+
+/// <summary>What one story reads: its instants <c>[FromUtc, ToUtc)</c>, its local window and what the caller may read.</summary>
+public sealed record WrappedReadRequest(
+    DateTime FromUtc,
+    DateTime ToUtc,
+    WrappedWindow Window,
+    TimeZoneInfo Zone,
+    WrappedAccess Access,
+    Guid? ViewerSubjectId);
+
+/// <summary>
+/// Everything a story is computed from. A source the caller may not read, or whose read failed, is empty, and its
+/// slides are left out.
+/// </summary>
+/// <remarks>
+/// <list type="bullet">
+/// <item><description><paramref name="Glucose"/>: canonical readings from the window's start to <see cref="WrappedMeals.AfterMealMs"/> past its end.</description></item>
+/// <item><description><paramref name="Insulin"/>: boluses from <see cref="EventAnchors.BolusBeforeMealMs"/> before the window, temp basals, injections and carbs.</description></item>
+/// <item><description><paramref name="ScheduledFill"/>: the basal schedule over the time no temp basal covers.</description></item>
+/// <item><description><paramref name="DeviceEvents"/>: sensor and site events from <see cref="EventAnchors.SensorSessionMergeMs"/> before the window.</description></item>
+/// <item><description><paramref name="Steps"/>: null when the caller may not read steps.</description></item>
+/// <item><description><paramref name="Acknowledgements"/>: null when the caller may not read alerts.</description></item>
+/// <item><description><paramref name="FirstReadingUtc"/>: the first glucose reading Nocturne holds.</description></item>
+/// </list>
+/// </remarks>
+public sealed record WrappedSources(
+    IReadOnlyList<SensorGlucose> Glucose,
+    InsulinDeliveryRecords? Insulin,
+    IReadOnlyList<TempBasal> ScheduledFill,
+    IReadOnlyList<DeviceEvent> DeviceEvents,
+    IReadOnlyList<WrappedStepSample>? Steps,
+    double HeartBeats,
+    int HeartDays,
+    IReadOnlyList<SleepSession> Sleep,
+    IReadOnlyList<CompressionLowSuggestion> CompressionLows,
+    IReadOnlyList<TimezoneTimelineEntry> Timeline,
+    IReadOnlyList<TenantMemberRecord> Members,
+    IReadOnlyList<WrappedAcknowledgement>? Acknowledgements,
+    IReadOnlyList<WrappedOtherFacts.SourceSeen> Sources,
+    DateTime? FirstReadingUtc);
+
+/// <summary>
+/// Reads a year of the tenant's data for the story through the request's own reader (tenant, scopes, row level
+/// security), each read on its own context. The readings, the bulk of it, are read in pieces of
+/// <see cref="WrappedLimits.ReadPieceDays"/> and pages of <see cref="WrappedLimits.ReadPageRows"/>, as the partial
+/// analytics projection, and stop at <see cref="WrappedLimits.MaxReadings"/>.
+/// </summary>
+/// <remarks>
+/// Glucose and therapy reads fail the story. The other sources are extras: a failed read of one is logged and
+/// leaves its slides out.
+/// </remarks>
+public sealed class WrappedDataReader(
+    ISensorGlucoseRepository glucose,
+    InsulinDeliveryReader insulin,
+    IDeviceEventRepository deviceEvents,
+    IStepCountService steps,
+    IHeartRateService heartRates,
+    ISleepSessionRepository sleep,
+    ICompressionLowRepository compressionLows,
+    ITimezoneTimelineService timeline,
+    ITenantMembershipRepository memberships,
+    ITenantAccessor tenant,
+    IConnectionService connections,
+    INocturneDbContextFactory contexts,
+    ILogger<WrappedDataReader> logger)
+{
+    private const int MaxSleepSessions = 2 * WrappedLimits.MaxReadSpanDays;
+
+    private static readonly IReadOnlyCollection<DeviceEventType> KitEventTypes =
+        [.. SensorSessionInference.SessionEventTypes.Union(WrappedKit.SiteChangeTypes)];
+
+    /// <summary>Whether the window holds enough readings for a story, counted without reading them.</summary>
+    public async Task<bool> HasEnoughReadingsAsync(DateTime fromUtc, DateTime toUtc, CancellationToken ct) =>
+        await glucose.CountAsync(fromUtc, toUtc, null, null, null, GlucoseStreams.Canonical, ct) >= WrappedLimits.MinimumReadings;
+
+    public async Task<WrappedSources> ReadAsync(WrappedReadRequest request, CancellationToken ct)
+    {
+        var access = request.Access;
+        var (from, to) = (request.FromUtc, request.ToUtc);
+
+        var glucoseRead = ReadGlucoseAsync(from, to.AddMilliseconds(WrappedMeals.AfterMealMs), ct);
+        var insulinRead = access.Treatments
+            ? insulin.ReadDeliveryRecordsAsync(from.AddMilliseconds(-EventAnchors.BolusBeforeMealMs), to, ct)
+            : Task.FromResult<InsulinDeliveryRecords>(null!);
+        var eventsRead = access.Devices
+            ? Optional("device events", async () => (await deviceEvents.GetAsync(
+                from.AddMilliseconds(-EventAnchors.SensorSessionMergeMs), to, null, null, int.MaxValue, 0, descending: false,
+                eventTypes: KitEventTypes, ct: ct)).ToList(), new List<DeviceEvent>(), ct)
+            : Task.FromResult(new List<DeviceEvent>());
+        var stepsRead = access.Steps
+            ? Optional<List<WrappedStepSample>?>("steps", async () => [.. (await steps.GetStepCountsByDateRangeAsync(from, to, cancellationToken: ct))
+                .Select(WrappedTherapyRecords.StepOf).OfType<WrappedStepSample>()], null, ct)
+            : Task.FromResult<List<WrappedStepSample>?>(null);
+        var heartRead = access.HeartRate
+            ? Optional("heart rate", () => ReadHeartAsync(request, ct), (Beats: 0.0, Days: 0), ct)
+            : Task.FromResult((Beats: 0.0, Days: 0));
+        var sleepRead = access.Sleep
+            ? Optional("sleep", async () => (await sleep.GetSessionsAsync(
+                from, to, limit: MaxSleepSessions, descending: false, cancellationToken: ct)).ToList(), new List<SleepSession>(), ct)
+            : Task.FromResult(new List<SleepSession>());
+        var compressionRead = access.Glucose
+            ? Optional("compression lows", async () => (await compressionLows.GetSuggestionsAsync(cancellationToken: ct)).ToList(), new List<CompressionLowSuggestion>(), ct)
+            : Task.FromResult(new List<CompressionLowSuggestion>());
+        var timelineRead = access.Therapy
+            ? Optional("timezone timeline", async () => (await timeline.GetTimelineAsync(ct)).ToList(), new List<TimezoneTimelineEntry>(), ct)
+            : Task.FromResult(new List<TimezoneTimelineEntry>());
+        var membersRead = access.Members
+            ? Optional("members", async () => (await memberships.ListMembersAsync(tenant.TenantId, ct)).ToList(), new List<TenantMemberRecord>(), ct)
+            : Task.FromResult(new List<TenantMemberRecord>());
+        var acknowledgementsRead = access.Members && access.Alerts
+            ? Optional<List<WrappedAcknowledgement>?>("alert acknowledgements", () => ReadAcknowledgementsAsync(from, to, ct), null, ct)
+            : Task.FromResult<List<WrappedAcknowledgement>?>(null);
+        var sourcesRead = access.Devices
+            ? Optional("connections", () => ReadSourcesAsync(request.ViewerSubjectId, ct), new List<WrappedOtherFacts.SourceSeen>(), ct)
+            : Task.FromResult(new List<WrappedOtherFacts.SourceSeen>());
+        var firstRead = Optional<DateTime?>("first reading", () => ReadFirstReadingAsync(ct), null, ct);
+
+        await Task.WhenAll(
+            glucoseRead, insulinRead, eventsRead, stepsRead, heartRead, sleepRead, compressionRead, timelineRead,
+            membersRead, acknowledgementsRead, sourcesRead, firstRead);
+
+        var records = access.Treatments ? await insulinRead : null;
+        var fill = records is not null && access.Therapy
+            ? await Optional("scheduled basal", async () => (await insulin.ScheduledBasalFillAsync(
+                records.Insulin.TempBasals, records.Insulin.AlgorithmBoluses, records.Insulin.Suspensions,
+                from, to, to.ToMills(), ct)).Pieces, new List<TempBasal>(), ct)
+            : new List<TempBasal>();
+        var (beats, heartDays) = await heartRead;
+
+        return new WrappedSources(
+            await glucoseRead,
+            records,
+            fill,
+            await eventsRead,
+            await stepsRead,
+            beats,
+            heartDays,
+            await sleepRead,
+            await compressionRead,
+            await timelineRead,
+            await membersRead,
+            await acknowledgementsRead,
+            await sourcesRead,
+            await firstRead);
+    }
+
+    /// <summary>
+    /// The canonical readings over [<paramref name="from"/>, <paramref name="to"/>] in time order, a piece and a page
+    /// at a time; each page resumes after the last row read.
+    /// </summary>
+    private async Task<IReadOnlyList<SensorGlucose>> ReadGlucoseAsync(DateTime from, DateTime to, CancellationToken ct)
+    {
+        var rows = new List<SensorGlucose>();
+        var piece = TimeSpan.FromDays(WrappedLimits.ReadPieceDays);
+        for (var start = from; start < to; start += piece)
+        {
+            var end = to - start > piece ? start + piece : to;
+            while (true)
+            {
+                var last = rows.Count > 0 ? rows[^1] : null;
+                var page = (await glucose.GetForAnalyticsAsync(
+                    last is not null && last.Timestamp > start ? last.Timestamp : start, end, null, null,
+                    WrappedLimits.ReadPageRows, descending: false,
+                    afterTimestamp: last?.Timestamp, afterId: last?.Id, ct: ct,
+                    streams: GlucoseStreams.Canonical)).ToList();
+                rows.AddRange(page);
+                if (rows.Count >= WrappedLimits.MaxReadings)
+                {
+                    logger.LogWarning("Wrapped glucose read stopped at {Rows} readings", rows.Count);
+                    return rows;
+                }
+                if (page.Count < WrappedLimits.ReadPageRows)
+                    break;
+            }
+        }
+        return rows;
+    }
+
+    /// <summary>The minute averages a piece at a time, added up as they arrive.</summary>
+    private async Task<(double Beats, int Days)> ReadHeartAsync(WrappedReadRequest request, CancellationToken ct)
+    {
+        var tally = new WrappedOtherFacts.HeartbeatTally(request.Window, request.Zone);
+        var piece = TimeSpan.FromDays(WrappedLimits.ReadPieceDays);
+        for (var start = request.FromUtc; start < request.ToUtc; start += piece)
+        {
+            var end = request.ToUtc - start > piece ? start + piece : request.ToUtc;
+            foreach (var minute in await heartRates.GetHeartRateMinuteAveragesByDateRangeAsync(start, end, ct))
+                tally.Add(new WrappedHeartMinute(minute.Mills, minute.Bpm));
+        }
+        return (tally.Beats, tally.Days);
+    }
+
+    private async Task<List<WrappedAcknowledgement>?> ReadAcknowledgementsAsync(DateTime from, DateTime to, CancellationToken ct)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        var rows = await db.AlertExcursions.AsNoTracking()
+            .Where(e => e.AcknowledgedAt >= from && e.AcknowledgedAt < to)
+            .Where(e => e.Instances.Any(i => !i.IsTest))
+            .Select(e => new { e.StartedAt, e.AcknowledgedAt, e.AcknowledgedBy })
+            .ToListAsync(ct);
+        return [.. rows.Select(r => new WrappedAcknowledgement(r.StartedAt, r.AcknowledgedAt!.Value, r.AcknowledgedBy))];
+    }
+
+    private async Task<DateTime?> ReadFirstReadingAsync(CancellationToken ct)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.SensorGlucose.AsNoTracking()
+            .OrderBy(e => e.Timestamp)
+            .Select(e => (DateTime?)e.Timestamp)
+            .FirstOrDefaultAsync(ct);
+    }
+
+    /// <summary>
+    /// Every stream the connections list shows, each with the category the data-source catalogue gives it, and each
+    /// connector by its name.
+    /// </summary>
+    private async Task<List<WrappedOtherFacts.SourceSeen>> ReadSourcesAsync(Guid? viewer, CancellationToken ct)
+    {
+        var overview = await connections.GetConnectionsAsync(viewer, viewerMayKeep: false, ct);
+        var seen = new List<WrappedOtherFacts.SourceSeen>();
+        foreach (var connection in overview.Connections)
+        {
+            var categories = connection.Streams.Select(CategoryOf).ToList();
+            if (connection.Kind == ConnectionKind.Connector && !string.IsNullOrWhiteSpace(connection.Name))
+                seen.Add(new(connection.Name, categories.FirstOrDefault(c => c is "cgm" or "pump" or "aid-system") ?? "connector", connection.TotalRecords));
+            else
+                seen.AddRange(connection.Streams.Select((s, i) => new WrappedOtherFacts.SourceSeen(s.Name, categories[i], s.TotalRecords)));
+        }
+        seen.AddRange(overview.OtherSources.Select(s => new WrappedOtherFacts.SourceSeen(s.Name, CategoryOf(s), s.TotalRecords)));
+        return seen;
+    }
+
+    private static string CategoryOf(ConnectionStream stream) =>
+        stream.SourceType == "aaps"
+            ? "aid-system"
+            : DataSourceService.CreateDataSourceInfo(stream.Device ?? stream.Key, stream.DataSource, SourceHandle.Unknown).Category;
+
+    /// <summary>An extra source's read, or <paramref name="fallback"/> when it fails for any reason but the caller's cancellation.</summary>
+    private async Task<T> Optional<T>(string source, Func<Task<T>> read, T fallback, CancellationToken ct)
+    {
+        try
+        {
+            return await read();
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            logger.LogWarning(ex, "Wrapped read of {Source} failed; its slides are left out", source);
+            return fallback;
+        }
+    }
+}
