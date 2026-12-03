@@ -1,4 +1,5 @@
-import type { Build, Paint, Target } from "./dot-field.svelte.js";
+import type { Build, Target } from "./dot-field.svelte.js";
+import type { Paint } from "./paints.js";
 
 export interface DigitsOptions {
   /** Montserrat weight, 100 to 900. */

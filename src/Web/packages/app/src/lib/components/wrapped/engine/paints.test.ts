@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PAINT_SOURCES, type Paint } from "./dot-field.svelte.js";
-import { readPaints } from "./paints.js";
+import { PAINT_SOURCES, readPaints, type Paint } from "./paints.js";
 
 /** The colours the stub canvas knows; like a real one, it keeps its last fill for anything else. */
 const PARSED: Record<string, [number, number, number]> = {

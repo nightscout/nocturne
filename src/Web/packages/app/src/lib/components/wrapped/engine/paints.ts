@@ -1,5 +1,36 @@
-import { PAINT_SOURCES, type Paint } from "./dot-field.svelte.js";
 import type { Rgb } from "./field.js";
+
+/**
+ * A colour the field resolves from the theme: the glucose bands, the record kinds, the chapter
+ * accent, white and gold.
+ */
+export type Paint =
+  | "vlow"
+  | "low"
+  | "range"
+  | "high"
+  | "vhigh"
+  | "insulin"
+  | "carbs"
+  | "basal"
+  | "accent"
+  | "white"
+  | "gold";
+
+/** The CSS custom property each paint reads, or a fixed colour. */
+export const PAINT_SOURCES: Record<Paint, string | Rgb> = {
+  vlow: "--glucose-very-low",
+  low: "--glucose-low",
+  range: "--glucose-in-range",
+  high: "--glucose-high",
+  vhigh: "--glucose-very-high",
+  insulin: "--insulin",
+  carbs: "--carbs",
+  basal: "--basal",
+  accent: "--chapter-accent",
+  white: [248, 250, 252],
+  gold: [255, 210, 120],
+};
 
 /**
  * The theme's colour for each paint, read from `host`'s computed style through a 1x1 canvas, so

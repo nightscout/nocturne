@@ -1,6 +1,7 @@
 // Formations for the "Oddly specific" chapter: the clock, the habits, the cup and the heartbeats.
 import type { WrappedClockReading } from "@nocturne/api-client";
-import type { Build, Paint, Target } from "../engine/dot-field.svelte.js";
+import type { Build, Target } from "../engine/dot-field.svelte.js";
+import type { Paint } from "../engine/paints.js";
 import { TAU, paintOf, ringRadius } from "./formations.js";
 
 /**

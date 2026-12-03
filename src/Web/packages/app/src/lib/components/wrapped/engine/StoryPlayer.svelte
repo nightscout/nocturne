@@ -19,7 +19,8 @@
   import DotField from "./DotField.svelte";
   import Sky from "./Sky.svelte";
   import StoryProgress from "./StoryProgress.svelte";
-  import { CHAPTERS, chapterTitle } from "./chapters.svelte.js";
+  import { CHAPTERS } from "./chapters.js";
+  import { chapterTitle } from "./chapter-titles.svelte.js";
   import type { FieldDot, Registry } from "./dot-field.svelte.js";
   import { advance, frameSeconds } from "./frame-clock.js";
   import { KEY_BACK, KEY_CLOSE, KEY_NEXT, KEY_PAUSE } from "./keys.js";

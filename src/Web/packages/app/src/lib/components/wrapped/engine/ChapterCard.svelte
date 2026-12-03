@@ -1,6 +1,7 @@
 <!-- Opens a chapter: its hour drawn in the story's dots, and its title. -->
 <script lang="ts">
-  import { CHAPTERS, type ChapterId } from "./chapters.svelte.js";
+  import { CHAPTERS } from "./chapters.js";
+  import type { ChapterId } from "./chapter-ids.js";
   import { digits } from "./digits.js";
   import { plot } from "./dot-field.svelte.js";
 

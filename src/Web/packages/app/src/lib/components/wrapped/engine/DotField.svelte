@@ -5,17 +5,10 @@
 -->
 <script lang="ts">
   import { prefersReducedMotion } from "svelte/motion";
-  import {
-    registry as sharedRegistry,
-    type BuildContext,
-    type FieldDot,
-    type Paint,
-    type Registry,
-    type Target,
-  } from "./dot-field.svelte.js";
+  import { registry as sharedRegistry, type BuildContext, type FieldDot, type Registry, type Target } from "./dot-field.svelte.js";
   import { DotBatches, RESTING_FRAME_MS, restingColours, rgbText, settleAt } from "./dot-batch.js";
   import { makeStars, planFlight, stateAt, type DotState, type Flight, type Motion, type Rgb } from "./field.js";
-  import { readPaints } from "./paints.js";
+  import { readPaints, type Paint } from "./paints.js";
 
   interface Props {
     /** The current story entry; the field draws its registration's formation. */

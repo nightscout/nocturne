@@ -1,6 +1,7 @@
 // A slide marks the box its chart fills with `use:plot` and names the formation the story's dots
 // take there; the dot field flies every dot to its new place.
-import { latestFor, type Rgb } from "./field.js";
+import { latestFor } from "./field.js";
+import type { Paint } from "./paints.js";
 
 /** One of the story's dots: a reading on day `day` of the window, `minute` past local midnight. */
 export interface FieldDot {
@@ -8,38 +9,6 @@ export interface FieldDot {
   minute: number;
   mgdl: number;
 }
-
-/**
- * A colour the field resolves from the theme: the glucose bands, the record kinds, the chapter
- * accent, white and gold.
- */
-export type Paint =
-  | "vlow"
-  | "low"
-  | "range"
-  | "high"
-  | "vhigh"
-  | "insulin"
-  | "carbs"
-  | "basal"
-  | "accent"
-  | "white"
-  | "gold";
-
-/** The CSS custom property each paint reads, or a fixed colour. */
-export const PAINT_SOURCES: Record<Paint, string | Rgb> = {
-  vlow: "--glucose-very-low",
-  low: "--glucose-low",
-  range: "--glucose-in-range",
-  high: "--glucose-high",
-  vhigh: "--glucose-very-high",
-  insulin: "--insulin",
-  carbs: "--carbs",
-  basal: "--basal",
-  accent: "--chapter-accent",
-  white: [248, 250, 252],
-  gold: [255, 210, 120],
-};
 
 /** Where one dot goes, in px from the plot box's top left. */
 export interface Target {

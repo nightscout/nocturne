@@ -11,7 +11,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import StoryPlayer from "#lib/components/wrapped/engine/StoryPlayer.svelte";
-  import { chapterTitle } from "#lib/components/wrapped/engine/chapters.svelte.js";
+  import { chapterTitle } from "#lib/components/wrapped/engine/chapter-titles.svelte.js";
   import type { FieldDot } from "#lib/components/wrapped/engine/dot-field.svelte.js";
   import { storyChapters, storyEntries, type SlideEntry, type StoryEntry } from "#lib/components/wrapped/engine/story.js";
   import ShareButton from "#lib/components/wrapped/share/ShareButton.svelte";

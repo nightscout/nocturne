@@ -11,7 +11,8 @@ import {
   type WrappedSlide,
   type WrappedStory,
 } from "@nocturne/api-client";
-import { CHAPTERS, type ChapterId } from "../engine/chapters.svelte.js";
+import { CHAPTERS } from "../engine/chapters.js";
+import type { ChapterId } from "../engine/chapter-ids.js";
 import type { Build, FieldDot } from "../engine/dot-field.svelte.js";
 import { mixRgb, type Rgb } from "../engine/field.js";
 import { litStars, sensors, waffles, yearRing } from "../formations/formations.js";

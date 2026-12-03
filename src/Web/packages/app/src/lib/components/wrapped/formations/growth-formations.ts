@@ -1,6 +1,7 @@
 // The growth slide's chart, shared with its share card so both draw the same state.
 import { WrappedGrowthFigure, type WrappedGrowthPayload } from "@nocturne/api-client";
-import type { Build, Paint } from "../engine/dot-field.svelte.js";
+import type { Build } from "../engine/dot-field.svelte.js";
+import type { Paint } from "../engine/paints.js";
 import { waffle100, waffles } from "./formations.js";
 
 /** The colour of a share of time; null for a figure that is not a share of time. */

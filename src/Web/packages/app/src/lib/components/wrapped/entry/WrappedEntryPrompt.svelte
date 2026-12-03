@@ -9,7 +9,7 @@
   import X from "@lucide/svelte/icons/x";
   import { getAll, updateStatus } from "#lib/api/generated/coachMarks.generated.remote.js";
   import { Button } from "#lib/components/ui/button/index.js";
-  import { CHAPTERS } from "../engine/chapters.svelte.js";
+  import { CHAPTERS } from "../engine/chapters.js";
   import { makeStars } from "../engine/field.js";
 
   interface Props {
