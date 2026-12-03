@@ -28,7 +28,10 @@ public class ShareDataCategoriesGuardTests
         "patient_insulins", "patient_records", "sensitivity_schedules", "settings", "target_range_schedules",
         "tenant_alert_settings", "tenant_data_retention_config", "therapy_settings", "timezone_timeline",
         "tracker_definitions", "tracker_notification_thresholds", "tracker_presets", "translation_drafts",
-        "user_food_favorites",
+        "user_food_favorites", "ui_settings", "myfitnesspal_matching_settings",
+
+        // Where the sample-data simulation stands, which the live feed reads to continue it.
+        "sample_data_timelines",
 
         // Saved custom report specs: a definition that names datasets and ranges, no readings.
         "report_specs",

@@ -7,7 +7,6 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Models.Authorization;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.Repositories;
@@ -188,19 +187,10 @@ public class SettingsController : BaseV3Controller<Settings>
         }
 
         // Create settings records with deduplication support
-        IEnumerable<Settings> createdRecords;
-        try
-        {
-            createdRecords = await _settings.CreateSettingsAsync(
-                settingsRecords,
-                cancellationToken
-            );
-        }
-        catch (ReservedSettingsRowException ex)
-        {
-            _logger.LogWarning(ex, "Invalid V3 settings create request");
-            return CreateV3ErrorResponse(400, "Invalid request data");
-        }
+        var createdRecords = await _settings.CreateSettingsAsync(
+            settingsRecords,
+            cancellationToken
+        );
 
         _logger.LogDebug(
             "Successfully created {Count} settings records",
@@ -265,11 +255,6 @@ public class SettingsController : BaseV3Controller<Settings>
                 "Invalid request body",
                 "Request body must contain valid settings data"
             );
-        }
-
-        if (SettingsKeys.IsReserved(id))
-        {
-            return CreateV3ErrorResponse(400, "Invalid request data", $"Settings key '{id}' is reserved.");
         }
 
         settings.SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();

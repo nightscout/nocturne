@@ -72,3 +72,13 @@ internal sealed class TranslationDraftEntityConfiguration : IEntityTypeConfigura
             .HasIndex(e => new { e.TenantId, e.SubjectId, e.Locale });
     }
 }
+
+internal sealed class UISettingsEntityConfiguration : IEntityTypeConfiguration<UISettingsEntity>
+{
+    public void Configure(EntityTypeBuilder<UISettingsEntity> entity)
+    {
+        entity.HasIndex(e => e.TenantId)
+            .IsUnique()
+            .HasDatabaseName("ix_ui_settings_tenant_id");
+    }
+}

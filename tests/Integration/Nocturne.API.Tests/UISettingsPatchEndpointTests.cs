@@ -25,7 +25,7 @@ public class UISettingsPatchEndpointTests : ApiIntegrationTestBase
     {
         await base.InitializeAsync();
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
-        await db.Settings.ExecuteDeleteAsync();
+        await db.UISettings.ExecuteDeleteAsync();
     }
 
     [Fact]

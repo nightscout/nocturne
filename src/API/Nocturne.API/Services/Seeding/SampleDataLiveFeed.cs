@@ -197,7 +197,7 @@ public sealed class SampleDataLiveFeed
 
         await WriteLifestyleAsync(clock, timeline.DataSource, archetype, from, now, ct);
 
-        await SampleDataTimeline.WriteAsync(db, timeline with { WrittenThrough = now }, _time.GetUtcNow(), ct);
+        await SampleDataTimeline.WriteAsync(db, timeline with { WrittenThrough = now }, ct);
 
         if (entries.Count > 0 || treatments.Count > 0)
         {

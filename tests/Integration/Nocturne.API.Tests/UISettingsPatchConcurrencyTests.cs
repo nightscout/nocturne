@@ -98,6 +98,23 @@ public class UISettingsPatchConcurrencyTests : ApiIntegrationTestBase
         await AssertProfileAndVolumeBothLandedAsync();
     }
 
+    [Fact]
+    public async Task SaveSettingsAsyncAfterAnUncommittedFirstPatch_WaitsAndLands()
+    {
+        await ClearSettingsAsync();
+
+        await RaceAsync(
+            service => service.PatchSectionAsync<FeatureSettings>(
+                UISettingsSections.Features, Parse("""{"display":{"focusHours":6}}""")),
+            service => service.SaveSettingsAsync(new UISettingsConfiguration
+            {
+                Features = new FeatureSettings { Display = new DisplaySettings { FocusHours = 9 } },
+            }));
+
+        var stored = await StoredAsync<FeatureSettings>(UISettingsSections.Features);
+        stored.Display.FocusHours.Should().Be(9);
+    }
+
     private async Task AssertProfileAndVolumeBothLandedAsync()
     {
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
@@ -161,7 +178,7 @@ public class UISettingsPatchConcurrencyTests : ApiIntegrationTestBase
     private async Task ClearSettingsAsync()
     {
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
-        await db.Settings.ExecuteDeleteAsync();
+        await db.UISettings.ExecuteDeleteAsync();
     }
 
     private async Task<T> StoredAsync<T>(string section)
@@ -172,7 +189,7 @@ public class UISettingsPatchConcurrencyTests : ApiIntegrationTestBase
     }
 
     private static UISettingsService Service(INocturneDbContextFactory contexts) =>
-        new(contexts, TimeProvider.System, NullLogger<UISettingsService>.Instance);
+        new(contexts, NullLogger<UISettingsService>.Instance);
 
     private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement.Clone();
 

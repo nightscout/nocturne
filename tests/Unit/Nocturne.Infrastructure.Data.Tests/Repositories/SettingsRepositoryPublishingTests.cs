@@ -1,5 +1,4 @@
 using FluentAssertions;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -90,25 +89,5 @@ public class SettingsRepositoryPublishingTests : IDisposable
         (await _settings.DeleteSettingsAsync(Command)).Should().BeTrue();
 
         _changes.Deleted.Should().ContainSingle().Which.Key.Should().Be(Command);
-    }
-
-    [Fact]
-    public async Task AConnectorSetting_PublishesNothing()
-    {
-        await _settings.SetConnectorSettingAsync(
-            SettingsKeys.ConnectorsPrefix + "dexcom", "{}", "dexcom", DateTimeOffset.UtcNow);
-        await _settings.SetConnectorSettingAsync(
-            SettingsKeys.ConnectorsPrefix + "dexcom", "{\"a\":1}", "dexcom", DateTimeOffset.UtcNow);
-
-        _changes.Batches.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task ARefusedWriteUnderAReservedKey_PublishesNothing()
-    {
-        var create = () => _settings.CreateSettingsAsync([new Settings { Key = SettingsKeys.UiSettingsPrefix + "theme" }]);
-
-        await create.Should().ThrowAsync<ArgumentException>();
-        _changes.Batches.Should().BeEmpty();
     }
 }

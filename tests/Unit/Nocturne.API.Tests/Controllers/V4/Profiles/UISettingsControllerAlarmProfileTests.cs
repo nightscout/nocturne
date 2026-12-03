@@ -105,25 +105,20 @@ public class UISettingsControllerAlarmProfileTests
     }
 
     /// <summary>
-    /// An explicit JSON null binds over the property initialiser, so this row deserializes to a
-    /// <see cref="NotificationSettings"/> with no alarm configuration at all. Earlier versions could
-    /// write it; the read has to cope rather than treat it as a failed read.
+    /// An explicit JSON null binds over the property initialiser, so this column deserializes to no
+    /// alarm configuration at all. Earlier versions could write it; the read has to cope rather than
+    /// treat it as a failed read.
     /// </summary>
-    [Theory]
-    [InlineData("ui:settings:notifications", """{"alarmConfiguration":null}""")]
-    public async Task GetAlarmConfiguration_servesAnEmptyConfiguration_forALegacyNullAlarmRow(
-        string key,
-        string value
-    )
+    [Fact]
+    public async Task GetAlarmConfiguration_servesAnEmptyConfiguration_forALegacyNullAlarmColumn()
     {
         var database = NewDatabase();
-        database.Settings.Add(
-            new SettingsEntity
+        database.UISettings.Add(
+            new UISettingsEntity
             {
-                Id = Guid.CreateVersion7(),
-                Key = key,
-                Value = value,
-                IsActive = true,
+                TenantId = database.TenantId,
+                Notifications = """{"alarmConfiguration":null}""",
+                AlarmConfiguration = "null",
             }
         );
         await database.SaveChangesAsync();

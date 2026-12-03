@@ -429,6 +429,9 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "tracker_definitions",
         "in_app_notifications",
         "settings",
+        "ui_settings",
+        "myfitnesspal_matching_settings",
+        "sample_data_timelines",
         "foods",
         // The v4 records the legacy entries, treatments and profile endpoints decompose into.
         "sensor_glucose",
