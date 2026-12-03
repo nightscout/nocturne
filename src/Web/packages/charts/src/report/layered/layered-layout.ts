@@ -451,6 +451,23 @@ export function areaPath(
   );
 }
 
+/** Minutes in a day: the end of a time-of-day axis. */
+const DAY_MINUTES = 1440;
+
+/**
+ * A line, area or band across the hours of a day, closed at midnight: its rows at 00:00 again at 24:00, so the
+ * drawing runs to the axis's end and meets its start, as a day's profile does. Any other layer is as it is, as is one
+ * that has a row at 24:00 already.
+ */
+export function closedDay(layer: ReportLayer): ReportLayer {
+  if (layer.xKind !== "time_of_day" || (layer.mark !== "line" && layer.mark !== "area" && layer.mark !== "band")) return layer;
+  const xName = layer.bindings.x ?? "";
+  if (layer.rows.some((r) => (num(r, xName) ?? 0) >= DAY_MINUTES)) return layer;
+  const midnight = layer.rows.filter((r) => num(r, xName) === 0);
+  if (midnight.length === 0) return layer;
+  return { ...layer, rows: [...layer.rows, ...midnight.map((r) => ({ ...r, [xName]: DAY_MINUTES }))] };
+}
+
 function sortedBy(rows: readonly ReportRow[], name: string): ReportRow[] {
   return [...rows].sort((a, b) => (num(a, name) ?? 0) - (num(b, name) ?? 0));
 }
@@ -870,7 +887,7 @@ export interface TipEntry {
   key: string;
   label: string;
   value: string;
-  /** A band's middle half (or its one shaded span) at the pointer, "118–185"; null for every other mark. */
+  /** A two-edge band's shaded span at the pointer, "118–185"; null for every other mark. */
   range: string | null;
   color: string | null;
   /** The API's sentences about the layer's rows here, under its last entry. */
@@ -881,8 +898,9 @@ export interface TipEntry {
 export type TipValue = (value: ReportRow[string], field: ReportField, unit: boolean) => string;
 
 /**
- * What the tooltip lists for a layer at its `rows` under the pointer. A band of one set is one entry: the
- * layer's name, its middle line's value and its shaded span's ends, since its edges are parts of one band; a band of
+ * What the tooltip lists for a layer at its `rows` under the pointer. A band of one set with two edges is one entry: the
+ * layer's name, its middle line's value and its shaded span's ends, since its edges are parts of one band; one with
+ * four edges (a percentile profile) is its name and middle value, then each edge's value from the top down; a band of
  * edges only is its name and its outer ends.
  * Spans name their state; every other mark lists each drawn field. The rows' sentences sit under the
  * layer's last entry, so each says which layer it is about.
@@ -902,8 +920,21 @@ export function tipEntries(layer: ReportLayer, rows: readonly ReportRow[], text:
   const severalSeries = !!series && new Set(layer.rows.map((r) => r[series])).size > 1;
   const edges = layer.bindings.edges ?? [];
   const middle = boundFields(layer, layer.bindings.y)[0];
-  if (layer.mark === "band" && !severalSeries && middle && (edges.length === 2 || edges.length === 4)) {
-    const [low, high] = boundFields(layer, edges.length === 4 ? [edges[1], edges[2]] : edges);
+  if (layer.mark === "band" && !severalSeries && middle && edges.length === 4) {
+    const bounds = boundFields(layer, [...edges].reverse());
+    return withNotes(
+      rows
+        .filter((row) => row[middle.name] !== null && row[middle.name] !== undefined)
+        .flatMap((row, i) => [
+          { key: `${layer.id}-${i}`, label: title, value: text(row[middle.name], middle, true), range: null, color: fieldColor(layer, middle), notes: [] },
+          ...bounds
+            .filter((edge) => row[edge.name] != null)
+            .map((edge) => ({ key: `${layer.id}-${i}-${edge.name}`, label: edge.label, value: text(row[edge.name], edge, true), range: null, color: null, notes: [] })),
+        ]),
+    );
+  }
+  if (layer.mark === "band" && !severalSeries && middle && edges.length === 2) {
+    const [low, high] = boundFields(layer, edges);
     return withNotes(
       rows
         .filter((row) => row[middle.name] !== null && row[middle.name] !== undefined)

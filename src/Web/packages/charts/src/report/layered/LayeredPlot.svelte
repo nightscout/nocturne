@@ -19,6 +19,7 @@
   import type { ReportLayer, ReportPanel, ReportXKind } from "../types.js";
   import {
     axisGroups,
+    closedDay,
     drawnLayers,
     fromDomain,
     groupAt,
@@ -286,11 +287,11 @@
       <MarkMarkers {layer} {track} {band} {x} yOf={(l) => sideOf(t, l)?.toPixel ?? null} {paint} {labels} {text} />
     {:else if side}
       {#if layer.mark === "line"}
-        <MarkLine {layer} {x} y={side.toPixel} {paint} glucoseStops={glucoseStops(side)} {gradient} plotHeight={chart.height} />
+        <MarkLine layer={closedDay(layer)} {x} y={side.toPixel} {paint} glucoseStops={glucoseStops(side)} {gradient} plotHeight={chart.height} />
       {:else if layer.mark === "area"}
-        <MarkArea {layer} {x} y={side.toPixel} {paint} {texture} />
+        <MarkArea layer={closedDay(layer)} {x} y={side.toPixel} {paint} {texture} />
       {:else if layer.mark === "band"}
-        <MarkBand {layer} {x} y={side.toPixel} {paint} glucoseStops={glucoseStops(side)} {gradient} plotHeight={chart.height} {texture} />
+        <MarkBand layer={closedDay(layer)} {x} y={side.toPixel} {paint} glucoseStops={glucoseStops(side)} {gradient} plotHeight={chart.height} {texture} />
       {:else if layer.mark === "bars"}
         <MarkBars {layer} {x} y={side.toPixel} {paint} plotWidth={chart.width} {texture} behind={drawnLayers(track).some((l) => l.mark === "line" || l.mark === "points" || l.mark === "band")} />
       {:else if layer.mark === "points"}
