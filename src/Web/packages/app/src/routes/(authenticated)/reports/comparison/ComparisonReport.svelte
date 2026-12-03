@@ -192,8 +192,11 @@
   const openAsCustomHref = $derived(resolve("/(authenticated)/reports/custom/new") + openAsCustomQuery("comparison", {}, committed));
 
   const reasons = new Set<string>(Object.values(TimeZoneUnavailableReason));
+  function isTimeZoneReason(reason: string): reason is TimeZoneUnavailableReason {
+    return reasons.has(reason);
+  }
   function timeZoneReason(reason: string | null | undefined): TimeZoneUnavailableReason | null {
-    return reason && reasons.has(reason) ? (reason as TimeZoneUnavailableReason) : null;
+    return reason && isTimeZoneReason(reason) ? reason : null;
   }
 
   // Only the compared windows need reloading; labels are excluded.
