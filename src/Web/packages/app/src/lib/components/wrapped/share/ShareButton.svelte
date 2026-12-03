@@ -32,7 +32,7 @@
   let url = $state<string | null>(null);
   /** The card's words, as the preview's text alternative. */
   let alt = $state("");
-  let trigger: HTMLElement | null = $state(null);
+  let trigger = $state<HTMLElement | null>(null);
   /**
    * The story's dark root, where the view opens so it takes the story's theme and ink. Outside a
    * story the view opens in the page's body.
