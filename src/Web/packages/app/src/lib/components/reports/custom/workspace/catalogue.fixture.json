@@ -5608,6 +5608,30 @@
      "setting": false
     },
     {
+     "name": "targetLow",
+     "label": "Consensus target range low",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": true
+    },
+    {
+     "name": "targetHigh",
+     "label": "Consensus target range high",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": true
+    },
+    {
      "name": "sentence",
      "label": "Sentence",
      "kind": "category",
@@ -5643,7 +5667,10 @@
       "high",
       "veryHigh"
      ],
-     "onRequest": []
+     "onRequest": [
+      "targetLow",
+      "targetHigh"
+     ]
     }
    ],
    "marks": [
