@@ -2,7 +2,8 @@ namespace Nocturne.Services.Demo.Services;
 
 /// <summary>
 /// The admin endpoints that ask <see cref="DemoDataHostedService"/>'s loop to regenerate the demo data. They answer
-/// 202 once the loop holds the request, and 503 with the reason when no loop is running to take it.
+/// 202 once the loop holds the request, and 503 with the reason when no loop will take it
+/// (<see cref="DemoDataHostedService.WhyNoLoop"/>).
 /// </summary>
 internal static class DemoRegenerationEndpoints
 {

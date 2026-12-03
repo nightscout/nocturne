@@ -86,6 +86,41 @@ public class DemoRegenerationEndpointsTests
 
     [Theory]
     [MemberData(nameof(Endpoints))]
+    public async Task After_the_service_is_stopped_a_request_is_refused_though_the_loop_still_runs(string endpoint)
+    {
+        var api = new Api();
+        await using var run = await StartAsync(api);
+        await run.AdvanceUntilAsync("the loop to run", () => run.Service.WhyNoLoop is null);
+        run.Service.Stop();
+
+        var result = run.Call(endpoint);
+
+        Detail(result).Should().Contain("is stopped");
+        run.Service.State.Should().Be(DemoServiceState.Stopped, "a refused reconfigure pauses nothing");
+        run.Advance(TimeSpan.FromHours(1));
+        await Task.Delay(SettleTime);
+        api.Calls.Should().NotContain(Reset);
+    }
+
+    [Fact]
+    public async Task After_the_service_is_stopped_the_loop_sleeps_until_it_is_woken()
+    {
+        var clock = new CountingClock(new DateTimeOffset(Now));
+        await using var run = await StartAsync(new Api(), clock: clock);
+        await run.AdvanceUntilAsync("the loop to run", () => run.Service.WhyNoLoop is null);
+        run.Service.Stop();
+
+        run.Advance(TimeSpan.FromHours(1));
+        await Task.Delay(SettleTime);
+        var readsOnceSettled = clock.Reads;
+        run.Advance(TimeSpan.FromHours(1));
+        await Task.Delay(SettleTime);
+
+        clock.Reads.Should().Be(readsOnceSettled, "a stopped loop that is past its next generation waits for a wake instead of looping");
+    }
+
+    [Theory]
+    [MemberData(nameof(Endpoints))]
     public async Task With_the_loop_running_a_request_is_accepted_and_the_loop_resets_the_demo(string endpoint)
     {
         var api = new Api();
@@ -106,9 +141,11 @@ public class DemoRegenerationEndpointsTests
         return problem.ProblemDetails.Detail;
     }
 
-    private static async Task<Run> StartAsync(Api api, bool enabled = true)
+    private static readonly TimeSpan SettleTime = TimeSpan.FromMilliseconds(200);
+
+    private static async Task<Run> StartAsync(Api api, bool enabled = true, FakeTimeProvider? clock = null)
     {
-        var clock = new FakeTimeProvider(new DateTimeOffset(Now));
+        clock ??= new FakeTimeProvider(new DateTimeOffset(Now));
         var options = Options.Create(new DemoModeConfiguration { Enabled = enabled, BackfillDays = 90, VisitorResetIntervalMinutes = 0 });
         var service = new DemoDataHostedService(
             new DemoApiClient(new FakeHttpClientFactory(api), clock, NullLogger<DemoApiClient>.Instance),
@@ -129,6 +166,8 @@ public class DemoRegenerationEndpointsTests
     {
         public DemoDataHostedService Service => service;
 
+        public void Advance(TimeSpan by) => clock.Advance(by);
+
         public IResult Call(string endpoint) => endpoint == nameof(DemoRegenerationEndpoints.Regenerate)
             ? DemoRegenerationEndpoints.Regenerate(service, clock)
             : DemoRegenerationEndpoints.Reconfigure(service, clock);
@@ -141,6 +180,19 @@ public class DemoRegenerationEndpointsTests
                 eachStep: () => clock.Advance(TimeSpan.FromSeconds(30)));
 
         public async ValueTask DisposeAsync() => await service.StopAsync(CancellationToken.None);
+    }
+
+    private sealed class CountingClock(DateTimeOffset start) : FakeTimeProvider(start)
+    {
+        private int _reads;
+
+        public int Reads => Volatile.Read(ref _reads);
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            Interlocked.Increment(ref _reads);
+            return base.GetUtcNow();
+        }
     }
 
     private sealed class FakeHttpClientFactory(HttpMessageHandler handler) : IHttpClientFactory

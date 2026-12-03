@@ -172,7 +172,7 @@ public class DemoDataHostedService : BackgroundService
                     continue;
                 }
 
-                var delay = _state == DemoServiceState.Paused
+                var delay = _state != DemoServiceState.Running
                     ? Timeout.InfiniteTimeSpan
                     : DelayUntilNextWake(UtcNow, nextGenerationUtc, nextResetUtc, nextVisitorResetUtc);
                 await SleepAsync(delay, wake, stoppingToken);
@@ -370,7 +370,7 @@ public class DemoDataHostedService : BackgroundService
     /// <inheritdoc cref="RequestRegeneration" path="/returns"/>
     public bool Reconfigure()
     {
-        if (!_looping)
+        if (WhyNoLoop is not null)
             return false;
 
         _logger.LogInformation("Reconfiguring demo service (wipe + regenerate + resume)");
@@ -378,16 +378,16 @@ public class DemoDataHostedService : BackgroundService
         return Request(RegenerationRequested | ResumeRequested);
     }
 
-    /// <summary>Why no loop is running to take a request; null while one is.</summary>
+    /// <summary>Why no loop will take a request: none is running, or the service was stopped. Null while one will.</summary>
     public string? WhyNoLoop =>
-        _looping ? null
+        _looping ? (_state == DemoServiceState.Stopped ? "The demo service is stopped." : null)
         : !_config.Enabled ? "Demo mode is disabled, so the demo service runs no loop."
         : _state == DemoServiceState.Provisioning ? "The demo tenant is still being provisioned. Try again once it is."
         : "The demo service is not running: the demo tenant could not be provisioned, or the service is shutting down.";
 
     private bool Request(int request)
     {
-        if (!_looping)
+        if (WhyNoLoop is not null)
             return false;
 
         Interlocked.Or(ref _requested, request);
