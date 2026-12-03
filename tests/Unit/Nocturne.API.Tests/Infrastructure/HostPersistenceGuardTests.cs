@@ -172,14 +172,12 @@ public class HostPersistenceGuardTests
     [Fact]
     public void NoHostFileNamesAnEntityOrDbSetOfAConcept()
     {
-        var root = RepositoryRoot();
-        var namers = HostFiles(root)
-            .Select(path => (path, text: File.ReadAllText(Path.Combine(root, path))))
+        var namers = RepoSources.Under(Host)
             .SelectMany(file => Concepts
-                .Where(concept => !concept.Exempts(file.path))
+                .Where(concept => !concept.Exempts(file.Path))
                 .SelectMany(concept => concept.Patterns)
-                .Where(pattern => pattern.IsMatch(file.text))
-                .Select(pattern => $"{file.path}({pattern})"))
+                .Where(pattern => pattern.IsMatch(file.Text))
+                .Select(pattern => $"{file.Path}({pattern})"))
             .ToList();
 
         namers.Should().BeEmpty("the host reaches a ported concept's rows through its repository contract, not its entities or DbSets");
@@ -277,12 +275,6 @@ public class HostPersistenceGuardTests
 
         return type.Assembly == Data ? [type.Name] : [];
     }
-
-    private static IEnumerable<string> HostFiles(string root) =>
-        Directory.EnumerateFiles(Path.Combine(root, Host), "*.cs", SearchOption.AllDirectories)
-            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
-                           && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
-            .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'));
 
     private static string RepositoryRoot()
     {

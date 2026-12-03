@@ -151,7 +151,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
     {
         var targets = new List<ChartTemporaryTargetDto>();
         foreach (var span in spans
-            .Where(s => s.State != nameof(TemporaryTargetState.Cancelled))
+            .Where(s => !TemporaryTargetStates.IsCancelled(s.State))
             .OrderBy(s => s.StartMills))
         {
             var (top, bottom) = TemporaryTargetUnits.ToMgdl(

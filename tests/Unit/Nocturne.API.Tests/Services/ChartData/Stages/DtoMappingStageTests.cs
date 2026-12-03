@@ -229,6 +229,66 @@ public class DtoMappingStageTests
         });
     }
 
+    [Theory]
+    [InlineData("cancelled")]
+    [InlineData("CaNcElLeD")]
+    public async Task ExecuteAsync_TemporaryTargets_LeaveOutACancelledOneInAnyCase(string state)
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
+        var stateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>
+        {
+            [StateSpanCategory.TemporaryTarget] =
+            [
+                new StateSpan
+                {
+                    Id = "cancelled",
+                    Category = StateSpanCategory.TemporaryTarget,
+                    State = state,
+                    StartTimestamp = start.AddHours(1),
+                    EndTimestamp = start.AddHours(1).AddMinutes(45),
+                    Metadata = new() { ["targetTop"] = 90.0, ["targetBottom"] = 90.0 },
+                },
+            ],
+        };
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext { StartTime = StartTime, EndTime = EndTime, StateSpans = stateSpans },
+            CancellationToken.None);
+
+        result.TemporaryTargetSpans.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("boost", ChartColor.PumpModeBoost)]
+    [InlineData("EXERCISE", ChartColor.PumpModeExercise)]
+    [InlineData("sLeEp", ChartColor.PumpModeSleep)]
+    [InlineData("easeoff", ChartColor.PumpModeEaseOff)]
+    [InlineData("Workout Mode", ChartColor.Override)]
+    public async Task ExecuteAsync_OverrideSpans_ColourByTheirNameInAnyCase(string state, ChartColor expected)
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
+        var stateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>
+        {
+            [StateSpanCategory.Override] =
+            [
+                new StateSpan
+                {
+                    Id = "override",
+                    Category = StateSpanCategory.Override,
+                    State = state,
+                    StartTimestamp = start.AddHours(1),
+                    EndTimestamp = start.AddHours(2),
+                },
+            ],
+        };
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext { StartTime = StartTime, EndTime = EndTime, StateSpans = stateSpans },
+            CancellationToken.None);
+
+        result.OverrideSpans.Should().ContainSingle().Which.Color.Should().Be(expected);
+    }
+
     [Fact]
     public async Task ExecuteAsync_SleepSessions_MapToSleepKindNotExercise()
     {

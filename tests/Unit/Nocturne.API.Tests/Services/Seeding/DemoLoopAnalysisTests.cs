@@ -1,11 +1,14 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.ChartData;
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Clinical.Devices;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
 using Nocturne.Services.Demo.Configuration;
 using Nocturne.Services.Demo.Services;
@@ -79,11 +82,24 @@ public class DemoLoopAnalysisTests(ITestOutputHelper output)
         var cob = new CobCalculator(NullLogger<CobCalculator>.Instance, iob, null!, null!, null!, null!);
 
         var spans = DemoLifestyleSeeds.BuildSpans(End.Date, DemoLoopHealthTests.Days, End);
-        List<MillsInterval> SpansOf(StateSpanCategory category, string? state = null) =>
+        List<MillsInterval> SpansOf(StateSpanCategory category) =>
         [
-            .. spans.Where(s => s.Category == category && (state is null || s.State == state))
+            .. spans.Where(s => s.Category == category)
                 .Select(s => new MillsInterval(Mills(s.StartLocal), s.EndLocal is { } end ? Mills(end) : to)),
         ];
+        var pumpModes = new Dictionary<StateSpanCategory, List<StateSpan>>
+        {
+            [StateSpanCategory.PumpMode] =
+            [
+                .. spans.Where(s => s.Category == StateSpanCategory.PumpMode).Select(s => new StateSpan
+                {
+                    Category = s.Category,
+                    State = s.State,
+                    StartTimestamp = Utc(s.StartLocal),
+                    EndTimestamp = s.EndLocal is { } end ? Utc(end) : null,
+                }),
+            ],
+        };
 
         var inputs = new SettingsEvidenceInputs
         {
@@ -109,8 +125,12 @@ public class DemoLoopAnalysisTests(ITestOutputHelper output)
                 Overrides = SpansOf(StateSpanCategory.Override),
                 TemporaryTargets = SpansOf(StateSpanCategory.TemporaryTarget),
                 Illness = SpansOf(StateSpanCategory.Illness),
-                OpenLoop = LoopAnalysisMask.OpenLoop(
-                    SpansOf(StateSpanCategory.PumpMode, nameof(PumpModeState.Manual)), [], [], run.Cycles.Select(c => new ApsLoopState(c.Mills, c.LoopClosed))).Intervals,
+                OpenLoop = LoopAnalysisService.OpenLoop(
+                    pumpModes,
+                    [],
+                    new DeviceDateClock(new TimezoneTimeline([]), null, null),
+                    [.. run.Cycles.Select(c => new ApsLoopState(c.Mills, c.LoopClosed))],
+                    to).Intervals,
             },
             Therapy = timeline,
         };
@@ -152,6 +172,8 @@ public class DemoLoopAnalysisTests(ITestOutputHelper output)
     }
 
     private static long Mills(DateTime local) => new DateTimeOffset(local).ToUnixTimeMilliseconds();
+
+    private static DateTime Utc(DateTime local) => new DateTimeOffset(local).UtcDateTime;
 
     private static LoopAnalysisMask Mask(long from, long to) =>
         LoopAnalysisMask.Build(new LoopAnalysisMasks(), from, to, Zone, Week.Value.Inputs.Sources);

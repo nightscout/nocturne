@@ -17,8 +17,7 @@ public class PageRouteIdsTests
     public void Every_page_of_the_web_app_is_a_known_route_id_and_nothing_else_is()
     {
         var root = Path.Join(RepoSources.Root, Routes);
-        var pages = Directory
-            .EnumerateFiles(root, "+page*.svelte", SearchOption.AllDirectories)
+        var pages = RepoSources.EnumerateFiles(root, "+page*.svelte")
             .Where(f => Path.GetFileName(f) is var name && (name == "+page.svelte" || name.StartsWith("+page@", StringComparison.Ordinal)))
             .Select(f => "/" + Path.GetRelativePath(root, Path.GetDirectoryName(f)!).Replace(Path.DirectorySeparatorChar, '/'))
             .Select(id => id == "/." ? "/" : id)

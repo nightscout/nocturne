@@ -16,7 +16,7 @@ public class ConnectorProjectReferenceGuardTests
     public void NoConnectorProjectReferencesTheDataProject()
     {
         var root = RepositoryRoot();
-        var referencing = Directory.EnumerateFiles(Path.Combine(root, Folder), "*.csproj", SearchOption.AllDirectories)
+        var referencing = RepoSources.EnumerateFiles(Path.Combine(root, Folder), "*.csproj")
             .Where(path => System.Xml.Linq.XDocument.Load(path)
                 .Descendants("ProjectReference")
                 .Select(reference => (string?)reference.Attribute("Include") ?? string.Empty)

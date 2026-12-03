@@ -164,10 +164,8 @@ public class HistoryClampLiftPremiseTests
     private static List<(string File, string Text)> ReadSources()
     {
         var root = RepositoryRoot();
-        return Directory.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
-            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
-                && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")
-                && !path.EndsWith(".Designer.cs", StringComparison.Ordinal))
+        return RepoSources.EnumerateFiles(Path.Combine(root, "src"), "*.cs")
+            .Where(path => !path.EndsWith(".Designer.cs", StringComparison.Ordinal))
             .Select(path => (Path.GetRelativePath(root, path).Replace('\\', '/'), File.ReadAllText(path)))
             .ToList();
     }
