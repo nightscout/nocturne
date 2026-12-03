@@ -13,12 +13,15 @@ const date = (minutes: number) => new Date(at(minutes));
 
 const roots: Array<() => void> = [];
 
-function engineFor(dto: DashboardChartData, onDataReady?: () => void): ChartDataView {
+function engineFor(
+  dto: Partial<DashboardChartData>,
+  onDataReady?: () => void
+): ChartDataView {
   let engine!: ChartDataView;
   roots.push(
     $effect.root(() => {
       engine = createStaticChartView({
-        data: transformChartData(dto),
+        data: transformChartData({ maxBasalRate: 0, ...dto }),
         range: { from: new Date(FROM), to: new Date(TO) },
         onDataReady,
       });
@@ -55,6 +58,11 @@ describe("createStaticChartView", () => {
     });
     expect(engine.medianGlucose).toBe(110);
     expect(engineFor({}).medianGlucose).toBe(100);
+  });
+
+  it("scales the basal axis to the server's maximum rate, not a default", () => {
+    expect(engineFor({ maxBasalRate: 1.7 }).maxBasalRate).toBe(1.7);
+    expect(engineFor({ maxBasalRate: 0 }).maxBasalRate).toBe(0);
   });
 
   it("clips spans to the window and drops those outside it", () => {

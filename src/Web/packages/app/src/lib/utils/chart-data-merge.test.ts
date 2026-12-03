@@ -36,7 +36,6 @@ function chartData(
     tempBasalSpans: [],
     basalDeliverySpans: [],
     lastPumpSyncMills: null,
-    defaultBasalRate: 1,
     thresholds: thresholds(),
     maxIob: 0,
     minIob: 0,

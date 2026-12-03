@@ -39,6 +39,7 @@
   const now = Date.now();
   // svelte-ignore state_referenced_locally
   const initialChartData = transformChartData({
+    maxBasalRate: 0,
     glucoseData: [
       { time: now - 10 * 60 * 1000, sgv: 110 },
       { time: now - 5 * 60 * 1000, sgv: 120 },

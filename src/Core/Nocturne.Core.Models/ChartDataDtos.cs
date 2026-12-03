@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
 namespace Nocturne.Core.Models;
@@ -31,6 +32,7 @@ public class DashboardChartData
     public double? DefaultBasalRate { get; set; }
 
     /// <summary>Maximum basal rate in the time window, used for Y-axis scaling.</summary>
+    [Required]
     public double MaxBasalRate { get; set; }
 
     /// <summary>Lowest IOB value in the time window, and never above 0, used for Y-axis scaling.</summary>

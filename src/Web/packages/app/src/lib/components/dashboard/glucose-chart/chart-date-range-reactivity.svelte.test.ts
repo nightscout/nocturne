@@ -24,7 +24,7 @@ import Harness from "./GlucoseChartRangeHarness.test.svelte";
 
 // The payload is irrelevant: the assertion is on the request, not the response.
 function transformed() {
-  return transformChartData({});
+  return transformChartData({ maxBasalRate: 0 });
 }
 
 const DAY = 24 * 60 * 60 * 1000;
