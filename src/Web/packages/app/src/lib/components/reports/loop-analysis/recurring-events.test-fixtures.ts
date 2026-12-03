@@ -110,6 +110,8 @@ export function recurringEventsResponse(overrides: Partial<RecurringEventsReport
       earlyRiseToHour: 8,
       earlyRiseCutoffFromHour: 1,
       earlyRiseMgdl: 50,
+      earlyRiseFastMgdl: 45,
+      earlyRiseFastWithinMs: 30 * MINUTE,
       earlyRiseMinimumWindowMs: 2 * HOUR,
       earlyRiseMinimumReadingShare: 0.6,
       longHighMs: 3 * HOUR,

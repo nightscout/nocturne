@@ -6,7 +6,7 @@ namespace Nocturne.Core.Clinical.LoopAnalysis;
 /// <see cref="RecurringEventKind.LongHigh"/>: a high longer than <see cref="MinimumMs"/> with no carb
 /// entry and no unannounced rise from <see cref="CarbFreeBeforeMs"/> before it starts to its end. Each
 /// records its mean, its length and the day of the infusion site it started on, from the last site
-/// change (<see cref="EventAnchors.Merged"/>) up to <see cref="SiteChangeLookbackMs"/> before it.
+/// change (<see cref="EventAnchors.Merged"/>) less than <see cref="SiteChangeLookbackMs"/> before it.
 /// </summary>
 /// <remarks>
 /// The breakdown is by site day when at least half the highs have one, and by time of day otherwise.
@@ -39,7 +39,7 @@ public static class LongHighDetector
             occurrence.Mean = readings.Count > 0 ? SlotSummary.Round(readings.Average(r => r.Mgdl)) : null;
             occurrence.Minutes = SlotSummary.Round(high.Minutes);
             occurrence.Peak = SlotSummary.Round(high.Extreme);
-            if (c.LastSiteChange(high.Start) is { } change && high.Start - change <= SiteChangeLookbackMs)
+            if (c.LastSiteChange(high.Start) is { } change && high.Start - change < SiteChangeLookbackMs)
             {
                 occurrence.SiteDay = (int)((high.Start - change) / DayMs) + 1;
                 siteDays.Add(occurrence.SiteDay.Value);

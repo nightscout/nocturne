@@ -75,17 +75,20 @@ two-hour period with the most lows.
 
 **Rise in the early morning.** For each night, the report finds the largest
 increase from 3 am to 8 am. It counts the increase when it is more than
-50 mg/dL (2.8 mmol/L). The time stops at the first carbs, manual bolus or rise
-with no carbs logged from 1 am, because an increase after a meal comes from the
-meal. A night with a low after midnight is not counted. The report does not
+50 mg/dL (2.8 mmol/L). From 1 am, the time stops at the first carbs, the first
+manual bolus, or the first rise with no carbs logged that increases 45 mg/dL
+(2.5 mmol/L) or more in 30 minutes, because an increase after a meal comes from
+the meal. A slower rise does not stop the time. A night with a low after
+midnight is not counted. The report does not
 check a night with less than 2 hours of time, or with less than 60% of its CGM
 readings. The card shows the median start time and the number of nights
 checked.
 
 **Long high.** A high of more than 3 hours, with no carbs and no rise with no
 carbs logged from 1 hour before it to its end. Each high shows its mean glucose,
-its length, and the day of the infusion site: day 1 is the day of the last site
-change. A high more than 10 days after the last site change has no site day.
+its length, and the day of the infusion site: day 1 is the first 24 hours after
+the last site change. A high that starts 10 days or more after the last site
+change has no site day.
 When half of the highs or more have a site day, the card shows the site day
 with the most highs. If not, it shows the time of day.
 
@@ -102,15 +105,17 @@ of the meal when you log them.
 
 **Rise with no carbs logged.** An increase with no carbs logged, which goes
 above 180 mg/dL (10.0 mmol/L) in the 2 hours after it starts. A rise from 2 to
-6 hours after a meal of 20 g or more is not counted. Each rise shows the manual
-bolus from 1 hour before it to 15 minutes after it, and the automatic boluses in
-the 2 hours after it. When half of the rises or more had a manual bolus, the
+6 hours after a meal that the late rise rule counts is not counted here. Each
+rise shows the manual bolus from 60 minutes before the rise starts to 15 minutes
+after it, and the automatic boluses in the 2 hours after it. When half of the rises or more had a manual bolus, the
 card shows how many. If not, it shows the meal time with the most rises.
 
 **Fast decrease during exercise.** The largest decrease in 1 hour or less, during
 exercise or in the hour after it, when it is more than 50 mg/dL (2.8 mmol/L).
 Exercise that starts during a low, or in the 30 minutes after a low, is not
-counted: it is usually set to treat the low. Each event shows the decrease and
+counted. The report decides this for each exercise entry before it joins
+entries that overlap. If a filter removes some of the exercise time, the page
+does not check this rule. Each event shows the decrease and
 the insulin on board (IOB) at its start. When IOB is known for half of the
 events or more, the card shows how many started with more than 2 U. If not, it
 shows the time of day.

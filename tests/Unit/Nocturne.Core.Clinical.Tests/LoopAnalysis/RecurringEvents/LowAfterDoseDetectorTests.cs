@@ -1,3 +1,4 @@
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models.LoopAnalysis;
 using static Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents.RecurringEventsScenario;
 
@@ -81,6 +82,34 @@ public class LowAfterDoseDetectorTests
         var scenario = LowAt13().Rise(Local(0, 10)).AutomaticBolus(Local(0, 10, 10), 0.4).AutomaticBolus(Local(0, 10, 20), 0.4);
 
         Result(scenario).Count.Should().Be(0);
+    }
+
+    [Fact]
+    public void AutomaticBolusesAfterTheLowStarts_DoNotMakeTheRiseADose()
+    {
+        var scenario = LowAt13().Rise(Local(0, 12))
+            .AutomaticBolus(Local(0, 12, 10), 0.5).AutomaticBolus(Local(0, 13, 10), 0.6);
+
+        Result(scenario).Count.Should().Be(0, "only 0.5 U was given before the low");
+    }
+
+    [Fact]
+    public void ARiseLessThanThirtyMinutesBeforeTheLow_IsNotItsDose()
+    {
+        var scenario = LowAt13().Rise(Local(0, 12, 40)).Bolus(Local(0, 12, 50), 2).AutomaticBolus(Local(0, 12, 45), 1.5);
+
+        Result(scenario).Count.Should().Be(0, "the rise and its bolus came too close to the low to cause it");
+    }
+
+    [Fact]
+    public void ARiseLessThanThirtyMinutesBeforeTheLow_LeavesAnEarlierBolusTheCause()
+    {
+        var scenario = LowAt13().Bolus(Local(0, 10), 2).Rise(Local(0, 12, 40)).AutomaticBolus(Local(0, 12, 45), 1.5);
+
+        var occurrence = Result(scenario).Occurrences.Single();
+
+        occurrence.Cause.Should().Be(LowAfterDoseCause.CorrectionBolus);
+        occurrence.HoursAfterDose.Should().Be(3);
     }
 
     [Fact]

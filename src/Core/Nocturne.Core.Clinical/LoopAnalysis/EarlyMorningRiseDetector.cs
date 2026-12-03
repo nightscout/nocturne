@@ -5,8 +5,9 @@ namespace Nocturne.Core.Clinical.LoopAnalysis;
 /// <summary>
 /// <see cref="RecurringEventKind.EarlyMorningRise"/>: on each local night, glucose rises more than
 /// <see cref="RiseMgdl"/> from local <see cref="FromHour"/> to <see cref="ToHour"/> with no low from
-/// midnight. The window ends early at the first carb entry, manual bolus or unannounced rise from
-/// <see cref="CutoffFromHour"/>, since after a meal a rise is the meal's. A night is skipped when its
+/// midnight. The window ends early at the first carb entry, manual bolus or fast unannounced rise
+/// (<see cref="IsFast"/>) from <see cref="CutoffFromHour"/>, since after a meal a rise is the meal's.
+/// A slower unannounced rise does not end it: the climb this rule looks for is one. A night is skipped when its
 /// window is shorter than <see cref="MinimumWindowMs"/> or its analysed readings are fewer than
 /// <see cref="MinimumReadingShare"/> of those the sensor's cadence gives it.
 /// </summary>
@@ -25,6 +26,14 @@ public static class EarlyMorningRiseDetector
     public const int CutoffFromHour = 1;
 
     public const double RiseMgdl = 50;
+
+    /// <summary>
+    /// How much an unannounced rise climbs within <see cref="FastRiseWithinMs"/> to end the window: the
+    /// rate Trio reads as a meal, 1.5 mg/dL a minute. A dawn climb is slower.
+    /// </summary>
+    public const double FastRiseMgdl = 45;
+
+    public const long FastRiseWithinMs = 30 * LocalSlotBinning.MinuteMs;
 
     public const long MinimumWindowMs = 2 * LocalSlotBinning.HourMs;
 
@@ -45,7 +54,7 @@ public static class EarlyMorningRiseDetector
             var to = LocalSlotBinning.LocalInstantMills(day, ToHour, c.Zone);
             if (from < c.From)
                 continue;
-            var end = c.FirstCarbsBolusOrRise(LocalSlotBinning.LocalInstantMills(day, CutoffFromHour, c.Zone), to) ?? to;
+            var end = c.FirstCarbsBolusOrRise(LocalSlotBinning.LocalInstantMills(day, CutoffFromHour, c.Zone), to, rise => IsFast(c, rise)) ?? to;
             if (end - from < MinimumWindowMs || end > Math.Min(c.To, c.Now))
                 continue;
             var readings = c.ReadingsBetween(from, end).Where(r => c.Mask.Glucose.Contains(r.Mills)).ToList();
@@ -88,5 +97,21 @@ public static class EarlyMorningRiseDetector
         return new Detection(
             found,
             RecurringEventBreakdowns.Single(RecurringEventBreakdownKind.MedianStart, found.Count, nights, b => b.MinuteOfDay = rounded));
+    }
+
+    /// <summary>
+    /// Whether the unannounced rise at <paramref name="rise"/> climbs at least <see cref="FastRiseMgdl"/>
+    /// from a running low within <see cref="FastRiseWithinMs"/> of its start.
+    /// </summary>
+    private static bool IsFast(RecurringEventsContext c, long rise)
+    {
+        double? lowest = null;
+        foreach (var reading in c.ReadingsBetween(rise, rise + FastRiseWithinMs))
+        {
+            lowest = Math.Min(lowest ?? reading.Mgdl, reading.Mgdl);
+            if (reading.Mgdl - lowest >= FastRiseMgdl)
+                return true;
+        }
+        return false;
     }
 }

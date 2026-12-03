@@ -1,3 +1,4 @@
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models.LoopAnalysis;
 using static Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents.RecurringEventsScenario;
 
@@ -66,5 +67,19 @@ public class OvernightLowDetectorTests
         bucket.Count.Should().Be(2);
         bucket.Share.Should().Be(0.5);
         result.ByHour.Take(6).Should().Equal(1, 0, 1, 1, 0, 1);
+    }
+
+    [Theory]
+    [InlineData(2024, 4, 7)]
+    [InlineData(2024, 10, 6)]
+    public void OnANightTheClocksChange_TheHoursAreReadOnTheLocalClock(int year, int month, int day)
+    {
+        var scenario = new RecurringEventsScenario { FirstDay = new DateTime(year, month, day), Days = 1 };
+        scenario.Glucose(scenario.At(0, 5, 30), scenario.At(0, 6), 62).Glucose(scenario.At(0, 6, 30), scenario.At(0, 7), 62);
+
+        var result = Result(scenario);
+
+        result.Occurrences.Select(o => o.Time).Should().Equal("05:30");
+        result.Breakdown!.Buckets.Single().StartHour.Should().Be(4);
     }
 }

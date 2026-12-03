@@ -48,7 +48,7 @@ public static class LowAfterDoseDetector
                 continue;
             var windowStart = low.Start - LookbackMs;
             var bolus = c.LastManualBolus(windowStart, low.Start - BolusBeforeLowMs);
-            var rise = LastDosedRise(c, windowStart, low.Start - RiseBeforeLowMs);
+            var rise = LastDosedRise(c, windowStart, low.Start - RiseBeforeLowMs, low.Start);
 
             LowAfterDoseCause cause;
             long doseAt;
@@ -88,12 +88,15 @@ public static class LowAfterDoseDetector
 
     private readonly record struct DosedRise(long Mills, RiseDoses Doses);
 
-    /// <summary>The last rise in <c>[from, to]</c> with a manual bolus or <see cref="RiseAutomaticBolusUnits"/> of automatic boluses.</summary>
-    private static DosedRise? LastDosedRise(RecurringEventsContext c, long from, long to)
+    /// <summary>
+    /// The last rise in <c>[from, to]</c> with a manual bolus or <see cref="RiseAutomaticBolusUnits"/> of
+    /// automatic boluses before <paramref name="lowStart"/>: one given after the low began did not cause it.
+    /// </summary>
+    private static DosedRise? LastDosedRise(RecurringEventsContext c, long from, long to, long lowStart)
     {
         for (var i = SortedSearch.FirstEndingAfter(c.Rises, to, static m => m) - 1; i >= 0 && c.Rises[i] >= from; i--)
         {
-            var doses = c.DosesOf(c.Rises[i]);
+            var doses = c.DosesOf(c.Rises[i], until: lowStart - 1);
             if (doses.Bolus is not null || doses.AutomaticUnits >= RiseAutomaticBolusUnits)
                 return new DosedRise(c.Rises[i], doses);
         }

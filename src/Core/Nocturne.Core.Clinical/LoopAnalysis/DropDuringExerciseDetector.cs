@@ -7,12 +7,20 @@ namespace Nocturne.Core.Clinical.LoopAnalysis;
 /// <see cref="DropWithinMs"/> during an exercise interval (<see cref="LoopAnalysisMaskSources.Exercise"/>)
 /// or the <see cref="AfterMs"/> after it, when more than <see cref="DropMgdl"/>. An interval that
 /// starts during a low or within <see cref="AfterLowMs"/> after one is skipped: it is set to stop the
-/// loop dosing for the carbs that treat the low, not for exercise. Each records the drop, how long it
-/// took and the IOB at its start, the series Meals and events reads (<see cref="EventSeries.IobAt"/>).
+/// loop dosing for the carbs that treat the low, not for exercise. The skip is decided for each
+/// interval as recorded, and the intervals left are then merged, so one set for a low does not hide
+/// a workout it overlaps. Each records the drop, how long it took and the IOB at its start, the
+/// series Meals and events reads (<see cref="EventSeries.IobAt"/>).
 /// </summary>
 /// <remarks>
+/// <para>
+/// The rule is not checked when an active mask removes part of an exercise interval
+/// (<see cref="RecurringEventsContext.ExerciseMasked"/>): a drop dated in it could not count.
+/// </para>
+/// <para>
 /// The breakdown is the share with more than <see cref="IobUnits"/> on board, of those whose IOB is
 /// known, when that is known for at least half; by time of day otherwise.
+/// </para>
 /// </remarks>
 public static class DropDuringExerciseDetector
 {
@@ -31,10 +39,10 @@ public static class DropDuringExerciseDetector
     {
         var found = new List<Found>();
         var starts = new HashSet<long>();
-        foreach (var exercise in c.Exercise)
+        var exercised = IntervalSet.Of(c.Exercise.Where(e => !c.Lows.Any(l => e.Start >= l.Start && e.Start <= l.End + AfterLowMs)));
+        foreach (var exercise in exercised.Intervals)
         {
-            if (c.Lows.Any(l => exercise.Start >= l.Start && exercise.Start <= l.End + AfterLowMs)
-                || LargestDrop([.. c.ReadingsBetween(exercise.Start, exercise.End + AfterMs)]) is not { } drop
+            if (LargestDrop([.. c.ReadingsBetween(exercise.Start, exercise.End + AfterMs)]) is not { } drop
                 || drop.From.Mgdl - drop.To.Mgdl <= DropMgdl
                 || !c.Counts(drop.From.Mills)
                 || !starts.Add(drop.From.Mills))

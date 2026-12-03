@@ -71,15 +71,15 @@ export function howFound(kind: RecurringEventKind | undefined, r: RecurringEvent
     case RecurringEventKind.OvernightLow:
       return `A low is glucose below ${low} for ${episode} or more. The report counts a low that starts from ${clock(r?.overnightFromHour)} to ${clock(r?.overnightToHour)}.`;
     case RecurringEventKind.EarlyMorningRise:
-      return `For each night, the report finds the largest increase from ${clock(r?.earlyRiseFromHour)} to ${clock(r?.earlyRiseToHour)}, and counts it when it is more than ${bgDelta(r?.earlyRiseMgdl ?? 0, false)} ${bgLabel()}. The time stops at the first carbs, manual bolus or rise with no carbs logged from ${clock(r?.earlyRiseCutoffFromHour)}. A night with a low after midnight is not counted. The report does not check a night with less than ${hoursText(r?.earlyRiseMinimumWindowMs)} of time, or with less than ${Math.round((r?.earlyRiseMinimumReadingShare ?? 0) * 100)}% of its CGM readings.`;
+      return `For each night, the report finds the largest increase from ${clock(r?.earlyRiseFromHour)} to ${clock(r?.earlyRiseToHour)}, and counts it when it is more than ${bgDelta(r?.earlyRiseMgdl ?? 0, false)} ${bgLabel()}. From ${clock(r?.earlyRiseCutoffFromHour)}, the time stops at the first carbs, the first manual bolus, or the first rise with no carbs logged that increases ${bgDelta(r?.earlyRiseFastMgdl ?? 0, false)} ${bgLabel()} or more in ${minutesText(r?.earlyRiseFastWithinMs)}. A slower rise does not stop the time. A night with a low after midnight is not counted. The report does not check a night with less than ${hoursText(r?.earlyRiseMinimumWindowMs)} of time, or with less than ${Math.round((r?.earlyRiseMinimumReadingShare ?? 0) * 100)}% of its CGM readings.`;
     case RecurringEventKind.LongHigh:
-      return `A high is glucose above ${high} for ${episode} or more. The report counts a high of more than ${hoursText(r?.longHighMs)}, with no carbs and no rise with no carbs logged from ${hoursText(r?.longHighCarbFreeBeforeMs)} before it to its end. The site day counts from the last site change, when it was ${plural((r?.siteChangeLookbackMs ?? 0) / (24 * HOUR_MS), ["# day", "# days"])} ago or less.`;
+      return `A high is glucose above ${high} for ${episode} or more. The report counts a high of more than ${hoursText(r?.longHighMs)}, with no carbs and no rise with no carbs logged from ${hoursText(r?.longHighCarbFreeBeforeMs)} before it to its end. Day 1 of a site is the first 24 hours after the last site change. A high that starts ${plural((r?.siteChangeLookbackMs ?? 0) / (24 * HOUR_MS), ["# day", "# days"])} or more after the last site change has no site day.`;
     case RecurringEventKind.RiseAfterMeal:
       return `A meal is ${r?.mealMinimumGrams ?? 0} g of carbs or more. Carbs logged in the ${minutesText(r?.mealMergeMs)} after the first entry are part of the same meal. The report counts a meal when glucose increases more than ${bgDelta(r?.mealRiseMgdl ?? 0, false)} ${bgLabel()} to above ${high} in the ${hoursText(r?.mealRiseWindowMs)} after it.`;
     case RecurringEventKind.LateRiseAfterMeal:
       return `The report counts a meal of ${r?.lateRiseMinimumGrams ?? 0} g of carbs or more when glucose is in range ${hoursText(r?.lateRiseInRangeAtMs)} after it, and above ${high} from ${hoursText(r?.lateRiseFromMs)} to ${hoursText(r?.lateRiseToMs)} after it. Carbs logged from ${minutesText(r?.lateRiseCarbFreeFromMs)} to ${hoursText(r?.lateRiseToMs)} after the meal stop the count.`;
     case RecurringEventKind.RiseWithoutCarbs:
-      return `The report counts a glucose increase with no carbs logged when glucose goes above ${high} in the ${hoursText(r?.riseAboveRangeWithinMs)} after it starts. A rise in a late rise after a meal is not counted here. Each rise shows the manual bolus from ${minutesText(r?.riseBolusBeforeMs)} before it to ${minutesText(r?.riseBolusAfterMs)} after it, and the automatic boluses in the ${hoursText(r?.riseAutomaticBolusMs)} after it.`;
+      return `The report counts a glucose increase with no carbs logged when glucose goes above ${high} in the ${hoursText(r?.riseAboveRangeWithinMs)} after it starts. A rise from ${hoursText(r?.lateRiseInRangeAtMs)} to ${hoursText(r?.lateRiseToMs)} after a meal that the late rise rule counts is not counted here. Each rise shows the manual bolus from ${minutesText(r?.riseBolusBeforeMs)} before the rise starts to ${minutesText(r?.riseBolusAfterMs)} after it, and the automatic boluses in the ${hoursText(r?.riseAutomaticBolusMs)} after it.`;
     case RecurringEventKind.DropDuringExercise:
       return `The report counts the largest glucose decrease in ${minutesText(r?.exerciseDropWithinMs)} or less, during exercise or in the ${hoursText(r?.exerciseAfterMs)} after it, when it is more than ${bgDelta(r?.exerciseDropMgdl ?? 0, false)} ${bgLabel()}. Exercise that starts during a low, or in the ${minutesText(r?.exerciseAfterLowMs)} after a low, is not counted.`;
     default:
@@ -95,6 +95,8 @@ export function notCheckedText(reason: RecurringEventNotCheckedReason | undefine
       return "This rule starts from a logged meal, and meals are not logged with carbs in this range.";
     case RecurringEventNotCheckedReason.TooLittleAnalysedTime:
       return "This rule starts from a logged meal. The analyzed time is too short to find how meals are logged.";
+    case RecurringEventNotCheckedReason.ExerciseMasked:
+      return "A filter removes some of the exercise time, so the report cannot count a decrease during exercise.";
     default:
       return "";
   }
@@ -170,8 +172,11 @@ export function breakdownLines(
       return buckets.map((b) => `${part(b)} occurred ${timeOfDayText(b.timeOfDay)}.`);
     case RecurringEventBreakdownKind.MealSlot:
       return buckets.map((b) => `${part(b)} occurred ${mealSlotText(b.mealSlot)}.`);
-    case RecurringEventBreakdownKind.ManualBolusBefore:
-      return buckets.map((b) => `${part(b)} had a manual bolus from ${minutesText(rules?.riseBolusBeforeMs)} before the rise.`);
+    case RecurringEventBreakdownKind.ManualBolusNearRise:
+      return buckets.map(
+        (b) =>
+          `${part(b)} had a manual bolus from ${minutesText(rules?.riseBolusBeforeMs)} before the rise started to ${minutesText(rules?.riseBolusAfterMs)} after it.`
+      );
     case RecurringEventBreakdownKind.IobAbove:
       return buckets.flatMap((b) => [
         `${part(b)} started with more than ${twoPlaces(rules?.exerciseIobUnits ?? 0)} U of insulin on board.`,
@@ -201,13 +206,7 @@ export function occurrenceFigures(o: RecurringEventOccurrence): string[] {
   if (o.hoursAfterMeal != null) figures.push(`Peak ${twoPlaces(o.hoursAfterMeal)} h after the meal`);
   if (o.minutes != null) figures.push(plural(Math.round(o.minutes), ["# minute", "# minutes"]));
   if (o.siteDay != null) figures.push(`Site day ${o.siteDay}`);
-  if (o.manualBolusUnits != null) {
-    const before = Math.round(o.manualBolusMinutesBefore ?? 0);
-    const when = before >= 0
-      ? plural(before, ["# minute before", "# minutes before"])
-      : plural(-before, ["# minute after", "# minutes after"]);
-    figures.push(`Manual bolus ${twoPlaces(o.manualBolusUnits)} U, ${when}`);
-  }
+  if (o.manualBolusUnits != null) figures.push(`Manual bolus ${twoPlaces(o.manualBolusUnits)} U, ${bolusTiming(o.manualBolusMinutesFromRise ?? 0)}`);
   if (o.automaticBolusUnits != null) figures.push(`Automatic boluses ${twoPlaces(o.automaticBolusUnits)} U`);
   if (o.iob != null) figures.push(`IOB ${twoPlaces(o.iob)} U`);
   return figures;
@@ -225,4 +224,12 @@ export function mealAnnouncementText(profile: MealAnnouncementProfile | undefine
     default:
       return "The analyzed time is too short to find how meals are logged.";
   }
+}
+
+/** When a rise's manual bolus was given, from the minutes between the start of the rise and the bolus. */
+export function bolusTiming(minutesFromRise: number): string {
+  const minutes = Math.round(minutesFromRise);
+  if (minutes < 0) return plural(-minutes, ["# minute before the rise started", "# minutes before the rise started"]);
+  if (minutes > 0) return plural(minutes, ["# minute after the rise started", "# minutes after the rise started"]);
+  return "when the rise started";
 }

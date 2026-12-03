@@ -46,9 +46,16 @@ public enum RecurringEventNotCheckedReason
 
     /// <summary>
     /// The analysed time is too short to tell how meals are logged (no
-    /// <see cref="MealAnnouncementProfile"/>), so a rule that starts from a logged meal is not checked.
+    /// <see cref="MealAnnouncementProfile"/>, or one with no <see cref="MealAnnouncementProfile.Style"/>),
+    /// so a rule that starts from a logged meal is not checked.
     /// </summary>
     TooLittleAnalysedTime,
+
+    /// <summary>
+    /// An active mask removes part of an exercise interval, so a drop during it could not be counted
+    /// and its absence says nothing.
+    /// </summary>
+    ExerciseMasked,
 }
 
 /// <summary>What a detector's breakdown groups its occurrences by.</summary>
@@ -76,8 +83,11 @@ public enum RecurringEventBreakdownKind
     /// <summary>By <see cref="RecurringEventMealSlot"/>, the most common first.</summary>
     MealSlot,
 
-    /// <summary>The share that had a manual bolus before the rise.</summary>
-    ManualBolusBefore,
+    /// <summary>
+    /// The share that had a manual bolus from <see cref="RecurringEventsRules.RiseBolusBeforeMs"/> before
+    /// the rise starts to <see cref="RecurringEventsRules.RiseBolusAfterMs"/> after it.
+    /// </summary>
+    ManualBolusNearRise,
 
     /// <summary>The share, of those whose IOB is known, with more than the rules' IOB on board.</summary>
     IobAbove,
@@ -231,11 +241,15 @@ public class RecurringEventOccurrence
 
     public double? ProteinGrams { get; set; }
 
-    /// <summary>A rise with no logged carbs: the manual bolus before it, if any.</summary>
+    /// <summary>
+    /// A rise with no logged carbs: its manual bolus, the last from
+    /// <see cref="RecurringEventsRules.RiseBolusBeforeMs"/> before its start to
+    /// <see cref="RecurringEventsRules.RiseBolusAfterMs"/> after it, if any.
+    /// </summary>
     public double? ManualBolusUnits { get; set; }
 
-    /// <summary>Minutes from that bolus to the start of the rise; negative for a bolus after the start.</summary>
-    public double? ManualBolusMinutesBefore { get; set; }
+    /// <summary>Minutes from the start of the rise to that bolus: negative before the start, positive after it.</summary>
+    public double? ManualBolusMinutesFromRise { get; set; }
 
     /// <summary>A rise with no logged carbs: the automatic boluses in the hours after its start.</summary>
     public double? AutomaticBolusUnits { get; set; }
@@ -285,7 +299,10 @@ public class RecurringEventsRange
     /// <summary>The share of the analysed time CGM readings cover, 0 to 1; null with no analysed time.</summary>
     public double? GlucoseCoverage { get; set; }
 
-    /// <summary>How meals were logged over the range, which decides whether the meal rules are checked.</summary>
+    /// <summary>
+    /// How meals were logged over the range, which decides whether the meal rules are checked; null with
+    /// no analysed time.
+    /// </summary>
     public MealAnnouncementProfile? MealAnnouncement { get; set; }
 
     /// <summary>One per <see cref="RecurringEventKind"/>, in its order.</summary>
@@ -357,10 +374,15 @@ public class RecurringEventsRules
 
     public int EarlyRiseToHour { get; set; }
 
-    /// <summary>Carbs, a manual bolus or a rise from this local hour ends the early-morning window.</summary>
+    /// <summary>Carbs, a manual bolus or a fast rise from this local hour ends the early-morning window.</summary>
     public int EarlyRiseCutoffFromHour { get; set; }
 
     public double EarlyRiseMgdl { get; set; }
+
+    /// <summary>How much an unannounced rise climbs within <see cref="EarlyRiseFastWithinMs"/> to end an early-rise window.</summary>
+    public double EarlyRiseFastMgdl { get; set; }
+
+    public long EarlyRiseFastWithinMs { get; set; }
 
     public long EarlyRiseMinimumWindowMs { get; set; }
 

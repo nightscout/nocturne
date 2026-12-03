@@ -50,15 +50,19 @@ public class LongHighDetectorTests
     }
 
     [Fact]
-    public void TheSiteDay_CountsFromTheLastSiteChange_AndIsNoneOverTenDaysBack()
+    public void TheSiteDay_CountsFromTheLastSiteChange_AndIsNoneTenDaysBackOrMore()
     {
         var recent = High(new RecurringEventsScenario(), 0);
         recent.SiteChanges.Add(Local(0, 10) - 2 * Day - 5 * Hour);
         Result(recent).Occurrences.Single().SiteDay.Should().Be(3);
 
         var old = High(new RecurringEventsScenario(), 0);
-        old.SiteChanges.Add(Local(0, 10) - 11 * Day);
-        Result(old).Occurrences.Single().SiteDay.Should().BeNull();
+        old.SiteChanges.Add(Local(0, 10) - 10 * Day);
+        Result(old).Occurrences.Single().SiteDay.Should().BeNull("a change ten days back or more gives no site day");
+
+        var lastDay = High(new RecurringEventsScenario(), 0);
+        lastDay.SiteChanges.Add(Local(0, 10) - 10 * Day + Minute);
+        Result(lastDay).Occurrences.Single().SiteDay.Should().Be(10);
     }
 
     [Fact]
@@ -68,7 +72,7 @@ public class LongHighDetectorTests
         High(scenario, 0);
         High(scenario, 3);
         // A pod change and its activation within two hours are one change, dated by the first.
-        scenario.SiteChanges.AddRange([Local(-2, 8), Local(1, 8), Local(1, 10, 30)]);
+        scenario.SiteChanges.AddRange([Local(-2, 8), Local(1, 8), Local(1, 9, 30)]);
 
         var result = Result(scenario);
 

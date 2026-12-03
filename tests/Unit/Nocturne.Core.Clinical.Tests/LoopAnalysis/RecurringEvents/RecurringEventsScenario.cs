@@ -22,6 +22,9 @@ internal sealed class RecurringEventsScenario
 
     public int Days { get; set; } = 3;
 
+    /// <summary>The local date the scenario starts on; June has no daylight saving in Sydney.</summary>
+    public DateTime FirstDay { get; init; } = new(2024, 6, 10);
+
     public double Baseline { get; set; } = 120;
 
     public List<InsulinDose> Doses { get; } = [];
@@ -31,6 +34,12 @@ internal sealed class RecurringEventsScenario
     public List<long> Rises { get; } = [];
 
     public List<MillsInterval> Exercise { get; } = [];
+
+    /// <summary>The time the active masks that can remove exercise take out (<see cref="RecurringEventsInputs.ExerciseMasks"/>).</summary>
+    public List<MillsInterval> ExerciseMasks { get; } = [];
+
+    /// <summary>A history-clamped caller's visible edge (<see cref="RecurringEventsCalculator.Readable"/>).</summary>
+    public long? HistoryVisibleFrom { get; set; }
 
     public List<long> SiteChanges { get; } = [];
 
@@ -44,17 +53,28 @@ internal sealed class RecurringEventsScenario
     /// <summary>Time left out of the analysed time, as a mask would.</summary>
     public List<MillsInterval> Masked { get; } = [];
 
-    /// <summary>How meals were logged; null for a range too short to tell, which has no profile.</summary>
+    /// <summary>How meals were logged; null for a range under a day, too short to tell.</summary>
     public MealAnnouncementStyle? Style { get; set; } = MealAnnouncementStyle.Announced;
 
-    /// <summary>The instant of local <paramref name="hour"/>:<paramref name="minute"/> on day <paramref name="day"/> of the scenario.</summary>
-    public static long Local(int day, int hour, int minute = 0)
+    /// <summary>No profile at all, as for a range with no analysed time.</summary>
+    public bool NoProfile { get; set; }
+
+    /// <summary>The instant of local <paramref name="hour"/>:<paramref name="minute"/> on day <paramref name="day"/> of a June scenario.</summary>
+    public static long Local(int day, int hour, int minute = 0) => LocalOn(new DateTime(2024, 6, 10).AddDays(day), hour, minute);
+
+    /// <summary>The instant of local <paramref name="hour"/>:<paramref name="minute"/> on day <paramref name="day"/> of this scenario.</summary>
+    public long At(int day, int hour, int minute = 0) => LocalOn(FirstDay.AddDays(day), hour, minute);
+
+    /// <summary>The instant a Sydney clock shows <paramref name="hour"/>:<paramref name="minute"/> on <paramref name="date"/>; a time a clock skips does not exist.</summary>
+    public static long LocalOn(DateTime date, int hour, int minute = 0)
     {
-        var local = new DateTime(2024, 6, 10 + day, 0, 0, 0).AddHours(hour).AddMinutes(minute);
+        var local = date.Date.AddHours(hour).AddMinutes(minute);
         return new DateTimeOffset(local, Sydney.GetUtcOffset(local)).ToUnixTimeMilliseconds();
     }
 
-    public long End => Start + Days * Day;
+    public long From => At(0, 0);
+
+    public long End => At(Days, 0);
 
     /// <summary>Glucose at <paramref name="mgdl"/> over <c>[from, to)</c>.</summary>
     public RecurringEventsScenario Glucose(long from, long to, double mgdl) => Glucose(from, to, _ => mgdl);
@@ -102,7 +122,7 @@ internal sealed class RecurringEventsScenario
     public List<GlucoseSample> Readings()
     {
         var readings = new List<GlucoseSample>();
-        for (var at = Start - Day; at < End + Day; at += 5 * Minute)
+        for (var at = From - Day; at < End + Day; at += 5 * Minute)
         {
             if (Gaps.Any(g => at >= g.Start && at < g.End))
                 continue;
@@ -125,17 +145,19 @@ internal sealed class RecurringEventsScenario
             Carbs = Carbs,
             Rises = Rises,
             Exercise = Exercise,
+            ExerciseMasks = ExerciseMasks,
             SiteChanges = SiteChanges,
             IobAt = IobAt,
             Now = Now,
         };
-        var analysed = IntervalSet.Of(Start, End).Subtract(IntervalSet.Of(Masked));
+        var analysed = IntervalSet.Of(From, End).Subtract(IntervalSet.Of(Masked));
+        var mask = RecurringEventsCalculator.Readable(new LoopAnalysisMask(analysed, analysed), HistoryVisibleFrom);
         return RecurringEventsCalculator.Calculate(
-            inputs, new LoopAnalysisMask(analysed, analysed), Start, End, Style is { } style ? Profile(style) : null);
+            inputs, mask, From, End, NoProfile ? null : Profile(Style));
     }
 
     public RecurringEventResult Result(RecurringEventKind kind) => Calculate().Events.Single(e => e.Kind == kind);
 
     /// <summary>A meal announcement profile of <paramref name="style"/>; the detectors read only its style.</summary>
-    public static MealAnnouncementProfile Profile(MealAnnouncementStyle style) => new() { Style = style };
+    public static MealAnnouncementProfile Profile(MealAnnouncementStyle? style) => new() { Style = style };
 }

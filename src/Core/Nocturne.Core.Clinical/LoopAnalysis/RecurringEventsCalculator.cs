@@ -29,8 +29,17 @@ public sealed record RecurringEventsInputs
     /// <summary>Where each unannounced rise starts (<see cref="UnannouncedRises"/>).</summary>
     public IReadOnlyList<long> Rises { get; init; } = [];
 
+    /// <summary>The unannounced rises <see cref="Rises"/> is read from, for the meal announcement profile.</summary>
+    public IReadOnlyList<EventAnchor> RiseAnchors { get; init; } = [];
+
     /// <summary><see cref="LoopAnalysisMaskSources.Exercise"/>.</summary>
     public IReadOnlyList<MillsInterval> Exercise { get; init; } = [];
+
+    /// <summary>
+    /// The time the active masks that can remove exercise take out: the exercise, override and
+    /// temporary target masks (<see cref="ExerciseMaskTime"/>).
+    /// </summary>
+    public IReadOnlyList<MillsInterval> ExerciseMasks { get; init; } = [];
 
     /// <summary>Time whose readings are left out: compression lows, sensor errors.</summary>
     public IReadOnlyList<MillsInterval> DataExclusions { get; init; } = [];
@@ -54,29 +63,43 @@ public sealed record RecurringEventsInputs
     public static RecurringEventsInputs Of(
         DailyProfileInputs series,
         LoopAnalysisMaskSources sources,
+        LoopAnalysisMasks masks,
         IEnumerable<LoggedCarbs> carbs,
         IEnumerable<long> siteChanges,
         long now)
     {
         var exclusions = IntervalSet.Of(sources.DataExclusions);
         var events = new EventSeries(series, exclusions);
+        var rises = UnannouncedRises.Find(events.Readings, exclusions, series.Carbs, series.Insulin, requireCorroboration: false, events.CobAt).Anchors;
         return new RecurringEventsInputs
         {
             Zone = series.Zone,
             Glucose = events.Readings,
             Doses = series.Insulin.Doses,
             Carbs = [.. carbs],
-            Rises =
-            [
-                .. UnannouncedRises.Find(events.Readings, exclusions, series.Carbs, series.Insulin, requireCorroboration: false, events.CobAt)
-                    .Anchors.Select(a => a.Mills),
-            ],
+            Rises = [.. rises.Select(a => a.Mills)],
+            RiseAnchors = rises,
             Exercise = sources.Exercise,
+            ExerciseMasks = ExerciseMaskTime(masks, sources),
             DataExclusions = sources.DataExclusions,
             SiteChanges = [.. siteChanges],
             IobAt = events.IobAt,
             Now = now,
         };
+    }
+
+    /// <summary>
+    /// The time the active masks that can remove exercise take out. An exercise preset set as an
+    /// override or a temporary target is exercise (<see cref="LoopAnalysisMaskSources.Exercise"/>), so
+    /// those masks can remove it too.
+    /// </summary>
+    public static IReadOnlyList<MillsInterval> ExerciseMaskTime(LoopAnalysisMasks masks, LoopAnalysisMaskSources sources)
+    {
+        var time = new List<MillsInterval>();
+        if (masks.ExcludeExercise) time.AddRange(sources.Exercise);
+        if (masks.ExcludeOverrides) time.AddRange(sources.Overrides);
+        if (masks.ExcludeTemporaryTargets) time.AddRange(sources.TemporaryTargets);
+        return time;
     }
 }
 
@@ -137,9 +160,34 @@ public static class RecurringEventsCalculator
     /// </summary>
     public const long LookaheadMs = LateRiseAfterMealDetector.ToMs;
 
+    /// <summary>
+    /// How far before an occurrence what decides it reads, the site day aside: a low is dated against a
+    /// dose up to <see cref="LowAfterDoseDetector.LookbackMs"/> before it, and a rise's bolus comes up
+    /// to <see cref="RiseBolusBeforeMs"/> before the rise. A rise that early is found only with the
+    /// carbs, climb and stable stretch before it that <see cref="UnannouncedRises"/> reads.
+    /// </summary>
+    public const long HistoryLookbackMs =
+        LowAfterDoseDetector.LookbackMs + RiseBolusBeforeMs
+        + UnannouncedRises.CarbsBeforeMs + UnannouncedRises.MergeMs + UnannouncedRises.StableMs;
+
+    /// <summary>
+    /// <paramref name="mask"/> less the time a history-clamped caller cannot decide: before the visible
+    /// edge and <see cref="HistoryLookbackMs"/> after it (<see cref="VisibleHistory.ReadableFrom"/>).
+    /// </summary>
+    /// <param name="historyVisibleFrom">See <see cref="LoopAnalysisFilter.HistoryVisibleFrom"/>.</param>
+    public static LoopAnalysisMask Readable(LoopAnalysisMask mask, long? historyVisibleFrom)
+    {
+        var readableFrom = VisibleHistory.ReadableFrom(historyVisibleFrom, HistoryLookbackMs);
+        if (readableFrom == long.MinValue)
+            return mask;
+        var readable = IntervalSet.Of(readableFrom, long.MaxValue);
+        return new LoopAnalysisMask(mask.Analysed.Intersect(readable), mask.Glucose.Intersect(readable));
+    }
+
+    /// <param name="mask">The range's mask, <see cref="Readable"/> for a history-clamped caller.</param>
     /// <param name="mealAnnouncement">
-    /// How meals were logged over the range, which decides whether the meal rules are checked; null when
-    /// the analysed time is too short to tell.
+    /// How meals were logged over the range, which decides whether the meal rules are checked. With
+    /// no profile, or one with no style, the analysed time is too short to tell.
     /// </param>
     /// <param name="listOccurrences">Whether to list the occurrences; the comparison range's are not shown.</param>
     public static RecurringEventsRange Calculate(
@@ -150,7 +198,9 @@ public static class RecurringEventsCalculator
         MealAnnouncementProfile? mealAnnouncement,
         bool listOccurrences = true)
     {
-        var context = new RecurringEventsContext(inputs, mask, from, to);
+        var mealStyle = mealAnnouncement?.Style;
+        var context = new RecurringEventsContext(
+            inputs, mask, from, to, mealRulesChecked: mealStyle is { } checkedStyle && checkedStyle != MealAnnouncementStyle.Unannounced);
         var analysedMs = mask.Analysed.TotalMs;
         var noGlucose = !context.Readings.Any(r => context.Counts(r.Mills));
 
@@ -178,14 +228,22 @@ public static class RecurringEventsCalculator
             }
             if (StartsFromLoggedMeals(kind))
             {
-                if (mealAnnouncement is null || mealAnnouncement.Style == MealAnnouncementStyle.Unannounced)
+                if (mealStyle is not { } style)
                 {
-                    result.NotCheckedReason = mealAnnouncement is null
-                        ? RecurringEventNotCheckedReason.TooLittleAnalysedTime
-                        : RecurringEventNotCheckedReason.MealsNotLogged;
+                    result.NotCheckedReason = RecurringEventNotCheckedReason.TooLittleAnalysedTime;
                     continue;
                 }
-                result.MealsPartlyLogged = mealAnnouncement.Style == MealAnnouncementStyle.Partial;
+                if (style == MealAnnouncementStyle.Unannounced)
+                {
+                    result.NotCheckedReason = RecurringEventNotCheckedReason.MealsNotLogged;
+                    continue;
+                }
+                result.MealsPartlyLogged = style == MealAnnouncementStyle.Partial;
+            }
+            if (kind == RecurringEventKind.DropDuringExercise && context.ExerciseMasked)
+            {
+                result.NotCheckedReason = RecurringEventNotCheckedReason.ExerciseMasked;
+                continue;
             }
 
             var detection = detections[kind]();
@@ -235,6 +293,8 @@ public static class RecurringEventsCalculator
         EarlyRiseToHour = EarlyMorningRiseDetector.ToHour,
         EarlyRiseCutoffFromHour = EarlyMorningRiseDetector.CutoffFromHour,
         EarlyRiseMgdl = EarlyMorningRiseDetector.RiseMgdl,
+        EarlyRiseFastMgdl = EarlyMorningRiseDetector.FastRiseMgdl,
+        EarlyRiseFastWithinMs = EarlyMorningRiseDetector.FastRiseWithinMs,
         EarlyRiseMinimumWindowMs = EarlyMorningRiseDetector.MinimumWindowMs,
         EarlyRiseMinimumReadingShare = EarlyMorningRiseDetector.MinimumReadingShare,
         LongHighMs = LongHighDetector.MinimumMs,
@@ -290,8 +350,10 @@ internal sealed class RecurringEventsContext
     private readonly InsulinDose[] _automatic;
     private readonly List<SensorGlucose> _sensor;
 
-    public RecurringEventsContext(RecurringEventsInputs inputs, LoopAnalysisMask mask, long from, long to)
+    /// <param name="mealRulesChecked">Whether the rules that start from a logged meal are checked for the range.</param>
+    public RecurringEventsContext(RecurringEventsInputs inputs, LoopAnalysisMask mask, long from, long to, bool mealRulesChecked = true)
     {
+        MealRulesChecked = mealRulesChecked;
         Zone = inputs.Zone;
         Mask = mask;
         From = from;
@@ -324,9 +386,13 @@ internal sealed class RecurringEventsContext
         _carbMills = [.. carbs.Select(c => c.Mills)];
         Meals = MergeMeals(carbs);
         _rises = [.. inputs.Rises.Distinct().Order()];
-        Exercise = IntervalSet.Of(inputs.Exercise).Intervals;
+        Exercise = [.. inputs.Exercise.Where(e => e.End > e.Start).OrderBy(e => e.Start)];
+        var exerciseMasks = IntervalSet.Of(inputs.ExerciseMasks);
+        ExerciseMasked = Exercise.Any(e => e.Start < to && e.End > from && exerciseMasks.Overlaps(e.Start, e.End));
         SiteChanges = [.. EventAnchors.Merged(inputs.SiteChanges, EventAnchorKind.SiteChange).Select(a => a.Mills)];
     }
+
+    public bool MealRulesChecked { get; }
 
     public TimeZoneInfo Zone { get; }
 
@@ -352,8 +418,11 @@ internal sealed class RecurringEventsContext
 
     public IReadOnlyList<long> Rises => _rises;
 
-    /// <summary>The exercise intervals, overlapping ones merged.</summary>
+    /// <summary>The exercise intervals as recorded, by start; overlapping ones are not merged.</summary>
     public IReadOnlyList<MillsInterval> Exercise { get; }
+
+    /// <summary>Whether an active mask removes part of an exercise interval that reaches into the range.</summary>
+    public bool ExerciseMasked { get; }
 
     /// <summary>One instant per site change, its first record (<see cref="EventAnchors.Merged"/>).</summary>
     public long[] SiteChanges { get; }
@@ -440,13 +509,16 @@ internal sealed class RecurringEventsContext
         return units;
     }
 
-    /// <summary>The manual bolus and automatic boluses the rise at <paramref name="rise"/> had.</summary>
-    public RiseDoses DosesOf(long rise) => new(
+    /// <summary>
+    /// The manual bolus and automatic boluses the rise at <paramref name="rise"/> had, the automatic
+    /// ones counted up to <paramref name="until"/> at most.
+    /// </summary>
+    public RiseDoses DosesOf(long rise, long until = long.MaxValue) => new(
         LastManualBolus(rise - RecurringEventsCalculator.RiseBolusBeforeMs, rise + RecurringEventsCalculator.RiseBolusAfterMs),
-        AutomaticUnits(rise, rise + RecurringEventsCalculator.RiseAutomaticBolusMs));
+        AutomaticUnits(rise, Math.Min(rise + RecurringEventsCalculator.RiseAutomaticBolusMs, until)));
 
-    /// <summary>The first carb entry, manual bolus or rise in <c>[from, to]</c>.</summary>
-    public long? FirstCarbsBolusOrRise(long from, long to)
+    /// <summary>The first carb entry, manual bolus, or rise that <paramref name="riseEnds"/> accepts, in <c>[from, to]</c>.</summary>
+    public long? FirstCarbsBolusOrRise(long from, long to, Func<long, bool> riseEnds)
     {
         long? first = null;
         void Consider(long? at)
@@ -456,8 +528,14 @@ internal sealed class RecurringEventsContext
         }
         var c = SortedSearch.FirstEndingAfter(_carbMills, from - 1, static m => m);
         Consider(c < _carbMills.Length && _carbMills[c] <= to ? _carbMills[c] : null);
-        var r = SortedSearch.FirstEndingAfter(_rises, from - 1, static m => m);
-        Consider(r < _rises.Length && _rises[r] <= to ? _rises[r] : null);
+        for (var r = SortedSearch.FirstEndingAfter(_rises, from - 1, static m => m); r < _rises.Length && _rises[r] <= to; r++)
+        {
+            if (riseEnds(_rises[r]))
+            {
+                Consider(_rises[r]);
+                break;
+            }
+        }
         Consider(FirstManualBolus(from, to)?.Mills);
         return first;
     }
@@ -492,6 +570,7 @@ internal sealed class RecurringEventsContext
     /// Carb entries merged into meals: each entry within <see cref="RecurringEventsCalculator.MealMergeMs"/> of a meal's first
     /// entry adds to it. Fat and protein are summed over the entries that log them, and null where none does.
     /// </summary>
+    // COORDINATOR: reuse MealAnnouncement.Meals
     private static List<LoggedMeal> MergeMeals(List<LoggedCarbs> carbs)
     {
         var meals = new List<LoggedMeal>();

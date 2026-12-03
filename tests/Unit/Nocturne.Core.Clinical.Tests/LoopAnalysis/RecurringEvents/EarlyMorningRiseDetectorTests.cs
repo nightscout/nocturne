@@ -1,3 +1,4 @@
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models.LoopAnalysis;
 using static Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents.RecurringEventsScenario;
 
@@ -66,10 +67,55 @@ public class EarlyMorningRiseDetectorTests
     }
 
     [Fact]
-    public void ABolusOrARiseFromOneInTheMorning_EndsTheWindowToo()
+    public void ABolusFromOneInTheMorning_EndsTheWindowToo()
     {
         Result(Rise(new RecurringEventsScenario { Days = 1 }, 0).Bolus(Local(0, 4, 30), 2)).Count.Should().Be(0);
-        Result(Rise(new RecurringEventsScenario { Days = 1 }, 0).Rise(Local(0, 2))).Count.Should().Be(0);
+    }
+
+    [Fact]
+    public void ASlowUnannouncedRise_DoesNotEndTheWindow()
+    {
+        var scenario = new RecurringEventsScenario { Days = 1 }
+            .Glucose(Local(0, 0), Local(0, 4, 5), 100)
+            .Ramp(Local(0, 4), Local(0, 5, 10), 100, 170, Local(0, 9))
+            .Rise(Local(0, 4));
+
+        var occurrence = Result(scenario).Occurrences.Single();
+
+        occurrence.Time.Should().Be("04:00", "a climb of 1 mg/dL a minute is the rise this rule looks for");
+        occurrence.Rise.Should().Be(70);
+    }
+
+    [Fact]
+    public void AFastUnannouncedRise_EndsTheWindow()
+    {
+        var scenario = new RecurringEventsScenario { Days = 1 }
+            .Glucose(Local(0, 0), Local(0, 4, 5), 100)
+            .Ramp(Local(0, 4), Local(0, 5), 100, 160, Local(0, 6, 30))
+            .Ramp(Local(0, 6, 30), Local(0, 7), 160, 250, Local(0, 9))
+            .Rise(Local(0, 4))
+            .Rise(Local(0, 6, 30));
+
+        var occurrence = Result(scenario).Occurrences.Single();
+
+        occurrence.Rise.Should().Be(60, "the climb of 90 in 30 minutes from 06:30 ends the window");
+        occurrence.Peak.Should().Be(160);
+    }
+
+    [Theory]
+    [InlineData(2024, 4, 7)]
+    [InlineData(2024, 10, 6)]
+    public void OnANightTheClocksChange_TheWindowIsReadOnTheLocalClock(int year, int month, int day)
+    {
+        var scenario = new RecurringEventsScenario { FirstDay = new DateTime(year, month, day), Days = 1 };
+        scenario.Glucose(scenario.At(0, 0), scenario.At(0, 4, 5), 100).Ramp(scenario.At(0, 4), scenario.At(0, 5), 100, 170, scenario.At(0, 9));
+
+        var result = Result(scenario);
+
+        result.Occurrences.Single().Time.Should().Be("04:00");
+        result.Occurrences.Single().Rise.Should().Be(70);
+        result.Breakdown!.Of.Should().Be(1);
+        result.Breakdown.Buckets.Single().MinuteOfDay.Should().Be(4 * 60);
     }
 
     [Fact]

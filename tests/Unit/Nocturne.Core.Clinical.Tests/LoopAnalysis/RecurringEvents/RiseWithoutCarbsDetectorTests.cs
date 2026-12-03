@@ -1,3 +1,4 @@
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models.LoopAnalysis;
 using static Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents.RecurringEventsScenario;
 
@@ -29,7 +30,7 @@ public class RiseWithoutCarbsDetectorTests
         occurrence.StartGlucose.Should().Be(120);
         occurrence.Peak.Should().Be(220);
         occurrence.ManualBolusUnits.Should().Be(3);
-        occurrence.ManualBolusMinutesBefore.Should().Be(30);
+        occurrence.ManualBolusMinutesFromRise.Should().Be(-30);
         occurrence.AutomaticBolusUnits.Should().Be(0.6);
     }
 
@@ -39,7 +40,7 @@ public class RiseWithoutCarbsDetectorTests
         var occurrence = Result(Climb(new RecurringEventsScenario(), 0, 13).Bolus(Local(0, 11, 45), 3)).Occurrences.Single();
 
         occurrence.ManualBolusUnits.Should().BeNull();
-        occurrence.ManualBolusMinutesBefore.Should().BeNull();
+        occurrence.ManualBolusMinutesFromRise.Should().BeNull();
         occurrence.AutomaticBolusUnits.Should().Be(0);
     }
 
@@ -61,6 +62,81 @@ public class RiseWithoutCarbsDetectorTests
 
         Result(scenario).Count.Should().Be(0);
         scenario.Result(RecurringEventKind.LateRiseAfterMeal).Count.Should().Be(1);
+    }
+
+    [Fact]
+    public void ABolusUpToFifteenMinutesAfterTheRiseStarts_IsTheRisesBolus()
+    {
+        var occurrence = Result(Climb(new RecurringEventsScenario(), 0, 13).Bolus(Local(0, 13, 10), 2)).Occurrences.Single();
+
+        occurrence.ManualBolusUnits.Should().Be(2);
+        occurrence.ManualBolusMinutesFromRise.Should().Be(10);
+    }
+
+    [Fact]
+    public void ABolusMoreThanFifteenMinutesAfterTheRiseStarts_IsNotTheRisesBolus()
+    {
+        Result(Climb(new RecurringEventsScenario(), 0, 13).Bolus(Local(0, 13, 20), 2)).Occurrences.Single()
+            .ManualBolusUnits.Should().BeNull();
+    }
+
+    [Fact]
+    public void ARiseAfterAMealTheLateRiseRuleCannotCountYet_IsCountedHere()
+    {
+        var meal = Local(0, 8);
+        var scenario = new RecurringEventsScenario()
+            .Meal(meal, 40)
+            .Glucose(meal, meal + 3 * Hour, 140)
+            .Rise(meal + 3 * Hour)
+            .Ramp(meal + 3 * Hour, meal + 4 * Hour, 140, 220, meal + 5 * Hour);
+        scenario.Now = meal + 5 * Hour + 30 * Minute;
+
+        scenario.Result(RecurringEventKind.LateRiseAfterMeal).Count.Should().Be(0, "the meal's six hours have not passed");
+        Result(scenario).Count.Should().Be(1, "a rise is in one of the two rules");
+    }
+
+    [Theory]
+    [InlineData(MealAnnouncementStyle.Unannounced)]
+    [InlineData(null)]
+    public void ARiseAfterAMeal_IsCountedHere_WhenTheLateRiseRuleIsNotChecked(MealAnnouncementStyle? style)
+    {
+        var meal = Local(0, 8);
+        var scenario = new RecurringEventsScenario { Style = style }
+            .Meal(meal, 40)
+            .Glucose(meal, meal + 3 * Hour, 140)
+            .Rise(meal + 3 * Hour)
+            .Ramp(meal + 3 * Hour, meal + 4 * Hour, 140, 220, meal + 5 * Hour);
+
+        scenario.Result(RecurringEventKind.LateRiseAfterMeal).NotCheckedReason.Should().NotBeNull();
+        Result(scenario).Count.Should().Be(1);
+    }
+
+    [Fact]
+    public void ARiseAfterAMealInMaskedTime_IsCountedHere()
+    {
+        var meal = Local(0, 8);
+        var scenario = new RecurringEventsScenario()
+            .Meal(meal, 40)
+            .Glucose(meal, meal + 3 * Hour, 140)
+            .Rise(meal + 3 * Hour)
+            .Ramp(meal + 3 * Hour, meal + 4 * Hour, 140, 220, meal + 5 * Hour);
+        scenario.Masked.Add(new MillsInterval(meal - Hour, meal + Hour));
+
+        scenario.Result(RecurringEventKind.LateRiseAfterMeal).Count.Should().Be(0);
+        Result(scenario).Count.Should().Be(1);
+    }
+
+    [Fact]
+    public void ARiseAfterAMealBeforeTheRange_BelongsToTheMeal()
+    {
+        var meal = Start - 2 * Hour;
+        var scenario = new RecurringEventsScenario()
+            .Meal(meal, 40)
+            .Glucose(meal, meal + 3 * Hour, 140)
+            .Rise(meal + 3 * Hour)
+            .Ramp(meal + 3 * Hour, meal + 4 * Hour, 140, 220, meal + 5 * Hour);
+
+        Result(scenario).Count.Should().Be(0);
     }
 
     [Fact]
@@ -94,7 +170,7 @@ public class RiseWithoutCarbsDetectorTests
 
         var result = Result(scenario);
 
-        result.Breakdown!.Kind.Should().Be(RecurringEventBreakdownKind.ManualBolusBefore);
+        result.Breakdown!.Kind.Should().Be(RecurringEventBreakdownKind.ManualBolusNearRise);
         var bucket = result.Breakdown.Buckets.Single();
         bucket.Count.Should().Be(2);
         bucket.Share.Should().Be(0.667);

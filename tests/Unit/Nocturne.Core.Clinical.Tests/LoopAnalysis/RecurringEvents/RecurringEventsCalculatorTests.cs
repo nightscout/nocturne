@@ -44,16 +44,41 @@ public class RecurringEventsCalculatorTests
         events.Should().OnlyContain(e => !e.MealsPartlyLogged);
     }
 
-    [Fact]
-    public void WhenTheAnalysedTimeIsTooShortToTellHowMealsAreLogged_OnlyTheMealRulesAreNotChecked()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WhenTheAnalysedTimeIsTooShortToTellHowMealsAreLogged_OnlyTheMealRulesAreNotChecked(bool noProfile)
     {
-        var range = new RecurringEventsScenario { Style = null }.Calculate();
+        var range = new RecurringEventsScenario { Style = null, NoProfile = noProfile }.Calculate();
 
         range.Events.Where(e => e.NotCheckedReason is not null).Select(e => e.Kind).Should().BeEquivalentTo(
             [RecurringEventKind.RiseAfterMeal, RecurringEventKind.LateRiseAfterMeal]);
         range.Events.Where(e => e.NotCheckedReason is not null)
             .Should().OnlyContain(e => e.NotCheckedReason == RecurringEventNotCheckedReason.TooLittleAnalysedTime);
-        range.MealAnnouncement.Should().BeNull();
+        (range.MealAnnouncement is null).Should().Be(noProfile);
+    }
+
+    [Fact]
+    public void ForAHistoryClampedCaller_OnlyTimeWhoseLookBackIsVisibleCounts()
+    {
+        var scenario = new RecurringEventsScenario { HistoryVisibleFrom = Local(1, 0) }
+            .Glucose(Local(0, 10), Local(0, 14), 220)
+            .Glucose(Local(1, 6), Local(1, 10), 220)
+            .Glucose(Local(1, 12), Local(1, 16), 220);
+
+        var result = scenario.Result(RecurringEventKind.LongHigh);
+
+        RecurringEventsCalculator.HistoryLookbackMs.Should().BeInRange(6 * Hour + 1, 12 * Hour, "the highs straddle the readable edge");
+        result.Occurrences.Select(o => o.Date + " " + o.Time).Should().ContainSingle()
+            .Which.Should().Be("2024-06-11 12:00", "a rule reads up to its look back before an occurrence, which must be visible");
+    }
+
+    [Fact]
+    public void ForACallerWithAllHistory_TheMaskIsUnchanged()
+    {
+        var mask = new LoopAnalysisMask(IntervalSet.Of(Start, Start + Day), IntervalSet.Of(Start, Start + Day));
+
+        RecurringEventsCalculator.Readable(mask, null).Should().BeSameAs(mask);
     }
 
     [Fact]

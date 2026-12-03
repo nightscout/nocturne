@@ -1,3 +1,4 @@
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models.LoopAnalysis;
 using static Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents.RecurringEventsScenario;
 
@@ -73,6 +74,67 @@ public class DropDuringExerciseDetectorTests
         afterLow.Exercise.Add(new MillsInterval(Local(0, 16, 45), Local(0, 17, 45)));
 
         Result(afterLow).Count.Should().Be(0);
+    }
+
+    [Fact]
+    public void ExerciseThatStartsDuringALow_IsSkipped()
+    {
+        var scenario = new RecurringEventsScenario()
+            .Glucose(Local(0, 16), Local(0, 16, 40), 60)
+            .Ramp(Local(0, 17), Local(0, 17, 50), 180, 110, Local(0, 19));
+        scenario.Exercise.Add(new MillsInterval(Local(0, 16, 20), Local(0, 17, 30)));
+
+        Result(scenario).Count.Should().Be(0);
+    }
+
+    [Fact]
+    public void AnIntervalSetForALow_DoesNotHideAWorkoutItOverlaps()
+    {
+        var scenario = new RecurringEventsScenario()
+            .Glucose(Local(0, 16), Local(0, 16, 30), 60)
+            .Ramp(Local(0, 17, 10), Local(0, 18), 180, 110, Local(0, 19));
+        scenario.Exercise.Add(new MillsInterval(Local(0, 16, 40), Local(0, 17, 20)));
+        scenario.Exercise.Add(new MillsInterval(Local(0, 17, 10), Local(0, 18, 10)));
+
+        var occurrence = Result(scenario).Occurrences.Single();
+
+        occurrence.Time.Should().Be("17:10");
+        occurrence.Drop.Should().Be(70);
+    }
+
+    [Fact]
+    public void WhenAMaskRemovesPartOfAnExerciseInterval_TheRuleIsNotChecked()
+    {
+        var scenario = Workout(new RecurringEventsScenario(), 0, 17);
+        scenario.ExerciseMasks.Add(new MillsInterval(Local(0, 17, 30), Local(0, 19)));
+        scenario.Masked.Add(new MillsInterval(Local(0, 17, 30), Local(0, 19)));
+
+        var result = Result(scenario);
+
+        result.NotCheckedReason.Should().Be(RecurringEventNotCheckedReason.ExerciseMasked);
+        result.Count.Should().Be(0);
+        result.Occurrences.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AMaskAwayFromEveryExerciseInterval_LeavesTheRuleChecked()
+    {
+        var scenario = Workout(new RecurringEventsScenario(), 0, 17);
+        scenario.ExerciseMasks.Add(new MillsInterval(Local(1, 8), Local(1, 9)));
+
+        var result = Result(scenario);
+
+        result.NotCheckedReason.Should().BeNull();
+        result.Count.Should().Be(1);
+    }
+
+    [Fact]
+    public void WithNoExercise_AnActiveExerciseMaskLeavesTheRuleChecked()
+    {
+        var scenario = new RecurringEventsScenario();
+        scenario.ExerciseMasks.Add(new MillsInterval(Local(1, 8), Local(1, 9)));
+
+        Result(scenario).NotCheckedReason.Should().BeNull();
     }
 
     [Fact]
