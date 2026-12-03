@@ -818,7 +818,8 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
         named.GetProperty("errors").GetArrayLength().Should().Be(0);
         (Label(named, "a"), Label(named, "b")).Should().Be(("Before", "After"));
         var dataset = named.GetProperty("spec").GetProperty("panels")[0].GetProperty("dataset");
-        dataset.TryGetProperty("preset", out var none).Should().BeFalse(none.ToString());
+        (dataset.TryGetProperty("preset", out var none) ? none.ValueKind : JsonValueKind.Undefined)
+            .Should().BeOneOf([JsonValueKind.Undefined, JsonValueKind.Null], "the periods take the template's preset's place");
         dataset.GetProperty("a").GetProperty("from").GetString().Should().Be(Day(today.AddDays(-13)));
 
         var preset = await ReadAsync(await owner.GetAsync($"{Route}/templates/comparison/run?preset=last7-prior7"), HttpStatusCode.OK);

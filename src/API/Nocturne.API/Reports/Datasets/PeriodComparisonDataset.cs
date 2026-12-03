@@ -141,6 +141,8 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
                 yield return (name, $"A period covers at most {PeriodComparisonParameters.MaxPeriodDays} days.");
             if (period.From.Year < 2000 || period.To.Year > 2999)
                 yield return (name, "Send dates from 2000 on.");
+            if (period.Label is { Length: > ReportSpec.MaxTitleLength })
+                yield return ($"{name}.label", $"Use {ReportSpec.MaxTitleLength} characters or fewer.");
         }
     }
 
