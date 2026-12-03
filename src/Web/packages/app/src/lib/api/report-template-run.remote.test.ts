@@ -49,10 +49,33 @@ describe("getTemplateRun", () => {
     expect(runCustomReportTemplate.mock.calls[0][4]).toBeUndefined();
   });
 
+  it("compares the page's periods and their names, and runs no range when the page names none", async () => {
+    await getTemplateRun({
+      template: "comparison",
+      units: "mg/dl",
+      periods: { a: { from: "2026-10-01", to: "2026-10-14", label: " Before " }, b: { from: "2026-10-15", to: "2026-10-28", label: "" } },
+    });
+
+    expect(resolveReportRange).not.toHaveBeenCalled();
+    expect(runCustomReportTemplate).toHaveBeenCalledWith(
+      "comparison", undefined, undefined, undefined, "mg/dl", undefined, "2026-10-01", "2026-10-14", "Before", "2026-10-15", "2026-10-28", undefined
+    );
+  });
+
+  it("compares a preset's periods, over the page's range when it names one", async () => {
+    await getTemplateRun({ template: "comparison", days: 14, periods: { preset: "last7-prior7" } });
+
+    expect(resolveReportRange).toHaveBeenCalledWith({ days: 14 });
+    expect(runCustomReportTemplate).toHaveBeenCalledWith(
+      "comparison", undefined, "2026-11-19T13:00:00.000Z", "2026-12-03T12:59:59.999Z", undefined, "last7-prior7"
+    );
+  });
+
   it.each([
     ["no template", { template: "" }],
     ["a template name longer than the API takes", { template: "x".repeat(65) }],
     ["a unit the API does not know", { units: "furlongs" }],
+    ["a period that is not a day", { periods: { a: { from: "yesterday", to: "2026-10-14" }, b: { from: "2026-10-15", to: "2026-10-28" } } }],
   ])("refuses %s, and runs nothing", async (_, wrong) => {
     await expect(getTemplateRun({ template: "agp", days: 14, ...wrong } as Parameters<typeof getTemplateRun>[0])).rejects.toThrow();
     expect(runCustomReportTemplate).not.toHaveBeenCalled();
