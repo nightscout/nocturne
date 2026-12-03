@@ -1042,12 +1042,31 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "alertsPerDay",
+     "label": "Nocturne alerts per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
     "time"
    ],
    "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "alertsPerDay"
+     ],
+     "onRequest": []
+    },
     {
      "name": "table",
      "columns": [
@@ -1634,12 +1653,31 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "compressionLowsPerDay",
+     "label": "Compression lows per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
     "time"
    ],
    "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "compressionLowsPerDay"
+     ],
+     "onRequest": []
+    },
     {
      "name": "table",
      "columns": [
@@ -7069,12 +7107,44 @@
      "aggregate": "max",
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "meanHeartRate",
+     "label": "Mean heart rate",
+     "kind": "number",
+     "unit": "bpm",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "heartRateDaysPercent",
+     "label": "Days with heart rate",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
     "time"
    ],
    "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "meanHeartRate",
+      "heartRateDaysPercent"
+     ],
+     "onRequest": []
+    },
     {
      "name": "table",
      "columns": [
@@ -7466,12 +7536,31 @@
      "aggregate": "mean",
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "checksPerDay",
+     "label": "Meter checks per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
     "time"
    ],
    "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "checksPerDay"
+     ],
+     "onRequest": []
+    },
     {
      "name": "table",
      "columns": [
@@ -18085,7 +18174,11 @@
     "aid_use",
     "system_events",
     "steps",
-    "sleep"
+    "sleep",
+    "meter_glucose",
+    "alert_instances",
+    "compression_lows",
+    "heart_rate"
    ],
    "tables": [
     "treatments",
