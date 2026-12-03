@@ -44,6 +44,7 @@ public class LegacySocketController(LegacySocketWriteService writes) : Controlle
     [HttpPost]
     [AllowAnonymous]
     [ScopeDecidedBy(typeof(LegacySocketConditions), nameof(LegacySocketConditions.Refusal))]
+    [ErrorEnvelope]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
