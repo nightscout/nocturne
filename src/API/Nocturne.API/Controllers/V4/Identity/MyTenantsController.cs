@@ -202,7 +202,7 @@ public class MyTenantsController : ControllerBase
     /// <summary>What is wrong with the facts the query's fact filters name (<see cref="IFlagRuleCatalogue.CheckFacts"/>); null when they check.</summary>
     private ActionResult? FactRefusal(PeopleQuery query) =>
         _catalogue.CheckFacts(query) is { Count: > 0 } errors
-            ? ValidationProblem(new ValidationProblemDetails(errors.ToDictionary(e => e.Key, e => e.Value)))
+            ? this.BadRequestValidationProblem(errors)
             : null;
 
     private ObjectResult UnsupportedPeriod() =>

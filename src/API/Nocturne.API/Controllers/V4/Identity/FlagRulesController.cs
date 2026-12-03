@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Reports;
 using Nocturne.API.Services.Identity;
@@ -152,7 +153,7 @@ public class FlagRulesController(
             return Unauthorized();
 
         if (catalogue.Check(dataset, field, days, comparison, value) is { Count: > 0 } errors)
-            return ValidationProblem(new ValidationProblemDetails(errors.ToDictionary(e => e.Key, e => e.Value)));
+            return this.BadRequestValidationProblem(errors);
 
         IReadOnlySet<Guid>? ofTeam = null;
         if (teamId is { } id)
@@ -335,7 +336,7 @@ public class FlagRulesController(
     /// <summary>What is wrong with the fact <paramref name="draft"/> names (<see cref="IFlagRuleCatalogue.Check"/>); null when it checks.</summary>
     private IActionResult? Refusal(FlagRuleDraft draft) =>
         catalogue.Check(draft.Dataset, draft.Field, draft.Days, draft.Comparison, draft.Value) is { Count: > 0 } errors
-            ? ValidationProblem(new ValidationProblemDetails(errors.ToDictionary(e => e.Key, e => e.Value)))
+            ? this.BadRequestValidationProblem(errors)
             : null;
 
     /// <summary>A request <see cref="Validators.V4.FlagRuleRequestValidator"/> has passed, so its comparison and value are set.</summary>

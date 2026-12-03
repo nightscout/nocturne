@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Reports;
 using Nocturne.Core.Contracts.Identity;
@@ -210,7 +211,7 @@ public class PeopleViewsController(
     /// <summary>What is wrong with the facts the draft's fact filters name (<see cref="IFlagRuleCatalogue.CheckFacts"/>); null when they check.</summary>
     private IActionResult? Refusal(PeopleViewDraft draft) =>
         catalogue.CheckFacts(draft.Query) is { Count: > 0 } errors
-            ? ValidationProblem(new ValidationProblemDetails(errors.ToDictionary(e => e.Key, e => e.Value)))
+            ? this.BadRequestValidationProblem(errors)
             : null;
 
     /// <summary>A request <see cref="Validators.V4.PeopleViewRequestValidator"/> has passed, so its lens is set and its name is not blank.</summary>
