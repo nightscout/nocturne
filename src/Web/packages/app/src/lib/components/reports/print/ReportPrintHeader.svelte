@@ -24,13 +24,12 @@
   const name = $derived(subject.current?.name ?? null);
   const dateOfBirth = $derived.by(() => {
     const dob = subject.current?.dateOfBirth;
-    return dob
-      ? formatCalendarDate(dob, formatLocale(), {
-          year: "numeric",
-          month: "short",
-          day: "numeric",
-        })
-      : null;
+    if (!dob) return null;
+    return formatCalendarDate(dob.slice(0, 10), formatLocale(), {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
   });
 
   const periodText = $derived.by(() => {

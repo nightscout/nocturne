@@ -191,15 +191,7 @@ public class BolusController(
         if (insulin is null)
             return;
 
-        model.InsulinContext = new TreatmentInsulinContext
-        {
-            PatientInsulinId = insulin.Id,
-            InsulinName = insulin.Name,
-            Dia = insulin.Dia,
-            Peak = insulin.Peak,
-            Curve = insulin.Curve,
-            Concentration = insulin.Concentration,
-        };
+        model.InsulinContext = TreatmentInsulinContext.From(insulin);
         model.InsulinType = insulin.Name;
     }
 }

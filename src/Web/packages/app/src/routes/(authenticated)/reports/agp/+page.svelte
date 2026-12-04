@@ -230,7 +230,7 @@
           <div class="print:hidden">
             <dt class="text-muted-foreground">Date of birth</dt>
             <dd>
-              {formatCalendarDate(dateOfBirth, formatLocale(), {
+              {formatCalendarDate(dateOfBirth.slice(0, 10), formatLocale(), {
                 year: "numeric",
                 month: "short",
                 day: "numeric",

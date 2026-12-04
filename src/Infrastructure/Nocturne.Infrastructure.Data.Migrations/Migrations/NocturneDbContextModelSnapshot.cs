@@ -5481,6 +5481,16 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("created_at");
 
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<bool>("DeletedByUser")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("deleted_by_user");
+
                     b.Property<string>("Device")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
@@ -5520,10 +5530,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTimeOffset?>("SrvCreated")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("srv_created");
-
-                    b.Property<DateTimeOffset?>("SrvModified")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("srv_modified");
 
                     b.Property<DateTime>("SysCreatedAt")
                         .ValueGeneratedOnAdd()

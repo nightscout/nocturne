@@ -23,7 +23,6 @@ public class TreatmentServiceTests
     private readonly Mock<IPerTreatmentDecomposer> _mockDecomposer;
     private readonly Mock<ITreatmentCache> _mockCache;
     private readonly Mock<IDataEventSink<Treatment>> _mockEvents;
-    private readonly Mock<IPatientInsulinRepository> _mockInsulinRepo;
     private readonly Mock<ILogger<TreatmentService>> _mockLogger;
     private readonly TreatmentService _treatmentService;
 
@@ -33,11 +32,10 @@ public class TreatmentServiceTests
         _mockDecomposer = new Mock<IPerTreatmentDecomposer>().AnswersBatchPerTreatment();
         _mockCache = new Mock<ITreatmentCache>();
         _mockEvents = new Mock<IDataEventSink<Treatment>>();
-        _mockInsulinRepo = new Mock<IPatientInsulinRepository>();
         _mockLogger = new Mock<ILogger<TreatmentService>>();
         _treatmentService = new TreatmentService(
             _mockStore.Object, _mockDecomposer.Object, _mockCache.Object, _mockEvents.Object,
-            _mockInsulinRepo.Object, _mockLogger.Object);
+            _mockLogger.Object);
         _mockStore.Setup(x => x.ReadBackAsync(It.IsAny<IReadOnlyList<StoredTreatment>>(), It.IsAny<CancellationToken>()))
             .Returns<IReadOnlyList<StoredTreatment>, CancellationToken>((stored, _) =>
                 Task.FromResult<IReadOnlyList<Treatment?>>([.. stored.Select(_ => (Treatment?)null)]));
@@ -453,10 +451,8 @@ public class TreatmentServiceTests
     }
 
     [Fact]
-    public async Task ImportTreatmentsAsync_GivesBolusesTheirInsulinAndWritesABackfillBatch()
+    public async Task ImportTreatmentsAsync_WritesABackfillBatch()
     {
-        var insulin = new PatientInsulin { Id = Guid.NewGuid(), Name = "Fiasp", Role = InsulinRole.Bolus, IsPrimary = true };
-        _mockInsulinRepo.Setup(x => x.GetPrimaryBolusInsulinAsync(It.IsAny<CancellationToken>())).ReturnsAsync(insulin);
         var stored = new TreatmentDecomposition();
         _mockDecomposer
             .Setup(d => d.DecomposeBatchAsync(
@@ -467,7 +463,6 @@ public class TreatmentServiceTests
         var result = await _treatmentService.ImportTreatmentsAsync([bolus]);
 
         result.Should().BeSameAs(stored);
-        bolus.InsulinContext!.PatientInsulinId.Should().Be(insulin.Id);
         _mockEvents.Verify(x => x.OnCreatedAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -485,142 +480,4 @@ public class TreatmentServiceTests
     private void ReadsBack(params Treatment[] served) =>
         _mockStore.Setup(x => x.ReadBackAsync(It.IsAny<IReadOnlyList<StoredTreatment>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(served);
-
-    #region Insulin Context Auto-Population
-
-    [Fact]
-    public async Task CreateTreatment_BolusTreatment_ShouldPopulateInsulinContext()
-    {
-        // Arrange
-        var insulinId = Guid.NewGuid();
-        var bolusInsulin = new PatientInsulin
-        {
-            Id = insulinId,
-            Name = "Fiasp",
-            Dia = 3.5,
-            Peak = 55,
-            Curve = "ultra-rapid",
-            Concentration = 100,
-            Role = InsulinRole.Bolus,
-            IsPrimary = true,
-            IsCurrent = true
-        };
-
-        _mockInsulinRepo.Setup(x => x.GetPrimaryBolusInsulinAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(bolusInsulin);
-
-        var treatment = new Treatment { EventType = "Meal Bolus", Insulin = 5.0 };
-
-        _mockStore.Setup(x => x.CreateAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StoredTreatment>?>()))
-            .Returns<IReadOnlyList<Treatment>, WriteOrigin, CancellationToken, ICollection<StoredTreatment>?>((t, _, _, _) => Task.FromResult<BulkWrite<Treatment>>([.. t]));
-
-        // Act
-        var result = (await _treatmentService.CreateTreatmentsAsync(new[] { treatment }, cancellationToken: CancellationToken.None)).ToList();
-
-        // Assert
-        result.Should().ContainSingle();
-        var created = result.First();
-        created.InsulinContext.Should().NotBeNull();
-        created.InsulinContext!.PatientInsulinId.Should().Be(insulinId);
-        created.InsulinContext.InsulinName.Should().Be("Fiasp");
-        created.InsulinContext.Dia.Should().Be(3.5);
-        created.InsulinContext.Peak.Should().Be(55);
-        created.InsulinContext.Curve.Should().Be("ultra-rapid");
-        created.InsulinContext.Concentration.Should().Be(100);
-    }
-
-    [Fact]
-    public async Task CreateTreatment_NonInsulinTreatment_ShouldNotPopulateContext()
-    {
-        // Arrange
-        var treatment = new Treatment { EventType = "Note", Notes = "Feeling good" };
-
-        _mockStore.Setup(x => x.CreateAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StoredTreatment>?>()))
-            .Returns<IReadOnlyList<Treatment>, WriteOrigin, CancellationToken, ICollection<StoredTreatment>?>((t, _, _, _) => Task.FromResult<BulkWrite<Treatment>>([.. t]));
-
-        // Act
-        var result = (await _treatmentService.CreateTreatmentsAsync(new[] { treatment }, cancellationToken: CancellationToken.None)).ToList();
-
-        // Assert
-        result.Should().ContainSingle();
-        result.First().InsulinContext.Should().BeNull();
-        _mockInsulinRepo.Verify(x => x.GetPrimaryBolusInsulinAsync(It.IsAny<CancellationToken>()), Times.Never);
-        _mockInsulinRepo.Verify(x => x.GetPrimaryBasalInsulinAsync(It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task CreateTreatment_WithExplicitContext_ShouldNotOverride()
-    {
-        // Arrange
-        var existingContext = new TreatmentInsulinContext
-        {
-            PatientInsulinId = Guid.NewGuid(),
-            InsulinName = "Humalog",
-            Dia = 4.0,
-            Peak = 75,
-            Curve = "rapid-acting",
-            Concentration = 100
-        };
-
-        var treatment = new Treatment
-        {
-            EventType = "Meal Bolus",
-            Insulin = 5.0,
-            InsulinContext = existingContext
-        };
-
-        _mockStore.Setup(x => x.CreateAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StoredTreatment>?>()))
-            .Returns<IReadOnlyList<Treatment>, WriteOrigin, CancellationToken, ICollection<StoredTreatment>?>((t, _, _, _) => Task.FromResult<BulkWrite<Treatment>>([.. t]));
-
-        // Act
-        var result = (await _treatmentService.CreateTreatmentsAsync(new[] { treatment }, cancellationToken: CancellationToken.None)).ToList();
-
-        // Assert
-        result.Should().ContainSingle();
-        result.First().InsulinContext.Should().BeSameAs(existingContext);
-        _mockInsulinRepo.Verify(x => x.GetPrimaryBolusInsulinAsync(It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task CreateTreatment_TempBasal_ShouldPopulateFromBasalInsulin()
-    {
-        // Arrange
-        var insulinId = Guid.NewGuid();
-        var basalInsulin = new PatientInsulin
-        {
-            Id = insulinId,
-            Name = "Tresiba",
-            Dia = 24.0,
-            Peak = 600,
-            Curve = "ultra-long",
-            Concentration = 100,
-            Role = InsulinRole.Basal,
-            IsPrimary = true,
-            IsCurrent = true
-        };
-
-        _mockInsulinRepo.Setup(x => x.GetPrimaryBasalInsulinAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(basalInsulin);
-
-        var treatment = new Treatment { EventType = "Temp Basal", Rate = 0.8, Duration = 30 };
-
-        _mockStore.Setup(x => x.CreateAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StoredTreatment>?>()))
-            .Returns<IReadOnlyList<Treatment>, WriteOrigin, CancellationToken, ICollection<StoredTreatment>?>((t, _, _, _) => Task.FromResult<BulkWrite<Treatment>>([.. t]));
-
-        // Act
-        var result = (await _treatmentService.CreateTreatmentsAsync(new[] { treatment }, cancellationToken: CancellationToken.None)).ToList();
-
-        // Assert
-        result.Should().ContainSingle();
-        var created = result.First();
-        created.InsulinContext.Should().NotBeNull();
-        created.InsulinContext!.PatientInsulinId.Should().Be(insulinId);
-        created.InsulinContext.InsulinName.Should().Be("Tresiba");
-        created.InsulinContext.Dia.Should().Be(24.0);
-        created.InsulinContext.Peak.Should().Be(600);
-        created.InsulinContext.Curve.Should().Be("ultra-long");
-        created.InsulinContext.Concentration.Should().Be(100);
-    }
-
-    #endregion
 }

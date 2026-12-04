@@ -112,7 +112,7 @@ public class TreatmentServicePreBolusSplitTests : IDisposable
 
         _service = new TreatmentService(
             store, decomposer, Mock.Of<ITreatmentCache>(), _events.Object,
-            Mock.Of<IPatientInsulinRepository>(), NullLogger<TreatmentService>.Instance);
+            NullLogger<TreatmentService>.Instance);
 
         _controller = new TreatmentsController(
             _service,

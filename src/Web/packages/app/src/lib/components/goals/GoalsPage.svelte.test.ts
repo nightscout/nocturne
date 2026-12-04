@@ -158,7 +158,7 @@ describe("the Goals page", () => {
   it("states each goal's measure, figure, rule, distance and change as the API gives them", async () => {
     render(GoalsPage);
 
-    const tir = cell(/Time in consensus range, 70-180 mg\/dL/);
+    const tir = cell(/Time in consensus range, 70–180 mg\/dL/);
     await expect.element(tir).toHaveTextContent("54");
     await expect.element(tir).toHaveTextContent("At least 60% by Mar 1, 2027");
     await expect.element(tir).toHaveTextContent("6 points below the goal. Up 4 points from the previous 14 days.");

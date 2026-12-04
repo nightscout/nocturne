@@ -22,5 +22,6 @@
     </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="..\..\..\src\Aspire\Nocturne.Aspire.ServiceDefaults\Nocturne.Aspire.ServiceDefaults.csproj" />
+        <ProjectReference Include="..\..\Shared\Nocturne.Tests.RepoTree\Nocturne.Tests.RepoTree.csproj" />
     </ItemGroup>
 </Project>

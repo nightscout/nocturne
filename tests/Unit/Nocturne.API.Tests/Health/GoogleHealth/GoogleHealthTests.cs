@@ -24,6 +24,7 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Sleep;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Health;
 using Nocturne.Infrastructure.Data;
@@ -320,10 +321,10 @@ public class GoogleHealthTests : IDisposable
             }}
             """);
         var session = GoogleHealthClient.ParseSleep(document.RootElement);
-        await writer.WriteAsync([], [session], 25, default);
+        await writer.WriteAsync([], [session], 25, WriteOrigin.Live, default);
         var first = await db.SleepSessions.AsNoTracking().SingleAsync(value => value.SourceApp == "Google Health");
         session.Stages = [new SleepStageInterval { StartTime = start, EndTime = start.AddHours(2), Stage = SleepStageType.Deep }];
-        await writer.WriteAsync([], [session], 25, default);
+        await writer.WriteAsync([], [session], 25, WriteOrigin.Live, default);
         var second = await db.SleepSessions.Include(value => value.Stages).AsNoTracking()
             .SingleAsync(value => value.SourceApp == "Google Health");
         Assert.Equal(first.Id, second.Id);
@@ -736,7 +737,7 @@ public class GoogleHealthTests : IDisposable
             Source = SleepSource.Google, OriginalId = "google-sleep-1", SourceApp = "Google Health",
             StartTime = start, EndTime = start.AddHours(8)
         };
-        await writer.WriteAsync([], [session], 25, default);
+        await writer.WriteAsync([], [session], 25, WriteOrigin.Live, default);
         var store = new TestConnectorStore();
         store.SetConfiguration("""{"dataTypes":["sleep"]}""");
         store.State.Resume[GoogleHealthState.LastSyncedTo] = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -753,7 +754,7 @@ public class GoogleHealthTests : IDisposable
 
         Assert.Equal(1, deleted["Sleep"]);
         Assert.Equal("Google Fit", (await db.SleepSessions.AsNoTracking().SingleAsync()).SourceApp);
-        await writer.WriteAsync([], [session], 25, default);
+        await writer.WriteAsync([], [session], 25, WriteOrigin.Live, default);
         Assert.Equal(allowReimport, await db.SleepSessions.AsNoTracking().AnyAsync(value => value.SourceApp == "Google Health"));
         Assert.True(store.State.Resume.ContainsKey(GoogleHealthState.LastSyncedTo));
         Assert.True(store.State.Vendor.ContainsKey(GoogleHealthState.BackfillChunkDays));
@@ -1095,7 +1096,7 @@ public class GoogleHealthTests : IDisposable
 
         var from = DateTimeOffset.UtcNow.AddDays(-1);
         var to = DateTimeOffset.UtcNow;
-        await writer.WriteAsync([], [], 2, default);
+        await writer.WriteAsync([], [], 2, WriteOrigin.Live, default);
         var run = await writer.BeginReconciliationAsync(["weight", "steps", "heart-rate", "sleep"], from, to, default);
         foreach (var type in new[] { "weight", "steps", "heart-rate", "sleep" })
             await writer.StageReconciliationIdsAsync(run, type, ["", " "], default);
@@ -1122,7 +1123,7 @@ public class GoogleHealthTests : IDisposable
         var writer = new GoogleHealthReadingWriter(Mock.Of<IHeartRateService>(), Mock.Of<IStepCountService>(),
             Mock.Of<IBodyWeightService>(), sleep.Object, Records(db), SleepSessions(db), TenantOf(db), TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
 
-        await writer.WriteAsync([], [deleted, next], 2, default);
+        await writer.WriteAsync([], [deleted, next], 2, WriteOrigin.Live, default);
 
         sleep.Verify(service => service.UpsertSessionAsync(next, It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -1138,8 +1139,8 @@ public class GoogleHealthTests : IDisposable
         var heartRates = new Mock<IHeartRateService>();
         var batches = new List<HeartRate[]>();
         heartRates.Setup(service => service.CreateHeartRatesAsync(
-                It.IsAny<IEnumerable<HeartRate>>(), It.IsAny<CancellationToken>()))
-            .Callback<IEnumerable<HeartRate>, CancellationToken>((items, _) => batches.Add(items.ToArray()))
+                It.IsAny<IEnumerable<HeartRate>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<HeartRate>, WriteOrigin, CancellationToken>((items, _, _) => batches.Add(items.ToArray()))
             .ReturnsAsync([]);
         var writer = new GoogleHealthReadingWriter(
             heartRates.Object, Mock.Of<IStepCountService>(), Mock.Of<IBodyWeightService>(),
@@ -1149,7 +1150,7 @@ public class GoogleHealthTests : IDisposable
             DataType = "heart-rate", Mills = index, Value = 60 + index
         }).ToArray();
 
-        await writer.WriteAsync(readings, [], 2, default);
+        await writer.WriteAsync(readings, [], 2, WriteOrigin.Live, default);
 
         Assert.Equal([2, 2, 1], batches.Select(batch => batch.Length));
     }
@@ -1165,8 +1166,8 @@ public class GoogleHealthTests : IDisposable
         var heartRates = new Mock<IHeartRateService>();
         var batches = new List<HeartRate[]>();
         heartRates.Setup(service => service.CreateHeartRatesAsync(
-                It.IsAny<IEnumerable<HeartRate>>(), It.IsAny<CancellationToken>()))
-            .Callback<IEnumerable<HeartRate>, CancellationToken>((items, _) => batches.Add(items.ToArray()))
+                It.IsAny<IEnumerable<HeartRate>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<HeartRate>, WriteOrigin, CancellationToken>((items, _, _) => batches.Add(items.ToArray()))
             .ReturnsAsync([]);
         var writer = new GoogleHealthReadingWriter(
             heartRates.Object, Mock.Of<IStepCountService>(), Mock.Of<IBodyWeightService>(),
@@ -1179,10 +1180,40 @@ public class GoogleHealthTests : IDisposable
             new GoogleHealthReading { DataType = "heart-rate", Mills = 3, Value = 70 },
         };
 
-        await writer.WriteAsync(readings, [], 10, default);
+        await writer.WriteAsync(readings, [], 10, WriteOrigin.Live, default);
 
         Assert.Equal(2, Assert.Single(batches).Length);
         Assert.Equal([60, 70], batches.Single().Select(record => record.Bpm));
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Live)]
+    [InlineData(WriteOrigin.Backfill)]
+    public async Task Writer_stores_every_reading_type_under_the_origin_it_is_given(WriteOrigin origin)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new NocturneDbContext(
+            new DbContextOptionsBuilder<NocturneDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var heartRates = new Mock<IHeartRateService>();
+        var stepCounts = new Mock<IStepCountService>();
+        var bodyWeights = new Mock<IBodyWeightService>();
+        var writer = new GoogleHealthReadingWriter(
+            heartRates.Object, stepCounts.Object, bodyWeights.Object,
+            Mock.Of<ISleepService>(), Records(db), SleepSessions(db), TenantOf(db), TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
+        var readings = new[]
+        {
+            new GoogleHealthReading { DataType = "heart-rate", Mills = 1, Value = 60 },
+            new GoogleHealthReading { DataType = "steps", Mills = 2, Value = 100 },
+            new GoogleHealthReading { DataType = "weight", Mills = 3, Value = 70 },
+        };
+
+        await writer.WriteAsync(readings, [], 10, origin, default);
+
+        heartRates.Verify(s => s.CreateHeartRatesAsync(It.IsAny<IEnumerable<HeartRate>>(), origin, It.IsAny<CancellationToken>()), Times.Once);
+        stepCounts.Verify(s => s.CreateStepCountsAsync(It.IsAny<IEnumerable<StepCount>>(), origin, It.IsAny<CancellationToken>()), Times.Once);
+        bodyWeights.Verify(s => s.CreateBodyWeightsAsync(It.IsAny<IEnumerable<BodyWeight>>(), origin, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

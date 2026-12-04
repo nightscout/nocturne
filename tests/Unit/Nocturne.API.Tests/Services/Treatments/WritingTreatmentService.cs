@@ -50,6 +50,6 @@ internal static class WritingTreatmentService
 
         return new TreatmentService(
             store, decomposer, Mock.Of<ITreatmentCache>(), events ?? Mock.Of<IDataEventSink<Treatment>>(),
-            Mock.Of<IPatientInsulinRepository>(), NullLogger<TreatmentService>.Instance);
+            NullLogger<TreatmentService>.Instance);
     }
 }

@@ -48,6 +48,10 @@ internal enum ReportRollingSource
     [Description("Heart rate")]
     [EnumMember(Value = HeartRateParameters.Name), JsonStringEnumMemberName(HeartRateParameters.Name)]
     HeartRate,
+
+    [Description("Meal habits")]
+    [EnumMember(Value = MealHabitsParameters.Name), JsonStringEnumMemberName(MealHabitsParameters.Name)]
+    MealHabits,
 }
 
 /// <summary>How far apart the steps of a <c>rolling_figures</c> series are, on the tenant's local calendar.</summary>
@@ -138,6 +142,16 @@ internal sealed class RollingFiguresDataset : ReportDataset<RollingFiguresParame
             }
         });
 
+    private static readonly Source MealHabits = new(
+        new MealHabitsDataset(),
+        new MealHabitsParameters(),
+        async (span, cancellationToken) =>
+        {
+            await span.Cache.InsulinAsync(span, cancellationToken);
+            if (span.HasScope(Scope.GlucoseRead))
+                await span.Cache.GlucoseAsync(span, cancellationToken);
+        });
+
     /// <summary>A source the run's cache holds no read of: each window reads its own range.</summary>
     private static Source Unshared(IReportDataset dataset, ReportDatasetParameters parameters) =>
         new(dataset, parameters, (_, _) => Task.CompletedTask);
@@ -153,6 +167,7 @@ internal sealed class RollingFiguresDataset : ReportDataset<RollingFiguresParame
         [ReportRollingSource.AlertInstances] = Unshared(new AlertInstancesDataset(), new AlertInstancesParameters()),
         [ReportRollingSource.CompressionLows] = Unshared(new CompressionLowsDataset(), new CompressionLowsParameters()),
         [ReportRollingSource.HeartRate] = Unshared(new HeartRateDataset(), new HeartRateParameters()),
+        [ReportRollingSource.MealHabits] = MealHabits,
     };
 
     /// <summary>The datasets a series can follow, in the order of <see cref="ReportRollingSource"/>: those with period facts.</summary>

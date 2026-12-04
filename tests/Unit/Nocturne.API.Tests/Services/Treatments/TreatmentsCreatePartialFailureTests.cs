@@ -57,7 +57,6 @@ public class TreatmentsCreatePartialFailureTests
             _decomposer.Object,
             _cache.Object,
             _events.Object,
-            Mock.Of<IPatientInsulinRepository>(),
             NullLogger<TreatmentService>.Instance);
 
         _controller = new TreatmentsController(

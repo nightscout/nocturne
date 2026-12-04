@@ -154,10 +154,7 @@ public sealed class TandemTimeResolver
     public TimelineInstant ResolveLater(DateTime wallClock)
     {
         var wall = DateTime.SpecifyKind(wallClock, DateTimeKind.Unspecified);
-        var zone = _timeline?.ZoneAt(wall) is { } timelineZoneId
-            && TimeZoneHelper.TryGetTimeZoneInfoFromId(timelineZoneId, out var timelineZone)
-                ? timelineZone
-                : _zone;
+        var zone = TenantZone.ZoneAt(_timeline, _zone, wall);
         if (zone is null || !zone.IsAmbiguousTime(wall))
             return Resolve(wall);
 
@@ -169,8 +166,8 @@ public sealed class TandemTimeResolver
     public TimeSpan OffsetAt(DateTime utc)
     {
         var instant = DateTime.SpecifyKind(utc, DateTimeKind.Utc);
-        if (_timeline is not null && (_zone is null || _timeline.ZoneAt(instant) is not null))
-            return TimeSpan.FromMinutes(_timeline.OffsetMinutesAtUtc(instant));
+        if (_timeline?.OffsetMinutesAtUtc(instant, _zone) is { } minutes)
+            return TimeSpan.FromMinutes(minutes);
         return _zone?.GetUtcOffset(instant) ?? _fixedOffset;
     }
 

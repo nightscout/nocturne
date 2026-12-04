@@ -196,12 +196,13 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         IEnumerable<Activity> activities,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
-        => await WriteActivityAsync(activities, source, cancellationToken) is not null;
+        => await WriteActivityAsync(activities, source, origin, cancellationToken) is not null;
 
     /// <returns>How many activities were written, or null when the write failed.</returns>
     private async Task<int?> WriteActivityAsync(
         IEnumerable<Activity> activities,
         string source,
+        WriteOrigin origin,
         CancellationToken cancellationToken)
     {
         var activityList = activities.ToList();
@@ -212,7 +213,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
             foreach (var activity in activityList)
                 activity.DataSource = source;
 
-            var written = await _activityService.CreateActivitiesAsync(activityList, cancellationToken);
+            var written = await _activityService.CreateActivitiesAsync(activityList, origin, cancellationToken);
             return written.Count();
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
@@ -230,7 +231,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         WriteOrigin origin, CancellationToken cancellationToken = default)
         => PublishUnheldAsync(
             activities,
-            unheld => WriteActivityAsync(unheld, source, cancellationToken),
+            unheld => WriteActivityAsync(unheld, source, origin, cancellationToken),
             source,
             ids => _activityDedup.GetHeldIdsAsync(ids, cancellationToken));
 
@@ -345,14 +346,14 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     public async Task<bool> PublishBodyWeightsAsync(
         IEnumerable<BodyWeight> records,
         string source,
-        CancellationToken cancellationToken = default)
+        WriteOrigin origin, CancellationToken cancellationToken = default)
     {
         var list = records.ToList();
         try
         {
             if (list.Count == 0) return true;
 
-            await _bodyWeightService.CreateBodyWeightsAsync(list, cancellationToken);
+            await _bodyWeightService.CreateBodyWeightsAsync(list, origin, cancellationToken);
 
             Logger.LogDebug("Published {Count} BodyWeight records for {Source}", list.Count, source);
             return true;
@@ -367,14 +368,14 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     public async Task<bool> PublishStepCountsAsync(
         IEnumerable<StepCount> records,
         string source,
-        CancellationToken cancellationToken = default)
+        WriteOrigin origin, CancellationToken cancellationToken = default)
     {
         var list = records.ToList();
         try
         {
             if (list.Count == 0) return true;
 
-            await _stepCountService.CreateStepCountsAsync(list, cancellationToken);
+            await _stepCountService.CreateStepCountsAsync(list, origin, cancellationToken);
 
             Logger.LogDebug("Published {Count} StepCount records for {Source}", list.Count, source);
             return true;
@@ -389,14 +390,14 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     public async Task<bool> PublishHeartRatesAsync(
         IEnumerable<HeartRate> records,
         string source,
-        CancellationToken cancellationToken = default)
+        WriteOrigin origin, CancellationToken cancellationToken = default)
     {
         var list = records.ToList();
         try
         {
             if (list.Count == 0) return true;
 
-            await _heartRateService.CreateHeartRatesAsync(list, cancellationToken);
+            await _heartRateService.CreateHeartRatesAsync(list, origin, cancellationToken);
 
             Logger.LogDebug("Published {Count} HeartRate records for {Source}", list.Count, source);
             return true;
