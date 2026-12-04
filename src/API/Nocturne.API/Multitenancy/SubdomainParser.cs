@@ -35,6 +35,10 @@ public static class SubdomainParser
     /// </summary>
     public const string WrappedHostLabel = "wrapped";
 
+    /// <summary>Whether <paramref name="subdomain"/> is exactly <see cref="WrappedHostLabel"/>, without case.</summary>
+    public static bool IsWrappedHost(string subdomain) =>
+        string.Equals(subdomain, WrappedHostLabel, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The label that marks a public-share host: <c>{token}.share.{baseDomain}</c>.</summary>
     public const string ShareSubdomainLabel = "share";
 

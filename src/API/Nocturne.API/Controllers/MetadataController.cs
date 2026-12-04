@@ -12,6 +12,7 @@ using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.V4;
+using Nocturne.Core.Models.Wrapped;
 
 namespace Nocturne.API.Controllers;
 
@@ -250,6 +251,22 @@ public class MetadataController : ControllerBase
             }
         );
     }
+
+    /// <summary>
+    /// The problem codes the public year-in-review link endpoints answer with, so the web app translates them from
+    /// the generated <see cref="WrappedLinkProblem"/> rather than a copy.
+    /// </summary>
+    [HttpGet("wrapped-link-problems")]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(WrappedLinkProblemsMetadata), 200)]
+    public ActionResult<WrappedLinkProblemsMetadata> GetWrappedLinkProblems() =>
+        Ok(new WrappedLinkProblemsMetadata { AvailableProblems = Enum.GetValues<WrappedLinkProblem>() });
+}
+
+/// <summary>The problem codes of the public year-in-review link endpoints.</summary>
+public class WrappedLinkProblemsMetadata
+{
+    public WrappedLinkProblem[] AvailableProblems { get; set; } = [];
 }
 
 /// <summary>
